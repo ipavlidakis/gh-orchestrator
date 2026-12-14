@@ -31,6 +31,7 @@ final class SwiftGitHubBackend {
     private let sleep: @Sendable (Duration) async throws -> Void
     private let onSessionChanged: @MainActor () -> Void
     private let xpcSession: (broker: XPCSessionBroker, connection: XPCBackendConnection)?
+    var isSessionAvailable: Bool { sessionUpdateTask == nil }
 
     @ObservationIgnored private var authorizationTask: Task<Void, Never>?
     @ObservationIgnored private var sessionUpdateTask: Task<Void, Never>?
@@ -89,7 +90,7 @@ final class SwiftGitHubBackend {
     ) -> DashboardRefreshScheduler {
         DashboardRefreshScheduler(dataSource: dataSource ?? makeDashboardDataSource(), sleeper: sleeper) { [weak self] in
             guard let self else { return false }
-            return self.sessionUpdateTask == nil
+            return self.isSessionAvailable
         }
     }
 
@@ -101,7 +102,7 @@ final class SwiftGitHubBackend {
             settings: settings, dataSource: LiveRepositoryNotificationDataSource(client: client), sleeper: sleeper,
             authenticationState: authenticationState, isSessionAvailable: { [weak self] in
                 guard let self else { return false }
-                return self.sessionUpdateTask == nil
+                return self.isSessionAvailable
             }, onEvents: onEvents
         )
     }

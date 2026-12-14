@@ -1,7 +1,46 @@
 import Foundation
+import struct GHOrchestratorCore.AppSettings
 import os
 import XCTest
 @testable import GHOrchestrator
+
+private actor ConfigurationGate: BackendXPCFeatureRuntime {
+    private var preparations: [UUID: CheckedContinuation<Void, Never>] = [:]
+    private(set) var retryReplied = false
+
+    func read(_: BackendXPCRead, generation _: BackendXPCGeneration) async throws -> BackendXPCReadResult {
+        throw BackendXPCFailure.unavailable
+    }
+
+    func write(_: BackendXPCWrite, generation _: BackendXPCGeneration) async throws -> BackendXPCWriteResult {
+        throw BackendXPCFailure.unavailable
+    }
+
+    func refresh(_: BackendXPCDashboardCategory, generation _: BackendXPCGeneration) async throws -> BackendXPCDashboardSnapshot {
+        .empty
+    }
+
+    func configureNotifications(_: BackendXPCConfigurationChange, generation: BackendXPCGeneration) async {
+        await withCheckedContinuation { preparations[generation.account] = $0 }
+    }
+
+    func waitForPreparation(_ account: UUID) async throws {
+        let deadline = ContinuousClock.now + .seconds(2)
+        while preparations[account] == nil {
+            guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+    }
+
+    func release(_ account: UUID) { preparations.removeValue(forKey: account)?.resume() }
+    func releaseAll() {
+        let pending = preparations
+        preparations.removeAll()
+        for preparation in pending.values { preparation.resume() }
+    }
+
+    func recordRetryReply() { retryReplied = true }
+}
 
 @MainActor
 final class BackendXPCProtocolTests: XCTestCase {
@@ -186,7 +225,7 @@ final class BackendXPCProtocolTests: XCTestCase {
     }
 
     func testIncompatibleHelloAndReplacementReverifyBeforeFeatures() async throws {
-        let fixture = try await Fixture.loopback(versions: .init(minimum: 2, maximum: 3))
+        let fixture = try await Fixture.loopback(versions: .init(minimum: 1, maximum: 1))
         await expectFailure(.incompatibleVersion) { try await fixture.client.ready() }
         XCTAssertEqual(fixture.link?.featureCount, 0)
         await assertAsyncEqual([]) { await fixture.http.routes }
@@ -205,6 +244,65 @@ final class BackendXPCProtocolTests: XCTestCase {
         await expectFailure(.expiredReference) { try await current.client.send(.read(.conversation(reference, after: nil), generation: newGeneration)) }
         await assertAsyncEqual([.listing, .listing]) { await current.http.routes }
         await current.client.shutdown()
+    }
+
+    func testRetiredConfigureWaiterCannotAcknowledgeAReplacementAccountEarly() async throws {
+        let runtime = ConfigurationGate()
+        defer { Task { await runtime.releaseAll() } }
+        let state = BackendXPCState(runtime: runtime, requiresSessionInstallation: true)
+        func install(account: UUID) async throws -> UUID {
+            let connection = UUID()
+            let session = XPCServiceSession()
+            try await state.attach(connection)
+            session.authorizeHandshake()
+            let offer = try XCTUnwrap(session.prepare())
+            let material = XPCSessionMaterial(accessToken: "fixture-token", tokenType: "Bearer", expiresAt: nil)
+            let accepted = await state.install(try material.seal(for: offer, generation: account), on: session, connection: connection)
+            XCTAssertTrue(accepted)
+            return connection
+        }
+
+        let change = BackendXPCConfigurationChange(
+            id: UUID(), dashboardScope: UUID(), notificationScope: UUID(),
+            configuration: BackendXPCConfiguration(AppSettings()), retiredNotificationScopes: []
+        )
+        let oldAccount = UUID()
+        let oldConnection = try await install(account: oldAccount)
+        let oldGeneration = await state.generation
+        let old = Task {
+            await state.dispatch(.init(id: UUID(), version: BackendXPCVersionRange.current.maximum,
+                                       operation: .configure(change, generation: oldGeneration)), connection: oldConnection)
+        }
+        try await runtime.waitForPreparation(oldAccount)
+
+        let newAccount = UUID()
+        let newConnection = try await install(account: newAccount)
+        let newGeneration = await state.generation
+        let replacement = Task {
+            await state.dispatch(.init(id: UUID(), version: BackendXPCVersionRange.current.maximum,
+                                       operation: .configure(change, generation: newGeneration)), connection: newConnection)
+        }
+        try await runtime.waitForPreparation(newAccount)
+        await runtime.release(oldAccount)
+        let oldReply = await old.value
+        XCTAssertEqual(oldReply, .failed(.disconnected))
+
+        let preparingGeneration = await state.generation
+        let retry = Task {
+            let result = await state.dispatch(.init(id: UUID(), version: BackendXPCVersionRange.current.maximum,
+                                                   operation: .configure(change, generation: preparingGeneration)), connection: newConnection)
+            await runtime.recordRetryReply()
+            return result
+        }
+        try await Task.sleep(for: .milliseconds(30))
+        let repliedEarly = await runtime.retryReplied
+        XCTAssertFalse(repliedEarly)
+        await runtime.release(newAccount)
+        let ready = await replacement.value
+        let retried = await retry.value
+        XCTAssertEqual(ready, retried)
+        guard case .configured(let checkpoint) = ready else { return XCTFail("Replacement setup did not complete") }
+        XCTAssertEqual(checkpoint.generation.account, newAccount)
     }
 
     func testDashboardKeepsPartialAndStaleRowsThenRejectsAnOldReference() async throws {
@@ -240,7 +338,10 @@ final class BackendXPCProtocolTests: XCTestCase {
         let scope = BackendXPCScope.notifications
         let generation = BackendXPCGeneration()
         let incarnation = UUID()
-        let peer = BackendXPCPeer(connectionID: UUID(), incarnation: incarnation, version: 1, capabilities: [.scopedState])
+        let peer = BackendXPCPeer(
+            connectionID: UUID(), incarnation: incarnation, version: BackendXPCVersionRange.current.maximum,
+            capabilities: [.scopedState]
+        )
         var replay = BackendXPCReplay(scope: scope)
         let cursor = { (revision: UInt64) in
             BackendXPCCursor(incarnation: incarnation, generation: generation, scope: scope, revision: revision)

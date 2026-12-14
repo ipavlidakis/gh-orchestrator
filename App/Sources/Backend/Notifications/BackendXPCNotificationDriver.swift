@@ -46,14 +46,14 @@ final class BackendXPCNotificationDriver: RepositoryNotificationDriving {
         do {
             if case .changed(let occurrences) = try await feed.synchronize(wait: true), !occurrences.isEmpty,
                let checkpoint = await feed.checkpoint, !Task.isCancelled {
-                let context = try await connection.requestContext()
-                guard checkpoint.incarnation == context.incarnation, checkpoint.generation == context.generation,
-                      let configurationID = context.configurationID, isCurrent(expected, configurationID: configurationID)
+                let scope = checkpoint.generation.configuration
+                guard await connection.isCurrentNotificationPeer(checkpoint),
+                      isCurrent(expected, notificationScope: scope)
                 else { return !Task.isCancelled }
                 let events = occurrences.compactMap(\.event)
                 if !events.isEmpty {
                     await onEvents(events) { [weak self] in
-                        self?.isCurrent(expected, configurationID: configurationID) == true
+                        self?.isCurrent(expected, notificationScope: scope) == true
                     }
                 }
             }
@@ -65,7 +65,7 @@ final class BackendXPCNotificationDriver: RepositoryNotificationDriving {
         return !Task.isCancelled
     }
 
-    private func isCurrent(_ expected: Int, configurationID: UUID) -> Bool {
-        !Task.isCancelled && revision.withLock { $0 } == expected && settingsChanges.isCurrent(configurationID)
+    private func isCurrent(_ expected: Int, notificationScope: UUID) -> Bool {
+        !Task.isCancelled && revision.withLock { $0 } == expected && settingsChanges.isCurrentNotification(notificationScope)
     }
 }

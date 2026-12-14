@@ -32,16 +32,29 @@ struct BackendXPCConfiguration: Codable, Equatable, Sendable {
         return DashboardListingRequest(category: scope, pageSize: pageSize)
     }
 
-    var notificationSettings: AppSettings {
-        AppSettings(observedRepositories: repositories, repositoryNotificationSettings: notifications)
+    var notificationSubscriptions: [RepositoryNotificationSubscription] {
+        RepositoryNotificationSubscription.enabled(in: AppSettings(
+            observedRepositories: repositories, repositoryNotificationSettings: notifications
+        ))
     }
 
     var pollInterval: Int { AppSettings.clampPollingInterval(interval) }
+
+    func changesDashboard(from previous: Self) -> Bool {
+        category != previous.category || repositories != previous.repositories
+            || pageSize != previous.pageSize || pollInterval != previous.pollInterval
+    }
+
+    func changesNotifications(from previous: Self) -> Bool {
+        notificationSubscriptions != previous.notificationSubscriptions || pollInterval != previous.pollInterval
+    }
 }
 
 /// One coalesced settings change, keyed so a lost reply can be recovered without resetting baselines again.
 struct BackendXPCConfigurationChange: Codable, Equatable, Sendable {
     let id: UUID
+    let dashboardScope: UUID
+    let notificationScope: UUID
     let configuration: BackendXPCConfiguration
     let retiredNotificationScopes: Set<RepositoryNotificationBaseline.Scope>
 }

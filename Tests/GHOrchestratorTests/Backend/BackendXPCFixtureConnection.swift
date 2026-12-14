@@ -76,12 +76,16 @@ final class BackendXPCFixtureListener: NSObject, NSXPCListenerDelegate, @uncheck
     private let state: BackendXPCState
     private let requirement: String
     private let installsSession: Bool
+    private let versions: BackendXPCVersionRange
     var endpoint: NSXPCListenerEndpoint { listener.endpoint }
 
-    init(state: BackendXPCState, requirement: String, installsSession: Bool = false) {
+    init(
+        state: BackendXPCState, requirement: String, installsSession: Bool = false, versions: BackendXPCVersionRange = .current
+    ) {
         self.state = state
         self.requirement = requirement
         self.installsSession = installsSession
+        self.versions = versions
         super.init()
         listener.delegate = self
         listener.resume()
@@ -89,9 +93,10 @@ final class BackendXPCFixtureListener: NSObject, NSXPCListenerDelegate, @uncheck
 
     func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
         if installsSession {
-            BackendXPCEndpoint(state: state).install(on: connection, requirement: requirement)
+            BackendXPCEndpoint(state: state, versions: versions).install(on: connection, requirement: requirement)
         } else {
-            BackendXPCExport(session: BackendXPCServiceConnection(state: state)).install(on: connection, requirement: requirement)
+            BackendXPCExport(session: BackendXPCServiceConnection(state: state, versions: versions))
+                .install(on: connection, requirement: requirement)
         }
         return true
     }

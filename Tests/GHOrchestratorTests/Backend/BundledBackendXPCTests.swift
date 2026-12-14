@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import struct GHOrchestratorCore.GitHubSession
 import Testing
@@ -9,6 +10,7 @@ struct BundledBackendXPCTests {
         let identity = try #require(XPCPeerIdentity())
         let older = makeClient(identity: identity)
         let oldPeer = try await older.ready()
+        #expect(oldPeer.version == 2)
         #expect(oldPeer.capabilities == Set(BackendXPCCapability.allCases))
         await #expect(throws: BackendXPCFailure.signedOut) {
             try await older.send(.subscribe(scope: .status, after: nil), on: oldPeer)
@@ -79,16 +81,77 @@ struct BundledBackendXPCTests {
     @Test(.timeLimit(.minutes(1)))
     func privatePreparationRequiresAnOrdinaryHelloAndRejectsAnIncompatibleVersion() async throws {
         let identity = try #require(XPCPeerIdentity())
+        let fresh = makeChannel(identity: identity, onLoss: {})
+        defer { fresh.invalidate() }
+        let unverified = XPCVerifiedSessionConnection(
+            id: UUID(), verifiedConnection: fresh.physicalConnection, isCurrent: { fresh.isCurrent }
+        )
+        await #expect(throws: XPCSessionControlError.rejected) { try await unverified.prepare() }
+
         let channel = makeChannel(identity: identity, onLoss: {})
         defer { channel.invalidate() }
+        let legacy = BackendXPCHello(
+            nonce: UUID(), versions: .init(minimum: 1, maximum: 1),
+            capabilities: BackendXPCCapability.allCases.map(\.rawValue),
+            publicKey: Curve25519.KeyAgreement.PrivateKey().publicKey.rawRepresentation
+        )
+        let declined = try await BackendXPCCodec.decode(
+            BackendXPCHelloReply.self, from: channel.hello(BackendXPCCodec.encode(legacy))
+        )
+        #expect(declined.nonce == legacy.nonce)
+        #expect(declined.version == nil)
+        #expect(declined.capabilities.isEmpty)
+        #expect(declined.publicKey == nil)
         let control = XPCVerifiedSessionConnection(
             id: UUID(), verifiedConnection: channel.physicalConnection, isCurrent: { channel.isCurrent }
         )
         await #expect(throws: XPCSessionControlError.rejected) { try await control.prepare() }
 
-        let incompatible = makeClient(identity: identity, versions: .init(minimum: 2, maximum: 2))
+        let installationChannel = makeChannel(identity: identity, onLoss: {})
+        defer { installationChannel.invalidate() }
+        _ = try await installationChannel.hello(BackendXPCCodec.encode(legacy))
+        let installationControl = XPCVerifiedSessionConnection(
+            id: UUID(), verifiedConnection: installationChannel.physicalConnection, isCurrent: { installationChannel.isCurrent }
+        )
+        let offer = XPCSessionMaterial.Offer(id: UUID(), publicKey: legacy.publicKey)
+        let material = XPCSessionMaterial(accessToken: "fixture-token", tokenType: "Bearer", expiresAt: nil)
+        let installation = try material.seal(for: offer, generation: UUID())
+        await #expect(throws: XPCSessionControlError.rejected) { try await installationControl.install(installation) }
+
+        let incompatible = makeClient(identity: identity, versions: legacy.versions)
         await #expect(throws: BackendXPCFailure.incompatibleVersion) { try await incompatible.ready() }
         await incompatible.shutdown()
+
+        let compatible = makeClient(identity: identity, versions: .init(minimum: 1, maximum: 2))
+        #expect(try await compatible.ready().version == 2)
+        await compatible.shutdown()
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func appRejectsASignedLegacyListenerBeforeProvisioning() async throws {
+        let identifier = try #require(Bundle.main.bundleIdentifier)
+        let team = try #require(Bundle.main.object(forInfoDictionaryKey: "XPCSigningTeamIdentifier") as? String)
+        let requirement = "anchor apple generic and identifier \"\(identifier)\" and certificate leaf[subject.OU] = \"\(team)\""
+        let transport = try BackendXPCHTTPFixture()
+        let runtime = BackendXPCServiceRuntime(transport: transport)
+        let state = BackendXPCState(runtime: runtime, requiresSessionInstallation: true)
+        let original = await state.generation
+        let listener = BackendXPCFixtureListener(
+            state: state, requirement: requirement, installsSession: true, versions: .init(minimum: 1, maximum: 1)
+        )
+        defer { listener.invalidate() }
+        let store = AppGitHubFixtureCredentialStore(session: GitHubSession(
+            accessToken: "fixture-token", tokenType: "Bearer", username: "legacy-peer-fixture"
+        ))
+        let broker = XPCSessionBroker(credentials: AppGitHubCredentials(store: store))
+        let app = XPCBackendConnection(broker: broker, requirement: requirement) {
+            NSXPCConnection(listenerEndpoint: listener.endpoint)
+        }
+        await #expect(throws: BackendXPCFailure.incompatibleVersion) { try await app.status() }
+        #expect(await state.generation == original)
+        #expect(await transport.routes.isEmpty)
+        #expect(try store.loadSession()?.username == "legacy-peer-fixture")
+        await app.disconnect()
     }
 
     @Test(.timeLimit(.minutes(1)))

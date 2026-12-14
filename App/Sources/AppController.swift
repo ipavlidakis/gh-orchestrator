@@ -167,8 +167,8 @@ final class AppController {
         )
         settingsModelBox.value = resolvedSettingsModel
         self.settingsModel = resolvedSettingsModel
-        let onEvents: RepositoryNotificationPoller.EventHandler = { events, isCurrent in
-            await resolvedNotificationDelivery.deliver(events, while: isCurrent)
+        let onEvents: RepositoryNotificationPoller.EventHandler = { [weak backend] events, isCurrent in
+            await resolvedNotificationDelivery.deliver(events) { isCurrent() && backend?.isSessionAvailable == true }
         }
         let notificationPoller: any RepositoryNotificationDriving
         if let xpcFrontend {

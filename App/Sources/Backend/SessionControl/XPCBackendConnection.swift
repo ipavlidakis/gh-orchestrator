@@ -11,7 +11,6 @@ actor XPCBackendConnection: XPCBackendRequesting {
         fileprivate let session: Provisioned
         let generation: BackendXPCGeneration
         let configurationID: UUID?
-        var incarnation: UUID { session.peer.incarnation }
     }
 
     private struct ContextSetup {
@@ -146,6 +145,13 @@ actor XPCBackendConnection: XPCBackendRequesting {
             guard let self else { throw BackendXPCFailure.disconnected }
             return try await self.requestContext().session.peer
         }
+    }
+
+    func isCurrentNotificationPeer(_ checkpoint: BackendXPCCursor) async -> Bool {
+        guard let current = provisioned, current.peer.incarnation == checkpoint.incarnation,
+              current.receipt.accountGeneration == checkpoint.generation.account,
+              (try? await broker.checkCurrent(current.receipt)) != nil else { return false }
+        return provisioned?.peer == current.peer
     }
 
     func read(_ operation: BackendXPCRead) async throws -> BackendXPCReadResult {

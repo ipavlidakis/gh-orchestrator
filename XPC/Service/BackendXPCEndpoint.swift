@@ -5,11 +5,11 @@ final class BackendXPCEndpoint: NSObject, BackendXPCServiceWire, Sendable {
     private let session = XPCServiceSession()
     private let ordinary: BackendXPCServiceConnection
 
-    init(state: BackendXPCState) {
+    init(state: BackendXPCState, versions: BackendXPCVersionRange = .current) {
         self.state = state
         let session = self.session
         ordinary = BackendXPCServiceConnection(
-            state: state, didNegotiate: { session.authorizeHandshake() }
+            state: state, versions: versions, didNegotiate: { session.authorizeHandshake() }
         )
     }
 

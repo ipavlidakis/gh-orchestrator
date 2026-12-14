@@ -6,44 +6,68 @@ import XCTest
 
 @MainActor
 final class BackendXPCSettingsLifecycleTests: XCTestCase {
-    func testRestoredSettingsReplaceTheInFlightDashboardAndReseedOnlyRemovedNotificationScopes() async throws {
-        let project = ObservedRepository(owner: "fixture", name: "project")
-        let tools = ObservedRepository(owner: "fixture", name: "tools")
+    private let project = ObservedRepository(owner: "fixture", name: "project")
+    private let tools = ObservedRepository(owner: "fixture", name: "tools")
+
+    private struct Fixture {
+        let controller: AppController
+        let store: SettingsStore
+        let connection: XPCBackendConnection
+        let service: BackendXPCState
+        let transport: ScopedHTTP
+        let delivery: PendingDelivery
+        let clocks: PollClocks
+        let listener: BackendXPCFixtureListener
+        let directory: URL
+
+        @MainActor
+        func close() {
+            delivery.releaseAuthorization()
+            listener.invalidate()
+            Task {
+                await transport.releaseListing()
+                await transport.releaseNotification()
+            }
+            try? FileManager.default.removeItem(at: directory)
+        }
+    }
+
+    private func makeFixture() throws -> Fixture {
         let transport = ScopedHTTP()
         let diagnostics = BackendXPCDiagnosticRecorder()
         let incarnation = UUID()
         let runtime = BackendXPCServiceRuntime(incarnation: incarnation, transport: transport, metricsRecorder: diagnostics)
-        let clock = NotificationPollingSleeper()
+        let clocks = PollClocks()
         let service = BackendXPCState(
             runtime: runtime, requiresSessionInstallation: true, incarnation: incarnation,
-            sleep: { duration in try await clock.sleep(for: duration) }
+            sleep: { schedule, duration in try await clocks.sleep(schedule, duration: duration) }
         )
         diagnostics.bind(service)
         let identifier = try XCTUnwrap(Bundle.main.bundleIdentifier)
         let team = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "XPCSigningTeamIdentifier") as? String)
         let requirement = "anchor apple generic and identifier \"\(identifier)\" and certificate leaf[subject.OU] = \"\(team)\""
         let listener = BackendXPCFixtureListener(state: service, requirement: requirement, installsSession: true)
-        defer { listener.invalidate() }
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
         let store = SettingsStore(storageURL: directory.appendingPathComponent("settings.json"))
-        let original = AppSettings(
+        store.settings = AppSettings(
             observedRepositories: [project, tools], dashboardPullRequestScope: .all,
             repositoryNotificationSettings: [project, tools].map {
                 .init(repository: $0, enabled: true, enabledTriggers: [.approval, .changesRequested])
             }
         )
-        store.settings = original
         let delivery = PendingDelivery()
         let credentials = AppGitHubFixtureCredentialStore(session: .init(
             accessToken: "fixture-token", tokenType: "Bearer", username: "fixture"
         ))
+        var client: XPCBackendConnection?
         let controller = AppController(
             settingsStore: store, backendSelection: .xpc,
             xpcConnectionFactory: { broker in
-                XPCBackendConnection(broker: broker, requirement: requirement) {
+                let connection = XPCBackendConnection(broker: broker, requirement: requirement) {
                     NSXPCConnection(listenerEndpoint: listener.endpoint)
                 }
+                client = connection
+                return connection
             },
             dockIconVisibilityController: RecordingDockIconVisibilityController(),
             startAtLoginController: RecordingStartAtLoginController(), notificationDelivery: delivery,
@@ -52,10 +76,18 @@ final class BackendXPCSettingsLifecycleTests: XCTestCase {
                 environment: ["GH_ORCHESTRATOR_GITHUB_CLIENT_ID": "fixture-oauth-client"]
             )
         )
-        defer {
-            delivery.releaseAuthorization()
-            Task { await transport.releaseListing() }
-        }
+        return Fixture(
+            controller: controller, store: store, connection: try XCTUnwrap(client), service: service, transport: transport,
+            delivery: delivery, clocks: clocks, listener: listener, directory: directory
+        )
+    }
+
+    func testRestoredSettingsReplaceTheInFlightDashboardAndReseedOnlyRemovedNotificationScopes() async throws {
+        let fixture = try makeFixture()
+        defer { fixture.close() }
+        let (controller, store, service, transport, delivery) =
+            (fixture.controller, fixture.store, fixture.service, fixture.transport, fixture.delivery)
+        let original = store.settings
         try await waitUntil {
             let reads = await transport.notificationReads
             return self.title(in: controller) == "Initial listing" && reads == 2
@@ -67,7 +99,7 @@ final class BackendXPCSettingsLifecycleTests: XCTestCase {
         try await waitUntil { await transport.listingIsHeld }
         delivery.holdNextAuthorization = true
         await transport.setReview("CHANGES_REQUESTED", for: project.name)
-        await clock.wake()
+        await fixture.clocks.notifications.wake()
         try await waitUntil { delivery.authorizationIsHeld }
 
         await transport.setReview("APPROVED", for: project.name)
@@ -84,14 +116,113 @@ final class BackendXPCSettingsLifecycleTests: XCTestCase {
         await transport.releaseListing()
 
         await transport.setReview("REVIEW_REQUIRED", for: project.name)
-        await clock.wake()
+        await fixture.clocks.notifications.wake()
         try await waitUntil { await transport.notificationReads >= 8 }
         await transport.setReview("APPROVED", for: project.name)
-        await clock.wake()
+        await fixture.clocks.notifications.wake()
         try await waitUntil { delivery.events.count == 2 }
         XCTAssertEqual(delivery.events.map(\.repository), [tools, project])
         XCTAssertTrue(delivery.events.allSatisfy { $0.trigger == .approval })
         XCTAssertEqual(title(in: controller), "Current listing")
+    }
+
+    func testSettingsRestartOnlyTheAffectedScheduleAndPreserveUnrelatedInFlightWork() async throws {
+        let fixture = try makeFixture()
+        defer { fixture.close() }
+        let (controller, store, service, transport, delivery, clocks) =
+            (fixture.controller, fixture.store, fixture.service, fixture.transport, fixture.delivery, fixture.clocks)
+        try await waitUntil {
+            let reads = await transport.notificationReads
+            return self.title(in: controller) == "Initial listing" && reads == 2
+        }
+        let initialGeneration = await service.generation
+
+        await transport.holdListing()
+        controller.dashboardModel.refresh()
+        try await waitUntil { await transport.listingIsHeld }
+        let feed = await fixture.connection.makeSubscription(for: .dashboard(.observed))
+        _ = try await feed.synchronize()
+        let heldCheckpoint = await feed.checkpoint
+        let heldSnapshot = await feed.snapshot
+        store.settings.updateNotificationSettings(.init(repository: tools, enabled: true, enabledTriggers: [.approval]))
+        try await waitUntil { await transport.notificationReads == 4 }
+        let unchangedSnapshot = try await feed.synchronize()
+        let unchangedCheckpoint = await feed.checkpoint
+        let currentSnapshot = await feed.snapshot
+        await feed.close()
+        XCTAssertEqual(unchangedSnapshot, .kept)
+        XCTAssertEqual(unchangedCheckpoint, heldCheckpoint)
+        XCTAssertEqual(currentSnapshot, heldSnapshot)
+        XCTAssertEqual(title(in: controller), "Initial listing")
+        let unchangedDashboard = await service.generation
+        let unaffectedDashboardIntervals = await clocks.dashboard.intervals
+        let changedNotificationIntervals = await clocks.notifications.intervals
+        XCTAssertEqual(unchangedDashboard, initialGeneration)
+        XCTAssertEqual(unaffectedDashboardIntervals, [.seconds(60)])
+        XCTAssertEqual(changedNotificationIntervals, [.seconds(60), .seconds(60)])
+        await transport.releaseListing()
+        try await waitUntil { self.title(in: controller) == "Retired listing" }
+        let unchangedListingCount = await transport.listings
+        XCTAssertEqual(unchangedListingCount, 2)
+
+        await transport.setReview("APPROVED", for: project.name)
+        await transport.holdNotification(for: project.name)
+        await clocks.notifications.wake()
+        try await waitUntil { await transport.notificationIsHeld }
+        store.settings.dashboardPullRequestScope = .reviewRequested
+        try await waitUntil { self.title(in: controller) == "Current listing" }
+        let changedDashboard = await service.generation
+        let unaffectedNotificationIntervals = await clocks.notifications.intervals
+        XCTAssertNotEqual(changedDashboard, initialGeneration)
+        XCTAssertEqual(unaffectedNotificationIntervals, [.seconds(60), .seconds(60), .seconds(60)])
+
+        delivery.holdNextAuthorization = true
+        await transport.releaseNotification()
+        try await waitUntil { delivery.authorizationIsHeld }
+        let readsBeforePageChange = await transport.notificationReads
+        store.settings.graphQLSearchResultLimit = 12
+        try await waitUntil {
+            let reads = await transport.listings
+            return reads == 4 && !controller.dashboardModel.isRefreshing
+        }
+        let readsAfterPageChange = await transport.notificationReads
+        XCTAssertEqual(readsAfterPageChange, readsBeforePageChange)
+        delivery.releaseAuthorization()
+        try await waitUntil { delivery.events.count == 1 }
+        XCTAssertEqual(delivery.events.map(\.repository), [project])
+
+        store.settings.pollingIntervalSeconds = 30
+        store.settings.observedRepositories = [project]
+        try await waitUntil {
+            let listings = await transport.listings
+            let notifications = await transport.notificationReads
+            return listings == 5 && notifications == readsAfterPageChange + 1
+        }
+        let sharedDashboardIntervals = await clocks.dashboard.intervals
+        let sharedNotificationIntervals = await clocks.notifications.intervals
+        XCTAssertEqual(sharedDashboardIntervals, [.seconds(60), .seconds(60), .seconds(60), .seconds(30)])
+        XCTAssertEqual(sharedNotificationIntervals, [.seconds(60), .seconds(60), .seconds(60), .seconds(30)])
+        XCTAssertEqual(delivery.events.map(\.trigger), [.approval])
+
+        let checkpoint = try await fixture.connection.status().checkpoint
+        await fixture.connection.disconnect()
+        let resumed = try await fixture.connection.status(after: checkpoint)
+        XCTAssertEqual(resumed.checkpoint, checkpoint)
+        XCTAssertEqual(resumed.delivery, .events([]))
+        let reconnectListings = await transport.listings
+        let reconnectNotifications = await transport.notificationReads
+        XCTAssertEqual(reconnectListings, 5)
+        XCTAssertEqual(reconnectNotifications, readsAfterPageChange + 1)
+    }
+
+    private struct PollClocks: Sendable {
+        let dashboard = NotificationPollingSleeper()
+        let notifications = NotificationPollingSleeper()
+
+        func sleep(_ schedule: BackendXPCState.Schedule, duration: Duration) async throws {
+            let clock = schedule == .dashboard ? dashboard : notifications
+            try await clock.sleep(for: duration)
+        }
     }
 
     private func title(in controller: AppController) -> String? {
@@ -118,16 +249,24 @@ final class BackendXPCSettingsLifecycleTests: XCTestCase {
         }
 
         private var blockedListing: CheckedContinuation<Void, Never>?
+        private var blockedNotification: CheckedContinuation<Void, Never>?
+        private var holdNotificationFor: String?
         private var holdNextListing = false
-        private var listings = 0
+        private(set) var listings = 0
         private var reviews: [String: String] = [:]
         private(set) var notificationReads = 0
         var listingIsHeld: Bool { blockedListing != nil }
+        var notificationIsHeld: Bool { blockedNotification != nil }
 
         func holdListing() { holdNextListing = true }
         func releaseListing() {
             blockedListing?.resume()
             blockedListing = nil
+        }
+        func holdNotification(for repository: String) { holdNotificationFor = repository }
+        func releaseNotification() {
+            blockedNotification?.resume()
+            blockedNotification = nil
         }
         func setReview(_ review: String, for repository: String) { reviews[repository] = review }
 
@@ -140,6 +279,10 @@ final class BackendXPCSettingsLifecycleTests: XCTestCase {
             if query.query.contains("NotificationPullRequests"), let name = query.variables?.name, ["project", "tools"].contains(name) {
                 notificationReads += 1
                 let review = reviews[name, default: "REVIEW_REQUIRED"]
+                if holdNotificationFor == name {
+                    holdNotificationFor = nil
+                    await withCheckedContinuation { blockedNotification = $0 }
+                }
                 payload = Data("""
                 {"data":{"repository":{"isArchived":false,"pullRequests":{"totalCount":1,"pageInfo":{"hasNextPage":false},"nodes":[
                 {"number":1,"title":"Fixture PR","url":"https://github.com/fixture/\(name)/pull/1","reviewDecision":"\(review)"}

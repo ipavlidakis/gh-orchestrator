@@ -8,7 +8,7 @@ struct BackendXPCVersionRange: Codable, Equatable, Sendable {
     let minimum: UInt16
     let maximum: UInt16
 
-    static let current = Self(minimum: 1, maximum: 1)
+    static let current = Self(minimum: 2, maximum: 2)
 
     func contains(_ version: UInt16) -> Bool {
         minimum <= version && version <= maximum
