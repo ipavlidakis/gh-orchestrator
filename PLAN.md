@@ -31,7 +31,7 @@
 
 ## Architecture Outline
 - App target: SwiftUI macOS app with `MenuBarExtra` and `Settings` scenes.
-- The app owns UI state, settings binding, polling, browser launch, device sign-in, and installation. It supplies Keychain credentials and request metrics to one `GitHubClient`.
+- The app owns UI state, settings binding, lifecycle signals, browser launch, native notifications, and installation. The in-process Swift backend owns the authenticated dashboard and notification schedules and uses one `GitHubClient` with Keychain persistence and request metrics. [Backend ownership](PLAN-backend.md#compatibility-and-ownership)
 - `GitHubCore` owns GitHub requests and exposes typed operations. `GHOrchestratorCore` supplies Keychain, app models, aggregation, and notification rules. [Package boundary](PLAN-github-integration.md#package-boundary)
 
 ## Active Feature Plans

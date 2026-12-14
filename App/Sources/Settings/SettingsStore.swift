@@ -14,15 +14,11 @@ final class SettingsStore {
     private let storageURL: URL
 
     @ObservationIgnored
-    var onSettingsChange: ((AppSettings, AppSettings) -> Void)?
-
-    @ObservationIgnored
     private var settingsChangeHandlers: [UUID: (AppSettings, AppSettings) -> Void] = [:]
 
     var settings: AppSettings {
         didSet {
             persist(settings)
-            onSettingsChange?(oldValue, settings)
             settingsChangeHandlers.values.forEach { handler in
                 handler(oldValue, settings)
             }

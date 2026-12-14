@@ -62,6 +62,16 @@ protocol LocalNotificationDelivering: AnyObject {
     func deliverPreview(_ event: RepositoryNotificationEvent) async throws
 }
 
+extension LocalNotificationDelivering {
+    func deliver(_ events: [RepositoryNotificationEvent], while isCurrent: @MainActor () -> Bool) async {
+        guard isCurrent(), await authorizationStatus().allowsDelivery else { return }
+        for event in events {
+            guard isCurrent() else { return }
+            try? await deliver(event)
+        }
+    }
+}
+
 enum LocalNotificationUserInfo {
     static let targetURLKey = "targetURL"
 

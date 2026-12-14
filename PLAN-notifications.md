@@ -2,7 +2,7 @@
 
 ## Purpose
 - Track implementation of local macOS notification triggers for configured repositories.
-- Keep notification event detection in the core package and system notification delivery in the app target.
+- The Swift backend owns repository polling and per-trigger baselines. It uses the event evaluator in the core package. The app supplies settings and session signals and handles macOS authorization, delivery and click routing. [Backend scheduling](PLAN-backend.md#45-move-authenticated-refresh-scheduling-and-notification-state-into-the-swift-backend)
 - Follow the repo-wide rules in `PLAN.md` and `AGENTS.md`.
 
 ## Decision Log
