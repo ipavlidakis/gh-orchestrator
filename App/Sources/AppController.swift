@@ -67,7 +67,7 @@ final class AppController {
             transport: gitHubTransport,
             now: gitHubNow,
             metricsRecorder: resolvedRequestLogModel,
-            onSessionChanged: resolvedRequestLogModel.clearAuthenticatedRecords
+            onSessionChanged: resolvedRequestLogModel.discardRetiredSessionRecords
         )
         let client = backend.client
         let resolvedAuthController = authController ?? GitHubAuthController(backend: backend)

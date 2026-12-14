@@ -100,8 +100,9 @@ final class GitHubSharedReadTests: XCTestCase {
 
     func testSessionUpdateCancelsOnlyAuthenticatedWorkAfterPersistenceSucceeds() async throws {
         let transport = GitHubReadFixture.GatedTransport()
+        let metrics = GitHubAPIFixture.RecordingMetrics()
         defer { Task { await transport.close() } }
-        let client = fixture.client(transport)
+        let client = fixture.client(transport, metrics: metrics)
         let seedPublic = Task {
             try await client.api.getPublic("/user", operation: "publicUser") as GitHubReadFixture.User
         }
@@ -141,6 +142,40 @@ final class GitHubSharedReadTests: XCTestCase {
             _ = try await oldRead.value
             XCTFail("Expected sign-out to cancel the old subscriber.")
         } catch is CancellationError {}
+        try await fixture.eventually { await metrics.records.count == 4 }
+        let records = await metrics.records
+        XCTAssertEqual(records.filter(\.isAuthenticated).map(\.isFromCurrentSession), [false, false])
+        XCTAssertEqual(records.filter { !$0.isAuthenticated }.map(\.isFromCurrentSession), [true, true])
+    }
+
+    func testDirectWriteKeepsOutcomeAfterReplacementAndRetiresOnlyOldDiagnostics() async throws {
+        let transport = GitHubReadFixture.GatedTransport()
+        let metrics = GitHubAPIFixture.RecordingMetrics()
+        defer { Task { await transport.close() } }
+        let client = fixture.client(transport, metrics: metrics)
+        let repository = try XCTUnwrap(GitHubRepository(owner: "fixture", name: "project"))
+        let pinned = try await client.api.pinCredentials().client
+        let write = Task { try await pinned.rerunWorkflowJob(repository: repository, jobID: 1) }
+        try await fixture.eventually { await transport.requests.count == 1 }
+
+        let replacement = GitHubSession(accessToken: "second-token", tokenType: "Bearer", username: "second")
+        let credentials = fixture.credentials
+        try await client.replaceAuthenticatedSession(with: replacement) { credentials.replace(with: $0) }
+        let newRead = Task { try await client.authenticatedUser() }
+        try await fixture.eventually { await transport.requests.count == 2 }
+        try await transport.complete(1, with: reply(login: "second", etag: "current"))
+        let newUser = try await newRead.value
+        XCTAssertEqual(newUser.login, "second")
+
+        try await transport.complete(0, with: .init(statusCode: 201))
+        try await write.value
+        let requests = await transport.requests
+        XCTAssertEqual(requests.map(\.httpMethod), ["POST", "GET"])
+        XCTAssertEqual(requests.map { $0.value(forHTTPHeaderField: "Authorization") },
+                       ["Bearer first-token", "Bearer second-token"])
+        let records = await metrics.records
+        XCTAssertEqual(records.map(\.operation), ["authenticatedUser", "rerunWorkflowJob"])
+        XCTAssertEqual(records.map(\.isFromCurrentSession), [true, false])
     }
 
     func testSelectiveInvalidationPreservesOtherSubscribersAndValidators() async throws {

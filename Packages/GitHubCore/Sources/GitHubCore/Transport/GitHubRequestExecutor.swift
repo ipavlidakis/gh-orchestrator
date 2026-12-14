@@ -11,22 +11,28 @@ struct GitHubRequestExecutor: Sendable {
     func response<Response: Decodable>(
         for request: URLRequest,
         operation: String,
-        failureContext: String = "GitHub API request"
+        failureContext: String = "GitHub API request",
+        issuingSession: GitHubRequestRecord.Session? = nil
     ) async throws -> Response {
-        let payload = try await data(for: request, operation: operation, failureContext: failureContext)
+        let payload = try await data(
+            for: request, operation: operation, failureContext: failureContext, issuingSession: issuingSession
+        )
         return try GitHubJSONDecoder().decode(Response.self, from: payload)
     }
 
     func data(
         for request: URLRequest,
         operation: String,
-        failureContext: String = "GitHub API request"
+        failureContext: String = "GitHub API request",
+        issuingSession: GitHubRequestRecord.Session? = nil
     ) async throws -> Data {
-        let response = try await send(request, operation: operation)
+        let response = try await send(request, operation: operation, issuingSession: issuingSession)
         return try validatedData(from: response, failureContext: failureContext)
     }
 
-    func send(_ request: URLRequest, operation: String) async throws -> Response {
+    func send(
+        _ request: URLRequest, operation: String, issuingSession: GitHubRequestRecord.Session? = nil
+    ) async throws -> Response {
         try Task.checkCancellation()
         let responseData: Data
         let response: URLResponse
@@ -45,7 +51,7 @@ struct GitHubRequestExecutor: Sendable {
                 ?? "GitHub transport failed."
             await recordRequest(
                 request, operation: operation, duration: duration, decodedResponseBytes: nil,
-                response: nil, errorMessage: message
+                response: nil, errorMessage: message, issuingSession: issuingSession
             )
             throw GitHubAPIClientError.transportFailed(message: error.localizedDescription)
         }
@@ -55,14 +61,14 @@ struct GitHubRequestExecutor: Sendable {
             let message = "Expected an HTTPURLResponse from GitHub."
             await recordRequest(
                 request, operation: operation, duration: duration, decodedResponseBytes: responseData.count,
-                response: nil, errorMessage: message
+                response: nil, errorMessage: message, issuingSession: issuingSession
             )
             throw GitHubAPIClientError.invalidResponse(message: message)
         }
 
         await recordRequest(
             request, operation: operation, duration: duration, decodedResponseBytes: responseData.count,
-            response: httpResponse, errorMessage: nil
+            response: httpResponse, errorMessage: nil, issuingSession: issuingSession
         )
 
         try Task.checkCancellation()
@@ -103,11 +109,13 @@ struct GitHubRequestExecutor: Sendable {
         duration: Duration?,
         decodedResponseBytes: Int?,
         response: HTTPURLResponse?,
-        errorMessage: String?
+        errorMessage: String?,
+        issuingSession: GitHubRequestRecord.Session?
     ) async {
         guard let metricsRecorder else {
             return
         }
+        let isAuthenticated = request.value(forHTTPHeaderField: "Authorization") != nil
 
         await metricsRecorder.record(
             GitHubRequestRecord(
@@ -117,10 +125,11 @@ struct GitHubRequestExecutor: Sendable {
                 statusCode: response?.statusCode,
                 rateLimit: response.flatMap(rateLimitStatus(from:)),
                 errorMessage: errorMessage,
-                isAuthenticated: request.value(forHTTPHeaderField: "Authorization") != nil,
+                isAuthenticated: isAuthenticated,
                 operation: operation,
                 transportDuration: duration,
-                decodedResponseBytes: decodedResponseBytes
+                decodedResponseBytes: decodedResponseBytes,
+                issuingSession: isAuthenticated ? (issuingSession ?? .uncommitted) : nil
             )
         )
     }
