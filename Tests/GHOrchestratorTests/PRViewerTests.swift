@@ -49,7 +49,7 @@ final class PRViewerTests: XCTestCase {
     func testDelayedSummaryKeepsConversationAtTopAndPreservesReadingPosition() async throws {
         try await wait { NSRunningApplication.current.isFinishedLaunching }
         let previousPolicy = NSApp.activationPolicy()
-        NSApp.setActivationPolicy(.regular)
+        NSApp.setActivationPolicy(.accessory)
         defer { NSApp.setActivationPolicy(previousPolicy) }
         let service = DelayedPRViewerService()
         let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/orbit/nova/pull/42")!, host: "github.com"))

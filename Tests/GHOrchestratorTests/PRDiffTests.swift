@@ -242,7 +242,7 @@ final class PRDiffTests: XCTestCase {
     func testOwnCommentDeletionFromNativeMenusInBothViews() async throws {
         try await wait { NSRunningApplication.current.isFinishedLaunching }
         let previousPolicy = NSApp.activationPolicy()
-        NSApp.setActivationPolicy(.regular)
+        NSApp.setActivationPolicy(.accessory)
         defer { NSApp.setActivationPolicy(previousPolicy) }
         let recorder = PRViewerDeletionRecorder()
         let controller = PRViewerWindowController(address: address, service: PRViewerFixtureService(diffReviewThreads: true, deletionRecorder: recorder), openBrowser: { _ in }, onClose: {})
@@ -302,7 +302,7 @@ final class PRDiffTests: XCTestCase {
     func testEmptyDiffBodiesHaveNativeRowsAndIndependentDisclosure() async throws {
         try await wait { NSRunningApplication.current.isFinishedLaunching }
         let previousPolicy = NSApp.activationPolicy()
-        NSApp.setActivationPolicy(.regular)
+        NSApp.setActivationPolicy(.accessory)
         defer { NSApp.setActivationPolicy(previousPolicy) }
         let controller = PRViewerWindowController(address: address, service: PRViewerFixtureService(diffEmptyFiles: true), openBrowser: { _ in }, onClose: {})
         controller.present(url: address.url)
@@ -342,7 +342,7 @@ final class PRDiffTests: XCTestCase {
     func testGitHubFallbackOpensWithheldDiffsAndAnUnavailableRenamedPath() async throws {
         try await wait { NSRunningApplication.current.isFinishedLaunching }
         let previousPolicy = NSApp.activationPolicy()
-        NSApp.setActivationPolicy(.regular)
+        NSApp.setActivationPolicy(.accessory)
         defer { NSApp.setActivationPolicy(previousPolicy) }
         var openedURLs: [URL] = []
         let fixture = PRViewerFixtureService(diffEmptyFiles: true, diffReviewThreads: true, diffThreadPath: "previous.txt")
@@ -388,7 +388,7 @@ final class PRDiffTests: XCTestCase {
     func testLargePRScrollTrackingKeepsRendererBounded() async throws {
         try await wait { NSRunningApplication.current.isFinishedLaunching }
         let previousPolicy = NSApp.activationPolicy()
-        NSApp.setActivationPolicy(.regular)
+        NSApp.setActivationPolicy(.accessory)
         defer { NSApp.setActivationPolicy(previousPolicy) }
         let started = Date()
         let controller = PRViewerWindowController(address: address, service: PRViewerFixtureService(diffFileCount: 2_100, diffLinesPerFile: 250), openBrowser: { _ in }, onClose: {})
@@ -651,7 +651,7 @@ final class PRDiffTests: XCTestCase {
     func testLargeFileCatalogKeepsNativeHeadersBounded() async throws {
         try await wait { NSRunningApplication.current.isFinishedLaunching }
         let previousPolicy = NSApp.activationPolicy()
-        NSApp.setActivationPolicy(.regular)
+        NSApp.setActivationPolicy(.accessory)
         defer { NSApp.setActivationPolicy(previousPolicy) }
         let controller = PRViewerWindowController(address: address, service: PRViewerFixtureService(diffFileCount: 3_000), openBrowser: { _ in }, onClose: {})
         controller.present(url: address.url)
@@ -677,7 +677,7 @@ final class PRDiffTests: XCTestCase {
     func testNavigationToolbarAndDiffChrome() async throws {
         try await wait { NSRunningApplication.current.isFinishedLaunching }
         let previousPolicy = NSApp.activationPolicy()
-        NSApp.setActivationPolicy(.regular)
+        NSApp.setActivationPolicy(.accessory)
         defer { NSApp.setActivationPolicy(previousPolicy) }
         let controller = PRViewerWindowController(address: address, service: PRViewerFixtureService(), openBrowser: { _ in }, onClose: {})
         controller.present(url: address.url)
@@ -813,7 +813,7 @@ final class PRDiffTests: XCTestCase {
     func testPierreRendersCodeOnlyAndVirtualizesLargeDiff() async throws {
         try await wait { NSRunningApplication.current.isFinishedLaunching }
         let previousPolicy = NSApp.activationPolicy()
-        NSApp.setActivationPolicy(.regular)
+        NSApp.setActivationPolicy(.accessory)
         defer { NSApp.setActivationPolicy(previousPolicy) }
         let recorder = PRDiffFixtureRecorder()
         let controller = PRViewerWindowController(address: address, service: PRViewerFixtureService(diffRecorder: recorder), openBrowser: { _ in }, onClose: {})

@@ -248,7 +248,7 @@ final class DesignParityRenderingTests: XCTestCase {
         window.contentView = hosting
         window.toolbarStyle = .unified
         let previousActivationPolicy = NSApp.activationPolicy()
-        NSApp.setActivationPolicy(.regular)
+        NSApp.setActivationPolicy(.accessory)
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         defer {
@@ -281,7 +281,7 @@ final class DesignParityRenderingTests: XCTestCase {
         window.contentView = hostingView
         let previousActivationPolicy = NSApp.activationPolicy()
         if focusHeader {
-            NSApp.setActivationPolicy(.regular)
+            NSApp.setActivationPolicy(.accessory)
             NSApp.activate(ignoringOtherApps: true)
             window.makeKeyAndOrderFront(nil)
         } else {

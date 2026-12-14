@@ -9,7 +9,7 @@ final class PRViewerMarketingRenderingTests: XCTestCase {
     func testCaptureConversationAndFilesChanged() async throws {
         try await wait { NSRunningApplication.current.isFinishedLaunching }
         let activationPolicy = NSApp.activationPolicy()
-        NSApp.setActivationPolicy(.regular)
+        NSApp.setActivationPolicy(.accessory)
         defer { NSApp.setActivationPolicy(activationPolicy) }
         let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/orbit-labs/nova-app/pull/42")!, host: "github.com"))
         let controller = PRViewerWindowController(address: address, service: MarketingPRService(), openBrowser: { _ in }, onClose: {})

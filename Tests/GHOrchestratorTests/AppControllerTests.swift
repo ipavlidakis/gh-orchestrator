@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import Observation
 import Synchronization
@@ -32,6 +31,7 @@ final class AppControllerTests: XCTestCase {
             dataSource: MutableDashboardDataSource(),
             authController: MutableAuthController(state: .authenticated(username: "octocat")),
             sleeper: CancellingSleeper(),
+            dockIconVisibilityController: RecordingDockIconVisibilityController(),
             startAtLoginController: RecordingStartAtLoginController(),
             notificationDelivery: AppControllerRecordingNotificationDelivery(),
             softwareUpdateInstaller: RecordingSoftwareUpdateInstaller(),
@@ -105,6 +105,7 @@ final class AppControllerTests: XCTestCase {
             dataSource: dataSource,
             authController: authController,
             sleeper: CancellingSleeper(),
+            dockIconVisibilityController: RecordingDockIconVisibilityController(),
             startAtLoginController: RecordingStartAtLoginController(),
             notificationDelivery: AppControllerRecordingNotificationDelivery(),
             softwareUpdateChecker: StubSoftwareUpdateChecker(),
@@ -138,6 +139,7 @@ final class AppControllerTests: XCTestCase {
             dataSource: dataSource,
             authController: MutableAuthController(state: .authenticated(username: "octocat")),
             sleeper: CancellingSleeper(),
+            dockIconVisibilityController: RecordingDockIconVisibilityController(),
             startAtLoginController: RecordingStartAtLoginController(),
             notificationDelivery: AppControllerRecordingNotificationDelivery(),
             softwareUpdateChecker: StubSoftwareUpdateChecker(),
@@ -165,6 +167,7 @@ final class AppControllerTests: XCTestCase {
             dataSource: MutableDashboardDataSource(),
             authController: authController,
             sleeper: CancellingSleeper(),
+            dockIconVisibilityController: RecordingDockIconVisibilityController(),
             startAtLoginController: RecordingStartAtLoginController(),
             notificationDelivery: AppControllerRecordingNotificationDelivery(),
             softwareUpdateChecker: StubSoftwareUpdateChecker(),
@@ -187,6 +190,7 @@ final class AppControllerTests: XCTestCase {
             dataSource: MutableDashboardDataSource(),
             authController: MutableAuthController(state: .authenticated(username: "octocat")),
             sleeper: CancellingSleeper(),
+            dockIconVisibilityController: RecordingDockIconVisibilityController(),
             startAtLoginController: RecordingStartAtLoginController(),
             notificationDelivery: notificationDelivery,
             softwareUpdateChecker: StubSoftwareUpdateChecker(),
@@ -306,31 +310,30 @@ final class AppControllerTests: XCTestCase {
     func testNotificationClickRestoresDockPreferenceAndPreservesSettingsOverride() async throws {
         let center = UNUserNotificationCenter.current()
         let previousDelegate = center.delegate
-        let previousPolicy = NSApp.activationPolicy()
-        defer {
-            center.delegate = previousDelegate
-            NSApp.setActivationPolicy(previousPolicy)
-        }
+        defer { center.delegate = previousDelegate }
 
         let store = configuredSettingsStore(hideDockIcon: true)
+        let dockIconController = RecordingDockIconVisibilityController()
         var openedURLs: [URL] = []
+        var dockApplicationCountAtLastOpen: Int?
         let controller = AppController(
             settingsStore: store,
             dataSource: MutableDashboardDataSource(),
             authController: MutableAuthController(state: .signedOut),
             sleeper: CancellingSleeper(),
+            dockIconVisibilityController: dockIconController,
             applicationIconController: RecordingApplicationIconController(),
             startAtLoginController: RecordingStartAtLoginController(),
             softwareUpdateChecker: StubSoftwareUpdateChecker(),
             softwareUpdateInstaller: RecordingSoftwareUpdateInstaller(),
             startsAutomaticUpdateChecks: false,
             openURL: { url in
-                NSApp.setActivationPolicy(.regular)
                 openedURLs.append(url)
+                dockApplicationCountAtLastOpen = dockIconController.appliedValues.count
             }
         )
         await waitUntil("initial hidden Dock policy") {
-            NSApp.activationPolicy() == .accessory
+            dockIconController.appliedValues.last == true
         }
 
         let delivery = try XCTUnwrap(center.delegate as? UserNotificationCenterDelivery)
@@ -348,18 +351,23 @@ final class AppControllerTests: XCTestCase {
         ])))
         for (settingsVisible, hidesDockIcon) in [(false, true), (true, true), (false, false)] {
             controller.setSettingsWindowVisible(settingsVisible)
-            store.settings.hideDockIcon = hidesDockIcon
-            let expectedPolicy: NSApplication.ActivationPolicy = hidesDockIcon && !settingsVisible ? .accessory : .regular
-            await waitUntil("Dock policy before notification click") {
-                NSApp.activationPolicy() == expectedPolicy
+            if store.settings.hideDockIcon != hidesDockIcon {
+                store.settings.hideDockIcon = hidesDockIcon
             }
+            let shouldHideDockIcon = hidesDockIcon && !settingsVisible
+            await waitUntil("Dock policy before notification click") {
+                dockIconController.appliedValues.last == shouldHideDockIcon
+            }
+            dockApplicationCountAtLastOpen = nil
             let openedCount = openedURLs.count
             await delivery.userNotificationCenter(center, didReceive: response)
             await waitUntil("notification URL and restored Dock policy") {
-                openedURLs.count == openedCount + 1 && NSApp.activationPolicy() == expectedPolicy
+                guard let countAtOpen = dockApplicationCountAtLastOpen else { return false }
+                return dockIconController.appliedValues.count > countAtOpen
             }
             XCTAssertEqual(openedURLs.last, url)
-            XCTAssertEqual(NSApp.activationPolicy(), expectedPolicy)
+            XCTAssertEqual(openedURLs.count, openedCount + 1)
+            XCTAssertEqual(dockIconController.appliedValues.last, shouldHideDockIcon)
         }
     }
 
@@ -396,6 +404,7 @@ final class AppControllerTests: XCTestCase {
             dataSource: MutableDashboardDataSource(),
             authController: MutableAuthController(state: .authenticated(username: "octocat")),
             sleeper: CancellingSleeper(),
+            dockIconVisibilityController: RecordingDockIconVisibilityController(),
             startAtLoginController: startAtLoginController,
             notificationDelivery: AppControllerRecordingNotificationDelivery(),
             softwareUpdateChecker: StubSoftwareUpdateChecker(),
@@ -427,6 +436,7 @@ final class AppControllerTests: XCTestCase {
             dataSource: MutableDashboardDataSource(),
             authController: MutableAuthController(state: .authenticated(username: "octocat")),
             sleeper: CancellingSleeper(),
+            dockIconVisibilityController: RecordingDockIconVisibilityController(),
             startAtLoginController: startAtLoginController,
             notificationDelivery: AppControllerRecordingNotificationDelivery(),
             softwareUpdateChecker: StubSoftwareUpdateChecker(),
