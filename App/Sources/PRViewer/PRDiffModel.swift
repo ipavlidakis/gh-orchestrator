@@ -54,8 +54,8 @@ final class PRDiffModel {
     func commentDeleted(_ id: String) { if postedComment?.id == id { postedComment = nil } }
     private var patchBytes = 0
     private var wantsPatches = false
-    private var commentRevision: PRDiffRevision?
-    private var snapshotRevision: PRDiffRevision?
+    private(set) var commentRevision: PRDiffRevision?
+    private(set) var snapshotRevision: PRDiffRevision?
     private var previousRevision: PRDiffRevision?
     private var refreshCatalog = false
     @ObservationIgnored private var catalogCursors: [String: String?] = [:]

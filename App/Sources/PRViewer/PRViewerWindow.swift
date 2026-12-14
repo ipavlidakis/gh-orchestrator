@@ -100,6 +100,9 @@ struct PRViewerWindowView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if model.postedReviewRevisionChanged, let review = model.reviewDraft.postedReview {
+                PRPostedReviewNotice(review: review, openBrowser: openBrowser) { model.reviewDraft.postedReview = nil }
+            }
             if model.showsDiffs, let diffs = model.diffs {
                 PRDiffView(model: diffs, columnVisibility: $diffColumnVisibility, openBrowser: openBrowser, reviewModel: model)
             } else {
@@ -142,12 +145,24 @@ struct PRViewerWindowView: View {
                 Button("Open in Browser", systemImage: "arrow.up.right.square") { openBrowser(model.address.url) }
                     .help("Open in Browser")
             }
+            ToolbarItem(id: "formalReview", placement: .primaryAction) {
+                if model.supportsFormalReviews {
+                    let hasDraft = model.reviewDraft.revision != nil
+                    let label = hasDraft ? "Resume review draft" : "Review pull request"
+                    Button(label, systemImage: hasDraft ? "text.bubble.fill" : "text.bubble") { model.openReview() }
+                        .labelStyle(.iconOnly)
+                        .accessibilityLabel(label)
+                        .disabled(!model.canOpenReview)
+                        .help(label)
+                }
+            }
             ToolbarItem(id: "fileSettings", placement: .primaryAction) {
                 if model.showsDiffs, let diffs = model.diffs { PRDiffToolbarSettings(model: diffs) }
             }
         }
         .frame(minWidth: 860, minHeight: 560)
         .sheet(isPresented: $model.composerPresented) { composer }
+        .sheet(isPresented: Bindable(model.reviewDraft).isPresented) { PRReviewComposer(model: model, openBrowser: openBrowser) }
         .sheet(isPresented: $model.textEditorPresented) { textEditor }
         .sheet(isPresented: $model.mergeConfirmationPresented) { mergeConfirmation }
         .alert("Delete comment?", isPresented: $model.deleteConfirmationPresented) {

@@ -54,6 +54,17 @@ Begin metrics and diff work in parallel. Compare the retained baseline before la
 
 Each implementation lead applies the repo's team, development, test, and review skills. Use GitHubCore and affected app tests, unique result bundles, Tuist generation, and signed native launch verification when app behavior changes. For user-facing changes, check the affected native surface and the states in its feature plan. Run authenticated reads with the app session where available. Exercise writes with fixtures and report the scope of any live verification, the exact candidate SHA, and existing failures separately. The existing [milestone](https://github.com/ipavlidakis/gh-orchestrator/milestone/1) lists the work and its due date.
 
+### GC15 — Submit formal PR reviews
+
+- status: `done`
+- owner: `github-formal-pr-reviews`
+- scope: [Issue #15](https://github.com/ipavlidakis/gh-orchestrator/issues/15) on `0d612aa7d6c8381f68128a94220a4ef29f03b0d1`.
+- decision: Keep a local draft bound to the displayed base and head. Use the existing native comment sheet as the visual reference and allow a diff comment to join the draft. Submit the outcome and annotations together with GitHub's reviewed commit OID. Recheck current authorship, PR state, lock and revisions with the write's credentials. GitHub evaluates any additional account and repository restrictions on submission.
+- decision: Treat a lost or partial response as potentially posted. Preserve the draft, block another submission, and allow a read-only check for the posted review. A stale draft keeps its annotations until the reviewer removes or reselects them against the refreshed diff.
+- verification: 126 GitHubCore tests and 18 focused macOS tests passed, including the native sheet, all three outcomes, self-review and server denials, invalid lines, stale refs, an accepted older commit, uncertain-response recovery, duplicate prevention, and the one-off line comment regression. Tuist generation and strict Debug signature verification passed. Standalone launch was deferred while the existing app was running.
+- GitHub contract: Read-only GraphQL checks validated the mutation document, the permission and revision fields, and historical line coordinates. GitHub has accepted approvals on draft pull requests. The schema exposes no per-outcome viewer permission or atomic expected base/head constraint. A base or head can move after preflight while GitHub accepts the named commit. The viewer applies the confirmed review and displays the reviewed commit when its revalidated revision differs. [GraphQL review fields](https://docs.github.com/en/graphql/reference/pulls#addpullrequestreviewinput) · [REST review commit behavior](https://docs.github.com/en/rest/pulls/reviews#create-a-review-for-a-pull-request)
+- reconciliation: The confirmation read requires one new review from the same credentials matching the outcome, commit, body, and annotation count. Annotated reviews must also match original line coordinates and sides. The check covers the latest 20 reviews and up to 100 thread starts. Inconclusive results retain the window-local draft and keep submission disabled.
+
 ## Original architecture review
 
 Start the Swift rewrite with an independent `GitHubCore` package. Measure one dashboard refresh before changing fetch behavior. Then defer job and comment reads until a feature needs them. Keep direct GitHub HTTP, OAuth device flow, and Keychain in the app's production configuration.

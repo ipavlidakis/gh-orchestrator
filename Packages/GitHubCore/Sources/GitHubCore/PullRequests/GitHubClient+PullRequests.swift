@@ -55,9 +55,9 @@ extension GitHubClient {
 
     private var pullRequestSummaryFields: String {
         """
-        id locked viewerCanUpdate title body bodyHTML state isDraft createdAt author { login avatarUrl(size: 56) url }
+        id locked isArchived viewerCanUpdate viewerDidAuthor title body bodyHTML state isDraft createdAt author { login avatarUrl(size: 56) url }
         headRefName baseRefName additions deletions changedFiles mergeable reviewDecision
-        headRefOid mergeStateStatus isMergeQueueEnabled viewerCanMergeAsAdmin viewerCanEnableAutoMerge viewerCanDisableAutoMerge
+        baseRefOid headRefOid mergeStateStatus isMergeQueueEnabled viewerCanMergeAsAdmin viewerCanEnableAutoMerge viewerCanDisableAutoMerge
         repository { mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed autoMergeAllowed viewerPermission }
         autoMergeRequest { mergeMethod }
         \(PullRequestGraphQLFields.reviewRequestsFields)
