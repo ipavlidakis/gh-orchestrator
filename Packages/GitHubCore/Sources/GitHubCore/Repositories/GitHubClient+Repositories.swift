@@ -1,4 +1,5 @@
 public extension GitHubClient {
+    /// Lists the repositories available to the authenticated user across all response pages.
     func listRepositories() async throws -> [GitHubRepository] {
         var repositories: [GitHubRepository] = []
         var seenIDs = Set<String>()
@@ -25,12 +26,12 @@ public extension GitHubClient {
         }
         return repositories.sorted { $0.fullName.localizedStandardCompare($1.fullName) == .orderedAscending }
     }
-}
 
-private struct RepositoryPayload: Decodable {
-    let fullName: String
+    private struct RepositoryPayload: Decodable {
+        let fullName: String
 
-    enum CodingKeys: String, CodingKey {
-        case fullName = "full_name"
+        enum CodingKeys: String, CodingKey {
+            case fullName = "full_name"
+        }
     }
 }
