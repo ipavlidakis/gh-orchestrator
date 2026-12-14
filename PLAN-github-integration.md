@@ -180,6 +180,15 @@ Each estimate is for one engineer. Land each phase after its acceptance checks p
 - scope: Show the access warning at the trailing edge of the dashboard header. Show the full GitHub message on hover.
 - verification: All 143 app tests in the final run passed with the GC05 baseline exclusions. Tuist generation and signed build and launch passed.
 
+### GC09: Measure GitHub request cost and establish a repeatable performance baseline
+
+- status: `done`
+- owner: `github-core-request-baseline`
+- scope: Add operation-aware GitHubCore diagnostics and record the pre-optimization fixture workload for [issue #9](https://github.com/ipavlidakis/gh-orchestrator/issues/9) from `f9792bb18ee348f40942a073ba5e03529251ae21`.
+- repeat: Source the host artifact environment and run [`./script/github_request_baseline.sh`](script/github_request_baseline.sh). The script runs the macOS fixture and writes sanitized request metrics to the host artifacts.
+- baseline: Across three runs, the cold and warm 100-PR dashboard loads made 5 and 3 requests. Quiet and changed notification polls each made 3. Opening Conversation made 8, including eager Files reads. Switching to Files after those reads settled and expanding Actions after the dashboard loaded each made 0. The completed Actions workflow returned 31 jobs over 2 pages during the cold dashboard load.
+- verification: 84 GitHubCore tests, 40 focused macOS integration tests, Tuist generation, and a signed Debug build passed. The report and per-run metrics are in the host artifacts. The fixture measures model readiness and decoded payloads. Live quota, wire bytes, and on-screen rendering remain unmeasured. Standalone app launch was deferred because another checkout's app was running.
+
 ### Decision Log
 
 - The dashboard can display partial results when GitHub marks individual PR search rows as forbidden. It displays the access error. Notification reads require complete results to keep their baselines accurate.

@@ -6,7 +6,7 @@ extension GitHubClient {
     /// Omit `after` for the first page, then use the cursor from the preceding page.
     /// - Throws: ``GitHubAPIClientError`` if the request fails or the returned cursor is invalid.
     public func pullRequestDiff(_ address: PullRequestAddress, after: String? = nil) async throws -> PRDiffSnapshot {
-        let result: PRDiffSnapshot = try await fetchPullRequest(address, after: after, fields: """
+        let result: PRDiffSnapshot = try await fetchPullRequest(address, after: after, operation: "pullRequestDiffCatalog", fields: """
         id baseRefOid headRefOid changedFiles
         files(first: 100, after: $after) {
           pageInfo { hasNextPage endCursor }
@@ -41,7 +41,7 @@ extension GitHubClient {
         struct Review: Decodable { let state: String; let comments: Comments }
         struct Comments: Decodable { let nodes: [PRComment] }
         let thread = Thread(path: selection.path, line: selection.end, side: selection.endSide, startLine: selection.isRange ? selection.start : nil, startSide: selection.isRange ? selection.startSide : nil, body: body)
-        let result: Result = try await api.graphQL(query: """
+        let result: Result = try await api.graphQL(operation: "addPullRequestLineComment", query: """
         mutation PRDiffComment($input: AddPullRequestReviewInput!) {
           addPullRequestReview(input: $input) { pullRequestReview { state comments(first: 1) { nodes { \(PullRequestGraphQLFields.reviewCommentFields) } } } }
         }
@@ -54,13 +54,16 @@ extension GitHubClient {
     /// - Throws: ``GitHubAPIClientError`` if the request fails or `page` is outside 1 through 30.
     public func pullRequestDiffPatches(_ address: PullRequestAddress, page: Int) async throws -> [PRDiffPatch] {
         guard (1...30).contains(page) else { throw GitHubAPIClientError.invalidResponse(message: "GitHub limits PR file diffs to 3,000 files.") }
-        return try await api.get("/repos/\(address.repository.fullName)/pulls/\(address.number)/files?per_page=\(PRDiffPatch.pageSize)&page=\(page)")
+        return try await api.get(
+            "/repos/\(address.repository.fullName)/pulls/\(address.number)/files?per_page=\(PRDiffPatch.pageSize)&page=\(page)",
+            operation: "pullRequestDiffPatches"
+        )
     }
 
     /// Loads only the pull request node ID and its current base and head commit IDs.
     /// - Throws: ``GitHubAPIClientError`` if the request fails or the pull request is inaccessible.
     public func pullRequestDiffRevision(_ address: PullRequestAddress) async throws -> PRDiffRevision {
-        try await fetchPullRequest(address, after: nil, fields: "id baseRefOid headRefOid")
+        try await fetchPullRequest(address, after: nil, operation: "pullRequestDiffRevision", fields: "id baseRefOid headRefOid")
     }
 
     /// Updates the viewer's viewed flag for a changed file.
@@ -83,7 +86,7 @@ extension GitHubClient {
         struct Payload: Decodable { let pullRequest: PRDiffRevision? }
         let mutation = viewed ? "markFileAsViewed" : "unmarkFileAsViewed"
         let inputType = viewed ? "MarkFileAsViewedInput" : "UnmarkFileAsViewedInput"
-        let result: Result = try await api.graphQL(query: """
+        let result: Result = try await api.graphQL(operation: "setPullRequestFileViewed", query: """
         mutation PRFileViewed($input: \(inputType)!) {
           action: \(mutation)(input: $input) { pullRequest { id baseRefOid headRefOid } }
         }

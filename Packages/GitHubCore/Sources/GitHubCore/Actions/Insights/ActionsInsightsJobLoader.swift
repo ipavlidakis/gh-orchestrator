@@ -106,7 +106,8 @@ struct ActionsInsightsJobLoader {
 
         while page <= maximumJobPageCount {
             let response: ActionsJobsResponseDTO = try await client.get(
-                "/repos/\(repository.fullName)/actions/runs/\(runID)/jobs?per_page=\(perPage)&page=\(page)"
+                "/repos/\(repository.fullName)/actions/runs/\(runID)/jobs?per_page=\(perPage)&page=\(page)",
+                operation: "listWorkflowRunJobs"
             )
 
             totalCount = response.totalCount ?? totalCount

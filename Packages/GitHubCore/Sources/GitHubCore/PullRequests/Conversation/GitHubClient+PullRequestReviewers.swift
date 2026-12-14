@@ -11,7 +11,7 @@ extension GitHubClient {
         struct Variables: Encodable { let owner: String; let name: String; let query: String; let after: String? }
         struct Result: Decodable { let repository: Repository? }
         struct Repository: Decodable { let assignableUsers: PRConnection<PRReviewer> }
-        let result: Result = try await api.graphQL(query: """
+        let result: Result = try await api.graphQL(operation: "findPullRequestReviewers", query: """
         query PRReviewers($owner: String!, $name: String!, $query: String!, $after: String) {
           repository(owner: $owner, name: $name) {
             assignableUsers(first: 30, query: $query, after: $after) {
@@ -43,7 +43,7 @@ extension GitHubClient {
         struct Variables: Encodable { let id: String; let users: [String] }
         struct Result: Decodable { let requestReviews: Payload? }
         struct Payload: Decodable { let pullRequest: PRReviewersUpdate? }
-        let result: Result = try await api.graphQL(query: """
+        let result: Result = try await api.graphQL(operation: "requestPullRequestReviewers", query: """
         mutation PRRequestReviewers($id: ID!, $users: [ID!]!) {
           requestReviews(input: {pullRequestId: $id, userIds: $users, union: true}) {
             pullRequest { id \(PullRequestGraphQLFields.reviewRequestsFields) }

@@ -7,7 +7,8 @@ public extension GitHubClient {
         while true {
             try Task.checkCancellation()
             let response: [RepositoryPayload] = try await api.get(
-                "/user/repos?affiliation=owner,collaborator,organization_member&sort=full_name&per_page=100&page=\(page)"
+                "/user/repos?affiliation=owner,collaborator,organization_member&sort=full_name&per_page=100&page=\(page)",
+                operation: "listRepositories"
             )
             let previousCount = repositories.count
             for item in response {

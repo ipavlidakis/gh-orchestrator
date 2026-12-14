@@ -23,29 +23,31 @@ struct URLSessionGitHubAPIClient: GitHubAPIClient {
         self.graphQLURL = graphQLURL
     }
 
-    func get<Response: Decodable>(_ path: String) async throws -> Response {
+    func get<Response: Decodable>(_ path: String, operation: String) async throws -> Response {
         let request = try authenticatedRequest(url: endpointURL(path: path), method: "GET")
-        return try await executor.response(for: request)
+        return try await executor.response(for: request, operation: operation)
     }
 
-    func getPublic<Response: Decodable>(_ path: String) async throws -> Response {
+    func getPublic<Response: Decodable>(_ path: String, operation: String) async throws -> Response {
         var request = baseRequest(url: endpointURL(path: path), method: "GET")
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
-        return try await executor.response(for: request)
+        return try await executor.response(for: request, operation: operation)
     }
 
     func graphQL<Response: Decodable, Variables: Encodable>(
+        operation: String,
         query: String,
         variables: Variables?
     ) async throws -> Response {
         let response: (data: Response, errors: [GraphQLError]) = try await graphQL(
-            query: query, variables: variables, accepting: { _ in false }
+            operation: operation, query: query, variables: variables, accepting: { _ in false }
         )
         return response.data
     }
 
     func graphQL<Response: Decodable, Variables: Encodable>(
+        operation: String,
         query: String,
         variables: Variables?,
         accepting: (GraphQLError) -> Bool
@@ -60,7 +62,7 @@ struct URLSessionGitHubAPIClient: GitHubAPIClient {
         }
 
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let envelope: GraphQLResponseEnvelope<Response> = try await executor.response(for: request)
+        let envelope: GraphQLResponseEnvelope<Response> = try await executor.response(for: request, operation: operation)
         let rejectedErrors = envelope.errors.filter { !accepting($0) }
         if !rejectedErrors.isEmpty {
             throw GitHubAPIClientError.graphQLRequestFailed(messages: rejectedErrors.map(\.message))
@@ -82,11 +84,11 @@ struct URLSessionGitHubAPIClient: GitHubAPIClient {
             method: "POST"
         )
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        _ = try await executor.data(for: request)
+        _ = try await executor.data(for: request, operation: "rerunWorkflowJob")
     }
 
     func authenticatedUser() async throws -> GitHubAuthenticatedUser {
-        try await get("/user")
+        try await get("/user", operation: "authenticatedUser")
     }
 
     var deviceFlow: GitHubDeviceFlow {
@@ -95,7 +97,7 @@ struct URLSessionGitHubAPIClient: GitHubAPIClient {
 
     private func authenticatedUser(using session: GitHubSession) async throws -> GitHubAuthenticatedUser {
         let request = try authenticatedRequest(url: endpointURL(path: "/user"), method: "GET", session: session)
-        return try await executor.response(for: request)
+        return try await executor.response(for: request, operation: "authenticatedUser")
     }
 
     func pinCredentials() throws -> (client: Self, session: GitHubSession) {

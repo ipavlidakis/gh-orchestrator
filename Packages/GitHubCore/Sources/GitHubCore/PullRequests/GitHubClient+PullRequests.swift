@@ -6,7 +6,7 @@ extension GitHubClient {
     /// - Throws: ``GitHubAPIClientError`` if the request fails, the pull request is inaccessible,
     ///   or the returned check cursor is invalid.
     public func pullRequest(_ address: PullRequestAddress, checksAfter: String? = nil) async throws -> PRSummary {
-        let result: PRSummary = try await fetchPullRequest(address, after: checksAfter, fields: """
+        let result: PRSummary = try await fetchPullRequest(address, after: checksAfter, operation: "pullRequestSummary", fields: """
         id locked viewerCanUpdate title body bodyHTML state isDraft createdAt author { login avatarUrl(size: 56) url }
         headRefName baseRefName additions deletions changedFiles mergeable reviewDecision
         headRefOid mergeStateStatus isMergeQueueEnabled viewerCanMergeAsAdmin viewerCanEnableAutoMerge viewerCanDisableAutoMerge
@@ -31,9 +31,11 @@ extension GitHubClient {
         .invalidResponse(message: "GitHub did not confirm this action. Refresh the conversation before trying again.")
     }
 
-    func fetchPullRequest<T: Decodable>(_ address: PullRequestAddress, after: String?, fields: String) async throws -> T {
+    func fetchPullRequest<T: Decodable>(
+        _ address: PullRequestAddress, after: String?, operation: String, fields: String
+    ) async throws -> T {
         let query = PullRequestDetailQuery(address: address, after: after, fields: fields)
-        guard let pullRequest: T = try await query.fetch(using: api) else { throw missingPullRequest() }
+        guard let pullRequest: T = try await query.fetch(using: api, operation: operation) else { throw missingPullRequest() }
         return pullRequest
     }
 

@@ -97,6 +97,7 @@ extension GitHubClient {
     ) async throws -> (PullRequestSearchResponseDTO.SearchResultDTO, [URLSessionGitHubAPIClient.GraphQLError]) {
         do {
             let response: (data: PullRequestSearchResponseDTO.SearchDataDTO, errors: [URLSessionGitHubAPIClient.GraphQLError]) = try await api.graphQL(
+                operation: "pullRequestSearch",
                 query: search.document,
                 variables: search.variables(after: cursor),
                 accepting: { acceptsForbiddenRows && $0.forbiddenSearchRow != nil }

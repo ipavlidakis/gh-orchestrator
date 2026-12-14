@@ -9,7 +9,9 @@ struct WorkflowRunJobs {
 
         while true {
             try Task.checkCancellation()
-            let response: ActionsJobsResponseDTO = try await client.get(page == 1 ? path : "\(path)?page=\(page)")
+            let response: ActionsJobsResponseDTO = try await client.get(
+                page == 1 ? path : "\(path)?page=\(page)", operation: "listWorkflowRunJobs"
+            )
             let newJobs = response.jobs.filter { seenIDs.insert($0.id).inserted }
             jobs.append(contentsOf: newJobs)
             let hasMore = response.totalCount.map { jobs.count < $0 } ?? (response.jobs.count == 30)
