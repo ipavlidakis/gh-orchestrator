@@ -54,6 +54,14 @@ final class MenuBarPopoverPresenter: NSObject, NSPopoverDelegate {
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
     }
 
+#if BACKEND_NATIVE_PROBE
+    func layoutVisibleProbeContent() -> Bool {
+        guard popover.isShown, let view = popover.contentViewController?.view, view.window?.isVisible == true else { return false }
+        view.layoutSubtreeIfNeeded()
+        return true
+    }
+#endif
+
     private func updatePreferredHeight(_ height: CGFloat) {
         guard height > 1 else { return }
         preferredHeight = min(height.rounded(.up), configuration.contentSize.height)

@@ -6,6 +6,9 @@ struct XPCSessionMaterial: Sendable {
     let accessToken: String
     let tokenType: String
     let expiresAt: Date?
+#if BACKEND_NATIVE_PROBE
+    var fixtureEndpoint: URL? = nil
+#endif
 
     func validate(at now: Date) throws {
         guard !accessToken.isEmpty, accessToken.utf8.count <= 4_096,
@@ -16,6 +19,14 @@ struct XPCSessionMaterial: Sendable {
         if let expiresAt, !expiresAt.timeIntervalSinceReferenceDate.isFinite || expiresAt <= now {
             throw XPCSessionControlError.expired
         }
+#if BACKEND_NATIVE_PROBE
+        if let fixtureEndpoint {
+            guard BackendNativeProbeHTTPTransport.endpoint(fixtureEndpoint) != nil,
+                  "\(tokenType) \(accessToken)" == BackendNativeProbeHTTPTransport.authorization else {
+                throw XPCSessionControlError.invalidCredential
+            }
+        }
+#endif
     }
 
     struct Offer: Sendable {
@@ -60,6 +71,9 @@ struct XPCSessionMaterial: Sendable {
         )
         let payload = try JSONDecoder().decode(Payload.self, from: recipient.open(installation.ciphertext))
         self.init(accessToken: payload.accessToken, tokenType: payload.tokenType, expiresAt: payload.expiresAt)
+#if BACKEND_NATIVE_PROBE
+        fixtureEndpoint = payload.fixtureEndpoint
+#endif
     }
 
     private static func context(offer: UUID, generation: UUID) -> Data {
@@ -70,11 +84,17 @@ struct XPCSessionMaterial: Sendable {
         let accessToken: String
         let tokenType: String
         let expiresAt: Date?
+#if BACKEND_NATIVE_PROBE
+        let fixtureEndpoint: URL?
+#endif
 
         init(material: XPCSessionMaterial) {
             accessToken = material.accessToken
             tokenType = material.tokenType
             expiresAt = material.expiresAt
+#if BACKEND_NATIVE_PROBE
+            fixtureEndpoint = material.fixtureEndpoint
+#endif
         }
     }
 }

@@ -1,4 +1,5 @@
 import Foundation
+import GitHubCore
 
 final class BackendXPCListener: NSObject, NSXPCListenerDelegate {
     private let peerIdentity: XPCPeerIdentity
@@ -8,8 +9,13 @@ final class BackendXPCListener: NSObject, NSXPCListenerDelegate {
         self.peerIdentity = peerIdentity
         let incarnation = UUID()
         let diagnostics = BackendXPCDiagnosticRecorder()
+#if BACKEND_NATIVE_PROBE
+        let transport = BackendNativeProbeHTTPTransport()
+#else
+        let transport = URLSessionGitHubHTTPTransport(session: .shared)
+#endif
         state = BackendXPCState(
-            runtime: BackendXPCServiceRuntime(incarnation: incarnation, metricsRecorder: diagnostics),
+            runtime: BackendXPCServiceRuntime(incarnation: incarnation, transport: transport, metricsRecorder: diagnostics),
             requiresSessionInstallation: true, incarnation: incarnation
         )
         diagnostics.bind(state)

@@ -227,6 +227,12 @@ actor XPCBackendConnection: XPCBackendRequesting {
                 guard let channel = try await client.channel(for: peer) as? BackendXPCMachConnection else {
                     throw BackendXPCFailure.invalidMessage
                 }
+#if BACKEND_NATIVE_PROBE
+                BackendNativeProbeEvents.emit("peer", fields: [
+                    "servicePID": channel.physicalConnection.processIdentifier, "incarnation": peer.incarnation.uuidString,
+                    "connectionID": peer.connectionID.uuidString
+                ])
+#endif
                 let privateControl = XPCVerifiedSessionConnection(
                     id: peer.connectionID, verifiedConnection: channel.physicalConnection,
                     isCurrent: { channel.isCurrent }
@@ -247,4 +253,21 @@ actor XPCBackendConnection: XPCBackendRequesting {
         provisioned = current
         return current
     }
+
+#if BACKEND_NATIVE_PROBE
+    func probePeer() async throws -> (pid: Int32, peer: BackendXPCPeer) {
+        let context = try await requestContext()
+        let peer = context.session.peer
+        guard let channel = try await client.channel(for: peer) as? BackendXPCMachConnection,
+              channel.isCurrent, channel.physicalConnection.processIdentifier > 0 else {
+            throw BackendXPCFailure.disconnected
+        }
+        return (channel.physicalConnection.processIdentifier, peer)
+    }
+
+    func probeShutdown() async {
+        await broker.shutdown()
+        await client.shutdown()
+    }
+#endif
 }

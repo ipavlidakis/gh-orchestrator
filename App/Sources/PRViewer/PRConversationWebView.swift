@@ -69,7 +69,13 @@ struct PRConversationWebView: NSViewRepresentable {
             appliedDark = nil
             guard let url = Bundle.main.url(forResource: "PRConversation", withExtension: "html"),
                   let html = try? String(contentsOf: url, encoding: .utf8) else { showFailure(); return }
-            web?.loadHTMLString(html.replacingOccurrences(of: "__NONCE__", with: UUID().uuidString), baseURL: model.address.url)
+            let document = html.replacingOccurrences(of: "__NONCE__", with: UUID().uuidString)
+#if BACKEND_NATIVE_PROBE
+            let offline = document.replacingOccurrences(of: "img-src https: data:; media-src https:", with: "img-src data:; media-src 'none'")
+            web?.loadHTMLString(offline, baseURL: nil)
+#else
+            web?.loadHTMLString(document, baseURL: model.address.url)
+#endif
         }
 
         func update(dark: Bool, revision: Int, focusRevision: Int) {

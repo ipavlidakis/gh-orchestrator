@@ -65,7 +65,14 @@ actor BackendXPCClient {
                 publicKey: privateKey.publicKey.rawRepresentation
             )
             let verification = Task {
-                let bytes = try await channel.hello(BackendXPCCodec.encode(hello, limit: BackendXPCCodec.maximumHelloBytes))
+                let encoded = try BackendXPCCodec.encode(hello, limit: BackendXPCCodec.maximumHelloBytes)
+#if BACKEND_NATIVE_PROBE
+                BackendNativeProbeEvents.ipc("appToService", "hello", encoded.count)
+#endif
+                let bytes = try await channel.hello(encoded)
+#if BACKEND_NATIVE_PROBE
+                BackendNativeProbeEvents.ipc("serviceToApp", "hello", bytes.count)
+#endif
                 let reply = try BackendXPCCodec.decode(BackendXPCHelloReply.self, from: bytes, limit: BackendXPCCodec.maximumHelloBytes)
                 guard reply.nonce == hello.nonce else { throw BackendXPCFailure.invalidMessage }
                 guard let version = reply.version, hello.versions.contains(version) else {
@@ -107,7 +114,7 @@ actor BackendXPCClient {
         let response: BackendXPCResponse
         do {
             response = try await withTaskCancellationHandler {
-                let reply = try await current.channel.exchange(bytes)
+                let reply = try await Self.exchange(bytes, operation: operation, on: current.channel)
                 let initial = try verified.seal.decode(BackendXPCResponse.self, from: reply, as: .reply)
                 if case .readTransfer(let transfer) = initial.result {
                     return try await completeTransfer(transfer, reply: initial, request: request, on: current, verified: verified)
@@ -117,7 +124,7 @@ actor BackendXPCClient {
                 Task {
                     let cancel = BackendXPCRequest(id: UUID(), version: verified.peer.version, operation: .cancel(id))
                     if let bytes = try? verified.seal.encode(cancel, as: .request) {
-                        _ = try? await current.channel.exchange(bytes)
+                        _ = try? await Self.exchange(bytes, operation: cancel.operation, on: current.channel)
                     }
                 }
             }
@@ -168,7 +175,7 @@ actor BackendXPCClient {
                 id: UUID(), version: verified.peer.version, operation: .readTransferChunk(request.id, offset: data.count)
             )
             let bytes = try verified.seal.encode(chunk, as: .request)
-            let sealedReply = try await current.channel.exchange(bytes)
+            let sealedReply = try await Self.exchange(bytes, operation: chunk.operation, on: current.channel)
             let response = try verified.seal.decode(BackendXPCResponse.self, from: sealedReply, as: .reply)
             guard response.id == chunk.id, response.version == reply.version, response.incarnation == reply.incarnation else {
                 throw BackendXPCFailure.invalidMessage
@@ -185,6 +192,19 @@ actor BackendXPCClient {
         let response = try BackendXPCCodec.decode(BackendXPCResponse.self, from: data, limit: BackendXPCReadTransfer.maximumResultBytes)
         guard case .read = response.result else { throw BackendXPCFailure.invalidMessage }
         return response
+    }
+
+    nonisolated private static func exchange(
+        _ bytes: Data, operation: BackendXPCOperation, on channel: any BackendXPCChannel
+    ) async throws -> Data {
+#if BACKEND_NATIVE_PROBE
+        BackendNativeProbeEvents.ipc("appToService", operation.probeLabel, bytes.count)
+#endif
+        let reply = try await channel.exchange(bytes)
+#if BACKEND_NATIVE_PROBE
+        BackendNativeProbeEvents.ipc("serviceToApp", operation.probeLabel, reply.count)
+#endif
+        return reply
     }
 
     private func superseded(_ generation: BackendXPCGeneration, peer: BackendXPCPeer) -> Bool {

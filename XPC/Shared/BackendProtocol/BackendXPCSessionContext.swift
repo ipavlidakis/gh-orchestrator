@@ -28,4 +28,10 @@ struct BackendXPCSessionContext: Sendable {
             accessToken: material.accessToken, tokenType: material.tokenType, accessTokenExpirationDate: material.expiresAt
         )
     }
+
+#if BACKEND_NATIVE_PROBE
+    func fixtureEndpoint() throws -> URL? {
+        try session.material(for: account).fixtureEndpoint
+    }
+#endif
 }

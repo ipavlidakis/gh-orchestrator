@@ -113,7 +113,7 @@ final class BackendXPCDashboardDriver: DashboardRefreshDriving {
                case .dashboard(let snapshot) = await feed.snapshot,
                isCurrent(revision, configurationID: configurationID) {
                 settingsChanges.acknowledge(configurationID)
-                try await apply(snapshot, generation: checkpoint.generation, revision: revision, configurationID: configurationID)
+                try await apply(snapshot, checkpoint: checkpoint, revision: revision, configurationID: configurationID)
             }
         } catch {
             guard isCurrent(revision, configurationID: configurationID) else { return false }
@@ -130,7 +130,7 @@ final class BackendXPCDashboardDriver: DashboardRefreshDriving {
     }
 
     private func apply(
-        _ snapshot: BackendXPCDashboardSnapshot, generation: BackendXPCGeneration, revision: Int, configurationID: UUID
+        _ snapshot: BackendXPCDashboardSnapshot, checkpoint: BackendXPCCursor, revision: Int, configurationID: UUID
     ) async throws {
         guard let settings else { return }
         switch snapshot {
@@ -139,12 +139,17 @@ final class BackendXPCDashboardDriver: DashboardRefreshDriving {
         case .throttled(_, let throttle): onUpdate?(.failed(BackendXPCFailure.throttled(throttle).localizedDescription))
         case .signedOut: report(BackendXPCFailure.signedOut)
         case .empty, .ready, .partial:
-            await projection.replace(snapshot, generation: generation)
+            await projection.replace(snapshot, generation: checkpoint.generation)
             let filter = DashboardFilter(
                 pullRequestScope: settings.dashboardPullRequestScope, focusedRepositoryID: settings.dashboardFocusedRepositoryID
             )
             let result = try await dataSource.loadDashboard(for: settings, filter: filter)
-            if isCurrent(revision, configurationID: configurationID) { onUpdate?(.loaded(result, scope: filter.pullRequestScope)) }
+            if isCurrent(revision, configurationID: configurationID) {
+                onUpdate?(.loaded(result, scope: filter.pullRequestScope))
+#if BACKEND_NATIVE_PROBE
+                BackendNativeProbeEvents.dashboardApplied(checkpoint, rows: snapshot.rows.count)
+#endif
+            }
         }
     }
 
