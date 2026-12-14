@@ -36,6 +36,9 @@ Your app or CLI opens the browser during sign-in, schedules polls, and stores th
 
 - ``PullRequestAddress``
 - ``GitHubClient/pullRequest(_:checksAfter:)``
+- ``GitHubClient/pullRequestSummary(_:)``
+- ``GitHubClient/pullRequestChecks(_:after:)``
+- ``GitHubClient/invalidatePullRequestReads(_:resources:)``
 - ``GitHubClient/listPullRequestSnapshots(for:scope:queryLimits:)``
 - ``GitHubClient/pullRequestDiff(_:after:)``
 - ``GitHubClient/addPullRequestComment(pullRequestID:body:)``

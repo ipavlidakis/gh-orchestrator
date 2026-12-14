@@ -3,6 +3,12 @@ public struct PRPageInfo: Decodable, Equatable, Sendable {
     public let hasNextPage: Bool
     public let endCursor: String?
 
+    /// Creates pagination metadata for a connection.
+    public init(hasNextPage: Bool, endCursor: String?) {
+        self.hasNextPage = hasNextPage
+        self.endCursor = endCursor
+    }
+
     /// Returns the next cursor, or `nil` at the final page.
     ///
     /// - Parameter after: The cursor used to request the current page.

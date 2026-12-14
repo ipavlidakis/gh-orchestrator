@@ -38,6 +38,12 @@ final class PRDiffModel {
     private(set) var selection: PRDiffLineSelection?
     var composerPresented = false
     private var commentDrafts: [PRDiffLineSelection: String] = [:]
+    private var uncertainComments: [PRDiffLineSelection: PRCommentConfirmation] = [:]
+    var awaitingCommentConfirmation: Bool { commentSelection.map { uncertainComments[$0] != nil } ?? false }
+    var canPostComment: Bool {
+        !postingComment && !awaitingCommentConfirmation && commentRevision != nil && commentRevision == snapshotRevision &&
+        !commentDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
     var commentDraft: String {
         get { commentSelection.flatMap { commentDrafts[$0] } ?? "" }
         set { if let commentSelection { commentDrafts[commentSelection] = newValue } }
@@ -50,6 +56,10 @@ final class PRDiffModel {
     private var wantsPatches = false
     private var commentRevision: PRDiffRevision?
     private var snapshotRevision: PRDiffRevision?
+    private var previousRevision: PRDiffRevision?
+    private var refreshCatalog = false
+    @ObservationIgnored private var catalogCursors: [String: String?] = [:]
+    @ObservationIgnored var onLineComment: (@MainActor () -> Void)?
     @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var generation = UUID()
     var isWriting: Bool { !pending.isEmpty || postingComment }
@@ -78,9 +88,13 @@ final class PRDiffModel {
     }
 
     func reset() {
+        if started {
+            previousRevision = snapshotRevision ?? previousRevision
+            refreshCatalog = true
+        }
         cancel(); files = []; patches = []; viewed = []; collapsed = []; errors = [:]; renderErrors = [:]
         snapshotRevision = nil; total = 0; nextPatchPage = 1; patchBytes = 0; started = false; dataRevision += 1; loadRevision += 1
-        selection = nil; composerPresented = false; commentSelection = nil; commentRevision = nil; visiblePath = nil; focusedThreadID = nil
+        catalogCursors = [:]
     }
 
     func refresh() {
@@ -104,6 +118,9 @@ final class PRDiffModel {
         tasks["Files"] = Task { [weak self] in
             guard let self else { return }
             do {
+                if refreshCatalog { await service.invalidateFiles(address) }
+                try Task.checkCancellation()
+                refreshCatalog = false
                 var cursor: String?, seenCursors: Set<String> = [], seenPaths: Set<String> = []
                 repeat {
                     let page = try await service.diffSnapshot(address, after: cursor)
@@ -114,8 +131,14 @@ final class PRDiffModel {
                         rejectChangedRevision()
                         return
                     }
+                    if isFirstPage, let previousRevision, previousRevision != page.revision {
+                        selection = nil
+                        if composerPresented { errors["Comment"] = changedPR().localizedDescription }
+                    }
+                    previousRevision = nil
                     snapshotRevision = page.revision; total = page.changedFiles
                     let added = Array(page.files.nodes.filter { seenPaths.insert($0.path).inserted }.prefix(3_000 - files.count))
+                    for file in added { catalogCursors.updateValue(cursor, forKey: file.path) }
                     files += added
                     let alreadyViewed = added.filter(\.isViewed).map(\.path)
                     viewed.formUnion(alreadyViewed); collapsed.formUnion(alreadyViewed)
@@ -249,15 +272,46 @@ final class PRDiffModel {
     }
 
     func postComment() {
-        guard let selection = commentSelection, let expected = commentRevision, !postingComment, !commentDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard canPostComment, let selection = commentSelection, let expected = commentRevision else { return }
         let body = commentDraft, token = generation
+        let confirmation = PRCommentConfirmation(body: body, started: .now, knownIDs: Set([postedComment?.id].compactMap { $0 }))
         postingComment = true; errors["Comment"] = nil
         tasks["Comment"] = Task { [weak self] in
             guard let self else { return }
             do {
                 let comment = try await service.addLineComment(address, selection: selection, body: body, expected: expected)
                 guard generation == token, !Task.isCancelled else { return }
-                postedComment = comment; commentDraft = ""; composerPresented = false
+                applyLineComment(comment, selection: selection, body: body)
+            } catch {
+                guard generation == token, !Task.isCancelled else { return }
+                errors["Comment"] = error.localizedDescription
+                if error is PRWriteUnconfirmed || error is CancellationError {
+                    uncertainComments[selection] = confirmation
+                    try? await recoverLineComment(selection, confirmation: confirmation)
+                    guard generation == token, !Task.isCancelled else { return }
+                    if uncertainComments[selection] != nil {
+                        errors["Comment"] = unconfirmedLineCommentMessage
+                        onLineComment?()
+                    }
+                }
+            }
+            postingComment = false; tasks["Comment"] = nil
+        }
+    }
+
+    private var unconfirmedLineCommentMessage: String {
+        "GitHub may have posted this line comment. Check for the posted comment before sending again. Your draft is still here."
+    }
+
+    func checkCommentConfirmation() {
+        guard !postingComment, let selection = commentSelection, let pending = uncertainComments[selection] else { return }
+        let token = generation
+        postingComment = true
+        tasks["Comment"] = Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await recoverLineComment(selection, confirmation: pending)
+                if uncertainComments[selection] != nil { errors["Comment"] = unconfirmedLineCommentMessage }
             } catch {
                 guard generation == token, !Task.isCancelled else { return }
                 errors["Comment"] = error.localizedDescription
@@ -266,8 +320,32 @@ final class PRDiffModel {
         }
     }
 
+    private func recoverLineComment(_ selection: PRDiffLineSelection, confirmation: PRCommentConfirmation) async throws {
+        let threads = try await service.recentReviewThreads(address)
+        try Task.checkCancellation()
+        let matching = threads.filter {
+            $0.path == selection.path && ($0.line ?? $0.originalLine) == selection.end &&
+            $0.diffSide == selection.endSide.rawValue &&
+            (!selection.isRange || ($0.startLine == selection.start && $0.startDiffSide == selection.startSide.rawValue))
+        }
+        if let comment = confirmation.match(in: matching.flatMap(\.comments.nodes)) {
+            applyLineComment(comment, selection: selection, body: confirmation.body)
+        }
+    }
+
+    private func applyLineComment(_ comment: PRComment, selection: PRDiffLineSelection, body: String) {
+        postedComment = comment
+        uncertainComments[selection] = nil
+        errors["Comment"] = nil
+        if commentDrafts[selection] == body {
+            commentDrafts[selection] = nil
+            if commentSelection == selection { composerPresented = false }
+        }
+        onLineComment?()
+    }
+
     func setViewed(_ path: String, _ value: Bool) {
-        guard let expected = snapshotRevision, files.contains(where: { $0.path == path }), !pending.contains(path), viewed.contains(path) != value else { return }
+        guard let expected = snapshotRevision, let cursor = catalogCursors[path], !pending.contains(path), viewed.contains(path) != value else { return }
         pending.insert(path); errors[path] = nil; stateRevision += 1
         let token = generation
         tasks[path] = Task { [weak self] in
@@ -275,14 +353,34 @@ final class PRDiffModel {
             do {
                 try await service.setFileViewed(address, path: path, viewed: value, expected: expected)
                 guard generation == token, !Task.isCancelled else { return }
-                if value { viewed.insert(path); collapsed.insert(path); if path == selectedPath { selection = nil } }
-                else { viewed.remove(path); collapsed.remove(path) }
+                applyViewed(value, at: path)
             } catch {
                 guard generation == token, !Task.isCancelled else { return }
                 errors[path] = error.localizedDescription
             }
+            do {
+                await service.invalidateViewedFilePage(address, after: cursor)
+                let page = try await service.diffSnapshot(address, after: cursor)
+                guard generation == token, !Task.isCancelled else { return }
+                guard page.revision == expected, let file = page.files.nodes.first(where: { $0.path == path }) else { throw changedPR() }
+                if file.isViewed != viewed.contains(path) { applyViewed(file.isViewed, at: path) }
+                if file.isViewed == value { errors[path] = nil }
+            } catch {
+                guard generation == token, !Task.isCancelled else { return }
+                if errors[path] == nil { errors[path] = error.localizedDescription }
+            }
             pending.remove(path); tasks[path] = nil; stateRevision += 1
         }
+    }
+
+    private func applyViewed(_ value: Bool, at path: String) {
+        if value {
+            viewed.insert(path); collapsed.insert(path)
+            if path == selectedPath { selection = nil }
+        } else {
+            viewed.remove(path); collapsed.remove(path)
+        }
+        stateRevision += 1
     }
 
     private func changedPR() -> GitHubAPIClientError { .invalidResponse(message: "This PR changed on GitHub. Refresh files to load the current diff.") }

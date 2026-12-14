@@ -78,7 +78,7 @@ private struct MarketingPRService: PullRequestDetailLoading, PullRequestDiffLoad
     private static let date = "2026-10-11T18:00:00Z"
     private static let files = [path, "Sources/Audio/AudioController.swift", "Tests/Audio/CallAudioSessionTests.swift", "CHANGELOG.md"]
 
-    func summary(_ address: PullRequestAddress, checksAfter: String?) async throws -> PRSummary {
+    func summary(_ address: PullRequestAddress) async throws -> PRSummary {
         try decode([
             "id": "PR-42", "title": "Prepare audio before joining a call", "body": "Activate the audio session before microphone capture starts.",
             "bodyHTML": "<h2>Summary</h2><p>Prepare the audio session <strong>before microphone capture starts</strong>, so the first frames are ready when you join a call.</p><ul><li>Activate the session before starting capture.</li><li>Preserve cancellation when a join is interrupted.</li><li>Add regression coverage for repeated joins.</li></ul><h2>Validation</h2><p>Audio session tests and the macOS build pass. Verified joining, leaving and rejoining a call.</p>",
@@ -88,6 +88,13 @@ private struct MarketingPRService: PullRequestDetailLoading, PullRequestDiffLoad
             "reviewRequests": ["nodes": [["id": "request-1", "requestedReviewer": Self.reviewer]], "pageInfo": ["hasNextPage": false]],
             "commits": ["totalCount": 2, "nodes": [["commit": ["statusCheckRollup": ["contexts": ["nodes": ["Build macOS", "Audio session tests", "Code review"].map { ["name": $0, "status": "COMPLETED", "conclusion": "SUCCESS"] }, "pageInfo": ["hasNextPage": false]]]]]]]
         ])
+    }
+
+    func checks(_ address: PullRequestAddress, after: String?) async throws -> PRCheckPage {
+        let result = try await summary(address)
+        return PRCheckPage(headRefOid: result.headRefOid, checks: PRConnection(
+            nodes: result.checks, pageInfo: result.checksPageInfo ?? PRPageInfo(hasNextPage: false, endCursor: nil)
+        ))
     }
 
     func activity(_ address: PullRequestAddress, after: String?) async throws -> PRConnection<PRActivity> {

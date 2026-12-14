@@ -3,8 +3,24 @@ import GitHubCore
 struct GitHubCorePullRequestDetailService: PullRequestDetailLoading, PullRequestDiffLoading {
     let client: GitHubClient
 
-    func summary(_ address: PullRequestAddress, checksAfter: String?) async throws -> PRSummary {
-        try await client.pullRequest(address, checksAfter: checksAfter)
+    func summary(_ address: PullRequestAddress) async throws -> PRSummary {
+        try await client.pullRequestSummary(address)
+    }
+
+    func checks(_ address: PullRequestAddress, after: String?) async throws -> PRCheckPage {
+        try await client.pullRequestChecks(address, after: after)
+    }
+
+    func invalidate(_ address: PullRequestAddress, resources: Set<PRReadResource>) async {
+        await client.invalidatePullRequestReads(address, resources: resources)
+    }
+
+    func invalidateFiles(_ address: PullRequestAddress) async {
+        await invalidate(address, resources: [.fileCatalog, .filePatches])
+    }
+
+    func invalidateViewedFilePage(_ address: PullRequestAddress, after: String?) async {
+        await invalidate(address, resources: [.fileCatalogPage(after: after)])
     }
 
     func activity(_ address: PullRequestAddress, after: String?) async throws -> PRConnection<PRActivity> {
@@ -17,6 +33,14 @@ struct GitHubCorePullRequestDetailService: PullRequestDetailLoading, PullRequest
 
     func replies(threadID: String, after: String?) async throws -> PRConnection<PRComment> {
         try await client.reviewThreadReplies(threadID: threadID, after: after)
+    }
+
+    func recentComments(_ address: PullRequestAddress, threadID: String?) async throws -> [PRComment] {
+        try await client.recentPullRequestComments(address, threadID: threadID)
+    }
+
+    func recentReviewThreads(_ address: PullRequestAddress) async throws -> [PRThread] {
+        try await client.recentPullRequestReviewThreads(address)
     }
 
     func addComment(pullRequestID: String, body: String) async throws -> PRComment {

@@ -29,8 +29,9 @@ extension GitHubClient {
         body: String,
         expected: PRDiffRevision
     ) async throws -> PRComment {
+        let pinned = try await pinnedForPullRequestWrite()
         guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw GitHubAPIClientError.invalidResponse(message: "Write a comment before posting.") }
-        let current = try await pullRequestDiffRevision(address)
+        let current = try await pinned.pullRequestDiffWritePreflight(address)
         guard current == expected else { throw GitHubAPIClientError.invalidResponse(message: "This PR changed on GitHub. Refresh the diff before posting a line comment.") }
         try Task.checkCancellation()
         struct Thread: Encodable { let path: String; let line: Int; let side: PRDiffLineSelection.Side; let startLine: Int?; let startSide: PRDiffLineSelection.Side?; let body: String }
@@ -41,7 +42,7 @@ extension GitHubClient {
         struct Review: Decodable { let state: String; let comments: Comments }
         struct Comments: Decodable { let nodes: [PRComment] }
         let thread = Thread(path: selection.path, line: selection.end, side: selection.endSide, startLine: selection.isRange ? selection.start : nil, startSide: selection.isRange ? selection.startSide : nil, body: body)
-        let result: Result = try await api.graphQLMutation(operation: "addPullRequestLineComment", query: """
+        let result: Result = try await pinned.mutatePullRequest(operation: "addPullRequestLineComment", query: """
         mutation PRDiffComment($input: AddPullRequestReviewInput!) {
           addPullRequestReview(input: $input) { pullRequestReview { state comments(first: 1) { nodes { \(PullRequestGraphQLFields.reviewCommentFields) } } } }
         }
@@ -77,7 +78,8 @@ extension GitHubClient {
         viewed: Bool,
         expected: PRDiffRevision
     ) async throws {
-        let current = try await pullRequestDiffRevision(address)
+        let pinned = try await pinnedForPullRequestWrite()
+        let current = try await pinned.pullRequestDiffWritePreflight(address)
         guard current == expected else { throw GitHubAPIClientError.invalidResponse(message: "This PR changed on GitHub. Refresh files before marking them viewed.") }
         try Task.checkCancellation()
         struct Input: Encodable { let pullRequestId: String; let path: String }
@@ -86,11 +88,17 @@ extension GitHubClient {
         struct Payload: Decodable { let pullRequest: PRDiffRevision? }
         let mutation = viewed ? "markFileAsViewed" : "unmarkFileAsViewed"
         let inputType = viewed ? "MarkFileAsViewedInput" : "UnmarkFileAsViewedInput"
-        let result: Result = try await api.graphQLMutation(operation: "setPullRequestFileViewed", query: """
+        let result: Result = try await pinned.mutatePullRequest(operation: "setPullRequestFileViewed", query: """
         mutation PRFileViewed($input: \(inputType)!) {
           action: \(mutation)(input: $input) { pullRequest { id baseRefOid headRefOid } }
         }
         """, variables: Variables(input: Input(pullRequestId: expected.id, path: path)))
         guard result.action?.pullRequest == expected else { throw missingPullRequestMutation() }
+    }
+
+    private func pullRequestDiffWritePreflight(_ address: PullRequestAddress) async throws -> PRDiffRevision {
+        let operation = "pullRequestDiffWritePreflight"
+        await invalidatePullRequestPreflight(address, operation: operation)
+        return try await fetchPullRequest(address, after: nil, operation: operation, fields: "id baseRefOid headRefOid")
     }
 }

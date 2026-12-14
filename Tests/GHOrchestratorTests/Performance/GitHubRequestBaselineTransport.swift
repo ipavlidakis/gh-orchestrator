@@ -75,7 +75,8 @@ actor GitHubRequestBaselineTransport: GitHubHTTPTransport {
             if payload.query.contains("headRefOid reviewThreads") { return .dashboardComments }
             if payload.query.contains("timelineItems(first:") { return .activity }
             if payload.query.contains("reviewThreads(first:") { return .threads }
-            if payload.query.contains("contexts(first:") { return .summary }
+            if payload.query.contains("contexts(first:") { return payload.after == "checks-next" ? .checksNext : .checksFirst }
+            if payload.query.contains("viewerCanUpdate title body bodyHTML") { return .summary }
             if payload.query.contains("files(first:") {
                 return payload.after == "catalog-next" ? .catalogNext : .catalogFirst
             }
@@ -108,7 +109,7 @@ actor GitHubRequestBaselineTransport: GitHubHTTPTransport {
         case dashboardCheckRuns, dashboardCommitStatus, dashboardWorkflowRuns
         case notificationOpen, notificationApproved
         case completedJobsFirst, completedJobsNext, activeJobs
-        case summary, activity, threads, catalogFirst, catalogNext, patchesFirst, patchesNext, revision
+        case summary, checksFirst, checksNext, activity, threads, catalogFirst, catalogNext, patchesFirst, patchesNext, revision
 
         var isSearch: Bool {
             switch self {
@@ -148,7 +149,7 @@ actor GitHubRequestBaselineTransport: GitHubHTTPTransport {
             "id": "fixture-pr", "title": "Fixture PR", "body": "Description", "bodyHTML": "<p>Description</p>",
             "state": "OPEN", "isDraft": false, "createdAt": date, "headRefName": "feature", "baseRefName": "main",
             "additions": 101, "deletions": 101, "mergeable": "MERGEABLE",
-            "commits": ["nodes": [["commit": ["statusCheckRollup": ["contexts": connection([check(run: 10)])]]]]],
+            "commits": ["totalCount": 1], "headRefOid": revision["headRefOid"]!,
         ]
         let payloads: [Route: Any] = [
             .searchFirst: search(1...50, next: "search-next"),
@@ -183,6 +184,8 @@ actor GitHubRequestBaselineTransport: GitHubHTTPTransport {
             .completedJobsNext: ["total_count": 31, "jobs": [job(31)]],
             .activeJobs: ["total_count": 1, "jobs": [job(32, active: true)]],
             .summary: detail(summary),
+            .checksFirst: checkPage(run: 10, next: "checks-next"),
+            .checksNext: checkPage(run: 20),
             .activity: detail(["timelineItems": connection([comment])]),
             .threads: detail(["reviewThreads": connection([thread])]),
             .catalogFirst: catalog(1...100, next: "catalog-next"),
@@ -192,6 +195,13 @@ actor GitHubRequestBaselineTransport: GitHubHTTPTransport {
             .revision: detail(revision),
         ]
         return try payloads.mapValues { try JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys]) }
+    }
+
+    private static func checkPage(run: Int, next: String? = nil) -> [String: Any] {
+        detail([
+            "headRefOid": revision["headRefOid"]!,
+            "commits": ["nodes": [["commit": ["statusCheckRollup": ["contexts": connection([check(run: run)], next: next)]]]]],
+        ])
     }
 
     private static let dashboardHead = String(repeating: "a", count: 40)

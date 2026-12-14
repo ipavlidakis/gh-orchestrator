@@ -7,9 +7,13 @@ extension GitHubClient {
     /// - Throws: ``GitHubAPIClientError`` if the pull request changed, the action is unavailable,
     ///   or GitHub rejects or fails to confirm the action.
     public func mergePullRequest(_ address: PullRequestAddress, request: PRMergeRequest) async throws -> PRMergeUpdate {
-        let current = try await pullRequest(address)
+        let pinned = try await pinnedForPullRequestWrite()
+        let current = try await pinned.pullRequestWritePreflight(address)
         guard let id = current.id, !id.isEmpty, !request.expectedHeadOID.isEmpty, current.headRefOid == request.expectedHeadOID, current.baseRefName == request.expectedBaseRefName else {
             throw GitHubAPIClientError.invalidResponse(message: "The pull request head or base branch changed. Refresh and review it before confirming again.")
+        }
+        if isConfirmed(current.state, autoMerge: current.autoMergeRequest, for: request) {
+            return PRMergeUpdate(id: id, state: current.state, autoMergeRequest: current.autoMergeRequest)
         }
         let mutation: String, inputType: String, permitted: Bool
         switch request.action {
@@ -29,19 +33,21 @@ extension GitHubClient {
         struct Result: Decodable { let action: Payload? }
         struct Payload: Decodable { let pullRequest: PRMergeUpdate? }
         let disabling = request.action == .disableAutoMerge
-        let result: Result = try await api.graphQLMutation(operation: mutation, query: """
+        let result: Result = try await pinned.mutatePullRequest(operation: mutation, query: """
         mutation PRMerge($input: \(inputType)!) {
           action: \(mutation)(input: $input) { pullRequest { id state autoMergeRequest { mergeMethod } } }
         }
         """, variables: Variables(input: Input(pullRequestId: id, mergeMethod: disabling ? nil : request.method, expectedHeadOid: disabling ? nil : request.expectedHeadOID)))
         guard let updated = result.action?.pullRequest, updated.id == id else { throw missingPullRequestMutation() }
-        let confirmed: Bool
-        switch request.action {
-        case .merge: confirmed = updated.state == "MERGED"
-        case .enableAutoMerge: confirmed = updated.state == "MERGED" || (updated.state == "OPEN" && updated.autoMergeRequest?.mergeMethod == request.method)
-        case .disableAutoMerge: confirmed = updated.state == "OPEN" && updated.autoMergeRequest == nil
-        }
-        guard confirmed else { throw missingPullRequestMutation() }
+        guard isConfirmed(updated.state, autoMerge: updated.autoMergeRequest, for: request) else { throw missingPullRequestMutation() }
         return updated
+    }
+
+    private func isConfirmed(_ state: String, autoMerge: PRAutoMergeRequest?, for request: PRMergeRequest) -> Bool {
+        switch request.action {
+        case .merge: state == "MERGED"
+        case .enableAutoMerge: state == "MERGED" || (state == "OPEN" && autoMerge?.mergeMethod == request.method)
+        case .disableAutoMerge: state == "OPEN" && autoMerge == nil
+        }
     }
 }

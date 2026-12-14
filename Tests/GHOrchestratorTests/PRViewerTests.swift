@@ -652,7 +652,7 @@ final class PRViewerTests: XCTestCase {
         model.cancel()
         try await service.completeFirst(title: "After close")
         try await Task.sleep(for: .milliseconds(30))
-        XCTAssertNil(model.summary)
+        XCTAssertEqual(model.summary?.title, "Current response")
         XCTAssertTrue(model.loading.isEmpty)
     }
 
@@ -1197,8 +1197,9 @@ struct PRViewerFixtureService: PullRequestDetailLoading {
     var diffThreadPath = "Sources/Video.SWIFT"
     var pagedDiffs: PRDiffPagedFixtureService? = nil
     var deletionRecorder: PRViewerDeletionRecorder? = nil
+    private let server = PRViewerFixtureWrites()
 
-    func summary(_ address: PullRequestAddress, checksAfter: String?) async throws -> PRSummary {
+    func summary(_ address: PullRequestAddress) async throws -> PRSummary {
         var result = try Self.makeSummary(title: title, completedChecksOnly: completedChecksOnly, mergeable: mergeable, state: state, descriptionTasks: descriptionTasks, canUpdateDescription: canUpdateDescription, headRefName: headRefName, isDraft: isDraft, mergeBlocked: mergeBlocked)
         if let update = await mergeRecorder?.result { result.state = update.state; result.autoMergeRequest = update.autoMergeRequest }
         if teamReviewRequest {
@@ -1208,6 +1209,13 @@ struct PRViewerFixtureService: PullRequestDetailLoading {
             result.body = String(repeating: "A paragraph in the long PR description.\n\n", count: 150) + result.body
             result.bodyHTML = String(repeating: "<p>A paragraph in the long PR description.</p>", count: 150) + (result.bodyHTML ?? "")
         }
+        if let text = await server.text {
+            result.title = text.title; result.body = text.body; result.bodyHTML = text.bodyHTML
+        }
+        if let description = await server.description {
+            result.body = description.body; result.bodyHTML = description.bodyHTML
+        }
+        if let reviewers = await server.reviewers { result.reviewRequests = reviewers.reviewRequests }
         return result
     }
 
@@ -1248,6 +1256,13 @@ struct PRViewerFixtureService: PullRequestDetailLoading {
         return try decode(payload)
     }
 
+    func checks(_ address: PullRequestAddress, after: String?) async throws -> PRCheckPage {
+        let result = try await summary(address)
+        return PRCheckPage(headRefOid: result.headRefOid, checks: PRConnection(
+            nodes: result.checks, pageInfo: result.checksPageInfo ?? PRPageInfo(hasNextPage: false, endCursor: nil)
+        ))
+    }
+
     func activity(_ address: PullRequestAddress, after: String?) async throws -> PRConnection<PRActivity> {
         let indices = after == nil ? Array(0..<eventCount) : [eventCount]
         var nodes: [[String: Any]] = []
@@ -1283,10 +1298,21 @@ struct PRViewerFixtureService: PullRequestDetailLoading {
             nodes.append(node)
         }
         let pageInfo: [String: Any] = after == nil ? ["hasNextPage": true, "endCursor": "page-2"] : ["hasNextPage": false]
-        return try Self.decode(["nodes": nodes, "pageInfo": pageInfo])
+        let page: PRConnection<PRActivity> = try Self.decode(["nodes": nodes, "pageInfo": pageInfo])
+        let reactions = await server.reactions
+        let entries = page.nodes.map { entry in
+            var entry = entry
+            if let result = reactions[entry.id] { entry.reactionGroups = result.reactionGroups }
+            return entry
+        }
+        return PRConnection(nodes: entries, pageInfo: page.pageInfo)
     }
 
     func threads(_ address: PullRequestAddress, after: String?) async throws -> PRConnection<PRThread> {
+        try await threadPage()
+    }
+
+    private func threadPage() async throws -> PRConnection<PRThread> {
         if diffReviewThreads {
             let nodes: [[String: Any]] = (0..<3).map { index in
                 ["id": "thread-\(index + 1)", "path": diffThreadPath, "line": index == 2 ? NSNull() : index == 1 ? 5_500 : 42,
@@ -1300,11 +1326,31 @@ struct PRViewerFixtureService: PullRequestDetailLoading {
             ["id": "thread-\(index + 1)", "path": "Sources/Audio/CallAudioSession.swift", "line": 586 + index, "isResolved": false, "isOutdated": false, "viewerCanReply": true, "viewerCanResolve": true, "viewerCanUnresolve": false,
              "comments": ["nodes": [Self.comment(index * 3, body: threadBody, reviewID: "event-1"), Self.comment(index * 3 + 1, body: "The final transport must be ready before capture starts.")], "pageInfo": ["hasNextPage": true, "endCursor": "reply-page-2"]]]
         }
-        return try Self.decode(["nodes": nodes, "pageInfo": ["hasNextPage": false]])
+        let page: PRConnection<PRThread> = try Self.decode(["nodes": nodes, "pageInfo": ["hasNextPage": false]])
+        let resolutions = await server.resolutions
+        let threads = page.nodes.map { thread in
+            var thread = thread
+            if let result = resolutions[thread.id] {
+                thread.isResolved = result.isResolved
+                thread.viewerCanResolve = result.viewerCanResolve
+                thread.viewerCanUnresolve = result.viewerCanUnresolve
+            }
+            return thread
+        }
+        return PRConnection(nodes: threads, pageInfo: page.pageInfo)
     }
 
     func replies(threadID: String, after: String?) async throws -> PRConnection<PRComment> {
-        try Self.decode(["nodes": [Self.comment(2, body: "A later reply")], "pageInfo": ["hasNextPage": false]])
+        let later: PRConnection<PRComment> = try Self.decode(["nodes": [Self.comment(2, body: "A later reply")], "pageInfo": ["hasNextPage": false]])
+        let first = after == nil ? try await threadPage().nodes.first(where: { $0.id == threadID })?.comments.nodes ?? [] : []
+        let reactions = await server.reactions
+        let replies = await server.replies[threadID] ?? []
+        let comments = (first + later.nodes + replies).map { comment in
+            var comment = comment
+            if let result = reactions[comment.id] { comment.reactionGroups = result.reactionGroups }
+            return comment
+        }
+        return PRConnection(nodes: comments, pageInfo: later.pageInfo)
     }
 
     func addComment(pullRequestID: String, body: String) async throws -> PRComment {
@@ -1314,20 +1360,26 @@ struct PRViewerFixtureService: PullRequestDetailLoading {
         if failReply { throw GitHubAPIClientError.invalidResponse(message: "Could not post reply") }
         var result = Self.comment(98, body: body)
         if body == "Ready 👍🏽 👩‍💻 🇬🇷 👨‍👩‍👧‍👦 :rocket:" { result["bodyHTML"] = "<p dir=\"auto\">Ready 👍🏽 👩‍💻 🇬🇷 👨‍👩‍👧‍👦 🚀</p>" }
-        return try Self.decode(result)
+        let comment: PRComment = try Self.decode(result)
+        await server.record(comment, threadID: threadID)
+        return comment
     }
     func deleteComment(commentID: String) async throws {
         try await XCTUnwrap(deletionRecorder).delete(commentID)
     }
     func setResolved(threadID: String, resolved: Bool) async throws -> PRThreadResolution {
-        try Self.decode(["id": threadID, "isResolved": resolved, "viewerCanResolve": !resolved, "viewerCanUnresolve": resolved])
+        let result: PRThreadResolution = try Self.decode(["id": threadID, "isResolved": resolved, "viewerCanResolve": !resolved, "viewerCanUnresolve": resolved])
+        await server.record(result)
+        return result
     }
 
     func setReaction(subjectID: String, content: PRReactionContent, added: Bool) async throws -> PRReactionSubject {
         await reactionRecorder?.record(content)
         try await Task.sleep(for: .milliseconds(30))
         if failReaction { throw GitHubAPIClientError.invalidResponse(message: "Could not update reaction") }
-        return try Self.decode(["id": subjectID, "viewerCanReact": true, "reactionGroups": [["content": content.rawValue, "viewerHasReacted": added, "reactors": ["totalCount": added ? 3 : 2]]]])
+        let result: PRReactionSubject = try Self.decode(["id": subjectID, "viewerCanReact": true, "reactionGroups": [["content": content.rawValue, "viewerHasReacted": added, "reactors": ["totalCount": added ? 3 : 2]]]])
+        await server.record(result)
+        return result
     }
 
     func setDescriptionTask(_ address: PullRequestAddress, offset: Int, checked: Bool, expectedBody: String) async throws -> PRDescriptionUpdate {
@@ -1335,14 +1387,18 @@ struct PRViewerFixtureService: PullRequestDetailLoading {
         try await Task.sleep(for: .milliseconds(100))
         if failDescription { throw GitHubAPIClientError.invalidResponse(message: "Could not update description") }
         let prefix = longDescription ? String(repeating: "<p>A paragraph in the long PR description.</p>", count: 150) : ""
-        return try Self.decode(["id": "PR-42", "body": (expectedBody as NSString).replacingCharacters(in: NSRange(location: offset, length: 1), with: checked ? "x" : " "), "bodyHTML": prefix + "<h2>Checklist</h2><ul><li class='task-list-item'><input type='checkbox' \(checked ? "checked" : "") disabled> Ship <strong>safely</strong></li><li class='task-list-item'><input type='checkbox' checked disabled> Keep <code>code</code> and 👩‍💻</li></ul>"])
+        let result: PRDescriptionUpdate = try Self.decode(["id": "PR-42", "body": (expectedBody as NSString).replacingCharacters(in: NSRange(location: offset, length: 1), with: checked ? "x" : " "), "bodyHTML": prefix + "<h2>Checklist</h2><ul><li class='task-list-item'><input type='checkbox' \(checked ? "checked" : "") disabled> Ship <strong>safely</strong></li><li class='task-list-item'><input type='checkbox' checked disabled> Keep <code>code</code> and 👩‍💻</li></ul>"])
+        await server.record(result)
+        return result
     }
 
     func updateText(_ address: PullRequestAddress, title: String, body: String, expectedTitle: String, expectedBody: String) async throws -> PRTextUpdate {
         await editRecorder?.record(title: title, body: body, expectedTitle: expectedTitle, expectedBody: expectedBody)
         try await Task.sleep(for: .milliseconds(100))
         if failTextUpdate { throw GitHubAPIClientError.invalidResponse(message: "Could not update PR text") }
-        return try Self.decode(["id": "PR-42", "title": title, "body": body, "bodyHTML": "<p>Saved description from GitHub</p>"])
+        let result: PRTextUpdate = try Self.decode(["id": "PR-42", "title": title, "body": body, "bodyHTML": "<p>Saved description from GitHub</p>"])
+        await server.record(result)
+        return result
     }
 
     func reviewers(_ address: PullRequestAddress, query: String, after: String?) async throws -> PRConnection<PRReviewer> {
@@ -1356,7 +1412,9 @@ struct PRViewerFixtureService: PullRequestDetailLoading {
         await editRecorder?.record(userIDs: userIDs)
         try await Task.sleep(for: .milliseconds(100))
         if failReviewRequest { throw GitHubAPIClientError.invalidResponse(message: "Could not request review") }
-        return try Self.decode(["id": "PR-42", "reviewRequests": ["nodes": [["id": "RR1", "requestedReviewer": ["id": "U1", "login": "morgan", "avatarUrl": "https://avatars.githubusercontent.com/u/583231?s=56"]]], "pageInfo": ["hasNextPage": false]]])
+        let result: PRReviewersUpdate = try Self.decode(["id": "PR-42", "reviewRequests": ["nodes": [["id": "RR1", "requestedReviewer": ["id": "U1", "login": "morgan", "avatarUrl": "https://avatars.githubusercontent.com/u/583231?s=56"]]], "pageInfo": ["hasNextPage": false]]])
+        await server.record(result)
+        return result
     }
 
     private static func comment(_ index: Int, body: String, reviewID: String? = nil) -> [String: Any] {
@@ -1373,6 +1431,22 @@ struct PRViewerFixtureService: PullRequestDetailLoading {
         decoder.dateDecodingStrategy = .iso8601
         return try decoder.decode(T.self, from: JSONSerialization.data(withJSONObject: value))
     }
+}
+
+private actor PRViewerFixtureWrites {
+    private(set) var text: PRTextUpdate?
+    private(set) var description: PRDescriptionUpdate?
+    private(set) var reviewers: PRReviewersUpdate?
+    private(set) var reactions: [String: PRReactionSubject] = [:]
+    private(set) var resolutions: [String: PRThreadResolution] = [:]
+    private(set) var replies: [String: [PRComment]] = [:]
+
+    func record(_ result: PRTextUpdate) { text = result; description = nil }
+    func record(_ result: PRDescriptionUpdate) { description = result }
+    func record(_ result: PRReviewersUpdate) { reviewers = result }
+    func record(_ result: PRReactionSubject) { reactions[result.id] = result }
+    func record(_ result: PRThreadResolution) { resolutions[result.id] = result }
+    func record(_ result: PRComment, threadID: String) { replies[threadID, default: []].append(result) }
 }
 
 actor PRViewerReactionRecorder {
@@ -1426,10 +1500,11 @@ private actor DelayedPRViewerService: PullRequestDetailLoading {
     func merge(_ address: PullRequestAddress, request: PRMergeRequest) async throws -> PRMergeUpdate { try await PRViewerFixtureService().merge(address, request: request) }
     private var pending: [CheckedContinuation<PRSummary, Never>] = []
     var waitingCount: Int { pending.count }
-    func summary(_ address: PullRequestAddress, checksAfter: String?) async throws -> PRSummary {
+    func summary(_ address: PullRequestAddress) async throws -> PRSummary {
         await withCheckedContinuation { pending.append($0) }
     }
     func completeFirst(title: String) throws { pending.removeFirst().resume(returning: try PRViewerFixtureService.makeSummary(title: title)) }
+    func checks(_ address: PullRequestAddress, after: String?) async throws -> PRCheckPage { try await PRViewerFixtureService().checks(address, after: after) }
     func activity(_ address: PullRequestAddress, after: String?) async throws -> PRConnection<PRActivity> { try await PRViewerFixtureService().activity(address, after: after) }
     func threads(_ address: PullRequestAddress, after: String?) async throws -> PRConnection<PRThread> { try await PRViewerFixtureService().threads(address, after: after) }
     func replies(threadID: String, after: String?) async throws -> PRConnection<PRComment> { try await PRViewerFixtureService().replies(threadID: threadID, after: after) }

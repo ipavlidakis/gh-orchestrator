@@ -32,24 +32,30 @@ extension GitHubClient {
     /// - Throws: ``GitHubAPIClientError`` if IDs are invalid, the viewer lacks permission,
     ///   or GitHub rejects or fails to confirm the mutation.
     public func requestPullRequestReviewers(_ address: PullRequestAddress, userIDs: [String]) async throws -> PRReviewersUpdate {
+        let pinned = try await pinnedForPullRequestWrite()
         guard !userIDs.isEmpty, userIDs.allSatisfy({ !$0.isEmpty }), Set(userIDs).count == userIDs.count else {
             throw GitHubAPIClientError.invalidResponse(message: "Select reviewers before requesting a review.")
         }
-        let current = try await pullRequest(address)
+        let current = try await pinned.pullRequestWritePreflight(address)
         guard current.viewerCanUpdate == true, let id = current.id else {
             throw GitHubAPIClientError.invalidResponse(message: "You cannot request reviewers for this pull request. Check your repository access on GitHub.")
+        }
+        let alreadyRequested = Set(current.reviewRequests?.nodes.compactMap { $0.requestedReviewer?.id } ?? [])
+        let missing = userIDs.filter { !alreadyRequested.contains($0) }
+        if missing.isEmpty, let requests = current.reviewRequests {
+            return PRReviewersUpdate(id: id, reviewRequests: requests)
         }
         try Task.checkCancellation()
         struct Variables: Encodable { let id: String; let users: [String] }
         struct Result: Decodable { let requestReviews: Payload? }
         struct Payload: Decodable { let pullRequest: PRReviewersUpdate? }
-        let result: Result = try await api.graphQLMutation(operation: "requestPullRequestReviewers", query: """
+        let result: Result = try await pinned.mutatePullRequest(operation: "requestPullRequestReviewers", query: """
         mutation PRRequestReviewers($id: ID!, $users: [ID!]!) {
           requestReviews(input: {pullRequestId: $id, userIds: $users, union: true}) {
             pullRequest { id \(PullRequestGraphQLFields.reviewRequestsFields) }
           }
         }
-        """, variables: Variables(id: id, users: userIDs))
+        """, variables: Variables(id: id, users: missing))
         guard let updated = result.requestReviews?.pullRequest, updated.id == id else { throw missingPullRequestMutation() }
         return updated
     }

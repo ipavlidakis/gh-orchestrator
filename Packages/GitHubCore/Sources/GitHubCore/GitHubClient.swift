@@ -85,6 +85,12 @@ public struct GitHubClient: Sendable {
         return result
     }
 
+    func pinnedForPullRequestWrite() async throws -> Self {
+        var scoped = self
+        scoped.api = try await api.pinCredentials().client
+        return scoped
+    }
+
     /// Returns the GitHub account for the credentials currently supplied by the caller.
     public func authenticatedUser() async throws -> GitHubAuthenticatedUser {
         try await api.authenticatedUser()

@@ -5,6 +5,128 @@ import XCTest
 
 @MainActor
 final class PRViewerGitHubCoreTests: XCTestCase {
+    func testRefreshKeepsDraftAndReadingAnchorWhileCheckPagesStayIndependent() async throws {
+        let transport = PRViewerFixtureTransport()
+        let model = try makeViewer(transport: transport)
+        defer { model.cancel(); Task { await transport.release(.summary) } }
+        model.refresh()
+        try await waitUntil { model.loading.isEmpty && !model.rows.isEmpty }
+        model.compose()
+        model.composerDraft = "Keep this draft"
+        model.focus(rowID: "initial")
+        let initialReads = await transport.reads
+
+        model.loadChecks()
+        try await waitUntil { model.loading.isEmpty }
+        let checkReads = await transport.reads.dropFirst(initialReads.count)
+        XCTAssertEqual(Array(checkReads), ["checks"])
+        XCTAssertEqual(model.activityCursor, "activity-next")
+
+        await transport.holdNextSummary()
+        model.refresh()
+        try await waitUntil { await transport.isWaiting(.summary) }
+        try await waitUntil { model.loading == ["Summary"] }
+        XCTAssertEqual(model.summary?.title, "Fixture PR")
+        XCTAssertEqual(model.checks.map(\.name), ["build", "lint"])
+        XCTAssertEqual(model.activity.map(\.id), ["initial"])
+        XCTAssertEqual(model.focusedRowID, "initial")
+        XCTAssertEqual(model.composerDraft, "Keep this draft")
+        XCTAssertTrue(model.composerPresented)
+        let patchPages = await transport.patchPages
+        XCTAssertEqual(patchPages, [])
+        await transport.release(.summary)
+        try await waitUntil { model.loading.isEmpty }
+    }
+
+    func testCancelledWriteIsReconciledAndAnOlderActivityPageCannotReplaceIt() async throws {
+        let transport = PRViewerFixtureTransport()
+        let model = try makeViewer(transport: transport)
+        defer { model.cancel(); Task { await transport.release(.activity) } }
+        model.refresh()
+        try await waitUntil { model.loading.isEmpty }
+        await transport.holdActivityContinuation()
+        model.loadActivity()
+        try await waitUntil { await transport.isWaiting(.activity) }
+        await transport.loseNextCommentResponse()
+
+        model.compose()
+        model.composerDraft = "Hello **team**"
+        model.submitComment()
+        try await waitUntil { model.loading.isEmpty && model.activity.contains { $0.id == "posted" } }
+        XCTAssertFalse(model.composerPresented)
+        XCTAssertNil(model.errors["Comment"])
+        XCTAssertEqual(model.activityCursor, "activity-next")
+        await transport.release(.activity)
+        try await waitUntil { await transport.finishedHeldActivity }
+        XCTAssertEqual(model.activity.map(\.id), ["initial", "posted"])
+        let writes = await transport.mutations
+        XCTAssertEqual(writes, ["PRComment"])
+    }
+
+    func testUnconfirmedCommentKeepsDraftAndBlocksDuplicateSubmissionUntilFound() async throws {
+        let transport = PRViewerFixtureTransport()
+        let model = try makeViewer(transport: transport)
+        defer { model.cancel() }
+        model.refresh()
+        try await waitUntil { model.loading.isEmpty }
+        await transport.loseNextCommentResponse(hideConfirmation: true)
+        model.compose()
+        model.composerDraft = "Hello **team**"
+        model.submitComment()
+        try await waitUntil { model.loading.isEmpty }
+        XCTAssertTrue(model.composerPresented)
+        XCTAssertTrue(model.awaitingCommentConfirmation)
+        XCTAssertFalse(model.canSubmitComment)
+        XCTAssertEqual(model.composerDraft, "Hello **team**")
+        model.submitComment()
+        let writes = await transport.mutations
+        XCTAssertEqual(writes, ["PRComment"])
+
+        await transport.showConfirmation()
+        model.checkCommentConfirmation()
+        try await waitUntil { model.loading.isEmpty }
+        XCTAssertFalse(model.awaitingCommentConfirmation)
+        XCTAssertFalse(model.composerPresented)
+        XCTAssertEqual(model.composerDraft, "")
+        XCTAssertEqual(model.activity.filter { $0.id == "posted" }.count, 1)
+    }
+
+    func testDeniedCommentRevalidatesPermissionAndKeepsDraftAccessible() async throws {
+        let transport = PRViewerFixtureTransport()
+        let model = try makeViewer(transport: transport)
+        defer { model.cancel() }
+        model.refresh()
+        try await waitUntil { model.loading.isEmpty }
+        await transport.denyNextComment()
+        model.compose()
+        model.composerDraft = "Hello **team**"
+        model.submitComment()
+        try await waitUntil { model.loading.isEmpty }
+        XCTAssertEqual(model.summary?.locked, true)
+        XCTAssertTrue(model.errors["Comment"]?.contains("locked") == true)
+        XCTAssertFalse(model.canSubmitComment)
+        XCTAssertFalse(model.awaitingCommentConfirmation)
+        model.composerPresented = false
+        model.compose()
+        XCTAssertTrue(model.composerPresented)
+        XCTAssertEqual(model.composerDraft, "Hello **team**")
+    }
+
+    func testCheckContinuationRestartsAtNewHeadWithoutReplacingConversation() async throws {
+        let transport = PRViewerFixtureTransport()
+        let model = try makeViewer(transport: transport)
+        defer { model.cancel() }
+        model.refresh()
+        try await waitUntil { model.loading.isEmpty }
+        await transport.changeHead(to: "second-head")
+        model.loadChecks()
+        try await waitUntil { model.loading.isEmpty }
+        XCTAssertEqual(model.checks.map(\.name), ["build"])
+        XCTAssertEqual(model.checksCursor, "checks-next")
+        XCTAssertEqual(model.summary?.headRefOid, "head")
+        XCTAssertEqual(model.activityCursor, "activity-next")
+    }
+
     func testViewerLoadsPagesAndPublishesConfirmedConversationWrites() async throws {
         let transport = PRViewerFixtureTransport()
         let model = try makeViewer(transport: transport)
@@ -30,12 +152,15 @@ final class PRViewerGitHubCoreTests: XCTestCase {
 
         model.compose()
         model.composerDraft = "Hello **team**"
+        let readsBeforeComment = await transport.reads.count
         model.submitComment()
         try await waitUntil { model.loading.isEmpty }
         XCTAssertEqual(model.activity.last?.id, "posted")
         XCTAssertEqual(model.activity.last?.body, "Hello **team**")
         XCTAssertFalse(model.composerPresented)
         XCTAssertTrue(model.canDeleteComment("posted"))
+        let commentReads = await transport.reads.dropFirst(readsBeforeComment)
+        XCTAssertEqual(Array(commentReads), ["activity", "activity"])
 
         model.requestCommentDeletion("posted")
         model.deleteConfirmedComment()
@@ -200,18 +325,37 @@ private struct PRViewerFixtureCredentials: GitHubCredentialSource {
 }
 
 private actor PRViewerFixtureTransport: GitHubHTTPTransport {
-    enum Page: Hashable { case catalog, patches }
+    enum Page: Hashable { case catalog, patches, summary, activity }
 
     private var released: Set<Page> = []
     private var pending: [Page: CheckedContinuation<Void, Never>] = [:]
     private var base = "base"
     private var head = "head"
+    private var targetViewed = true
+    private var gateSummary = false
+    private var gateActivity = false
+    private var loseCommentResponse = false
+    private var hideCommentConfirmation = false
+    private var denyComment = false
+    private var locked = false
+    private var postedAt: Date?
+    private(set) var finishedHeldActivity = false
+    private(set) var reads: [String] = []
     private(set) var mutations: [String] = []
     private(set) var patchPages: [Int] = []
     private(set) var completedPatchPages: [Int] = []
 
     func changeHead(to value: String) { head = value }
     func changeRevision(base: String, head: String) { self.base = base; self.head = head }
+    func holdNextSummary() { gateSummary = true }
+    func holdActivityContinuation() { gateActivity = true }
+    func isWaiting(_ page: Page) -> Bool { pending[page] != nil }
+    func showConfirmation() { hideCommentConfirmation = false }
+    func denyNextComment() { denyComment = true }
+    func loseNextCommentResponse(hideConfirmation: Bool = false) {
+        loseCommentResponse = true
+        hideCommentConfirmation = hideConfirmation
+    }
 
     func release(_ page: Page) {
         released.insert(page)
@@ -260,6 +404,7 @@ private actor PRViewerFixtureTransport: GitHubHTTPTransport {
         }
         if query.hasPrefix("query PRReplies") {
             XCTAssertEqual(variables["id"] as? String, "thread")
+            if after == nil { return ["data": ["node": ["comments": connection([comment("starter"), comment("later-reply")])]]] }
             XCTAssertEqual(after, "replies-next")
             return ["data": ["node": ["comments": connection([comment("later-reply")])]]]
         }
@@ -267,7 +412,17 @@ private actor PRViewerFixtureTransport: GitHubHTTPTransport {
             XCTAssertEqual(variables["id"] as? String, "PR42")
             XCTAssertEqual(variables["body"] as? String, "Hello **team**")
             mutations.append("PRComment")
-            return ["data": ["addComment": ["commentEdge": ["node": comment("posted", body: "Hello **team**")]]]]
+            if denyComment {
+                denyComment = false
+                locked = true
+                return ["data": ["addComment": NSNull()], "errors": [["type": "FORBIDDEN", "path": ["addComment"], "message": "Conversation is locked"]]]
+            }
+            postedAt = .now
+            if loseCommentResponse {
+                loseCommentResponse = false
+                throw CancellationError()
+            }
+            return ["data": ["addComment": ["commentEdge": ["node": postedComment]]]]
         }
         if query.hasPrefix("query PRDeleteCommentPermission") {
             XCTAssertEqual(variables["id"] as? String, "posted")
@@ -277,6 +432,7 @@ private actor PRViewerFixtureTransport: GitHubHTTPTransport {
             XCTAssertTrue(query.contains("action: unmarkFileAsViewed"))
             XCTAssertEqual(variables["input"] as? [String: String], ["path": "File100.swift", "pullRequestId": "PR42"])
             mutations.append("PRFileViewed")
+            targetViewed = false
             return ["data": ["action": ["pullRequest": revision]]]
         }
         XCTFail("Unexpected fixture query: \(query)")
@@ -291,30 +447,55 @@ private actor PRViewerFixtureTransport: GitHubHTTPTransport {
             if after != nil { await waitForRelease(.catalog) }
             let indexes = after == nil ? 0..<100 : 100..<101
             let files: [[String: Any]] = indexes.map {
-                ["path": "File\($0).swift", "changeType": "MODIFIED", "additions": 1, "deletions": 1, "viewerViewedState": $0 == 100 ? "VIEWED" : "UNVIEWED"]
+                ["path": "File\($0).swift", "changeType": "MODIFIED", "additions": 1, "deletions": 1, "viewerViewedState": $0 == 100 && targetViewed ? "VIEWED" : "UNVIEWED"]
             }
             // Return the focused file as viewed to exercise automatic expansion when it arrives.
             let fields: [String: Any] = ["changedFiles": 101, "files": connection(files, next: after == nil ? "catalog-next" : nil)]
             return fields.merging(revision) { current, _ in current }
         }
         if query.contains("reviewThreads(first:") {
+            reads.append("threads")
             let thread: [String: Any] = ["id": "thread", "path": "File100.swift", "line": 1, "diffSide": "RIGHT",
                 "isResolved": false, "isOutdated": false, "viewerCanReply": true,
                 "comments": connection([comment("starter")], next: "replies-next")]
             return ["reviewThreads": connection([thread])]
         }
         if query.contains("timelineItems(first:") {
+            reads.append("activity")
             XCTAssertTrue(after == nil || after == "activity-next")
-            return ["timelineItems": connection([comment(after == nil ? "initial" : "older")], next: after == nil ? "activity-next" : nil)]
+            var nodes = [comment(after == nil ? "initial" : "older")]
+            if gateActivity, after != nil {
+                gateActivity = false
+                await waitForRelease(.activity)
+                finishedHeldActivity = true
+            } else if postedAt != nil, !hideCommentConfirmation, after == nil, gateActivity == false, pending[.activity] != nil {
+                nodes.append(postedComment)
+            }
+            return ["timelineItems": connection(nodes, next: after == nil ? "activity-next" : nil)]
         }
         if query.contains("contexts(first:") {
+            reads.append("checks")
+            XCTAssertFalse(query.contains("bodyHTML"))
             XCTAssertTrue(after == nil || after == "checks-next")
             let check = ["name": after == nil ? "build" : "lint", "status": "COMPLETED", "conclusion": "SUCCESS"]
             let contexts = connection([check], next: after == nil ? "checks-next" : nil)
-            return ["id": "PR42", "title": "Fixture PR", "body": "Description", "bodyHTML": "<p>Description</p>",
+            return ["headRefOid": head, "commits": ["nodes": [["commit": ["statusCheckRollup": ["contexts": contexts]]]]]]
+        }
+        if query.contains("comments(last: 50)") {
+            reads.append("recentComments")
+            return ["comments": ["nodes": postedAt != nil && !hideCommentConfirmation ? [postedComment] : []]]
+        }
+        if query.contains("bodyHTML") {
+            reads.append("summary")
+            if gateSummary {
+                gateSummary = false
+                await waitForRelease(.summary)
+            }
+            XCTAssertFalse(query.contains("contexts(first:"))
+            return ["id": "PR42", "title": "Fixture PR", "body": "Description", "bodyHTML": "<p>Description</p>", "viewerCanUpdate": true, "locked": locked,
                     "state": "OPEN", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "headRefName": "feature",
                     "baseRefName": "main", "additions": 1, "deletions": 1, "mergeable": "MERGEABLE",
-                    "commits": ["nodes": [["commit": ["statusCheckRollup": ["contexts": contexts]]]]]]
+                    "headRefOid": head, "commits": ["totalCount": 1]]
         }
         XCTAssertTrue(query.contains("id baseRefOid headRefOid"))
         XCTAssertFalse(query.contains("$after"))
@@ -330,5 +511,11 @@ private actor PRViewerFixtureTransport: GitHubHTTPTransport {
         ["id": id, "__typename": "IssueComment", "body": body, "bodyHTML": "<p>\(body)</p>",
          "url": "https://github.com/orbit/nova/pull/42#\(id)", "createdAt": "2026-10-10T00:00:00Z",
          "viewerDidAuthor": true, "viewerCanDelete": true]
+    }
+
+    private var postedComment: [String: Any] {
+        var result = comment("posted", body: "Hello **team**")
+        result["createdAt"] = ISO8601DateFormatter().string(from: postedAt ?? .now)
+        return result
     }
 }

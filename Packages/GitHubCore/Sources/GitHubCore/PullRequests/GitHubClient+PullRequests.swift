@@ -7,12 +7,58 @@ extension GitHubClient {
     ///   or the returned check cursor is invalid.
     public func pullRequest(_ address: PullRequestAddress, checksAfter: String? = nil) async throws -> PRSummary {
         let result: PRSummary = try await fetchPullRequest(address, after: checksAfter, operation: "pullRequestSummary", fields: """
+        \(pullRequestSummaryFields)
+        \(pullRequestCheckFields)
+        """)
+        _ = try result.checksPageInfo?.nextCursor(after: checksAfter)
+        return result
+    }
+
+    /// Loads pull request metadata and review requests without fetching check contexts.
+    /// - Throws: ``GitHubAPIClientError`` if the request fails or the pull request is inaccessible.
+    public func pullRequestSummary(_ address: PullRequestAddress) async throws -> PRSummary {
+        try await fetchPullRequestSummary(address, operation: "pullRequestSummary")
+    }
+
+    func pullRequestWritePreflight(_ address: PullRequestAddress) async throws -> PRSummary {
+        let operation = "pullRequestWritePreflight"
+        await invalidatePullRequestPreflight(address, operation: operation)
+        return try await fetchPullRequestSummary(address, operation: operation)
+    }
+
+    private func fetchPullRequestSummary(_ address: PullRequestAddress, operation: String) async throws -> PRSummary {
+        try await fetchPullRequest(address, after: nil, operation: operation, fields: """
+        \(pullRequestSummaryFields)
+        commits(first: 1) { totalCount }
+        """)
+    }
+
+    /// Loads one page of check runs and legacy status contexts and identifies their head commit.
+    ///
+    /// Omit `after` for the first page. Discard a continuation page if its head differs from the
+    /// head of the preceding page. Throws if GitHub rejects the request or returns an invalid cursor.
+    public func pullRequestChecks(_ address: PullRequestAddress, after: String? = nil) async throws -> PRCheckPage {
+        let result: PRCheckPage = try await fetchPullRequest(address, after: after, operation: "pullRequestChecks", fields: """
+        headRefOid
+        \(pullRequestCheckFields)
+        """)
+        _ = try result.checks.pageInfo.nextCursor(after: after)
+        return result
+    }
+
+    private var pullRequestSummaryFields: String {
+        """
         id locked viewerCanUpdate title body bodyHTML state isDraft createdAt author { login avatarUrl(size: 56) url }
         headRefName baseRefName additions deletions changedFiles mergeable reviewDecision
         headRefOid mergeStateStatus isMergeQueueEnabled viewerCanMergeAsAdmin viewerCanEnableAutoMerge viewerCanDisableAutoMerge
         repository { mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed autoMergeAllowed viewerPermission }
         autoMergeRequest { mergeMethod }
         \(PullRequestGraphQLFields.reviewRequestsFields)
+        """
+    }
+
+    private var pullRequestCheckFields: String {
+        """
         commits(last: 1) { totalCount nodes { commit { statusCheckRollup {
           contexts(first: 100, after: $after) {
             pageInfo { hasNextPage endCursor }
@@ -22,13 +68,35 @@ extension GitHubClient {
             }
           }
         } } } }
-        """)
-        _ = try result.checksPageInfo?.nextCursor(after: checksAfter)
-        return result
+        """
     }
 
-    func missingPullRequestMutation() -> GitHubAPIClientError {
-        .invalidResponse(message: "GitHub did not confirm this action. Refresh the conversation before trying again.")
+    func missingPullRequestMutation() -> PRWriteUnconfirmed {
+        PRWriteUnconfirmed(reason: nil)
+    }
+
+    func mutatePullRequest<Response: Decodable, Variables: Encodable>(
+        operation: String, query: String, variables: Variables
+    ) async throws -> Response {
+        try Task.checkCancellation()
+        do {
+            return try await api.graphQLMutation(operation: operation, query: query, variables: variables, confirmingWrite: true)
+        } catch is CancellationError {
+            throw missingPullRequestMutation()
+        } catch let error as URLSessionGitHubAPIClient.GraphQLWriteUnconfirmed {
+            throw PRWriteUnconfirmed(reason: error.localizedDescription)
+        } catch let error as GitHubAPIClientError {
+            switch error {
+            case .transportFailed, .invalidResponse:
+                throw PRWriteUnconfirmed(reason: error.localizedDescription)
+            case .requestFailed(let status, _) where status == 408 || status >= 500:
+                throw PRWriteUnconfirmed(reason: error.localizedDescription)
+            default:
+                throw error
+            }
+        } catch is DecodingError {
+            throw missingPullRequestMutation()
+        }
     }
 
     func fetchPullRequest<T: Decodable>(
