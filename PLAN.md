@@ -34,6 +34,7 @@
 - Local package: core domain models, OAuth device-code request and token polling, Keychain credential storage, GitHub GraphQL/REST transport, mappers, fixtures, and tests.
 - App layer owns UI state, settings binding, polling lifecycle, browser-login launch, device-flow polling lifecycle, and URL opening.
 - Core layer owns auth request building, device-code/token polling, credential storage, GraphQL/REST parsing, PR aggregation, and validation helpers.
+- Target architecture for the GitHub rewrite: the app imports the standalone `GitHubCore` SwiftPM product. The package owns GitHub behavior and exposes typed operations. The app supplies dependencies explicitly and owns UI, settings, scheduling, and operating system integration. [Package boundary](PLAN-github-integration.md#package-boundary)
 
 ## Active Feature Plans
 - Target-branch conflict badges in the dashboard and conflict details in the viewer's Merge status sidebar are tracked in `PLAN-pr-viewer.md` (PV11); conflict-free status is required for the dashboard's ready count.
@@ -41,6 +42,7 @@
 - [PLAN-menu-bar.md](/Users/ipavlidakis/workspace/gh-orchestrator/PLAN-menu-bar.md): settings-window app menu commands and top-level menu pruning.
 - [PLAN-notifications.md](/Users/ipavlidakis/workspace/gh-orchestrator/PLAN-notifications.md): per-repository local notification triggers for PR and workflow events.
 - [PLAN-actions-insights.md](/Users/ipavlidakis/workspace/gh-orchestrator/PLAN-actions-insights.md): Settings dashboard for GitHub Actions workflow success and duration trends.
+- [PLAN-github-integration.md](PLAN-github-integration.md): proposed Swift changes to GitHub refresh, PRs, Actions, notifications, diffs, and releases. Research is complete under T76.
 - Add future independent feature tracks as `PLAN-<feature>.md` files and list them here.
 
 ## Task Board
@@ -1578,6 +1580,13 @@
 - review: OCR delegation selected the HTML and two Rust files; all three source files and diffs were inspected against their rules. The excluded Swift capture fixture and Markdown were reviewed manually, and binary media were visually inspected. No actionable findings. Existing Rust QTKit linker and block dependency future-compatibility warnings remain.
 - notes: Reuse the existing static site, native capture harness and FFrames renderer. No app behavior changes or additional app release.
 
+### T76: Review T3 Code GitHub Integration
+- status: `done`
+- owner: `codex-main`
+- goal: compare the two GitHub integrations and propose a migration plan that reduces avoidable work while retaining app features.
+- verification: Reviewed public T3 Code `1d667c9095e4` and this repo at `35db93ae2dd4`. Astra 6.3 Medium completed an independent review. All 131 baseline Swift core tests passed. Checked source links, Markdown whitespace, and plan wording.
+- notes: Extract the standalone Swift package first. The revised plan defines caller-supplied dependencies and a standalone CLI acceptance check. Measure requests before changing polling. Live network performance and the installed T3 release remain unmeasured.
+
 ## Suggested Parallel Pickup Order
 ### Historical v1 phase
 - Agent 1: `T01`
@@ -1608,6 +1617,7 @@
 - Keep failures user-visible and actionable, especially around GitHub login, missing OAuth configuration, and API or auth errors.
 
 ## Decision Log
+- 2026-12-14: The GitHub rewrite starts with a standalone SwiftPM library product and target named `GitHubCore`. The app and future CLIs supply dependencies and configuration explicitly. Clients use typed GitHub operations through the package's public interface. [Package boundary](PLAN-github-integration.md#package-boundary)
 - 2026-10-12: T75 adds the native PR viewer's Conversation and Files changed to the website, README screenshots and silent video. Use fictional review data and full-width viewer captures; keep the existing menu-bar and Settings scenes.
 - 2026-10-10: The user selected diffs.com for PR code viewing. Permit a pinned, locally bundled @pierre/diffs renderer and build tooling for that resource only; all GitHub transport stays in Swift. Implementation and validation are tracked in PLAN-pr-viewer.md:PV17.
 - 2026-10-08: T72 removes manual repository registration and its Settings pane. Notifications and Actions Insights search an authenticated GitHub repository catalogue, keep saved repositories visible without searching, and retain existing local preferences independently of discovery. Newly discovered repositories are not automatically watched; workflow details load only after configuring/selecting a repository. Search and refresh belong in the native window toolbar, adopting system search behavior and Liquid Glass on macOS 26.
