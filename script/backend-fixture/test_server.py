@@ -65,10 +65,12 @@ class FixtureServerTests(unittest.TestCase):
         status, headers, body = self.send("GET", path)
         self.assertEqual(status, 200)
         self.assertEqual(headers["x-ratelimit-used"], "1")
+        self.assertNotIn("cache-control", headers)
         self.assertEqual(json.loads(body)["jobs"][0]["id"], 32)
         status, cached_headers, body = self.send("GET", path, etag=headers["etag"])
         self.assertEqual((status, body), (304, b""))
         self.assertEqual(cached_headers["x-ratelimit-used"], "1")
+        self.assertNotIn("cache-control", cached_headers)
 
         query = "query NotificationPullRequests($owner: String!) { repository(owner: $owner) { reviewDecision } }"
         status, quiet_headers, quiet = self.graph_ql(query, owner="fixture")
@@ -76,7 +78,9 @@ class FixtureServerTests(unittest.TestCase):
         control = "/__fixture/approve-first-pr"
         self.assertEqual(self.send("POST", control, authenticated=False)[0], 401)
         self.assertEqual(self.send("GET", control)[0], 400)
-        self.assertEqual(self.send("POST", control)[0], 204)
+        control_status, control_headers, control_body = self.send("POST", control)
+        self.assertEqual((control_status, control_body), (204, b""))
+        self.assertEqual(control_headers["cache-control"], "no-store")
         status, changed_headers, changed = self.graph_ql(query, owner="fixture")
         self.assertEqual(status, 200)
         self.assertNotEqual(quiet, changed)
@@ -84,7 +88,9 @@ class FixtureServerTests(unittest.TestCase):
         self.assertEqual([quiet_headers["x-ratelimit-used"], changed_headers["x-ratelimit-used"]], ["1", "2"])
 
     def test_unmatched_and_absolute_routes_are_rejected(self):
-        self.assertEqual(self.send("GET", "/unmatched")[0], 404)
+        status, headers, _ = self.send("GET", "/unmatched")
+        self.assertEqual(status, 404)
+        self.assertEqual(headers["cache-control"], "no-store")
         self.assertEqual(self.send("GET", "http://api.example.test/unmatched")[0], 400)
         self.assertEqual(self.send("GET", "/repos/fixture/project/actions/runs/20/jobs")[1]["x-ratelimit-used"], "1")
 

@@ -102,7 +102,7 @@ struct LoopbackFixtureServer {
 
     private func send(_ status: Status, trace: String, on connection: NWConnection) {
         Self.response(trace, status: status.code, bytes: 0)
-        send(status.rawValue, includesBody: status != .noContent, on: connection)
+        send(status.rawValue, headers: ["Cache-Control: no-store"], includesBody: status != .noContent, on: connection)
     }
 
     private static func diagnostic(_ fields: [String: Any], at time: UInt64 = DispatchTime.now().uptimeNanoseconds) {
@@ -182,7 +182,9 @@ struct LoopbackFixtureServer {
     private func send(
         _ status: String, headers: [String] = [], body: Data = Data(), includesBody: Bool, on connection: NWConnection
     ) {
-        var lines = ["HTTP/1.1 \(status)", "Connection: close", "Cache-Control: no-store"]
+        // Preserve the reference transport's headers on GitHub fixture responses.
+        // The signed probe disables URLSession caching and uses GitHubCore validators.
+        var lines = ["HTTP/1.1 \(status)", "Connection: close"]
         lines += headers.sorted()
         if includesBody {
             lines += ["Content-Length: \(body.count)", "Content-Type: application/json"]
