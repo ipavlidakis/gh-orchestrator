@@ -6,12 +6,17 @@ import GitHubCore
 
 @MainActor
 final class LiveDashboardDataSourceTests: XCTestCase {
-    func testDashboardLoadsRichGlobalResultsAndRerunsJobThroughGitHubCore() async throws {
+    func testDashboardDefersChecksJobsAndCommentsAndRerunsThroughGitHubCore() async throws {
         let transport = AppGitHubFixtureTransport([
-            .init(searchFixture(reviewDecision: "REVIEW_REQUIRED")),
+            .init(dashboardSearchFixture(verdict: "PENDING", reviewDecision: "REVIEW_REQUIRED")),
+            .init(commentsFixture),
+            .init("", status: 404), .init("", status: 404),
+            .init(fallbackFixture),
             .init(jobsFixture),
+            .init(headFixture),
+            .init(headFixture),
             .init("", status: 201),
-            .init(searchFixture(reviewDecision: "APPROVED"))
+            .init(dashboardSearchFixture(verdict: "SUCCESS", reviewDecision: "APPROVED")),
         ])
         let store = makeSettingsStore(AppSettings(
             dashboardPullRequestScope: .reviewRequested,
@@ -34,52 +39,72 @@ final class LiveDashboardDataSourceTests: XCTestCase {
         XCTAssertEqual(sections.map(\.repository), [repository])
         let pullRequest = try XCTUnwrap(sections.first?.pullRequests.first)
         XCTAssertEqual(pullRequest.id, "openai/codex#42")
-        XCTAssertEqual(pullRequest.title, "Keep rich dashboard results")
         XCTAssertEqual(pullRequest.authorLogin, "octocat")
         XCTAssertEqual(pullRequest.reviewStatus, .reviewRequired)
         XCTAssertEqual(pullRequest.mergeable, .mergeable)
-        XCTAssertEqual(pullRequest.checkRollupState, .failing)
-        XCTAssertEqual(pullRequest.unresolvedReviewThreadCount, 1)
-        XCTAssertEqual(pullRequest.unresolvedReviewComments.first?.bodyText, "Check this path")
-        XCTAssertEqual(pullRequest.unresolvedReviewComments.first?.filePath, "Sources/File.swift")
-        XCTAssertEqual(pullRequest.externalChecks.first?.summary, "Preview deployed")
-        let run = try XCTUnwrap(pullRequest.workflowRuns.first)
+        XCTAssertEqual(pullRequest.checkRollupState, .pending)
+        XCTAssertFalse(pullRequest.isReadyToMerge)
+        XCTAssertTrue(pullRequest.workflowRuns.isEmpty)
+        XCTAssertTrue(pullRequest.unresolvedReviewComments.isEmpty)
+        XCTAssertTrue(model.usesOnDemandDetails(for: pullRequest.id))
+        XCTAssertEqual(model.checkDetails(for: pullRequest.id), .unloaded)
+        XCTAssertEqual(model.commentDetails(for: pullRequest.id), .unloaded)
+
+        let initialRequests = await transport.requests
+        XCTAssertEqual(initialRequests.count, 1)
+        let search = try searchPayload(from: XCTUnwrap(initialRequests.first))
+        XCTAssertEqual(search.variables.searchQuery, "is:pr is:open review-requested:@me archived:false sort:updated-desc")
+        XCTAssertTrue(search.query.contains("first: 7, after: $cursor"))
+        XCTAssertTrue(search.query.contains("commits(last: 1)"))
+        XCTAssertFalse(search.query.contains("contexts("))
+        XCTAssertFalse(search.query.contains("reviewThreads"))
+
+        model.toggleCommentsExpansion(for: pullRequest.id)
+        try await waitUntil { model.commentDetails(for: pullRequest.id).value != nil }
+        let comments = try XCTUnwrap(model.commentDetails(for: pullRequest.id).value)
+        XCTAssertEqual(comments.threadCount, 1)
+        XCTAssertEqual(comments.comments.first?.bodyText, "Check this path")
+        XCTAssertEqual(comments.comments.first?.filePath, "Sources/File.swift")
+        let withComments = await transport.requests
+        let commentQuery = try detailQuery(from: XCTUnwrap(withComments.last))
+        XCTAssertTrue(commentQuery.contains("reviewThreads(first: 8)"))
+        XCTAssertTrue(commentQuery.contains("comments(last: 4)"))
+
+        model.toggleChecksExpansion(for: pullRequest.id)
+        try await waitUntil { model.checkDetails(for: pullRequest.id).value != nil }
+        let detail = try XCTUnwrap(model.checkDetails(for: pullRequest.id).value)
+        XCTAssertEqual(detail.externalChecks.first?.summary, "Preview failed")
+        XCTAssertEqual(detail.externalChecks.first?.detailsURL?.host, "preview.example")
+        let run = try XCTUnwrap(detail.workflowRuns.first)
         XCTAssertEqual(run.name, "CI")
-        XCTAssertEqual(run.conclusion, "failure")
+        XCTAssertEqual(run.status, "completed")
         let job = try XCTUnwrap(run.jobs.first)
         XCTAssertEqual(job.id, 21)
         XCTAssertEqual(job.conclusion, "failure")
         XCTAssertEqual(job.steps.first?.detailsURL?.fragment, "step:2:1")
+        let withChecks = await transport.requests
+        XCTAssertTrue(try withChecks.filter { $0.url?.path == "/graphql" }.map(detailQuery).contains { $0.contains("contexts(first: 9)") })
 
         model.retryWorkflowJob(repository: pullRequest.repository, jobID: job.id)
         try await waitUntil {
             guard case .loaded(let sections) = model.state else { return false }
-            return sections.first?.pullRequests.first?.reviewStatus == .approved
+            return sections.first?.pullRequests.first?.isReadyToMerge == true
         }
         XCTAssertFalse(model.isRetryingJob(job.id))
         XCTAssertNil(model.retryErrorMessage(for: job.id))
-
         let requests = await transport.requests
-        XCTAssertEqual(requests.map { $0.url?.path }, [
-            "/graphql", "/api/v3/repos/openai/codex/actions/runs/99/jobs",
-            "/api/v3/repos/openai/codex/actions/jobs/21/rerun", "/graphql"
+        XCTAssertEqual(requests.filter { $0.url?.path.hasSuffix("/rerun") == true }.map { $0.url?.path }, [
+            "/api/v3/repos/openai/codex/actions/jobs/21/rerun",
         ])
-        XCTAssertEqual(requests.map(\.httpMethod), ["POST", "GET", "POST", "POST"])
         XCTAssertTrue(requests.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == "Bearer fixture-token" })
-        let search = try searchPayload(from: XCTUnwrap(requests.first))
-        XCTAssertEqual(search.variables.searchQuery, "is:pr is:open review-requested:@me archived:false sort:updated-desc")
-        XCTAssertTrue(search.query.contains("first: 7, after: $cursor"))
-        XCTAssertTrue(search.query.contains("reviewThreads(first: 8)"))
-        XCTAssertTrue(search.query.contains("comments(last: 4)"))
-        XCTAssertTrue(search.query.contains("contexts(first: 9)"))
     }
 
     func testDashboardShowsAvailablePullRequestsAndAccessWarning() async throws {
         let warning = "This organization uses an IP allowlist."
         let search = try partialSearchFixture(warning: warning)
         let transport = AppGitHubFixtureTransport([
-            .init(search), .init(jobsFixture),
-            .init(searchFixture(reviewDecision: "APPROVED")),
+            .init(search),
+            .init(dashboardSearchFixture(verdict: "SUCCESS", reviewDecision: "APPROVED")),
         ])
         let model = MenuBarDashboardModel(
             settingsStore: makeSettingsStore(AppSettings()),
@@ -94,6 +119,8 @@ final class LiveDashboardDataSourceTests: XCTestCase {
         }
         XCTAssertEqual(sections.first?.pullRequests.map(\.number), [42])
         XCTAssertEqual(model.accessWarningMessage, warning)
+        XCTAssertEqual(model.attentionCount, 1)
+        XCTAssertEqual(sections.first?.pullRequests.first?.isReadyToMerge, false)
         XCTAssertNil(model.refreshWarningMessage)
         XCTAssertFalse(model.areDashboardFiltersDisabled)
 
@@ -191,7 +218,7 @@ final class LiveDashboardDataSourceTests: XCTestCase {
     }
 
     private func partialSearchFixture(warning: String) throws -> String {
-        let fixture = Data(searchFixture(reviewDecision: "REVIEW_REQUIRED").utf8)
+        let fixture = Data(dashboardSearchFixture(verdict: "FAILURE", reviewDecision: "APPROVED").utf8)
         var envelope = try XCTUnwrap(JSONSerialization.jsonObject(with: fixture) as? [String: Any])
         var data = try XCTUnwrap(envelope["data"] as? [String: Any])
         var search = try XCTUnwrap(data["search"] as? [String: Any])
@@ -202,6 +229,54 @@ final class LiveDashboardDataSourceTests: XCTestCase {
         envelope["data"] = data
         envelope["errors"] = [["type": "FORBIDDEN", "path": ["search", "nodes", 0], "message": warning]]
         return String(decoding: try JSONSerialization.data(withJSONObject: envelope), as: UTF8.self)
+    }
+
+    private var head: String { String(repeating: "a", count: 40) }
+
+    private func detailQuery(from request: URLRequest) throws -> String {
+        struct Payload: Decodable { let query: String }
+        return try JSONDecoder().decode(Payload.self, from: XCTUnwrap(request.httpBody)).query
+    }
+
+    private func dashboardSearchFixture(verdict: String, reviewDecision: String) -> String {
+        """
+        {"data":{"search":{"issueCount":1,"pageInfo":{"hasNextPage":false},"nodes":[{
+          "__typename":"PullRequest","repository":{"nameWithOwner":"openai/codex"},
+          "number":42,"title":"Dashboard row","url":"https://github.com/openai/codex/pull/42",
+          "author":{"login":"octocat"},"isDraft":false,"createdAt":"2026-12-01T10:00:00Z",
+          "updatedAt":"2026-12-02T10:00:00Z","reviewDecision":"\(reviewDecision)","mergeable":"MERGEABLE",
+          "headRefOid":"\(head)","commits":{"nodes":[{"commit":{"oid":"\(head)","statusCheckRollup":{"state":"\(verdict)"}}}]}
+        }]}}}
+        """
+    }
+
+    private var headFixture: String {
+        #"{"data":{"repository":{"pullRequest":{"headRefOid":"\#(head)"}}}}"#
+    }
+
+    private var commentsFixture: String {
+        """
+        {"data":{"repository":{"pullRequest":{"headRefOid":"\(head)",
+          "reviewThreads":{"nodes":[{
+            "isResolved":false,"isOutdated":false,"path":"Sources/File.swift","comments":{"nodes":[{
+              "url":"https://github.com/openai/codex/pull/42#discussion_r123",
+              "bodyText":"Check this path","author":{"login":"reviewer"}
+            }]}
+          }]}
+        }}}}
+        """
+    }
+
+    private var fallbackFixture: String {
+        """
+        {"data":{"repository":{"pullRequest":{"headRefOid":"\(head)","statusCheckRollup":{"contexts":{"nodes":[
+            {"__typename":"StatusContext","context":"Preview","state":"FAILURE","description":"Preview failed",
+             "targetUrl":"https://preview.example"},
+            {"__typename":"CheckRun","name":"Tests","status":"COMPLETED","conclusion":"FAILURE",
+              "checkSuite":{"app":{"name":"GitHub Actions","slug":"github-actions"},
+              "workflowRun":{"databaseId":99,"workflow":{"name":"CI"}}}}
+          ]}}}}}}
+        """
     }
 
     private let jobsFixture = """

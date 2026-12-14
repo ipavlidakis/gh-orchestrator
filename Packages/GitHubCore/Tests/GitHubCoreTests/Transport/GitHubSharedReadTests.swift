@@ -98,6 +98,51 @@ final class GitHubSharedReadTests: XCTestCase {
         _ = try await rotated.value
     }
 
+    func testSelectiveInvalidationPreservesOtherSubscribersAndValidators() async throws {
+        let transport = GitHubReadFixture.GatedTransport()
+        defer { Task { await transport.close() } }
+        let client = fixture.client(transport)
+        let seed = Task { try await self.user(client) }
+        try await fixture.eventually { await transport.requests.count == 1 }
+        try await transport.complete(0, with: reply(login: "before", etag: "before"))
+        _ = try await seed.value
+
+        let stale = Task { try await self.user(client) }
+        try await fixture.eventually { await transport.requests.count == 2 }
+        let unrelated = Task {
+            try await client.api.get("/other", operation: "other") as GitHubReadFixture.User
+        }
+        try await fixture.eventually { await transport.requests.count == 3 }
+        await client.api.reads.invalidateAuthenticatedReads { $0.operation == "authenticatedUser" }
+        do {
+            _ = try await stale.value
+            XCTFail("Expected only the matching subscriber to cancel")
+        } catch is CancellationError {}
+
+        let fresh = Task { try await self.user(client) }
+        try await fixture.eventually { await transport.requests.count == 4 }
+        let requests = await transport.requests
+        XCTAssertEqual(requests[1].value(forHTTPHeaderField: "If-None-Match"), #""before""#)
+        XCTAssertNil(requests[3].value(forHTTPHeaderField: "If-None-Match"))
+        try await transport.complete(3, with: reply(login: "fresh", etag: "fresh"))
+        try await transport.complete(2, with: reply(login: "unrelated", etag: "other"))
+        try await transport.complete(1, with: reply(login: "stale", etag: "stale"))
+        let freshUser = try await fresh.value
+        let unrelatedUser = try await unrelated.value
+        XCTAssertEqual(freshUser.login, "fresh")
+        XCTAssertEqual(unrelatedUser.login, "unrelated")
+
+        let revalidated = Task {
+            try await client.api.get("/other", operation: "other") as GitHubReadFixture.User
+        }
+        try await fixture.eventually { await transport.requests.count == 5 }
+        let validator = await transport.requests[4].value(forHTTPHeaderField: "If-None-Match")
+        XCTAssertEqual(validator, #""other""#)
+        try await transport.complete(4, with: .init(statusCode: 304))
+        let revalidatedUser = try await revalidated.value
+        XCTAssertEqual(revalidatedUser, unrelatedUser)
+    }
+
     func testRepositoryPaginationPinsCredentialsDespiteAnAccountChange() async throws {
         let transport = GitHubReadFixture.GatedTransport()
         defer { Task { await transport.close() } }

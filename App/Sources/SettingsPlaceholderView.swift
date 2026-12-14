@@ -558,7 +558,7 @@ struct GeneralSettingsPane: View {
 
                 SettingsRow(
                     title: "Check contexts",
-                    subtitle: "Maximum check runs/status contexts loaded per PR."
+                    subtitle: "Limit for each check-run and commit-status list, or for the combined GraphQL fallback."
                 ) {
                     HStack(spacing: 8) {
                         Text("\(model.graphQLCheckContextLimit)")
@@ -575,7 +575,7 @@ struct GeneralSettingsPane: View {
                     }
                 }
             } footer: {
-                Label(model.graphQLDashboardLimitAdvisoryMessage, systemImage: "exclamationmark.triangle.fill")
+                Text(model.graphQLDashboardLimitAdvisoryMessage)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

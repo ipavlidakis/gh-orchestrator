@@ -42,15 +42,24 @@ actor GitHubReadCoordinator {
 
     func invalidate(_ partition: GitHubReadPolicy.Scope) -> UInt64 {
         generations[partition, default: 0] += 1
-        cache.remove(in: partition)
-        for key in flights.keys.filter({ $0.scope.partition == partition }) {
+        invalidateReads { $0.scope.partition == partition }
+        return generations[partition, default: 0]
+    }
+
+    func invalidateAuthenticatedReads(matching matches: @Sendable (Key) -> Bool) {
+        let active = scope(for: .authenticated)
+        invalidateReads { $0.scope == active && matches($0) }
+    }
+
+    private func invalidateReads(matching matches: (Key) -> Bool) {
+        cache.remove(where: matches)
+        for key in flights.keys.filter(matches) {
             guard let flight = flights.removeValue(forKey: key) else { continue }
             flight.task.cancel()
             for subscriber in flight.subscribers.values {
                 subscriber.resume(returning: .failure(CancellationError()))
             }
         }
-        return generations[partition, default: 0]
     }
 
     func data(
@@ -102,7 +111,7 @@ actor GitHubReadCoordinator {
         let task = Task {
             let result: Result<Data, any Error>
             do {
-                result = .success(try await fetch(request, for: key))
+                result = .success(try await fetch(request, for: key, id: flightID))
             } catch {
                 result = .failure(error)
             }
@@ -126,7 +135,7 @@ actor GitHubReadCoordinator {
         for subscriber in flight.subscribers.values { subscriber.resume(returning: result) }
     }
 
-    private func fetch(_ request: URLRequest, for key: Key) async throws -> Data {
+    private func fetch(_ request: URLRequest, for key: Key, id: UUID) async throws -> Data {
         let primary = ThrottleKey(key: key, kind: key.kind)
         let secondary = ThrottleKey(key: key, kind: nil)
         let startedAt = executor.now()
@@ -142,6 +151,7 @@ actor GitHubReadCoordinator {
         while true {
             let response = try await executor.send(request, operation: key.operation)
             try checkCurrent(key.scope)
+            guard flights[key]?.id == id else { throw CancellationError() }
             do {
                 return try resolve(response, for: key, previous: previous)
             } catch let GitHubAPIClientError.rateLimited(limit) {

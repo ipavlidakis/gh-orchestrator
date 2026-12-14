@@ -3,6 +3,8 @@ struct PullRequestSearchQuery {
     let scope: PullRequestScope
     let repositories: [GitHubRepository]
 
+    var includesDashboardVerdict = false
+
     var document: String {
         """
         query($searchQuery: String!, $cursor: String) {
@@ -24,62 +26,21 @@ struct PullRequestSearchQuery {
                 updatedAt
                 reviewDecision
                 mergeable
-                reviewThreads(first: \(limits.reviewThreadLimit)) {
-                  nodes {
-                    isResolved
-                    isOutdated
-                    path
-                    comments(last: \(limits.reviewThreadCommentLimit)) {
-                      nodes {
-                        url
-                        bodyText
-                        createdAt
-                        author {
-                          login
-                          avatarUrl(size: 56)
-                        }
-                      }
-                    }
-                  }
-                }
-                statusCheckRollup {
-                  state
-                  contexts(first: \(limits.checkContextLimit)) {
-                    nodes {
-                      __typename
-                      ... on CheckRun {
-                        name
-                        status
-                        conclusion
-                        detailsUrl
-                        completedAt
-                        checkSuite {
-                          app {
-                            name
-                            slug
-                          }
-                          workflowRun {
-                            databaseId
-                            url
-                            workflow {
-                              name
-                            }
-                          }
-                        }
-                      }
-                      ... on StatusContext {
-                        context
-                        state
-                        targetUrl
-                        description
-                      }
-                    }
-                  }
-                }
+                \(detailFields)
               }
             }
           }
         }
+        """
+    }
+
+    private var detailFields: String {
+        if includesDashboardVerdict {
+            return "headRefOid commits(last: 1) { nodes { commit { oid statusCheckRollup { state } } } }"
+        }
+        return """
+        \(limits.reviewThreadsFields)
+        statusCheckRollup { state \(limits.checkContextsFields) }
         """
     }
 
@@ -100,5 +61,66 @@ struct PullRequestSearchQuery {
     struct Variables: Encodable, Sendable {
         let searchQuery: String
         let cursor: String?
+    }
+}
+
+extension PullRequestSnapshotQueryLimits {
+    var reviewThreadsFields: String {
+        """
+        reviewThreads(first: \(reviewThreadLimit)) {
+          nodes {
+            isResolved
+            isOutdated
+            path
+            comments(last: \(reviewThreadCommentLimit)) {
+              nodes {
+                url
+                bodyText
+                createdAt
+                author {
+                  login
+                  avatarUrl(size: 56)
+                }
+              }
+            }
+          }
+        }
+        """
+    }
+
+    var checkContextsFields: String {
+        """
+        contexts(first: \(checkContextLimit)) {
+          nodes {
+            __typename
+            ... on CheckRun {
+              name
+              status
+              conclusion
+              detailsUrl
+              completedAt
+              checkSuite {
+                app {
+                  name
+                  slug
+                }
+                workflowRun {
+                  databaseId
+                  url
+                  workflow {
+                    name
+                  }
+                }
+              }
+            }
+            ... on StatusContext {
+              context
+              state
+              targetUrl
+              description
+            }
+          }
+        }
+        """
     }
 }

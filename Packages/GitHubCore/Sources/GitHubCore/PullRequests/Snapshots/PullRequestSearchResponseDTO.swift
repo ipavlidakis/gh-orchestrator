@@ -32,6 +32,8 @@ enum PullRequestSearchResponseDTO {
         let updatedAt: Date?
         let reviewDecision: String?
         let mergeable: String?
+        let headRefOid: String?
+        let commits: DashboardCommitConnection?
         let reviewThreads: ReviewThreadConnectionDTO?
         let statusCheckRollup: StatusCheckRollupDTO?
 
@@ -47,6 +49,8 @@ enum PullRequestSearchResponseDTO {
             case updatedAt
             case reviewDecision
             case mergeable
+            case headRefOid
+            case commits
             case reviewThreads
             case statusCheckRollup
         }
