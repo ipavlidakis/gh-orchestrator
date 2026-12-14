@@ -318,14 +318,15 @@ final class PRViewerGitHubCoreTests: XCTestCase {
     }
 }
 
-private struct PRViewerFixtureCredentials: GitHubCredentialSource {
+struct PRViewerFixtureCredentials: GitHubCredentialSource {
     func loadSession() throws -> GitHubSession? {
         GitHubSession(accessToken: "fixture-token", tokenType: "Bearer")
     }
 }
 
-private actor PRViewerFixtureTransport: GitHubHTTPTransport {
-    enum Page: Hashable { case catalog, patches, summary, activity }
+actor PRViewerFixtureTransport: GitHubHTTPTransport {
+    enum Page: Hashable { case catalog, patches, summary, activity, review }
+    enum ReviewResponse { case confirmed, denied, invalidLine, lost, movedHead }
 
     private var released: Set<Page> = []
     private var pending: [Page: CheckedContinuation<Void, Never>] = [:]
@@ -339,6 +340,12 @@ private actor PRViewerFixtureTransport: GitHubHTTPTransport {
     private var denyComment = false
     private var locked = false
     private var postedAt: Date?
+    private var reviewResponse = ReviewResponse.confirmed
+    private var holdReview = false
+    private var viewerDidAuthor = false
+    private var review: [String: Any]?
+    private var reviewThreads: [[String: Any]] = []
+    private var hideReview = false
     private(set) var finishedHeldActivity = false
     private(set) var reads: [String] = []
     private(set) var mutations: [String] = []
@@ -352,6 +359,13 @@ private actor PRViewerFixtureTransport: GitHubHTTPTransport {
     func isWaiting(_ page: Page) -> Bool { pending[page] != nil }
     func showConfirmation() { hideCommentConfirmation = false }
     func denyNextComment() { denyComment = true }
+    func setReviewResponse(_ response: ReviewResponse, held: Bool = false) {
+        reviewResponse = response
+        holdReview = held
+        hideReview = response == .lost
+    }
+    func showReview() { hideReview = false }
+    func setViewerAsAuthor() { viewerDidAuthor = true }
     func loseNextCommentResponse(hideConfirmation: Bool = false) {
         loseCommentResponse = true
         hideCommentConfirmation = hideConfirmation
@@ -424,6 +438,9 @@ private actor PRViewerFixtureTransport: GitHubHTTPTransport {
             }
             return ["data": ["addComment": ["commentEdge": ["node": postedComment]]]]
         }
+        if query.hasPrefix("mutation SubmitPullRequestReview") {
+            return try await submitReview(variables)
+        }
         if query.hasPrefix("query PRDeleteCommentPermission") {
             XCTAssertEqual(variables["id"] as? String, "posted")
             return ["data": ["node": ["id": "posted", "__typename": "IssueComment", "viewerDidAuthor": true, "viewerCanDelete": false]]]
@@ -440,6 +457,49 @@ private actor PRViewerFixtureTransport: GitHubHTTPTransport {
     }
 
     private var revision: [String: String] { ["id": "PR42", "baseRefOid": base, "headRefOid": head] }
+
+    private func submitReview(_ variables: [String: Any]) async throws -> [String: Any] {
+        let input = try XCTUnwrap(variables["input"] as? [String: Any])
+        let event = try XCTUnwrap(input["event"] as? String)
+        let commit = try XCTUnwrap(input["commitOID"] as? String)
+        let mutationID = try XCTUnwrap(input["clientMutationId"] as? String)
+        XCTAssertEqual(input["pullRequestId"] as? String, "PR42")
+        XCTAssertEqual(commit, head)
+        mutations.append(event)
+        if holdReview { await waitForRelease(.review) }
+        if reviewResponse == .denied {
+            locked = true
+            return ["data": ["addPullRequestReview": NSNull()],
+                    "errors": [["type": "FORBIDDEN", "path": ["addPullRequestReview"], "message": "Review permission denied"]]]
+        }
+        if reviewResponse == .invalidLine {
+            return ["data": ["addPullRequestReview": NSNull()],
+                    "errors": [["type": "UNPROCESSABLE", "path": ["addPullRequestReview"], "message": "Line must be part of the diff"]]]
+        }
+        let state = ["COMMENT": "COMMENTED", "APPROVE": "APPROVED", "REQUEST_CHANGES": "CHANGES_REQUESTED"][event]
+        let annotations = input["threads"] as? [[String: Any]] ?? []
+        let reviewID = "review-\(mutations.count)"
+        let posted: [String: Any] = [
+            "id": reviewID, "__typename": "PullRequestReview", "state": try XCTUnwrap(state),
+            "body": input["body"] as? String ?? "", "reviewedCommit": ["oid": commit],
+            "submittedAt": ISO8601DateFormatter().string(from: .now), "viewerDidAuthor": true,
+            "comments": ["totalCount": annotations.count], "url": "https://github.com/orbit/nova/pull/42#\(reviewID)"
+        ]
+        review = posted
+        reviewThreads = annotations.map { annotation in
+            var thread: [String: Any] = [
+                "path": annotation["path"] ?? "", "originalLine": annotation["line"] ?? 0,
+                "diffSide": annotation["side"] ?? "",
+                "comments": ["nodes": [["body": annotation["body"] ?? "", "pullRequestReview": ["id": reviewID]]]]
+            ]
+            thread["originalStartLine"] = annotation["startLine"]
+            thread["startDiffSide"] = annotation["startSide"]
+            return thread
+        }
+        if reviewResponse == .movedHead { head = "advanced-after-review-preflight" }
+        if reviewResponse == .lost { throw URLError(.networkConnectionLost) }
+        return ["data": ["addPullRequestReview": ["clientMutationId": mutationID, "pullRequestReview": posted]]]
+    }
 
     private func pullRequest(query: String, after: String?) async -> [String: Any] {
         if query.contains("files(first:") {
@@ -485,6 +545,26 @@ private actor PRViewerFixtureTransport: GitHubHTTPTransport {
             reads.append("recentComments")
             return ["comments": ["nodes": postedAt != nil && !hideCommentConfirmation ? [postedComment] : []]]
         }
+        if query.contains("reviews(last: 20) { nodes { id } }") {
+            reads.append("review preflight")
+            var fields: [String: Any] = revision
+            fields["state"] = "OPEN"
+            fields["isDraft"] = false
+            fields["locked"] = locked
+            fields["viewerDidAuthor"] = viewerDidAuthor
+            fields["repository"] = ["viewerPermission": "READ"]
+            if let id = review?["id"] { fields["reviews"] = ["nodes": [["id": id]]] }
+            return fields
+        }
+        if query.contains("reviews(last: 20)") {
+            reads.append("review confirmation")
+            if !hideReview, let review { return ["id": "PR42", "reviews": ["nodes": [review]]] }
+            return ["id": "PR42"]
+        }
+        if query.contains("reviewThreads(last: 100)") {
+            reads.append("review annotation confirmation")
+            return ["reviewThreads": ["nodes": reviewThreads]]
+        }
         if query.contains("bodyHTML") {
             reads.append("summary")
             if gateSummary {
@@ -493,6 +573,7 @@ private actor PRViewerFixtureTransport: GitHubHTTPTransport {
             }
             XCTAssertFalse(query.contains("contexts(first:"))
             return ["id": "PR42", "title": "Fixture PR", "body": "Description", "bodyHTML": "<p>Description</p>", "viewerCanUpdate": true, "locked": locked,
+                    "viewerDidAuthor": viewerDidAuthor, "baseRefOid": base,
                     "state": "OPEN", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "headRefName": "feature",
                     "baseRefName": "main", "additions": 1, "deletions": 1, "mergeable": "MERGEABLE",
                     "headRefOid": head, "commits": ["totalCount": 1]]

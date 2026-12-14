@@ -4,6 +4,8 @@ import Foundation
 public struct PRSummary: Decodable, Sendable {
     public let id: String?
     public let locked: Bool?
+    public let isArchived: Bool?
+    public let viewerDidAuthor: Bool?
     public let viewerCanUpdate: Bool?
     public var title: String
     public var body: String
@@ -19,6 +21,7 @@ public struct PRSummary: Decodable, Sendable {
     public let changedFiles: Int?
     public let mergeable: String
     public let reviewDecision: String?
+    public let baseRefOid: String?
     public let headRefOid: String?
     public let mergeStateStatus: String?
     public let isMergeQueueEnabled: Bool?
@@ -60,6 +63,18 @@ public struct PRSummary: Decodable, Sendable {
     public var checks: [PRCheck] { commits.nodes.first?.commit.statusCheckRollup?.contexts.nodes ?? [] }
     /// The cursor metadata for the head commit's checks, if it has a rollup.
     public var checksPageInfo: PRPageInfo? { commits.nodes.first?.commit.statusCheckRollup?.contexts.pageInfo }
+
+    /// The revision displayed in the summary, when all required identifiers are available.
+    public var reviewRevision: PRDiffRevision? {
+        guard let id, !id.isEmpty, let baseRefOid, !baseRefOid.isEmpty, let headRefOid, !headRefOid.isEmpty else { return nil }
+        return PRDiffRevision(id: id, baseRefOid: baseRefOid, headRefOid: headRefOid)
+    }
+
+    /// A known restriction from the displayed summary. GitHub evaluates authorization on submission.
+    public func reviewRestriction(for event: PRReviewEvent) -> PRReviewRejection? {
+        event.restriction(state: state, isArchived: isArchived, locked: locked, viewerDidAuthor: viewerDidAuthor,
+                          permission: repository?.viewerPermission)
+    }
 
     /// Checks whether the loaded summary permits an immediate merge with the selected method.
     ///
