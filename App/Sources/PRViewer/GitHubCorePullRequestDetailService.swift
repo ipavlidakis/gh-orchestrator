@@ -1,7 +1,8 @@
 import GitHubCore
 
-struct GitHubCorePullRequestDetailService: PullRequestDetailLoading, PullRequestDiffLoading {
+struct GitHubCorePullRequestDetailService: PullRequestDetailLoading, PullRequestDiffLoading, ActionsCheckProviding {
     let client: GitHubClient
+    var actionsCheckClient: GitHubClient { client }
 
     func summary(_ address: PullRequestAddress) async throws -> PRSummary {
         try await client.pullRequestSummary(address)

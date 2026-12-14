@@ -1,5 +1,5 @@
-/// Identifies a dashboard row's current PR head and the client session that listed it.
-public struct DashboardPullRequestRevision: Equatable, Sendable {
+/// Identifies a displayed pull request head and the client session that listed it.
+public struct DashboardPullRequestRevision: Hashable, Sendable {
     /// The repository and pull request number.
     public let address: PullRequestAddress
     /// The listed head commit, if GitHub supplied it.

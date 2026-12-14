@@ -2,6 +2,14 @@
 public struct PRCheckPage: Decodable, Sendable {
     public let headRefOid: String?
     public let checks: PRConnection<PRCheck>
+    /// The head and client session that supplied this check page.
+    public private(set) var actionsRevision: DashboardPullRequestRevision?
+
+    func stamping(_ revision: DashboardPullRequestRevision) -> Self {
+        var page = self
+        page.actionsRevision = revision
+        return page
+    }
 
     /// Creates a page for a known head and connection.
     public init(headRefOid: String?, checks: PRConnection<PRCheck>) {

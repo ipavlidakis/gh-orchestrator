@@ -20,6 +20,8 @@ final class PRViewerModel {
     private(set) var threads: [PRThread] = [] { didSet { threadRevision += 1 } }
     private(set) var threadRevision = 0
     private(set) var checks: [PRCheck] = []
+    private(set) var actionsCheckRevision: DashboardPullRequestRevision?
+    var actionsCheckProvider: (any ActionsCheckProviding)? { service as? any ActionsCheckProviding }
     private(set) var rows: [PRViewerRow] = []
     private(set) var revision = 0
     private(set) var loading: Set<String> = []
@@ -118,6 +120,7 @@ final class PRViewerModel {
     }
 
     func cancel() {
+        actionsCheckRevision = nil
         diffs?.cancel()
         generation = UUID()
         preparationID = UUID()
@@ -220,13 +223,18 @@ final class PRViewerModel {
 
     func loadChecks() { loadChecks(refresh: refreshReads.contains("Checks") || checkPages == 0) }
 
-    private func loadChecks(refresh: Bool) {
+    func reloadActionsChecks(for revision: DashboardPullRequestRevision) {
+        guard actionsCheckRevision == revision else { return }
+        loadChecks(refresh: true, invalidate: false)
+    }
+
+    private func loadChecks(refresh: Bool, invalidate: Bool = true) {
         if refresh { cancelRead("Checks") }
         guard refresh || checksCursor != nil else { return }
         let cursor = refresh ? nil : checksCursor
         let count = refresh ? max(1, checkPages) : 1
         request("Checks", refreshing: refresh) { [self] in
-            if refresh { await service.invalidate(address, resources: [.checks]) }
+            if refresh && invalidate { await service.invalidate(address, resources: [.checks]) }
             let result = try await readCheckPages(after: cursor, limit: count)
             return { [self] in
                 var entries = result.replaces ? [] : checks
@@ -234,6 +242,7 @@ final class PRViewerModel {
                 checks = entries
                 checksCursor = result.cursor
                 checksHead = result.head
+                actionsCheckRevision = result.actionsRevision
                 checkPages = result.replaces ? result.pages : checkPages + result.pages
             }
         }
@@ -244,23 +253,31 @@ final class PRViewerModel {
         let cursor: String?
         let pages: Int
         let head: String?
+        let actionsRevision: DashboardPullRequestRevision?
         let replaces: Bool
     }
 
     private func readCheckPages(after: String?, limit: Int) async throws -> CheckPages {
         var head = checksHead
+        var revision = actionsCheckRevision
         do {
             let (nodes, cursor, pages) = try await readPages(after: after, limit: limit) { cursor in
                 let result = try await service.checks(address, after: cursor)
-                if cursor == nil { head = result.headRefOid }
-                else if head != result.headRefOid { throw CheckHeadChanged() }
+                if cursor == nil {
+                    head = result.headRefOid
+                    revision = result.actionsRevision
+                } else if head != result.headRefOid || revision != result.actionsRevision {
+                    throw CheckHeadChanged()
+                }
                 return result.checks
             }
-            return CheckPages(nodes: nodes, cursor: cursor, pages: pages, head: head, replaces: after == nil)
+            return CheckPages(nodes: nodes, cursor: cursor, pages: pages, head: head,
+                              actionsRevision: revision, replaces: after == nil)
         } catch is CheckHeadChanged {
             let result = try await service.checks(address, after: nil)
             let cursor = try result.checks.pageInfo.nextCursor()
-            return CheckPages(nodes: result.checks.nodes, cursor: cursor, pages: 1, head: result.headRefOid, replaces: true)
+            return CheckPages(nodes: result.checks.nodes, cursor: cursor, pages: 1, head: result.headRefOid,
+                              actionsRevision: result.actionsRevision, replaces: true)
         }
     }
 

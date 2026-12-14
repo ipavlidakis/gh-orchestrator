@@ -401,15 +401,7 @@ struct PRViewerWindowView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         if model.checks.isEmpty, !model.loading.contains("Checks"), model.errors["Checks"] == nil { empty("No checks reported") }
                         ForEach(showsAllChecks ? model.checks : Array(model.checks.prefix(4))) { check in
-                            Group {
-                                if let url = check.url {
-                                    Button { openBrowser(url) } label: { checkLabel(check) }.buttonStyle(.plain)
-                                } else {
-                                    checkLabel(check)
-                                }
-                            }
-                            .help("\(check.name): \(check.conclusion ?? check.status)")
-                            .accessibilityLabel("\(check.name): \(check.conclusion ?? check.status)")
+                            PRViewerCheckRow(check: check, model: model, openBrowser: openBrowser)
                         }
                         if model.checks.count > 4 {
                             Button(showsAllChecks ? "Show less" : "Show more") { showsAllChecks.toggle() }
@@ -627,24 +619,6 @@ struct PRViewerWindowView: View {
         if summary.state == "CLOSED" { return "xmark.circle" }
         if summary.state == "OPEN", ["BLOCKED", "BEHIND"].contains(summary.mergeStateStatus ?? "") { return "exclamationmark.triangle.fill" }
         return summary.state == "MERGED" || summary.mergeable == "MERGEABLE" ? "checkmark.circle.fill" : summary.mergeable == "CONFLICTING" ? "exclamationmark.triangle.fill" : "clock"
-    }
-    private func checkTint(_ check: PRCheck) -> StatusTint {
-        PRViewerCheckCounts.tint(check)
-    }
-    private func checkLabel(_ check: PRCheck) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: checkSymbol(check)).foregroundStyle(checkTint(check).color)
-            Text(check.name).foregroundStyle(.primary)
-        }
-            .frame(maxWidth: .infinity, alignment: .leading)
-    }
-    private func checkSymbol(_ check: PRCheck) -> String {
-        switch checkTint(check) {
-        case .success: return "checkmark.circle.fill"
-        case .danger: return "xmark.circle.fill"
-        case .neutral: return "minus.circle"
-        case .warning: return "clock"
-        }
     }
     private func retry(_ key: String) {
         switch key {

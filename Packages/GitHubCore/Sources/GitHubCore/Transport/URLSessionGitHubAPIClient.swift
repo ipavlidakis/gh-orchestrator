@@ -169,6 +169,64 @@ struct URLSessionGitHubAPIClient: GitHubAPIClient {
         _ = try await executor.data(for: request, operation: "rerunWorkflowJob")
     }
 
+    func readActionsJobLog(repository: GitHubRepository, jobID: Int) async throws -> ActionsJobLog {
+        guard let transport = executor.transport as? any ActionsLogHTTPTransport,
+              apiBaseURL.scheme?.lowercased() == "https",
+              apiBaseURL.user == nil, apiBaseURL.password == nil, apiBaseURL.query == nil else {
+            throw ActionsCheckError.logUnavailable
+        }
+        try await checkActionsSession()
+        let credentials = try await readCredentials()
+        let url = endpointURL(path: "/repos/\(repository.fullName)/actions/jobs/\(jobID)/logs")
+        var request = authenticatedRequest(url: url, method: "GET", session: credentials.session)
+        request.httpShouldHandleCookies = false
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
+        return try await ActionsJobLogReader().read(request: request, transport: transport, checkSession: checkActionsSession)
+    }
+
+    func readCurrentActionsRun<Response: Decodable>(_ path: String) async throws -> Response {
+        try await checkActionsSession()
+        let credentials = try await readCredentials()
+        let request = authenticatedRequest(url: endpointURL(path: path), method: "GET", session: credentials.session)
+        return try await executor.response(for: request, operation: "confirmActionsRetryRun")
+    }
+
+    func rerunFailedActionsJobs(_ path: String) async throws {
+        try await checkActionsSession()
+        let credentials = try await readCredentials()
+        let request = authenticatedRequest(
+            url: endpointURL(path: "\(path)/rerun-failed-jobs"), method: "POST", session: credentials.session
+        )
+        do {
+            let response = try await executor.send(request, operation: "rerunFailedActionsJobs")
+            guard response.http.statusCode != 201 else { return }
+            _ = try executor.validatedData(from: response)
+            throw ActionsCheckError.retryUnconfirmed
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as ActionsCheckError {
+            throw error
+        } catch let error as GitHubAPIClientError {
+            switch error {
+            case .rateLimited: throw error
+            case .requestFailed(let status, _) where status == 401 || status == 403:
+                throw ActionsCheckError.retryNotPermitted
+            default: throw ActionsCheckError.retryUnconfirmed
+            }
+        } catch {
+            throw ActionsCheckError.retryUnconfirmed
+        }
+    }
+
+    func checkActionsSession() async throws {
+        try Task.checkCancellation()
+        try await checkPinnedRead()
+        guard let pinnedCredentials, try credentialSource.loadSession() == pinnedCredentials.session else {
+            throw CancellationError()
+        }
+    }
+
     func authenticatedUser() async throws -> GitHubAuthenticatedUser {
         try await get("/user", operation: "authenticatedUser")
     }
