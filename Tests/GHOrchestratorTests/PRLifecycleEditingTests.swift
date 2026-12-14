@@ -252,9 +252,12 @@ final class PRLifecycleEditingTests: XCTestCase {
         let save = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
             timestamp: 0, windowNumber: sheet.windowNumber, context: nil,
             characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
-        XCTAssertTrue(sheet.performKeyEquivalent(with: save))
+        // SwiftUI can enable the native shortcut on the render after the draft changes.
+        try await wait { sheet.performKeyEquivalent(with: save) }
         try await wait { window.attachedSheet == nil && model.loading.isEmpty }
         XCTAssertEqual(model.activity.first?.body, "Edited in the native sheet")
+        let writes = await transport.writes
+        XCTAssertEqual(writes, ["updateIssueComment"])
 
         window.setContentSize(NSSize(width: 860, height: 600))
         model.openDiffThread("thread")
