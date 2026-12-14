@@ -12,8 +12,17 @@ final class TransportProbeService: NSObject, NSXPCListenerDelegate, XPCTransport
 
     func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
         connection.setCodeSigningRequirement(peerIdentity.requirement)
+        #if XPC_SESSION_PROOF
+        let endpoint = SessionProofEndpoint(probe: self)
+        let session = endpoint.session
+        connection.exportedInterface = NSXPCInterface(with: XPCSessionProof.self)
+        connection.exportedObject = endpoint
+        connection.interruptionHandler = { session.invalidate() }
+        connection.invalidationHandler = { session.invalidate() }
+        #else
         connection.exportedInterface = NSXPCInterface(with: XPCTransportProbe.self)
         connection.exportedObject = self
+        #endif
         connection.resume()
         return true
     }
