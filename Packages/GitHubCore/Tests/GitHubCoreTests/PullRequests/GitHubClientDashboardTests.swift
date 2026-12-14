@@ -155,6 +155,10 @@ struct GitHubClientDashboardTests {
         let transport = DashboardTransport()
         let client = makeClient(transport)
         let revision = try await firstRevision(client)
+        let independent = DashboardRevisionReference.Issuer().issue(address: revision.address, headOID: revision.headOID)
+        await #expect(throws: DashboardDetailError.changedSession) {
+            try await client.rerunDashboardWorkflowJob(for: independent, runID: 99, jobID: 1)
+        }
         let otherService = makeClient(transport)
         await #expect(throws: DashboardDetailError.changedSession) {
             try await otherService.rerunDashboardWorkflowJob(for: revision, runID: 99, jobID: 1)

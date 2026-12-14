@@ -9,14 +9,14 @@ public struct DashboardPullRequestRevision: Hashable, Sendable {
 
     init(address: PullRequestAddress, headOID: String?, readCoordinator: ObjectIdentifier, generation: UInt64) {
         self.address = address
-        if let headOID, [40, 64].contains(headOID.count),
-           headOID.allSatisfy({ $0.isASCII && $0.isHexDigit }) {
-            self.headOID = headOID.lowercased()
-        } else {
-            self.headOID = nil
-        }
+        self.headOID = Self.normalizedHeadOID(headOID)
         self.readCoordinator = readCoordinator
         self.generation = generation
     }
 
+    static func normalizedHeadOID(_ headOID: String?) -> String? {
+        guard let headOID, [40, 64].contains(headOID.count),
+              headOID.allSatisfy({ $0.isASCII && $0.isHexDigit }) else { return nil }
+        return headOID.lowercased()
+    }
 }

@@ -20,20 +20,46 @@ public struct DashboardListing: Equatable, Sendable {
             "\(revision.address.repository.normalizedLookupKey)#\(revision.address.number)"
         }
 
-        init(_ snapshot: PullRequestSnapshotItem, revision: DashboardRevisionReference) {
+        /// Creates a collapsed row for a revision issued by the backend returning the listing.
+        public init(
+            revision: DashboardRevisionReference,
+            title: String,
+            url: URL,
+            authorLogin: String? = nil,
+            isDraft: Bool,
+            createdAt: Date? = nil,
+            updatedAt: Date,
+            reviewStatus: ReviewStatus,
+            mergeable: MergeableState,
+            checkRollupState: CheckRollupState
+        ) {
             self.revision = revision
-            title = snapshot.title
-            url = snapshot.url
-            authorLogin = snapshot.authorLogin
-            isDraft = snapshot.isDraft
-            createdAt = snapshot.createdAt
-            updatedAt = snapshot.updatedAt
-            reviewStatus = snapshot.reviewStatus
-            mergeable = snapshot.mergeable
-            checkRollupState = snapshot.checkRollupState
+            self.title = title
+            self.url = url
+            self.authorLogin = authorLogin
+            self.isDraft = isDraft
+            self.createdAt = createdAt
+            self.updatedAt = updatedAt
+            self.reviewStatus = reviewStatus
+            self.mergeable = mergeable
+            self.checkRollupState = checkRollupState
+        }
+
+        init(_ snapshot: PullRequestSnapshotItem, revision: DashboardRevisionReference) {
+            self.init(
+                revision: revision, title: snapshot.title, url: snapshot.url, authorLogin: snapshot.authorLogin,
+                isDraft: snapshot.isDraft, createdAt: snapshot.createdAt, updatedAt: snapshot.updatedAt,
+                reviewStatus: snapshot.reviewStatus, mergeable: snapshot.mergeable, checkRollupState: snapshot.checkRollupState
+            )
         }
     }
 
     public let rows: [Row]
     public let accessWarnings: [DashboardAccessWarning]
+
+    /// Creates a listing with one row per accessible pull request and any scoped access warnings.
+    public init(rows: [Row], accessWarnings: [DashboardAccessWarning]) {
+        self.rows = rows
+        self.accessWarnings = accessWarnings
+    }
 }

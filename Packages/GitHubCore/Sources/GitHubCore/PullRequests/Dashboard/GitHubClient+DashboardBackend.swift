@@ -65,12 +65,12 @@ extension GitHubClient: DashboardBackend {
 
     private func resolve(_ reference: DashboardRevisionReference) throws -> DashboardPullRequestRevision {
         try Task.checkCancellation()
-        guard reference.serviceID == dashboardServiceID else {
+        guard let generation = reference.gitHubGeneration(for: dashboardServiceID) else {
             throw DashboardDetailError.changedSession
         }
         return DashboardPullRequestRevision(
             address: reference.address, headOID: reference.headOID,
-            readCoordinator: ObjectIdentifier(api.reads), generation: reference.generation
+            readCoordinator: ObjectIdentifier(api.reads), generation: generation
         )
     }
 }

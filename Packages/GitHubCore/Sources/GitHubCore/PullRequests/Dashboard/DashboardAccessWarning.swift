@@ -16,4 +16,10 @@ public struct DashboardAccessWarning: Hashable, Sendable {
 
     public let scope: Scope
     public let message: String
+
+    /// Creates an access warning for an unavailable row or field.
+    public init(scope: Scope, message: String) {
+        self.scope = scope
+        self.message = message
+    }
 }
