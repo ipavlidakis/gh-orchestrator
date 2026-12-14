@@ -1,7 +1,7 @@
 import Foundation
 
 /// The body of a comment at the time the viewer began editing it.
-public struct PRCommentVersion: Equatable, Sendable {
+public struct PRCommentVersion: Codable, Equatable, Sendable {
     public let body: String
     public let lastEditedAt: Date?
 

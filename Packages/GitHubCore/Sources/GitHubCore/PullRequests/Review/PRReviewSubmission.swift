@@ -1,7 +1,7 @@
 import Foundation
 
 /// A formal review of one displayed pull request revision.
-public struct PRReviewSubmission: Sendable {
+public struct PRReviewSubmission: Codable, Equatable, Sendable {
     /// The client caps line annotations at one page of GitHub review threads.
     public static let annotationLimit = 100
 

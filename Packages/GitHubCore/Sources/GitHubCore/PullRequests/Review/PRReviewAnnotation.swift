@@ -1,5 +1,5 @@
 /// A Markdown annotation on one line or range from the reviewed diff.
-public struct PRReviewAnnotation: Hashable, Sendable {
+public struct PRReviewAnnotation: Codable, Hashable, Sendable {
     public let selection: PRDiffLineSelection
     public let body: String
 

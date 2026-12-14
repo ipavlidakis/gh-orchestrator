@@ -1,5 +1,5 @@
 /// Read resources that can become stale independently for a pull request.
-public enum PRReadResource: Hashable, Sendable {
+public enum PRReadResource: Codable, Hashable, Sendable {
     case summary, activity, threads, checks, fileCatalog, filePatches, listing
     case fileCatalogPage(after: String?)
     case replies(threadID: String)

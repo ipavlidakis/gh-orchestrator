@@ -1,7 +1,7 @@
 import Foundation
 
 /// Pull request metadata, review requests, and a page of checks for the head commit.
-public struct PRSummary: Decodable, Sendable {
+public struct PRSummary: Codable, Equatable, Sendable {
     public let id: String?
     public let locked: Bool?
     public private(set) var isArchived: Bool?
@@ -36,7 +36,7 @@ public struct PRSummary: Decodable, Sendable {
     public let commits: CommitConnection
 
     /// The total commit count and the commit nodes returned for this summary.
-    public struct CommitConnection: Decodable, Sendable {
+    public struct CommitConnection: Codable, Equatable, Sendable {
         public let totalCount: Int?
         public let nodes: [CommitNode]
 
@@ -50,15 +50,15 @@ public struct PRSummary: Decodable, Sendable {
         }
     }
     /// A commit in the summary's GraphQL commit connection.
-    public struct CommitNode: Decodable, Sendable {
+    public struct CommitNode: Codable, Equatable, Sendable {
         public let commit: Commit
     }
     /// The commit data used to read its combined check status.
-    public struct Commit: Decodable, Sendable {
+    public struct Commit: Codable, Equatable, Sendable {
         public let statusCheckRollup: Rollup?
     }
     /// The check runs and legacy status contexts reported for a commit.
-    public struct Rollup: Decodable, Sendable {
+    public struct Rollup: Codable, Equatable, Sendable {
         public let contexts: PRConnection<PRCheck>
     }
     /// The currently loaded check contexts for the head commit.

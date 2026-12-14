@@ -1,7 +1,7 @@
 /// Identifies an editable comment and the pull request it belongs to.
-public struct PRCommentTarget: Sendable {
+public struct PRCommentTarget: Codable, Equatable, Sendable {
     /// GitHub uses distinct node types for conversation comments and inline review comments.
-    public enum Kind: String, Sendable {
+    public enum Kind: String, Codable, Sendable {
         case issue = "IssueComment"
         case review = "PullRequestReviewComment"
     }

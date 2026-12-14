@@ -18,3 +18,6 @@ public struct PRConnection<Node: Decodable & Sendable>: Decodable, Sendable {
         pageInfo = try container.decode(PRPageInfo.self, forKey: .pageInfo)
     }
 }
+
+extension PRConnection: Encodable where Node: Encodable {}
+extension PRConnection: Equatable where Node: Equatable {}

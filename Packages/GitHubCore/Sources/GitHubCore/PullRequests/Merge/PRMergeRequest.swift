@@ -1,5 +1,5 @@
 /// A merge action with the head commit and base branch the caller reviewed.
-public struct PRMergeRequest: Sendable {
+public struct PRMergeRequest: Codable, Equatable, Sendable {
     public let method: PRMergeMethod
     public let action: PRMergeAction
     public let expectedHeadOID: String

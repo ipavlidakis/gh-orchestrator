@@ -1,5 +1,5 @@
 /// The repository's merge settings and the authenticated viewer's permission.
-public struct PRMergeRepository: Decodable, Sendable {
+public struct PRMergeRepository: Codable, Equatable, Sendable {
     public let mergeCommitAllowed: Bool
     public let squashMergeAllowed: Bool
     public let rebaseMergeAllowed: Bool

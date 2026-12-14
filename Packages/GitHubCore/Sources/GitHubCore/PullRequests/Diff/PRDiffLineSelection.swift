@@ -1,7 +1,7 @@
 /// A single line or range on one or both sides of a pull request diff.
-public struct PRDiffLineSelection: Hashable, Sendable {
+public struct PRDiffLineSelection: Codable, Hashable, Sendable {
     /// The side of the diff containing a line.
-    public enum Side: String, Sendable, Encodable {
+    public enum Side: String, Codable, Sendable {
         /// The base side, including lines removed by the change.
         case left = "LEFT"
         /// The head side, including lines added by the change.
@@ -27,5 +27,22 @@ public struct PRDiffLineSelection: Hashable, Sendable {
         self.end = end
         self.startSide = startSide
         self.endSide = endSide
+    }
+
+    private enum CodingKeys: String, CodingKey { case path, start, end, startSide, endSide }
+
+    /// Decodes a line selection and validates its endpoints.
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        guard let selection = try Self(
+            path: values.decode(String.self, forKey: .path),
+            start: values.decode(Int.self, forKey: .start),
+            end: values.decode(Int.self, forKey: .end),
+            startSide: values.decode(Side.self, forKey: .startSide),
+            endSide: values.decode(Side.self, forKey: .endSide)
+        ) else {
+            throw DecodingError.dataCorruptedError(forKey: .path, in: values, debugDescription: "Invalid diff selection.")
+        }
+        self = selection
     }
 }

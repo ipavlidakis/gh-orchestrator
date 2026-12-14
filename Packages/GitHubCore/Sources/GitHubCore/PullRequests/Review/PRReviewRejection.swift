@@ -1,7 +1,7 @@
 import Foundation
 
 /// A formal review that failed a local or fresh GitHub preflight before dispatch.
-public enum PRReviewRejection: LocalizedError, Equatable, Sendable {
+public enum PRReviewRejection: LocalizedError, Codable, Equatable, Sendable {
     case invalidContent
     case staleRevision
     case closed

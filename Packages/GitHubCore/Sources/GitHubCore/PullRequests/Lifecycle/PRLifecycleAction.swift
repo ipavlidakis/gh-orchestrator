@@ -1,5 +1,5 @@
 /// A requested change to the stage or open state of a pull request.
-public enum PRLifecycleAction: String, CaseIterable, Sendable {
+public enum PRLifecycleAction: String, Codable, CaseIterable, Sendable {
     case readyForReview
     case convertToDraft
     case close

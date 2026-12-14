@@ -3,6 +3,7 @@ import GitHubCore
 protocol PullRequestDetailLoading: Sendable {
     func summary(_ address: PullRequestAddress) async throws -> PRSummary
     func checks(_ address: PullRequestAddress, after: String?) async throws -> PRCheckPage
+    func viewerChecks(_ address: PullRequestAddress, after: String?) async throws -> PullRequestViewerCheckPage
     func invalidate(_ address: PullRequestAddress, resources: Set<PRReadResource>) async
     func activity(_ address: PullRequestAddress, after: String?) async throws -> PRConnection<PRActivity>
     func threads(_ address: PullRequestAddress, after: String?) async throws -> PRConnection<PRThread>
@@ -21,6 +22,13 @@ protocol PullRequestDetailLoading: Sendable {
 }
 
 extension PullRequestDetailLoading {
+    func viewerChecks(_ address: PullRequestAddress, after: String?) async throws -> PullRequestViewerCheckPage {
+        let page = try await checks(address, after: after)
+        return PullRequestViewerCheckPage(
+            headRefOid: page.headRefOid, checks: page.checks, actionsRevision: page.actionsRevision.map(PullRequestActionsRevision.inProcess)
+        )
+    }
+
     func invalidate(_ address: PullRequestAddress, resources: Set<PRReadResource>) async {}
     func confirmComment(_ address: PullRequestAddress, threadID: String?, confirmation: PRCommentConfirmation) async throws -> PRComment? { nil }
 }
