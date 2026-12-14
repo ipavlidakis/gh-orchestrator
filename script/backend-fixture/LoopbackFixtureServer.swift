@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Network
 
@@ -23,6 +24,8 @@ struct LoopbackFixtureServer {
             case .ready:
                 guard let port = listener?.port else { exit(EXIT_FAILURE) }
                 let ready = "GH_BACKEND_FIXTURE_READY http://127.0.0.1:\(port.rawValue)\n"
+                Self.diagnostic(["kind": "ready", "schemaVersion": 1, "clock": "CLOCK_UPTIME_RAW",
+                                 "baseURL": "http://127.0.0.1:\(port.rawValue)"])
                 FileHandle.standardOutput.write(Data(ready.utf8))
             case .failed(let error):
                 FileHandle.standardError.write(Data("Fixture listener failed: \(error)\n".utf8))
@@ -38,6 +41,9 @@ struct LoopbackFixtureServer {
     private func receive(on connection: NWConnection, buffer: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { bytes, _, complete, error in
             guard error == nil else {
+                if !buffer.isEmpty {
+                    Self.response(Self.start(nil, on: connection), status: 400, bytes: 0)
+                }
                 connection.cancel()
                 return
             }
@@ -49,36 +55,37 @@ struct LoopbackFixtureServer {
             }
             do {
                 if let request = try Self.parse(input) {
-                    Task { await respond(to: request, on: connection) }
+                    let trace = Self.start(request, on: connection)
+                    Task { await respond(to: request, trace: trace, on: connection) }
                 } else if complete {
-                    send(.badRequest, on: connection)
+                    send(.badRequest, trace: Self.start(nil, on: connection), on: connection)
                 } else {
                     receive(on: connection, buffer: input)
                 }
             } catch {
-                send(.badRequest, on: connection)
+                send(.badRequest, trace: Self.start(nil, on: connection), on: connection)
             }
         }
     }
 
-    private func respond(to request: URLRequest, on connection: NWConnection) async {
+    private func respond(to request: URLRequest, trace: String, on connection: NWConnection) async {
         guard request.value(forHTTPHeaderField: "Authorization") == Self.authorization else {
-            send(.unauthorized, on: connection)
+            send(.unauthorized, trace: trace, on: connection)
             return
         }
         if request.url?.path == "/__fixture/approve-first-pr" {
             guard request.httpMethod == "POST", request.url?.query == nil, request.httpBody == nil else {
-                send(.badRequest, on: connection)
+                send(.badRequest, trace: trace, on: connection)
                 return
             }
             await transport.approveFirstPullRequest()
-            send(.noContent, on: connection)
+            send(.noContent, trace: trace, on: connection)
             return
         }
         do {
             let (body, response) = try await transport.data(for: request)
             guard let response = response as? HTTPURLResponse else {
-                send(.notFound, on: connection)
+                send(.notFound, trace: trace, on: connection)
                 return
             }
             let status = "\(response.statusCode) \(HTTPURLResponse.localizedString(forStatusCode: response.statusCode))"
@@ -86,20 +93,98 @@ struct LoopbackFixtureServer {
                 guard let key = key as? String, let value = value as? String else { return nil }
                 return "\(key): \(value)"
             }
+            Self.response(trace, status: response.statusCode, bytes: body.count, http: response)
             send(status, headers: headers, body: body, includesBody: response.statusCode != 304, on: connection)
         } catch {
-            send(.notFound, on: connection)
+            send(.notFound, trace: trace, on: connection)
         }
     }
 
-    private func send(_ status: Status, on connection: NWConnection) {
-        send(status.rawValue, includesBody: status != .noContent, on: connection)
+    private func send(_ status: Status, trace: String, on connection: NWConnection) {
+        Self.response(trace, status: status.code, bytes: 0)
+        send(status.rawValue, headers: ["Cache-Control: no-store"], includesBody: status != .noContent, on: connection)
+    }
+
+    private static func diagnostic(_ fields: [String: Any], at time: UInt64 = DispatchTime.now().uptimeNanoseconds) {
+        var fields = fields
+        fields["monotonicNs"] = time
+        // A single short write keeps concurrent request records on separate lines.
+        let body = try! JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys])
+        FileHandle.standardError.write(Data("GH_BACKEND_FIXTURE_HTTP ".utf8) + body + Data([10]))
+    }
+
+    private static func start(_ request: URLRequest?, on connection: NWConnection) -> String {
+        let began = DispatchTime.now().uptimeNanoseconds
+        let id = UUID().uuidString
+        let path = request?.url?.path
+        var operation = "unclassified"
+        var page = "first"
+        var shape = ""
+        if path == "/graphql", let body = request?.httpBody,
+           let payload = try? JSONDecoder().decode(GraphQLShape.self, from: body) {
+            let tokens = payload.query.split { !$0.isLetter && !$0.isNumber && $0 != "_" }
+            if tokens.count >= 2, ["query", "mutation"].contains(tokens[0]), tokens[1].count <= 80,
+               tokens[1].utf8.allSatisfy({ $0 < 128 }) {
+                operation = String(tokens[1])
+                shape = digest(payload.query)
+                if payload.variables?.cursor != nil || payload.variables?.after != nil { page = "continuation" }
+            }
+        } else if let path, path.hasPrefix("/repos/fixture/project/") || path == "/__fixture/approve-first-pr" {
+            operation = path
+            if let url = request?.url {
+                shape = digest(URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedQuery ?? "")
+            }
+            if let url = request?.url,
+               let value = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
+                .first(where: { $0.name == "page" })?.value,
+               let number = Int(value) {
+                page = String(number)
+            }
+        }
+        let peerIsLoopback: Bool
+        if case let .hostPort(host, _) = connection.endpoint {
+            peerIsLoopback = host == .ipv4(IPv4Address("127.0.0.1")!)
+        } else {
+            peerIsLoopback = false
+        }
+        diagnostic(["kind": "start", "id": id, "method": request?.httpMethod ?? "unclassified",
+                    "operation": operation, "page": page, "shapeSHA256": shape, "peerIsLoopback": peerIsLoopback], at: began)
+        return id
+    }
+
+    private static func digest(_ value: String) -> String {
+        SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func response(_ id: String, status: Int, bytes: Int, http: HTTPURLResponse? = nil) {
+        var fields: [String: Any] = ["kind": "response", "id": id, "statusCode": status, "decodedResponseBytes": bytes]
+        if let http, let resource = http.value(forHTTPHeaderField: "X-RateLimit-Resource"),
+           let limit = http.value(forHTTPHeaderField: "X-RateLimit-Limit").flatMap(Int.init),
+           let used = http.value(forHTTPHeaderField: "X-RateLimit-Used").flatMap(Int.init),
+           let remaining = http.value(forHTTPHeaderField: "X-RateLimit-Remaining").flatMap(Int.init),
+           let reset = http.value(forHTTPHeaderField: "X-RateLimit-Reset").flatMap(Int.init) {
+            fields["quota"] = ["resource": resource, "unit": resource == "graphql" ? "points" : "requests",
+                               "limit": limit, "used": used, "remaining": remaining, "resetEpochSeconds": reset]
+        }
+        diagnostic(fields)
+    }
+
+    private struct GraphQLShape: Decodable {
+        let query: String
+        let variables: Variables?
+
+        struct Variables: Decodable {
+            let cursor: String?
+            let after: String?
+        }
     }
 
     private func send(
         _ status: String, headers: [String] = [], body: Data = Data(), includesBody: Bool, on connection: NWConnection
     ) {
-        var lines = ["HTTP/1.1 \(status)", "Connection: close", "Cache-Control: no-store"]
+        // Preserve the reference transport's headers on GitHub fixture responses.
+        // The signed probe disables URLSession caching and uses GitHubCore validators.
+        var lines = ["HTTP/1.1 \(status)", "Connection: close"]
         lines += headers.sorted()
         if includesBody {
             lines += ["Content-Length: \(body.count)", "Content-Type: application/json"]
@@ -154,5 +239,14 @@ struct LoopbackFixtureServer {
         case badRequest = "400 Bad Request"
         case unauthorized = "401 Unauthorized"
         case notFound = "404 Not Found"
+
+        var code: Int {
+            switch self {
+            case .noContent: 204
+            case .badRequest: 400
+            case .unauthorized: 401
+            case .notFound: 404
+            }
+        }
     }
 }

@@ -59,4 +59,58 @@ python3 script/backend-fixture/run_arm.py --server "$fixture_server" \
 
 The launcher verifies the signed `BackendNativeProbe` marker before spawning either process. It starts a fresh fixture at `http://127.0.0.1:<port>`, preserves app stdin for the command driver, and precreates the private event file. The app receives `CFFIXED_USER_HOME` pointing to the arm's fresh private `home` with `Library/Preferences`. `GH_BACKEND_PROBE_LAUNCH` reports the app and fixture PIDs, fixture URL, event path, and monotonic launch timestamp. The app writes readiness events independently. The launch record and both logs remain in the output directory.
 
-Send the same HTTP method, path, query, body and conditional headers as the normal GitHub request, using `Authorization: Bearer fixture-token`. The fixture reuses #41's request routing, bodies, ETags, synthetic counters and 4 ms delay. Call `POST /__fixture/approve-first-pr` with that authorization and an empty body to advance the fixture before the changed poll. Its `204` response leaves the quota counters alone. Start a new server for each benchmark arm to reset the fixture state.
+Send the same HTTP method, path, query, body and conditional headers as the normal GitHub request, using `Authorization: Bearer fixture-token`. The fixture reuses #41's request routing, bodies, ETags, synthetic counters and 4 ms delay. Successful fixture responses preserve the reference cache headers so GitHubCore can reuse validators while the signed probe disables URLSession caching. Call `POST /__fixture/approve-first-pr` with that authorization and an empty body to advance the fixture before the changed poll. Its `204` response leaves the quota counters alone. Control and error responses use `Cache-Control: no-store`. Start a new server for each benchmark arm to reset the fixture state.
+
+## Native product runner and replay
+
+`script/backend-product/run_product.py` drives the signed product probe through the #66 launcher and also replays its raw artifacts. Build the collector and the diagnostic fixture once, outside measurement time. Use the same signed bundle, fixture binary, collector and profile for the two matched modes. The original #66 binary predates the required request diagnostics.
+
+```bash
+xcrun clang -std=c17 -D_DARWIN_C_SOURCE -Wall -Wextra -Werror -O2 -dynamiclib \
+    script/backend-product/proc_rusage.c -o "$AGENT_RESULTS_DIR/proc_rusage.dylib"
+fixture_server="$(bash script/backend-fixture/build.sh)"
+PYTHONDONTWRITEBYTECODE=1 python3 script/backend-fixture/test_server.py "$fixture_server"
+PYTHONDONTWRITEBYTECODE=1 python3 script/backend-product/test_product.py \
+    --collector "$AGENT_RESULTS_DIR/proc_rusage.dylib" --server "$fixture_server" \
+    --output "$AGENT_RESULTS_DIR/product-mock"
+```
+
+Prepare a pin JSON from the verified signed probe handoff. Set `probeSource` and `probeTree` to the build source commit and tree, and set `appSHA256`, `serviceSHA256` and `serverSHA256` to the SHA-256 digests of the app executable, bundled helper executable and prebuilt fixture server. Use the signed probe from a task-owned path. Both app/helper carry `BACKEND_NATIVE_PROBE` and the app plist carries the signed Boolean `BackendNativeProbe` marker. The launcher checks the signature and creates a fresh `CFFIXED_USER_HOME`. The runner checks the signed probe's `fixtureGuard` endpoint, redirects policy, profile path, and 15-second poll interval. Its fixture peer/diagnostic assertions also apply to replay.
+
+Example smoke profile, where `idle` follows the first useful dashboard and ends well before the first scheduled poll. Save it as a JSON artifact.
+
+```json
+{
+  "startupCondition": "fresh",
+  "cadenceMs": 100,
+  "actionTimeoutMs": 15000,
+  "steps": [
+    {"scenario": "startup"},
+    {"name": "idle", "durationMs": 1000, "httpRequests": 0},
+    {"name": "expansion", "durationMs": 2500, "actions": [
+      {"scenario": "conversation", "command": "conversation"}
+    ]}
+  ]
+}
+```
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 script/backend-product/run_product.py run \
+    --app "$signed_probe_app" --server "$fixture_server" --mode in-process \
+    --collector "$AGENT_RESULTS_DIR/proc_rusage.dylib" --pin "$pin_json" --profile "$profile_json" \
+    --output "$AGENT_RESULTS_DIR/product-smoke"
+PYTHONDONTWRITEBYTECODE=1 python3 script/backend-product/run_product.py replay \
+    --input "$AGENT_RESULTS_DIR/product-smoke" --profile "$profile_json" \
+    --output "$AGENT_RESULTS_DIR/product-smoke-replay"
+```
+
+Use separate profiles for startup, steady-state work and XPC recovery. The `startup` action is automatic. `fresh` means no deliberate warm-up and empty app/helper runtime caches. Record the OS cache conditions. `fresh-after-warmup` runs the same signed startup in a separate app, helper and server before the measured launch. The measured app and helper still start with empty runtime caches and the same synthetic settings. There is no persisted GitHub cache in the probe. Same-process `refresh` measures the warm dashboard workload. A scheduled poll window uses passive markers and the probe's production 15-second minimum interval. Pin its placement and expected natural requests after smoke. Keep idle windows clear of scheduled polls and use a long enough expansion window to contain the action.
+
+For XPC controls, `disconnect` checks a new signed connection to the same PID and incarnation with zero HTTP. `recover` sends `SIGKILL` (9) to the signing-gated peer only after checking its exact bundle path and kernel process start identity. It waits for the old identity to exit and then asks the app to recover. The artifacts link signal time, old and new processes, useful state and recovery HTTP. Use separate XPC profiles for these controls. `pairIPC: true` exports directional IPC metrics for XPC-only pairing. The matched in-process and XPC profiles use the default common metric coverage. For the matched lane, both commands can pass `--traffic-reference` pointing to an already accepted arm summary to compare exact request shape, status, bytes and quota per action/window. Fixture approval POSTs are tracked separately and consume zero fixture quota.
+
+### Evidence and numeric budgets
+
+- `arm/launch.json`, `arm/events.jsonl`, `arm/app.log`, `arm/fixture.log`, `launcher.log`, `profile.json` and `provenance.json` retain original inputs, commands, binary digests and clocks. Fixture diagnostics carry paired request-start and response-prepared markers, a route/operation and shape digest, decoded body bytes, and counters from the shared #41 fixture. Authorization, GraphQL bodies and response bodies stay outside the trace. Unpaired, denied, unmatched, unclassified, overlapping, and unplanned HTTP surfaces in validation.
+- `samples.jsonl` retains cadence schedule, tick start/end, verified PID/executable/start and the individual sample start/end timestamps. `peer-samples.jsonl` retains signing-gated service identity observations and `fixture-identity.jsonl` records the server before and after the workload. `commands.jsonl` and `signals.jsonl` retain the action trace and helper lifecycle. The benchmark and fixture processes are excluded from product resources. WebKit-rendered action latency includes the renderer. WebKit worker PIDs and resources are outside the verified app/service set.
+- `summary.json` retains per-process footprint and cumulative user CPU, system CPU, package-idle wakeup and interrupt-wakeup deltas. The aligned footprint is the sum at each shared cadence tick. Peak means the largest sampled sum. Counter deltas span the first and last complete ticks inside the window, with the offsets and actual intervals retained. Missing ticks, mismatched identities and a mid-window restart can make the aligned window incomplete. Failed arms retain partial evidence and exit unsuccessfully.
+- Reuse `script/benchmark_backends.py --format metrics` for AB/BA ordering, with `--output-root` on each live arm command so each invocation allocates its own directory. Keep each formal scenario's arm timeout longer than its full profile including warm-up and cleanup. Record exact source, fixture, signatures, flags, host and interruptions in `--context`. Run at least 30 alternating same-backend control pairs per formal scenario during the reserved Mini window. Capture arm p50/p95 and range, maximum observed absolute paired delta, and the proposed per-metric maximum including the evidence-based service allowance. Freeze the signed helper's initial snapshot bytes, steady encoded traffic and build 67 package allowance with the milestone lead before the matched A/B. The #41 hosted model controls establish traffic and hosted readiness context. The synthetic and signed smoke timings are execution checks.
