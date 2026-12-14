@@ -51,6 +51,7 @@ final class GitHubAPIClientTests: XCTestCase {
         XCTAssertEqual(record.method, "GET")
         XCTAssertEqual(record.endpoint, "enterprise.example/api/v3/user")
         XCTAssertEqual(record.statusCode, 200)
+        XCTAssertTrue(record.isAuthenticated)
         XCTAssertEqual(
             record.rateLimit,
             GitHubRateLimitStatus(
@@ -64,17 +65,20 @@ final class GitHubAPIClientTests: XCTestCase {
     }
 
     func testPublicGetUsesReleaseHeadersWithoutLoadingCredentials() async throws {
+        let metrics = GitHubAPIFixture.RecordingMetrics()
         let transport = GitHubAPIFixture.Transport(replies: [
             .init(data: Data(#"{"tag_name":"v1.2.3"}"#.utf8)),
         ])
         let client = fixture.makeClient(
             transport: transport,
-            credentials: GitHubAPIFixture.Credentials(result: .failure(.credentialSourceAccessed))
+            credentials: GitHubAPIFixture.Credentials(result: .failure(.credentialSourceAccessed)),
+            metricsRecorder: metrics
         )
 
         let release: ReleaseResponse = try await client.getPublic("/repos/owner/repo/releases/latest")
         let requests = await transport.requests
         let request = try XCTUnwrap(requests.first)
+        let records = await metrics.records
 
         XCTAssertEqual(release.tagName, "v1.2.3")
         XCTAssertEqual(request.url?.absoluteString, "https://enterprise.example/api/v3/repos/owner/repo/releases/latest")
@@ -82,6 +86,7 @@ final class GitHubAPIClientTests: XCTestCase {
         XCTAssertEqual(request.value(forHTTPHeaderField: "Accept"), "application/vnd.github+json")
         XCTAssertEqual(request.value(forHTTPHeaderField: "X-GitHub-Api-Version"), "2022-11-28")
         XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+        XCTAssertFalse(try XCTUnwrap(records.first).isAuthenticated)
     }
 
     func testGraphQLPostsQueryAndVariablesToSuppliedEndpoint() async throws {

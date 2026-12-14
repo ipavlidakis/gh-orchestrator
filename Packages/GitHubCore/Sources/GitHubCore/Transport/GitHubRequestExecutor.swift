@@ -63,7 +63,8 @@ struct GitHubRequestExecutor: Sendable {
                 endpoint: sanitizedEndpoint(from: request.url),
                 statusCode: response?.statusCode,
                 rateLimit: response.flatMap(rateLimitStatus(from:)),
-                errorMessage: errorMessage
+                errorMessage: errorMessage,
+                isAuthenticated: request.value(forHTTPHeaderField: "Authorization") != nil
             )
         )
     }
