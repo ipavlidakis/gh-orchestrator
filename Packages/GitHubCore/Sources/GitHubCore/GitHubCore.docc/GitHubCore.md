@@ -1,4 +1,4 @@
-# GitHubCore
+# ``GitHubCore``
 
 Use typed, asynchronous GitHub operations from a Swift app or command-line tool.
 
