@@ -42,7 +42,8 @@ struct PRDiffFileHeader: View {
                     Text(message).font(.system(size: 11.5)).foregroundStyle(.secondary)
                         .lineLimit(1).help(message).textSelection(.enabled)
                     Spacer(minLength: 8)
-                    if file.additions != 0 || file.deletions != 0 {
+                    // Binary and mode-only changes can have zero changed text lines.
+                    if file.additions != 0 || file.deletions != 0 || file.changeType == "MODIFIED" {
                         Button("Open on GitHub", systemImage: "arrow.up.right.square", action: openFile)
                             .buttonStyle(.link).font(.caption)
                     }

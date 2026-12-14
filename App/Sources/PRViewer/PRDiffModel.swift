@@ -47,6 +47,7 @@ final class PRDiffModel {
     private(set) var postedComment: PRComment?
     func commentDeleted(_ id: String) { if postedComment?.id == id { postedComment = nil } }
     private var patchBytes = 0
+    private var wantsPatches = false
     private var commentRevision: PRDiffRevision?
     private var snapshotRevision: PRDiffRevision?
     @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
@@ -72,19 +73,32 @@ final class PRDiffModel {
     func cancel() {
         generation = UUID()
         tasks.values.forEach { $0.cancel() }; tasks = [:]
+        wantsPatches = false
         catalogLoading = false; patchesLoading = false; pending = []; postingComment = false; stateRevision += 1
+    }
+
+    func reset() {
+        cancel(); files = []; patches = []; viewed = []; collapsed = []; errors = [:]; renderErrors = [:]
+        snapshotRevision = nil; total = 0; nextPatchPage = 1; patchBytes = 0; started = false; dataRevision += 1; loadRevision += 1
+        selection = nil; composerPresented = false; commentSelection = nil; commentRevision = nil; visiblePath = nil; focusedThreadID = nil
     }
 
     func refresh() {
         guard !isWriting else { return }
-        cancel(); files = []; patches = []; viewed = []; collapsed = []; errors = [:]; renderErrors = [:]
-        snapshotRevision = nil; total = 0; nextPatchPage = 1; patchBytes = 0; started = false; dataRevision += 1; loadRevision += 1
-        selection = nil; composerPresented = false; commentSelection = nil; commentRevision = nil; visiblePath = nil; focusedThreadID = nil
+        reset()
         load()
     }
 
+    func pausePatches() {
+        wantsPatches = false
+    }
+
     func load() {
-        guard !started else { return }
+        wantsPatches = true
+        if started {
+            loadMorePatches()
+            return
+        }
         started = true; catalogLoading = true
         let token = generation
         tasks["Files"] = Task { [weak self] in
@@ -95,7 +109,11 @@ final class PRDiffModel {
                     let page = try await service.diffSnapshot(address, after: cursor)
                     try Task.checkCancellation()
                     guard generation == token else { return }
-                    if let snapshotRevision, snapshotRevision != page.revision { throw changedPR() }
+                    let isFirstPage = snapshotRevision == nil
+                    guard isFirstPage || snapshotRevision == page.revision else {
+                        rejectChangedRevision()
+                        return
+                    }
                     snapshotRevision = page.revision; total = page.changedFiles
                     let added = Array(page.files.nodes.filter { seenPaths.insert($0.path).inserted }.prefix(3_000 - files.count))
                     files += added
@@ -107,7 +125,10 @@ final class PRDiffModel {
                         automaticallySelectedPath = selectedPath
                     }
                     dataRevision += 1; stateRevision += 1
-                    loadMorePatches()
+                    if isFirstPage {
+                        if total == 0 { nextPatchPage = nil }
+                        loadMorePatches()
+                    }
                     cursor = try page.files.pageInfo.nextCursor(after: cursor)
                     if let cursor, !seenCursors.insert(cursor).inserted { throw changedPR() }
                 } while cursor != nil && files.count < 3_000
@@ -123,16 +144,24 @@ final class PRDiffModel {
     }
 
     func loadMorePatches() {
-        guard !patchesLoading, nextPatchPage != nil, let expected = snapshotRevision else { return }
+        guard wantsPatches, !patchesLoading, nextPatchPage != nil, let expected = snapshotRevision else { return }
         patchesLoading = true; errors["Patches"] = nil
         let token = generation
         tasks["Patches"] = Task { [weak self] in
             guard let self else { return }
             do {
-                while let page = nextPatchPage {
+                while wantsPatches, let page = nextPatchPage {
                     let result = try await service.diffPatches(address, page: page)
                     try Task.checkCancellation()
                     guard generation == token else { return }
+                    // REST file pages do not identify their base and head.
+                    let current = try await service.diffRevision(address)
+                    try Task.checkCancellation()
+                    guard generation == token else { return }
+                    guard current == expected else {
+                        rejectChangedRevision()
+                        return
+                    }
                     var known = Set(patches.map(\.filename))
                     let added = result.filter { known.insert($0.filename).inserted }
                     let bytes = added.reduce(0) { $0 + ($1.patch?.utf8.count ?? 0) }
@@ -144,19 +173,24 @@ final class PRDiffModel {
                     nextPatchPage = result.count == PRDiffPatch.pageSize && page * PRDiffPatch.pageSize < min(total, 3_000) ? page + 1 : nil
                     dataRevision += 1
                 }
-                let current = try await service.diffRevision(address)
-                try Task.checkCancellation()
-                guard generation == token else { return }
-                guard current == expected else {
-                    patches = []; patchBytes = 0; selection = nil; dataRevision += 1
-                    throw changedPR()
-                }
                 patchesLoading = false; tasks["Patches"] = nil
             } catch {
                 guard generation == token, !Task.isCancelled else { return }
                 errors["Patches"] = error.localizedDescription; patchesLoading = false; tasks["Patches"] = nil
             }
         }
+    }
+
+    private func rejectChangedRevision() {
+        tasks.removeValue(forKey: "Files")?.cancel()
+        tasks.removeValue(forKey: "Patches")?.cancel()
+        catalogLoading = false; patchesLoading = false
+        snapshotRevision = nil
+        patches = []; patchBytes = 0; nextPatchPage = nil
+        selection = nil; composerPresented = false; commentRevision = nil
+        renderErrors = [:]
+        errors["Revision"] = changedPR().localizedDescription
+        dataRevision += 1; loadRevision += 1
     }
 
     func toggleCollapsed(_ path: String) {
@@ -179,7 +213,7 @@ final class PRDiffModel {
         navigationRevision += 1; visiblePath = selectedPath
         if selection?.path != selectedPath { selection = nil }
         stateRevision += 1
-        if selectedPatch == nil { loadMorePatches() }
+        if selectedPath != nil, selectedPatch == nil { load() }
     }
 
     func openThread(_ thread: PRThread) {
@@ -188,7 +222,6 @@ final class PRDiffModel {
         selectFile()
         focusedThreadID = thread.id
         collapsed.remove(thread.path)
-        load()
     }
 
     func syncVisibleFile(_ path: String) {
@@ -199,7 +232,7 @@ final class PRDiffModel {
     }
 
     func filterSelection() {
-        if catalogLoading && focusedThreadID != nil { return }
+        if focusedThreadID != nil && (catalogLoading || selectedFile == nil) { return }
         if !filteredPaths.contains(selectedPath ?? "") { selectedPath = filteredPaths.first }
     }
 

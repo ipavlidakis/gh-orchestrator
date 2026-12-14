@@ -1,6 +1,7 @@
 # In-app PR Viewer
 
 ## Decision Log
+- 2026-12-14: Start file catalog and patch reads when Files changed opens or a file or comment needs them. Pause patch pagination in Conversation and invalidate diff data on refresh. Confirm each patch page against both commit IDs before showing it. Keep delayed links and the existing file and patch limits. This supersedes PV27's eager loading on window open.
 - 2026-10-11: Start bounded file catalog and patch loading when a PR window opens while retaining lazy diff rendering. Conversation-to-diff navigation must survive delayed catalog/patch pages and finish at the requested comment without another click.
 - 2026-10-11: Add confirmed GitHub deletion of the current user's own issue/review comments in Conversation and Files changed, gated by ownership and server permission. Limit inline diff thread cards to half of the diff pane's width, leaving Conversation widths unchanged. Filename and comment-permalink navigation must open the corresponding inline thread through real pointer interaction.
 - 2026-10-11: Place the file-extension filter beside search in a dedicated sidebar footer. Reserve its height outside the file list so scrolling rows cannot overlap either control; keep the diff-settings cog in the window toolbar.
@@ -43,6 +44,15 @@
 - 2026-10-08: Following the user's approval to try the rendering recommendation, replace the conversation table with one Apple WebKit surface and app-bundled HTML/CSS/JavaScript for viewport virtualization. Fetch GitHub bodyHTML in the existing core queries; retain raw Markdown as a visible fallback. Native window/sidebar/pagination remain. No third-party dependencies; math and diagram enrichment remain an explicitly reported limitation of this trial.
 
 ## Task Board
+
+### PV29: Load PR patches on demand
+- status: `done`
+- owner: `codex-lazy-pr-diff`
+- goal: Implement [issue #10](https://github.com/ipavlidakis/gh-orchestrator/issues/10) with zero patch requests on Conversation open and refresh, shared reads, revision-scoped diff data, and reliable file and line navigation.
+- verification: All 12 final focused macOS tests passed. Native and HTTP fixtures saw zero patch requests when Conversation opened or refreshed after Files changed. The one-click fixture reached file 2,100 at old line 5,500. Tests also covered pause and resume, renamed and withheld-file fallbacks, base-only changes, force-pushes, canceled responses, draft retention, and the 3,000-file and 16 MiB limits.
+- verification: The first Conversation summary mounted in 92 ms in the final fixture run. The 525,000-line stress fixture loaded in 689 ms and mounted at most 62 code lines. Sampled test host peak RSS was 355 MiB, excluding separate WebKit processes. These are local fixture observations.
+- verification: Tuist generation, all 83 GitHubCore tests, strict Apple Development signature verification, and an isolated LaunchServices smoke test passed. The first broader candidate run passed 24 of 40 tests. The same 16 screenshot and accessibility failures reproduced on upstream `f9792bb`. The case-specific captures can be enabled with `GH_ORCHESTRATOR_DIFF_SCREENSHOT_DIR` when screen capture is available.
+- notes: Each REST patch page uses a separate base/head confirmation before publication because the REST response carries neither commit ID. Confirmed pages stay within the current viewer window, which the app closes when authentication changes. Fixture verification covers authenticated operations.
 
 ### PV28: Publish the PR diff viewer release
 - status: `done`

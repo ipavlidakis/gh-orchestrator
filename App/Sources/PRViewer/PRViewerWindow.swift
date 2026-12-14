@@ -29,7 +29,6 @@ final class PRViewerWindowController: NSWindowController, NSWindowDelegate {
 
     func present(url: URL) {
         if model.rows.isEmpty && model.loading.isEmpty { model.refresh() }
-        model.diffs?.load()
         model.focus(url: url)
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
@@ -135,7 +134,7 @@ struct PRViewerWindowView: View {
             }
             ToolbarItem(id: "refresh", placement: .primaryAction) {
                 Button("Refresh pull request", systemImage: "arrow.clockwise") {
-                    if model.showsDiffs { model.diffs?.refresh(); model.reloadThreads() } else { model.refresh() }
+                    model.refreshCurrentSection()
                 }.disabled(model.isWriting || (model.showsDiffs && model.diffs?.loading == true))
                     .help("Refresh pull request")
             }
@@ -158,11 +157,11 @@ struct PRViewerWindowView: View {
             Text("This will permanently delete your comment from GitHub.")
         }
         .onChange(of: model.showsDiffs) { _, value in
-            if value { model.diffs?.load(); if model.threadsCursor != nil { model.loadThreads() } }
+            if value, model.threadsCursor != nil { model.loadThreads() }
         }
         .onKeyPress("r", phases: .down) { event in
             guard event.modifiers.contains(.command), !model.isWriting else { return .ignored }
-            if model.showsDiffs { model.diffs?.refresh(); model.reloadThreads() } else { model.refresh() }
+            model.refreshCurrentSection()
             return .handled
         }
     }
