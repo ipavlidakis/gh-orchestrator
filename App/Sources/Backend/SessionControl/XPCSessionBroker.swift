@@ -153,11 +153,18 @@ actor XPCSessionBroker {
     }
 
     private func material(from session: GitHubSession) -> XPCSessionMaterial {
-        XPCSessionMaterial(
+        let material = XPCSessionMaterial(
             accessToken: session.accessToken,
             tokenType: session.tokenType.trimmingCharacters(in: .whitespacesAndNewlines),
             expiresAt: session.accessTokenExpirationDate
         )
+#if BACKEND_NATIVE_PROBE
+        var fixture = material
+        fixture.fixtureEndpoint = BackendNativeProbeEvents.fixtureEndpoint
+        return fixture
+#else
+        return material
+#endif
     }
 
     private func hasResolvedAccount(_ session: GitHubSession) -> Bool {

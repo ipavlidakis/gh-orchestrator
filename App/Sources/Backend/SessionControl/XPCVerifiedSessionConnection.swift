@@ -32,7 +32,13 @@ struct XPCVerifiedSessionConnection: Sendable {
         let endpoint = Endpoint(connection, timeout: timeout)
         self.init(id: id, prepare: {
             try await endpoint.request { proxy, finish in
+#if BACKEND_NATIVE_PROBE
+                BackendNativeProbeEvents.ipc("appToService", "prepareSession", 0)
+#endif
                 proxy.prepareSession { id, key in
+#if BACKEND_NATIVE_PROBE
+                    BackendNativeProbeEvents.ipc("serviceToApp", "prepareSession", (id?.utf8.count ?? 0) + (key?.count ?? 0))
+#endif
                     guard let id = id.flatMap(UUID.init(uuidString:)), let key, key.count == 32 else {
                         finish(.failure(XPCSessionControlError.rejected))
                         return
@@ -42,10 +48,21 @@ struct XPCVerifiedSessionConnection: Sendable {
             }
         }, install: { installation in
             try await endpoint.request { proxy, finish in
+                let offer = installation.offer.uuidString
+                let generation = installation.generation.uuidString
+#if BACKEND_NATIVE_PROBE
+                BackendNativeProbeEvents.ipc(
+                    "appToService", "installSession",
+                    offer.utf8.count + generation.utf8.count + installation.encapsulatedKey.count + installation.ciphertext.count
+                )
+#endif
                 proxy.installSession(
-                    installation.offer.uuidString, accountGeneration: installation.generation.uuidString,
+                    offer, accountGeneration: generation,
                     encapsulatedKey: installation.encapsulatedKey, ciphertext: installation.ciphertext
                 ) { accepted in
+#if BACKEND_NATIVE_PROBE
+                    BackendNativeProbeEvents.ipc("serviceToApp", "installSession", 1)
+#endif
                     if accepted {
                         finish(.success(()))
                     } else {

@@ -370,7 +370,10 @@ struct PRViewerWindowView: View {
     }
 
     private func reviewerAvatar(url: URL?, login: String) -> some View {
-        AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: {
+#if BACKEND_NATIVE_PROBE
+        let url: URL? = nil
+#endif
+        return AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: {
             Text(String(login.prefix(2)).uppercased()).font(.system(size: 10, weight: .medium))
                 .frame(maxWidth: .infinity, maxHeight: .infinity).background(.regularMaterial)
         }

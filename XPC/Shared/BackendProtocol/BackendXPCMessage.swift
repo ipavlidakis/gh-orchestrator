@@ -79,7 +79,40 @@ enum BackendXPCOperation: Codable, Sendable {
         if case .retireAccount = self { return true }
         return false
     }
+
+#if BACKEND_NATIVE_PROBE
+    var probeLabel: String {
+        switch self {
+        case .subscribe(let scope, _): "subscribe.\(scope.probeLabel)"
+        case .next: "next"
+        case .unsubscribe: "unsubscribe"
+        case .cancel: "cancel"
+        case .retireAccount: "retireAccount"
+        case .readTransferChunk: "readTransferChunk"
+        case .refresh: "refresh"
+        case .configure: "configure"
+        case .read: "read"
+        case .write: "write"
+        }
+    }
+#endif
 }
+
+#if BACKEND_NATIVE_PROBE
+private extension BackendXPCScope {
+    var probeLabel: String {
+        switch self {
+        case .dashboard: "dashboard"
+        case .notifications: "notifications"
+        case .diagnostics: "diagnostics"
+        case .status: "status"
+        case .pullRequest: "pullRequest"
+        case .actions: "actions"
+        case .repositories: "repositories"
+        }
+    }
+}
+#endif
 
 struct BackendXPCResponse: Codable, Sendable {
     let id: UUID

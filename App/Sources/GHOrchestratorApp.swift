@@ -12,9 +12,14 @@ struct GHOrchestratorApp: App {
 
     init() {
         let applicationIconController = ApplicationIconController()
+#if BACKEND_NATIVE_PROBE
+        let probe = BackendNativeProbe.launch()
+        let controller = probe.makeController(applicationIconController: applicationIconController)
+#else
         let controller = AppController(
             backendSelection: BackendLaunchSelection.forLaunch(), applicationIconController: applicationIconController
         )
+#endif
 
         _controller = State(initialValue: controller)
         self.settingsWindowMenuVisibilityController = SettingsWindowMenuVisibilityController()
@@ -23,6 +28,9 @@ struct GHOrchestratorApp: App {
             softwareUpdateModel: controller.softwareUpdateModel,
             applicationIconController: applicationIconController
         )
+#if BACKEND_NATIVE_PROBE
+        probe.start(controller: controller, menu: menuBarPopoverPresenter)
+#endif
     }
 
     var body: some Scene {

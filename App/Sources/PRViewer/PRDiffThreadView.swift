@@ -28,7 +28,12 @@ struct PRDiffThreadView: View {
                 Divider()
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
-                        AsyncImage(url: comment.author?.avatarUrl) { image in image.resizable().scaledToFill() } placeholder: { Image(systemName: "person.crop.circle.fill").resizable().foregroundStyle(.secondary) }
+#if BACKEND_NATIVE_PROBE
+                        let avatarURL: URL? = nil
+#else
+                        let avatarURL = comment.author?.avatarUrl
+#endif
+                        AsyncImage(url: avatarURL) { image in image.resizable().scaledToFill() } placeholder: { Image(systemName: "person.crop.circle.fill").resizable().foregroundStyle(.secondary) }
                             .frame(width: 24, height: 24).clipShape(Circle()).accessibilityHidden(true)
                         Text(comment.author?.login ?? "Deleted user").fontWeight(.semibold)
                         Text(comment.createdAt, style: .relative).foregroundStyle(.secondary)
