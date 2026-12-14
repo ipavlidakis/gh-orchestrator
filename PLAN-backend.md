@@ -178,10 +178,17 @@ Tuist generation and strict signature verification of the signed Debug app passe
 
 ### #45 Move authenticated refresh scheduling and notification state into the Swift backend
 
-- status: `in_progress`
+- status: `done`
 - owner: `ipavlidakis/backend-refresh-notification-scheduling`
-- base: `1cd8c8482641df2b0acd40dbd8866ff9b60b839d` (main after #55)
-- verification: Pending targeted scheduling, delivery, composition and signed compatibility checks.
+- base: `1cd8c8482641df2b0acd40dbd8866ff9b60b839d` is the app and package comparison tree. It matches the tested #55 head. The PR integrates on `b2f7599b5e00a3d7d2cf2ff4ff6dc94269681e55`, which also includes #56's benchmark preparation.
+- verified source: `c305add40a2d731884a4ca5152b60aa4b28827eb` before this evidence entry.
+- verification: Tuist generation, 159 GitHubCore cases, 130 GHOrchestratorCore cases and 134 focused signed macOS cases passed. Fixtures covered one timer per authenticated workload, equivalent dashboard refreshes, menu visibility, settings and rapid scope changes, same-head review, workflow and comment transitions, two repositories with partial signal coverage, remove/re-add, permission recovery, wake and relaunch, and sign-out while authorization and credential deletion were pending. Dashboard details, Actions diagnostics and reruns, Settings reads and native click routing passed.
+- broader native suite: 211 of 231 cases passed. The same 20 capture, focus and WebKit cases failed in the retained #55 test of the app and package comparison tree. Both runs had zero skips. All seven added cases passed.
+- signed verification: The Apple Development-signed Debug app passed strict deep signature verification and completed an isolated network-blocked AppKit launch on macOS 27.2.1 arm64. The existing app stayed running. The signed Keychain test restored and deleted a unique synthetic session. Wake used controlled timer resumption. Live GitHub, system sleep, native authorization prompts and macOS 15 were outside this run.
+- workload: #28 parity passed 27 steps across 18 scenarios. All 11 phases matched request count, operation/status counts, decoded bytes and synthetic quota. Cold and warm collapse each used two requests and 49,863 bytes. Each approval poll used one request. Dashboard cold/warm readiness was 75.23/72.71 ms on the comparison tree and 75.20/72.29 ms on the candidate. Quiet/changed poll read and evaluation was 4.77/5.63 ms and 5.87/5.79 ms respectively. The single local fixture comparison excludes native notification authorization and delivery.
+- composition audit: OAuth, dashboard listings and details, PR viewer reads and mutations, Actions checks and diagnostics, Settings and observed-repository notifications use the shared Swift backend client. Public releases retain the independent anonymous partition. Native presentation, permission, delivery, click routing and installation remain app-owned.
+- evidence: AI Butler run `other-76bb797d625dfc96` retains `45-native-failure-comparison.txt`, `45-workload-comparison.tsv`, `45-composition-audit.txt`, parity JSONL, signed launch log and native result bundles.
+- handoff: Ready for milestone lead review and merge. #46 owns XPC proof.
 
 ### #44 Route dashboard details, Actions, and repository discovery through the Swift backend
 
