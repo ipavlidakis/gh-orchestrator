@@ -1,5 +1,6 @@
 import AppKit
 import GHOrchestratorCore
+import struct GitHubCore.GitHubRateLimitStatus
 import SwiftUI
 
 @MainActor

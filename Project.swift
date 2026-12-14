@@ -38,7 +38,8 @@ let project = Project(
     name: "GHOrchestrator",
     organizationName: "ipavlidakis",
     packages: [
-        .local(path: "Packages/GHOrchestratorCore")
+        .local(path: "Packages/GHOrchestratorCore"),
+        .local(path: "Packages/GitHubCore")
     ],
     targets: [
         .target(
@@ -67,7 +68,8 @@ let project = Project(
             sources: ["App/Sources/**"],
             resources: ["App/Resources/**"],
             dependencies: [
-                .package(product: "GHOrchestratorCore")
+                .package(product: "GHOrchestratorCore"),
+                .package(product: "GitHubCore")
             ],
             settings: .settings(
                 base: [
@@ -104,7 +106,8 @@ let project = Project(
             resources: [],
             dependencies: [
                 .target(name: "GHOrchestrator"),
-                .package(product: "GHOrchestratorCore")
+                .package(product: "GHOrchestratorCore"),
+                .package(product: "GitHubCore")
             ]
         )
     ]

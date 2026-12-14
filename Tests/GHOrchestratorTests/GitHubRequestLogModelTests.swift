@@ -1,7 +1,7 @@
 import Foundation
 import XCTest
 @testable import GHOrchestrator
-import GHOrchestratorCore
+import GitHubCore
 
 @MainActor
 final class GitHubRequestLogModelTests: XCTestCase {
@@ -24,24 +24,29 @@ final class GitHubRequestLogModelTests: XCTestCase {
 
         await model.record(
             GitHubRequestRecord(
+                timestamp: .now,
                 method: "GET",
                 endpoint: "api.github.com/user",
                 statusCode: 200,
                 rateLimit: firstRateLimit,
-                errorMessage: nil
+                errorMessage: nil,
+                isAuthenticated: true
             )
         )
         await model.record(
             GitHubRequestRecord(
+                timestamp: .now,
                 method: "POST",
                 endpoint: "api.github.com/graphql",
                 statusCode: 200,
                 rateLimit: secondRateLimit,
-                errorMessage: nil
+                errorMessage: nil,
+                isAuthenticated: true
             )
         )
         await model.record(
             GitHubRequestRecord(
+                timestamp: .now,
                 method: "POST",
                 endpoint: "github.com/login/oauth/access_token",
                 statusCode: 200,
@@ -94,29 +99,35 @@ final class GitHubRequestLogModelTests: XCTestCase {
 
         await model.record(
             GitHubRequestRecord(
+                timestamp: .now,
                 method: "GET",
                 endpoint: "api.github.com/user",
                 statusCode: 200,
                 rateLimit: olderCoreRateLimit,
-                errorMessage: nil
+                errorMessage: nil,
+                isAuthenticated: true
             )
         )
         await model.record(
             GitHubRequestRecord(
+                timestamp: .now,
                 method: "POST",
                 endpoint: "api.github.com/graphql",
                 statusCode: 200,
                 rateLimit: graphQLRateLimit,
-                errorMessage: nil
+                errorMessage: nil,
+                isAuthenticated: true
             )
         )
         await model.record(
             GitHubRequestRecord(
+                timestamp: .now,
                 method: "GET",
                 endpoint: "api.github.com/repos/openai/codex/actions/runs/1/jobs",
                 statusCode: 200,
                 rateLimit: latestCoreRateLimit,
-                errorMessage: nil
+                errorMessage: nil,
+                isAuthenticated: true
             )
         )
 

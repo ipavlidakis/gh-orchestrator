@@ -1,5 +1,5 @@
 import Foundation
-import GHOrchestratorCore
+import GitHubCore
 import Observation
 
 @MainActor
@@ -14,14 +14,14 @@ final class GitHubRequestLogModel: GitHubRequestMetricsRecording, @unchecked Sen
     }
 
     var latestRateLimit: GitHubRateLimitStatus? {
-        records.compactMap(\.rateLimit).first
+        authenticatedRateLimits.first
     }
 
     var latestRateLimitsByResource: [GitHubRateLimitStatus] {
         var seenResources = Set<String>()
         var rateLimits: [GitHubRateLimitStatus] = []
 
-        for rateLimit in records.compactMap(\.rateLimit) {
+        for rateLimit in authenticatedRateLimits {
             let resourceKey = rateLimit.resource.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
 
             guard !resourceKey.isEmpty, seenResources.insert(resourceKey).inserted else {
@@ -34,6 +34,10 @@ final class GitHubRequestLogModel: GitHubRequestMetricsRecording, @unchecked Sen
         return rateLimits.sorted {
             $0.resource.localizedCaseInsensitiveCompare($1.resource) == .orderedAscending
         }
+    }
+
+    private var authenticatedRateLimits: [GitHubRateLimitStatus] {
+        records.filter(\.isAuthenticated).compactMap(\.rateLimit)
     }
 
     var requestsWithRateLimitHeaderCount: Int {

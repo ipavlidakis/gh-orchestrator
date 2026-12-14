@@ -1,0 +1,258 @@
+import Foundation
+import GitHubCore
+import XCTest
+@testable import GHOrchestrator
+
+@MainActor
+final class PRViewerGitHubCoreTests: XCTestCase {
+    func testViewerLoadsPagesAndPublishesConfirmedConversationWrites() async throws {
+        let transport = PRViewerFixtureTransport()
+        let model = try makeViewer(transport: transport)
+        defer { model.cancel() }
+
+        model.refresh()
+        try await waitUntil { model.loading.isEmpty }
+        XCTAssertEqual(model.summary?.title, "Fixture PR")
+        XCTAssertEqual(model.summary?.bodyHTML, "<p>Description</p>")
+        XCTAssertEqual(model.checks.map(\.name), ["build"])
+        XCTAssertEqual(model.activity.map(\.id), ["initial"])
+        XCTAssertEqual(model.threads.first?.comments.nodes.map(\.id), ["starter"])
+
+        model.loadChecks()
+        model.loadActivity()
+        model.loadReplies("thread")
+        try await waitUntil { model.loading.isEmpty }
+        XCTAssertEqual(model.checks.map(\.name), ["build", "lint"])
+        XCTAssertEqual(model.activity.map(\.id), ["initial", "older"])
+        XCTAssertEqual(model.threads.first?.comments.nodes.map(\.id), ["starter", "later-reply"])
+        XCTAssertNil(model.checksCursor)
+        XCTAssertNil(model.activityCursor)
+
+        model.compose()
+        model.composerDraft = "Hello **team**"
+        model.submitComment()
+        try await waitUntil { model.loading.isEmpty }
+        XCTAssertEqual(model.activity.last?.id, "posted")
+        XCTAssertEqual(model.activity.last?.body, "Hello **team**")
+        XCTAssertFalse(model.composerPresented)
+        XCTAssertTrue(model.canDeleteComment("posted"))
+
+        model.requestCommentDeletion("posted")
+        model.deleteConfirmedComment()
+        try await waitUntil { model.loading.isEmpty }
+        XCTAssertTrue(model.errors["Delete:posted"]?.contains("You can only delete your own comments") == true)
+        XCTAssertEqual(model.activity.last?.id, "posted")
+        let writes = await transport.mutations
+        XCTAssertEqual(writes, ["PRComment"])
+    }
+
+    func testViewerKeepsDiffNavigationWhilePagesLoadAndRejectsStaleWrite() async throws {
+        let transport = PRViewerFixtureTransport()
+        let model = try makeViewer(transport: transport)
+        let diff = try XCTUnwrap(model.diffs)
+        defer {
+            model.cancel()
+            Task {
+                await transport.release(.catalog)
+                await transport.release(.patches)
+            }
+        }
+
+        model.refresh()
+        diff.load()
+        try await waitUntil { model.threads.count == 1 && diff.files.count == 100 && diff.patches.count == 100 }
+        let target = "File100.swift"
+        diff.query = "File0.swift"
+        diff.extensions = ["md"]
+        model.openDiffThread("thread")
+        XCTAssertTrue(model.showsDiffs)
+        XCTAssertEqual(diff.selectedPath, target)
+        XCTAssertEqual(diff.focusedThreadID, "thread")
+        XCTAssertTrue(diff.query.isEmpty && diff.extensions.isEmpty)
+        XCTAssertNil(diff.selectedPatch)
+
+        await transport.release(.catalog)
+        try await waitUntil { diff.selectedFile?.path == target && !diff.catalogLoading }
+        XCTAssertEqual(diff.focusedThreadID, "thread")
+        XCTAssertTrue(diff.viewed.contains(target))
+        XCTAssertFalse(diff.collapsed.contains(target))
+        XCTAssertNil(diff.selectedPatch)
+
+        await transport.release(.patches)
+        try await waitUntil { !diff.loading }
+        XCTAssertEqual(diff.selectedPatch?.filename, target)
+        XCTAssertEqual(diff.visiblePath, target)
+        XCTAssertEqual(diff.focusedThreadID, "thread")
+        XCTAssertTrue(diff.errors.isEmpty)
+
+        await transport.changeHead(to: "new-head")
+        diff.setViewed(target, false)
+        try await waitUntil { !diff.isWriting }
+        XCTAssertTrue(diff.viewed.contains(target))
+        XCTAssertTrue(diff.errors[target]?.contains("This PR changed on GitHub") == true)
+        let staleWrites = await transport.mutations
+        XCTAssertTrue(staleWrites.isEmpty)
+
+        await transport.changeHead(to: "head")
+        diff.setViewed(target, false)
+        try await waitUntil { !diff.isWriting }
+        XCTAssertFalse(diff.viewed.contains(target))
+        XCTAssertFalse(diff.collapsed.contains(target))
+        let confirmedWrites = await transport.mutations
+        XCTAssertEqual(confirmedWrites, ["PRFileViewed"])
+    }
+
+    private func makeViewer(transport: PRViewerFixtureTransport) throws -> PRViewerModel {
+        let client = GitHubClient(
+            transport: transport,
+            credentialSource: PRViewerFixtureCredentials(),
+            apiBaseURL: URL(string: "https://api.example.test")!,
+            graphQLURL: URL(string: "https://api.example.test/graphql")!,
+            now: { Date(timeIntervalSince1970: 0) }
+        )
+        let url = URL(string: "https://github.com/orbit/nova/pull/42")!
+        let address = try XCTUnwrap(PullRequestAddress(url: url, host: "github.com"))
+        return PRViewerModel(address: address, service: GitHubCorePullRequestDetailService(client: client))
+    }
+
+    private func waitUntil(_ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !condition() {
+            guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+}
+
+private struct PRViewerFixtureCredentials: GitHubCredentialSource {
+    func loadSession() throws -> GitHubSession? {
+        GitHubSession(accessToken: "fixture-token", tokenType: "Bearer")
+    }
+}
+
+private actor PRViewerFixtureTransport: GitHubHTTPTransport {
+    enum Page: Hashable { case catalog, patches }
+
+    private var released: Set<Page> = []
+    private var pending: [Page: CheckedContinuation<Void, Never>] = [:]
+    private var head = "head"
+    private(set) var mutations: [String] = []
+
+    func changeHead(to value: String) { head = value }
+
+    func release(_ page: Page) {
+        released.insert(page)
+        pending.removeValue(forKey: page)?.resume()
+    }
+
+    private func waitForRelease(_ page: Page) async {
+        if !released.contains(page) { await withCheckedContinuation { pending[page] = $0 } }
+    }
+
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        let url = try XCTUnwrap(request.url)
+        XCTAssertEqual(url.host, "api.example.test")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-token")
+        let payload: Any
+        if url.path == "/graphql" {
+            XCTAssertEqual(request.httpMethod, "POST")
+            payload = try await graphQL(request)
+        } else {
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertEqual(url.path, "/repos/orbit/nova/pulls/42/files")
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            XCTAssertEqual(query.first { $0.name == "per_page" }?.value, "100")
+            let page = query.first { $0.name == "page" }?.value
+            XCTAssertTrue(page == "1" || page == "2")
+            if page == "2" { await waitForRelease(.patches) }
+            let indexes = page == "2" ? 100..<101 : 0..<100
+            payload = indexes.map { ["filename": "File\($0).swift", "sha": "blob\($0)", "patch": "@@ -1 +1 @@\n-old\n+new"] }
+        }
+        return (try JSONSerialization.data(withJSONObject: payload), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    }
+
+    private func graphQL(_ request: URLRequest) async throws -> [String: Any] {
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
+        let query = try XCTUnwrap(body["query"] as? String)
+        let variables = try XCTUnwrap(body["variables"] as? [String: Any])
+        let after = variables["after"] as? String
+        if query.hasPrefix("query PRViewer") {
+            XCTAssertEqual(variables["owner"] as? String, "orbit")
+            XCTAssertEqual(variables["name"] as? String, "nova")
+            XCTAssertEqual(variables["number"] as? Int, 42)
+            return ["data": ["repository": ["pullRequest": await pullRequest(query: query, after: after)]]]
+        }
+        if query.hasPrefix("query PRReplies") {
+            XCTAssertEqual(variables["id"] as? String, "thread")
+            XCTAssertEqual(after, "replies-next")
+            return ["data": ["node": ["comments": connection([comment("later-reply")])]]]
+        }
+        if query.hasPrefix("mutation PRComment") {
+            XCTAssertEqual(variables["id"] as? String, "PR42")
+            XCTAssertEqual(variables["body"] as? String, "Hello **team**")
+            mutations.append("PRComment")
+            return ["data": ["addComment": ["commentEdge": ["node": comment("posted", body: "Hello **team**")]]]]
+        }
+        if query.hasPrefix("query PRDeleteCommentPermission") {
+            XCTAssertEqual(variables["id"] as? String, "posted")
+            return ["data": ["node": ["id": "posted", "__typename": "IssueComment", "viewerDidAuthor": true, "viewerCanDelete": false]]]
+        }
+        if query.hasPrefix("mutation PRFileViewed") {
+            XCTAssertTrue(query.contains("action: unmarkFileAsViewed"))
+            XCTAssertEqual(variables["input"] as? [String: String], ["path": "File100.swift", "pullRequestId": "PR42"])
+            mutations.append("PRFileViewed")
+            return ["data": ["action": ["pullRequest": revision]]]
+        }
+        XCTFail("Unexpected fixture query: \(query)")
+        throw URLError(.unsupportedURL)
+    }
+
+    private var revision: [String: String] { ["id": "PR42", "baseRefOid": "base", "headRefOid": head] }
+
+    private func pullRequest(query: String, after: String?) async -> [String: Any] {
+        if query.contains("files(first:") {
+            XCTAssertTrue(after == nil || after == "catalog-next")
+            if after != nil { await waitForRelease(.catalog) }
+            let indexes = after == nil ? 0..<100 : 100..<101
+            let files: [[String: Any]] = indexes.map {
+                ["path": "File\($0).swift", "changeType": "MODIFIED", "additions": 1, "deletions": 1, "viewerViewedState": $0 == 100 ? "VIEWED" : "UNVIEWED"]
+            }
+            // Return the focused file as viewed to exercise automatic expansion when it arrives.
+            return ["id": "PR42", "baseRefOid": "base", "headRefOid": head, "changedFiles": 101,
+                    "files": connection(files, next: after == nil ? "catalog-next" : nil)]
+        }
+        if query.contains("reviewThreads(first:") {
+            let thread: [String: Any] = ["id": "thread", "path": "File100.swift", "line": 1, "diffSide": "RIGHT",
+                "isResolved": false, "isOutdated": false, "viewerCanReply": true,
+                "comments": connection([comment("starter")], next: "replies-next")]
+            return ["reviewThreads": connection([thread])]
+        }
+        if query.contains("timelineItems(first:") {
+            XCTAssertTrue(after == nil || after == "activity-next")
+            return ["timelineItems": connection([comment(after == nil ? "initial" : "older")], next: after == nil ? "activity-next" : nil)]
+        }
+        if query.contains("contexts(first:") {
+            XCTAssertTrue(after == nil || after == "checks-next")
+            let check = ["name": after == nil ? "build" : "lint", "status": "COMPLETED", "conclusion": "SUCCESS"]
+            let contexts = connection([check], next: after == nil ? "checks-next" : nil)
+            return ["id": "PR42", "title": "Fixture PR", "body": "Description", "bodyHTML": "<p>Description</p>",
+                    "state": "OPEN", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "headRefName": "feature",
+                    "baseRefName": "main", "additions": 1, "deletions": 1, "mergeable": "MERGEABLE",
+                    "commits": ["nodes": [["commit": ["statusCheckRollup": ["contexts": contexts]]]]]]
+        }
+        XCTAssertTrue(query.contains("id baseRefOid headRefOid"))
+        XCTAssertFalse(query.contains("$after"))
+        return revision
+    }
+
+    private func connection(_ nodes: [[String: Any]], next: String? = nil) -> [String: Any] {
+        let pageInfo: [String: Any] = next.map { ["hasNextPage": true, "endCursor": $0] } ?? ["hasNextPage": false]
+        return ["nodes": nodes, "pageInfo": pageInfo]
+    }
+
+    private func comment(_ id: String, body: String = "Fixture comment") -> [String: Any] {
+        ["id": id, "__typename": "IssueComment", "body": body, "bodyHTML": "<p>\(body)</p>",
+         "url": "https://github.com/orbit/nova/pull/42#\(id)", "createdAt": "2026-10-10T00:00:00Z",
+         "viewerDidAuthor": true, "viewerCanDelete": true]
+    }
+}

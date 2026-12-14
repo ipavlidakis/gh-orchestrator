@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import GHOrchestratorCore
+import GitHubCore
 import Observation
 
 @MainActor
@@ -13,7 +14,7 @@ final class AppController {
     let requestLogModel: GitHubRequestLogModel
     let notificationMonitor: RepositoryNotificationMonitor
     let softwareUpdateModel: SoftwareUpdateModel
-    private(set) var prViewerWindows: [PullRequestAddress: PRViewerWindowController] = [:]
+    private(set) var prViewerWindows: [GitHubCore.PullRequestAddress: PRViewerWindowController] = [:]
     private let prDetailService: any PullRequestDetailLoading
     private let dockIconVisibilityController: any DockIconVisibilityControlling
     private let applicationIconController: any ApplicationIconControlling
@@ -36,6 +37,9 @@ final class AppController {
         softwareUpdateInstaller: (any SoftwareUpdateInstalling)? = nil,
         startsAutomaticUpdateChecks: Bool = true,
         prDetailService: (any PullRequestDetailLoading)? = nil,
+        gitHubTransport: any GitHubCore.GitHubHTTPTransport = GitHubCore.URLSessionGitHubHTTPTransport(session: .shared),
+        credentialStore: any GitHubCredentialStore = KeychainGitHubCredentialStore(),
+        gitHubNow: @escaping @Sendable () -> Date = { Date() },
         openURL: @escaping @MainActor (URL) -> Void = { url in
             NSWorkspace.shared.open(url)
         }
@@ -56,20 +60,29 @@ final class AppController {
         self.notificationDelivery = resolvedNotificationDelivery
         self.openURLAction = openURL
 
-        let credentialStore = KeychainGitHubCredentialStore()
-        let apiClient = URLSessionGitHubAPIClient(
-            credentialStore: credentialStore,
+        let credentials = AppGitHubCredentials(store: credentialStore)
+        let client = GitHubClient(
+            transport: gitHubTransport,
+            credentialSource: credentials,
+            apiBaseURL: URL(string: "https://api.github.com")!,
+            graphQLURL: URL(string: "https://api.github.com/graphql")!,
+            now: gitHubNow,
             metricsRecorder: resolvedRequestLogModel
         )
         let resolvedAuthController = authController ?? GitHubAuthController(
-            apiClient: apiClient,
-            credentialStore: credentialStore
+            client: client,
+            credentials: credentials,
+            now: gitHubNow
         )
-        self.prDetailService = prDetailService ?? PullRequestDetailService(client: apiClient)
-        let resolvedDataSource = dataSource ?? LiveDashboardDataSource(client: apiClient)
-        let resolvedSoftwareUpdateChecker = softwareUpdateChecker ?? GitHubReleaseUpdateChecker(
-            owner: AppMetadata.releaseRepositoryOwner,
-            repository: AppMetadata.releaseRepositoryName
+        self.prDetailService = prDetailService ?? GitHubCorePullRequestDetailService(client: client)
+        let resolvedDataSource = dataSource ?? LiveDashboardDataSource(client: client)
+        let settingsService = GitHubCoreSettingsService(client: client)
+        let resolvedSoftwareUpdateChecker = softwareUpdateChecker ?? ReleaseUpdateChecker(
+            client: client,
+            repository: GitHubRepository(
+                owner: AppMetadata.releaseRepositoryOwner,
+                name: AppMetadata.releaseRepositoryName
+            )!
         )
         let resolvedSoftwareUpdateInstaller = softwareUpdateInstaller ?? DMGSoftwareUpdateInstaller()
 
@@ -120,10 +133,10 @@ final class AppController {
             openLoginItemsSettingsAction: { [startAtLoginController] in
                 startAtLoginController.openSystemSettingsLoginItems()
             },
-            workflowListService: ActionsWorkflowListService(client: apiClient),
-            workflowJobListService: ActionsWorkflowJobListService(client: apiClient),
-            actionsInsightsService: ActionsInsightsService(client: apiClient),
-            repositoryListService: RepositoryListService(client: apiClient),
+            workflowListService: settingsService,
+            workflowJobListService: settingsService,
+            actionsInsightsService: settingsService,
+            repositoryListService: settingsService,
             repositorySuggestions: { [dashboardModel] in dashboardModel.availableRepositories },
             sendNotificationPreviewAction: notificationPreviewAction
         )
@@ -174,7 +187,7 @@ final class AppController {
 
     func openURL(_ url: URL) {
         if settingsStore.settings.pullRequestOpenDestination == .inApp,
-           let address = PullRequestAddress(url: url) {
+           let address = GitHubCore.PullRequestAddress(url: url, host: "github.com") {
             let viewer: PRViewerWindowController
             if let existing = prViewerWindows[address] {
                 viewer = existing

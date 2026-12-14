@@ -2,7 +2,7 @@
 
 ## Purpose
 - This repo builds `GHOrchestrator`, a Tuist-managed macOS 15+ menu-bar app.
-- Keep the app target thin: UI, settings binding, polling lifecycle, browser-login launch, device-flow polling lifecycle, and URL opening stay in the app; OAuth device-code request building, token polling, Keychain credential storage, GitHub GraphQL and REST transport, parsing, aggregation, fixtures, and tests live in the local Swift package.
+- Keep the app target thin. It owns UI, settings binding, polling, browser launch, and session persistence policy. Local Swift packages handle GitHub requests and shared app logic.
 - Use Swift, Tuist, SwiftPM, Apple frameworks, and direct GitHub HTTP APIs. The user-authorized @pierre/diffs renderer may be bundled locally with its required dependencies and build tooling; do not add other third-party dependencies.
 
 ## Architecture Boundaries
@@ -11,17 +11,18 @@
   - Settings UX and launch-time wiring.
   - Menu-bar presentation and user interaction.
   - Browser login launch and device-flow polling lifecycle.
-- Local package:
+  - Keychain store selection and release installation.
+- `Packages/GitHubCore`:
   - OAuth device-code request and token polling helpers.
-  - Keychain-backed credential storage.
-  - GitHub GraphQL and REST transport, domain models, mappers, and fixtures.
-  - Unit tests for core behavior.
+  - GitHub GraphQL and REST transport, typed operations, domain models, fixtures, and tests.
+- `Packages/GHOrchestratorCore`:
+  - App models, aggregation, Keychain storage, and notification rules.
 - Cross-boundary rules:
   - Do not perform OAuth token exchange or GitHub HTTP calls directly from SwiftUI views.
   - Prefer value types, `Codable`, and explicit mappers over ad hoc dictionaries.
   - Keep failures visible and actionable, especially for missing OAuth configuration, unauthenticated sessions, and API or auth failures.
 
-The app currently uses `Packages/GHOrchestratorCore`. `Packages/GitHubCore` is the standalone package for the planned switch. Keep it independent of app targets, platform services, and sibling packages. Supply credentials, endpoints, transport, and time through its interface. App adoption is tracked separately in [the GitHub integration plan](PLAN-github-integration.md).
+The app uses one `GitHubClient` for production GitHub requests. Keep `GitHubCore` independent of app targets, platform services, and sibling packages. Supply credentials, endpoints, transport, and time through its interface. See [the GitHub integration plan](PLAN-github-integration.md).
 
 ## GitHubCore style
 

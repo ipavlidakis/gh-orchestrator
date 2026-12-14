@@ -147,7 +147,8 @@ support Liquid Glass in Settings.
 ```text
 App/                            SwiftUI app target
 Casks/                          Homebrew cask for the published macOS release
-Packages/GHOrchestratorCore/    Local Swift package for auth, transport, models, and tests
+Packages/GHOrchestratorCore/    App models, Keychain storage, aggregation, and notification rules
+Packages/GitHubCore/            Standalone Swift package for GitHub operations
 Tests/GHOrchestratorTests/      App-target unit tests
 Config/                         Local example config files
 script/                         Run and release helper scripts
@@ -188,6 +189,7 @@ Run package tests:
 
 ```bash
 swift test --package-path Packages/GHOrchestratorCore
+swift test --package-path Packages/GitHubCore
 ```
 
 Run app tests:

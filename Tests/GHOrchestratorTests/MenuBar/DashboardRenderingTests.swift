@@ -49,7 +49,7 @@ final class DashboardRenderingTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: storageURL) }
         let repository = ObservedRepository(owner: "example", name: "repo")
         store.settings.observedRepositories = [repository]
-        let model = MenuBarDashboardModel(settingsStore: store)
+        let model = MenuBarDashboardModel(settingsStore: store, dataSource: MockDashboardDataSource(sections: []))
         model.authenticationState = .authenticated(username: "example")
         let url = URL(string: "https://github.com/example/repo/pull/1")!
         let pullRequest = PullRequestItem(
@@ -72,7 +72,7 @@ final class DashboardRenderingTests: XCTestCase {
         )
         model.state = .loaded([RepositorySection(repository: repository, pullRequests: [pullRequest])])
         model.expandedChecksPullRequestIDs = [pullRequest.id]
-        let updates = SoftwareUpdateModel(store: store, checker: GitHubReleaseUpdateChecker(), installer: DMGSoftwareUpdateInstaller())
+        let updates = SoftwareUpdateModel(store: store, checker: StubSoftwareUpdateChecker(), installer: DMGSoftwareUpdateInstaller())
         let view = MenuBarPlaceholderView(
             model: model,
             softwareUpdateModel: updates,

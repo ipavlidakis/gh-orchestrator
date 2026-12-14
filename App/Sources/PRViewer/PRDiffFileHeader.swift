@@ -1,5 +1,5 @@
 import CryptoKit
-import GHOrchestratorCore
+import GitHubCore
 import SwiftUI
 
 struct PRDiffFileHeader: View {

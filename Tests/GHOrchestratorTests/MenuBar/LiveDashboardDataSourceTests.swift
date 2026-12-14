@@ -1,0 +1,240 @@
+import Foundation
+import XCTest
+@testable import GHOrchestrator
+import GHOrchestratorCore
+import GitHubCore
+
+@MainActor
+final class LiveDashboardDataSourceTests: XCTestCase {
+    func testDashboardLoadsRichGlobalResultsAndRerunsJobThroughGitHubCore() async throws {
+        let transport = AppGitHubFixtureTransport([
+            .init(searchFixture(reviewDecision: "REVIEW_REQUIRED")),
+            .init(jobsFixture),
+            .init("", status: 201),
+            .init(searchFixture(reviewDecision: "APPROVED"))
+        ])
+        let store = makeSettingsStore(AppSettings(
+            dashboardPullRequestScope: .reviewRequested,
+            graphQLSearchResultLimit: 7,
+            graphQLReviewThreadLimit: 8,
+            graphQLReviewThreadCommentLimit: 4,
+            graphQLCheckContextLimit: 9
+        ))
+        let model = MenuBarDashboardModel(
+            settingsStore: store,
+            dataSource: makeDataSource(transport: transport),
+            sleeper: DashboardFixturePollingSleeper(delay: nil),
+            authenticationState: .authenticated(username: "octocat")
+        )
+        try await waitUntil { model.lastRefreshedAt != nil }
+        guard case .loaded(let sections) = model.contentState else {
+            return XCTFail("Expected a loaded dashboard with a discovered repository")
+        }
+
+        XCTAssertEqual(sections.map(\.repository), [repository])
+        let pullRequest = try XCTUnwrap(sections.first?.pullRequests.first)
+        XCTAssertEqual(pullRequest.id, "openai/codex#42")
+        XCTAssertEqual(pullRequest.title, "Keep rich dashboard results")
+        XCTAssertEqual(pullRequest.authorLogin, "octocat")
+        XCTAssertEqual(pullRequest.reviewStatus, .reviewRequired)
+        XCTAssertEqual(pullRequest.mergeable, .mergeable)
+        XCTAssertEqual(pullRequest.checkRollupState, .failing)
+        XCTAssertEqual(pullRequest.unresolvedReviewThreadCount, 1)
+        XCTAssertEqual(pullRequest.unresolvedReviewComments.first?.bodyText, "Check this path")
+        XCTAssertEqual(pullRequest.unresolvedReviewComments.first?.filePath, "Sources/File.swift")
+        XCTAssertEqual(pullRequest.externalChecks.first?.summary, "Preview deployed")
+        let run = try XCTUnwrap(pullRequest.workflowRuns.first)
+        XCTAssertEqual(run.name, "CI")
+        XCTAssertEqual(run.conclusion, "failure")
+        let job = try XCTUnwrap(run.jobs.first)
+        XCTAssertEqual(job.id, 21)
+        XCTAssertEqual(job.conclusion, "failure")
+        XCTAssertEqual(job.steps.first?.detailsURL?.fragment, "step:2:1")
+
+        model.retryWorkflowJob(repository: pullRequest.repository, jobID: job.id)
+        try await waitUntil {
+            guard case .loaded(let sections) = model.state else { return false }
+            return sections.first?.pullRequests.first?.reviewStatus == .approved
+        }
+        XCTAssertFalse(model.isRetryingJob(job.id))
+        XCTAssertNil(model.retryErrorMessage(for: job.id))
+
+        let requests = await transport.requests
+        XCTAssertEqual(requests.map { $0.url?.path }, [
+            "/graphql", "/api/v3/repos/openai/codex/actions/runs/99/jobs",
+            "/api/v3/repos/openai/codex/actions/jobs/21/rerun", "/graphql"
+        ])
+        XCTAssertEqual(requests.map(\.httpMethod), ["POST", "GET", "POST", "POST"])
+        XCTAssertTrue(requests.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == "Bearer fixture-token" })
+        let search = try searchPayload(from: XCTUnwrap(requests.first))
+        XCTAssertEqual(search.variables.searchQuery, "is:pr is:open review-requested:@me archived:false sort:updated-desc")
+        XCTAssertTrue(search.query.contains("first: 7, after: $cursor"))
+        XCTAssertTrue(search.query.contains("reviewThreads(first: 8)"))
+        XCTAssertTrue(search.query.contains("comments(last: 4)"))
+        XCTAssertTrue(search.query.contains("contexts(first: 9)"))
+    }
+
+    func testNotificationMonitorLoadsOnlyWatchedRepositoriesAndDeliversApproval() async throws {
+        let unwatched = ObservedRepository(owner: "swiftlang", name: "swift")
+        let store = makeSettingsStore(AppSettings(
+            observedRepositories: [repository, unwatched],
+            repositoryNotificationSettings: [
+                RepositoryNotificationSettings(repository: repository, enabled: true, enabledTriggers: [.approval])
+            ]
+        ))
+        let transport = AppGitHubFixtureTransport([
+            .init(searchFixture(reviewDecision: "REVIEW_REQUIRED")),
+            .init(jobsFixture),
+            .init(searchFixture(reviewDecision: "APPROVED"))
+        ])
+        let delivery = DashboardFixtureNotificationDelivery()
+        let monitor = RepositoryNotificationMonitor(
+            settingsStore: store,
+            dataSource: makeDataSource(transport: transport),
+            sleeper: DashboardFixturePollingSleeper(delay: .milliseconds(25)),
+            delivery: delivery,
+            authenticationState: .authenticated(username: "octocat")
+        )
+        defer { monitor.setAuthenticationState(.signedOut) }
+
+        try await waitUntil { !delivery.events.isEmpty }
+        XCTAssertEqual(delivery.events.map(\.trigger), [.approval])
+        XCTAssertEqual(delivery.events.first?.repository, repository)
+        XCTAssertEqual(delivery.events.first?.pullRequestNumber, 42)
+
+        let requests = await transport.requests
+        XCTAssertEqual(requests.first(where: { $0.httpMethod == "GET" })?.url?.path, "/api/v3/repos/openai/codex/actions/runs/99/jobs")
+        let searches = try requests.filter { $0.url?.path == "/graphql" }.map(searchPayload)
+        XCTAssertGreaterThanOrEqual(searches.count, 2)
+        XCTAssertTrue(searches.allSatisfy {
+            $0.variables.searchQuery == "is:pr is:open repo:openai/codex archived:false sort:updated-desc"
+        })
+    }
+
+    func testRerunPreservesTypedPermissionFailureAndCancellation() async throws {
+        let denied = AppGitHubFixtureTransport([
+            .init(#"{"message":"Resource not accessible"}"#, status: 403)
+        ])
+        do {
+            try await makeDataSource(transport: denied).rerunWorkflowJob(repository: repository, jobID: 21)
+            XCTFail("Expected a typed rerun failure")
+        } catch let error as GitHubCore.ActionsJobRetryError {
+            let address = try XCTUnwrap(repository.gitHubRepository)
+            guard case .rerunFailed(let rejectedRepository, 21, let message, let underlying) = error else {
+                return XCTFail("Unexpected rerun failure: \(error)")
+            }
+            XCTAssertEqual(rejectedRepository, address)
+            XCTAssertTrue(message.contains("GitHub denied the retry request"))
+            XCTAssertEqual(underlying, .requestFailed(statusCode: 403, message: "Resource not accessible"))
+        }
+
+        do {
+            try await makeDataSource(transport: DashboardCancelledTransport()).rerunWorkflowJob(repository: repository, jobID: 21)
+            XCTFail("Expected cancellation to propagate")
+        } catch is CancellationError {}
+    }
+
+    private let repository = ObservedRepository(owner: "openai", name: "codex")
+
+    private func makeDataSource(transport: any GitHubCore.GitHubHTTPTransport) -> LiveDashboardDataSource {
+        LiveDashboardDataSource(client: GitHubClient(
+            transport: transport,
+            credentialSource: DashboardFixtureCredentials(),
+            apiBaseURL: URL(string: "https://enterprise.example/api/v3")!,
+            graphQLURL: URL(string: "https://enterprise.example/graphql")!,
+            now: { Date(timeIntervalSince1970: 0) }
+        ))
+    }
+
+    private func makeSettingsStore(_ settings: AppSettings) -> SettingsStore {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let store = SettingsStore(storageURL: directory.appendingPathComponent("settings.json"))
+        store.settings = settings
+        return store
+    }
+
+    private func waitUntil(_ condition: () -> Bool) async throws {
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(5)
+        while !condition() && clock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertTrue(condition(), "The fixture request did not complete")
+    }
+
+    private func searchPayload(from request: URLRequest) throws -> SearchPayload {
+        try JSONDecoder().decode(SearchPayload.self, from: XCTUnwrap(request.httpBody))
+    }
+
+    private struct SearchPayload: Decodable {
+        let query: String
+        let variables: Variables
+
+        struct Variables: Decodable {
+            let searchQuery: String
+        }
+    }
+
+    private func searchFixture(reviewDecision: String) -> String {
+        """
+        {"data":{"search":{"issueCount":1,"pageInfo":{"hasNextPage":false},"nodes":[{
+          "__typename":"PullRequest","repository":{"nameWithOwner":"openai/codex"},
+          "number":42,"title":"Keep rich dashboard results","url":"https://github.com/openai/codex/pull/42",
+          "author":{"login":"octocat"},"isDraft":false,"createdAt":"2026-12-01T10:00:00Z",
+          "updatedAt":"2026-12-02T10:00:00Z","reviewDecision":"\(reviewDecision)","mergeable":"MERGEABLE",
+          "reviewThreads":{"nodes":[{
+            "isResolved":false,"isOutdated":false,"path":"Sources/File.swift","comments":{"nodes":[{
+              "url":"https://github.com/openai/codex/pull/42#discussion_r123",
+              "bodyText":"Check this path","author":{"login":"reviewer"}
+            }]}
+          }]},
+          "statusCheckRollup":{"state":"FAILURE","contexts":{"nodes":[
+            {"__typename":"StatusContext","context":"Preview","state":"SUCCESS","description":"Preview deployed"},
+            {"__typename":"CheckRun","name":"Tests","status":"COMPLETED","conclusion":"FAILURE",
+              "completedAt":"2026-12-02T09:00:00Z","checkSuite":{"app":{"name":"GitHub Actions","slug":"github-actions"},
+              "workflowRun":{"databaseId":99,"workflow":{"name":"CI"}}}}
+          ]}}
+        }]}}}
+        """
+    }
+
+    private let jobsFixture = """
+        {"total_count":1,"jobs":[{
+          "id":21,"name":"Tests","status":"completed","conclusion":"failure",
+          "html_url":"https://github.com/openai/codex/actions/runs/99/job/21",
+          "steps":[{"number":2,"name":"Run tests","status":"completed","conclusion":"failure"}]
+        }]}
+        """
+}
+
+private struct DashboardCancelledTransport: GitHubCore.GitHubHTTPTransport {
+    func data(for _: URLRequest) async throws -> (Data, URLResponse) {
+        throw CancellationError()
+    }
+}
+
+private struct DashboardFixtureCredentials: GitHubCore.GitHubCredentialSource {
+    func loadSession() throws -> GitHubCore.GitHubSession? {
+        GitHubCore.GitHubSession(accessToken: "fixture-token", tokenType: "Bearer")
+    }
+}
+
+private struct DashboardFixturePollingSleeper: DashboardSleepProviding {
+    let delay: Duration?
+
+    func sleep(for _: Duration) async throws {
+        guard let delay else { throw CancellationError() }
+        try await Task.sleep(for: delay)
+    }
+}
+
+@MainActor
+private final class DashboardFixtureNotificationDelivery: LocalNotificationDelivering {
+    private(set) var events: [RepositoryNotificationEvent] = []
+
+    func authorizationStatus() async -> LocalNotificationAuthorizationStatus { .authorized }
+    func requestAuthorization() async throws -> LocalNotificationAuthorizationStatus { .authorized }
+    func deliver(_ event: RepositoryNotificationEvent) async throws { events.append(event) }
+    func deliverPreview(_: RepositoryNotificationEvent) async throws {}
+}

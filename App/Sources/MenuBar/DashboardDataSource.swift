@@ -1,5 +1,9 @@
 import Foundation
 import GHOrchestratorCore
+import enum GHOrchestratorCore.ActionsJobRetryError
+import enum GHOrchestratorCore.PullRequestScope
+import struct GHOrchestratorCore.PullRequestItem
+import GitHubCore
 
 struct DashboardFilter: Equatable, Sendable {
     static let `default` = DashboardFilter()
@@ -30,18 +34,14 @@ protocol DashboardDataSource: Sendable {
 }
 
 struct LiveDashboardDataSource: DashboardDataSource {
-    let snapshotService: any PullRequestSnapshotFetching
-    let actionsService: any ActionsJobsEnriching
-    let retryService: any ActionsJobRetrying
-    let aggregationService: any RepositorySectionAggregating
+    private let client: GitHubClient
+    private let aggregationService: any RepositorySectionAggregating
 
     init(
-        client: any GitHubAPIClient = URLSessionGitHubAPIClient(),
+        client: GitHubClient,
         aggregationService: any RepositorySectionAggregating = RepositorySectionAggregationService()
     ) {
-        self.snapshotService = GHPullRequestSnapshotService(client: client)
-        self.actionsService = ActionsJobsEnrichmentService(client: client)
-        self.retryService = ActionsJobRetryService(client: client)
+        self.client = client
         self.aggregationService = aggregationService
     }
 
@@ -49,20 +49,25 @@ struct LiveDashboardDataSource: DashboardDataSource {
         for settings: AppSettings,
         filter: DashboardFilter
     ) async throws -> [RepositorySection] {
-        let snapshots = try await snapshotService.fetchRepositorySnapshots(
-            for: settings.observedRepositories,
-            scope: filter.pullRequestScope,
-            queryLimits: PullRequestSnapshotQueryLimits(
+        let scope: GitHubCore.PullRequestScope = switch filter.pullRequestScope {
+        case .mine: .mine
+        case .reviewRequested: .reviewRequested
+        case .all: .all
+        }
+        let snapshots = try await client.listPullRequestSnapshots(
+            for: settings.observedRepositories.compactMap(\.gitHubRepository),
+            scope: scope,
+            queryLimits: GitHubCore.PullRequestSnapshotQueryLimits(
                 searchResultLimit: settings.graphQLSearchResultLimit,
                 reviewThreadLimit: settings.graphQLReviewThreadLimit,
                 reviewThreadCommentLimit: settings.graphQLReviewThreadCommentLimit,
                 checkContextLimit: settings.graphQLCheckContextLimit
             )
         )
-        let items = try await actionsService.buildPullRequestItems(from: snapshots)
+        let items = try await client.enrichPullRequests(from: snapshots)
         return aggregationService.makeSections(
             observedRepositories: settings.observedRepositories,
-            pullRequests: items,
+            pullRequests: items.map(PullRequestItem.init),
             sortOrder: settings.pullRequestSortOrder,
             repositorySortOrder: settings.repositorySortOrder
         )
@@ -72,8 +77,15 @@ struct LiveDashboardDataSource: DashboardDataSource {
         repository: ObservedRepository,
         jobID: Int
     ) async throws {
-        try await retryService.rerunJob(
-            repository: repository,
+        guard let address = repository.gitHubRepository else {
+            throw ActionsJobRetryError.rerunFailed(
+                repository: repository,
+                jobID: jobID,
+                message: "Expected a valid GitHub repository owner and name."
+            )
+        }
+        try await client.rerunWorkflowJob(
+            repository: address,
             jobID: jobID
         )
     }

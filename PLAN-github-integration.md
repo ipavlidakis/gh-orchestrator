@@ -99,6 +99,26 @@ Each estimate is for one engineer. Land each phase after its acceptance checks p
 - scope: Document how a separate Swift package can import GitHubCore and use the public facade.
 - verification: The README's manifest and CLI source built verbatim against a separate copy of the package. All 80 GitHubCore tests passed.
 
+### GC05: Adopt GitHubCore in the macOS app
+
+- status: `done`
+- owner: `codex-migration`
+- scope: Route the app's GitHub operations through one GitHubClient. Preserve app policy, the existing refresh schedule, and the UI.
+- verification: Tuist generation and `./script/build_and_run.sh --verify` passed with Xcode 27.2. GitHubCore passed 80 tests. GHOrchestratorCore passed 127 tests.
+- app verification: All 142 tests in the final run passed. The run excluded 23 screenshot and accessibility failures that also failed on `main` at `9162ebf` on this Mac.
+- fixtures: Tested OAuth polling and late sign-out, dashboard, notification delivery, job retry, repository discovery, Actions Insights, PR reads and writes, delayed diff navigation, and release lookup. Writes used mock responses. This Mac had no saved app OAuth session for a live authenticated check.
+- review: The review identified public release quota replacing signed-in quota. The app now uses authenticated request metrics for quota summaries. The request log still displays public release requests.
+
+| Production entry point | Previous path | GitHubCore path |
+|---|---|---|
+| Settings sign-in and sign-out | `GitHubAuthController` and legacy device flow | `startDeviceAuthorization` and `pollDeviceAuthorization`. The app stores the session and deletes it on sign-out. |
+| Dashboard refresh, repository alerts, and job reruns | Snapshot, enrichment, and retry services | `listPullRequestSnapshots`, `enrichPullRequests`, and `rerunWorkflowJob`. |
+| Settings repository picker, workflow filters, and Actions Insights | Repository, workflow, job, and Insights services | `listRepositories`, `listWorkflows`, `listWorkflowJobNames`, and `loadActionsInsights`. |
+| PR window summary, checks, activity, review threads, and replies | `PullRequestDetailService` | `pullRequest`, `pullRequestActivity`, `pullRequestReviewThreads`, and `reviewThreadReplies`. |
+| PR edits, task toggles, comments, reactions, thread resolution, reviewers, and merge | `PullRequestDetailService` | The typed text, conversation, reviewer, and merge methods on `GitHubClient`. |
+| File catalog, patch pages, revision reads, line comments, and viewed state | `PullRequestDetailService` | The typed diff, line comment, and viewed-state methods on `GitHubClient`. |
+| Startup and manual release checks | `GitHubReleaseUpdateChecker` | `latestPublicRelease`. The app selects the DMG and checksum. The installer downloads both assets. |
+
 ### Roadmap
 
 1. **Build GitHubCore independently.** Add GitHub behavior and its tests to the new package. Leave the app on its current implementation. Prove the package builds outside this repository. Update the repo contract to document both packages during the transition.

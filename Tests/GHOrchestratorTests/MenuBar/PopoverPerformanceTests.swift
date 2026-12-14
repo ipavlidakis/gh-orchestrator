@@ -13,8 +13,8 @@ final class PopoverPerformanceTests: XCTestCase {
         let store = SettingsStore(storageURL: storageURL)
         let repository = ObservedRepository(owner: "GetStream", name: "stream-video-swift")
         store.settings.observedRepositories = [repository]
-        let updates = SoftwareUpdateModel(store: store, checker: GitHubReleaseUpdateChecker(), installer: DMGSoftwareUpdateInstaller())
-        let model = MenuBarDashboardModel(settingsStore: store)
+        let updates = SoftwareUpdateModel(store: store, checker: StubSoftwareUpdateChecker(), installer: DMGSoftwareUpdateInstaller())
+        let model = MenuBarDashboardModel(settingsStore: store, dataSource: MockDashboardDataSource(sections: []))
         model.authenticationState = .authenticated(username: "x")
         let now = Date()
         let pulls = (1...3).map { n in

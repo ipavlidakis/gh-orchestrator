@@ -1,5 +1,7 @@
 import AppKit
 import GHOrchestratorCore
+import struct GHOrchestratorCore.OAuthAppConfiguration
+import GitHubCore
 import Observation
 
 @MainActor
@@ -13,8 +15,9 @@ protocol GitHubAuthControlling: AnyObject {
 @Observable
 final class GitHubAuthController: GitHubAuthControlling {
     private let configurationProvider: any GitHubOAuthConfigurationProviding
-    private let apiClient: any GitHubAPIClient
-    private let credentialStore: any GitHubCredentialStore
+    private let client: GitHubClient
+    private let credentials: AppGitHubCredentials
+    private let now: @Sendable () -> Date
     private let urlOpener: any ExternalURLOpening
     private let sleeper: any DeviceAuthorizationSleepProviding
 
@@ -25,19 +28,21 @@ final class GitHubAuthController: GitHubAuthControlling {
 
     init(
         configurationProvider: any GitHubOAuthConfigurationProviding = BundleGitHubOAuthConfigurationProvider(),
-        apiClient: any GitHubAPIClient = URLSessionGitHubAPIClient(),
-        credentialStore: any GitHubCredentialStore = KeychainGitHubCredentialStore(),
+        client: GitHubClient,
+        credentials: AppGitHubCredentials,
+        now: @escaping @Sendable () -> Date = { Date() },
         urlOpener: any ExternalURLOpening = WorkspaceExternalURLOpener(),
         sleeper: any DeviceAuthorizationSleepProviding = TaskDeviceAuthorizationSleeper()
     ) {
         self.configurationProvider = configurationProvider
-        self.apiClient = apiClient
-        self.credentialStore = credentialStore
+        self.client = client
+        self.credentials = credentials
+        self.now = now
         self.urlOpener = urlOpener
         self.sleeper = sleeper
         self.state = Self.initialState(
             configurationResolution: configurationProvider.configurationResolution(),
-            credentialStore: credentialStore
+            credentials: credentials
         )
     }
 
@@ -64,7 +69,7 @@ final class GitHubAuthController: GitHubAuthControlling {
         authorizationTask?.cancel()
 
         do {
-            try credentialStore.deleteSession()
+            try credentials.deleteSession()
         } catch {
             state = .authFailure(message: error.localizedDescription)
             return
@@ -80,11 +85,15 @@ final class GitHubAuthController: GitHubAuthControlling {
 }
 
 private extension GitHubAuthController {
-    func runDeviceAuthorization(with configuration: OAuthAppConfiguration) async {
+    func runDeviceAuthorization(with appConfiguration: OAuthAppConfiguration) async {
         do {
-            let authorization = try await apiClient.startDeviceAuthorization(
-                configuration: configuration
+            let configuration = GitHubCore.OAuthAppConfiguration(
+                clientID: appConfiguration.clientID,
+                scopes: appConfiguration.scopes,
+                deviceCodeURL: appConfiguration.deviceCodeURL,
+                accessTokenURL: appConfiguration.accessTokenURL
             )
+            let authorization = try await client.startDeviceAuthorization(configuration: configuration)
             guard !Task.isCancelled else {
                 return
             }
@@ -111,15 +120,15 @@ private extension GitHubAuthController {
     }
 
     func pollDeviceAuthorization(
-        configuration: OAuthAppConfiguration,
-        authorization: GitHubDeviceAuthorization
+        configuration: GitHubCore.OAuthAppConfiguration,
+        authorization: GitHubCore.GitHubDeviceAuthorization
     ) async throws {
         var interval = authorization.interval
-        let expirationDate = authorization.expirationDate()
+        let expirationDate = authorization.expirationDate(from: now())
 
         while !Task.isCancelled {
-            if Date() >= expirationDate {
-                state = .authFailure(message: GitHubDeviceAuthorizationError.expiredToken.localizedDescription)
+            if now() >= expirationDate {
+                state = .authFailure(message: GitHubCore.GitHubDeviceAuthorizationError.expiredToken.localizedDescription)
                 return
             }
 
@@ -128,11 +137,13 @@ private extension GitHubAuthController {
                 return
             }
 
-            switch try await apiClient.pollDeviceAuthorization(
+            let result = try await client.pollDeviceAuthorization(
                 configuration: configuration,
                 deviceCode: authorization.deviceCode,
                 interval: interval
-            ) {
+            )
+            try Task.checkCancellation()
+            switch result {
             case .pending(let nextInterval):
                 interval = nextInterval
             case .success(let session):
@@ -141,6 +152,7 @@ private extension GitHubAuthController {
                     return
                 }
 
+                try credentials.saveSession(session)
                 state = .authenticated(username: username)
                 return
             }
@@ -149,14 +161,14 @@ private extension GitHubAuthController {
 
     static func initialState(
         configurationResolution: OAuthAppConfiguration.Resolution,
-        credentialStore: any GitHubCredentialStore
+        credentials: AppGitHubCredentials
     ) -> GitHubAuthenticationState {
         guard case .configured = configurationResolution else {
             return .notConfigured
         }
 
         do {
-            guard let session = try credentialStore.loadSession() else {
+            guard let session = try credentials.loadSession() else {
                 return .signedOut
             }
 

@@ -7,7 +7,7 @@ Rules and reference values for building UI in `GHOrchestrator`. Read this before
 - **macOS 15+.** Anything that needs macOS 26 (glass button style) goes behind `#available(macOS 26, *)` with a working fallback.
 - **Calm by default.** One row of controls, quiet icon buttons, color only for status. Do not add banners, badges, or chrome that carry no information.
 - **Status is never color alone.** Pair color with an SF Symbol and a text label (for example `checkmark` + "Ready").
-- **UI stays in the app target.** Views, view state, settings binding, window chrome, and URL opening live in `App/Sources`. GitHub transport, models, sorting, and persistence live in `Packages/GHOrchestratorCore`. A view never performs a network call.
+- **UI stays in the app target.** Views, view state, settings binding, window chrome, and URL opening live in `App/Sources`. GitHub requests use `GitHubCore`. App models, sorting, and Keychain storage use `GHOrchestratorCore`. A view never performs a network call.
 
 ## Tokens
 

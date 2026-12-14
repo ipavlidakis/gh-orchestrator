@@ -1,5 +1,7 @@
 import AppKit
 import GHOrchestratorCore
+import struct GitHubCore.GitHubRateLimitStatus
+import struct GitHubCore.GitHubRequestRecord
 import SwiftUI
 import Vision
 import XCTest
@@ -19,8 +21,8 @@ final class DesignParityRenderingTests: XCTestCase {
             defer { try? FileManager.default.removeItem(at: storageURL) }
             let store = SettingsStore(storageURL: storageURL)
             store.settings = AppSettings(dashboardPullRequestScope: scope)
-            let updates = SoftwareUpdateModel(store: store, checker: GitHubReleaseUpdateChecker(), installer: DMGSoftwareUpdateInstaller())
-            let model = MenuBarDashboardModel(settingsStore: store)
+            let updates = SoftwareUpdateModel(store: store, checker: StubSoftwareUpdateChecker(), installer: DMGSoftwareUpdateInstaller())
+            let model = MenuBarDashboardModel(settingsStore: store, dataSource: MockDashboardDataSource(sections: []))
             model.authenticationState = .authenticated(username: "alex")
             model.state = .loaded([
                 RepositorySection(repository: repository, pullRequests: fixturePullRequests(repository: repository)),
@@ -41,18 +43,20 @@ final class DesignParityRenderingTests: XCTestCase {
         let store = SettingsStore(storageURL: storageURL)
         let repository = ObservedRepository(owner: "orbit-labs", name: "nova-app")
         store.settings.observedRepositories = [repository]
-        let updates = SoftwareUpdateModel(store: store, checker: GitHubReleaseUpdateChecker(), installer: DMGSoftwareUpdateInstaller())
+        let updates = SoftwareUpdateModel(store: store, checker: StubSoftwareUpdateChecker(), installer: DMGSoftwareUpdateInstaller())
 
-        let model = MenuBarDashboardModel(settingsStore: store)
+        let model = MenuBarDashboardModel(settingsStore: store, dataSource: MockDashboardDataSource(sections: []))
         model.authenticationState = .authenticated(username: "alex")
         let pulls = fixturePullRequests(repository: repository)
         model.state = .loaded([RepositorySection(repository: repository, pullRequests: pulls)])
         model.lastRefreshedAt = Date().addingTimeInterval(-12)
         let log = GitHubRequestLogModel()
         await log.record(GitHubRequestRecord(
+            timestamp: .now,
             method: "POST", endpoint: "api.github.com/graphql", statusCode: 200,
             rateLimit: GitHubRateLimitStatus(limit: 5000, remaining: 4955, used: 45, resetDate: .now, resource: "graphql"),
-            errorMessage: nil
+            errorMessage: nil,
+            isAuthenticated: true
         ))
 
         let popover = MenuBarPlaceholderView(
@@ -65,7 +69,7 @@ final class DesignParityRenderingTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: allStorageURL) }
         let allStore = SettingsStore(storageURL: allStorageURL)
         allStore.settings = AppSettings(observedRepositories: [repository], dashboardPullRequestScope: .reviewRequested)
-        let allModel = MenuBarDashboardModel(settingsStore: allStore)
+        let allModel = MenuBarDashboardModel(settingsStore: allStore, dataSource: MockDashboardDataSource(sections: []))
         allModel.authenticationState = .authenticated(username: "alex")
         allModel.state = .loaded([RepositorySection(repository: repository, pullRequests: pulls)])
         let allPopover = MenuBarPlaceholderView(
@@ -128,8 +132,8 @@ final class DesignParityRenderingTests: XCTestCase {
         let store = SettingsStore(storageURL: storageURL)
         let repository = ObservedRepository(owner: "orbit-labs", name: "nova-app")
         store.settings.observedRepositories = [repository]
-        let updates = SoftwareUpdateModel(store: store, checker: GitHubReleaseUpdateChecker(), installer: DMGSoftwareUpdateInstaller())
-        let model = MenuBarDashboardModel(settingsStore: store)
+        let updates = SoftwareUpdateModel(store: store, checker: StubSoftwareUpdateChecker(), installer: DMGSoftwareUpdateInstaller())
+        let model = MenuBarDashboardModel(settingsStore: store, dataSource: MockDashboardDataSource(sections: []))
         model.authenticationState = .authenticated(username: "alex")
         let pulls = fixturePullRequests(repository: repository)
         var reported: [CGFloat] = []

@@ -64,7 +64,7 @@ final class SettingsRenderingTests: XCTestCase {
         model.workflowItemsByRepositoryID[repository.id] = [ActionsWorkflowItem(id: 1, name: "CodeQL", path: ".github/workflows/codeql.yml", state: "active")]
         let jobListKey = "\(RepositoryNotificationSettings.normalizedRepositoryID(repository.id))::\(RepositoryNotificationSettings.normalizedWorkflowName("CodeQL"))"
         model.workflowJobListStatesByKey[jobListKey] = .loaded(["Analyze (swift)"])
-        let updates = SoftwareUpdateModel(store: store, checker: GitHubReleaseUpdateChecker(), installer: DMGSoftwareUpdateInstaller())
+        let updates = SoftwareUpdateModel(store: store, checker: StubSoftwareUpdateChecker(), installer: DMGSoftwareUpdateInstaller())
         let general = SettingsWindowView(model: model, softwareUpdateModel: updates, requestLogModel: GitHubRequestLogModel(), menuVisibilityController: SettingsWindowMenuVisibilityController(mainMenuProvider: { nil }), onSettingsWindowVisibilityChange: { _ in })
         for scheme in [ColorScheme.light, .dark] {
             let generalText = try await render(general.environment(\.settingsGlassDisabled, true), size: CGSize(width: 820, height: 1000), scheme: scheme, name: "general", foreground: true).text

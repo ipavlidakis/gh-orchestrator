@@ -108,7 +108,7 @@ final class MenuBarDashboardModel {
 
     init(
         settingsStore: SettingsStore = SettingsStore(),
-        dataSource: any DashboardDataSource = LiveDashboardDataSource(),
+        dataSource: any DashboardDataSource,
         sleeper: any DashboardSleepProviding = TaskSleepProvider(),
         authenticationState: GitHubAuthenticationState = .signedOut
     ) {
