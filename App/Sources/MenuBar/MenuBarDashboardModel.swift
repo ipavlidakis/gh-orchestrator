@@ -349,7 +349,7 @@ final class MenuBarDashboardModel {
         revisions[pullRequestID] != nil
     }
 
-    var actionsCheckProvider: (any ActionsCheckProviding<DashboardRevisionReference>)? { dataSource as? any ActionsCheckProviding<DashboardRevisionReference> }
+    var actionsCheckProvider: (any ActionsCheckProviding<DashboardRevisionReference>)? { dataSource.actionsCheckProvider }
 
     func actionsCheckRevision(for pullRequestID: String) -> DashboardRevisionReference? {
         guard detailSelection?.id == pullRequestID, detailSelection?.kind == .checks else { return nil }

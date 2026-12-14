@@ -95,7 +95,8 @@ final class AppControllerTests: XCTestCase {
         }
     }
 
-    func testProductionDashboardSettingsAndReleaseReadsUseTheInjectedGitHubClient() async throws {
+    func testProductionDashboardSettingsAndReleaseReadsUseTheSharedBackend() async throws {
+        let runs = #"{"total_count":1,"workflow_runs":[{"id":91,"status":"completed","conclusion":"success","created_at":"2026-12-13T10:00:00Z","updated_at":"2026-12-13T10:02:00Z"}]}"#
         let transport = AppGitHubFixtureTransport([
             .init("""
             {"data":{"search":{"issueCount":1,"pageInfo":{"hasNextPage":false},"nodes":[{
@@ -110,6 +111,11 @@ final class AppControllerTests: XCTestCase {
                 "x-ratelimit-used": "1", "x-ratelimit-reset": "1800000000",
                 "x-ratelimit-resource": "core",
             ]),
+            .init(#"{"message":"Actions access denied"}"#, status: 403),
+            .init(#"{"workflows":[{"id":9,"name":"CI","state":"active","path":".github/workflows/ci.yml"}]}"#),
+            .init(runs),
+            .init(#"{"total_count":1,"jobs":[{"id":21,"name":"Build","status":"completed"}]}"#),
+            .init(runs),
             .init(#"{"tag_name":"v999.0.0","html_url":"https://github.com/orbit/app/releases/1","assets":[{"name":"App.dmg","browser_download_url":"https://github.com/orbit/app/App.dmg","size":2},{"name":"App.dmg.sha256.txt","browser_download_url":"https://github.com/orbit/app/App.dmg.sha256.txt","size":64}]}"#, headers: [
                 "x-ratelimit-limit": "60", "x-ratelimit-remaining": "59",
                 "x-ratelimit-used": "1", "x-ratelimit-reset": "1800000000",
@@ -150,16 +156,35 @@ final class AppControllerTests: XCTestCase {
         await waitUntil("the repository catalog") { controller.settingsModel.repositoryListState == .loaded }
         XCTAssertEqual(controller.settingsModel.discoveredRepositories.map(\.fullName), ["orbit/nova"])
 
+        let settings = controller.settingsModel
+        let repository = "openai/codex"
+        settings.refreshWorkflowNames(repositoryID: repository)
+        await waitUntil("the Settings permission error") {
+            if case .failed(let message) = settings.workflowListState(repositoryID: repository) {
+                return message.contains("Actions access denied")
+            }
+            return false
+        }
+        settings.refreshWorkflowNames(repositoryID: repository)
+        await waitUntil("the workflow catalog") { settings.actionsInsightsSelectedWorkflowID == 9 }
+        settings.loadActionsInsightsDependenciesIfNeeded()
+        await waitUntil("the job catalog") { settings.actionsInsightsSelectedJobName == "Build" }
+        settings.setActionsInsightsJobName(nil)
+        await waitUntil("the Insights dashboard") {
+            if case .loaded(let dashboard) = settings.actionsInsightsState { return dashboard.summary.successCount == 1 }
+            return false
+        }
+
         await controller.softwareUpdateModel.checkForUpdatesNow()
         XCTAssertEqual(controller.softwareUpdateModel.availableUpdate?.version, "999.0.0")
 
         let requests = await transport.requests
         XCTAssertEqual(requests.map { $0.url?.path }, [
-            "/graphql", "/user/repos", "/repos/ipavlidakis/gh-orchestrator/releases/latest",
+            "/graphql", "/user/repos", "/repos/openai/codex/actions/workflows", "/repos/openai/codex/actions/workflows",
+            "/repos/openai/codex/actions/workflows/9/runs", "/repos/openai/codex/actions/runs/91/jobs",
+            "/repos/openai/codex/actions/workflows/9/runs", "/repos/ipavlidakis/gh-orchestrator/releases/latest",
         ])
-        XCTAssertEqual(requests.dropLast().compactMap { $0.value(forHTTPHeaderField: "Authorization") }, [
-            "Bearer fixture-token", "Bearer fixture-token",
-        ])
+        XCTAssertTrue(requests.dropLast().allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == "Bearer fixture-token" })
         XCTAssertEqual(controller.requestLogModel.records.first { $0.operation == "listDashboardPullRequests" }?.statusCode, 200)
         XCTAssertNil(requests.last?.value(forHTTPHeaderField: "Authorization"))
         XCTAssertEqual(controller.requestLogModel.records.first?.timestamp, now)
@@ -169,6 +194,10 @@ final class AppControllerTests: XCTestCase {
 
         controller.authController.signOut()
         await waitUntil("sign-out reaches Settings") { controller.settingsModel.authenticationState == .signedOut }
+        XCTAssertEqual(settings.workflowListState(repositoryID: repository), .idle)
+        XCTAssertEqual(settings.workflowJobListState(repositoryID: repository, workflowName: "CI"), .idle)
+        XCTAssertEqual(settings.actionsInsightsState, .idle)
+        XCTAssertTrue(settings.discoveredRepositories.isEmpty)
         XCTAssertNil(controller.requestLogModel.latestRateLimit)
         XCTAssertEqual(controller.requestLogModel.records.first?.operation, "latestPublicRelease")
     }
@@ -664,14 +693,14 @@ private final class MutableAuthController: GitHubAuthControlling {
     }
 }
 
-private struct CancellingSleeper: DashboardSleepProviding {
+struct CancellingSleeper: DashboardSleepProviding {
     func sleep(for _: Duration) async throws {
         throw CancellationError()
     }
 }
 
 @MainActor
-private final class AppControllerRecordingNotificationDelivery: LocalNotificationDelivering {
+final class AppControllerRecordingNotificationDelivery: LocalNotificationDelivering {
     private(set) var deliveredEvents: [RepositoryNotificationEvent] = []
     private(set) var previewedEvents: [RepositoryNotificationEvent] = []
 
@@ -708,7 +737,7 @@ private final class NotificationResponseDecoder: NSCoder {
 }
 
 @MainActor
-private final class RecordingDockIconVisibilityController: DockIconVisibilityControlling {
+final class RecordingDockIconVisibilityController: DockIconVisibilityControlling {
     private(set) var appliedValues: [Bool] = []
 
     func apply(hideDockIcon: Bool) {
@@ -731,7 +760,7 @@ private final class RecordingApplicationIconController: ApplicationIconControlli
 }
 
 @MainActor
-private final class RecordingStartAtLoginController: StartAtLoginControlling {
+final class RecordingStartAtLoginController: StartAtLoginControlling {
     var registrationStatus: StartAtLoginRegistrationStatus
     private(set) var appliedValues: [Bool] = []
     private(set) var openSystemSettingsCallCount = 0

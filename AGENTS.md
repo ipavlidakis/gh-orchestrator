@@ -14,6 +14,7 @@
   - OAuth configuration and Keychain store selection for the in-process backend.
 - `App/Sources/Backend`:
   - In-process composition of the shared GitHub client and request policy.
+  - Typed GitHub feature services for the dashboard, PR viewer, Actions checks and Settings.
   - OAuth device-flow lifecycle and the adapter for the existing persisted Keychain session.
 - `Packages/GitHubCore`:
   - OAuth device-code request and token polling helpers.

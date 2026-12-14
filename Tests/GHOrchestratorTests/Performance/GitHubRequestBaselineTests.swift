@@ -30,7 +30,7 @@ final class GitHubRequestBaselineTests: XCTestCase {
                 RepositoryNotificationSettings(repository: repository, enabled: true, enabledTriggers: [.approval])
             ]
         )
-        let source = LiveDashboardDataSource(client: client)
+        let source = backend.makeDashboardDataSource()
         try await measureDashboard(source: source, settings: settings, recorder: recorder)
         try await measureNotifications(
             source: LiveRepositoryNotificationDataSource(client: client), settings: settings,
