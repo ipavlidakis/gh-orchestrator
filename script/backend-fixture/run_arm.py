@@ -85,6 +85,8 @@ def run(args):
     executable = probe_executable(args.app)
     output = args.output.resolve()
     output.mkdir(mode=0o700)
+    home = output / "home"
+    (home / "Library" / "Preferences").mkdir(mode=0o700, parents=True)
     events = output / "events.jsonl"
     events.touch(mode=0o600, exist_ok=False)
     children = []
@@ -94,7 +96,8 @@ def run(args):
                              stdout=subprocess.PIPE, stderr=fixture_log, text=True)
             url = fixture_url(fixture)
             environment = dict(os.environ, GH_ORCHESTRATOR_BACKEND=args.mode,
-                               GH_BACKEND_FIXTURE_URL=url, GH_BACKEND_FIXTURE_EVENTS=str(events))
+                               GH_BACKEND_FIXTURE_URL=url, GH_BACKEND_FIXTURE_EVENTS=str(events),
+                               CFFIXED_USER_HOME=str(home))
             environment.pop("GH_ORCHESTRATOR_GITHUB_CLIENT_ID", None)
             # Use Darwin uptime to match the probe's DispatchTime across processes.
             started = time.clock_gettime_ns(time.CLOCK_UPTIME_RAW)
