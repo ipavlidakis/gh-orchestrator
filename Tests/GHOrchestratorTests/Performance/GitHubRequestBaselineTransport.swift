@@ -1,7 +1,7 @@
 import Foundation
 import GitHubCore
 
-/// Deterministic fixtures for the pre-optimization workload. All response data is prepared before timing.
+/// Deterministic fixtures for the app workload. All response data is prepared before timing.
 actor GitHubRequestBaselineTransport: GitHubHTTPTransport {
     private static let repository = "fixture/project"
     private static let prURL = "https://github.com/\(repository)/pull/1"
@@ -155,8 +155,6 @@ actor GitHubRequestBaselineTransport: GitHubHTTPTransport {
             .searchFirst: search(1...50, next: "search-next"),
             .searchApproved: search(1...50, next: "search-next", approved: true),
             .searchNext: search(51...100),
-            .dashboardFirst: search(1...50, next: "search-next", dashboard: true),
-            .dashboardNext: search(51...100, dashboard: true),
             .dashboardHead: detail(["headRefOid": dashboardHead]),
             .dashboardComments: detail([
                 "headRefOid": dashboardHead,
@@ -194,7 +192,18 @@ actor GitHubRequestBaselineTransport: GitHubHTTPTransport {
             .patchesNext: patches(101...101),
             .revision: detail(revision),
         ]
-        return try payloads.mapValues { try JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys]) }
+        var responses = try payloads.mapValues { try JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys]) }
+        let checkout = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let sharedFile = checkout.appending(path:
+            "Packages/GitHubCore/Tests/GitHubCoreTests/Fixtures/DashboardParity/responses.json"
+        )
+        let shared = try JSONSerialization.jsonObject(with: Data(contentsOf: sharedFile)) as? [String: Any]
+        for (route, key) in [(Route.dashboardFirst, "bulk-first"), (.dashboardNext, "bulk-last")] {
+            guard let payload = shared?[key] else { throw URLError(.resourceUnavailable) }
+            responses[route] = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
+        }
+        return responses
     }
 
     private static func checkPage(run: Int, next: String? = nil) -> [String: Any] {
@@ -207,7 +216,7 @@ actor GitHubRequestBaselineTransport: GitHubHTTPTransport {
     private static let dashboardHead = String(repeating: "a", count: 40)
 
     private static func search(
-        _ numbers: ClosedRange<Int>, next: String? = nil, approved: Bool = false, dashboard: Bool = false
+        _ numbers: ClosedRange<Int>, next: String? = nil, approved: Bool = false
     ) -> [String: Any] {
         let nodes: [[String: Any]] = numbers.map { number in
             let checks = number == 1 ? [check(run: 10), check(run: 20, active: true)] : []
@@ -215,21 +224,15 @@ actor GitHubRequestBaselineTransport: GitHubHTTPTransport {
                 "url": "https://github.com/\(repository)/pull/\(number)#fixture-review-comment",
                 "bodyText": "Fixture review comment", "createdAt": date, "author": ["login": "fixture-reviewer"],
             ]
-            var row: [String: Any] = [
+            let verdict = number == 1 ? "PENDING" : "SUCCESS"
+            return [
                 "__typename": "PullRequest", "repository": ["nameWithOwner": repository], "number": number,
                 "title": "Fixture PR \(number)", "url": "https://github.com/\(repository)/pull/\(number)",
                 "isDraft": false, "createdAt": date, "updatedAt": date, "mergeable": "MERGEABLE",
                 "reviewDecision": number == 1 && approved ? "APPROVED" : "REVIEW_REQUIRED",
+                "reviewThreads": ["nodes": [["isResolved": false, "isOutdated": false, "path": "File1.swift", "comments": ["nodes": [comment]]]]],
+                "statusCheckRollup": ["state": verdict, "contexts": ["nodes": checks]],
             ]
-            let verdict = number == 1 ? "PENDING" : "SUCCESS"
-            if dashboard {
-                row["headRefOid"] = dashboardHead
-                row["commits"] = ["nodes": [["commit": ["oid": dashboardHead, "statusCheckRollup": ["state": verdict]]]]]
-            } else {
-                row["reviewThreads"] = ["nodes": [["isResolved": false, "isOutdated": false, "path": "File1.swift", "comments": ["nodes": [comment]]]]]
-                row["statusCheckRollup"] = ["state": verdict, "contexts": ["nodes": checks]]
-            }
-            return row
         }
         var result = connection(nodes, next: next)
         result["issueCount"] = 100
