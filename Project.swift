@@ -2,6 +2,26 @@ import Foundation
 import ProjectDescription
 
 let gitHubOAuthClientID = LocalGitHubOAuthConfiguration.clientID
+let appBundleID = "com.ipavlidakis.GHOrchestrator"
+let xpcServiceName = "GHOrchestratorXPC"
+let xpcServiceBundleID = "\(appBundleID).Backend"
+let deploymentTargets = DeploymentTargets.macOS("15.0")
+let signingConfigurations: [Configuration] = [
+    .debug(
+        name: "Debug",
+        settings: [
+            "CODE_SIGN_IDENTITY": "Apple Development",
+            "CODE_SIGN_STYLE": "Automatic",
+            "DEVELOPMENT_TEAM": "UBW6JB7T2F"
+        ]
+    ),
+    .release(
+        name: "Release",
+        settings: [
+            "ENABLE_HARDENED_RUNTIME": "YES"
+        ]
+    )
+]
 
 private enum LocalGitHubOAuthConfiguration {
     private static let localConfigURL = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
@@ -46,8 +66,8 @@ let project = Project(
             name: "GHOrchestrator",
             destinations: [.mac],
             product: .app,
-            bundleId: "com.ipavlidakis.GHOrchestrator",
-            deploymentTargets: .macOS("15.0"),
+            bundleId: appBundleID,
+            deploymentTargets: deploymentTargets,
             infoPlist: .dictionary([
                 "CFBundleDevelopmentRegion": "$(DEVELOPMENT_LANGUAGE)",
                 "CFBundleExecutable": "$(EXECUTABLE_NAME)",
@@ -64,35 +84,49 @@ let project = Project(
                 "LSUIElement": true,
                 "NSHumanReadableCopyright": "Copyright ©. All rights reserved.",
                 "NSPrincipalClass": "NSApplication",
+                "XPCPeerBundleIdentifier": .string(xpcServiceBundleID),
+                "XPCSigningTeamIdentifier": "$(DEVELOPMENT_TEAM)",
+                "XPCTransportProof": "$(GH_XPC_PROOF_SWIFT_FLAG)"
             ]),
-            sources: ["App/Sources/**"],
+            sources: ["App/Sources/**", "XPC/Shared/**", "Tests/XPCTransportProof/**"],
             resources: ["App/Resources/**"],
             dependencies: [
                 .package(product: "GHOrchestratorCore"),
-                .package(product: "GitHubCore")
+                .package(product: "GitHubCore"),
+                .target(name: xpcServiceName)
             ],
             settings: .settings(
                 base: [
                     "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
                     "CURRENT_PROJECT_VERSION": "1",
-                    "MARKETING_VERSION": "1.0.0"
+                    "MARKETING_VERSION": "1.0.0",
+                    "GH_XPC_PROOF_SWIFT_FLAG": "",
+                    "OTHER_SWIFT_FLAGS": "$(inherited) $(GH_XPC_PROOF_SWIFT_FLAG)"
                 ],
-                configurations: [
-                    .debug(
-                        name: "Debug",
-                        settings: [
-                            "CODE_SIGN_IDENTITY": "Apple Development",
-                            "CODE_SIGN_STYLE": "Automatic",
-                            "DEVELOPMENT_TEAM": "UBW6JB7T2F"
-                        ]
-                    ),
-                    .release(
-                        name: "Release",
-                        settings: [
-                            "ENABLE_HARDENED_RUNTIME": "YES"
-                        ]
-                    )
-                ]
+                configurations: signingConfigurations
+            )
+        ),
+        .target(
+            name: xpcServiceName,
+            destinations: [.mac],
+            product: .xpc,
+            bundleId: xpcServiceBundleID,
+            deploymentTargets: deploymentTargets,
+            infoPlist: .extendingDefault(with: [
+                "CFBundleShortVersionString": "$(MARKETING_VERSION)",
+                "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
+                "XPCPeerBundleIdentifier": .string(appBundleID),
+                "XPCSigningTeamIdentifier": "$(DEVELOPMENT_TEAM)",
+                "XPCService": ["ServiceType": "Application"]
+            ]),
+            sources: ["XPC/Service/**", "XPC/Shared/**"],
+            settings: .settings(
+                base: [
+                    "CURRENT_PROJECT_VERSION": "1",
+                    "MARKETING_VERSION": "1.0.0",
+                    "SKIP_INSTALL": "YES"
+                ],
+                configurations: signingConfigurations
             )
         ),
         .target(
@@ -100,7 +134,7 @@ let project = Project(
             destinations: [.mac],
             product: .unitTests,
             bundleId: "com.ipavlidakis.GHOrchestratorTests",
-            deploymentTargets: .macOS("15.0"),
+            deploymentTargets: deploymentTargets,
             infoPlist: .default,
             sources: ["Tests/GHOrchestratorTests/**"],
             resources: [],

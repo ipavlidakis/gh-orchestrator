@@ -2,7 +2,9 @@ import AppKit
 import GHOrchestratorCore
 import SwiftUI
 
+#if !XPC_TRANSPORT_PROOF
 @main
+#endif
 struct GHOrchestratorApp: App {
     @State private var controller: AppController
     private let settingsWindowMenuVisibilityController: SettingsWindowMenuVisibilityController
