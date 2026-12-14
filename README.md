@@ -202,6 +202,7 @@ xcodebuild test \
 
 ## Additional Docs
 
+- [GitHubCore Swift package](Packages/GitHubCore/README.md)
 - Source builds: [BUILDING.md](BUILDING.md)
 - Release workflow: [RELEASING.md](RELEASING.md)
 

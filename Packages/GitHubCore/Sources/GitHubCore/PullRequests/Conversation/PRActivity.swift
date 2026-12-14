@@ -1,0 +1,69 @@
+import Foundation
+
+/// A pull request timeline entry representing a comment, review, commit, or event.
+public struct PRActivity: Decodable, Identifiable, Equatable, Sendable {
+    public let id: String
+    public let kind: String
+    public let body: String
+    public let bodyHTML: String?
+    public let url: URL?
+    public let createdAt: Date
+    public let author: PRActor?
+    public let state: String?
+    public var reviewCommentCount: Int?
+    public let viewerDidAuthor: Bool?
+    public let viewerCanDelete: Bool?
+    /// Whether the viewer can delete this timeline entry as its author.
+    public var canDelete: Bool { kind == "IssueComment" && viewerDidAuthor == true && viewerCanDelete == true }
+    public var viewerCanReact: Bool?
+    public var reactionGroups: [PRReactionGroup]?
+
+    private enum CodingKeys: String, CodingKey { case id, __typename, body, bodyHTML, url, createdAt, submittedAt, author, actor, state, commit, comments, viewerCanReact, reactionGroups, viewerDidAuthor, viewerCanDelete }
+    private struct ReviewComments: Decodable { let totalCount: Int }
+    private struct Commit: Decodable {
+        let oid: String
+        let messageHeadline: String
+        let committedDate: Date
+        let url: URL
+        let author: GitActor?
+    }
+    private struct GitActor: Decodable {
+        let name: String?
+        let avatarUrl: URL?
+        let user: PRActor?
+    }
+
+    /// Decodes a GraphQL timeline item into a common representation for comments, reviews, commits, and events.
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try c.decode(String.self, forKey: .__typename)
+        bodyHTML = try c.decodeIfPresent(String.self, forKey: .bodyHTML)
+        if let commit = try c.decodeIfPresent(Commit.self, forKey: .commit) {
+            id = commit.oid
+            body = commit.messageHeadline
+            createdAt = commit.committedDate
+            url = commit.url
+            author = commit.author?.user ?? commit.author?.name.map { PRActor(login: $0, avatarUrl: commit.author?.avatarUrl, url: nil) }
+        } else {
+            id = try c.decode(String.self, forKey: .id)
+            body = try c.decodeIfPresent(String.self, forKey: .body) ?? ""
+            createdAt = try c.decodeIfPresent(Date.self, forKey: .submittedAt) ?? c.decode(Date.self, forKey: .createdAt)
+            url = try c.decodeIfPresent(URL.self, forKey: .url)
+            author = try c.decodeIfPresent(PRActor.self, forKey: .author) ?? c.decodeIfPresent(PRActor.self, forKey: .actor)
+        }
+        state = try c.decodeIfPresent(String.self, forKey: .state)
+        reviewCommentCount = try c.decodeIfPresent(ReviewComments.self, forKey: .comments)?.totalCount
+        viewerDidAuthor = try c.decodeIfPresent(Bool.self, forKey: .viewerDidAuthor)
+        viewerCanDelete = try c.decodeIfPresent(Bool.self, forKey: .viewerCanDelete)
+        viewerCanReact = try c.decodeIfPresent(Bool.self, forKey: .viewerCanReact)
+        reactionGroups = try c.decodeIfPresent([PRReactionGroup].self, forKey: .reactionGroups)
+    }
+
+    /// Creates a top-level timeline entry from a newly posted issue comment.
+    public init(comment: PRComment) {
+        id = comment.id; kind = "IssueComment"; body = comment.body; bodyHTML = comment.bodyHTML
+        url = comment.url; createdAt = comment.createdAt; author = comment.author; state = nil; reviewCommentCount = nil
+        viewerCanReact = comment.viewerCanReact; reactionGroups = comment.reactionGroups
+        viewerDidAuthor = comment.viewerDidAuthor; viewerCanDelete = comment.viewerCanDelete
+    }
+}

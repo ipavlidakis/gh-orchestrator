@@ -70,9 +70,34 @@ Each estimate is for one engineer. Land each phase after its acceptance checks p
 
 ### GC01: Build and verify the standalone library
 
-- status: `in_progress`
+- status: `done`
 - owner: `codex-main`
 - scope: Add the typed GitHub operations beside the existing package. Verify the library and a separate CLI. The app migration is a later task.
+- verification: The foundation passed 16 tests. The complete package passed 77 tests. A CLI built against a standalone copy and read `cli/cli#13152` through the public API with a fixture transport. Tuist generation and the existing app build passed. The existing core passed 131 tests.
+- review: The extraction scopes Actions caches to the supplied credentials, preserves typed request errors and cancellation, and reads all pages of workflow jobs. Existing app wiring still uses `GHOrchestratorCore`.
+
+### GC02: Document and organize GitHubCore
+
+- status: `done`
+- owner: `codex-main`
+- scope: Document the public interface with DocC. Group files by feature and give each top-level definition its own file. Prefer focused components and instance methods while preserving package behavior.
+- verification: DocC built with warnings treated as errors. All 77 GitHubCore tests and 131 existing core tests passed. A standalone CLI built against a copy of GitHubCore and read `cli/cli#13152` with a fixture transport. Tuist generation and the macOS app build passed. Swift symbol graphs confirmed the same 645 public declarations.
+- review: The review confirmed public compatibility. The package now documents which Actions reads use the caller's page limits. Pull request models live with the pull request operations. The two public static helpers retain their existing call syntax.
+
+### GC03: Make GitHubClient the public facade
+
+- status: `done`
+- owner: `codex-main`
+- scope: Put GitHub operations directly on `GitHubClient`. Keep request, response, and dependency types public. Keep services and caches inside the package and preserve operation behavior.
+- verification: All 80 GitHubCore tests and 131 existing core tests passed. DocC built with warnings treated as errors. A separate CLI built against a copy of the package and used one client to read pull requests, workflows, and a public release with fixture responses. Tuist generation and the macOS app build passed.
+- review: Verified that the client exposes the existing operations directly. The Actions tests cover account switches, different page limits on the same client, and a retry after an incomplete GraphQL job response.
+
+### GC04: Document package setup and usage
+
+- status: `done`
+- owner: `codex-main`
+- scope: Document how a separate Swift package can import GitHubCore and use the public facade.
+- verification: The README's manifest and CLI source built verbatim against a separate copy of the package. All 80 GitHubCore tests passed.
 
 ### Roadmap
 

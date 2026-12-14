@@ -25,6 +25,7 @@ The app currently uses `Packages/GHOrchestratorCore`. `Packages/GitHubCore` is t
 
 ## GitHubCore style
 
+- Expose GitHub operations directly on `GitHubClient`. Keep implementation services and caches inside the package.
 - Use DocC comments on public types and operations. Explain caller obligations, returned values, and meaningful errors.
 - Group source files by feature. Give each top-level definition a file named for the type or extension. Keep implementation details within their owning type when practical.
 - Give each component one responsibility. Compose small concrete types before adding subclassing or another protocol.
