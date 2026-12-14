@@ -11,6 +11,13 @@ public struct PRComment: Decodable, Identifiable, Equatable, Sendable {
     public let pullRequestReview: ReviewReference?
     public let viewerDidAuthor: Bool?
     public let viewerCanDelete: Bool?
+    public let viewerCanUpdate: Bool?
+    public let lastEditedAt: Date?
+    let pullRequest: PullRequestReference?
+    struct PullRequestReference: Decodable, Equatable, Sendable { let id: String }
+
+    /// The Markdown and edit time to bind to a draft.
+    public var editVersion: PRCommentVersion { PRCommentVersion(body: body, lastEditedAt: lastEditedAt) }
     /// Whether GitHub identifies the viewer as both the author and permitted to delete the comment.
     public var canDelete: Bool { viewerDidAuthor == true && viewerCanDelete == true }
     public var viewerCanReact: Bool?

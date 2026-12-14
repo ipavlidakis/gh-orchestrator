@@ -4,14 +4,16 @@ import Foundation
 public struct PRSummary: Decodable, Sendable {
     public let id: String?
     public let locked: Bool?
-    public let isArchived: Bool?
-    public let viewerDidAuthor: Bool?
+    public private(set) var isArchived: Bool?
+    public private(set) var viewerDidAuthor: Bool?
     public let viewerCanUpdate: Bool?
+    public private(set) var viewerCanClose: Bool?
+    public private(set) var viewerCanReopen: Bool?
     public var title: String
     public var body: String
     public var bodyHTML: String?
     public var state: String
-    public let isDraft: Bool
+    public private(set) var isDraft: Bool
     public let author: PRActor?
     public let createdAt: Date
     public let headRefName: String
@@ -28,7 +30,7 @@ public struct PRSummary: Decodable, Sendable {
     public let viewerCanMergeAsAdmin: Bool?
     public let viewerCanEnableAutoMerge: Bool?
     public let viewerCanDisableAutoMerge: Bool?
-    public let repository: PRMergeRepository?
+    public private(set) var repository: PRMergeRepository?
     public var autoMergeRequest: PRAutoMergeRequest?
     public var reviewRequests: PRConnection<PRReviewRequest>?
     public let commits: CommitConnection
@@ -63,6 +65,28 @@ public struct PRSummary: Decodable, Sendable {
     public var checks: [PRCheck] { commits.nodes.first?.commit.statusCheckRollup?.contexts.nodes ?? [] }
     /// The cursor metadata for the head commit's checks, if it has a rollup.
     public var checksPageInfo: PRPageInfo? { commits.nodes.first?.commit.statusCheckRollup?.contexts.pageInfo }
+
+    /// The displayed lifecycle state to bind to a confirmation.
+    public var lifecycleStatus: PRLifecycleStatus? {
+        guard let id, let state = PRLifecycleStatus.State(rawValue: state) else { return nil }
+        return PRLifecycleStatus(id: id, state: state, isDraft: isDraft, isArchived: isArchived,
+                                 viewerDidAuthor: viewerDidAuthor, viewerCanClose: viewerCanClose,
+                                 viewerCanReopen: viewerCanReopen, repository: repository,
+                                 autoMergeRequest: autoMergeRequest)
+    }
+
+    /// Applies a confirmed lifecycle result for this pull request.
+    public mutating func applyLifecycle(_ status: PRLifecycleStatus) {
+        guard id == status.id else { return }
+        state = status.state.rawValue
+        isDraft = status.isDraft
+        isArchived = status.isArchived
+        viewerDidAuthor = status.viewerDidAuthor
+        viewerCanClose = status.viewerCanClose
+        viewerCanReopen = status.viewerCanReopen
+        repository = status.repository
+        autoMergeRequest = status.autoMergeRequest
+    }
 
     /// The revision displayed in the summary, when all required identifiers are available.
     public var reviewRevision: PRDiffRevision? {

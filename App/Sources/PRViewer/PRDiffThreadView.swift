@@ -35,13 +35,7 @@ struct PRDiffThreadView: View {
                         Spacer()
                         Button { openBrowser(comment.url) } label: { Image(systemName: "arrow.up.right.square") }
                             .buttonStyle(.plain).accessibilityLabel("Open comment on GitHub")
-                        if comment.canDelete {
-                            Menu {
-                                Button("Delete comment", role: .destructive) { model.requestCommentDeletion(comment.id) }
-                            } label: { Image(systemName: "ellipsis").frame(width: 28, height: 28) }
-                                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                                .disabled(model.isWriting).accessibilityLabel("Actions for comment by \(comment.author?.login ?? "you")")
-                        }
+                        PRCommentActions(model: model, comment: comment)
                     }.font(.caption)
                     Text((try? AttributedString(markdown: comment.body, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(comment.body))
                         .font(.system(size: 13)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)

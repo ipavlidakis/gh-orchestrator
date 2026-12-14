@@ -35,6 +35,11 @@ final class PRViewerModel {
     var deleteConfirmationPresented = false
     private(set) var pendingCommentDeletionID: String?
     private var deletedCommentIDs: Set<String> = []
+    var commentEditorPresented = false
+    private(set) var editingCommentID: String?
+    private var commentEditDrafts: [String: PRCommentEditDraft] = [:]
+    var lifecycleConfirmationPresented = false
+    private(set) var lifecycleConfirmation: PRLifecycleConfirmation?
     var textEditorPresented = false
     var titleDraft = ""
     var descriptionDraft = ""
@@ -57,7 +62,7 @@ final class PRViewerModel {
         get { drafts[composerDraftKey] ?? "" }
         set { drafts[composerDraftKey] = newValue }
     }
-    var isWriting: Bool { reviewBusy || diffs?.isWriting == true || loading.contains("Merge") || loading.contains("Description") || loading.contains("PR text") || loading.contains("Request review") || loading.contains("Comment") || loading.contains { $0.hasPrefix("Resolve:") || $0.hasPrefix("Reaction:") || $0.hasPrefix("Delete:") } }
+    var isWriting: Bool { lifecycleBusy || commentEditBusy || reviewBusy || diffs?.isWriting == true || loading.contains("Merge") || loading.contains("Description") || loading.contains("PR text") || loading.contains("Request review") || loading.contains("Comment") || loading.contains { $0.hasPrefix("Resolve:") || $0.hasPrefix("Reaction:") || $0.hasPrefix("Delete:") } }
     var canEditText: Bool { summary?.viewerCanUpdate == true && summary?.id != nil && !isWriting && !loading.contains("Summary") }
     var canSaveText: Bool {
         canEditText && !titleDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
@@ -194,7 +199,7 @@ final class PRViewerModel {
                 let updated = page.map { thread in
                     var thread = thread
                     if let old = byID[thread.id], replyPages[thread.id] != nil {
-                        var comments = thread.comments.nodes
+                        var comments = keepingNewerCommentEdits(thread.comments.nodes, from: old.comments.nodes)
                         appendUnique(old.comments.nodes, to: &comments, id: \.id)
                         thread.comments = PRConnection(nodes: comments, pageInfo: old.comments.pageInfo)
                     }
@@ -285,7 +290,8 @@ final class PRViewerModel {
             return { [self] in
                 guard let index = threads.firstIndex(where: { $0.id == threadID }) else { return }
                 var entries = refresh ? [] : threads[index].comments.nodes
-                appendUnique(page, to: &entries, id: \.id)
+                let updated = keepingNewerCommentEdits(page, from: threads[index].comments.nodes)
+                appendUnique(updated, to: &entries, id: \.id)
                 let returned = Set(page.map(\.id))
                 confirmedReplies[threadID]?.removeAll { returned.contains($0.id) }
                 appendUnique(confirmedReplies[threadID] ?? [], to: &entries, id: \.id)
@@ -322,6 +328,15 @@ final class PRViewerModel {
     ) {
         var known = Set(existing.map { $0[keyPath: id] })
         existing += values.filter { known.insert($0[keyPath: id]).inserted }
+    }
+
+    private func keepingNewerCommentEdits(_ comments: [PRComment], from previous: [PRComment]) -> [PRComment] {
+        let byID = Dictionary(previous.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return comments.map { comment in
+            guard let existing = byID[comment.id], let edited = existing.lastEditedAt,
+                  edited > (comment.lastEditedAt ?? .distantPast) else { return comment }
+            return existing
+        }
     }
 
     func compose(threadID: String? = nil) {
@@ -430,6 +445,7 @@ final class PRViewerModel {
             return { [self] in
                 let reviewID = threads.flatMap(\.comments.nodes).first { $0.id == id }?.pullRequestReview?.id
                 deletedCommentIDs.insert(id)
+                commentEditDrafts[id] = nil
                 confirmedActivity[id] = nil
                 if let threadID { confirmedReplies[threadID]?.removeAll { $0.id == id } }
                 activity.removeAll { $0.id == id }
@@ -701,8 +717,11 @@ final class PRViewerModel {
         let token = UUID()
         preparationID = token
         let summary = summary, activity = activity, threads = threads, address = address, loading = loading, errors = errors
+        let editableComments = supportsCommentEditing
+        let commentDraftIDs = Set(commentEditDrafts.keys)
         let worker = Task.detached(priority: .userInitiated) {
-            PRViewerRow.prepare(address: address, summary: summary, activity: activity, threads: threads, loading: loading, errors: errors)
+            PRViewerRow.prepare(address: address, summary: summary, activity: activity, threads: threads, loading: loading,
+                                errors: errors, editableComments: editableComments, commentDraftIDs: commentDraftIDs)
         }
         preparation = Task { [weak self] in
             let prepared = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
@@ -825,5 +844,215 @@ extension PRViewerModel {
         var resources: Set<PRReadResource> = [.summary, .activity, .listing]
         if hasAnnotations { resources.insert(.threads) }
         revalidate(resources)
+    }
+}
+
+extension PRViewerModel {
+    private static let lifecycleKey = "PR lifecycle"
+    private static let commentEditKey = "Comment edit"
+    private static let lifecycleResources: Set<PRReadResource> = [.summary, .activity, .listing]
+
+    var lifecycleBusy: Bool { loading.contains(Self.lifecycleKey) }
+    var commentEditBusy: Bool { loading.contains(Self.commentEditKey) }
+    var supportsCommentEditing: Bool { summary?.id != nil && service is any PullRequestLifecycleEditing }
+
+    var lifecycleActions: [PRLifecycleAction] {
+        guard service is any PullRequestLifecycleEditing, let status = summary?.lifecycleStatus else { return [] }
+        return PRLifecycleAction.allCases.filter(status.permits)
+    }
+
+    var canConfirmLifecycle: Bool {
+        guard !isWriting, !loading.contains("Summary"), let confirmation = lifecycleConfirmation,
+              !confirmation.isUnconfirmed, let current = summary?.lifecycleStatus else { return false }
+        return current.hasSameState(as: confirmation.expected) && current.permits(confirmation.action)
+    }
+
+    func beginLifecycle(_ action: PRLifecycleAction) {
+        guard !isWriting, !loading.contains("Summary"), lifecycleConfirmation?.isUnconfirmed != true,
+              let expected = summary?.lifecycleStatus, lifecycleActions.contains(action) else { return }
+        lifecycleConfirmation = PRLifecycleConfirmation(action: action, expected: expected)
+        lifecycleConfirmationPresented = true
+    }
+
+    func confirmLifecycle() {
+        guard canConfirmLifecycle, let confirmation = lifecycleConfirmation,
+              let service = service as? any PullRequestLifecycleEditing else { return }
+        request(Self.lifecycleKey, affects: Self.lifecycleResources, onFailure: { [self] error in
+            lifecycleConfirmation?.isUnconfirmed = error is PRWriteUnconfirmed
+            lifecycleConfirmation?.error = error.localizedDescription
+            errors[Self.lifecycleKey] = nil
+        }) { [self] in
+            let status = try await service.updateLifecycle(address, action: confirmation.action, expected: confirmation.expected)
+            return { [self] in
+                summary?.applyLifecycle(status)
+                lifecycleConfirmation = nil
+                lifecycleConfirmationPresented = false
+            }
+        }
+    }
+
+    func checkLifecycleConfirmation() {
+        guard !isWriting, let confirmation = lifecycleConfirmation, confirmation.isUnconfirmed,
+              let service = service as? any PullRequestLifecycleEditing else { return }
+        request(Self.lifecycleKey, affects: Self.lifecycleResources, onFailure: { [self] error in
+            lifecycleConfirmation?.error = error.localizedDescription
+            errors[Self.lifecycleKey] = nil
+        }) { [self] in
+            let status = try await service.lifecycleStatus(address)
+            return { [self] in
+                summary?.applyLifecycle(status)
+                if status.id == confirmation.expected.id, confirmation.action.isApplied(to: status) {
+                    lifecycleConfirmation = nil
+                    lifecycleConfirmationPresented = false
+                } else {
+                    lifecycleConfirmation?.error = "GitHub has yet to confirm this action. Review the current pull request state on GitHub."
+                }
+            }
+        }
+    }
+
+    var commentEditDraft: PRCommentEditDraft? {
+        editingCommentID.flatMap { commentEditDrafts[$0] }
+    }
+
+    var commentEditBody: String {
+        get { commentEditDraft?.body ?? "" }
+        set {
+            guard !commentEditBusy, let id = editingCommentID else { return }
+            commentEditDrafts[id]?.body = newValue
+        }
+    }
+
+    var currentCommentEditVersion: PRCommentVersion? {
+        guard let draft = commentEditDraft else { return nil }
+        return editableComment(draft.target.id)?.version
+    }
+
+    var commentEditPermitted: Bool {
+        guard let draft = commentEditDraft, summary?.id == draft.target.pullRequestID else { return false }
+        return editableComment(draft.target.id)?.canEdit == true
+    }
+
+    var canSaveCommentEdit: Bool {
+        guard !isWriting, let draft = commentEditDraft, draft.uncertainBody == nil, !draft.needsCurrentComment,
+              commentEditPermitted, currentCommentEditVersion == draft.original else { return false }
+        return !draft.body.utf8.elementsEqual(draft.original.body.utf8) &&
+            !draft.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    func hasCommentEditDraft(_ id: String) -> Bool { commentEditDrafts[id] != nil }
+
+    func canOpenCommentEditor(_ id: String) -> Bool {
+        supportsCommentEditing && (hasCommentEditDraft(id) || editableComment(id)?.canEdit == true)
+    }
+
+    func openCommentEditor(_ id: String) {
+        guard !isWriting, canOpenCommentEditor(id) else { return }
+        if commentEditDrafts[id] == nil {
+            guard let current = editableComment(id), let pullRequestID = summary?.id else { return }
+            let target = PRCommentTarget(id: id, pullRequestID: pullRequestID, kind: current.kind)
+            commentEditDrafts[id] = PRCommentEditDraft(target: target, threadID: current.threadID,
+                                                      path: current.path, original: current.version, body: current.version.body)
+            prepareRows()
+        }
+        editingCommentID = id
+        commentEditorPresented = true
+    }
+
+    func dismissCommentEditor() {
+        guard !commentEditBusy else { return }
+        if let draft = commentEditDraft, draft.uncertainBody == nil, draft.body.utf8.elementsEqual(draft.original.body.utf8) {
+            commentEditDrafts[draft.target.id] = nil
+            prepareRows()
+        }
+        commentEditorPresented = false
+    }
+
+    func useCurrentCommentVersion() {
+        guard !isWriting, let draft = commentEditDraft, draft.uncertainBody == nil, commentEditPermitted,
+              let current = currentCommentEditVersion, current != draft.original else { return }
+        commentEditDrafts[draft.target.id]?.original = current
+        commentEditDrafts[draft.target.id]?.needsCurrentComment = false
+        commentEditDrafts[draft.target.id]?.error = nil
+    }
+
+    func saveCommentEdit() {
+        guard canSaveCommentEdit, let draft = commentEditDraft,
+              let service = service as? any PullRequestLifecycleEditing else { return }
+        request(Self.commentEditKey, affects: draft.resources, onFailure: { [self] error in
+            let id = draft.target.id
+            if error is PRWriteUnconfirmed { commentEditDrafts[id]?.uncertainBody = draft.body }
+            if let rejection = error as? PRActionRejection, rejection == .staleComment || rejection == .unavailableComment {
+                commentEditDrafts[id]?.needsCurrentComment = true
+            }
+            commentEditDrafts[id]?.error = error.localizedDescription
+            errors[Self.commentEditKey] = nil
+        }) { [self] in
+            let comment = try await service.updateComment(draft.target, body: draft.body, expected: draft.original)
+            return { [self] in finishCommentEdit(comment, draft: draft) }
+        }
+    }
+
+    func checkCommentEdit() {
+        guard !isWriting, let draft = commentEditDraft, let service = service as? any PullRequestLifecycleEditing else { return }
+        request(Self.commentEditKey, affects: draft.resources, onFailure: { [self] error in
+            commentEditDrafts[draft.target.id]?.error = error.localizedDescription
+            errors[Self.commentEditKey] = nil
+        }) { [self] in
+            let comment = try await service.comment(draft.target)
+            return { [self] in
+                let id = draft.target.id
+                if let submitted = draft.uncertainBody, comment.body.utf8.elementsEqual(submitted.utf8) {
+                    finishCommentEdit(comment, draft: draft)
+                } else {
+                    applyEditedComment(comment, threadID: draft.threadID)
+                    commentEditDrafts[id]?.needsCurrentComment = false
+                    commentEditDrafts[id]?.error = draft.uncertainBody == nil ? nil : "GitHub has yet to confirm this edit. Your draft is still here."
+                }
+            }
+        }
+    }
+
+    private func editableComment(_ id: String) -> (kind: PRCommentTarget.Kind, version: PRCommentVersion, canEdit: Bool, threadID: String?, path: String?)? {
+        if let item = activity.first(where: { $0.id == id && $0.kind == "IssueComment" }) {
+            return (.issue, item.editVersion, item.canEdit, nil, nil)
+        }
+        for thread in threads {
+            if let comment = thread.comments.nodes.first(where: { $0.id == id }) {
+                return (.review, comment.editVersion, comment.viewerCanUpdate == true, thread.id, thread.path)
+            }
+        }
+        return nil
+    }
+
+    private func finishCommentEdit(_ comment: PRComment, draft: PRCommentEditDraft) {
+        applyEditedComment(comment, threadID: draft.threadID)
+        let id = draft.target.id
+        if let current = editableComment(id)?.version, !current.body.utf8.elementsEqual(comment.body.utf8) {
+            commentEditDrafts[id]?.uncertainBody = nil
+            commentEditDrafts[id]?.error = "The edit was confirmed, and a newer version is already on GitHub."
+            return
+        }
+        commentEditDrafts[id] = nil
+        if editingCommentID == id { commentEditorPresented = false }
+    }
+
+    private func applyEditedComment(_ comment: PRComment, threadID: String?) {
+        if let current = editableComment(comment.id)?.version, let edited = current.lastEditedAt,
+           edited > (comment.lastEditedAt ?? .distantPast) { return }
+        if let threadID,
+           let index = threads.firstIndex(where: { $0.id == threadID }),
+           let position = threads[index].comments.nodes.firstIndex(where: { $0.id == comment.id }) {
+            var comments = threads[index].comments.nodes
+            comments[position] = comment
+            threads[index].comments = PRConnection(nodes: comments, pageInfo: threads[index].comments.pageInfo)
+            if let pending = confirmedReplies[threadID]?.firstIndex(where: { $0.id == comment.id }) {
+                confirmedReplies[threadID]?[pending] = comment
+            }
+        } else if threadID == nil, let index = activity.firstIndex(where: { $0.id == comment.id }) {
+            let item = PRActivity(comment: comment)
+            activity[index] = item
+            if confirmedActivity[comment.id] != nil { confirmedActivity[comment.id] = item }
+        }
     }
 }

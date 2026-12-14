@@ -11,7 +11,7 @@ extension GitHubClient {
           pageInfo { hasNextPage endCursor }
           nodes {
             __typename
-          ... on IssueComment { \(PullRequestGraphQLFields.deletableCommentFields) }
+          ... on IssueComment { \(PullRequestGraphQLFields.issueCommentFields) }
             ... on PullRequestReview { \(PullRequestGraphQLFields.commentFields) submittedAt state comments { totalCount } }
             ... on PullRequestCommit { commit { oid messageHeadline committedDate url author { name avatarUrl(size: 56) user { login avatarUrl(size: 56) url } } } }
             ... on MergedEvent { id createdAt actor { login avatarUrl(size: 56) url } }
@@ -88,7 +88,7 @@ extension GitHubClient {
             return comments.nodes
         }
         let result: Result = try await fetchPullRequest(address, after: nil, operation: "recentPullRequestComments", fields: """
-        comments(last: 50) { nodes { \(PullRequestGraphQLFields.deletableCommentFields) } }
+        comments(last: 50) { nodes { \(PullRequestGraphQLFields.issueCommentFields) } }
         """)
         return result.comments.nodes
     }
@@ -120,7 +120,7 @@ extension GitHubClient {
         let result: Result = try await mutatePullRequest(operation: "addPullRequestComment", query: """
         mutation PRComment($id: ID!, $body: String!) {
           addComment(input: {subjectId: $id, body: $body}) {
-            commentEdge { node { \(PullRequestGraphQLFields.deletableCommentFields) } }
+            commentEdge { node { \(PullRequestGraphQLFields.issueCommentFields) } }
           }
         }
         """, variables: Variables(id: pullRequestID, body: body))

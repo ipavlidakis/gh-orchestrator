@@ -156,6 +156,7 @@ struct PRViewerWindowView: View {
                         .help(label)
                 }
             }
+            ToolbarItem(id: "lifecycle", placement: .primaryAction) { PRLifecycleControls(model: model) }
             ToolbarItem(id: "fileSettings", placement: .primaryAction) {
                 if model.showsDiffs, let diffs = model.diffs { PRDiffToolbarSettings(model: diffs) }
             }
@@ -165,6 +166,8 @@ struct PRViewerWindowView: View {
         .sheet(isPresented: Bindable(model.reviewDraft).isPresented) { PRReviewComposer(model: model, openBrowser: openBrowser) }
         .sheet(isPresented: $model.textEditorPresented) { textEditor }
         .sheet(isPresented: $model.mergeConfirmationPresented) { mergeConfirmation }
+        .sheet(isPresented: $model.lifecycleConfirmationPresented) { PRLifecycleConfirmationView(model: model, openBrowser: openBrowser) }
+        .sheet(isPresented: $model.commentEditorPresented) { PRCommentEditor(model: model) }
         .alert("Delete comment?", isPresented: $model.deleteConfirmationPresented) {
             Button("Cancel", role: .cancel) { model.cancelCommentDeletion() }
             Button("Delete", role: .destructive) { model.deleteConfirmedComment() }

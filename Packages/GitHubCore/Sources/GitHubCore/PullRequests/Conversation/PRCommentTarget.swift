@@ -1,0 +1,19 @@
+/// Identifies an editable comment and the pull request it belongs to.
+public struct PRCommentTarget: Sendable {
+    /// GitHub uses distinct node types for conversation comments and inline review comments.
+    public enum Kind: String, Sendable {
+        case issue = "IssueComment"
+        case review = "PullRequestReviewComment"
+    }
+
+    public let id: String
+    public let pullRequestID: String
+    public let kind: Kind
+
+    /// Supply the node IDs of the loaded comment and its pull request.
+    public init(id: String, pullRequestID: String, kind: Kind) {
+        self.id = id
+        self.pullRequestID = pullRequestID
+        self.kind = kind
+    }
+}
