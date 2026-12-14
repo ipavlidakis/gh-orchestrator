@@ -2,10 +2,10 @@
 
 ## Decision Log
 
+- 2026-12-14. For #42, compose one client in the in-process Swift backend. Commit Keychain changes through the existing authenticated read coordinator so the persisted session, read generation and pending reads change together. Keep anonymous releases in their existing read, cache and throttle partition. The app supplies OAuth configuration and presents the device code and verification URL.
 - 2026-12-14. Independent dashboard backends can build listing values and issue revision references within their own scope. The Swift client resolves only references carrying its private service and credential stamp.
 - 2026-12-14. For #27, expose the collapsed listing contract in GitHubCore using domain values. The app maps settings into a category and page size, then groups and sorts the returned rows. The Swift backend issues a revision reference carrying an address and head, scoped to the issuing service and authenticated generation. Lazy operations resolve it through the same client and retain their existing head checks. Keep page-local access errors tied to the affected search row or field.
 - 2026-12-14. The milestone 1 decision to keep GitHub work in the app process applied to the 0.6.0 delivery. Milestone 2 first extracts the in-process Swift backend, then targets a bundled Swift XPC service after signed compatibility and cost gates pass. Keep one authenticated runtime per launch and direct GitHub HTTP. Trial Rust only for collapsed dashboard reads inside the Swift service, with Swift as the default. This plan records the target architecture. The pinned app still runs GitHub work in-process.
-- 2026-12-14. For #42, compose one client in the in-process Swift backend. Commit Keychain changes through the existing authenticated read coordinator so the persisted session, read generation and pending reads change together. Keep anonymous releases in their existing read, cache and throttle partition. The app supplies OAuth configuration and presents the device code and verification URL.
 
 ## References and scope
 
