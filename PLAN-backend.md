@@ -252,7 +252,8 @@ Tuist generation and strict signature verification of the signed Debug app passe
 ### #48 Preserve saved sessions across the Swift XPC boundary
 
 - owner: `ipavlidakis-bot`
-- status: `done`
+- status: `in_progress`
+- review decision: Give each private prepare and install call the same 15-second deadline as the ordinary XPC transport. A failed private call closes the pinned connection and the broker retires its attempt before retry.
 - starting base: `a318af7636037fd43a380ca276d7acfa21ca96bc`
 - verification: Tuist generation, the signed isolated default launch, 159 GitHubCore cases, 130 GHOrchestratorCore cases and 19 focused native cases passed. The native run reported the existing Keychain main-thread warning. The rollback, cancelled authorization, expired credential, account replacement, denied persistence deletion and stale connection tests covered both success and failure paths.
 - signed verification: Developer ID build 65 passed the private session matrix on macOS 27.2.1 (26B131) arm64 and macOS 15.7.7 (24G720) arm64. Both rejected four signature mutations before private control. On Sequoia, stock 0.6.0 build 57 displayed the same synthetic account before the upgrade and after rollback at the same install path. The candidate restored the original generic-password item with Keychain UI disabled, relaunched the helper on a freshly verified connection after termination, and deleted the original item on sign-out. The exact designated requirement and executable path were used to seed via the unmodified 0.6.0 store. An earlier differently named fixture produced the legacy ACL owner error in both the stock app and the candidate. The signed test procedure is in [the session proof](Tests/XPCSessionProof/README.md).

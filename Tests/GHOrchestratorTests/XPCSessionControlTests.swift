@@ -2,11 +2,55 @@ import Foundation
 import GHOrchestratorCore
 import struct GHOrchestratorCore.GitHubSession
 import GitHubCore
+import os
 import Synchronization
 import Testing
 @testable import GHOrchestrator
 
 struct XPCSessionControlTests {
+    @Test(.timeLimit(.minutes(1)), arguments: WithheldSessionReply.allCases)
+    func connectedPeerThatWithholdsReplyRetiresOnlyItsAttempt(_ withheld: WithheldSessionReply) async throws {
+        let store = AppGitHubFixtureCredentialStore(session: legacyFixture())
+        let broker = XPCSessionBroker(credentials: AppGitHubCredentials(store: store))
+        let peer = WithholdingSessionPeer(withheld: withheld)
+        let listener = NSXPCListener.anonymous()
+        listener.delegate = peer
+        listener.resume()
+        defer { listener.invalidate() }
+
+        let connection = NSXPCConnection(listenerEndpoint: listener.endpoint)
+        connection.remoteObjectInterface = NSXPCInterface(with: XPCPrivateSessionControl.self)
+        connection.resume()
+        defer { connection.invalidate() }
+
+        let attempt = try await broker.beginConnection()
+        let pinned = XPCVerifiedSessionConnection(
+            id: UUID(), verifiedConnection: connection, timeout: .seconds(1), isCurrent: { true }
+        )
+        await #expect(throws: XPCSessionControlError.timedOut) {
+            try await broker.provision(on: pinned, for: attempt)
+        }
+        var closed = peer.closed.stream.makeAsyncIterator()
+        try #require(await closed.next() != nil)
+        #expect(peer.installAccepted.withLock { $0 } == (withheld == .install))
+        #expect(throws: CancellationError.self) {
+            try peer.session.checkCurrent(generation: attempt.accountGeneration)
+        }
+        await #expect(throws: CancellationError.self) {
+            try await broker.provision(on: pinned, for: attempt)
+        }
+
+        let replacement = channel(for: XPCServiceSession())
+        let freshAttempt = try await broker.beginConnection()
+        let receipt = try #require(await broker.provision(on: replacement, for: freshAttempt))
+        try #require(peer.releaseReply())
+        await broker.connectionEnded(pinned.id)
+        try await broker.checkCurrent(receipt)
+        #expect(receipt.connectionID == replacement.id)
+        #expect(receipt.accountGeneration == attempt.accountGeneration)
+        #expect(try store.loadSession()?.username == "legacy-fixture")
+    }
+
     @Test func oneInstallationFollowsHandshakeAndIsBoundToItsRecipientAndAccount() async throws {
         let first = XPCServiceSession()
         let other = XPCServiceSession()
@@ -251,5 +295,73 @@ struct XPCSessionControlTests {
         func loadSession() throws -> GitHubSession? { saved }
         func saveSession(_ session: GitHubSession) throws { throw Denied() }
         func deleteSession() throws { throw Denied() }
+    }
+}
+
+enum WithheldSessionReply: CaseIterable, Sendable {
+    case prepare
+    case install
+}
+
+private final class WithholdingSessionPeer: NSObject, NSXPCListenerDelegate, XPCPrivateSessionControl, Sendable {
+    let session = XPCServiceSession()
+    let closed = AsyncStream<Void>.makeStream()
+    let installAccepted = Mutex(false)
+    private let held = OSAllocatedUnfairLock<(() -> Void)?>(uncheckedState: nil)
+    private let withheld: WithheldSessionReply
+
+    init(withheld: WithheldSessionReply) {
+        self.withheld = withheld
+    }
+
+    func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
+        // The anonymous listener injects readiness while exercising both real XPC selectors.
+        session.authorizeHandshake()
+        connection.exportedInterface = NSXPCInterface(with: XPCPrivateSessionControl.self)
+        connection.exportedObject = self
+        connection.invalidationHandler = { [session, closed] in
+            session.invalidate()
+            closed.continuation.yield(())
+            closed.continuation.finish()
+        }
+        connection.resume()
+        return true
+    }
+
+    func prepareSession(reply: @escaping (String?, Data?) -> Void) {
+        let offer = session.prepare()
+        respond(.prepare) { reply(offer?.id.uuidString, offer?.publicKey) }
+    }
+
+    func installSession(
+        _ offer: String, accountGeneration: String, encapsulatedKey: Data, ciphertext: Data,
+        reply: @escaping (Bool) -> Void
+    ) {
+        guard let id = UUID(uuidString: offer), let generation = UUID(uuidString: accountGeneration) else {
+            return reply(false)
+        }
+        let accepted = session.install(.init(
+            offer: id, generation: generation, encapsulatedKey: encapsulatedKey, ciphertext: ciphertext
+        ))
+        installAccepted.withLock { $0 = accepted }
+        respond(.install) { reply(accepted) }
+    }
+
+    func releaseReply() -> Bool {
+        let reply = held.withLockUnchecked {
+            let reply = $0
+            $0 = nil
+            return reply
+        }
+        reply?()
+        return reply != nil
+    }
+
+    private func respond(_ operation: WithheldSessionReply, reply: @escaping () -> Void) {
+        if operation == withheld {
+            held.withLockUnchecked { $0 = reply }
+        } else {
+            reply()
+        }
     }
 }
