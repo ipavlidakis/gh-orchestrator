@@ -122,8 +122,8 @@ struct BackendXPCServiceRuntime: BackendXPCFeatureRuntime {
         }
     }
 
-    func configureNotifications(_ configuration: BackendXPCConfiguration, generation: BackendXPCGeneration) async {
-        await notifications.configure(configuration, generation: generation)
+    func configureNotifications(_ change: BackendXPCConfigurationChange, generation: BackendXPCGeneration) async {
+        await notifications.configure(change, generation: generation)
     }
 
     func pollNotifications(

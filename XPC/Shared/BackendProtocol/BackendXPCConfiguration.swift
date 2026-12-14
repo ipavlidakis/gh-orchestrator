@@ -1,3 +1,4 @@
+import Foundation
 import GHOrchestratorCore
 import enum GHOrchestratorCore.PullRequestScope
 import GitHubCore
@@ -36,4 +37,11 @@ struct BackendXPCConfiguration: Codable, Equatable, Sendable {
     }
 
     var pollInterval: Int { AppSettings.clampPollingInterval(interval) }
+}
+
+/// One coalesced settings change, keyed so a lost reply can be recovered without resetting baselines again.
+struct BackendXPCConfigurationChange: Codable, Equatable, Sendable {
+    let id: UUID
+    let configuration: BackendXPCConfiguration
+    let retiredNotificationScopes: Set<RepositoryNotificationBaseline.Scope>
 }

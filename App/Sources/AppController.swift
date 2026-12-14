@@ -171,9 +171,10 @@ final class AppController {
             await resolvedNotificationDelivery.deliver(events, while: isCurrent)
         }
         let notificationPoller: any RepositoryNotificationDriving
-        if let xpcSession {
+        if let xpcFrontend {
             notificationPoller = BackendXPCNotificationDriver(
-                connection: xpcSession.connection, authenticationState: resolvedAuthController.state, onEvents: onEvents
+                connection: xpcFrontend.connection, settingsChanges: xpcFrontend.settingsChanges,
+                authenticationState: resolvedAuthController.state, onEvents: onEvents
             )
         } else {
             notificationPoller = backend.makeNotificationPoller(

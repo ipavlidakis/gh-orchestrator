@@ -6,26 +6,25 @@ import Synchronization
 @MainActor
 final class BackendXPCNotificationDriver: RepositoryNotificationDriving {
     private let connection: XPCBackendConnection
+    private let settingsChanges: BackendXPCSettingsChanges
     private let onEvents: RepositoryNotificationPoller.EventHandler
     private let revision = Mutex(0)
     private var updates: Task<Void, Never>?
 
     init(
-        connection: XPCBackendConnection, authenticationState: GitHubAuthenticationState,
+        connection: XPCBackendConnection, settingsChanges: BackendXPCSettingsChanges, authenticationState: GitHubAuthenticationState,
         onEvents: @escaping RepositoryNotificationPoller.EventHandler
     ) {
         self.connection = connection
+        self.settingsChanges = settingsChanges
         self.onEvents = onEvents
         setAuthenticationState(authenticationState)
     }
 
     deinit { updates?.cancel() }
 
-    nonisolated func settingsDidChange(from old: AppSettings, to new: AppSettings) {
-        if RepositoryNotificationSubscription.enabled(in: old) != RepositoryNotificationSubscription.enabled(in: new) {
-            revision.withLock { $0 += 1 }
-        }
-    }
+    // The dashboard settings observer records every transition for both XPC consumers.
+    nonisolated func settingsDidChange(from old: AppSettings, to new: AppSettings) {}
 
     nonisolated func authenticationWillChange() { revision.withLock { $0 += 1 } }
 
@@ -45,9 +44,18 @@ final class BackendXPCNotificationDriver: RepositoryNotificationDriving {
     private func receiveOne(from feed: BackendXPCSubscriptionClient) async -> Bool {
         let expected = revision.withLock { $0 }
         do {
-            if case .changed(let occurrences) = try await feed.synchronize(wait: true), isCurrent(expected) {
+            if case .changed(let occurrences) = try await feed.synchronize(wait: true), !occurrences.isEmpty,
+               let checkpoint = await feed.checkpoint, !Task.isCancelled {
+                let context = try await connection.requestContext()
+                guard checkpoint.incarnation == context.incarnation, checkpoint.generation == context.generation,
+                      let configurationID = context.configurationID, isCurrent(expected, configurationID: configurationID)
+                else { return !Task.isCancelled }
                 let events = occurrences.compactMap(\.event)
-                if !events.isEmpty { await onEvents(events) { [weak self] in self?.isCurrent(expected) == true } }
+                if !events.isEmpty {
+                    await onEvents(events) { [weak self] in
+                        self?.isCurrent(expected, configurationID: configurationID) == true
+                    }
+                }
             }
         } catch {
             if case BackendXPCFailure.incompatibleVersion = error { return false }
@@ -57,7 +65,7 @@ final class BackendXPCNotificationDriver: RepositoryNotificationDriving {
         return !Task.isCancelled
     }
 
-    private func isCurrent(_ expected: Int) -> Bool {
-        !Task.isCancelled && revision.withLock { $0 } == expected
+    private func isCurrent(_ expected: Int, configurationID: UUID) -> Bool {
+        !Task.isCancelled && revision.withLock { $0 } == expected && settingsChanges.isCurrent(configurationID)
     }
 }

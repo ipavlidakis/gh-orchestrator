@@ -10,12 +10,13 @@ actor XPCBackendConnection: XPCBackendRequesting {
     struct Context: Sendable {
         fileprivate let session: Provisioned
         let generation: BackendXPCGeneration
+        let configurationID: UUID?
+        var incarnation: UUID { session.peer.incarnation }
     }
 
     private struct ContextSetup {
         let id: UUID
         let peer: BackendXPCPeer
-        let configuration: BackendXPCConfiguration?
         let task: Task<Context, Error>
     }
 
@@ -26,8 +27,7 @@ actor XPCBackendConnection: XPCBackendRequesting {
     private var setup: Task<Provisioned, Error>?
     private var context: Context?
     private var contextSetup: ContextSetup?
-    private var configuration: BackendXPCConfiguration?
-    private var appliedConfiguration: BackendXPCConfiguration?
+    private var configuration: BackendXPCConfigurationChange?
 
     init(peer: XPCPeerIdentity?, broker: XPCSessionBroker) {
         if let peer {
@@ -85,7 +85,7 @@ actor XPCBackendConnection: XPCBackendRequesting {
             try Task.checkCancellation()
             let current = try await ready()
             let cached = context.flatMap { $0.session.peer == current.peer ? $0 : nil }
-            if let cached, appliedConfiguration == configuration { return cached }
+            if let cached, cached.configurationID == configuration?.id { return cached }
             if let contextSetup, contextSetup.peer == current.peer {
                 try await finishContext(contextSetup)
                 continue
@@ -100,14 +100,14 @@ actor XPCBackendConnection: XPCBackendRequesting {
                 } else {
                     generation = try await status(current, after: nil).checkpoint.generation
                 }
-                guard let desired else { return Context(session: current, generation: generation) }
+                guard let desired else { return Context(session: current, generation: generation, configurationID: nil) }
                 let result = try await client.send(.configure(desired, generation: generation), on: current.peer)
                 guard case .configured(let checkpoint) = result else { throw BackendXPCFailure.invalidMessage }
                 try await client.observe(checkpoint, from: current.peer)
                 try await broker.checkCurrent(current.receipt)
-                return Context(session: current, generation: checkpoint.generation)
+                return Context(session: current, generation: checkpoint.generation, configurationID: desired.id)
             }
-            let setup = ContextSetup(id: id, peer: current.peer, configuration: desired, task: task)
+            let setup = ContextSetup(id: id, peer: current.peer, task: task)
             contextSetup = setup
             try await finishContext(setup)
         }
@@ -119,7 +119,6 @@ actor XPCBackendConnection: XPCBackendRequesting {
             if contextSetup?.id == setup.id {
                 contextSetup = nil
                 context = prepared
-                appliedConfiguration = setup.configuration
             }
         } catch {
             if contextSetup?.id == setup.id {
@@ -130,7 +129,7 @@ actor XPCBackendConnection: XPCBackendRequesting {
         }
     }
 
-    func configure(_ configuration: BackendXPCConfiguration) async throws {
+    func configure(_ configuration: BackendXPCConfigurationChange) async throws {
         self.configuration = configuration
         _ = try await requestContext()
     }

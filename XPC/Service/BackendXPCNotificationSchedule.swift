@@ -14,11 +14,12 @@ actor BackendXPCNotificationSchedule {
         self.now = now
     }
 
-    func configure(_ configuration: BackendXPCConfiguration, generation: BackendXPCGeneration) {
+    func configure(_ change: BackendXPCConfigurationChange, generation: BackendXPCGeneration) {
         if let current = self.generation, current.epoch >= generation.epoch { return }
         if self.generation?.account != generation.account { baseline = RepositoryNotificationBaseline() }
         self.generation = generation
-        let subscriptions = RepositoryNotificationSubscription.enabled(in: configuration.notificationSettings)
+        baseline.removeScopes(change.retiredNotificationScopes)
+        let subscriptions = RepositoryNotificationSubscription.enabled(in: change.configuration.notificationSettings)
         baseline.retainScopes(in: subscriptions.map(\.settings))
     }
 

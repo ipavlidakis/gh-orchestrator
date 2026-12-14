@@ -47,6 +47,7 @@ actor BackendXPCState {
     private var refreshing: [BackendXPCDashboardCategory: RequestKey] = [:]
     private var refreshAfterCurrent: Set<BackendXPCDashboardCategory> = []
     private var configuration: BackendXPCConfiguration?
+    private var configurationChangeID: UUID?
     private var scheduler: Task<Void, Never>?
     private var rejectedAccount: UUID?
     private var notificationRefresh: Task<Void, Never>?
@@ -66,6 +67,11 @@ actor BackendXPCState {
         self.requiresSessionInstallation = requiresSessionInstallation
         self.incarnation = incarnation
         self.sleep = sleep
+    }
+
+    deinit {
+        scheduler?.cancel()
+        notificationRefresh?.cancel()
     }
 
     func attach(_ connection: UUID) throws {
@@ -117,6 +123,7 @@ actor BackendXPCState {
         if account == generation.account, signedIn == self.signedIn { return generation }
         self.signedIn = signedIn
         configuration = nil
+        configurationChangeID = nil
         scheduler?.cancel()
         scheduler = nil
         generation = BackendXPCGeneration(account: account, epoch: generation.epoch + 1)
@@ -265,6 +272,12 @@ actor BackendXPCState {
     private func delivery(_ scope: BackendXPCScope, after: BackendXPCCursor?) -> BackendXPCDelivery {
         let state = scopeState(scope)
         let current = cursor(scope, state.revision)
+        if scope == .notifications, let after, after.scope == scope, after.incarnation == incarnation,
+           after.generation.account == generation.account, after.generation.epoch < generation.epoch,
+           state.events.first?.cursor.revision == 1 {
+            // A continuing subscriber can still read occurrences that arrived during the configuration change.
+            return .snapshot(BackendXPCEvent(cursor: cursor(scope, 0), update: .snapshot(state.snapshot)))
+        }
         let snapshot = BackendXPCDelivery.snapshot(BackendXPCEvent(cursor: current, update: .snapshot(state.snapshot)))
         guard let after, after.incarnation == incarnation, after.generation == generation,
               after.scope == scope, after.revision <= current.revision else { return snapshot }
@@ -302,9 +315,9 @@ actor BackendXPCState {
             }
             try checkConnection(connection)
             switch request.operation {
-            case .configure(let configuration, let expected):
+            case .configure(let change, let expected):
                 guard expected == generation else { return .failed(.staleGeneration) }
-                return try await configure(configuration, connection: connection)
+                return try await configure(change, connection: connection)
             case .subscribe(let scope, let after):
                 return .subscribed(try subscribe(scope, after: after, key: RequestKey(connection: connection, request: request.id)))
             case .next(let id, let cursor, let wait):
@@ -364,12 +377,14 @@ actor BackendXPCState {
         }
     }
 
-    private func configure(_ next: BackendXPCConfiguration, connection: UUID) async throws -> BackendXPCResult {
-        if configuration != next {
+    private func configure(_ change: BackendXPCConfigurationChange, connection: UUID) async throws -> BackendXPCResult {
+        if configurationChangeID != change.id {
+            let next = change.configuration
             scheduler?.cancel()
             configuration = next
+            configurationChangeID = change.id
             let configured = await replaceConfigurationGeneration()
-            await runtime.configureNotifications(next, generation: configured)
+            await runtime.configureNotifications(change, generation: configured)
             guard configured == generation else { throw BackendXPCFailure.staleGeneration }
             dashboardSchedulingSuspended = false
             scheduler = Task { [weak self, sleep] in

@@ -15,7 +15,7 @@ protocol BackendXPCFeatureRuntime: Sendable {
     func pollNotifications(
         _ configuration: BackendXPCConfiguration, generation: BackendXPCGeneration
     ) async throws -> [BackendXPCNotification]
-    func configureNotifications(_ configuration: BackendXPCConfiguration, generation: BackendXPCGeneration) async
+    func configureNotifications(_ change: BackendXPCConfigurationChange, generation: BackendXPCGeneration) async
     func retireAccount(_ account: UUID) async
     func retireConfiguration(_ generation: BackendXPCGeneration) async
 }
@@ -27,7 +27,7 @@ extension BackendXPCFeatureRuntime {
 
     func retireAccount(_ account: UUID) async {}
     func retireConfiguration(_ generation: BackendXPCGeneration) async {}
-    func configureNotifications(_ configuration: BackendXPCConfiguration, generation: BackendXPCGeneration) async {}
+    func configureNotifications(_ change: BackendXPCConfigurationChange, generation: BackendXPCGeneration) async {}
 
     func refresh(
         _ configuration: BackendXPCConfiguration, generation: BackendXPCGeneration

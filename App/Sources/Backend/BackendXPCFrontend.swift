@@ -4,6 +4,7 @@ import GitHubCore
 /// Composes the app's typed XPC adapters without creating a local authenticated request client.
 struct BackendXPCFrontend: Sendable {
     let connection: XPCBackendConnection
+    let settingsChanges = BackendXPCSettingsChanges()
 
     func settingsService() -> BackendXPCSettingsAdapter {
         BackendXPCSettingsAdapter { [connection] request in
@@ -47,7 +48,8 @@ struct BackendXPCFrontend: Sendable {
         )
         return BackendXPCDashboardDriver(
             connection: connection, projection: projection,
-            dataSource: LiveDashboardDataSource(listing: projection, details: details), onSessionRejected: onSessionRejected
+            dataSource: LiveDashboardDataSource(listing: projection, details: details),
+            settingsChanges: settingsChanges, onSessionRejected: onSessionRejected
         )
     }
 

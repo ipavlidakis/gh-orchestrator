@@ -52,7 +52,7 @@ enum BackendXPCOperation: Codable, Sendable {
     case retireAccount(UUID)
     case readTransferChunk(UUID, offset: Int)
     case refresh(BackendXPCDashboardCategory, generation: BackendXPCGeneration, afterMutation: Bool = false)
-    case configure(BackendXPCConfiguration, generation: BackendXPCGeneration)
+    case configure(BackendXPCConfigurationChange, generation: BackendXPCGeneration)
     case read(BackendXPCRead, generation: BackendXPCGeneration)
     case write(BackendXPCWrite, generation: BackendXPCGeneration)
 

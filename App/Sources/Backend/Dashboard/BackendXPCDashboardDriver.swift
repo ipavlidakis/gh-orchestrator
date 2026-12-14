@@ -10,21 +10,24 @@ final class BackendXPCDashboardDriver: DashboardRefreshDriving {
 
     private let connection: XPCBackendConnection
     private let projection: BackendXPCDashboardProjection
-    private let revisions = Mutex(0)
+    private let authenticationRevision = Mutex(0)
+    private let settingsChanges: BackendXPCSettingsChanges
     private let onSessionRejected: @MainActor () -> Void
     private var authentication: GitHubAuthenticationState = .signedOut
     private var settings: AppSettings?
+    private var configurationID: UUID?
     private var settingsTask: Task<Void, Never>?
     private var updates: Task<Void, Never>?
     private var recoveringConnection = false
 
     init(
         connection: XPCBackendConnection, projection: BackendXPCDashboardProjection, dataSource: any DashboardDataSource,
-        onSessionRejected: @escaping @MainActor () -> Void
+        settingsChanges: BackendXPCSettingsChanges, onSessionRejected: @escaping @MainActor () -> Void
     ) {
         self.connection = connection
         self.projection = projection
         self.dataSource = dataSource
+        self.settingsChanges = settingsChanges
         self.onSessionRejected = onSessionRejected
     }
 
@@ -33,16 +36,17 @@ final class BackendXPCDashboardDriver: DashboardRefreshDriving {
         updates?.cancel()
     }
 
-    nonisolated func authenticationWillChange() { revisions.withLock { $0 += 1 } }
+    nonisolated func authenticationWillChange() { authenticationRevision.withLock { $0 += 1 } }
 
     nonisolated func settingsDidChange(from old: AppSettings, to new: AppSettings) {
-        if BackendXPCConfiguration(old) != BackendXPCConfiguration(new) { revisions.withLock { $0 += 1 } }
+        settingsChanges.record(from: old, to: new)
     }
 
     func setAuthenticationState(_ state: GitHubAuthenticationState, settings: AppSettings, onChange: () -> Void) {
         guard state != authentication else { return }
         authentication = state
         self.settings = nil
+        configurationID = nil
         settingsTask?.cancel()
         settingsTask = nil
         updates?.cancel()
@@ -56,18 +60,20 @@ final class BackendXPCDashboardDriver: DashboardRefreshDriving {
         self.settings = settings
         guard case .authenticated = authentication else { return }
         let next = BackendXPCConfiguration(settings)
-        guard previous.map(BackendXPCConfiguration.init) != next else { return }
+        guard let change = settingsChanges.next(next, force: previous == nil) else { return }
+        configurationID = change.id
+        let revision = authenticationRevision.withLock { $0 }
         recoveringConnection = false
         let previousSettingsTask = settingsTask
-        let revision = revisions.withLock { $0 }
         updates?.cancel()
-        settingsTask = Task { [weak self, connection] in
+        settingsTask = Task { [weak self, connection, settingsChanges] in
             await previousSettingsTask?.value
-            guard !Task.isCancelled else { return }
+            guard self?.isCurrent(revision, configurationID: change.id) == true else { return }
             do {
-                try await connection.configure(next)
+                try await connection.configure(change)
+                settingsChanges.acknowledge(change.id)
             } catch {
-                if self?.isCurrent(revision) == true { self?.report(error) }
+                if self?.isCurrent(revision, configurationID: change.id) == true { self?.report(error) }
             }
         }
         let setup = settingsTask
@@ -75,7 +81,7 @@ final class BackendXPCDashboardDriver: DashboardRefreshDriving {
             await setup?.value
             let feed = await connection.makeSubscription(for: .dashboard(next.category))
             while !Task.isCancelled {
-                guard await self?.receiveOne(feed, revision: revision) == true else { break }
+                guard await self?.receiveOne(feed, revision: revision, configurationID: change.id) == true else { break }
             }
             await feed.close()
         }
@@ -83,33 +89,34 @@ final class BackendXPCDashboardDriver: DashboardRefreshDriving {
 
     func refresh(settings: AppSettings, afterMutation: Bool) {
         applySettings(settings)
-        guard case .authenticated = authentication else { return }
-        let revision = revisions.withLock { $0 }
+        guard case .authenticated = authentication, let configurationID else { return }
+        let revision = authenticationRevision.withLock { $0 }
         let setup = settingsTask
         Task { [weak self, connection] in
             await setup?.value
-            guard self?.isCurrent(revision) == true else { return }
+            guard self?.isCurrent(revision, configurationID: configurationID) == true else { return }
             do {
                 try await connection.refreshDashboard(BackendXPCConfiguration(settings).category, afterMutation: afterMutation)
             } catch {
-                if self?.isCurrent(revision) == true { self?.report(error) }
+                if self?.isCurrent(revision, configurationID: configurationID) == true { self?.report(error) }
             }
         }
     }
 
-    private func receiveOne(_ feed: BackendXPCSubscriptionClient, revision: Int) async -> Bool {
-        guard isCurrent(revision) else { return false }
+    private func receiveOne(_ feed: BackendXPCSubscriptionClient, revision: Int, configurationID: UUID) async -> Bool {
+        guard isCurrent(revision, configurationID: configurationID) else { return false }
         do {
             let change = try await feed.synchronize(wait: true)
             recoveringConnection = false
             if case .changed = change,
                let checkpoint = await feed.checkpoint,
                case .dashboard(let snapshot) = await feed.snapshot,
-               isCurrent(revision) {
-                try await apply(snapshot, generation: checkpoint.generation, revision: revision)
+               isCurrent(revision, configurationID: configurationID) {
+                settingsChanges.acknowledge(configurationID)
+                try await apply(snapshot, generation: checkpoint.generation, revision: revision, configurationID: configurationID)
             }
         } catch {
-            guard isCurrent(revision) else { return false }
+            guard isCurrent(revision, configurationID: configurationID) else { return false }
             if case BackendXPCFailure.disconnected = error, !recoveringConnection {
                 recoveringConnection = true
                 return true
@@ -119,10 +126,12 @@ final class BackendXPCDashboardDriver: DashboardRefreshDriving {
             do { try await Task.sleep(for: .seconds(1)) }
             catch { return false }
         }
-        return isCurrent(revision)
+        return isCurrent(revision, configurationID: configurationID)
     }
 
-    private func apply(_ snapshot: BackendXPCDashboardSnapshot, generation: BackendXPCGeneration, revision: Int) async throws {
+    private func apply(
+        _ snapshot: BackendXPCDashboardSnapshot, generation: BackendXPCGeneration, revision: Int, configurationID: UUID
+    ) async throws {
         guard let settings else { return }
         switch snapshot {
         case .loading: onUpdate?(.loading)
@@ -135,12 +144,12 @@ final class BackendXPCDashboardDriver: DashboardRefreshDriving {
                 pullRequestScope: settings.dashboardPullRequestScope, focusedRepositoryID: settings.dashboardFocusedRepositoryID
             )
             let result = try await dataSource.loadDashboard(for: settings, filter: filter)
-            if isCurrent(revision) { onUpdate?(.loaded(result, scope: filter.pullRequestScope)) }
+            if isCurrent(revision, configurationID: configurationID) { onUpdate?(.loaded(result, scope: filter.pullRequestScope)) }
         }
     }
 
-    private func isCurrent(_ revision: Int) -> Bool {
-        !Task.isCancelled && revisions.withLock { $0 } == revision
+    private func isCurrent(_ revision: Int, configurationID: UUID) -> Bool {
+        !Task.isCancelled && authenticationRevision.withLock { $0 } == revision && settingsChanges.isCurrent(configurationID)
     }
 
     private func report(_ error: any Error) {
