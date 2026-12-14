@@ -1,0 +1,231 @@
+import Foundation
+import GHOrchestratorCore
+import struct GHOrchestratorCore.GitHubSession
+import GitHubCore
+import Synchronization
+import Testing
+@testable import GHOrchestrator
+
+struct XPCSessionControlTests {
+    @Test func oneInstallationFollowsHandshakeAndIsBoundToItsRecipientAndAccount() async throws {
+        let first = XPCServiceSession()
+        let other = XPCServiceSession()
+        #expect(first.prepare() == nil)
+        first.authorizeHandshake()
+        other.authorizeHandshake()
+        let offer = try #require(first.prepare())
+        let otherOffer = try #require(other.prepare())
+        let account = UUID()
+        let material = fixtureMaterial()
+        let install = try material.seal(for: offer, generation: account)
+        let redirected = XPCSessionMaterial.Installation(
+            offer: otherOffer.id, generation: account,
+            encapsulatedKey: install.encapsulatedKey, ciphertext: install.ciphertext
+        )
+        #expect(!other.install(redirected))
+        #expect(first.install(install))
+        #expect(!first.install(install))
+        first.authorizeHandshake()
+        #expect(first.prepare() == nil)
+        await #expect(throws: CancellationError.self) {
+            try await first.withSession(generation: UUID()) { _ in }
+        }
+        let eligible = try await first.withSession(generation: account) { current in
+            current.accessToken == material.accessToken && current.tokenType == material.tokenType
+        }
+        #expect(eligible)
+    }
+
+    @Test func changingGenerationOnTheWireConsumesTheOfferAndRejectsItsCiphertext() throws {
+        let service = XPCServiceSession()
+        service.authorizeHandshake()
+        let offer = try #require(service.prepare())
+        let original = try fixtureMaterial().seal(for: offer, generation: UUID())
+        let replaced = XPCSessionMaterial.Installation(
+            offer: original.offer, generation: UUID(), encapsulatedKey: original.encapsulatedKey,
+            ciphertext: original.ciphertext
+        )
+        #expect(!service.install(replaced))
+        #expect(!service.install(original))
+    }
+
+    @Test func disconnectCancelsWorkAndSuppressesNonCooperativeCompletion() async throws {
+        let service = XPCServiceSession()
+        service.authorizeHandshake()
+        let offer = try #require(service.prepare())
+        let generation = UUID()
+        #expect(try service.install(fixtureMaterial().seal(for: offer, generation: generation)))
+        let started = AsyncStream<Void>.makeStream()
+        let cancelled = AsyncStream<Void>.makeStream()
+        let release = AsyncStream<Void>.makeStream()
+        let work = Task {
+            try await service.withSession(generation: generation) { _ in
+                await withTaskCancellationHandler {
+                    // This independent task can still complete after its parent is cancelled.
+                    await Task.detached {
+                        started.continuation.yield(())
+                        for await _ in release.stream { break }
+                    }.value
+                } onCancel: {
+                    cancelled.continuation.yield(())
+                }
+                return true
+            }
+        }
+        var start = started.stream.makeAsyncIterator()
+        await start.next()
+        service.invalidate()
+        var cancellation = cancelled.stream.makeAsyncIterator()
+        await cancellation.next()
+        release.continuation.finish()
+        await #expect(throws: CancellationError.self) { try await work.value }
+        #expect(service.prepare() == nil)
+        #expect(throws: CancellationError.self) { try service.checkCurrent(generation: generation) }
+    }
+
+    @Test func expiredSessionCannotBeInstalledOrUsed() throws {
+        let start = Date()
+        let clock = Mutex(start)
+        let service = XPCServiceSession(now: { clock.withLock { $0 } })
+        let expired = XPCServiceSession(now: { start.addingTimeInterval(60) })
+        let material = fixtureMaterial(expiresAt: start.addingTimeInterval(30))
+        let generation = UUID()
+        for endpoint in [service, expired] { endpoint.authorizeHandshake() }
+        let offer = try #require(service.prepare())
+        let expiredOffer = try #require(expired.prepare())
+        #expect(try service.install(material.seal(for: offer, generation: generation)))
+        #expect(try !expired.install(material.seal(for: expiredOffer, generation: generation)))
+        clock.withLock { $0 = start.addingTimeInterval(31) }
+        #expect(throws: XPCSessionControlError.expired) { try service.checkCurrent(generation: generation) }
+        #expect(throws: CancellationError.self) { try service.checkCurrent(generation: generation) }
+    }
+
+    @Test func signOutWhileWaitingForOfferFencesLateInstallation() async throws {
+        let store = AppGitHubFixtureCredentialStore(session: legacyFixture())
+        let broker = XPCSessionBroker(credentials: AppGitHubCredentials(store: store))
+        let attempt = try await broker.beginConnection()
+        let started = AsyncStream<Void>.makeStream()
+        let release = AsyncStream<Void>.makeStream()
+        let service = XPCServiceSession()
+        service.authorizeHandshake()
+        let offer = try #require(service.prepare())
+        let sent = Mutex(false)
+        let channel = XPCVerifiedSessionConnection(
+            id: UUID(), prepare: {
+                started.continuation.yield(())
+                for await _ in release.stream { break }
+                return offer
+            }, install: { _ in
+                sent.withLock { $0 = true }
+            }, invalidate: { service.invalidate() }, isCurrent: { true }
+        )
+        let pending = Task { try await broker.provision(on: channel, for: attempt) }
+        var start = started.stream.makeAsyncIterator()
+        await start.next()
+        try await broker.signOut()
+        release.continuation.finish()
+        await #expect(throws: CancellationError.self) { try await pending.value }
+        #expect(!sent.withLock { $0 })
+        #expect(try store.loadSession() == nil)
+    }
+
+    @Test func delayedInstallationReplyCannotReplaceAReconnectedReceipt() async throws {
+        let broker = XPCSessionBroker(credentials: AppGitHubCredentials(
+            store: AppGitHubFixtureCredentialStore(session: legacyFixture())
+        ))
+        let oldAttempt = try await broker.beginConnection()
+        let retired = XPCServiceSession()
+        let ordinary = channel(for: retired)
+        let installed = AsyncStream<Void>.makeStream()
+        let release = AsyncStream<Void>.makeStream()
+        let delayed = XPCVerifiedSessionConnection(
+            id: ordinary.id, prepare: ordinary.prepare, install: {
+                try await ordinary.install($0)
+                installed.continuation.yield(())
+                for await _ in release.stream { break }
+            }, invalidate: ordinary.invalidate, isCurrent: ordinary.isCurrent
+        )
+        let pending = Task { try await broker.provision(on: delayed, for: oldAttempt) }
+        var wait = installed.stream.makeAsyncIterator()
+        await wait.next()
+
+        let newAttempt = try await broker.beginConnection()
+        #expect(throws: CancellationError.self) {
+            try retired.checkCurrent(generation: oldAttempt.accountGeneration)
+        }
+        let replacement = channel(for: XPCServiceSession())
+        let current = try #require(await broker.provision(on: replacement, for: newAttempt))
+        release.continuation.finish()
+        await #expect(throws: CancellationError.self) { try await pending.value }
+        try await broker.checkCurrent(current)
+    }
+
+    @Test func legacySessionWithoutResolvedAccountStaysSignedOut() async throws {
+        let anonymous = GitHubSession(accessToken: UUID().uuidString, tokenType: "Bearer", username: " ")
+        let store = AppGitHubFixtureCredentialStore(session: anonymous)
+        let broker = XPCSessionBroker(credentials: AppGitHubCredentials(store: store))
+        let service = XPCServiceSession()
+        let verified = channel(for: service)
+        let attempt = try await broker.beginConnection()
+        #expect(try await broker.provision(on: verified, for: attempt) == nil)
+        // The key offer is still available because the broker sent no private message.
+        #expect(service.prepare() != nil)
+        #expect(try store.loadSession() == anonymous)
+        await broker.shutdown()
+    }
+
+    @Test func cancelledAuthorizationAndLateHandshakeCannotResurrectAnAccount() async throws {
+        let store = AppGitHubFixtureCredentialStore(session: legacyFixture())
+        let broker = XPCSessionBroker(credentials: AppGitHubCredentials(store: store))
+        let authorization = try await broker.beginAuthorization()
+        await broker.cancelAuthorization(authorization)
+        let candidate = GitHubCore.GitHubSession(accessToken: UUID().uuidString, tokenType: "Bearer", username: "next-fixture")
+        await #expect(throws: CancellationError.self) {
+            try await broker.commitAuthorization(candidate, using: authorization)
+        }
+
+        let oldAttempt = try await broker.beginConnection()
+        let newAuthorization = try await broker.beginAuthorization()
+        try await broker.commitAuthorization(candidate, using: newAuthorization)
+        let service = XPCServiceSession()
+        let oldChannel = channel(for: service)
+        await #expect(throws: CancellationError.self) {
+            try await broker.provision(on: oldChannel, for: oldAttempt)
+        }
+        #expect(service.prepare() == nil)
+
+        let active = XPCServiceSession()
+        let activeChannel = channel(for: active)
+        let attempt = try await broker.beginConnection()
+        let receipt = try #require(await broker.provision(on: activeChannel, for: attempt))
+        await broker.connectionEnded(oldChannel.id)
+        try await broker.checkCurrent(receipt)
+        let renewedAuthorization = try await broker.beginAuthorization()
+        await broker.shutdown()
+        await #expect(throws: CancellationError.self) { try await broker.checkCurrent(receipt) }
+        await #expect(throws: CancellationError.self) {
+            try await broker.commitAuthorization(candidate, using: renewedAuthorization)
+        }
+        #expect(try store.loadSession()?.username == candidate.username)
+    }
+
+    private func channel(for service: XPCServiceSession) -> XPCVerifiedSessionConnection {
+        service.authorizeHandshake()
+        return XPCVerifiedSessionConnection(
+            id: UUID(), prepare: {
+                guard let offer = service.prepare() else { throw XPCSessionControlError.rejected }
+                return offer
+            }, install: {
+                guard service.install($0) else { throw XPCSessionControlError.rejected }
+            }, invalidate: { service.invalidate() }, isCurrent: { true }
+        )
+    }
+
+    private func fixtureMaterial(expiresAt: Date? = nil) -> XPCSessionMaterial {
+        XPCSessionMaterial(accessToken: UUID().uuidString, tokenType: "Bearer", expiresAt: expiresAt)
+    }
+
+    private func legacyFixture() -> GitHubSession {
+        GitHubSession(accessToken: UUID().uuidString, tokenType: "Bearer", username: "legacy-fixture")
+    }
+}

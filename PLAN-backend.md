@@ -12,6 +12,7 @@
 - 2026-12-14. For #27, expose the collapsed listing contract in GitHubCore using domain values. The app maps settings into a category and page size, then groups and sorts the returned rows. The Swift backend issues a revision reference carrying an address and head, scoped to the issuing service and authenticated generation. Lazy operations resolve it through the same client and retain their existing head checks. Keep page-local access errors tied to the affected search row or field.
 - 2026-12-14. The milestone 1 decision to keep GitHub work in the app process applied to the 0.6.0 delivery. Milestone 2 first extracts the in-process Swift backend, then targets a bundled Swift XPC service after signed compatibility and cost gates pass. Keep one authenticated runtime per launch and direct GitHub HTTP. Trial Rust only for collapsed dashboard reads inside the Swift service, with Swift as the default. This plan records the target architecture. The pinned app still runs GitHub work in-process.
 - 2026-12-14. For #28, share the existing 100-PR response pages with the macOS workload. Use versioned JSON scenarios, response bodies and independently specified expected results. Compare normalized domain values, HTTP shape and exact decoded body bytes. Report fixture quota and elapsed time separately. Use listed addresses to refer to revisions within a scenario and keep credentials and revision stamps local to each adapter.
+- 2026-12-14. For #48, retain the deployed app-owned Keychain store. Give each verified connection one private session installation and retire that connection on account change. Seal the access token, authorization scheme and expiration to a single-use service key returned in a signing-gated reply. This protects the credential if a helper is replaced between the reply and the outgoing installation. Keep OAuth persistence and authorization generations in the app, and cancel service session work when the connection or credential expires.
 
 ## References and scope
 
@@ -247,6 +248,13 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - first open: The Sequoia template shipped with Gatekeeper assessments disabled. Assessment was enabled in the guest before the final matrix, replacement and first-open check. The notarized app with a synthetic quarantine attribute displayed Apple's normal Open prompt. After consent, the translocated client PID 887 received the build 61 reply from helper PID 888. Build 60 had received a reply after consent but its path-string comparison rejected the translocated helper. Build 61 passed using the running bundle's executable file identity.
 - evidence: AI Butler run `other-52109d6997370d49` retains the original artifacts and `sequoia46/` with both source revisions, test logs, Xcode results, signed bundles, negative fixtures, the staging images and SHA-256 files, the first-open capture, process and code-signing logs, and the cleanup audit. The pinned Sequoia OCI digest is `sha256:9221c8e58f8c16d20571fd17ea6ede7655cfb0256a9a5efc947bf81280949738`. The dedicated guest and that cache entry were deleted after testing. Both entries have zero remaining allocated storage, and the existing `opengym` guest was preserved.
 - handoff: Draft PR #57 is ready for milestone lead review. #47 owns the feature transport protocol and #48 owns saved-session compatibility across installed upgrades and downgrades.
+
+### #48 Preserve saved sessions across the Swift XPC boundary
+
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
+- starting base: `a318af7636037fd43a380ca276d7acfa21ca96bc`
+- verification: Run focused auth and lifecycle tests, the signed private-control proof, and an isolated installed 0.6.0 upgrade and downgrade with the deployed Keychain tuple. Leave production composition to #49.
 
 ### #28 Build a shared dashboard backend parity fixture suite
 

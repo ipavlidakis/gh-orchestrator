@@ -2,14 +2,17 @@
 import Foundation
 import os
 
+#if !XPC_SESSION_PROOF
 @main
+#endif
 struct TransportProofClient {
-    private struct Reply {
+    struct Reply {
         let nonce: String
         let processID: Int32
         let build: String
     }
 
+    #if !XPC_SESSION_PROOF
     static func main() {
         do {
             try TransportProofClient().run(arguments: Array(CommandLine.arguments.dropFirst()))
@@ -78,8 +81,9 @@ struct TransportProofClient {
         connection.resume()
         return connection
     }
+    #endif
 
-    private func echo(on connection: NSXPCConnection, timeout: TimeInterval = 10) throws -> Reply {
+    func echo(on connection: NSXPCConnection, timeout: TimeInterval = 10) throws -> Reply {
         let nonce = UUID().uuidString
         let completion = DispatchSemaphore(value: 0)
         let result = OSAllocatedUnfairLock<Result<Reply, Error>?>(initialState: nil)
@@ -103,7 +107,7 @@ struct TransportProofClient {
         return reply
     }
 
-    private func verify(_ reply: Reply) throws {
+    func verify(_ reply: Reply) throws {
         let clientPID = getpid()
         guard let clientPath = executablePath(of: clientPID) else {
             throw failure("Could not locate the running probe executable")
