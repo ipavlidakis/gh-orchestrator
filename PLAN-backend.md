@@ -299,6 +299,15 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - #49 dashboard and Actions mappings: The wire covers the collapsed listing and refresh, check diagnostics, job-log chunks and failed-job rerun. Add expanded dashboard workflow details, unresolved review comments and per-job retry. Map lifecycle and Settings changes into the existing refresh and notification schedulers. [Dashboard detail interface](App/Sources/Backend/Dashboard/DashboardDetailLoading.swift)
 - #49 Settings mappings: Repository discovery is on the wire. Add the workflow catalog, workflow job names and Insights operations, retaining the current query limits, caps and date handling. [Settings service](App/Sources/Backend/Settings/GitHubCoreSettingsService.swift)
 
+### #49 Connect the app to the bundled Swift backend
+
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
+- base: `4cb10a6ba674f8d926727232b2b6c0f1611ff81f`
+- scope: Start with the signed bundled listener and private app-owned session provisioning on the same physical connection. Add authenticated feature mappings, lifecycle, diagnostics, and scheduler ownership before the full native, release compatibility and resource comparison. The app launch default remains in-process pending verification and lead approval.
+- bundled endpoint: The ordinary protocol and private provisioning selectors share the same mutually signing-gated Mach connection. The helper publishes a scoped status checkpoint after installing a verified session and preserves that checkpoint across same-account reconnects. A newer installation retires earlier authenticated work. Feature calls remain in-process while the service adapters are integrated.
+- verification: Tuist generation and 36 signed native Debug tests passed on macOS 27.2.1 arm64, including bundled endpoint negotiation, pre-hello and signing rejection, version mismatch, concurrent provisioning, checkpoint recovery, superseded installation, and account replacement. Strict signature verification and an isolated launch preserved the running app. All 11 in-process request phases matched the three retained #41 samples. AI Butler run `other-e5ad01f9688abb19` retains test, traffic, and signing evidence. Feature parity, signed installed compatibility and measured cost gates remain in progress.
+
 ### #49 Prepare the Swift backend comparison
 
 - owner: `ipavlidakis`

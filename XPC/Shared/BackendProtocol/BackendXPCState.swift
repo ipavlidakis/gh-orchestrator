@@ -24,13 +24,22 @@ actor BackendXPCState {
         let request: UUID
     }
 
+    private struct InstalledConnection {
+        let id: UUID
+        let session: XPCServiceSession
+    }
+
     nonisolated let incarnation = UUID()
     private(set) var generation = BackendXPCGeneration()
     private var signedIn = false
     private let runtime: any BackendXPCFeatureRuntime
     private let historyLimit: Int
     private var scopes: [BackendXPCScope: ScopeState] = [:]
-    private var connections: Set<UUID> = []
+    private var connections: [UUID: UInt64] = [:]
+    private var connectionSequence: UInt64 = 0
+    private var lastInstallation: UInt64 = 0
+    private var installedConnection: InstalledConnection?
+    private let requiresSessionInstallation: Bool
     private var subscriptions: [UUID: Subscriber] = [:]
     private var requests: [RequestKey: Task<BackendXPCResult, Never>] = [:]
     private var waiters: [UUID: Waiter] = [:]
@@ -40,18 +49,38 @@ actor BackendXPCState {
     private var writes: Set<UUID> = []
     private let writeLimit = 16_384
 
-    init(runtime: any BackendXPCFeatureRuntime, historyLimit: Int = 64) {
+    init(
+        runtime: any BackendXPCFeatureRuntime, historyLimit: Int = 64, requiresSessionInstallation: Bool = false
+    ) {
         self.runtime = runtime
         self.historyLimit = min(max(1, historyLimit), 64)
+        self.requiresSessionInstallation = requiresSessionInstallation
     }
 
     func attach(_ connection: UUID) throws {
-        guard connections.count < 16 else { throw BackendXPCFailure.capacityExceeded }
-        connections.insert(connection)
+        guard connections.count < 16, connectionSequence < .max else { throw BackendXPCFailure.capacityExceeded }
+        connectionSequence += 1
+        connections[connection] = connectionSequence
+    }
+
+    func install(
+        _ installation: XPCSessionMaterial.Installation, on session: XPCServiceSession, connection: UUID
+    ) -> Bool {
+        guard requiresSessionInstallation, let sequence = connections[connection], sequence > lastInstallation,
+              session.install(installation) else { return false }
+        if let previous = installedConnection { detach(previous.id) }
+        lastInstallation = sequence
+        installedConnection = InstalledConnection(id: connection, session: session)
+        replaceAccountGeneration(account: installation.generation, signedIn: true)
+        return true
     }
 
     func detach(_ connection: UUID) {
-        connections.remove(connection)
+        connections.removeValue(forKey: connection)
+        if installedConnection?.id == connection {
+            installedConnection?.session.invalidate()
+            installedConnection = nil
+        }
         pendingCancellation.removeValue(forKey: connection)
         for id in subscriptions.keys.filter({ subscriptions[$0]?.connection == connection }) {
             subscriptions.removeValue(forKey: id)
@@ -202,8 +231,8 @@ actor BackendXPCState {
     }
 
     func dispatch(_ request: BackendXPCRequest, connection: UUID) async -> BackendXPCResult {
-        guard connections.contains(connection) else { return .failed(.disconnected) }
         do {
+            try checkConnection(connection)
             switch request.operation {
             case .subscribe(let scope, let after):
                 return .subscribed(try subscribe(scope, after: after, key: RequestKey(connection: connection, request: request.id)))
@@ -246,6 +275,19 @@ actor BackendXPCState {
             return .failed(failure)
         } catch {
             return .failed(.unavailable)
+        }
+    }
+
+    func checkConnection(_ connection: UUID) throws {
+        guard connections[connection] != nil else { throw BackendXPCFailure.disconnected }
+        guard requiresSessionInstallation else { return }
+        guard let installedConnection, installedConnection.id == connection else {
+            throw BackendXPCFailure.signedOut
+        }
+        do {
+            try installedConnection.session.checkCurrent(generation: generation.account)
+        } catch {
+            throw BackendXPCFailure.signedOut
         }
     }
 
@@ -310,12 +352,12 @@ actor BackendXPCState {
         let result = await task.value
         requests.removeValue(forKey: key)
         if let category, refreshing[category] == key { refreshing.removeValue(forKey: category) }
-        if request.operation.isWrite, !connections.contains(connection) || expected != generation || task.isCancelled {
+        if request.operation.isWrite, (try? checkConnection(connection)) == nil || expected != generation || task.isCancelled {
             return .failed(.uncertain(command: request.id))
         }
         guard expected == generation else { return .failed(.staleGeneration) }
         guard !task.isCancelled else { return .failed(.cancelled) }
-        guard connections.contains(connection) else { return .failed(.disconnected) }
+        try checkConnection(connection)
         if !request.operation.isWrite, let reference { try validate(reference) }
         return result
     }

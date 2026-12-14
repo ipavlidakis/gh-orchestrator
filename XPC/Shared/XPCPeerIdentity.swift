@@ -1,6 +1,6 @@
 import Foundation
 
-struct XPCPeerIdentity {
+struct XPCPeerIdentity: Sendable {
     let identifier: String
     let requirement: String
 

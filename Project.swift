@@ -124,6 +124,8 @@ let project = Project(
                 base: [
                     "CURRENT_PROJECT_VERSION": "1",
                     "MARKETING_VERSION": "1.0.0",
+                    "GH_XPC_PROOF_SWIFT_FLAG": "",
+                    "OTHER_SWIFT_FLAGS": "$(inherited) $(GH_XPC_PROOF_SWIFT_FLAG)",
                     "SKIP_INSTALL": "YES"
                 ],
                 configurations: signingConfigurations
