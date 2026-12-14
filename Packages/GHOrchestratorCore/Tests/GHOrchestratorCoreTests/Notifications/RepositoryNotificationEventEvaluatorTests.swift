@@ -7,29 +7,29 @@ final class RepositoryNotificationEventEvaluatorTests: XCTestCase {
 
     func testFirstBaselineEmitsNoEvents() {
         let current = [
-            section(reviewStatus: .approved)
+            pullRequest(reviewStatus: .approved)
         ]
 
-        let evaluation = evaluator.evaluate(
+        let evaluation = evaluate(
             previousBaseline: nil,
-            currentSections: current,
+            pullRequests: current,
             settings: settings()
         )
 
         XCTAssertTrue(evaluation.events.isEmpty)
-        XCTAssertNotNil(evaluation.baseline.state(for: "openai/codex#1"))
+        XCTAssertNotNil(evaluation.baseline.repositories[repository.id]?[.approval]?.pullRequests[1])
     }
 
     func testNewlyObservedPullRequestEmitsCreatedEventAfterBaseline() {
-        let baseline = RepositoryNotificationBaseline(sections: [
-            section(number: 1)
+        let baseline = seed([
+            pullRequest(number: 1)
         ])
 
-        let evaluation = evaluator.evaluate(
+        let evaluation = evaluate(
             previousBaseline: baseline,
-            currentSections: [
-                section(number: 1),
-                section(number: 2, title: "Add PR created notifications", authorLogin: "new-author")
+            pullRequests: [
+                pullRequest(number: 1),
+                pullRequest(number: 2, title: "Add PR created notifications", authorLogin: "new-author")
             ],
             settings: settings(enabledTriggers: [.pullRequestCreated])
         )
@@ -42,15 +42,15 @@ final class RepositoryNotificationEventEvaluatorTests: XCTestCase {
     }
 
     func testNewlyObservedPullRequestDoesNotEmitCreatedEventWhenTriggerDisabled() {
-        let baseline = RepositoryNotificationBaseline(sections: [
-            section(number: 1)
+        let baseline = seed([
+            pullRequest(number: 1)
         ])
 
-        let evaluation = evaluator.evaluate(
+        let evaluation = evaluate(
             previousBaseline: baseline,
-            currentSections: [
-                section(number: 1),
-                section(number: 2)
+            pullRequests: [
+                pullRequest(number: 1),
+                pullRequest(number: 2)
             ],
             settings: settings(enabledTriggers: [.approval])
         )
@@ -59,29 +59,29 @@ final class RepositoryNotificationEventEvaluatorTests: XCTestCase {
     }
 
     func testApprovalAndChangesRequestedTransitionsEmitOnce() {
-        let baseline = RepositoryNotificationBaseline(sections: [
-            section(reviewStatus: .reviewRequired)
+        let baseline = seed([
+            pullRequest(reviewStatus: .reviewRequired)
         ])
 
-        let approvedEvaluation = evaluator.evaluate(
+        let approvedEvaluation = evaluate(
             previousBaseline: baseline,
-            currentSections: [section(reviewStatus: .approved)],
+            pullRequests: [pullRequest(reviewStatus: .approved)],
             settings: settings()
         )
 
         XCTAssertEqual(approvedEvaluation.events.map(\.trigger), [.approval])
 
-        let unchangedApprovedEvaluation = evaluator.evaluate(
+        let unchangedApprovedEvaluation = evaluate(
             previousBaseline: approvedEvaluation.baseline,
-            currentSections: [section(reviewStatus: .approved)],
+            pullRequests: [pullRequest(reviewStatus: .approved)],
             settings: settings()
         )
 
         XCTAssertTrue(unchangedApprovedEvaluation.events.isEmpty)
 
-        let changesRequestedEvaluation = evaluator.evaluate(
+        let changesRequestedEvaluation = evaluate(
             previousBaseline: approvedEvaluation.baseline,
-            currentSections: [section(reviewStatus: .changesRequested)],
+            pullRequests: [pullRequest(reviewStatus: .changesRequested)],
             settings: settings()
         )
 
@@ -89,16 +89,16 @@ final class RepositoryNotificationEventEvaluatorTests: XCTestCase {
     }
 
     func testNewUnresolvedReviewCommentEmitsOnce() {
-        let baseline = RepositoryNotificationBaseline(sections: [
-            section(comments: [
+        let baseline = seed([
+            pullRequest(comments: [
                 comment(id: 1)
             ])
         ])
 
-        let firstEvaluation = evaluator.evaluate(
+        let firstEvaluation = evaluate(
             previousBaseline: baseline,
-            currentSections: [
-                section(comments: [
+            pullRequests: [
+                pullRequest(comments: [
                     comment(id: 1),
                     comment(id: 2, authorLogin: "reviewer")
                 ])
@@ -110,10 +110,10 @@ final class RepositoryNotificationEventEvaluatorTests: XCTestCase {
         XCTAssertEqual(firstEvaluation.events[0].commentAuthorLogin, "reviewer")
         XCTAssertEqual(firstEvaluation.events[0].targetURL.absoluteString, "https://github.com/openai/codex/pull/1#discussion-2")
 
-        let secondEvaluation = evaluator.evaluate(
+        let secondEvaluation = evaluate(
             previousBaseline: firstEvaluation.baseline,
-            currentSections: [
-                section(comments: [
+            pullRequests: [
+                pullRequest(comments: [
                     comment(id: 1),
                     comment(id: 2)
                 ])
@@ -125,14 +125,12 @@ final class RepositoryNotificationEventEvaluatorTests: XCTestCase {
     }
 
     func testNewlyObservedPullRequestsOnlyEmitCreatedEventForExistingMatchingStates() {
-        let baseline = RepositoryNotificationBaseline(sections: [
-            RepositorySection(repository: repository, pullRequests: [])
-        ])
+        let baseline = seed([])
 
-        let evaluation = evaluator.evaluate(
+        let evaluation = evaluate(
             previousBaseline: baseline,
-            currentSections: [
-                section(
+            pullRequests: [
+                pullRequest(
                     reviewStatus: .approved,
                     comments: [
                         comment(id: 3)
@@ -157,16 +155,16 @@ final class RepositoryNotificationEventEvaluatorTests: XCTestCase {
     }
 
     func testCompletedWorkflowRunHonorsNameFilters() {
-        let baseline = RepositoryNotificationBaseline(sections: [
-            section(workflowRuns: [
+        let baseline = seed([
+            pullRequest(workflowRuns: [
                 workflowRun(id: 10, name: "CI", status: "in_progress")
             ])
-        ])
+        ], for: settings(workflowNameFilters: ["ci"]))
 
-        let matchingEvaluation = evaluator.evaluate(
+        let matchingEvaluation = evaluate(
             previousBaseline: baseline,
-            currentSections: [
-                section(workflowRuns: [
+            pullRequests: [
+                pullRequest(workflowRuns: [
                     workflowRun(id: 10, name: "CI", status: "completed", conclusion: "success")
                 ])
             ],
@@ -177,10 +175,10 @@ final class RepositoryNotificationEventEvaluatorTests: XCTestCase {
         XCTAssertEqual(matchingEvaluation.events[0].workflowName, "CI")
         XCTAssertEqual(matchingEvaluation.events[0].workflowConclusion, "success")
 
-        let suppressedEvaluation = evaluator.evaluate(
+        let suppressedEvaluation = evaluate(
             previousBaseline: baseline,
-            currentSections: [
-                section(workflowRuns: [
+            pullRequests: [
+                pullRequest(workflowRuns: [
                     workflowRun(id: 10, name: "CI", status: "completed", conclusion: "success")
                 ])
             ],
@@ -191,8 +189,8 @@ final class RepositoryNotificationEventEvaluatorTests: XCTestCase {
     }
 
     func testCompletedWorkflowJobHonorsJobNameFilters() {
-        let baseline = RepositoryNotificationBaseline(sections: [
-            section(workflowRuns: [
+        let baseline = seed([
+            pullRequest(workflowRuns: [
                 workflowRun(
                     id: 10,
                     name: "CI",
@@ -203,12 +201,12 @@ final class RepositoryNotificationEventEvaluatorTests: XCTestCase {
                     ]
                 )
             ])
-        ])
+        ], for: settings(enabledTriggers: [.workflowJobCompleted], workflowJobNameFiltersByWorkflowName: ["CI": ["Test"]]))
 
-        let evaluation = evaluator.evaluate(
+        let evaluation = evaluate(
             previousBaseline: baseline,
-            currentSections: [
-                section(workflowRuns: [
+            pullRequests: [
+                pullRequest(workflowRuns: [
                     workflowRun(
                         id: 10,
                         name: "CI",
@@ -233,8 +231,8 @@ final class RepositoryNotificationEventEvaluatorTests: XCTestCase {
     }
 
     func testCompletedWorkflowJobHonorsNameFiltersAndEmitsOnce() {
-        let baseline = RepositoryNotificationBaseline(sections: [
-            section(workflowRuns: [
+        let baseline = seed([
+            pullRequest(workflowRuns: [
                 workflowRun(
                     id: 10,
                     name: "CI",
@@ -245,12 +243,12 @@ final class RepositoryNotificationEventEvaluatorTests: XCTestCase {
                     ]
                 )
             ])
-        ])
+        ], for: settings(enabledTriggers: [.workflowJobCompleted], workflowNameFilters: ["ci"]))
 
-        let matchingEvaluation = evaluator.evaluate(
+        let matchingEvaluation = evaluate(
             previousBaseline: baseline,
-            currentSections: [
-                section(workflowRuns: [
+            pullRequests: [
+                pullRequest(workflowRuns: [
                     workflowRun(
                         id: 10,
                         name: "CI",
@@ -278,10 +276,10 @@ final class RepositoryNotificationEventEvaluatorTests: XCTestCase {
             "https://github.com/openai/codex/actions/runs/10/job/101"
         )
 
-        let unchangedEvaluation = evaluator.evaluate(
+        let unchangedEvaluation = evaluate(
             previousBaseline: matchingEvaluation.baseline,
-            currentSections: [
-                section(workflowRuns: [
+            pullRequests: [
+                pullRequest(workflowRuns: [
                     workflowRun(
                         id: 10,
                         name: "CI",
@@ -292,15 +290,15 @@ final class RepositoryNotificationEventEvaluatorTests: XCTestCase {
                     )
                 ])
             ],
-            settings: settings(enabledTriggers: [.workflowJobCompleted])
+            settings: settings(enabledTriggers: [.workflowJobCompleted], workflowNameFilters: ["ci"])
         )
 
         XCTAssertTrue(unchangedEvaluation.events.isEmpty)
 
-        let suppressedEvaluation = evaluator.evaluate(
+        let suppressedEvaluation = evaluate(
             previousBaseline: baseline,
-            currentSections: [
-                section(workflowRuns: [
+            pullRequests: [
+                pullRequest(workflowRuns: [
                     workflowRun(
                         id: 10,
                         name: "CI",
@@ -321,25 +319,102 @@ final class RepositoryNotificationEventEvaluatorTests: XCTestCase {
     }
 
     func testDisabledRepositoryAndDisabledTriggerSuppressEvents() {
-        let baseline = RepositoryNotificationBaseline(sections: [
-            section(reviewStatus: .reviewRequired)
+        let baseline = seed([
+            pullRequest(reviewStatus: .reviewRequired)
         ])
 
-        let disabledRepositoryEvaluation = evaluator.evaluate(
+        let disabledRepositoryEvaluation = evaluate(
             previousBaseline: baseline,
-            currentSections: [section(reviewStatus: .approved)],
+            pullRequests: [pullRequest(reviewStatus: .approved)],
             settings: settings(enabled: false)
         )
 
         XCTAssertTrue(disabledRepositoryEvaluation.events.isEmpty)
 
-        let disabledTriggerEvaluation = evaluator.evaluate(
+        let disabledTriggerEvaluation = evaluate(
             previousBaseline: baseline,
-            currentSections: [section(reviewStatus: .approved)],
+            pullRequests: [pullRequest(reviewStatus: .approved)],
             settings: settings(enabledTriggers: [.changesRequested])
         )
 
         XCTAssertTrue(disabledTriggerEvaluation.events.isEmpty)
+    }
+
+    func testHealthyRepositoriesAndSignalsAdvanceDuringPartialCoverage() {
+        let other = ObservedRepository(owner: "other", name: "project")
+        let scopes = settings() + [.init(repository: other, enabled: true)]
+        let triggers = Set(RepositoryNotificationTrigger.allCases)
+        func poll(
+            _ baseline: RepositoryNotificationBaseline?,
+            first: RepositoryNotificationPullRequest, firstCoverage: Set<RepositoryNotificationTrigger>,
+            second: [RepositoryNotificationPullRequest], secondCoverage: Set<RepositoryNotificationTrigger>
+        ) -> (baseline: RepositoryNotificationBaseline, events: [RepositoryNotificationEvent]) {
+            evaluator.evaluate(previousBaseline: baseline, snapshots: [
+                .init(repository: repository, pullRequests: [first], completeTriggers: firstCoverage),
+                .init(repository: other, pullRequests: second, completeTriggers: secondCoverage),
+            ], settings: scopes)
+        }
+        let initial = poll(
+            nil, first: pullRequest(reviewStatus: .reviewRequired), firstCoverage: triggers,
+            second: [pullRequest(reviewStatus: .reviewRequired)], secondCoverage: triggers
+        )
+        let partial = poll(
+            initial.baseline, first: pullRequest(reviewStatus: .approved, comments: [comment(id: 1)]),
+            firstCoverage: [.approval, .changesRequested], second: [], secondCoverage: []
+        )
+        XCTAssertEqual(partial.events.map(\.trigger), [.approval])
+        XCTAssertEqual(partial.events.map(\.repository), [repository])
+
+        let recovered = poll(
+            partial.baseline, first: pullRequest(reviewStatus: .approved, comments: [comment(id: 1)]),
+            firstCoverage: triggers, second: [pullRequest(reviewStatus: .approved)], secondCoverage: triggers
+        )
+        XCTAssertEqual(recovered.events.map(\.trigger), [.newUnresolvedReviewComment, .approval])
+        XCTAssertEqual(recovered.events.map(\.repository), [repository, other])
+
+        let confirmedEmpty = poll(
+            recovered.baseline, first: pullRequest(reviewStatus: .approved, comments: [comment(id: 1)]),
+            firstCoverage: triggers, second: [], secondCoverage: triggers
+        )
+        let newPR = poll(
+            confirmedEmpty.baseline, first: pullRequest(reviewStatus: .approved, comments: [comment(id: 1)]),
+            firstCoverage: triggers, second: [pullRequest(number: 2, reviewStatus: .approved)], secondCoverage: triggers
+        )
+        XCTAssertEqual(newPR.events.map(\.trigger), [.pullRequestCreated])
+    }
+
+    func testReenabledTriggerSeedsQuietlyWhileExistingTriggerContinues() {
+        let baseline = seed([pullRequest(reviewStatus: .reviewRequired)])
+        let disabled = evaluate(
+            previousBaseline: baseline, pullRequests: [pullRequest(reviewStatus: .approved)],
+            settings: settings(enabledTriggers: [.newUnresolvedReviewComment])
+        )
+        XCTAssertTrue(disabled.events.isEmpty)
+        let enabledAgain = evaluate(
+            previousBaseline: disabled.baseline,
+            pullRequests: [pullRequest(reviewStatus: .approved, comments: [comment(id: 1)])], settings: settings()
+        )
+        XCTAssertEqual(enabledAgain.events.map(\.trigger), [.newUnresolvedReviewComment])
+        let changed = evaluate(
+            previousBaseline: enabledAgain.baseline,
+            pullRequests: [pullRequest(reviewStatus: .changesRequested, comments: [comment(id: 1)])], settings: settings()
+        )
+        XCTAssertEqual(changed.events.map(\.trigger), [.changesRequested])
+    }
+
+    func testCompletionUsesAttemptEvenWhenRerunStartsAndEndsBetweenPolls() {
+        let completed = workflowRun(
+            id: 10, name: "CI", status: "completed", conclusion: "success",
+            jobs: [workflowJob(id: 101, name: "Build", status: "completed", conclusion: "success")]
+        )
+        let baseline = seed([pullRequest(workflowRuns: [completed], workflowAttempts: [10: 1])])
+        let rerun = pullRequest(workflowRuns: [completed], workflowAttempts: [10: 2])
+        let evaluation = evaluate(previousBaseline: baseline, pullRequests: [rerun], settings: settings())
+        XCTAssertEqual(evaluation.events.map(\.trigger), [.workflowRunCompleted, .workflowJobCompleted])
+        XCTAssertEqual(evaluation.events.compactMap(\.workflowRunAttempt), [2, 2])
+
+        let quiet = evaluate(previousBaseline: evaluation.baseline, pullRequests: [rerun], settings: settings())
+        XCTAssertTrue(quiet.events.isEmpty)
     }
 
     private func settings(
@@ -347,48 +422,44 @@ final class RepositoryNotificationEventEvaluatorTests: XCTestCase {
         enabledTriggers: Set<RepositoryNotificationTrigger> = RepositoryNotificationSettings.defaultEnabledTriggers,
         workflowNameFilters: [String] = [],
         workflowJobNameFiltersByWorkflowName: [String: [String]] = [:]
-    ) -> AppSettings {
-        AppSettings(
-            observedRepositories: [repository],
-            repositoryNotificationSettings: [
-                RepositoryNotificationSettings(
-                    repository: repository,
-                    enabled: enabled,
-                    enabledTriggers: enabledTriggers,
-                    workflowNameFilters: workflowNameFilters,
-                    workflowJobNameFiltersByWorkflowName: workflowJobNameFiltersByWorkflowName
-                )
-            ]
-        )
+    ) -> [RepositoryNotificationSettings] {
+        [RepositoryNotificationSettings(
+            repository: repository, enabled: enabled, enabledTriggers: enabledTriggers,
+            workflowNameFilters: workflowNameFilters, workflowJobNameFiltersByWorkflowName: workflowJobNameFiltersByWorkflowName
+        )]
     }
 
-    private func section(
+    private func pullRequest(
         number: Int = 1,
         title: String = "Add notifications",
         authorLogin: String = "octocat",
         reviewStatus: ReviewStatus = .none,
         comments: [UnresolvedReviewCommentItem] = [],
-        workflowRuns: [WorkflowRunItem] = []
-    ) -> RepositorySection {
-        RepositorySection(
-            repository: repository,
-            pullRequests: [
-                PullRequestItem(
-                    repository: repository,
-                    number: number,
-                    title: title,
-                    url: URL(string: "https://github.com/openai/codex/pull/\(number)")!,
-                    authorLogin: authorLogin,
-                    isDraft: false,
-                    updatedAt: Date(timeIntervalSince1970: 1_700_000_000),
-                    reviewStatus: reviewStatus,
-                    unresolvedReviewThreadCount: comments.count,
-                    unresolvedReviewComments: comments,
-                    checkRollupState: workflowRuns.isEmpty ? .none : .passing,
-                    workflowRuns: workflowRuns
-                )
-            ]
+        workflowRuns: [WorkflowRunItem] = [],
+        workflowAttempts: [Int: Int] = [:]
+    ) -> RepositoryNotificationPullRequest {
+        RepositoryNotificationPullRequest(
+            number: number, title: title, url: URL(string: "https://github.com/openai/codex/pull/\(number)")!,
+            authorLogin: authorLogin, reviewStatus: reviewStatus, comments: comments, workflowRuns: workflowRuns,
+            workflowAttempts: workflowAttempts
         )
+    }
+
+    private func evaluate(
+        previousBaseline: RepositoryNotificationBaseline?,
+        pullRequests: [RepositoryNotificationPullRequest],
+        settings: [RepositoryNotificationSettings]
+    ) -> (baseline: RepositoryNotificationBaseline, events: [RepositoryNotificationEvent]) {
+        evaluator.evaluate(previousBaseline: previousBaseline, snapshots: [
+            .init(repository: repository, pullRequests: pullRequests, completeTriggers: Set(RepositoryNotificationTrigger.allCases))
+        ], settings: settings)
+    }
+
+    private func seed(
+        _ pullRequests: [RepositoryNotificationPullRequest],
+        for settings: [RepositoryNotificationSettings]? = nil
+    ) -> RepositoryNotificationBaseline {
+        evaluate(previousBaseline: nil, pullRequests: pullRequests, settings: settings ?? self.settings()).baseline
     }
 
     private func comment(

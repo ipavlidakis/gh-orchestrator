@@ -145,10 +145,11 @@ final class AppController {
         self.settingsModel = resolvedSettingsModel
         self.notificationMonitor = RepositoryNotificationMonitor(
             settingsStore: settingsStore,
-            dataSource: resolvedDataSource,
+            dataSource: LiveRepositoryNotificationDataSource(client: client),
             sleeper: sleeper,
             delivery: resolvedNotificationDelivery,
-            authenticationState: resolvedAuthController.state
+            authenticationState: resolvedAuthController.state,
+            currentAuthenticationState: { resolvedAuthController.state }
         )
         appControllerBox.value = self
 
@@ -217,9 +218,11 @@ final class AppController {
     }
 
     private func observeAuthenticationState() {
+        let notificationMonitor = notificationMonitor
         withObservationTracking {
             _ = authController.state
-        } onChange: { [weak self] in
+        } onChange: { [weak self, weak notificationMonitor] in
+            notificationMonitor?.authenticationWillChange()
             Task { @MainActor in
                 guard let self else {
                     return
