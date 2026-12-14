@@ -22,16 +22,13 @@ final class MenuBarDashboardModel {
     let settingsStore: SettingsStore
 
     private let dataSource: any DashboardDataSource
-    private let sleeper: any DashboardSleepProviding
+    private let refreshScheduler: DashboardRefreshScheduler
 
     @ObservationIgnored
-    private var refreshTask: Task<Void, Never>?
+    private var settingsChangeHandlerID: UUID?
 
     @ObservationIgnored
-    private var pollingTask: Task<Void, Never>?
-
-    @ObservationIgnored
-    private var refreshGeneration = 0
+    private var appliedPullRequestScope: PullRequestScope
 
     @ObservationIgnored
     private var retryTasksByJobID: [Int: Task<Void, Never>] = [:]
@@ -130,57 +127,66 @@ final class MenuBarDashboardModel {
         return refreshWarningMessage != nil
     }
 
-    init(
+    convenience init(
         settingsStore: SettingsStore = SettingsStore(),
         dataSource: any DashboardDataSource,
         sleeper: any DashboardSleepProviding = TaskSleepProvider(),
         authenticationState: GitHubAuthenticationState = .signedOut
     ) {
+        self.init(
+            settingsStore: settingsStore,
+            refreshScheduler: DashboardRefreshScheduler(dataSource: dataSource, sleeper: sleeper),
+            authenticationState: authenticationState
+        )
+    }
+
+    init(
+        settingsStore: SettingsStore,
+        refreshScheduler: DashboardRefreshScheduler,
+        authenticationState: GitHubAuthenticationState
+    ) {
         self.settingsStore = settingsStore
-        self.dataSource = dataSource
-        self.sleeper = sleeper
+        self.refreshScheduler = refreshScheduler
+        self.dataSource = refreshScheduler.dataSource
         self.authenticationState = authenticationState
+        self.appliedPullRequestScope = settingsStore.settings.dashboardPullRequestScope
 
-        self.settingsStore.onSettingsChange = { [weak self] oldSettings, newSettings in
+        refreshScheduler.onUpdate = { [weak self] update in
+            self?.applyRefreshUpdate(update)
+        }
+        settingsChangeHandlerID = settingsStore.addSettingsChangeHandler { [weak self, weak refreshScheduler] old, new in
+            refreshScheduler?.settingsDidChange(from: old, to: new)
             Task { @MainActor in
-                guard let self else {
-                    return
-                }
-
-                let repositoriesChanged = oldSettings.observedRepositories != newSettings.observedRepositories
-                let pollingIntervalChanged = oldSettings.pollingIntervalSeconds != newSettings.pollingIntervalSeconds
-                let categoryChanged = oldSettings.dashboardPullRequestScope != newSettings.dashboardPullRequestScope
-                let searchLimitChanged = oldSettings.graphQLSearchResultLimit != newSettings.graphQLSearchResultLimit
-                let detailLimitsChanged = oldSettings.graphQLCheckContextLimit != newSettings.graphQLCheckContextLimit
-                    || oldSettings.graphQLReviewThreadLimit != newSettings.graphQLReviewThreadLimit
-                    || oldSettings.graphQLReviewThreadCommentLimit != newSettings.graphQLReviewThreadCommentLimit
+                guard let self else { return }
                 if let focused = self.focusedRepositoryID,
-                   oldSettings.observedRepositories.contains(where: { $0.normalizedLookupKey == focused }),
-                   !newSettings.observedRepositories.contains(where: { $0.normalizedLookupKey == focused }) {
+                   old.observedRepositories.contains(where: { $0.normalizedLookupKey == focused }),
+                   !self.settingsStore.settings.observedRepositories.contains(where: { $0.normalizedLookupKey == focused }) {
                     self.focusedRepositoryID = nil
                 }
-                if categoryChanged {
+                if self.appliedPullRequestScope != self.pullRequestScope {
+                    self.appliedPullRequestScope = self.pullRequestScope
                     self.clearDashboard()
-                } else if oldSettings.dashboardFocusedRepositoryID != newSettings.dashboardFocusedRepositoryID {
+                } else if old.dashboardFocusedRepositoryID != new.dashboardFocusedRepositoryID {
                     self.reconcileDetailVisibility()
                 }
+                let detailLimitsChanged = old.graphQLCheckContextLimit != new.graphQLCheckContextLimit
+                    || old.graphQLReviewThreadLimit != new.graphQLReviewThreadLimit
+                    || old.graphQLReviewThreadCommentLimit != new.graphQLReviewThreadCommentLimit
                 if detailLimitsChanged, self.detailSelection != nil {
                     self.cancelDetail()
                     self.loadExpandedDetail()
                 }
-                if repositoriesChanged || pollingIntervalChanged || categoryChanged || searchLimitChanged {
-                    self.refresh()
-                    self.restartPolling()
-                }
+                self.refreshScheduler.applySettings(self.settingsStore.settings)
             }
         }
-        refresh()
-        restartPolling()
+        showAuthenticationState()
+        setAuthenticationState(authenticationState)
     }
 
     deinit {
-        refreshTask?.cancel()
-        pollingTask?.cancel()
+        if let settingsChangeHandlerID {
+            settingsStore.removeSettingsChangeHandler(id: settingsChangeHandlerID)
+        }
         detailTask?.cancel()
         retryTasksByJobID.values.forEach { $0.cancel() }
     }
@@ -198,15 +204,27 @@ final class MenuBarDashboardModel {
         }
     }
 
-    func setAuthenticationState(_ authenticationState: GitHubAuthenticationState) {
-        guard self.authenticationState != authenticationState else {
-            return
-        }
+    nonisolated func authenticationWillChange() {
+        refreshScheduler.authenticationWillChange()
+    }
 
-        self.authenticationState = authenticationState
-        clearDashboard()
-        lastRefreshedAt = nil
-        refresh()
+    func setAuthenticationState(_ authenticationState: GitHubAuthenticationState) {
+        refreshScheduler.setAuthenticationState(authenticationState, settings: settingsStore.settings) {
+            self.authenticationState = authenticationState
+            clearDashboard()
+            lastRefreshedAt = nil
+            showAuthenticationState()
+        }
+    }
+
+    private func showAuthenticationState() {
+        switch authenticationState {
+        case .notConfigured: state = .notConfigured
+        case .signedOut: state = .signedOut
+        case .authorizing: state = .authorizing
+        case .authFailure(let message): state = .authFailure(message)
+        case .authenticated: break
+        }
     }
 
     func setPullRequestScope(_ pullRequestScope: PullRequestScope) {
@@ -251,77 +269,20 @@ final class MenuBarDashboardModel {
     }
 
     func refresh() {
-        let settings = settingsStore.settings
-        let filter = DashboardFilter(
-            pullRequestScope: pullRequestScope,
-            focusedRepositoryID: focusedRepositoryID
-        )
+        refreshScheduler.refresh(settings: settingsStore.settings)
+    }
 
-        refreshTask?.cancel()
-        refreshGeneration += 1
-        let generation = refreshGeneration
-
-        switch authenticationState {
-        case .notConfigured:
-            refreshWarningMessage = nil
-            state = .notConfigured
-            return
-        case .signedOut:
-            refreshWarningMessage = nil
-            state = .signedOut
-            return
-        case .authorizing:
-            refreshWarningMessage = nil
-            state = .authorizing
-            return
-        case .authFailure(let message):
-            refreshWarningMessage = nil
-            state = .authFailure(message)
-            return
-        case .authenticated:
-            break
-        }
-
-        if case .loading = state {
-            // Keep the previous stable state snapshot for restoration on cancellation.
-        } else {
-            stateBeforeLoading = state
-        }
-        state = .loading
-
-        refreshTask = Task { [dataSource] in
-            do {
-                let result = try await dataSource.loadDashboard(
-                    for: settings,
-                    filter: filter
-                )
-                guard !Task.isCancelled else {
-                    return
-                }
-
-                await MainActor.run {
-                    guard generation == self.refreshGeneration, self.isCurrentListing(settings, scope: filter.pullRequestScope) else {
-                        return
-                    }
-
-                    self.applyLoadedSections(result, scope: filter.pullRequestScope)
-                }
-            } catch is CancellationError {
-                guard !Task.isCancelled, generation == self.refreshGeneration else { return }
-                self.state = self.stateBeforeLoading
-            } catch {
-                guard !Task.isCancelled else {
-                    return
-                }
-
-                await MainActor.run {
-                    guard generation == self.refreshGeneration, self.isCurrentListing(settings, scope: filter.pullRequestScope) else {
-                        return
-                    }
-
-                    self.applyRefreshFailure(error.localizedDescription)
-                }
-            }
+    private func applyRefreshUpdate(_ update: DashboardRefreshScheduler.Update) {
+        switch update {
+        case .loading:
+            if !isRefreshing { stateBeforeLoading = state }
+            state = .loading
+        case .loaded(let result, let scope):
+            applyLoadedSections(result, scope: scope)
+        case .failed(let message):
+            applyRefreshFailure(message)
+        case .cancelled:
+            state = stateBeforeLoading
         }
     }
 
@@ -418,7 +379,7 @@ final class MenuBarDashboardModel {
                     if let selection, self.detailSelection == selection {
                         self.cancelDetail(keepSelection: true)
                     }
-                    self.refresh()
+                    self.refreshScheduler.refresh(settings: self.settingsStore.settings, afterMutation: true)
                 }
             } catch is CancellationError {
                 guard !Task.isCancelled else { return }
@@ -493,12 +454,6 @@ final class MenuBarDashboardModel {
         if isMenuVisible || detailSelection != nil {
             loadExpandedDetail()
         }
-    }
-
-    private func isCurrentListing(_ settings: AppSettings, scope: PullRequestScope) -> Bool {
-        let current = settingsStore.settings
-        return pullRequestScope == scope && settings.observedRepositories == current.observedRepositories
-            && settings.graphQLSearchResultLimit == current.graphQLSearchResultLimit
     }
 
     private func clearDashboard() {
@@ -619,49 +574,5 @@ final class MenuBarDashboardModel {
         if detailSelection?.kind == .checks, checksDetail == .unloaded {
             checksDetail = .failed(message, nil)
         }
-
-        if isRateLimitFailure(message) {
-            cancelPolling()
-        }
-    }
-
-    private func isRateLimitFailure(_ message: String) -> Bool {
-        message.localizedCaseInsensitiveContains("rate limit")
-    }
-
-    private func restartPolling() {
-        cancelPolling()
-
-        let intervalSeconds = settingsStore.settings.pollingIntervalSeconds
-        pollingTask = Task { [sleeper] in
-            while !Task.isCancelled {
-                do {
-                    try await sleeper.sleep(for: .seconds(intervalSeconds))
-                } catch {
-                    return
-                }
-
-                guard !Task.isCancelled else {
-                    return
-                }
-
-                await MainActor.run {
-                    self.refreshFromPolling()
-                }
-            }
-        }
-    }
-
-    private func refreshFromPolling() {
-        guard !isRefreshing else {
-            return
-        }
-
-        refresh()
-    }
-
-    private func cancelPolling() {
-        pollingTask?.cancel()
-        pollingTask = nil
     }
 }

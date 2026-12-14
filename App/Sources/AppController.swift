@@ -12,7 +12,7 @@ final class AppController {
     let dashboardModel: MenuBarDashboardModel
     let settingsModel: SettingsModel
     let requestLogModel: GitHubRequestLogModel
-    let notificationMonitor: RepositoryNotificationMonitor
+    private let notificationPoller: RepositoryNotificationPoller
     let softwareUpdateModel: SoftwareUpdateModel
     private(set) var prViewerWindows: [GitHubCore.PullRequestAddress: PRViewerWindowController] = [:]
     private let makePullRequestService: @MainActor () -> any PullRequestDetailLoading
@@ -21,6 +21,7 @@ final class AppController {
     private let startAtLoginController: any StartAtLoginControlling
     private let notificationDelivery: any LocalNotificationDelivering
     private let openURLAction: @MainActor (URL) -> Void
+    private let notificationSettingsHandlerID: UUID
     private var isSettingsWindowVisible = false
 
     init(
@@ -69,13 +70,10 @@ final class AppController {
             metricsRecorder: resolvedRequestLogModel,
             onSessionChanged: resolvedRequestLogModel.discardRetiredSessionRecords
         )
-        let client = backend.client
         let resolvedAuthController = authController ?? GitHubAuthController(backend: backend)
         self.makePullRequestService = { prDetailService ?? backend.makePullRequestService() }
-        let resolvedDataSource = dataSource ?? backend.makeDashboardDataSource()
         let settingsService = backend.makeSettingsService()
-        let resolvedSoftwareUpdateChecker = softwareUpdateChecker ?? ReleaseUpdateChecker(
-            client: client,
+        let resolvedSoftwareUpdateChecker = softwareUpdateChecker ?? backend.makePublicReleaseChecker(
             repository: GitHubRepository(
                 owner: AppMetadata.releaseRepositoryOwner,
                 name: AppMetadata.releaseRepositoryName
@@ -86,8 +84,7 @@ final class AppController {
         self.authController = resolvedAuthController
         self.dashboardModel = MenuBarDashboardModel(
             settingsStore: settingsStore,
-            dataSource: resolvedDataSource,
-            sleeper: sleeper,
+            refreshScheduler: backend.makeDashboardRefreshScheduler(dataSource: dataSource, sleeper: sleeper),
             authenticationState: resolvedAuthController.state
         )
         self.softwareUpdateModel = SoftwareUpdateModel(
@@ -139,14 +136,17 @@ final class AppController {
         )
         settingsModelBox.value = resolvedSettingsModel
         self.settingsModel = resolvedSettingsModel
-        self.notificationMonitor = RepositoryNotificationMonitor(
-            settingsStore: settingsStore,
-            dataSource: LiveRepositoryNotificationDataSource(client: client),
+        let notificationPoller = backend.makeNotificationPoller(
+            settings: settingsStore.settings,
             sleeper: sleeper,
-            delivery: resolvedNotificationDelivery,
-            authenticationState: resolvedAuthController.state,
-            currentAuthenticationState: { resolvedAuthController.state }
-        )
+            authenticationState: resolvedAuthController.state
+        ) { events, isCurrent in
+            await resolvedNotificationDelivery.deliver(events, while: isCurrent)
+        }
+        self.notificationPoller = notificationPoller
+        self.notificationSettingsHandlerID = settingsStore.addSettingsChangeHandler { [weak notificationPoller] old, new in
+            notificationPoller?.settingsDidChange(from: old, to: new)
+        }
         appControllerBox.value = self
 
         observeAuthenticationState()
@@ -165,6 +165,10 @@ final class AppController {
                 updateModel.startAutomaticChecks()
             }
         }
+    }
+
+    deinit {
+        settingsStore.removeSettingsChangeHandler(id: notificationSettingsHandlerID)
     }
 
     func setMenuVisible(_ isVisible: Bool) {
@@ -214,11 +218,13 @@ final class AppController {
     }
 
     private func observeAuthenticationState() {
-        let notificationMonitor = notificationMonitor
+        let notificationPoller = notificationPoller
+        let dashboardModel = dashboardModel
         withObservationTracking {
             _ = authController.state
-        } onChange: { [weak self, weak notificationMonitor] in
-            notificationMonitor?.authenticationWillChange()
+        } onChange: { [weak self, weak notificationPoller, weak dashboardModel] in
+            notificationPoller?.authenticationWillChange()
+            dashboardModel?.authenticationWillChange()
             Task { @MainActor in
                 guard let self else {
                     return
@@ -228,7 +234,7 @@ final class AppController {
                 for viewer in Array(self.prViewerWindows.values) { viewer.close() }
                 self.settingsModel.authenticationState = state
                 self.dashboardModel.setAuthenticationState(state)
-                self.notificationMonitor.setAuthenticationState(state)
+                self.notificationPoller.setAuthenticationState(state)
                 self.observeAuthenticationState()
             }
         }

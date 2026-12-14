@@ -2,7 +2,7 @@
 
 ## Purpose
 - This repo builds `GHOrchestrator`, a Tuist-managed macOS 15+ menu-bar app.
-- Keep the app target thin. It owns UI, settings binding, polling, browser launch, and session persistence policy. Local Swift packages handle GitHub requests and shared app logic.
+- Keep the app target thin. It owns UI, settings binding, lifecycle signals, browser launch, native notifications, and session persistence policy. Local Swift packages handle GitHub requests and shared app logic.
 - Use Swift, Tuist, SwiftPM, Apple frameworks, and direct GitHub HTTP APIs. The user-authorized @pierre/diffs renderer may be bundled locally with its required dependencies and build tooling; do not add other third-party dependencies.
 
 ## Architecture Boundaries
@@ -15,6 +15,7 @@
 - `App/Sources/Backend`:
   - In-process composition of the shared GitHub client and request policy.
   - Typed GitHub feature services for the dashboard, PR viewer, Actions checks and Settings.
+  - Authenticated dashboard refresh and repository notification scheduling, scope invalidation, and notification baselines.
   - OAuth device-flow lifecycle and the adapter for the existing persisted Keychain session.
 - `Packages/GitHubCore`:
   - OAuth device-code request and token polling helpers.
