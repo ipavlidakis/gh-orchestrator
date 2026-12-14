@@ -1,7 +1,7 @@
 import Foundation
 
 enum BackendXPCCapability: String, Codable, Hashable, Sendable, CaseIterable {
-    case scopedState, dashboard, pullRequests, actions, repositories, readTransfers
+    case scopedState, dashboard, pullRequests, actions, repositories, readTransfers, lifecycle
 }
 
 struct BackendXPCVersionRange: Codable, Equatable, Sendable {
@@ -51,7 +51,8 @@ enum BackendXPCOperation: Codable, Sendable {
     case cancel(UUID)
     case retireAccount(UUID)
     case readTransferChunk(UUID, offset: Int)
-    case refresh(BackendXPCDashboardCategory, generation: BackendXPCGeneration)
+    case refresh(BackendXPCDashboardCategory, generation: BackendXPCGeneration, afterMutation: Bool = false)
+    case configure(BackendXPCConfigurationChange, generation: BackendXPCGeneration)
     case read(BackendXPCRead, generation: BackendXPCGeneration)
     case write(BackendXPCWrite, generation: BackendXPCGeneration)
 
@@ -63,6 +64,7 @@ enum BackendXPCOperation: Codable, Sendable {
              .read(.actionsFeature, _), .write(.actionsFeature, _): .actions
         case .read(.repositories, _), .read(.settings, _): .repositories
         case .readTransferChunk: .readTransfers
+        case .configure: .lifecycle
         case .read, .write: .pullRequests
         case .cancel: nil
         }
@@ -95,6 +97,7 @@ enum BackendXPCResult: Codable, Equatable, Sendable {
     case failed(BackendXPCFailure)
     case readTransfer(BackendXPCReadTransfer)
     case readTransferChunk(Data)
+    case configured(BackendXPCCursor)
 }
 
 enum BackendXPCCodec {

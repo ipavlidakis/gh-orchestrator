@@ -4,6 +4,7 @@ import GitHubCore
 /// The service's credential source can read material only from the operation's physical session.
 struct BackendXPCSessionContext: Sendable {
     @TaskLocal static var current: BackendXPCSessionContext?
+    @TaskLocal static var requestGeneration: BackendXPCGeneration?
 
     let session: XPCServiceSession
     let account: UUID

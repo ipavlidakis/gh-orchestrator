@@ -64,6 +64,14 @@ struct BackendXPCDashboardService: Sendable {
         return try await resolve(reference, generation)
     }
 
+    func retireAccount(_ account: UUID) async {
+        await receipts.retire { $0.reference.generation.account == account }
+    }
+
+    func retireConfiguration(_ generation: BackendXPCGeneration) async {
+        await receipts.retire { $0.reference.generation == generation }
+    }
+
     private func failure(for error: any Error, retry command: UUID? = nil) -> any Error {
         if let failure = error as? BackendXPCFailure { return failure }
         if error is CancellationError { return BackendXPCFailure.cancelled }

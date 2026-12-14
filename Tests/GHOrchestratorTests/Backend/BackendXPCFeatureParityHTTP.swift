@@ -21,6 +21,8 @@ actor BackendXPCFeatureParityHTTP: ActionsLogHTTPTransport {
         requests.append(request)
         let url = try XCTUnwrap(request.url)
         switch url.path {
+        case "/user/repos":
+            return try response(url, [["full_name": "fixture/project"]])
         case "/repos/fixture/project/actions/runs/10":
             return try response(url, [
                 "id": 10, "run_attempt": attempt, "created_at": "2026-10-10T00:00:00Z",
@@ -54,7 +56,7 @@ actor BackendXPCFeatureParityHTTP: ActionsLogHTTPTransport {
             ])
         case "/graphql":
             let query = try JSONDecoder().decode(GraphQL.self, from: XCTUnwrap(request.httpBody)).query
-            if query.contains("viewerPermission") {
+            if query.contains("viewerPermission"), !query.contains("title body bodyHTML") {
                 return try response(url, detail(["headRefOid": head, "repository": ["viewerPermission": permission]]))
             }
             if query.contains("contexts(") {
@@ -74,6 +76,10 @@ actor BackendXPCFeatureParityHTTP: ActionsLogHTTPTransport {
         default: break
         }
         return try await baseline.data(for: request)
+    }
+
+    func approveFirstPullRequest() async {
+        await baseline.approveFirstPullRequest()
     }
 
     func actionsLogResponse(for request: URLRequest, limit: Int) async throws -> ActionsLogHTTPResponse {
@@ -110,7 +116,7 @@ actor BackendXPCFeatureParityHTTP: ActionsLogHTTPTransport {
         ["data": ["repository": ["pullRequest": pullRequest]]]
     }
 
-    private func response(_ url: URL, _ body: [String: Any], status: Int = 200) throws -> (Data, URLResponse) {
+    private func response(_ url: URL, _ body: Any, status: Int = 200) throws -> (Data, URLResponse) {
         (try JSONSerialization.data(withJSONObject: body), try XCTUnwrap(HTTPURLResponse(
             url: url, statusCode: status, httpVersion: nil, headerFields: nil
         )))

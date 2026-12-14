@@ -9,7 +9,15 @@ protocol BackendXPCFeatureRuntime: Sendable {
     func write(_ operation: BackendXPCWrite, generation: BackendXPCGeneration) async throws -> BackendXPCWriteResult
     func write(_ operation: BackendXPCWrite, id: UUID, generation: BackendXPCGeneration) async throws -> BackendXPCWriteResult
     func refresh(_ category: BackendXPCDashboardCategory, generation: BackendXPCGeneration) async throws -> BackendXPCDashboardSnapshot
+    func refresh(
+        _ configuration: BackendXPCConfiguration, generation: BackendXPCGeneration
+    ) async throws -> BackendXPCDashboardSnapshot
+    func pollNotifications(
+        _ configuration: BackendXPCConfiguration, generation: BackendXPCGeneration
+    ) async throws -> [BackendXPCNotification]
+    func configureNotifications(_ change: BackendXPCConfigurationChange, generation: BackendXPCGeneration) async
     func retireAccount(_ account: UUID) async
+    func retireConfiguration(_ generation: BackendXPCGeneration) async
 }
 
 extension BackendXPCFeatureRuntime {
@@ -18,4 +26,16 @@ extension BackendXPCFeatureRuntime {
     }
 
     func retireAccount(_ account: UUID) async {}
+    func retireConfiguration(_ generation: BackendXPCGeneration) async {}
+    func configureNotifications(_ change: BackendXPCConfigurationChange, generation: BackendXPCGeneration) async {}
+
+    func refresh(
+        _ configuration: BackendXPCConfiguration, generation: BackendXPCGeneration
+    ) async throws -> BackendXPCDashboardSnapshot {
+        try await refresh(configuration.category, generation: generation)
+    }
+
+    func pollNotifications(
+        _ configuration: BackendXPCConfiguration, generation: BackendXPCGeneration
+    ) async throws -> [BackendXPCNotification] { [] }
 }

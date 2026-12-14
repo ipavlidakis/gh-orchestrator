@@ -20,6 +20,7 @@ actor BackendXPCHTTPFixture: GitHubHTTPTransport {
     private var knownComment: String?
     private var showPostedComment = true
     private var holdDiscovery = false
+    private var rejectsDiscovery = false
     private var pendingDiscovery: CheckedContinuation<Void, Never>?
 
     init() throws { baseline = try GitHubRequestBaselineTransport() }
@@ -30,6 +31,7 @@ actor BackendXPCHTTPFixture: GitHubHTTPTransport {
     }
 
     func holdNextDiscovery() { holdDiscovery = true }
+    func rejectDiscovery() { rejectsDiscovery = true }
     var discoveryIsPending: Bool { pendingDiscovery != nil }
 
     func releaseDiscovery() {
@@ -44,6 +46,7 @@ actor BackendXPCHTTPFixture: GitHubHTTPTransport {
         switch url.path {
         case "/user/repos":
             routes.append(.repositories)
+            if rejectsDiscovery { return try response(["message": "Revoked fixture"], url: url, status: 401) }
             if holdDiscovery {
                 await withCheckedContinuation { pendingDiscovery = $0 }
                 try Task.checkCancellation()

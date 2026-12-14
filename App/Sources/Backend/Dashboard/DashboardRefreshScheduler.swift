@@ -4,7 +4,7 @@ import Synchronization
 
 /// Schedules collapsed reads for one dashboard and publishes only the current listing.
 @MainActor
-final class DashboardRefreshScheduler {
+final class DashboardRefreshScheduler: DashboardRefreshDriving {
     enum Update {
         case loading
         case loaded(DashboardRefreshResult, scope: PullRequestScope)

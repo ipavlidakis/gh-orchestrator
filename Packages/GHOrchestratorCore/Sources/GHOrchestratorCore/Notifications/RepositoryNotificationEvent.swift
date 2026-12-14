@@ -1,6 +1,6 @@
 import Foundation
 
-public struct RepositoryNotificationEvent: Equatable, Identifiable, Sendable {
+public struct RepositoryNotificationEvent: Codable, Equatable, Identifiable, Sendable {
     public let trigger: RepositoryNotificationTrigger
     public let repository: ObservedRepository
     public let pullRequestNumber: Int

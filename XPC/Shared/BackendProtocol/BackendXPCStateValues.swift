@@ -1,4 +1,5 @@
 import Foundation
+import struct GHOrchestratorCore.RepositoryNotificationEvent
 
 struct BackendXPCGeneration: Codable, Equatable, Sendable {
     var account = UUID()
@@ -19,6 +20,7 @@ enum BackendXPCDashboardCategory: String, Codable, Hashable, Sendable, CaseItera
 enum BackendXPCScope: Codable, Hashable, Sendable {
     case dashboard(BackendXPCDashboardCategory)
     case notifications
+    case diagnostics
     case status
     case pullRequest(BackendXPCAddress)
     case actions(BackendXPCAddress)
@@ -111,11 +113,13 @@ struct BackendXPCNotification: Codable, Equatable, Sendable {
     let address: BackendXPCAddress
     let kind: Kind
     let occurredAt: Date
+    var event: RepositoryNotificationEvent? = nil
 }
 
 enum BackendXPCSnapshot: Codable, Equatable, Sendable {
     case dashboard(BackendXPCDashboardSnapshot)
     case notifications
+    case diagnostics([BackendXPCDiagnostic])
     case status(BackendXPCProgress)
     case invalidation
 }
@@ -123,6 +127,7 @@ enum BackendXPCSnapshot: Codable, Equatable, Sendable {
 enum BackendXPCUpdate: Codable, Equatable, Sendable {
     case snapshot(BackendXPCSnapshot)
     case notification(BackendXPCNotification)
+    case diagnostic(BackendXPCDiagnostic)
 }
 
 struct BackendXPCEvent: Codable, Equatable, Sendable {

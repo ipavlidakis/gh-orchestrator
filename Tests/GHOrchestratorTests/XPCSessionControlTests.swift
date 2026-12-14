@@ -260,6 +260,8 @@ struct XPCSessionControlTests {
         await broker.connectionEnded(oldChannel.id)
         try await broker.checkCurrent(receipt)
         let renewedAuthorization = try await broker.beginAuthorization()
+        await #expect(throws: CancellationError.self) { try await broker.checkCurrent(receipt) }
+        await #expect(throws: XPCSessionControlError.unavailable) { try await broker.beginConnection() }
         await broker.shutdown()
         await #expect(throws: CancellationError.self) { try await broker.checkCurrent(receipt) }
         await #expect(throws: CancellationError.self) {

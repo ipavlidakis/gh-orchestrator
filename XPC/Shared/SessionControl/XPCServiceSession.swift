@@ -13,6 +13,7 @@ final class XPCServiceSession: Sendable {
     private struct Installed {
         let generation: UUID
         let material: XPCSessionMaterial
+        let onExpiry: @Sendable () async -> Void
     }
 
     private enum Phase {
@@ -64,14 +65,17 @@ final class XPCServiceSession: Sendable {
         }
     }
 
-    func install(_ installation: XPCSessionMaterial.Installation) -> Bool {
+    func install(
+        _ installation: XPCSessionMaterial.Installation, onExpiry: @escaping @Sendable () async -> Void = {}
+    ) -> Bool {
         state.withLock {
             guard case .offered(let offer) = $0.phase, offer.id == installation.offer else { return false }
             $0.phase = .closed   // A matching installation consumes the private key even on failure.
             guard let material = try? XPCSessionMaterial(installation: installation, privateKey: offer.key),
                   (try? material.validate(at: now())) != nil
             else { return false }
-            $0.phase = .installed(Installed(generation: installation.generation, material: material))
+            let generation = installation.generation
+            $0.phase = .installed(Installed(generation: generation, material: material, onExpiry: onExpiry))
             if let deadline = material.expiresAt {
                 $0.expiry = Task { [weak self, now] in
                     while now() < deadline {
@@ -79,7 +83,8 @@ final class XPCServiceSession: Sendable {
                             try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSince(now()))))
                         } catch { return }
                     }
-                    self?.invalidate()
+                    guard !Task.isCancelled else { return }
+                    self?.expire(generation: generation)
                 }
             }
             return true
@@ -89,6 +94,18 @@ final class XPCServiceSession: Sendable {
     func invalidate() {
         let cancel = state.withLock { $0.close() }
         for operation in cancel { operation() }
+    }
+
+    private func expire(generation: UUID) {
+        let expired = state.withLock { state -> (Installed, [@Sendable () -> Void])? in
+            guard case .installed(let installed) = state.phase, installed.generation == generation else { return nil }
+            state.expiry?.cancel()
+            state.expiry = nil
+            return (installed, state.close())
+        }
+        guard let (installed, cancelled) = expired else { return }
+        for operation in cancelled { operation() }
+        Task { await installed.onExpiry() }
     }
 
     /// Run a scoped operation and recheck its generation before returning any result or error.
@@ -125,7 +142,7 @@ final class XPCServiceSession: Sendable {
         do {
             try state.withLock { _ = try session(in: $0, generation: generation) }
         } catch XPCSessionControlError.expired {
-            invalidate()
+            expire(generation: generation)
             throw XPCSessionControlError.expired
         }
     }

@@ -125,6 +125,8 @@ let project = Project(
             sources: [
                 "XPC/Service/**", "XPC/Shared/**",
                 "App/Sources/ActionsChecks/ActionsCheckProviding.swift",
+                "App/Sources/Backend/Notifications/RepositoryNotificationDataSource.swift",
+                "App/Sources/Backend/Notifications/RepositoryNotificationSubscription.swift",
                 "App/Sources/Backend/PullRequests/PRCommentConfirmation+Matching.swift",
                 "App/Sources/Backend/PullRequests/PullRequest*.swift",
                 "App/Sources/Backend/Settings/GitHubCoreSettingsService.swift",

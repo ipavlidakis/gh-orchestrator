@@ -109,6 +109,24 @@ actor BackendXPCActionsService {
         return entry.details
     }
 
+    func retireAccount(_ account: UUID) async {
+        removeSelections { $0.account == account }
+        await receipts.retire { $0.generation.account == account }
+    }
+
+    func retireConfiguration(_ generation: BackendXPCGeneration) async {
+        removeSelections { $0 == generation }
+        await receipts.retire { $0.generation == generation }
+    }
+
+    private func removeSelections(where matches: (BackendXPCGeneration) -> Bool) {
+        order.removeAll { id in
+            guard let entry = selections[id], matches(entry.origin.reference.generation) else { return false }
+            selections.removeValue(forKey: id)
+            return true
+        }
+    }
+
     private func failure(for error: any Error) -> any Error {
         if let failure = error as? BackendXPCFailure { return failure }
         if error is CancellationError { return BackendXPCFailure.cancelled }

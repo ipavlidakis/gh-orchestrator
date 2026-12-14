@@ -22,7 +22,7 @@ final class MenuBarDashboardModel {
     let settingsStore: SettingsStore
 
     private let dataSource: any DashboardDataSource
-    private let refreshScheduler: DashboardRefreshScheduler
+    private let refreshScheduler: any DashboardRefreshDriving
 
     @ObservationIgnored
     private var settingsChangeHandlerID: UUID?
@@ -142,7 +142,7 @@ final class MenuBarDashboardModel {
 
     init(
         settingsStore: SettingsStore,
-        refreshScheduler: DashboardRefreshScheduler,
+        refreshScheduler: any DashboardRefreshDriving,
         authenticationState: GitHubAuthenticationState
     ) {
         self.settingsStore = settingsStore

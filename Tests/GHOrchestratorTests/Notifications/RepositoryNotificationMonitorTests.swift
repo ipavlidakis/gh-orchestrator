@@ -453,7 +453,7 @@ private final class SequencedNotificationDataSource: RepositoryNotificationDataS
     }
 }
 
-private actor NotificationPollingSleeper: DashboardSleepProviding {
+actor NotificationPollingSleeper: DashboardSleepProviding {
     private var pending: [UUID: CheckedContinuation<Void, any Error>] = [:]
     private(set) var intervals: [Duration] = []
 

@@ -47,6 +47,9 @@ struct BackendXPCReplay: Sendable {
                 case .notification(let occurrence):
                     guard scope == .notifications else { return .resyncRequired }
                     notifications.append(occurrence)
+                case .diagnostic(let diagnostic):
+                    guard scope == .diagnostics, case .diagnostics(let records) = value else { return .resyncRequired }
+                    value = .diagnostics(Array(([diagnostic] + records).prefix(100)))
                 }
                 last = next
             }
@@ -59,7 +62,7 @@ struct BackendXPCReplay: Sendable {
 
     private func matchesScope(_ value: BackendXPCSnapshot) -> Bool {
         switch (scope, value) {
-        case (.dashboard, .dashboard), (.notifications, .notifications), (.status, .status),
+        case (.dashboard, .dashboard), (.notifications, .notifications), (.diagnostics, .diagnostics), (.status, .status),
              (.pullRequest, .invalidation), (.actions, .invalidation), (.repositories, .invalidation): true
         default: false
         }

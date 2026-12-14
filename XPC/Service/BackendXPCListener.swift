@@ -7,9 +7,12 @@ final class BackendXPCListener: NSObject, NSXPCListenerDelegate {
     init(peerIdentity: XPCPeerIdentity) {
         self.peerIdentity = peerIdentity
         let incarnation = UUID()
+        let diagnostics = BackendXPCDiagnosticRecorder()
         state = BackendXPCState(
-            runtime: BackendXPCServiceRuntime(incarnation: incarnation), requiresSessionInstallation: true, incarnation: incarnation
+            runtime: BackendXPCServiceRuntime(incarnation: incarnation, metricsRecorder: diagnostics),
+            requiresSessionInstallation: true, incarnation: incarnation
         )
+        diagnostics.bind(state)
     }
 
     func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {

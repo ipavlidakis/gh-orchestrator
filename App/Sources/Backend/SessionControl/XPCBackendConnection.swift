@@ -1,7 +1,7 @@
 import Foundation
 
 /// Prepares the app-owned session on the same connection that negotiated the ordinary protocol.
-actor XPCBackendConnection {
+actor XPCBackendConnection: XPCBackendRequesting {
     fileprivate struct Provisioned: Sendable {
         let peer: BackendXPCPeer
         let receipt: XPCSessionBroker.Receipt
@@ -10,6 +10,14 @@ actor XPCBackendConnection {
     struct Context: Sendable {
         fileprivate let session: Provisioned
         let generation: BackendXPCGeneration
+        let configurationID: UUID?
+        var incarnation: UUID { session.peer.incarnation }
+    }
+
+    private struct ContextSetup {
+        let id: UUID
+        let peer: BackendXPCPeer
+        let task: Task<Context, Error>
     }
 
     private let client: BackendXPCClient
@@ -18,16 +26,21 @@ actor XPCBackendConnection {
     private var provisioned: Provisioned?
     private var setup: Task<Provisioned, Error>?
     private var context: Context?
+    private var contextSetup: ContextSetup?
+    private var configuration: BackendXPCConfigurationChange?
 
-    init(peer: XPCPeerIdentity, broker: XPCSessionBroker) {
-        self.init(broker: broker, requirement: peer.requirement) {
-            NSXPCConnection(serviceName: peer.identifier)
+    init(peer: XPCPeerIdentity?, broker: XPCSessionBroker) {
+        if let peer {
+            self.init(broker: broker, requirement: peer.requirement) {
+                NSXPCConnection(serviceName: peer.identifier)
+            }
+        } else {
+            self.init(broker: broker) { _, _ in throw BackendXPCFailure.unavailable }
         }
     }
 
     init(broker: XPCSessionBroker, requirement: String, makeConnection: @escaping @Sendable () -> NSXPCConnection) {
-        self.broker = broker
-        let makeChannel: BackendXPCClient.Factory = { [weak broker] id, onLoss in
+        self.init(broker: broker) { [weak broker] id, onLoss in
             BackendXPCMachConnection(
                 connection: makeConnection(),
                 requirement: requirement,
@@ -37,11 +50,18 @@ actor XPCBackendConnection {
                 Task { await broker?.connectionEnded(id) }
             }
         }
+    }
+
+    private init(broker: XPCSessionBroker, makeChannel: @escaping BackendXPCClient.Factory) {
+        self.broker = broker
         self.makeChannel = makeChannel
         client = BackendXPCClient(factory: makeChannel)
     }
 
-    deinit { setup?.cancel() }
+    deinit {
+        setup?.cancel()
+        contextSetup?.task.cancel()
+    }
 
     func status(after checkpoint: BackendXPCCursor? = nil) async throws -> BackendXPCSubscription {
         try await status(ready(), after: checkpoint)
@@ -61,14 +81,79 @@ actor XPCBackendConnection {
     }
 
     func requestContext() async throws -> Context {
-        let current = try await ready()
-        if let context, context.session.peer == current.peer {
-            return context
+        while true {
+            try Task.checkCancellation()
+            let current = try await ready()
+            let cached = context.flatMap { $0.session.peer == current.peer ? $0 : nil }
+            if let cached, cached.configurationID == configuration?.id { return cached }
+            if let contextSetup, contextSetup.peer == current.peer {
+                try await finishContext(contextSetup)
+                continue
+            }
+            contextSetup?.task.cancel()
+            let desired = configuration
+            let id = UUID()
+            let task = Task {
+                let generation: BackendXPCGeneration
+                if let cached {
+                    generation = cached.generation
+                } else {
+                    generation = try await status(current, after: nil).checkpoint.generation
+                }
+                guard let desired else { return Context(session: current, generation: generation, configurationID: nil) }
+                let result = try await client.send(.configure(desired, generation: generation), on: current.peer)
+                guard case .configured(let checkpoint) = result else { throw BackendXPCFailure.invalidMessage }
+                try await client.observe(checkpoint, from: current.peer)
+                try await broker.checkCurrent(current.receipt)
+                return Context(session: current, generation: checkpoint.generation, configurationID: desired.id)
+            }
+            let setup = ContextSetup(id: id, peer: current.peer, task: task)
+            contextSetup = setup
+            try await finishContext(setup)
         }
-        let subscription = try await status(current, after: nil)
-        let context = Context(session: current, generation: subscription.checkpoint.generation)
-        self.context = context
-        return context
+    }
+
+    private func finishContext(_ setup: ContextSetup) async throws {
+        do {
+            let prepared = try await setup.task.value
+            if contextSetup?.id == setup.id {
+                contextSetup = nil
+                context = prepared
+            }
+        } catch {
+            if contextSetup?.id == setup.id {
+                contextSetup = nil
+                context = nil
+            }
+            throw error
+        }
+    }
+
+    func configure(_ configuration: BackendXPCConfigurationChange) async throws {
+        self.configuration = configuration
+        _ = try await requestContext()
+    }
+
+    func refreshDashboard(_ category: BackendXPCDashboardCategory, afterMutation: Bool) async throws {
+        let context = try await requestContext()
+        _ = try await client.send(
+            .refresh(category, generation: context.generation, afterMutation: afterMutation), on: context.session.peer
+        )
+    }
+
+    func makeSubscription(for scope: BackendXPCScope) -> BackendXPCSubscriptionClient {
+        BackendXPCSubscriptionClient(client: client, scope: scope) { [weak self] in
+            guard let self else { throw BackendXPCFailure.disconnected }
+            return try await self.requestContext().session.peer
+        }
+    }
+
+    func read(_ operation: BackendXPCRead) async throws -> BackendXPCReadResult {
+        try await read(operation, in: requestContext())
+    }
+
+    func write(_ operation: BackendXPCWrite, id: UUID) async throws -> BackendXPCWriteResult {
+        try await write(operation, id: id, in: requestContext())
     }
 
     func read(_ operation: BackendXPCRead, in context: Context) async throws -> BackendXPCReadResult {
@@ -114,6 +199,8 @@ actor XPCBackendConnection {
     func disconnect() async {
         let pending = setup
         pending?.cancel()
+        contextSetup?.task.cancel()
+        contextSetup = nil
         await client.disconnect()
         _ = await pending?.result
         provisioned = nil

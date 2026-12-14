@@ -7,11 +7,13 @@ struct BackendXPCServiceRuntimeTests {
     @Test(.timeLimit(.minutes(1)))
     func signedOperationsUseTheActiveAccountAndRetireAnInterruptedRead() async throws {
         let transport = try BackendXPCHTTPFixture()
+        let diagnostics = BackendXPCDiagnosticRecorder()
         let runtime = BackendXPCServiceRuntime(
             transport: transport, apiBaseURL: URL(string: "https://api.example.test")!,
-            graphQLURL: URL(string: "https://api.example.test/graphql")!
+            graphQLURL: URL(string: "https://api.example.test/graphql")!, metricsRecorder: diagnostics
         )
         let state = BackendXPCState(runtime: runtime, requiresSessionInstallation: true)
+        diagnostics.bind(state)
         let identifier = try #require(Bundle.main.bundleIdentifier)
         let team = try #require(Bundle.main.object(forInfoDictionaryKey: "XPCSigningTeamIdentifier") as? String)
         let requirement = "anchor apple generic and identifier \"\(identifier)\" and certificate leaf[subject.OU] = \"\(team)\""
@@ -66,6 +68,18 @@ struct BackendXPCServiceRuntimeTests {
         let replacement = XPCBackendRequestScope(connection: connection)
         #expect(try await replacement.read(.repositories(after: nil)) == listing)
         #expect(await transport.routes.count == 4)
+
+        let replacedGeneration = await state.generation
+        await transport.rejectDiscovery()
+        await #expect(throws: (any Error).self) {
+            try await replacement.read(.repositories(after: nil))
+        }
+        #expect(await state.generation != replacedGeneration)
+        #expect(try store.loadSession()?.username == "replacement-fixture")
         await connection.disconnect()
+        await #expect(throws: XPCSessionControlError.rejected) {
+            try await connection.status()
+        }
+        #expect(await transport.routes.count == 5)
     }
 }
