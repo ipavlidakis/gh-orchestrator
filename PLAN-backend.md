@@ -174,6 +174,13 @@ Tuist generation and strict signature verification of the signed Debug app passe
 
 ## Task Board
 
+### #46 Prove a signed Swift XPC service on macOS 15 and later
+
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
+- base: `da84a5f81a66bb75cb2f646c8b795969802c0cfb`
+- scope: Start the signed synthetic transport proof independently. #45 remains the prerequisite for integration and reruns on main.
+
 ### #43 Route the PR viewer through the Swift backend
 
 - owner: `ipavlidakis-bot`
