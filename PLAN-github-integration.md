@@ -199,10 +199,19 @@ Each estimate is for one engineer. Land each phase after its acceptance checks p
 - workload: GC09's before/after HTTP counts were 5/5 for the cold dashboard, 3/3 for the warm dashboard, 3/3 for each notification poll, 8/8 for Conversation, and 0/0 for both Files and Actions expansion. The warm dashboard and each poll revalidated one fixture REST response with a bodyless 304. A separate gated fixture verified that two overlapping search consumers shared one HTTP request. Live quota and latency were outside these checks.
 - integration: Integrated with the on-demand viewer on `0752c7527e80`. All 101 GitHubCore and 32 focused macOS tests passed, including the shared workload and native diff opening and deep-link regressions. The integrated fixture retained one bodyless 304 per warm dashboard or notification poll. Conversation made three requests and no patch reads. Tuist generation and signature verification passed.
 
+### GC18: Reduce GitHub release metadata traffic
+
+- status: `done`
+- owner: `github-release-conditional-reads`
+- scope: Implement [issue #18](https://github.com/ipavlidakis/gh-orchestrator/issues/18) on the merged GC11 base.
+- verification: 101 GitHubCore tests, 127 GHOrchestratorCore tests, and 48 focused macOS tests passed. Fixtures verify a single read for overlapping startup, manual, and wake triggers, zero additional reads on a fresh wake, and one conditional read on a stale wake with a bodyless 304. Coverage includes missing validators, bounded retry, saved settings, release assets, and anonymous quota isolation.
+- build: Tuist generation and signed Debug build verification passed. Standalone launch was deferred to preserve the running app.
+
 ### Decision Log
 
 - The dashboard can display partial results when GitHub marks individual PR search rows as forbidden. It displays the access error. Notification reads require complete results to keep their baselines accurate.
 - The dashboard header shows a warning icon for partial access. The icon exposes the full GitHub message through its tooltip.
+- GC18 keeps the latest stable release endpoint and the enabled 24-hour schedule. The first automatic check waits five seconds. Startup, scheduled checks, and wake skip reads within five minutes of a completed attempt and share any active check with a manual request. Manual checks revalidate immediately when idle. A transient automatic failure gets one retry after a minute. GitHubCore owns HTTP validators and quota recovery. Installer changes remain outside GC18.
 
 ### Roadmap
 
