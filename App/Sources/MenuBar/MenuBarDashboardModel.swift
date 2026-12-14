@@ -1,6 +1,8 @@
 import Foundation
 import GHOrchestratorCore
 import Observation
+import enum GitHubCore.DashboardDetailError
+import struct GitHubCore.DashboardPullRequestRevision
 
 @MainActor
 @Observable
@@ -37,6 +39,26 @@ final class MenuBarDashboardModel {
     @ObservationIgnored
     private var stateBeforeLoading: State = .idle
 
+    @ObservationIgnored
+    private var detailTask: Task<Void, Never>?
+    @ObservationIgnored
+    private var detailGeneration = 0
+
+    private var revisions: [String: DashboardPullRequestRevision] = [:]
+    private var detailSelection: DetailSelection?
+    private var checksDetail = DashboardDetailState<DashboardChecks>.unloaded
+    private var commentsDetail = DashboardDetailState<DashboardComments>.unloaded
+    private var loadedScope: PullRequestScope?
+
+    private struct DetailSelection: Equatable {
+        enum Kind { case checks, comments }
+
+        let id: String
+        let kind: Kind
+        let revision: DashboardPullRequestRevision
+        let verdict: CheckRollupState
+    }
+
     var state: State = .idle
     var authenticationState: GitHubAuthenticationState
     var isMenuVisible = false
@@ -66,6 +88,7 @@ final class MenuBarDashboardModel {
     }
 
     var contentState: State {
+        if let loadedScope, loadedScope != pullRequestScope { return .idle }
         let visibleState = isRefreshing ? stateBeforeLoading : state
         guard case .loaded(let sections) = visibleState else { return visibleState }
         let filtered = sections.filter {
@@ -127,18 +150,25 @@ final class MenuBarDashboardModel {
                 let repositoriesChanged = oldSettings.observedRepositories != newSettings.observedRepositories
                 let pollingIntervalChanged = oldSettings.pollingIntervalSeconds != newSettings.pollingIntervalSeconds
                 let categoryChanged = oldSettings.dashboardPullRequestScope != newSettings.dashboardPullRequestScope
+                let searchLimitChanged = oldSettings.graphQLSearchResultLimit != newSettings.graphQLSearchResultLimit
+                let detailLimitsChanged = oldSettings.graphQLCheckContextLimit != newSettings.graphQLCheckContextLimit
+                    || oldSettings.graphQLReviewThreadLimit != newSettings.graphQLReviewThreadLimit
+                    || oldSettings.graphQLReviewThreadCommentLimit != newSettings.graphQLReviewThreadCommentLimit
                 if let focused = self.focusedRepositoryID,
                    oldSettings.observedRepositories.contains(where: { $0.normalizedLookupKey == focused }),
                    !newSettings.observedRepositories.contains(where: { $0.normalizedLookupKey == focused }) {
                     self.focusedRepositoryID = nil
                 }
                 if categoryChanged {
-                    self.state = .idle
-                    self.stateBeforeLoading = .idle
-                    self.refreshWarningMessage = nil
-                    self.accessWarningMessage = nil
+                    self.clearDashboard()
+                } else if oldSettings.dashboardFocusedRepositoryID != newSettings.dashboardFocusedRepositoryID {
+                    self.reconcileDetailVisibility()
                 }
-                if repositoriesChanged || pollingIntervalChanged || categoryChanged {
+                if detailLimitsChanged, self.detailSelection != nil {
+                    self.cancelDetail()
+                    self.loadExpandedDetail()
+                }
+                if repositoriesChanged || pollingIntervalChanged || categoryChanged || searchLimitChanged {
                     self.refresh()
                     self.restartPolling()
                 }
@@ -151,6 +181,7 @@ final class MenuBarDashboardModel {
     deinit {
         refreshTask?.cancel()
         pollingTask?.cancel()
+        detailTask?.cancel()
         retryTasksByJobID.values.forEach { $0.cancel() }
     }
 
@@ -160,6 +191,11 @@ final class MenuBarDashboardModel {
         }
 
         self.isMenuVisible = isVisible
+        if isVisible {
+            loadExpandedDetail()
+        } else {
+            cancelDetail()
+        }
     }
 
     func setAuthenticationState(_ authenticationState: GitHubAuthenticationState) {
@@ -168,7 +204,8 @@ final class MenuBarDashboardModel {
         }
 
         self.authenticationState = authenticationState
-        accessWarningMessage = nil
+        clearDashboard()
+        lastRefreshedAt = nil
         refresh()
     }
 
@@ -196,6 +233,7 @@ final class MenuBarDashboardModel {
         if let nextRepositoryID {
             collapsedRepositoryIDs.remove(nextRepositoryID)
         }
+        reconcileDetailVisibility()
     }
 
     func toggleRepositoryCollapsed(repositoryID: String) {
@@ -209,6 +247,7 @@ final class MenuBarDashboardModel {
         } else {
             collapsedRepositoryIDs.insert(repositoryID)
         }
+        reconcileDetailVisibility()
     }
 
     func refresh() {
@@ -261,21 +300,22 @@ final class MenuBarDashboardModel {
                 }
 
                 await MainActor.run {
-                    guard generation == self.refreshGeneration else {
+                    guard generation == self.refreshGeneration, self.isCurrentListing(settings, scope: filter.pullRequestScope) else {
                         return
                     }
 
-                    self.applyLoadedSections(result)
+                    self.applyLoadedSections(result, scope: filter.pullRequestScope)
                 }
             } catch is CancellationError {
-                return
+                guard !Task.isCancelled, generation == self.refreshGeneration else { return }
+                self.state = self.stateBeforeLoading
             } catch {
                 guard !Task.isCancelled else {
                     return
                 }
 
                 await MainActor.run {
-                    guard generation == self.refreshGeneration else {
+                    guard generation == self.refreshGeneration, self.isCurrentListing(settings, scope: filter.pullRequestScope) else {
                         return
                     }
 
@@ -292,6 +332,7 @@ final class MenuBarDashboardModel {
             expandedChecksPullRequestIDs = [pullRequestID]
             expandedCommentPullRequestIDs.removeAll()
         }
+        loadExpandedDetail()
     }
 
     func toggleCommentsExpansion(for pullRequestID: String) {
@@ -301,6 +342,26 @@ final class MenuBarDashboardModel {
             expandedCommentPullRequestIDs = [pullRequestID]
             expandedChecksPullRequestIDs.removeAll()
         }
+        loadExpandedDetail()
+    }
+
+    func usesOnDemandDetails(for pullRequestID: String) -> Bool {
+        revisions[pullRequestID] != nil
+    }
+
+    func checkDetails(for pullRequestID: String) -> DashboardDetailState<DashboardChecks> {
+        detailSelection?.id == pullRequestID ? checksDetail : .unloaded
+    }
+
+    func commentDetails(for pullRequestID: String) -> DashboardDetailState<DashboardComments> {
+        detailSelection?.id == pullRequestID ? commentsDetail : .unloaded
+    }
+
+    func retryExpandedDetail(for pullRequestID: String) {
+        guard expandedChecksPullRequestIDs.contains(pullRequestID) || expandedCommentPullRequestIDs.contains(pullRequestID) else {
+            return
+        }
+        loadExpandedDetail()
     }
 
     func retryWorkflowJob(
@@ -314,12 +375,22 @@ final class MenuBarDashboardModel {
         retryErrorMessagesByJobID[jobID] = nil
         retryingJobIDs.insert(jobID)
 
+        let selection = detailSelection
+        let run = checksDetail.value?.workflowRuns.first { run in run.jobs.contains { $0.id == jobID } }
+        if selection != nil, run?.status.lowercased() != "completed" {
+            retryingJobIDs.remove(jobID)
+            return
+        }
+
         let task = Task { [dataSource] in
             do {
-                try await dataSource.rerunWorkflowJob(
-                    repository: repository,
-                    jobID: jobID
-                )
+                if let selection, let run {
+                    try await dataSource.rerunDashboardWorkflowJob(
+                        for: selection.revision, runID: run.id, jobID: jobID
+                    )
+                } else {
+                    try await dataSource.rerunWorkflowJob(repository: repository, jobID: jobID)
+                }
 
                 guard !Task.isCancelled else {
                     return
@@ -328,9 +399,13 @@ final class MenuBarDashboardModel {
                 await MainActor.run {
                     self.retryingJobIDs.remove(jobID)
                     self.retryTasksByJobID[jobID] = nil
+                    if let selection, self.detailSelection == selection {
+                        self.cancelDetail(keepSelection: true)
+                    }
                     self.refresh()
                 }
             } catch is CancellationError {
+                guard !Task.isCancelled else { return }
                 await MainActor.run {
                     self.retryingJobIDs.remove(jobID)
                     self.retryTasksByJobID[jobID] = nil
@@ -368,8 +443,10 @@ final class MenuBarDashboardModel {
         return normalized.isEmpty ? nil : normalized
     }
 
-    private func applyLoadedSections(_ result: DashboardRefreshResult) {
+    private func applyLoadedSections(_ result: DashboardRefreshResult, scope: PullRequestScope) {
         let sections = result.sections
+        loadedScope = scope
+        revisions = result.revisions
         lastRefreshedAt = Date()
         let visibleRepositoryIDs = Set(sections.map(\.repository.normalizedLookupKey))
         let visibleIDs = Set(
@@ -389,12 +466,128 @@ final class MenuBarDashboardModel {
         collapsedRepositoryIDs.formIntersection(visibleRepositoryIDs)
         expandedChecksPullRequestIDs.formIntersection(visibleIDs)
         expandedCommentPullRequestIDs.formIntersection(visibleIDs)
-        retryingJobIDs.formIntersection(visibleJobIDs)
-        retryErrorMessagesByJobID = retryErrorMessagesByJobID.filter { visibleJobIDs.contains($0.key) }
+        if result.revisions.isEmpty {
+            retryingJobIDs.formIntersection(visibleJobIDs)
+            retryErrorMessagesByJobID = retryErrorMessagesByJobID.filter { visibleJobIDs.contains($0.key) }
+        }
 
         refreshWarningMessage = nil
         accessWarningMessage = result.accessWarning
         state = sections.isEmpty ? .empty : .loaded(sections)
+        if isMenuVisible || detailSelection != nil {
+            loadExpandedDetail()
+        }
+    }
+
+    private func isCurrentListing(_ settings: AppSettings, scope: PullRequestScope) -> Bool {
+        let current = settingsStore.settings
+        return pullRequestScope == scope && settings.observedRepositories == current.observedRepositories
+            && settings.graphQLSearchResultLimit == current.graphQLSearchResultLimit
+    }
+
+    private func clearDashboard() {
+        cancelDetail()
+        revisions = [:]
+        loadedScope = nil
+        expandedChecksPullRequestIDs.removeAll()
+        expandedCommentPullRequestIDs.removeAll()
+        retryTasksByJobID.values.forEach { $0.cancel() }
+        retryTasksByJobID.removeAll()
+        retryingJobIDs.removeAll()
+        retryErrorMessagesByJobID.removeAll()
+        state = .idle
+        stateBeforeLoading = .idle
+        refreshWarningMessage = nil
+        accessWarningMessage = nil
+    }
+
+    private func reconcileDetailVisibility() {
+        guard currentDetailSelection() != detailSelection else { return }
+        cancelDetail()
+        if isMenuVisible {
+            loadExpandedDetail()
+        }
+    }
+
+    private func currentDetailSelection() -> DetailSelection? {
+        guard loadedScope == pullRequestScope else { return nil }
+        let kind: DetailSelection.Kind = expandedChecksPullRequestIDs.isEmpty ? .comments : .checks
+        let id = (kind == .checks ? expandedChecksPullRequestIDs : expandedCommentPullRequestIDs).first
+        guard let id, let revision = revisions[id] else { return nil }
+        let repository = revision.address.repository.normalizedLookupKey
+        guard !collapsedRepositoryIDs.contains(repository),
+              focusedRepositoryID == nil || focusedRepositoryID == repository else { return nil }
+        let visibleState = isRefreshing ? stateBeforeLoading : state
+        guard case .loaded(let sections) = visibleState,
+              let row = sections.first(where: { $0.repository.normalizedLookupKey == repository })?.pullRequests
+                .first(where: { $0.id == id }) else { return nil }
+        return DetailSelection(id: id, kind: kind, revision: revision, verdict: row.checkRollupState)
+    }
+
+    private func cancelDetail(keepSelection: Bool = false) {
+        detailTask?.cancel()
+        detailTask = nil
+        detailGeneration += 1
+        if !keepSelection { detailSelection = nil }
+        checksDetail = .unloaded
+        commentsDetail = .unloaded
+    }
+
+    private func loadExpandedDetail() {
+        guard let selection = currentDetailSelection() else {
+            cancelDetail()
+            return
+        }
+
+        if detailSelection != selection {
+            cancelDetail()
+        } else if detailTask != nil {
+            return
+        }
+
+        detailSelection = selection
+        let settings = settingsStore.settings
+        let generation = detailGeneration
+        let previousChecks = checksDetail.value
+        let previousComments = commentsDetail.value
+        switch selection.kind {
+        case .checks: checksDetail = .loading(previousChecks)
+        case .comments: commentsDetail = .loading(previousComments)
+        }
+
+        detailTask = Task { [weak self, dataSource] in
+            defer {
+                if let self, self.detailGeneration == generation { self.detailTask = nil }
+            }
+            do {
+                switch selection.kind {
+                case .checks:
+                    let value = try await dataSource.loadChecks(for: selection.revision, verdict: selection.verdict, settings: settings)
+                    guard self?.canPublishDetail(selection, generation: generation, settings: settings) == true else { return }
+                    self?.checksDetail = .loaded(value)
+                case .comments:
+                    let value = try await dataSource.loadComments(for: selection.revision, settings: settings)
+                    guard self?.canPublishDetail(selection, generation: generation, settings: settings) == true else { return }
+                    self?.commentsDetail = .loaded(value)
+                }
+            } catch {
+                guard self?.canPublishDetail(selection, generation: generation, settings: settings) == true else { return }
+                let shouldKeepPrevious = !(error is DashboardDetailError || error is CancellationError)
+                let message = error is CancellationError ? "The detail read was interrupted. Try again." : error.localizedDescription
+                switch selection.kind {
+                case .checks: self?.checksDetail = .failed(message, shouldKeepPrevious ? previousChecks : nil)
+                case .comments: self?.commentsDetail = .failed(message, shouldKeepPrevious ? previousComments : nil)
+                }
+            }
+        }
+    }
+
+    private func canPublishDetail(_ selection: DetailSelection, generation: Int, settings: AppSettings) -> Bool {
+        let current = settingsStore.settings
+        return !Task.isCancelled && detailGeneration == generation && currentDetailSelection() == selection
+            && settings.graphQLCheckContextLimit == current.graphQLCheckContextLimit
+            && settings.graphQLReviewThreadLimit == current.graphQLReviewThreadLimit
+            && settings.graphQLReviewThreadCommentLimit == current.graphQLReviewThreadCommentLimit
     }
 
     private func applyRefreshFailure(_ message: String) {
@@ -405,6 +598,10 @@ final class MenuBarDashboardModel {
         default:
             refreshWarningMessage = message
             state = .commandFailure(message)
+        }
+
+        if detailSelection?.kind == .checks, checksDetail == .unloaded {
+            checksDetail = .failed(message, nil)
         }
 
         if isRateLimitFailure(message) {

@@ -149,10 +149,21 @@ struct URLSessionGitHubAPIClient: GitHubAPIClient {
     }
 
     func rerunWorkflowJob(repository: GitHubRepository, jobID: Int) async throws {
-        var request = try authenticatedRequest(
+        let session: GitHubSession
+        if let pinnedCredentials {
+            try await reads.checkCurrent(pinnedCredentials.scope)
+            guard try credentialSource.loadSession() == pinnedCredentials.session else {
+                throw CancellationError()
+            }
+            session = pinnedCredentials.session
+        } else {
+            session = try currentSession()
+        }
+
+        var request = authenticatedRequest(
             url: endpointURL(path: "/repos/\(repository.fullName)/actions/jobs/\(jobID)/rerun"),
             method: "POST",
-            session: currentSession()
+            session: session
         )
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         _ = try await executor.data(for: request, operation: "rerunWorkflowJob")

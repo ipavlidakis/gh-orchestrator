@@ -1,3 +1,5 @@
+import AppKit
+import Combine
 import Foundation
 import GHOrchestratorCore
 import Observation
@@ -15,18 +17,35 @@ enum SoftwareUpdateState: Equatable {
 @Observable
 final class SoftwareUpdateModel {
     static let automaticCheckInterval: Duration = .seconds(24 * 60 * 60)
+    private static let startupDelay: Duration = .seconds(5)
+    private static let automaticCheckFreshness: TimeInterval = 5 * 60
+    private static let automaticRetryDelay: Duration = .seconds(60)
 
     private let store: SettingsStore
     private let checker: any SoftwareUpdateChecking
     private let installer: any SoftwareUpdateInstalling
     private let sleeper: any DashboardSleepProviding
     private let currentVersionProvider: () -> String
+    private let wakeNotificationCenter: NotificationCenter
+    private let now: () -> Date
 
     @ObservationIgnored
     private var automaticCheckTask: Task<Void, Never>?
 
     @ObservationIgnored
+    private var wakeObserver: AnyCancellable?
+
+    @ObservationIgnored
+    private var automaticRetryTask: Task<Void, Never>?
+
+    @ObservationIgnored
     private var checkTask: Task<Void, Never>?
+
+    @ObservationIgnored
+    private var manualCheckRequested = false
+
+    @ObservationIgnored
+    private var lastAttemptAt: Date?
 
     @ObservationIgnored
     private var installTask: Task<Void, Never>?
@@ -37,6 +56,9 @@ final class SoftwareUpdateModel {
     var automaticallyCheckForUpdates: Bool {
         didSet {
             syncAutomaticallyCheckForUpdates()
+            if !automaticallyCheckForUpdates {
+                cancelAutomaticRetry()
+            }
         }
     }
 
@@ -45,18 +67,23 @@ final class SoftwareUpdateModel {
         checker: any SoftwareUpdateChecking,
         installer: any SoftwareUpdateInstalling,
         sleeper: any DashboardSleepProviding = TaskSleepProvider(),
-        currentVersionProvider: @escaping () -> String = { AppMetadata.currentVersion }
+        currentVersionProvider: @escaping () -> String = { AppMetadata.currentVersion },
+        wakeNotificationCenter: NotificationCenter = NSWorkspace.shared.notificationCenter,
+        now: @escaping () -> Date = { Date() }
     ) {
         self.store = store
         self.checker = checker
         self.installer = installer
         self.sleeper = sleeper
         self.currentVersionProvider = currentVersionProvider
+        self.wakeNotificationCenter = wakeNotificationCenter
+        self.now = now
         self.automaticallyCheckForUpdates = store.settings.automaticallyCheckForUpdates
     }
 
     deinit {
         automaticCheckTask?.cancel()
+        automaticRetryTask?.cancel()
         checkTask?.cancel()
         installTask?.cancel()
     }
@@ -136,21 +163,23 @@ final class SoftwareUpdateModel {
             return
         }
 
-        automaticCheckTask = Task { @MainActor [weak self] in
-            while !Task.isCancelled {
-                guard let self else {
-                    return
+        wakeObserver = wakeNotificationCenter.publisher(for: NSWorkspace.didWakeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.checkAutomatically()
                 }
+            }
 
-                if self.automaticallyCheckForUpdates {
-                    await self.checkForUpdatesNow()
+        automaticCheckTask = Task { @MainActor [weak self, sleeper] in
+            do {
+                try await sleeper.sleep(for: Self.startupDelay)
+                while !Task.isCancelled {
+                    self?.checkAutomatically()
+                    try await sleeper.sleep(for: Self.automaticCheckInterval)
                 }
-
-                do {
-                    try await self.sleeper.sleep(for: Self.automaticCheckInterval)
-                } catch {
-                    return
-                }
+            } catch {
+                return
             }
         }
     }
@@ -158,28 +187,54 @@ final class SoftwareUpdateModel {
     func stopAutomaticChecks() {
         automaticCheckTask?.cancel()
         automaticCheckTask = nil
+        wakeObserver = nil
+        cancelAutomaticRetry()
     }
 
     func requestCheckForUpdates() {
-        guard canCheckForUpdates, checkTask == nil else {
-            return
-        }
-
-        checkTask = Task { @MainActor [weak self] in
-            await self?.checkForUpdatesNow()
-        }
+        _ = beginCheck(.manual)
     }
 
     func checkForUpdatesNow() async {
-        guard canCheckForUpdates else {
+        await beginCheck(.manual)?.value
+    }
+
+    private func checkAutomatically() {
+        guard automaticCheckTask != nil, automaticallyCheckForUpdates, automaticRetryTask == nil else { return }
+        if let lastAttemptAt,
+           (0..<Self.automaticCheckFreshness).contains(now().timeIntervalSince(lastAttemptAt)) {
             return
         }
+        _ = beginCheck(.automatic)
+    }
 
+    private func beginCheck(_ trigger: CheckTrigger) -> Task<Void, Never>? {
+        if let checkTask {
+            if trigger == .manual { manualCheckRequested = true }
+            return checkTask
+        }
+        guard canCheckForUpdates, installTask == nil, !Task.isCancelled else { return nil }
+        if trigger == .manual { cancelAutomaticRetry() }
+
+        manualCheckRequested = trigger == .manual
+        let previousState = state
         state = .checking
+        let task = Task<Void, Never> { @MainActor [weak self] in
+            await self?.performCheck(trigger, previousState: previousState)
+        }
+        checkTask = task
+        return task
+    }
+
+    private func performCheck(_ trigger: CheckTrigger, previousState: SoftwareUpdateState) async {
+        defer { checkTask = nil }
 
         do {
             let result = try await checker.checkForUpdates(currentVersion: currentVersion)
-            lastCheckedAt = Date()
+            try Task.checkCancellation()
+            let checkedAt = now()
+            lastAttemptAt = checkedAt
+            lastCheckedAt = checkedAt
 
             switch result {
             case .upToDate(let version):
@@ -187,11 +242,50 @@ final class SoftwareUpdateModel {
             case .updateAvailable(let update):
                 state = .updateAvailable(update)
             }
+        } catch is CancellationError {
+            state = previousState
         } catch {
-            state = .failed(error.localizedDescription)
+            lastAttemptAt = now()
+            if !manualCheckRequested, case .updateAvailable = previousState {
+                state = previousState
+            } else {
+                state = .failed(error.localizedDescription)
+            }
+            if trigger == .automatic, !manualCheckRequested, shouldRetry(error) {
+                scheduleAutomaticRetry()
+            }
         }
+    }
 
-        checkTask = nil
+    private func scheduleAutomaticRetry() {
+        guard automaticCheckTask != nil, automaticallyCheckForUpdates else { return }
+        automaticRetryTask = Task { @MainActor [weak self, sleeper] in
+            do {
+                try await sleeper.sleep(for: Self.automaticRetryDelay)
+                try Task.checkCancellation()
+            } catch {
+                if !Task.isCancelled { self?.automaticRetryTask = nil }
+                return
+            }
+            self?.automaticRetryTask = nil
+            _ = self?.beginCheck(.automaticRetry)
+        }
+    }
+
+    private func cancelAutomaticRetry() {
+        automaticRetryTask?.cancel()
+        automaticRetryTask = nil
+    }
+
+    private func shouldRetry(_ error: any Error) -> Bool {
+        switch error as? SoftwareUpdateCheckError {
+        case .transportFailed:
+            return true
+        case .requestFailed(let statusCode, _):
+            return (500..<600).contains(statusCode)
+        default:
+            return false
+        }
     }
 
     func requestInstallUpdate() {
@@ -227,5 +321,11 @@ final class SoftwareUpdateModel {
         }
 
         store.settings.automaticallyCheckForUpdates = automaticallyCheckForUpdates
+    }
+
+    private enum CheckTrigger {
+        case manual
+        case automatic
+        case automaticRetry
     }
 }

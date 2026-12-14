@@ -2,14 +2,14 @@ import Foundation
 
 struct ActionsEnrichmentJobLoader {
     let client: URLSessionGitHubAPIClient
-    let cache: Cache
 
     /// A check run represents one job, not the whole workflow. Cache only terminal
     /// job lists, and invalidate when any sibling check changes (including reruns).
     func load(
         repository: GitHubRepository,
         runKey: RunKey,
-        checkRuns: [CheckRunSnapshot]
+        checkRuns: [CheckRunSnapshot],
+        cache: Cache
     ) async throws -> [ActionJobItem] {
         let canCache = !checkRuns.isEmpty && checkRuns.allSatisfy {
             $0.status.caseInsensitiveCompare("completed") == .orderedSame && $0.completedAt != nil
@@ -29,7 +29,7 @@ struct ActionsEnrichmentJobLoader {
         return jobs
     }
 
-    private func fetchJobs(
+    func fetchJobs(
         repository: GitHubRepository,
         runID: Int
     ) async throws -> [ActionJobItem] {

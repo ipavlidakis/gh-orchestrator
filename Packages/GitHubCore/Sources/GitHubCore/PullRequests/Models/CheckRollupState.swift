@@ -2,6 +2,8 @@
 public enum CheckRollupState: String, Codable, CaseIterable, Sendable {
     /// No combined status is available.
     case none
+    /// The current head verdict could not be verified.
+    case unavailable
     /// The checks are still pending.
     case pending
     /// The reported checks have passed.

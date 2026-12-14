@@ -1,43 +1,57 @@
 import Foundation
 import GHOrchestratorCore
+import Synchronization
 
 @MainActor
 final class RepositoryNotificationMonitor {
     private let settingsStore: SettingsStore
-    private let dataSource: any DashboardDataSource
+    private let dataSource: any RepositoryNotificationDataSource
     private let sleeper: any DashboardSleepProviding
     private let delivery: any LocalNotificationDelivering
-    private let evaluator: RepositoryNotificationEventEvaluator
+    private let evaluator = RepositoryNotificationEventEvaluator()
+    private let currentAuthenticationState: (@MainActor () -> GitHubAuthenticationState)?
+    private let authenticationGeneration = Mutex(0)
+    private let settingsChanges = Mutex(SettingsChanges())
 
     private var authenticationState: GitHubAuthenticationState
-    private var baseline: RepositoryNotificationBaseline?
+    private var baseline = RepositoryNotificationBaseline()
     private var pollingTask: Task<Void, Never>?
     private var refreshTask: Task<Void, Never>?
     private var refreshGeneration = 0
+    private var appliedAuthenticationGeneration = 0
+    private var appliedSettingsGeneration = 0
     private var settingsChangeHandlerID: UUID?
 
     init(
         settingsStore: SettingsStore,
-        dataSource: any DashboardDataSource,
+        dataSource: any RepositoryNotificationDataSource,
         sleeper: any DashboardSleepProviding,
         delivery: any LocalNotificationDelivering,
-        evaluator: RepositoryNotificationEventEvaluator = RepositoryNotificationEventEvaluator(),
-        authenticationState: GitHubAuthenticationState = .signedOut
+        authenticationState: GitHubAuthenticationState = .signedOut,
+        currentAuthenticationState: (@MainActor () -> GitHubAuthenticationState)? = nil
     ) {
         self.settingsStore = settingsStore
         self.dataSource = dataSource
         self.sleeper = sleeper
         self.delivery = delivery
-        self.evaluator = evaluator
         self.authenticationState = authenticationState
+        self.currentAuthenticationState = currentAuthenticationState
 
         self.settingsChangeHandlerID = settingsStore.addSettingsChangeHandler { [weak self] oldSettings, newSettings in
-            Task { @MainActor in
-                self?.settingsDidChange(from: oldSettings, to: newSettings)
+            guard let self else { return }
+            let old = Configuration(oldSettings)
+            let new = Configuration(newSettings)
+            guard old != new else { return }
+            self.settingsChanges.withLock { changes in
+                changes.generation += 1
+                changes.pending.append(new)
+            }
+            Task { @MainActor [weak self] in
+                self?.applySettingsChanges()
             }
         }
 
-        restartPolling(resetBaseline: true)
+        restartPolling()
     }
 
     deinit {
@@ -49,199 +63,122 @@ final class RepositoryNotificationMonitor {
         }
     }
 
+    nonisolated func authenticationWillChange() {
+        authenticationGeneration.withLock { $0 += 1 }
+    }
+
     func setAuthenticationState(_ authenticationState: GitHubAuthenticationState) {
-        guard self.authenticationState != authenticationState else {
-            return
-        }
-
+        let generation = authenticationGeneration.withLock { $0 }
+        guard self.authenticationState != authenticationState || appliedAuthenticationGeneration != generation else { return }
         self.authenticationState = authenticationState
-        restartPolling(resetBaseline: true)
+        appliedAuthenticationGeneration = generation
+        baseline = RepositoryNotificationBaseline()
+        restartPolling()
     }
 
-    private func settingsDidChange(
-        from oldSettings: AppSettings,
-        to newSettings: AppSettings
-    ) {
-        let oldNotificationSettings = notificationSettingsSnapshot(oldSettings)
-        let newNotificationSettings = notificationSettingsSnapshot(newSettings)
-        let notificationDataShapeChanged =
-            oldNotificationSettings.observedRepositories != newNotificationSettings.observedRepositories ||
-            oldNotificationSettings.repositoryNotificationSettings != newNotificationSettings.repositoryNotificationSettings ||
-            oldSettings.graphQLSearchResultLimit != newSettings.graphQLSearchResultLimit ||
-            oldSettings.graphQLReviewThreadLimit != newSettings.graphQLReviewThreadLimit ||
-            oldSettings.graphQLReviewThreadCommentLimit != newSettings.graphQLReviewThreadCommentLimit ||
-            oldSettings.graphQLCheckContextLimit != newSettings.graphQLCheckContextLimit
-
-        let pollingIntervalChanged = oldSettings.pollingIntervalSeconds != newSettings.pollingIntervalSeconds
-
-        if notificationDataShapeChanged || pollingIntervalChanged {
-            restartPolling(resetBaseline: notificationDataShapeChanged)
+    private func applySettingsChanges() {
+        let changes = settingsChanges.withLock { changes in
+            let pending = changes
+            changes.pending.removeAll()
+            return pending
         }
+        guard !changes.pending.isEmpty else { return }
+        for configuration in changes.pending {
+            baseline.retainScopes(in: configuration.subscriptions.map(\.settings))
+        }
+        appliedSettingsGeneration = changes.generation
+        restartPolling()
     }
 
-    private func restartPolling(resetBaseline: Bool) {
-        cancelPolling()
-        cancelRefresh()
+    private func restartPolling() {
+        pollingTask?.cancel()
+        pollingTask = nil
+        refreshTask?.cancel()
+        refreshTask = nil
+        refreshGeneration += 1
 
-        if resetBaseline {
-            baseline = nil
-        }
-
-        guard canMonitorNotifications else {
-            return
-        }
-
-        refresh()
-
-        let intervalSeconds = settingsStore.settings.pollingIntervalSeconds
-        pollingTask = Task { [sleeper] in
+        let configuration = Configuration(settingsStore.settings)
+        guard case .authenticated = authenticationState, !configuration.subscriptions.isEmpty else { return }
+        refresh(configuration: configuration)
+        pollingTask = Task { [weak self, sleeper] in
             while !Task.isCancelled {
                 do {
-                    try await sleeper.sleep(for: .seconds(intervalSeconds))
+                    try await sleeper.sleep(for: .seconds(configuration.interval))
                 } catch {
                     return
                 }
 
-                guard !Task.isCancelled else {
-                    return
-                }
-
-                await MainActor.run {
-                    self.refreshFromPolling()
-                }
+                guard let self, !Task.isCancelled else { return }
+                self.refresh(configuration: configuration)
             }
         }
     }
 
-    private func refreshFromPolling() {
-        guard refreshTask == nil else {
-            return
-        }
-
-        refresh()
-    }
-
-    private func refresh() {
-        guard canMonitorNotifications else {
-            return
-        }
-
-        refreshTask?.cancel()
-        refreshGeneration += 1
+    private func refresh(configuration: Configuration) {
+        guard refreshTask == nil,
+              settingsChanges.withLock({ $0.generation }) == appliedSettingsGeneration,
+              authenticationGeneration.withLock({ $0 }) == appliedAuthenticationGeneration else { return }
         let generation = refreshGeneration
-        let settings = notificationSettingsSnapshot(settingsStore.settings)
-        let filter = DashboardFilter(pullRequestScope: .all, focusedRepositoryID: nil)
-
-        refreshTask = Task { [dataSource] in
-            do {
-                let sections = try await dataSource.loadSections(
-                    for: settings,
-                    filter: filter
-                )
-
-                guard !Task.isCancelled else {
-                    return
-                }
-
-                await self.applyLoadedSections(
-                    sections,
-                    settings: settings,
-                    generation: generation
-                )
-            } catch is CancellationError {
-                return
-            } catch {
-                guard !Task.isCancelled else {
-                    return
-                }
-
-                await self.applyRefreshFailure(generation: generation)
-            }
+        let settingsVersion = appliedSettingsGeneration
+        let authenticationVersion = appliedAuthenticationGeneration
+        let account = authenticationState
+        refreshTask = Task { [weak self, dataSource] in
+            defer { self?.finishRefresh(generation: generation) }
+            guard let snapshots = try? await dataSource.load(configuration.subscriptions) else { return }
+            await self?.apply(
+                snapshots, configuration: configuration,
+                generation: generation, settingsVersion: settingsVersion,
+                authenticationVersion: authenticationVersion, account: account
+            )
         }
     }
 
-    private func applyLoadedSections(
-        _ sections: [RepositorySection],
-        settings: AppSettings,
-        generation: Int
+    private func finishRefresh(generation: Int) {
+        if generation == refreshGeneration { refreshTask = nil }
+    }
+
+    private func apply(
+        _ snapshots: [RepositoryNotificationSnapshot],
+        configuration: Configuration,
+        generation: Int,
+        settingsVersion: Int,
+        authenticationVersion: Int,
+        account: GitHubAuthenticationState
     ) async {
-        guard generation == refreshGeneration else {
-            return
+        func isCurrent() -> Bool {
+            !Task.isCancelled && refreshGeneration == generation &&
+                settingsChanges.withLock { $0.generation == settingsVersion } &&
+                authenticationGeneration.withLock { $0 == authenticationVersion } &&
+                (currentAuthenticationState?() ?? authenticationState) == account
         }
 
+        guard isCurrent() else { return }
         let evaluation = evaluator.evaluate(
-            previousBaseline: baseline,
-            currentSections: sections,
-            settings: settings
+            previousBaseline: baseline, snapshots: snapshots, settings: configuration.subscriptions.map(\.settings)
         )
         baseline = evaluation.baseline
-        refreshTask = nil
 
-        guard !evaluation.events.isEmpty else {
-            return
-        }
-
-        let authorizationStatus = await delivery.authorizationStatus()
-        guard authorizationStatus.allowsDelivery else {
-            return
-        }
-
+        guard !evaluation.events.isEmpty else { return }
+        let authorization = await delivery.authorizationStatus()
+        guard authorization.allowsDelivery, isCurrent() else { return }
         for event in evaluation.events {
-            do {
-                try await delivery.deliver(event)
-            } catch {
-                continue
-            }
+            guard isCurrent() else { return }
+            try? await delivery.deliver(event)
         }
     }
 
-    private func applyRefreshFailure(generation: Int) async {
-        guard generation == refreshGeneration else {
-            return
+    private struct SettingsChanges {
+        var generation = 0
+        var pending: [Configuration] = []
+    }
+
+    private struct Configuration: Equatable {
+        let subscriptions: [RepositoryNotificationSubscription]
+        let interval: Int
+
+        init(_ settings: AppSettings) {
+            subscriptions = RepositoryNotificationSubscription.enabled(in: settings)
+            interval = settings.pollingIntervalSeconds
         }
-
-        refreshTask = nil
-    }
-
-    private var canMonitorNotifications: Bool {
-        guard case .authenticated = authenticationState else {
-            return false
-        }
-
-        return notificationSettingsSnapshot(settingsStore.settings).hasEnabledRepositoryNotifications
-    }
-
-    private func notificationSettingsSnapshot(_ settings: AppSettings) -> AppSettings {
-        let enabledRepositoryIDs = Set(
-            settings.repositoryNotificationSettings
-                .filter(\.enabled)
-                .map(\.repositoryID)
-        )
-        let repositories = settings.observedRepositories.filter {
-            enabledRepositoryIDs.contains($0.normalizedLookupKey)
-        }
-
-        return AppSettings(
-            observedRepositories: repositories,
-            pollingIntervalSeconds: settings.pollingIntervalSeconds,
-            hideDockIcon: settings.hideDockIcon,
-            startAtLogin: settings.startAtLogin,
-            automaticallyCheckForUpdates: settings.automaticallyCheckForUpdates,
-            graphQLSearchResultLimit: settings.graphQLSearchResultLimit,
-            graphQLReviewThreadLimit: settings.graphQLReviewThreadLimit,
-            graphQLReviewThreadCommentLimit: settings.graphQLReviewThreadCommentLimit,
-            graphQLCheckContextLimit: settings.graphQLCheckContextLimit,
-            repositoryNotificationSettings: settings.repositoryNotificationSettings
-        )
-    }
-
-    private func cancelPolling() {
-        pollingTask?.cancel()
-        pollingTask = nil
-    }
-
-    private func cancelRefresh() {
-        refreshTask?.cancel()
-        refreshTask = nil
     }
 }

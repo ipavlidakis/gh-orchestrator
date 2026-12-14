@@ -28,7 +28,13 @@ actor GitHubRequestBaselineTransport: GitHubHTTPTransport {
         try await Task.sleep(for: .milliseconds(4))
         let isGraphQL = url.path == "/graphql"
         let bucket = isGraphQL ? "graphql" : "core"
-        let etag = route == .activeJobs ? "\"fixture-active-jobs\"" : nil
+        let etag: String? = switch route {
+        case .activeJobs: "\"fixture-active-jobs\""
+        case .dashboardCheckRuns: "\"fixture-check-runs\""
+        case .dashboardCommitStatus: "\"fixture-commit-status\""
+        case .dashboardWorkflowRuns: "\"fixture-workflow-runs\""
+        default: nil
+        }
         let validated = etag.map { request.value(forHTTPHeaderField: "If-None-Match") == $0 } ?? false
         // Synthetic shared-window counters. Search costs two fixture points, so points and calls differ.
         let cost = route.isSearch ? 2 : 1
@@ -51,10 +57,22 @@ actor GitHubRequestBaselineTransport: GitHubHTTPTransport {
     private func route(for request: URLRequest, url: URL) throws -> Route {
         if url.path == "/graphql", request.httpMethod == "POST", let body = request.httpBody {
             let payload = try JSONDecoder().decode(GraphQLRequest.self, from: body)
+            if payload.query.contains("query NotificationPullRequests(") {
+                guard payload.cursor == nil, !payload.query.contains("reviewThreads"),
+                      !payload.query.contains("checkSuites"), payload.query.contains("reviewDecision") else {
+                    throw URLError(.unsupportedURL)
+                }
+                return approved ? .notificationApproved : .notificationOpen
+            }
             if payload.query.contains("search(query:"), payload.query.contains("first: 50,") {
+                if payload.query.contains("commits(last: 1)") {
+                    return payload.cursor == "search-next" ? .dashboardNext : .dashboardFirst
+                }
                 if payload.cursor == "search-next" { return .searchNext }
                 return approved ? .searchApproved : .searchFirst
             }
+            if payload.query.contains("{ headRefOid }") { return .dashboardHead }
+            if payload.query.contains("headRefOid reviewThreads") { return .dashboardComments }
             if payload.query.contains("timelineItems(first:") { return .activity }
             if payload.query.contains("reviewThreads(first:") { return .threads }
             if payload.query.contains("contexts(first:") { return payload.after == "checks-next" ? .checksNext : .checksFirst }
@@ -69,6 +87,9 @@ actor GitHubRequestBaselineTransport: GitHubHTTPTransport {
             let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
             let page = query?.first { $0.name == "page" }?.value
             switch url.path {
+            case "/repos/fixture/project/commits/\(Self.dashboardHead)/check-runs": return .dashboardCheckRuns
+            case "/repos/fixture/project/commits/\(Self.dashboardHead)/status": return .dashboardCommitStatus
+            case "/repos/fixture/project/actions/runs": return .dashboardWorkflowRuns
             case "/repos/fixture/project/actions/runs/10/jobs":
                 return page == "2" ? .completedJobsNext : .completedJobsFirst
             case "/repos/fixture/project/actions/runs/20/jobs":
@@ -84,12 +105,15 @@ actor GitHubRequestBaselineTransport: GitHubHTTPTransport {
 
     private enum Route: Hashable {
         case searchFirst, searchApproved, searchNext
+        case dashboardFirst, dashboardNext, dashboardHead, dashboardComments
+        case dashboardCheckRuns, dashboardCommitStatus, dashboardWorkflowRuns
+        case notificationOpen, notificationApproved
         case completedJobsFirst, completedJobsNext, activeJobs
         case summary, checksFirst, checksNext, activity, threads, catalogFirst, catalogNext, patchesFirst, patchesNext, revision
 
         var isSearch: Bool {
             switch self {
-            case .searchFirst, .searchApproved, .searchNext: true
+            case .searchFirst, .searchApproved, .searchNext, .dashboardFirst, .dashboardNext: true
             default: false
             }
         }
@@ -131,6 +155,31 @@ actor GitHubRequestBaselineTransport: GitHubHTTPTransport {
             .searchFirst: search(1...50, next: "search-next"),
             .searchApproved: search(1...50, next: "search-next", approved: true),
             .searchNext: search(51...100),
+            .dashboardFirst: search(1...50, next: "search-next", dashboard: true),
+            .dashboardNext: search(51...100, dashboard: true),
+            .dashboardHead: detail(["headRefOid": dashboardHead]),
+            .dashboardComments: detail([
+                "headRefOid": dashboardHead,
+                "reviewThreads": connection([[
+                    "isResolved": false, "isOutdated": false, "path": "File1.swift", "comments": connection([[
+                        "url": "\(prURL)#fixture-review-comment", "bodyText": "Fixture review comment",
+                        "createdAt": date, "author": ["login": "fixture-reviewer"],
+                    ]]),
+                ]]),
+            ]),
+            .dashboardCheckRuns: ["check_runs": [
+                ["name": "Fixture workflow 10", "head_sha": dashboardHead, "status": "completed", "conclusion": "success",
+                 "details_url": "https://github.com/\(repository)/actions/runs/10/job/1", "app": ["slug": "github-actions"]],
+                ["name": "Fixture workflow 20", "head_sha": dashboardHead, "status": "in_progress",
+                 "details_url": "https://github.com/\(repository)/actions/runs/20/job/32", "app": ["slug": "github-actions"]],
+            ]],
+            .dashboardCommitStatus: ["sha": dashboardHead, "statuses": []],
+            .dashboardWorkflowRuns: ["workflow_runs": [
+                ["id": 10, "name": "Fixture workflow 10", "status": "completed", "conclusion": "success"],
+                ["id": 20, "name": "Fixture workflow 20", "status": "in_progress"],
+            ]],
+            .notificationOpen: notificationPullRequests(approved: false),
+            .notificationApproved: notificationPullRequests(approved: true),
             .completedJobsFirst: ["total_count": 31, "jobs": (1...30).map { job($0) }],
             .completedJobsNext: ["total_count": 31, "jobs": [job(31)]],
             .activeJobs: ["total_count": 1, "jobs": [job(32, active: true)]],
@@ -155,25 +204,49 @@ actor GitHubRequestBaselineTransport: GitHubHTTPTransport {
         ])
     }
 
-    private static func search(_ numbers: ClosedRange<Int>, next: String? = nil, approved: Bool = false) -> [String: Any] {
+    private static let dashboardHead = String(repeating: "a", count: 40)
+
+    private static func search(
+        _ numbers: ClosedRange<Int>, next: String? = nil, approved: Bool = false, dashboard: Bool = false
+    ) -> [String: Any] {
         let nodes: [[String: Any]] = numbers.map { number in
             let checks = number == 1 ? [check(run: 10), check(run: 20, active: true)] : []
             let comment: [String: Any] = [
                 "url": "https://github.com/\(repository)/pull/\(number)#fixture-review-comment",
                 "bodyText": "Fixture review comment", "createdAt": date, "author": ["login": "fixture-reviewer"],
             ]
-            return [
+            var row: [String: Any] = [
                 "__typename": "PullRequest", "repository": ["nameWithOwner": repository], "number": number,
                 "title": "Fixture PR \(number)", "url": "https://github.com/\(repository)/pull/\(number)",
                 "isDraft": false, "createdAt": date, "updatedAt": date, "mergeable": "MERGEABLE",
                 "reviewDecision": number == 1 && approved ? "APPROVED" : "REVIEW_REQUIRED",
-                "reviewThreads": ["nodes": [["isResolved": false, "isOutdated": false, "path": "File1.swift", "comments": ["nodes": [comment]]]]],
-                "statusCheckRollup": ["state": number == 1 ? "PENDING" : "SUCCESS", "contexts": ["nodes": checks]],
             ]
+            let verdict = number == 1 ? "PENDING" : "SUCCESS"
+            if dashboard {
+                row["headRefOid"] = dashboardHead
+                row["commits"] = ["nodes": [["commit": ["oid": dashboardHead, "statusCheckRollup": ["state": verdict]]]]]
+            } else {
+                row["reviewThreads"] = ["nodes": [["isResolved": false, "isOutdated": false, "path": "File1.swift", "comments": ["nodes": [comment]]]]]
+                row["statusCheckRollup"] = ["state": verdict, "contexts": ["nodes": checks]]
+            }
+            return row
         }
         var result = connection(nodes, next: next)
         result["issueCount"] = 100
         return ["data": ["search": result]]
+    }
+
+    private static func notificationPullRequests(approved: Bool) -> [String: Any] {
+        let nodes: [[String: Any]] = (1...100).map { number in
+            [
+                "number": number, "title": "Fixture PR \(number)",
+                "url": "https://github.com/\(repository)/pull/\(number)",
+                "reviewDecision": number == 1 && approved ? "APPROVED" : "REVIEW_REQUIRED",
+            ]
+        }
+        var pullRequests = connection(nodes)
+        pullRequests["totalCount"] = nodes.count
+        return ["data": ["repository": ["isArchived": false, "pullRequests": pullRequests]]]
     }
 
     private static func check(run: Int, active: Bool = false) -> [String: Any] {
