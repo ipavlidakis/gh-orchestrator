@@ -55,8 +55,8 @@ struct GitHubConditionalReadCache {
         order.removeAll { $0 == key }
     }
 
-    mutating func remove(in scope: GitHubReadPolicy.Scope) {
-        for key in order.filter({ $0.scope.partition == scope }) { remove(key) }
+    mutating func remove(where matches: (GitHubReadCoordinator.Key) -> Bool) {
+        for key in order.filter(matches) { remove(key) }
     }
 
     private mutating func markRecentlyUsed(_ key: GitHubReadCoordinator.Key) {
