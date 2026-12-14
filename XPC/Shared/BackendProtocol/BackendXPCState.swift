@@ -420,12 +420,14 @@ actor BackendXPCState {
             let previous = configured
             let next = change.configuration
             configured = change
-            let dashboard: (retired: BackendXPCGeneration, current: BackendXPCGeneration)?
-            if previous?.dashboardScope != change.dashboardScope || previous.map({ next.changesDashboard(from: $0.configuration) }) == true {
+            let listingChanged = previous?.dashboardScope != change.dashboardScope
+                || previous.map({ next.changesDashboardListing(from: $0.configuration) }) == true
+            let dashboard: (retired: BackendXPCGeneration?, current: BackendXPCGeneration)?
+            if listingChanged || previous?.configuration.pollInterval != next.pollInterval {
                 dashboardTimer?.cancel()
                 dashboardTimer = nil
                 dashboardSchedulingSuspended = false
-                let retired = advanceFeatureGeneration()
+                let retired = listingChanged ? advanceFeatureGeneration() : nil
                 dashboard = (retired, generation)
             } else {
                 dashboard = nil
@@ -462,13 +464,14 @@ actor BackendXPCState {
 
     private func activateSchedules(
         _ change: BackendXPCConfigurationChange,
-        dashboard: (retired: BackendXPCGeneration, current: BackendXPCGeneration)?,
+        dashboard: (retired: BackendXPCGeneration?, current: BackendXPCGeneration)?,
         notifications: BackendXPCGeneration?
     ) async {
         let configuration = change.configuration
         if let dashboard {
-            await runtime.retireConfiguration(dashboard.retired)
-            if dashboard.current == generation {
+            if let retired = dashboard.retired { await runtime.retireConfiguration(retired) }
+            if dashboard.current == generation, self.configuration?.pollInterval == configuration.pollInterval {
+                dashboardTimer?.cancel()
                 dashboardTimer = timer(.dashboard, interval: configuration.pollInterval, generation: dashboard.current)
             }
         }
@@ -481,11 +484,12 @@ actor BackendXPCState {
     }
 
     private func timer(_ schedule: Schedule, interval: Int, generation expected: BackendXPCGeneration) -> Task<Void, Never> {
-        Task { [weak self, sleep] in
+        tick(schedule, generation: expected)
+        return Task { [weak self, sleep] in
             while !Task.isCancelled {
-                await self?.tick(schedule, generation: expected)
                 do { try await sleep(schedule, .seconds(interval)) }
                 catch { return }
+                await self?.tick(schedule, generation: expected)
             }
         }
     }
@@ -493,7 +497,8 @@ actor BackendXPCState {
     private func tick(_ schedule: Schedule, generation expected: BackendXPCGeneration) {
         switch schedule {
         case .dashboard:
-            guard !Task.isCancelled, expected == generation, !dashboardSchedulingSuspended else { return }
+            guard !Task.isCancelled, expected == generation, !dashboardSchedulingSuspended,
+                  let configuration, refreshing[configuration.category] == nil else { return }
             Task { await refreshConfiguredDashboard(generation: expected) }
         case .notifications:
             pollNotifications(generation: expected)

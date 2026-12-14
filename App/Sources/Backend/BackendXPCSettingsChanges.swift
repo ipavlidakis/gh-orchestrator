@@ -18,7 +18,7 @@ final class BackendXPCSettingsChanges: Sendable {
     func record(from old: AppSettings, to new: AppSettings) {
         let previousConfiguration = BackendXPCConfiguration(old)
         let nextConfiguration = BackendXPCConfiguration(new)
-        let dashboardChanged = nextConfiguration.changesDashboard(from: previousConfiguration)
+        let dashboardChanged = nextConfiguration.changesDashboardListing(from: previousConfiguration)
         let notificationsChanged = nextConfiguration.changesNotifications(from: previousConfiguration)
         guard dashboardChanged || notificationsChanged else { return }
         let previous = previousConfiguration.notificationSubscriptions.map(\.settings)

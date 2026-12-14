@@ -40,9 +40,8 @@ struct BackendXPCConfiguration: Codable, Equatable, Sendable {
 
     var pollInterval: Int { AppSettings.clampPollingInterval(interval) }
 
-    func changesDashboard(from previous: Self) -> Bool {
-        category != previous.category || repositories != previous.repositories
-            || pageSize != previous.pageSize || pollInterval != previous.pollInterval
+    func changesDashboardListing(from previous: Self) -> Bool {
+        category != previous.category || repositories != previous.repositories || pageSize != previous.pageSize
     }
 
     func changesNotifications(from previous: Self) -> Bool {

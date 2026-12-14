@@ -215,6 +215,58 @@ final class BackendXPCSettingsLifecycleTests: XCTestCase {
         XCTAssertEqual(reconnectNotifications, readsAfterPageChange + 1)
     }
 
+    func testIntervalChangePreservesAHeldListingAndRefreshesAnIdleDashboard() async throws {
+        let fixture = try makeFixture()
+        defer { fixture.close() }
+        let (controller, store, service, transport, clocks) =
+            (fixture.controller, fixture.store, fixture.service, fixture.transport, fixture.clocks)
+        try await waitUntil {
+            let reads = await transport.notificationReads
+            return self.title(in: controller) == "Initial listing" && reads == 2
+        }
+        let generation = await service.generation
+
+        await transport.holdListing()
+        controller.dashboardModel.refresh()
+        try await waitUntil { await transport.listingIsHeld }
+        store.settings.pollingIntervalSeconds = 30
+        try await waitUntil {
+            let intervals = await clocks.dashboard.intervals
+            let pending = await clocks.dashboard.pendingCount
+            let notificationReads = await transport.notificationReads
+            return intervals == [.seconds(60), .seconds(30)] && pending == 1 && notificationReads == 4
+        }
+
+        await transport.releaseListing()
+        try await waitUntil { self.title(in: controller) == "Retired listing" && !controller.dashboardModel.isRefreshing }
+        let heldListingCount = await transport.listings
+        let heldGeneration = await service.generation
+        XCTAssertEqual(heldListingCount, 2)
+        XCTAssertEqual(heldGeneration, generation)
+
+        await clocks.dashboard.wake()
+        try await waitUntil {
+            let listings = await transport.listings
+            return listings == 3 && self.title(in: controller) == "Current listing" && !controller.dashboardModel.isRefreshing
+        }
+
+        store.settings.pollingIntervalSeconds = 45
+        try await waitUntil {
+            let listings = await transport.listings
+            let dashboardIntervals = await clocks.dashboard.intervals
+            let pending = await clocks.dashboard.pendingCount
+            let notificationIntervals = await clocks.notifications.intervals
+            return listings == 4 && !controller.dashboardModel.isRefreshing
+                && dashboardIntervals == [.seconds(60), .seconds(30), .seconds(30), .seconds(45)]
+                && pending == 1 && notificationIntervals == [.seconds(60), .seconds(30), .seconds(45)]
+        }
+        let idleGeneration = await service.generation
+        XCTAssertEqual(idleGeneration, generation)
+
+        await clocks.dashboard.wake()
+        try await waitUntil { await transport.listings == 5 }
+    }
+
     private struct PollClocks: Sendable {
         let dashboard = NotificationPollingSleeper()
         let notifications = NotificationPollingSleeper()
