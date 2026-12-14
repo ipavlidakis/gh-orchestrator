@@ -54,6 +54,7 @@ final class MenuBarDashboardModel {
     var retryingJobIDs = Set<Int>()
     var retryErrorMessagesByJobID: [Int: String] = [:]
     var refreshWarningMessage: String?
+    private(set) var accessWarningMessage: String?
     var lastRefreshedAt: Date?
 
     var isRefreshing: Bool {
@@ -135,6 +136,7 @@ final class MenuBarDashboardModel {
                     self.state = .idle
                     self.stateBeforeLoading = .idle
                     self.refreshWarningMessage = nil
+                    self.accessWarningMessage = nil
                 }
                 if repositoriesChanged || pollingIntervalChanged || categoryChanged {
                     self.refresh()
@@ -166,6 +168,7 @@ final class MenuBarDashboardModel {
         }
 
         self.authenticationState = authenticationState
+        accessWarningMessage = nil
         refresh()
     }
 
@@ -249,7 +252,7 @@ final class MenuBarDashboardModel {
 
         refreshTask = Task { [dataSource] in
             do {
-                let sections = try await dataSource.loadSections(
+                let result = try await dataSource.loadDashboard(
                     for: settings,
                     filter: filter
                 )
@@ -262,7 +265,7 @@ final class MenuBarDashboardModel {
                         return
                     }
 
-                    self.applyLoadedSections(sections)
+                    self.applyLoadedSections(result)
                 }
             } catch is CancellationError {
                 return
@@ -365,7 +368,8 @@ final class MenuBarDashboardModel {
         return normalized.isEmpty ? nil : normalized
     }
 
-    private func applyLoadedSections(_ sections: [RepositorySection]) {
+    private func applyLoadedSections(_ result: DashboardRefreshResult) {
+        let sections = result.sections
         lastRefreshedAt = Date()
         let visibleRepositoryIDs = Set(sections.map(\.repository.normalizedLookupKey))
         let visibleIDs = Set(
@@ -389,6 +393,7 @@ final class MenuBarDashboardModel {
         retryErrorMessagesByJobID = retryErrorMessagesByJobID.filter { visibleJobIDs.contains($0.key) }
 
         refreshWarningMessage = nil
+        accessWarningMessage = result.accessWarning
         state = sections.isEmpty ? .empty : .loaded(sections)
     }
 

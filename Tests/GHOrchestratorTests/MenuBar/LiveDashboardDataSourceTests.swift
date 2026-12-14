@@ -111,6 +111,34 @@ final class LiveDashboardDataSourceTests: XCTestCase {
         })
     }
 
+    func testDashboardShowsAvailablePullRequestsAndAccessWarning() async throws {
+        let warning = "This organization uses an IP allowlist."
+        let search = try partialSearchFixture(warning: warning)
+        let transport = AppGitHubFixtureTransport([
+            .init(search), .init(jobsFixture),
+            .init(searchFixture(reviewDecision: "APPROVED")),
+        ])
+        let model = MenuBarDashboardModel(
+            settingsStore: makeSettingsStore(AppSettings()),
+            dataSource: makeDataSource(transport: transport),
+            sleeper: DashboardFixturePollingSleeper(delay: nil),
+            authenticationState: .authenticated(username: "octocat")
+        )
+
+        try await waitUntil { model.lastRefreshedAt != nil }
+        guard case .loaded(let sections) = model.contentState else {
+            return XCTFail("Expected the accessible pull request")
+        }
+        XCTAssertEqual(sections.first?.pullRequests.map(\.number), [42])
+        XCTAssertEqual(model.accessWarningMessage, warning)
+        XCTAssertNil(model.refreshWarningMessage)
+        XCTAssertFalse(model.areDashboardFiltersDisabled)
+
+        model.refresh()
+        try await waitUntil { model.accessWarningMessage == nil }
+        XCTAssertNil(model.refreshWarningMessage)
+    }
+
     func testRerunPreservesTypedPermissionFailureAndCancellation() async throws {
         let denied = AppGitHubFixtureTransport([
             .init(#"{"message":"Resource not accessible"}"#, status: 403)
@@ -197,6 +225,20 @@ final class LiveDashboardDataSourceTests: XCTestCase {
           ]}}
         }]}}}
         """
+    }
+
+    private func partialSearchFixture(warning: String) throws -> String {
+        let fixture = Data(searchFixture(reviewDecision: "REVIEW_REQUIRED").utf8)
+        var envelope = try XCTUnwrap(JSONSerialization.jsonObject(with: fixture) as? [String: Any])
+        var data = try XCTUnwrap(envelope["data"] as? [String: Any])
+        var search = try XCTUnwrap(data["search"] as? [String: Any])
+        let nodes = try XCTUnwrap(search["nodes"] as? [Any])
+        search["nodes"] = [NSNull()] + nodes
+        search["issueCount"] = 2
+        data["search"] = search
+        envelope["data"] = data
+        envelope["errors"] = [["type": "FORBIDDEN", "path": ["search", "nodes", 0], "message": warning]]
+        return String(decoding: try JSONSerialization.data(withJSONObject: envelope), as: UTF8.self)
     }
 
     private let jobsFixture = """

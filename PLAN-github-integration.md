@@ -119,6 +119,18 @@ Each estimate is for one engineer. Land each phase after its acceptance checks p
 | File catalog, patch pages, revision reads, line comments, and viewed state | `PullRequestDetailService` | The typed diff, line comment, and viewed-state methods on `GitHubClient`. |
 | Startup and manual release checks | `GitHubReleaseUpdateChecker` | `latestPublicRelease`. The app selects the DMG and checksum. The installer downloads both assets. |
 
+### GC06: Handle inaccessible pull requests in dashboard results
+
+- status: `done`
+- owner: `codex-migration`
+- scope: Show accessible PRs when GitHub denies access to individual search results. Explain the missing results in the dashboard.
+- verification: A live refresh returned one accessible PR and five forbidden search rows. The fixed dashboard data source returned the accessible PR and the GitHub access warning.
+- tests: All 83 GitHubCore tests and 143 app tests in the final run passed. The app run excluded the 23 GC05 baseline failures. Tuist generation and signed build and launch passed.
+
+### Decision Log
+
+- The dashboard can display partial results when GitHub marks individual PR search rows as forbidden. It displays the access error. Notification reads require complete results to keep their baselines accurate.
+
 ### Roadmap
 
 1. **Build GitHubCore independently.** Add GitHub behavior and its tests to the new package. Leave the app on its current implementation. Prove the package builds outside this repository. Update the repo contract to document both packages during the transition.

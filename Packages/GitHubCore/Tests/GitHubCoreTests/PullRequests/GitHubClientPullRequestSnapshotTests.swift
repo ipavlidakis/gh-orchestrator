@@ -281,6 +281,68 @@ final class GitHubClientPullRequestSnapshotTests: XCTestCase {
         }
     }
 
+    func testAccessibleSearchKeepsAvailableRowsAcrossPages() async throws {
+        let transport = PullRequestQueuedHTTPTransport(results: [
+            .success(
+                data: try searchPage(
+                    repositories: ["outside/first"], hasNextPage: true, endCursor: "next",
+                    issueCount: 4, accessDeniedMessage: "This organization uses an IP allowlist."
+                ),
+                response: makePullRequestTestHTTPResponse(url: "https://api.github.example/graphql", statusCode: 200)
+            ),
+            .success(
+                data: try searchPage(
+                    repositories: ["outside/second"], issueCount: 4,
+                    accessDeniedMessage: "This organization uses an IP allowlist."
+                ),
+                response: makePullRequestTestHTTPResponse(url: "https://api.github.example/graphql", statusCode: 200)
+            ),
+        ])
+        let client = makePullRequestTestClient(transport: transport)
+
+        let result = try await client.listAccessiblePullRequestSnapshots(for: [], scope: .mine, queryLimits: fixtureQueryLimits)
+
+        XCTAssertEqual(result.snapshots.map(\.repository.fullName), ["outside/first", "outside/second"])
+        XCTAssertEqual(result.accessMessages, ["This organization uses an IP allowlist."])
+        let requests = await transport.recordedRequests()
+        let payloads = try requests.map { try JSONDecoder().decode(PullRequestGraphQLPayload.self, from: XCTUnwrap($0.httpBody)) }
+        XCTAssertEqual(payloads.map(\.variables.cursor), [nil, "next"])
+    }
+
+    func testStrictSearchPreservesForbiddenErrorWhenAResultIsNull() async throws {
+        let client = makeClient(results: [.success(
+            data: try searchPage(repositories: ["outside/first"], accessDeniedMessage: "Access restricted."),
+            response: makePullRequestTestHTTPResponse(url: "https://api.github.example/graphql", statusCode: 200)
+        )])
+
+        do {
+            _ = try await client.listPullRequestSnapshots(for: [], scope: .mine, queryLimits: fixtureQueryLimits)
+            XCTFail("The strict search requires complete results")
+        } catch let error as PullRequestSnapshotServiceError {
+            XCTAssertEqual(error, .requestFailed(
+                message: "Access restricted.",
+                underlying: .graphQLRequestFailed(messages: ["Access restricted."])
+            ))
+        }
+    }
+
+    func testAccessibleSearchPreservesQueryFailureWhenSearchDataIsNull() async throws {
+        let client = makeClient(results: [.success(
+            data: Data(#"{"errors":[{"type":"RATE_LIMITED","path":["search"],"message":"API rate limit exceeded."}],"data":{"search":null}}"#.utf8),
+            response: makePullRequestTestHTTPResponse(url: "https://api.github.example/graphql", statusCode: 200)
+        )])
+
+        do {
+            _ = try await client.listAccessiblePullRequestSnapshots(for: [], scope: .mine, queryLimits: fixtureQueryLimits)
+            XCTFail("A query failure must not appear as partial access")
+        } catch let error as PullRequestSnapshotServiceError {
+            XCTAssertEqual(error, .requestFailed(
+                message: "API rate limit exceeded.",
+                underlying: .graphQLRequestFailed(messages: ["API rate limit exceeded."])
+            ))
+        }
+    }
+
     func testGlobalSearchRejectsMissingAndRepeatedPaginationCursors() async throws {
         for cursor in [nil, "", "repeated"] as [String?] {
             let page = try searchPage(repositories: ["outside/first"], hasNextPage: true, endCursor: cursor, issueCount: 2)
@@ -377,23 +439,29 @@ final class GitHubClientPullRequestSnapshotTests: XCTestCase {
         repositories: [String],
         hasNextPage: Bool = false,
         endCursor: String? = nil,
-        issueCount: Int? = nil
+        issueCount: Int? = nil,
+        accessDeniedMessage: String? = nil
     ) throws -> Data {
         let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: try pullRequestFixture(named: "approved_pr")) as? [String: Any])
         let data = try XCTUnwrap(fixture["data"] as? [String: Any])
         let search = try XCTUnwrap(data["search"] as? [String: Any])
         let template = try XCTUnwrap((search["nodes"] as? [[String: Any]])?.first)
-        let nodes = repositories.map { repository -> [String: Any] in
+        var nodes: [Any] = repositories.map { repository -> [String: Any] in
             var node = template
             node["repository"] = ["nameWithOwner": repository]
             node["url"] = "https://github.com/\(repository)/pull/13152"
             return node
         }
-        return try JSONSerialization.data(withJSONObject: ["data": ["search": [
+        if accessDeniedMessage != nil { nodes.insert(NSNull(), at: 0) }
+        var envelope: [String: Any] = ["data": ["search": [
             "nodes": nodes,
-            "issueCount": issueCount ?? repositories.count,
+            "issueCount": issueCount ?? nodes.count,
             "pageInfo": ["hasNextPage": hasNextPage, "endCursor": endCursor.map { $0 as Any } ?? NSNull()]
-        ]]])
+        ]]]
+        if let message = accessDeniedMessage {
+            envelope["errors"] = [["type": "FORBIDDEN", "path": ["search", "nodes", 0], "message": message]]
+        }
+        return try JSONSerialization.data(withJSONObject: envelope)
     }
 
     private func makeClient(

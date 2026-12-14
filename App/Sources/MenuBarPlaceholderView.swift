@@ -351,15 +351,19 @@ struct MenuBarPlaceholderView: View {
     @ViewBuilder
     private var content: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if showsStaleContentWarning, let message = model.refreshWarningMessage {
-                RefreshWarningBanner(message: message)
+            if showsRefreshWarning {
+                if let message = model.refreshWarningMessage {
+                    RefreshWarningBanner(title: "Refresh failed", message: "Showing the last loaded dashboard state. \(message)")
+                } else if let message = model.accessWarningMessage {
+                    RefreshWarningBanner(title: "Some pull requests are unavailable", message: message)
+                }
             }
             
             contentBody
         }
     }
     
-    private var showsStaleContentWarning: Bool {
+    private var showsRefreshWarning: Bool {
         switch model.contentState {
         case .loaded, .empty:
             return true
@@ -399,10 +403,17 @@ struct MenuBarPlaceholderView: View {
             )
             
         case .empty:
-            StateMessageView(
-                title: "No open pull requests",
-                message: "No open pull requests match this category and repository filter."
-            )
+            if model.accessWarningMessage == nil {
+                StateMessageView(
+                    title: "No open pull requests",
+                    message: "No open pull requests match this category and repository filter."
+                )
+            } else {
+                StateMessageView(
+                    title: "No accessible pull requests",
+                    message: "No accessible pull requests match this category and repository filter."
+                )
+            }
             
         case .authFailure(let message):
             StateMessageView(
@@ -463,6 +474,7 @@ struct MenuBarPlaceholderView: View {
 }
 
 private struct RefreshWarningBanner: View {
+    let title: String
     let message: String
     
     var body: some View {
@@ -473,10 +485,10 @@ private struct RefreshWarningBanner: View {
                 .padding(.top, 1)
             
             VStack(alignment: .leading, spacing: 2) {
-                Text("Refresh failed")
+                Text(title)
                     .font(.caption.weight(.semibold))
                 
-                Text("Showing the last loaded dashboard state. \(message)")
+                Text(message)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(3)
@@ -485,6 +497,7 @@ private struct RefreshWarningBanner: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .help(message)
     }
 }
 
