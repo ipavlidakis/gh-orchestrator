@@ -92,6 +92,13 @@ Each estimate is for one engineer. Land each phase after its acceptance checks p
 - verification: All 80 GitHubCore tests and 131 existing core tests passed. DocC built with warnings treated as errors. A separate CLI built against a copy of the package and used one client to read pull requests, workflows, and a public release with fixture responses. Tuist generation and the macOS app build passed.
 - review: Verified that the client exposes the existing operations directly. The Actions tests cover account switches, different page limits on the same client, and a retry after an incomplete GraphQL job response.
 
+### GC04: Document package setup and usage
+
+- status: `done`
+- owner: `codex-main`
+- scope: Document how a separate Swift package can import GitHubCore and use the public facade.
+- verification: The README's manifest and CLI source built verbatim against a separate copy of the package. All 80 GitHubCore tests passed.
+
 ### Roadmap
 
 1. **Build GitHubCore independently.** Add GitHub behavior and its tests to the new package. Leave the app on its current implementation. Prove the package builds outside this repository. Update the repo contract to document both packages during the transition.
