@@ -90,7 +90,7 @@ let project = Project(
             ]),
             sources: [
                 "App/Sources/**", "XPC/Shared/**", "Tests/XPCTransportProof/**",
-                "XPC/Service/BackendXPCEndpoint.swift", "XPC/Service/BackendXPCServiceRuntime.swift"
+                .glob("XPC/Service/BackendXPC*.swift", excluding: ["XPC/Service/BackendXPCListener.swift"])
             ],
             resources: ["App/Resources/**"],
             dependencies: [
@@ -122,8 +122,15 @@ let project = Project(
                 "XPCSigningTeamIdentifier": "$(DEVELOPMENT_TEAM)",
                 "XPCService": ["ServiceType": "Application"]
             ]),
-            sources: ["XPC/Service/**", "XPC/Shared/**"],
-            dependencies: [.package(product: "GitHubCore")],
+            sources: [
+                "XPC/Service/**", "XPC/Shared/**",
+                "App/Sources/ActionsChecks/ActionsCheckProviding.swift",
+                "App/Sources/Backend/PullRequests/PRCommentConfirmation+Matching.swift",
+                "App/Sources/Backend/PullRequests/PullRequest*.swift",
+                "App/Sources/Backend/Settings/GitHubCoreSettingsService.swift",
+                "App/Sources/ObservedRepository+GitHubCore.swift"
+            ],
+            dependencies: [.package(product: "GitHubCore"), .package(product: "GHOrchestratorCore")],
             settings: .settings(
                 base: [
                     "CURRENT_PROJECT_VERSION": "1",

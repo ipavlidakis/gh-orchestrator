@@ -1,5 +1,5 @@
 /// An inline review conversation and its location in the pull request diff.
-public struct PRThread: Decodable, Identifiable, Sendable {
+public struct PRThread: Codable, Equatable, Identifiable, Sendable {
     public let id: String
     public let path: String
     public let line: Int?

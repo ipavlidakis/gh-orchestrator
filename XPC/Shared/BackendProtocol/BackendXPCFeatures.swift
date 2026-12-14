@@ -17,6 +17,10 @@ enum BackendXPCFailure: Error, Codable, Equatable, Sendable {
     case capacityExceeded
     case alreadySubmitted
     case uncertain(command: UUID)
+    case viewer(BackendXPCViewerFailure)
+    case dashboard(BackendXPCDashboardFailure)
+    case settings(BackendXPCSettingsFailure)
+    case actions(BackendXPCActionsFailure)
 }
 
 struct BackendXPCPage<Item: Codable & Equatable & Sendable>: Codable, Equatable, Sendable {
@@ -118,10 +122,17 @@ enum BackendXPCRead: Codable, Equatable, Sendable {
     case jobLog(BackendXPCReference, job: BackendXPCActionDetails, offset: Int)
     case repositories(after: String?)
     case confirmComment(BackendXPCReference, confirmation: PRCommentConfirmation)
+    case viewer(BackendXPCViewerRead)
+    case dashboard(BackendXPCDashboardRead)
+    case settings(BackendXPCSettingsRead)
+    case actionsFeature(BackendXPCActionsRead)
 
     var reference: BackendXPCReference? {
         switch self {
-        case .repositories: nil
+        case .repositories, .viewer, .settings: nil
+        case .dashboard(let read): read.reference
+        case .actionsFeature(.details(.dashboard(let reference), _)): reference
+        case .actionsFeature: nil
         case .summary(let reference), .conversation(let reference, _), .checks(let reference, _),
              .files(let reference, _), .patch(let reference, _, _, _, _), .actions(let reference, _),
              .jobLog(let reference, _, _), .confirmComment(let reference, _): reference
@@ -130,6 +141,10 @@ enum BackendXPCRead: Codable, Equatable, Sendable {
 
     func accepts(_ value: BackendXPCReadResult) -> Bool {
         switch (self, value) {
+        case (.viewer(let read), .viewer(let result)): read.accepts(result)
+        case (.dashboard(let read), .dashboard(let result)): read.accepts(result)
+        case (.settings(let read), .settings(let result)): read.accepts(result)
+        case (.actionsFeature(let read), .actionsFeature(let result)): read.accepts(result)
         case (.summary(let reference), .summary(let value)):
             value.head == reference.head && reference.base.map { $0 == value.base } != false
         case (.files(let reference, _), .files(let value)):
@@ -164,29 +179,45 @@ enum BackendXPCReadResult: Codable, Equatable, Sendable {
     case jobLog(BackendXPCLogChunk)
     case repositories(BackendXPCPage<BackendXPCRepository>)
     case confirmedComment(BackendXPCComment?)
+    case viewer(BackendXPCViewerReadResult)
+    case dashboard(BackendXPCDashboardReadResult)
+    case settings(BackendXPCSettingsReadResult)
+    case actionsFeature(BackendXPCActionsReadResult)
 }
 
 enum BackendXPCWrite: Codable, Equatable, Sendable {
     case addComment(BackendXPCReference, body: String)
     case setFileViewed(BackendXPCReference, revision: BackendXPCDiffRevision, path: String, viewed: Bool)
     case rerunFailedJob(BackendXPCReference, job: BackendXPCActionDetails)
+    case viewer(BackendXPCViewerWrite)
+    case dashboard(BackendXPCDashboardWrite)
+    case actionsFeature(BackendXPCActionsWrite)
 
-    var reference: BackendXPCReference {
+    var reference: BackendXPCReference? {
         switch self {
         case .addComment(let reference, _), .setFileViewed(let reference, _, _, _), .rerunFailedJob(let reference, _): reference
+        case .viewer: nil
+        case .dashboard(let write): write.reference
+        case .actionsFeature(let write): write.reference
         }
     }
 
     var invalidation: BackendXPCScope {
         switch self {
-        case .addComment, .setFileViewed: .pullRequest(reference.address)
-        case .rerunFailedJob: .actions(reference.address)
+        case .addComment(let reference, _), .setFileViewed(let reference, _, _, _): .pullRequest(reference.address)
+        case .rerunFailedJob(let reference, _): .actions(reference.address)
+        case .viewer(let write): write.invalidation
+        case .dashboard(let write): write.invalidation
+        case .actionsFeature(let write): write.invalidation
         }
     }
 
     func accepts(_ value: BackendXPCWriteResult) -> Bool {
         switch (self, value) {
         case (.addComment, .comment), (.setFileViewed, .fileViewed), (.rerunFailedJob, .rerunAccepted): true
+        case (.viewer(let write), .viewer(let result)): write.accepts(result)
+        case (.dashboard(let write), .dashboard(let result)): write.accepts(result)
+        case (.actionsFeature(let write), .actionsFeature(let result)): write.accepts(result)
         default: false
         }
     }
@@ -196,4 +227,7 @@ enum BackendXPCWriteResult: Codable, Equatable, Sendable {
     case comment(BackendXPCComment)
     case fileViewed
     case rerunAccepted
+    case viewer(BackendXPCViewerWriteResult)
+    case dashboard(BackendXPCDashboardWriteResult)
+    case actionsFeature(BackendXPCActionsWriteResult)
 }

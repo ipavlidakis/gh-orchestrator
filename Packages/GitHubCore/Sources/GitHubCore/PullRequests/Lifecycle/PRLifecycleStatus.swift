@@ -1,7 +1,7 @@
 /// GitHub's current lifecycle state and viewer capabilities for a pull request.
-public struct PRLifecycleStatus: Decodable, Sendable {
+public struct PRLifecycleStatus: Codable, Equatable, Sendable {
     /// The open, closed, or merged state of a pull request.
-    public enum State: String, Decodable, Sendable {
+    public enum State: String, Codable, Equatable, Sendable {
         case open = "OPEN"
         case closed = "CLOSED"
         case merged = "MERGED"

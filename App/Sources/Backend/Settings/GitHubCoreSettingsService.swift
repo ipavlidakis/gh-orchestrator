@@ -99,7 +99,7 @@ struct GitHubCoreSettingsService: RepositoryListing, ActionsWorkflowListing, Act
         )
     }
 
-    private struct InvalidRepositoryError: LocalizedError {
+    struct InvalidRepositoryError: LocalizedError {
         let name: String
 
         var errorDescription: String? { "Invalid GitHub repository: \(name)." }

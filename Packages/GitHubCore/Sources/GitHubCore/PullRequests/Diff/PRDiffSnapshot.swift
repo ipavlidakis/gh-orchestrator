@@ -1,5 +1,5 @@
 /// One page of changed files for a particular base and head revision.
-public struct PRDiffSnapshot: Decodable, Sendable {
+public struct PRDiffSnapshot: Codable, Equatable, Sendable {
     public let id: String
     public let baseRefOid: String
     public let headRefOid: String

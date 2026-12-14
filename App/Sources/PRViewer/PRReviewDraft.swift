@@ -15,7 +15,7 @@ final class PRReviewDraft {
     var event = PRReviewEvent.comment
     var body = ""
     var annotations: [PRReviewAnnotation] = []
-    var uncertain: PRReviewUnconfirmed?
+    var uncertain: PullRequestReviewPending?
     var requiresRefresh = false
     var error: String?
     var postedReview: PostedReview?

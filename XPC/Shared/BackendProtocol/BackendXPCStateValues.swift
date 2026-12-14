@@ -68,6 +68,7 @@ struct BackendXPCDashboardWarning: Codable, Equatable, Sendable {
     let index: Int
     let address: BackendXPCAddress?
     let field: Field?
+    var message: String? = nil
 }
 
 struct BackendXPCThrottle: Codable, Equatable, Sendable {

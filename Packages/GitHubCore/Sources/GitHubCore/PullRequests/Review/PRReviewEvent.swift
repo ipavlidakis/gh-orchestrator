@@ -1,5 +1,5 @@
 /// The outcome to submit for a formal pull request review.
-public enum PRReviewEvent: String, CaseIterable, Sendable, Encodable {
+public enum PRReviewEvent: String, Codable, CaseIterable, Sendable {
     /// Leave review feedback without a verdict.
     case comment = "COMMENT"
     /// Approve the reviewed commit.

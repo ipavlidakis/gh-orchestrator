@@ -1,7 +1,7 @@
 import Foundation
 
 /// A pull request comment with its author, review reference, and viewer permissions.
-public struct PRComment: Decodable, Identifiable, Equatable, Sendable {
+public struct PRComment: Codable, Identifiable, Equatable, Sendable {
     public let id: String
     public let body: String
     public let bodyHTML: String?
@@ -14,7 +14,7 @@ public struct PRComment: Decodable, Identifiable, Equatable, Sendable {
     public let viewerCanUpdate: Bool?
     public let lastEditedAt: Date?
     let pullRequest: PullRequestReference?
-    struct PullRequestReference: Decodable, Equatable, Sendable { let id: String }
+    struct PullRequestReference: Codable, Equatable, Sendable { let id: String }
 
     /// The Markdown and edit time to bind to a draft.
     public var editVersion: PRCommentVersion { PRCommentVersion(body: body, lastEditedAt: lastEditedAt) }
@@ -24,7 +24,7 @@ public struct PRComment: Decodable, Identifiable, Equatable, Sendable {
     public var reactionGroups: [PRReactionGroup]?
 
     /// The GitHub node ID of the review associated with a comment.
-    public struct ReviewReference: Decodable, Equatable, Sendable {
+    public struct ReviewReference: Codable, Equatable, Sendable {
         public let id: String
     }
 }

@@ -1,7 +1,7 @@
 import Foundation
 
 /// A listed pull request revision no longer authorizes publishing its dashboard details.
-public enum DashboardDetailError: LocalizedError, Equatable, Sendable {
+public enum DashboardDetailError: String, Codable, LocalizedError, Equatable, Sendable {
     /// GitHub is reporting a different current head.
     case changedHead
     /// The listed row did not include a usable head commit ID.

@@ -1,7 +1,7 @@
 import Foundation
 
 /// A pull request timeline entry representing a comment, review, commit, or event.
-public struct PRActivity: Decodable, Identifiable, Equatable, Sendable {
+public struct PRActivity: Codable, Identifiable, Equatable, Sendable {
     public let id: String
     public let kind: String
     public let body: String
@@ -25,7 +25,7 @@ public struct PRActivity: Decodable, Identifiable, Equatable, Sendable {
     public var reactionGroups: [PRReactionGroup]?
 
     private enum CodingKeys: String, CodingKey { case id, __typename, body, bodyHTML, url, createdAt, submittedAt, author, actor, state, commit, comments, viewerCanReact, reactionGroups, viewerDidAuthor, viewerCanDelete, viewerCanUpdate, lastEditedAt }
-    private struct ReviewComments: Decodable { let totalCount: Int }
+    private struct ReviewComments: Codable { let totalCount: Int }
     private struct Commit: Decodable {
         let oid: String
         let messageHeadline: String
@@ -65,6 +65,26 @@ public struct PRActivity: Decodable, Identifiable, Equatable, Sendable {
         lastEditedAt = try c.decodeIfPresent(Date.self, forKey: .lastEditedAt)
         viewerCanReact = try c.decodeIfPresent(Bool.self, forKey: .viewerCanReact)
         reactionGroups = try c.decodeIfPresent([PRReactionGroup].self, forKey: .reactionGroups)
+    }
+
+    /// Encodes the normalized timeline entry, including review counts and viewer permissions.
+    public func encode(to encoder: any Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(id, forKey: .id)
+        try values.encode(kind, forKey: .__typename)
+        try values.encode(body, forKey: .body)
+        try values.encodeIfPresent(bodyHTML, forKey: .bodyHTML)
+        try values.encodeIfPresent(url, forKey: .url)
+        try values.encode(createdAt, forKey: .createdAt)
+        try values.encodeIfPresent(author, forKey: .author)
+        try values.encodeIfPresent(state, forKey: .state)
+        try values.encodeIfPresent(reviewCommentCount.map { ReviewComments(totalCount: $0) }, forKey: .comments)
+        try values.encodeIfPresent(viewerDidAuthor, forKey: .viewerDidAuthor)
+        try values.encodeIfPresent(viewerCanDelete, forKey: .viewerCanDelete)
+        try values.encodeIfPresent(viewerCanUpdate, forKey: .viewerCanUpdate)
+        try values.encodeIfPresent(lastEditedAt, forKey: .lastEditedAt)
+        try values.encodeIfPresent(viewerCanReact, forKey: .viewerCanReact)
+        try values.encodeIfPresent(reactionGroups, forKey: .reactionGroups)
     }
 
     /// Creates a top-level timeline entry from a newly posted issue comment.

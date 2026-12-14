@@ -1,5 +1,5 @@
 /// The pagination metadata for a pull request's GraphQL connection.
-public struct PRPageInfo: Decodable, Equatable, Sendable {
+public struct PRPageInfo: Codable, Equatable, Sendable {
     public let hasNextPage: Bool
     public let endCursor: String?
 

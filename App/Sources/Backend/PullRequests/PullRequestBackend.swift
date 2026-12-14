@@ -3,15 +3,18 @@ import GitHubCore
 /// A window's feature service, created by the backend from its shared runtime.
 actor PullRequestBackend: PullRequestDetailLoading, PullRequestDiffLoading {
     private let client: GitHubClient
+    private let pinsWindowSession: Bool
     private var scopedClient: GitHubClient?
 
-    init(client: GitHubClient) {
+    init(client: GitHubClient, pinsWindowSession: Bool = true) {
         self.client = client
+        self.pinsWindowSession = pinsWindowSession
     }
 
     private func sessionClient() async throws -> GitHubClient {
         if let scopedClient { return scopedClient }
         let pinned = try await client.authenticatedSessionClient()
+        guard pinsWindowSession else { return pinned }
         // The first successful binding belongs to the window for its lifetime.
         if let scopedClient { return scopedClient }
         scopedClient = pinned
@@ -153,6 +156,11 @@ extension PullRequestBackend: PullRequestReviewSubmitting {
         try await sessionClient().submitPullRequestReview(address, request: request)
     }
 
+    func confirmReview(_ attempt: PullRequestReviewPending) async throws -> PRActivity? {
+        guard case .inProcess(let attempt) = attempt else { return nil }
+        return try await confirmReview(attempt)
+    }
+
     func confirmReview(_ attempt: PRReviewUnconfirmed) async throws -> PRActivity? {
         try await read { try await $0.confirmPullRequestReview(attempt) }
     }
@@ -178,9 +186,10 @@ extension PullRequestBackend: PullRequestLifecycleEditing {
 
 extension PullRequestBackend: ActionsCheckProviding {
     func loadActionsCheckDetails(
-        for revision: DashboardPullRequestRevision, target: ActionsCheckTarget
+        for revision: PullRequestActionsRevision, target: ActionsCheckTarget
     ) async throws -> ActionsCheckDetails {
-        try await read { try await $0.loadActionsCheckDetails(for: revision, target: target) }
+        guard case .inProcess(let stamp) = revision else { throw BackendXPCFailure.staleReference }
+        return try await read { try await $0.loadActionsCheckDetails(for: stamp, target: target) }
     }
 
     func loadActionsJobLog(for details: ActionsCheckDetails) async throws -> ActionsJobLog {

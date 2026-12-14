@@ -5,6 +5,11 @@ import Foundation
 public struct PRWriteUnconfirmed: LocalizedError, Sendable {
     let reason: String?
 
+    /// Carries an uncertain write outcome across a transport boundary.
+    public init(reason: String? = nil) {
+        self.reason = reason
+    }
+
     public var errorDescription: String? {
         ["GitHub did not confirm this action. Check the current state on GitHub before trying again.", reason]
             .compactMap { $0 }.joined(separator: " ")

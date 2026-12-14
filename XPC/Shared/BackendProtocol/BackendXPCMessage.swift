@@ -1,7 +1,7 @@
 import Foundation
 
 enum BackendXPCCapability: String, Codable, Hashable, Sendable, CaseIterable {
-    case scopedState, dashboard, pullRequests, actions, repositories
+    case scopedState, dashboard, pullRequests, actions, repositories, readTransfers
 }
 
 struct BackendXPCVersionRange: Codable, Equatable, Sendable {
@@ -50,6 +50,7 @@ enum BackendXPCOperation: Codable, Sendable {
     case unsubscribe(UUID)
     case cancel(UUID)
     case retireAccount(UUID)
+    case readTransferChunk(UUID, offset: Int)
     case refresh(BackendXPCDashboardCategory, generation: BackendXPCGeneration)
     case read(BackendXPCRead, generation: BackendXPCGeneration)
     case write(BackendXPCWrite, generation: BackendXPCGeneration)
@@ -57,9 +58,11 @@ enum BackendXPCOperation: Codable, Sendable {
     var capability: BackendXPCCapability? {
         switch self {
         case .subscribe, .next, .unsubscribe, .retireAccount: .scopedState
-        case .refresh: .dashboard
-        case .read(.actions, _), .read(.jobLog, _), .write(.rerunFailedJob, _): .actions
-        case .read(.repositories, _): .repositories
+        case .refresh, .read(.dashboard, _), .write(.dashboard, _): .dashboard
+        case .read(.actions, _), .read(.jobLog, _), .write(.rerunFailedJob, _),
+             .read(.actionsFeature, _), .write(.actionsFeature, _): .actions
+        case .read(.repositories, _), .read(.settings, _): .repositories
+        case .readTransferChunk: .readTransfers
         case .read, .write: .pullRequests
         case .cancel: nil
         }
@@ -90,6 +93,8 @@ enum BackendXPCResult: Codable, Equatable, Sendable {
     case written(BackendXPCWriteResult, generation: BackendXPCGeneration)
     case acknowledged
     case failed(BackendXPCFailure)
+    case readTransfer(BackendXPCReadTransfer)
+    case readTransferChunk(Data)
 }
 
 enum BackendXPCCodec {

@@ -29,7 +29,7 @@ actor BackendXPCState {
         let credential: BackendXPCSessionContext
     }
 
-    nonisolated let incarnation = UUID()
+    nonisolated let incarnation: UUID
     private(set) var generation = BackendXPCGeneration()
     private var signedIn = false
     private let runtime: any BackendXPCFeatureRuntime
@@ -50,11 +50,13 @@ actor BackendXPCState {
     private let writeLimit = 16_384
 
     init(
-        runtime: any BackendXPCFeatureRuntime, historyLimit: Int = 64, requiresSessionInstallation: Bool = false
+        runtime: any BackendXPCFeatureRuntime, historyLimit: Int = 64, requiresSessionInstallation: Bool = false,
+        incarnation: UUID = UUID()
     ) {
         self.runtime = runtime
         self.historyLimit = min(max(1, historyLimit), 64)
         self.requiresSessionInstallation = requiresSessionInstallation
+        self.incarnation = incarnation
     }
 
     func attach(_ connection: UUID) throws {
@@ -286,7 +288,7 @@ actor BackendXPCState {
                 guard expected == generation else { return .failed(.staleGeneration) }
                 guard signedIn else { return .failed(.signedOut) }
                 return try await perform(request, connection: connection, generation: expected)
-            case .retireAccount:
+            case .retireAccount, .readTransferChunk:
                 return .failed(.invalidMessage)
             }
         } catch let failure as BackendXPCFailure {
@@ -415,6 +417,12 @@ actor BackendXPCState {
             }
         } catch let failure as BackendXPCFailure {
             return .failed(failure)
+        } catch let failure as BackendXPCDashboardFailure {
+            return .failed(.dashboard(failure))
+        } catch let failure as BackendXPCSettingsFailure {
+            return .failed(.settings(failure))
+        } catch let failure as BackendXPCActionsFailure {
+            return .failed(.actions(failure))
         } catch {
             if request.operation.isWrite { return .failed(.uncertain(command: request.id)) }
             return .failed(error is CancellationError ? .cancelled : .unavailable)

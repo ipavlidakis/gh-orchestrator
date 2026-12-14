@@ -19,7 +19,11 @@ struct BackendXPCSeal: Sendable {
     }
 
     func encode<Value: Encodable>(_ value: Value, as direction: Direction) throws -> Data {
-        let data = try BackendXPCCodec.encode(value)
+        try seal(BackendXPCCodec.encode(value), as: direction)
+    }
+
+    func seal(_ data: Data, as direction: Direction) throws -> Data {
+        guard data.count <= BackendXPCCodec.maximumMessageBytes else { throw BackendXPCFailure.responseTooLarge }
         return try ChaChaPoly.seal(data, using: key, authenticating: Data(direction.rawValue.utf8)).combined
     }
 

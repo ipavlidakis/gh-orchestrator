@@ -10,7 +10,7 @@ public protocol ActionsInsightsLoading: Sendable {
     ) async throws -> ActionsInsightsDashboard
 }
 
-public struct ActionsInsightsDashboard: Equatable, Sendable {
+public struct ActionsInsightsDashboard: Codable, Equatable, Sendable {
     public let dateInterval: DateInterval
     public let summary: ActionsInsightsSummary
     public let dataPoints: [ActionsInsightsDataPoint]
@@ -32,7 +32,7 @@ public struct ActionsInsightsDashboard: Equatable, Sendable {
     }
 }
 
-public struct ActionsInsightsSummary: Equatable, Sendable {
+public struct ActionsInsightsSummary: Codable, Equatable, Sendable {
     public let totalCount: Int
     public let successCount: Int
     public let failureCount: Int
@@ -67,7 +67,7 @@ public struct ActionsInsightsSummary: Equatable, Sendable {
     }
 }
 
-public struct ActionsInsightsDataPoint: Equatable, Identifiable, Sendable {
+public struct ActionsInsightsDataPoint: Codable, Equatable, Identifiable, Sendable {
     public var id: Date { date }
 
     public let date: Date

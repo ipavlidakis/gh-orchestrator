@@ -1,7 +1,7 @@
 import Foundation
 
 /// A pull request lifecycle action or comment edit that failed preflight.
-public enum PRActionRejection: LocalizedError, Equatable, Sendable {
+public enum PRActionRejection: LocalizedError, Codable, Equatable, Sendable {
     case staleLifecycle
     case unavailableLifecycle
     case unavailableComment

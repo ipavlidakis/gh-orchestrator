@@ -21,9 +21,9 @@ final class PRViewerModel {
     private(set) var threads: [PRThread] = [] { didSet { threadRevision += 1 } }
     private(set) var threadRevision = 0
     private(set) var checks: [PRCheck] = []
-    private(set) var actionsCheckRevision: DashboardPullRequestRevision?
-    var actionsCheckProvider: (any ActionsCheckProviding<DashboardPullRequestRevision>)? {
-        service as? any ActionsCheckProviding<DashboardPullRequestRevision>
+    private(set) var actionsCheckRevision: PullRequestActionsRevision?
+    var actionsCheckProvider: (any ActionsCheckProviding<PullRequestActionsRevision>)? {
+        service as? any ActionsCheckProviding<PullRequestActionsRevision>
     }
     private(set) var rows: [PRViewerRow] = []
     private(set) var revision = 0
@@ -232,7 +232,7 @@ final class PRViewerModel {
 
     func loadChecks() { loadChecks(refresh: refreshReads.contains("Checks") || checkPages == 0) }
 
-    func reloadActionsChecks(for revision: DashboardPullRequestRevision) {
+    func reloadActionsChecks(for revision: PullRequestActionsRevision) {
         guard actionsCheckRevision == revision else { return }
         loadChecks(refresh: true, invalidate: false)
     }
@@ -262,7 +262,7 @@ final class PRViewerModel {
         let cursor: String?
         let pages: Int
         let head: String?
-        let actionsRevision: DashboardPullRequestRevision?
+        let actionsRevision: PullRequestActionsRevision?
         let replaces: Bool
     }
 
@@ -271,7 +271,7 @@ final class PRViewerModel {
         var revision = actionsCheckRevision
         do {
             let (nodes, cursor, pages) = try await readPages(after: after, limit: limit) { cursor in
-                let result = try await service.checks(address, after: cursor)
+                let result = try await service.viewerChecks(address, after: cursor)
                 if cursor == nil {
                     head = result.headRefOid
                     revision = result.actionsRevision
@@ -283,7 +283,7 @@ final class PRViewerModel {
             return CheckPages(nodes: nodes, cursor: cursor, pages: pages, head: head,
                               actionsRevision: revision, replaces: after == nil)
         } catch is CheckHeadChanged {
-            let result = try await service.checks(address, after: nil)
+            let result = try await service.viewerChecks(address, after: nil)
             let cursor = try result.checks.pageInfo.nextCursor()
             return CheckPages(nodes: result.checks.nodes, cursor: cursor, pages: 1, head: result.headRefOid,
                               actionsRevision: result.actionsRevision, replaces: true)
@@ -834,8 +834,10 @@ extension PRViewerModel {
         reviewDraft.error = nil
         request(Self.reviewRequestKey, onFailure: { [self] error in
             reviewDraft.error = error.localizedDescription
-            if let uncertain = error as? PRReviewUnconfirmed {
+            if let uncertain = error as? PullRequestReviewPending {
                 reviewDraft.uncertain = uncertain
+            } else if let uncertain = error as? PRReviewUnconfirmed {
+                reviewDraft.uncertain = .inProcess(uncertain)
             } else if error as? PRReviewRejection == .staleRevision {
                 reviewDraft.requiresRefresh = true
             } else if error is GitHubAPIClientError || error is PRReviewRejection {

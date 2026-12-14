@@ -1,5 +1,5 @@
 /// A request for an individual or team to review a pull request.
-public struct PRReviewRequest: Decodable, Identifiable, Sendable {
+public struct PRReviewRequest: Codable, Equatable, Identifiable, Sendable {
     public let id: String
     /// The requested account, when GitHub includes one and the request is for an individual.
     public let requestedReviewer: PRReviewer?
@@ -20,6 +20,18 @@ public struct PRReviewRequest: Decodable, Identifiable, Sendable {
         } else {
             isTeam = false
             requestedReviewer = nil
+        }
+    }
+
+    /// Encodes team requests and individual review requests using their distinct shapes.
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        if isTeam {
+            var reviewer = container.nestedContainer(keyedBy: ReviewerKeys.self, forKey: .requestedReviewer)
+            try reviewer.encode("Team", forKey: .type)
+        } else {
+            try container.encodeIfPresent(requestedReviewer, forKey: .requestedReviewer)
         }
     }
 }

@@ -1,7 +1,7 @@
 /// A transient plain-text preview of a GitHub Actions job log.
-public struct ActionsJobLog: Sendable {
+public struct ActionsJobLog: Codable, Equatable, Sendable {
     /// The part of the log shown when the full log exceeds a preview limit.
-    public enum Truncation: Equatable, Sendable {
+    public enum Truncation: String, Codable, Equatable, Sendable {
         case beginning
         case end
     }

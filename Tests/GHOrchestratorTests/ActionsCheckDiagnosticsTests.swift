@@ -122,7 +122,7 @@ final class ActionsCheckDiagnosticsTests: XCTestCase {
         _ = try await backend.client.latestPublicRelease(in: address.repository)
         let service = PullRequestBackend(client: backend.client)
         let revision = try await service.checks(address, after: nil).actionsRevision
-        let panel = ActionsCheckPanelModel(provider: service, revision: try XCTUnwrap(revision), target: .run(id: 99))
+        let panel = ActionsCheckPanelModel(provider: service, revision: .inProcess(try XCTUnwrap(revision)), target: .run(id: 99))
         await panel.loadDetails()
         await transport.holdRetryResponse()
         defer { Task { await transport.finishRetryResponse() } }
@@ -150,7 +150,9 @@ final class ActionsCheckDiagnosticsTests: XCTestCase {
         let transport = Transport()
         let service = makeService(transport)
         let revision = try await service.checks(address, after: nil).actionsRevision
-        let model = ActionsCheckPanelModel(provider: service, revision: try XCTUnwrap(revision), target: .job(id: 50, runID: 99))
+        let model = ActionsCheckPanelModel(
+            provider: service, revision: .inProcess(try XCTUnwrap(revision)), target: .job(id: 50, runID: 99)
+        )
         await model.loadDetails()
         for appearance in [ColorScheme.light, .dark] {
             let text = try capture(model, appearance: appearance, name: "actions-check-\(appearance)")
@@ -168,7 +170,9 @@ final class ActionsCheckDiagnosticsTests: XCTestCase {
         await transport.setStorageStatus(403)
         let service = makeService(transport)
         let revision = try await service.checks(address, after: nil).actionsRevision
-        let model = ActionsCheckPanelModel(provider: service, revision: try XCTUnwrap(revision), target: .job(id: 50, runID: 99))
+        let model = ActionsCheckPanelModel(
+            provider: service, revision: .inProcess(try XCTUnwrap(revision)), target: .job(id: 50, runID: 99)
+        )
         await model.loadDetails()
         await model.loadLog()
         let text = try capture(model, appearance: .light, name: "actions-check-read-only-expired")

@@ -1,7 +1,7 @@
 import Foundation
 
 /// A comment from a current unresolved review thread.
-public struct UnresolvedReviewCommentSnapshot: Equatable, Identifiable, Sendable {
+public struct UnresolvedReviewCommentSnapshot: Codable, Equatable, Identifiable, Sendable {
     public let url: URL
     public let authorLogin: String
     public let bodyText: String

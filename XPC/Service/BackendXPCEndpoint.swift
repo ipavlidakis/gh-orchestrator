@@ -9,7 +9,7 @@ final class BackendXPCEndpoint: NSObject, BackendXPCServiceWire, Sendable {
         self.state = state
         let session = self.session
         ordinary = BackendXPCServiceConnection(
-            state: state, capabilities: [.scopedState, .repositories], didNegotiate: { session.authorizeHandshake() }
+            state: state, didNegotiate: { session.authorizeHandshake() }
         )
     }
 

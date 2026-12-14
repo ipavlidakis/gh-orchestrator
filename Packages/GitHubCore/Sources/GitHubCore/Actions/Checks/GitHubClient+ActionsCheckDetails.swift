@@ -35,10 +35,13 @@ extension GitHubClient {
         try await client.checkCurrentCredentialSession()
 
         return ActionsCheckDetails(
-            runID: run.id, runAttempt: run.attempt, runStatus: run.status, runConclusion: run.conclusion,
-            runURL: run.url, jobID: job?.id, jobAttempt: job?.attempt, jobStatus: job?.status,
-            jobConclusion: job?.conclusion, jobURL: job?.url, viewerCanRetry: access.canWrite,
-            retryLimitReached: run.retryLimitReached(asOf: now()), revision: revision
+            presentation: .init(
+                runID: run.id, runAttempt: run.attempt, runStatus: run.status, runConclusion: run.conclusion,
+                runURL: run.url, jobID: job?.id, jobAttempt: job?.attempt, jobStatus: job?.status,
+                jobConclusion: job?.conclusion, jobURL: job?.url, viewerCanRetry: access.canWrite,
+                retryLimitReached: run.retryLimitReached(asOf: now())
+            ),
+            revision: revision
         )
     }
 
@@ -49,8 +52,9 @@ extension GitHubClient {
     /// Throws a sanitized `ActionsCheckError` on unavailable logs and propagates cancellation.
     public func loadActionsJobLog(for details: ActionsCheckDetails) async throws -> ActionsJobLog {
         guard details.canReadJobLog, let jobID = details.jobID else { throw ActionsCheckError.logUnavailable }
-        let (client, _) = try await dashboardDetailClient(for: details.revision)
-        return try await client.readActionsJobLog(repository: details.revision.address.repository, jobID: jobID)
+        guard let revision = details.revision else { throw DashboardDetailError.changedSession }
+        let (client, _) = try await dashboardDetailClient(for: revision)
+        return try await client.readActionsJobLog(repository: revision.address.repository, jobID: jobID)
     }
 
     /// Asks GitHub to rerun failed jobs in the displayed workflow attempt.
@@ -61,7 +65,7 @@ extension GitHubClient {
         guard details.isFailedRun else { throw ActionsCheckError.runChanged }
         guard !details.retryLimitReached else { throw ActionsCheckError.retryLimitReached }
         guard details.viewerCanRetry else { throw ActionsCheckError.retryNotPermitted }
-        let revision = details.revision
+        guard let revision = details.revision else { throw DashboardDetailError.changedSession }
         let repository = revision.address.repository
         let (client, head) = try await dashboardDetailClient(for: revision)
         try await actionsRetries.perform(.init(
@@ -114,6 +118,33 @@ extension GitHubClient {
             try await rerunWorkflowJob(using: client, repository: repository, jobID: jobID)
             await invalidateActionCheckReads(client: client, revision: revision, head: head, runID: runID)
         }
+    }
+
+    /// Checks the current run after a job retry returns an uncertain result.
+    ///
+    /// The supplied listing reference must still belong to this client and session.
+    /// The uncached read verifies run identity and head. A changed attempt alone
+    /// cannot attribute a rerun to a particular command.
+    public func checkActionsRetryRun(for reference: DashboardRevisionReference, runID: Int) async throws {
+        try await checkActionsRetryRun(for: resolve(reference), runID: runID)
+    }
+
+    /// Checks the current run after a failed-jobs retry returns an uncertain result.
+    ///
+    /// Supply the original diagnostics from this client. The read stays within
+    /// that authenticated session, repository, run, and head.
+    public func checkActionsRetryRun(for details: ActionsCheckDetails) async throws {
+        guard let revision = details.revision else { throw DashboardDetailError.changedSession }
+        try await checkActionsRetryRun(for: revision, runID: details.runID)
+    }
+
+    private func checkActionsRetryRun(for revision: DashboardPullRequestRevision, runID: Int) async throws {
+        guard runID > 0 else { throw ActionsCheckError.unsupportedCheck }
+        let (client, head) = try await dashboardDetailClient(for: revision)
+        let path = "/repos/\(revision.address.repository.fullName)/actions/runs/\(runID)"
+        let run: Run = try await client.readCurrentActionsRun(path)
+        guard run.id == runID, run.headSHA.lowercased() == head else { throw ActionsCheckError.runChanged }
+        try await client.checkCurrentCredentialSession()
     }
 
     private func requireActionsRetryAccess(
