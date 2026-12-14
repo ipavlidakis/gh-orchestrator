@@ -3,15 +3,18 @@ import GitHubCore
 /// A window's feature service, created by the backend from its shared runtime.
 actor PullRequestBackend: PullRequestDetailLoading, PullRequestDiffLoading {
     private let client: GitHubClient
+    private let pinsWindowSession: Bool
     private var scopedClient: GitHubClient?
 
-    init(client: GitHubClient) {
+    init(client: GitHubClient, pinsWindowSession: Bool = true) {
         self.client = client
+        self.pinsWindowSession = pinsWindowSession
     }
 
     private func sessionClient() async throws -> GitHubClient {
         if let scopedClient { return scopedClient }
         let pinned = try await client.authenticatedSessionClient()
+        guard pinsWindowSession else { return pinned }
         // The first successful binding belongs to the window for its lifetime.
         if let scopedClient { return scopedClient }
         scopedClient = pinned

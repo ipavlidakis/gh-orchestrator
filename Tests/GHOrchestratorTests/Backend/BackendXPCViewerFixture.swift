@@ -11,6 +11,7 @@ struct BackendXPCViewerFixture {
     let state: BackendXPCState
     let listener: BackendXPCFixtureListener
     let dropNextReply: OSAllocatedUnfairLock<Bool>
+    let replySizes: OSAllocatedUnfairLock<[Int]>
 
     static func signed(
         transport: any GitHubHTTPTransport,
@@ -21,7 +22,7 @@ struct BackendXPCViewerFixture {
         let api = try XCTUnwrap(URL(string: "https://api.example.test"))
         let gitHub = GitHubClient(
             transport: transport, credentialSource: PRViewerFixtureCredentials(),
-            apiBaseURL: api, graphQLURL: api.appendingPathComponent("graphql")
+            apiBaseURL: api, graphQLURL: api.appendingPathComponent("graphql"), now: { .now }
         )
         let runtime = ViewerFixtureRuntime()
         let state = BackendXPCState(runtime: runtime)
@@ -34,18 +35,20 @@ struct BackendXPCViewerFixture {
         let requirement = "anchor apple generic and identifier \"\(identifier)\" and certificate leaf[subject.OU] = \"\(team)\""
         let listener = BackendXPCFixtureListener(state: state, requirement: requirement)
         let dropNextReply = OSAllocatedUnfairLock(initialState: false)
+        let replySizes = OSAllocatedUnfairLock(initialState: [Int]())
         let client = BackendXPCClient { _, onLoss in
             ViewerFixtureChannel(
                 channel: BackendXPCMachConnection(
                     connection: NSXPCConnection(listenerEndpoint: listener.endpoint), requirement: requirement, onLoss: onLoss
                 ),
-                dropNextReply: dropNextReply
+                dropNextReply: dropNextReply, replySizes: replySizes
             )
         }
         let requests = ViewerFixtureRequests(client: client, state: state, account: generation.account)
         return Self(
             adapter: BackendXPCViewerAdapter(address: address, requests: requests, actions: nil),
-            requests: requests, client: client, state: state, listener: listener, dropNextReply: dropNextReply
+            requests: requests, client: client, state: state, listener: listener, dropNextReply: dropNextReply,
+            replySizes: replySizes
         )
     }
 
@@ -125,6 +128,7 @@ private actor ViewerFixtureRuntime: BackendXPCFeatureRuntime {
 private struct ViewerFixtureChannel: BackendXPCChannel {
     let channel: BackendXPCMachConnection
     let dropNextReply: OSAllocatedUnfairLock<Bool>
+    let replySizes: OSAllocatedUnfairLock<[Int]>
 
     func hello(_ bytes: Data) async throws -> Data {
         try await channel.hello(bytes)
@@ -132,6 +136,7 @@ private struct ViewerFixtureChannel: BackendXPCChannel {
 
     func exchange(_ bytes: Data) async throws -> Data {
         let reply = try await channel.exchange(bytes)
+        replySizes.withLock { $0.append(reply.count) }
         let dropped = dropNextReply.withLock {
             let drop = $0
             $0 = false

@@ -5,6 +5,28 @@ import XCTest
 
 @MainActor
 final class BackendXPCViewerParityTests: XCTestCase {
+    func testLargeThreadPageCrossesBoundedTransfersWithOneGitHubRead() async throws {
+        let http = PRViewerFixtureTransport()
+        let body = String(repeating: "Bounded reply café. ", count: 300)
+        await http.useLargeThreads(body: body)
+        let fixture = try await BackendXPCViewerFixture.signed(transport: http)
+        defer { fixture.listener.invalidate() }
+
+        let threads = try await fixture.adapter.threads(fixture.adapter.address, after: nil)
+        XCTAssertEqual(threads.nodes.count, 25)
+        XCTAssertEqual(threads.pageInfo.endCursor, "more-threads")
+        for (index, thread) in threads.nodes.enumerated() {
+            XCTAssertEqual(thread.comments.nodes.count, 20)
+            XCTAssertTrue(thread.comments.nodes.allSatisfy { $0.body == body })
+            XCTAssertEqual(thread.comments.pageInfo.endCursor, "replies-\(index + 1)")
+        }
+        let reads = await http.reads
+        XCTAssertEqual(reads, ["threads"])
+        let sizes = fixture.replySizes.withLock { $0 }
+        XCTAssertGreaterThan(sizes.count, 2)
+        XCTAssertLessThanOrEqual(sizes.max() ?? 0, BackendXPCCodec.maximumMessageBytes + 28)
+    }
+
     func testAddressOnlyConversationAndChecksStayIndependentOfFiles() async throws {
         let http = PRViewerFixtureTransport()
         let head = String(repeating: "a", count: 40)

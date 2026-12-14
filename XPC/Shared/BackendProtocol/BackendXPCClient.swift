@@ -108,7 +108,11 @@ actor BackendXPCClient {
         do {
             response = try await withTaskCancellationHandler {
                 let reply = try await current.channel.exchange(bytes)
-                return try verified.seal.decode(BackendXPCResponse.self, from: reply, as: .reply)
+                let initial = try verified.seal.decode(BackendXPCResponse.self, from: reply, as: .reply)
+                if case .readTransfer(let transfer) = initial.result {
+                    return try await completeTransfer(transfer, reply: initial, request: request, on: current, verified: verified)
+                }
+                return initial
             } onCancel: {
                 Task {
                     let cancel = BackendXPCRequest(id: UUID(), version: verified.peer.version, operation: .cancel(id))
@@ -142,6 +146,45 @@ actor BackendXPCClient {
         }
         if !operation.isWrite { try Task.checkCancellation() }
         return response.result
+    }
+
+    private func completeTransfer(
+        _ transfer: BackendXPCReadTransfer, reply: BackendXPCResponse, request: BackendXPCRequest,
+        on current: Connection, verified: Verified
+    ) async throws -> BackendXPCResponse {
+        guard reply.id == request.id, reply.version == verified.peer.version, reply.incarnation == verified.peer.incarnation,
+              verified.peer.capabilities.contains(.readTransfers),
+              case .read(_, let expected) = request.operation, expected == transfer.generation,
+              transfer.size > BackendXPCCodec.maximumMessageBytes, transfer.size <= BackendXPCReadTransfer.maximumResultBytes,
+              transfer.firstChunk.count == BackendXPCReadTransfer.chunkBytes else {
+            throw BackendXPCFailure.invalidMessage
+        }
+        var data = transfer.firstChunk
+        data.reserveCapacity(transfer.size)
+        while data.count < transfer.size {
+            try Task.checkCancellation()
+            guard connection?.id == current.id else { throw BackendXPCFailure.disconnected }
+            let chunk = BackendXPCRequest(
+                id: UUID(), version: verified.peer.version, operation: .readTransferChunk(request.id, offset: data.count)
+            )
+            let bytes = try verified.seal.encode(chunk, as: .request)
+            let sealedReply = try await current.channel.exchange(bytes)
+            let response = try verified.seal.decode(BackendXPCResponse.self, from: sealedReply, as: .reply)
+            guard response.id == chunk.id, response.version == reply.version, response.incarnation == reply.incarnation else {
+                throw BackendXPCFailure.invalidMessage
+            }
+            if case .failed(let failure) = response.result {
+                return BackendXPCResponse(id: request.id, version: reply.version, incarnation: reply.incarnation, result: .failed(failure))
+            }
+            guard case .readTransferChunk(let value) = response.result,
+                  value.count == min(BackendXPCReadTransfer.chunkBytes, transfer.size - data.count) else {
+                throw BackendXPCFailure.invalidMessage
+            }
+            data.append(value)
+        }
+        let response = try BackendXPCCodec.decode(BackendXPCResponse.self, from: data, limit: BackendXPCReadTransfer.maximumResultBytes)
+        guard case .read = response.result else { throw BackendXPCFailure.invalidMessage }
+        return response
     }
 
     private func superseded(_ generation: BackendXPCGeneration, peer: BackendXPCPeer) -> Bool {

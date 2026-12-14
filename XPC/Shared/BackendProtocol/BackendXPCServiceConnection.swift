@@ -12,6 +12,7 @@ actor BackendXPCServiceConnection {
     private var negotiated: (version: UInt16, capabilities: Set<BackendXPCCapability>, seal: BackendXPCSeal)?
     private var receivedHello = false
     private var closed = false
+    private var transfers = BackendXPCReadTransfers()
 
     init(
         state: BackendXPCState,
@@ -68,7 +69,10 @@ actor BackendXPCServiceConnection {
             outcome = .failed(.incompatibleVersion)
         } else if let capability = request.operation.capability, !negotiated.capabilities.contains(capability) {
             outcome = .failed(.unavailable)
+        } else if case .readTransferChunk(let transfer, let offset) = request.operation {
+            outcome = await transferChunk(transfer, offset: offset)
         } else {
+            if case .cancel(let id) = request.operation { transfers.cancel(id) }
             outcome = await state.dispatch(request, connection: id)
             // A wait can finish after the private session expires or a newer connection supersedes it.
             if !request.operation.retiresAccount, outcome.isSuccessful, let failure = await connectionFailure() {
@@ -80,12 +84,39 @@ actor BackendXPCServiceConnection {
             id: request.id, version: negotiated.version, incarnation: state.incarnation, result: outcome
         )
         do {
+            if case .read(_, let generation) = outcome, negotiated.capabilities.contains(.readTransfers) {
+                let data = try BackendXPCCodec.encode(response, limit: BackendXPCReadTransfer.maximumResultBytes)
+                if data.count <= BackendXPCCodec.maximumMessageBytes {
+                    return try negotiated.seal.seal(data, as: .reply)
+                }
+                let transfer = try transfers.begin(data, id: request.id, generation: generation)
+                return try negotiated.seal.encode(BackendXPCResponse(
+                    id: request.id, version: negotiated.version, incarnation: state.incarnation, result: .readTransfer(transfer)
+                ), as: .reply)
+            }
             return try negotiated.seal.encode(response, as: .reply)
         } catch {
-            let failure: BackendXPCFailure = request.operation.isWrite ? .uncertain(command: request.id) : .responseTooLarge
+            let failure: BackendXPCFailure = request.operation.isWrite
+                ? .uncertain(command: request.id) : (error as? BackendXPCFailure ?? .responseTooLarge)
             return try? negotiated.seal.encode(BackendXPCResponse(
                 id: request.id, version: negotiated.version, incarnation: state.incarnation, result: .failed(failure)
             ), as: .reply)
+        }
+    }
+
+    private func transferChunk(_ transfer: UUID, offset: Int) async -> BackendXPCResult {
+        if let failure = await connectionFailure() {
+            transfers.cancel(transfer)
+            return .failed(failure)
+        }
+        let generation = await state.generation
+        guard !closed else { return .failed(.disconnected) }
+        do {
+            return .readTransferChunk(try transfers.next(id: transfer, offset: offset, generation: generation))
+        } catch let failure as BackendXPCFailure {
+            return .failed(failure)
+        } catch {
+            return .failed(.invalidMessage)
         }
     }
 
@@ -104,6 +135,7 @@ actor BackendXPCServiceConnection {
         guard !closed else { return }
         closed = true
         negotiated = nil
+        transfers = BackendXPCReadTransfers()
         await state.detach(id)
         await didClose()
     }

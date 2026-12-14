@@ -141,14 +141,14 @@ actor BackendXPCGitHubFixture: BackendXPCFeatureRuntime {
         case .confirmComment(_, let confirmation):
             let comments = try await pinned.recentPullRequestComments(address)
             return .confirmedComment(confirmation.match(in: comments).map(wireComment))
-        case .repositories:
+        case .repositories, .viewer, .dashboard, .settings, .actionsFeature:
             throw BackendXPCFailure.invalidMessage
         }
     }
 
     func write(_ operation: BackendXPCWrite, generation: BackendXPCGeneration) async throws -> BackendXPCWriteResult {
         let pinned = try await client.authenticatedSessionClient()
-        let reference = operation.reference
+        guard let reference = operation.reference else { throw BackendXPCFailure.invalidMessage }
         let address = try resolve(reference).address
         switch operation {
         case .addComment(_, let body):
@@ -167,6 +167,8 @@ actor BackendXPCGitHubFixture: BackendXPCFeatureRuntime {
             }
             try await pinned.rerunFailedActionsJobs(for: selectedAction.domain)
             return .rerunAccepted
+        case .viewer, .dashboard, .actionsFeature:
+            throw BackendXPCFailure.unavailable
         }
     }
 

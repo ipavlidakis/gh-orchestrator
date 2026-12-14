@@ -523,6 +523,7 @@ actor PRViewerFixtureTransport: GitHubHTTPTransport {
     private var viewerDidAuthor = false
     private var review: [String: Any]?
     private var reviewThreads: [[String: Any]] = []
+    private var largeThreadBody: String?
     private var hideReview = false
     private(set) var finishedHeldActivity = false
     private(set) var reads: [String] = []
@@ -549,6 +550,7 @@ actor PRViewerFixtureTransport: GitHubHTTPTransport {
     func isWaiting(_ page: Page) -> Bool { pending[page] != nil }
     func showConfirmation() { hideCommentConfirmation = false }
     func denyNextComment() { denyComment = true }
+    func useLargeThreads(body: String) { largeThreadBody = body }
     func setReviewResponse(_ response: ReviewResponse, held: Bool = false) {
         reviewResponse = response
         holdReview = held
@@ -725,6 +727,17 @@ actor PRViewerFixtureTransport: GitHubHTTPTransport {
         }
         if query.contains("reviewThreads(first:") {
             reads.append("threads")
+            if let body = largeThreadBody {
+                let threads: [[String: Any]] = (1...25).map { thread in
+                    let comments = (1...20).map { index in comment("comment-\(thread)-\(index)", body: body) }
+                    return [
+                        "id": "thread-\(thread)", "path": "File100.swift", "line": thread, "diffSide": "RIGHT",
+                        "isResolved": false, "isOutdated": false, "viewerCanReply": true,
+                        "comments": connection(comments, next: "replies-\(thread)")
+                    ]
+                }
+                return ["reviewThreads": connection(threads, next: "more-threads")]
+            }
             let thread: [String: Any] = ["id": "thread", "path": "File100.swift", "line": 1, "diffSide": "RIGHT",
                 "isResolved": false, "isOutdated": false, "viewerCanReply": true,
                 "comments": connection([comment("starter")], next: "replies-next")]
