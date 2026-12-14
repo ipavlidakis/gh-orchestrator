@@ -9,7 +9,7 @@ struct BundledBackendXPCTests {
         let identity = try #require(XPCPeerIdentity())
         let older = makeClient(identity: identity)
         let oldPeer = try await older.ready()
-        #expect(oldPeer.capabilities == [.scopedState])
+        #expect(oldPeer.capabilities == [.scopedState, .repositories])
         await #expect(throws: BackendXPCFailure.signedOut) {
             try await older.send(.subscribe(scope: .status, after: nil), on: oldPeer)
         }

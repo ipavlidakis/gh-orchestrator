@@ -1,0 +1,30 @@
+import Foundation
+import GitHubCore
+
+/// The service's credential source can read material only from the operation's physical session.
+struct BackendXPCSessionContext: Sendable {
+    @TaskLocal static var current: BackendXPCSessionContext?
+
+    let session: XPCServiceSession
+    let account: UUID
+    let lease: GitHubCredentialSnapshot.Lease
+
+    init(session: XPCServiceSession, account: UUID) {
+        self.session = session
+        self.account = account
+        lease = GitHubCredentialSnapshot.Lease {
+            (try? session.checkCurrent(generation: account)) != nil
+        }
+    }
+
+    func snapshot() throws -> GitHubCredentialSnapshot {
+        try GitHubCredentialSnapshot(session: loadSession(), cacheIdentity: account, lease: lease)
+    }
+
+    func loadSession() throws -> GitHubSession {
+        let material = try session.material(for: account)
+        return GitHubSession(
+            accessToken: material.accessToken, tokenType: material.tokenType, accessTokenExpirationDate: material.expiresAt
+        )
+    }
+}

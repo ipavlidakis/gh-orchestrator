@@ -12,10 +12,12 @@ struct GitHubRequestExecutor: Sendable {
         for request: URLRequest,
         operation: String,
         failureContext: String = "GitHub API request",
-        issuingSession: GitHubRequestRecord.Session? = nil
+        issuingSession: GitHubRequestRecord.Session? = nil,
+        credentialLease: GitHubCredentialSnapshot.Lease? = nil
     ) async throws -> Response {
         let payload = try await data(
-            for: request, operation: operation, failureContext: failureContext, issuingSession: issuingSession
+            for: request, operation: operation, failureContext: failureContext, issuingSession: issuingSession,
+            credentialLease: credentialLease
         )
         return try GitHubJSONDecoder().decode(Response.self, from: payload)
     }
@@ -24,16 +26,21 @@ struct GitHubRequestExecutor: Sendable {
         for request: URLRequest,
         operation: String,
         failureContext: String = "GitHub API request",
-        issuingSession: GitHubRequestRecord.Session? = nil
+        issuingSession: GitHubRequestRecord.Session? = nil,
+        credentialLease: GitHubCredentialSnapshot.Lease? = nil
     ) async throws -> Data {
-        let response = try await send(request, operation: operation, issuingSession: issuingSession)
+        let response = try await send(
+            request, operation: operation, issuingSession: issuingSession, credentialLease: credentialLease
+        )
         return try validatedData(from: response, failureContext: failureContext)
     }
 
     func send(
-        _ request: URLRequest, operation: String, issuingSession: GitHubRequestRecord.Session? = nil
+        _ request: URLRequest, operation: String, issuingSession: GitHubRequestRecord.Session? = nil,
+        credentialLease: GitHubCredentialSnapshot.Lease? = nil
     ) async throws -> Response {
         try Task.checkCancellation()
+        try credentialLease?.checkCurrent()
         let responseData: Data
         let response: URLResponse
         let clock = ContinuousClock()
@@ -46,6 +53,7 @@ struct GitHubRequestExecutor: Sendable {
         } catch let error as URLError where error.code == .cancelled && Task.isCancelled {
             throw CancellationError()
         } catch {
+            try credentialLease?.checkCurrent()
             let duration = start?.duration(to: clock.now)
             let message = (error as? URLError).map { "Network request failed (URL error \($0.code.rawValue))." }
                 ?? "GitHub transport failed."
@@ -56,6 +64,7 @@ struct GitHubRequestExecutor: Sendable {
             throw GitHubAPIClientError.transportFailed(message: error.localizedDescription)
         }
 
+        try credentialLease?.checkCurrent()
         let duration = start?.duration(to: clock.now)
         guard let httpResponse = response as? HTTPURLResponse else {
             let message = "Expected an HTTPURLResponse from GitHub."
@@ -72,6 +81,7 @@ struct GitHubRequestExecutor: Sendable {
         )
 
         try Task.checkCancellation()
+        try credentialLease?.checkCurrent()
         return Response(data: responseData, http: httpResponse)
     }
 

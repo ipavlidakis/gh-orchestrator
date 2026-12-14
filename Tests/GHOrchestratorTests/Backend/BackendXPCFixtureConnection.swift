@@ -75,18 +75,24 @@ final class BackendXPCFixtureListener: NSObject, NSXPCListenerDelegate, @uncheck
     private let listener = NSXPCListener.anonymous()
     private let state: BackendXPCState
     private let requirement: String
+    private let installsSession: Bool
     var endpoint: NSXPCListenerEndpoint { listener.endpoint }
 
-    init(state: BackendXPCState, requirement: String) {
+    init(state: BackendXPCState, requirement: String, installsSession: Bool = false) {
         self.state = state
         self.requirement = requirement
+        self.installsSession = installsSession
         super.init()
         listener.delegate = self
         listener.resume()
     }
 
     func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
-        BackendXPCExport(session: BackendXPCServiceConnection(state: state)).install(on: connection, requirement: requirement)
+        if installsSession {
+            BackendXPCEndpoint(state: state).install(on: connection, requirement: requirement)
+        } else {
+            BackendXPCExport(session: BackendXPCServiceConnection(state: state)).install(on: connection, requirement: requirement)
+        }
         return true
     }
 

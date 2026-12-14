@@ -84,6 +84,15 @@ public struct GitHubClient: Sendable {
         await discardAuthenticatedReads(before: generation)
     }
 
+    /// Retires cached work and diagnostics for the supplied credential cache identity.
+    ///
+    /// Pass the identity supplied by the credential source when its account signs out or
+    /// changes. A delayed retirement has no effect on a newer cache identity.
+    public func retireAuthenticatedSession(cacheIdentity: UUID) async {
+        guard let generation = await api.reads.retireSession(cacheIdentity: cacheIdentity) else { return }
+        await discardAuthenticatedReads(before: generation)
+    }
+
     private func discardAuthenticatedReads(before generation: UInt64) async {
         await actionsInsightsService.discardReads(before: generation)
         await actionsJobsEnrichmentService.discardReads(before: generation)

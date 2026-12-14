@@ -49,13 +49,14 @@ enum BackendXPCOperation: Codable, Sendable {
     case next(subscription: UUID, after: BackendXPCCursor?, wait: Bool)
     case unsubscribe(UUID)
     case cancel(UUID)
+    case retireAccount(UUID)
     case refresh(BackendXPCDashboardCategory, generation: BackendXPCGeneration)
     case read(BackendXPCRead, generation: BackendXPCGeneration)
     case write(BackendXPCWrite, generation: BackendXPCGeneration)
 
     var capability: BackendXPCCapability? {
         switch self {
-        case .subscribe, .next, .unsubscribe: .scopedState
+        case .subscribe, .next, .unsubscribe, .retireAccount: .scopedState
         case .refresh: .dashboard
         case .read(.actions, _), .read(.jobLog, _), .write(.rerunFailedJob, _): .actions
         case .read(.repositories, _): .repositories
@@ -66,6 +67,11 @@ enum BackendXPCOperation: Codable, Sendable {
 
     var isWrite: Bool {
         if case .write = self { return true }
+        return false
+    }
+
+    var retiresAccount: Bool {
+        if case .retireAccount = self { return true }
         return false
     }
 }
