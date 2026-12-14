@@ -70,9 +70,11 @@ Each estimate is for one engineer. Land each phase after its acceptance checks p
 
 ### GC01: Build and verify the standalone library
 
-- status: `in_progress`
+- status: `done`
 - owner: `codex-main`
 - scope: Add the typed GitHub operations beside the existing package. Verify the library and a separate CLI. The app migration is a later task.
+- verification: The foundation passed 16 tests. The complete package passed 77 tests. A CLI built against a standalone copy and read `cli/cli#13152` through the public API with a fixture transport. Tuist generation and the existing app build passed. The existing core passed 131 tests.
+- review: The extraction scopes Actions caches to the supplied credentials, preserves typed request errors and cancellation, and reads all pages of workflow jobs. Existing app wiring still uses `GHOrchestratorCore`.
 
 ### Roadmap
 

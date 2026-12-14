@@ -1,0 +1,117 @@
+{
+  "data": {
+    "search": {
+      "issueCount": 1,
+      "pageInfo": { "hasNextPage": false, "endCursor": null },
+      "nodes": [
+        {
+          "__typename": "PullRequest",
+          "repository": { "nameWithOwner": "cli/cli" },
+          "number": 13153,
+          "title": "feat: keep draft discussions visible",
+          "url": "https://github.com/cli/cli/pull/13153",
+          "isDraft": false,
+          "updatedAt": "2026-04-14T07:30:00Z",
+          "reviewDecision": "REVIEW_REQUIRED",
+          "reviewThreads": {
+            "nodes": [
+              {
+                "isResolved": false,
+                "isOutdated": false,
+                "path": "Sources/Feature/CallView.swift",
+                "comments": {
+                  "nodes": [
+                    {
+                      "url": "https://github.com/cli/cli/pull/13153#discussion_r1001",
+                      "bodyText": "This branch should stay on the main actor.",
+                      "createdAt": "2026-04-14T07:00:00Z",
+                      "author": {
+                        "login": "octocat",
+                        "avatarUrl": "https://avatars.githubusercontent.com/u/583231?s=56&v=4"
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "isResolved": false,
+                "isOutdated": true,
+                "path": "Sources/Feature/CallView.swift",
+                "comments": {
+                  "nodes": [
+                    {
+                      "url": "https://github.com/cli/cli/pull/13153#discussion_r1002",
+                      "bodyText": "Outdated comment",
+                      "author": {
+                        "login": "hubot"
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "isResolved": true,
+                "isOutdated": false,
+                "path": "Sources/Feature/CallView.swift",
+                "comments": {
+                  "nodes": [
+                    {
+                      "url": "https://github.com/cli/cli/pull/13153#discussion_r1003",
+                      "bodyText": "Resolved comment",
+                      "author": {
+                        "login": "hubot"
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "isResolved": false,
+                "isOutdated": false,
+                "path": "Sources/Core/Store.swift",
+                "comments": {
+                  "nodes": [
+                    {
+                      "url": "https://github.com/cli/cli/pull/13153#discussion_r1004",
+                      "bodyText": "Consider narrowing this API surface.",
+                      "author": {
+                        "login": "monalisa"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "statusCheckRollup": {
+            "state": "PENDING",
+            "contexts": {
+              "nodes": [
+                {
+                  "__typename": "CheckRun",
+                  "name": "unit-tests",
+                  "status": "IN_PROGRESS",
+                  "conclusion": null,
+                  "detailsUrl": "https://github.com/cli/cli/actions/runs/222/job/333",
+                  "checkSuite": {
+                    "app": {
+                      "name": "GitHub Actions",
+                      "slug": "github-actions"
+                    },
+                    "workflowRun": {
+                      "databaseId": 222,
+                      "url": "https://github.com/cli/cli/actions/runs/222",
+                      "workflow": {
+                        "name": "Unit Tests"
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  }
+}
