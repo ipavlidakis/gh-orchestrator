@@ -252,9 +252,12 @@ Tuist generation and strict signature verification of the signed Debug app passe
 ### #48 Preserve saved sessions across the Swift XPC boundary
 
 - owner: `ipavlidakis-bot`
-- status: `in_progress`
+- status: `done`
 - starting base: `a318af7636037fd43a380ca276d7acfa21ca96bc`
-- verification: Run focused auth and lifecycle tests, the signed private-control proof, and an isolated installed 0.6.0 upgrade and downgrade with the deployed Keychain tuple. Leave production composition to #49.
+- verification: Tuist generation, the signed isolated default launch, 159 GitHubCore cases, 130 GHOrchestratorCore cases and 19 focused native cases passed. The native run reported the existing Keychain main-thread warning. The rollback, cancelled authorization, expired credential, account replacement, denied persistence deletion and stale connection tests covered both success and failure paths.
+- signed verification: Developer ID build 65 passed the private session matrix on macOS 27.2.1 (26B131) arm64 and macOS 15.7.7 (24G720) arm64. Both rejected four signature mutations before private control. On Sequoia, stock 0.6.0 build 57 displayed the same synthetic account before the upgrade and after rollback at the same install path. The candidate restored the original generic-password item with Keychain UI disabled, relaunched the helper on a freshly verified connection after termination, and deleted the original item on sign-out. The exact designated requirement and executable path were used to seed via the unmodified 0.6.0 store. An earlier differently named fixture produced the legacy ACL owner error in both the stock app and the candidate. The signed test procedure is in [the session proof](Tests/XPCSessionProof/README.md).
+- evidence: AI Butler run `other-4e2bf2337f59995b` retains `session-guest-owned-final.log`, the before/after Settings captures, both build 65 rejection and unified logs, the host lifecycle log, and Xcode results. It retains the bounded cleanup audit for the task-owned guest, digest-pinned image and pull staging path. The host app and unrelated VM were preserved.
+- handoff: Ready for milestone lead review. #49 owns production composition and integrated release gates. The signed proof used synthetic accounts and offline GitHub behavior.
 
 ### #28 Build a shared dashboard backend parity fixture suite
 

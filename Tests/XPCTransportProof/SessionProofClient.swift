@@ -15,6 +15,9 @@ struct SessionProofClient {
     static func main() async {
         do {
             try await SessionProofClient().run(Array(CommandLine.arguments.dropFirst()))
+        } catch GitHubCredentialStoreError.keychainFailure(let operation, let status) {
+            print("FAIL session proof Keychain \(operation) OSStatus=\(status)")
+            exit(EXIT_FAILURE)
         } catch {
             // This runner prints only fixture assertions and numeric system errors.
             let failure = error as NSError

@@ -174,6 +174,21 @@ struct XPCSessionControlTests {
         await broker.shutdown()
     }
 
+    @Test func deniedKeychainDeletionRetiresTheSessionAndBlocksReprovisioning() async throws {
+        let broker = XPCSessionBroker(credentials: AppGitHubCredentials(
+            store: ReadOnlyCredentialStore(saved: legacyFixture())
+        ))
+        let service = XPCServiceSession()
+        let verified = channel(for: service)
+        let attempt = try await broker.beginConnection()
+        let receipt = try #require(await broker.provision(on: verified, for: attempt))
+
+        await #expect(throws: ReadOnlyCredentialStore.Denied.self) { try await broker.signOut() }
+        await #expect(throws: CancellationError.self) { try await broker.checkCurrent(receipt) }
+        #expect(throws: CancellationError.self) { try service.checkCurrent(generation: receipt.accountGeneration) }
+        await #expect(throws: XPCSessionControlError.unavailable) { try await broker.beginConnection() }
+    }
+
     @Test func cancelledAuthorizationAndLateHandshakeCannotResurrectAnAccount() async throws {
         let store = AppGitHubFixtureCredentialStore(session: legacyFixture())
         let broker = XPCSessionBroker(credentials: AppGitHubCredentials(store: store))
@@ -227,5 +242,14 @@ struct XPCSessionControlTests {
 
     private func legacyFixture() -> GitHubSession {
         GitHubSession(accessToken: UUID().uuidString, tokenType: "Bearer", username: "legacy-fixture")
+    }
+
+    private struct ReadOnlyCredentialStore: GitHubCredentialStore {
+        struct Denied: Error {}
+        let saved: GitHubSession
+
+        func loadSession() throws -> GitHubSession? { saved }
+        func saveSession(_ session: GitHubSession) throws { throw Denied() }
+        func deleteSession() throws { throw Denied() }
     }
 }
