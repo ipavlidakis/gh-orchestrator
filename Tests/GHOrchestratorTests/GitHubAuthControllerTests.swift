@@ -9,10 +9,14 @@ import GitHubCore
 
 @MainActor
 final class GitHubAuthControllerTests: XCTestCase {
-    func testInitialStateIsNotConfiguredWhenClientIDIsMissing() {
-        let controller = controller(clientID: nil, transport: AppGitHubFixtureTransport())
+    func testInitialStateIsNotConfiguredWhenClientIDIsMissing() async {
+        let transport = AppGitHubFixtureTransport()
+        let controller = controller(clientID: nil, transport: transport)
 
+        controller.startSignIn()
         XCTAssertEqual(controller.state, .notConfigured)
+        let requests = await transport.requests
+        XCTAssertTrue(requests.isEmpty)
     }
 
     func testStartSignInRequestsDeviceCodeAndOpensVerificationPage() async throws {
@@ -21,8 +25,9 @@ final class GitHubAuthControllerTests: XCTestCase {
         let controller = controller(
             transport: transport,
             urlOpener: urlOpener,
-            sleeper: CancellingDeviceAuthorizationSleeper()
+            sleep: { try await Task.sleep(for: $0) }
         )
+        defer { controller.cancelSignIn() }
 
         controller.startSignIn()
         await waitUntil("device authorization state") {
@@ -52,7 +57,7 @@ final class GitHubAuthControllerTests: XCTestCase {
         ])
         let store = AppGitHubFixtureCredentialStore()
         let sleeper = RecordingDeviceAuthorizationSleeper()
-        let controller = controller(transport: transport, store: store, sleeper: sleeper)
+        let controller = controller(transport: transport, store: store, sleep: { try await sleeper.sleep($0) })
 
         controller.startSignIn()
         await waitUntil("authenticated state") {
@@ -66,6 +71,13 @@ final class GitHubAuthControllerTests: XCTestCase {
         ])
         XCTAssertTrue(requests.dropLast().allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == nil })
         XCTAssertEqual(requests.last?.value(forHTTPHeaderField: "Authorization"), "Bearer access-token")
+        for request in requests[1...3] {
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(
+                Set(String(decoding: try XCTUnwrap(request.httpBody), as: UTF8.self).split(separator: "&")),
+                ["client_id=abc123", "device_code=device-code", "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code"]
+            )
+        }
         let recordedDurations = await sleeper.recordedDurations
         XCTAssertEqual(recordedDurations, [.seconds(5), .seconds(5), .seconds(10)])
         let saved = try XCTUnwrap(store.loadSession())
@@ -74,7 +86,7 @@ final class GitHubAuthControllerTests: XCTestCase {
         XCTAssertEqual(saved.accessToken, "access-token")
     }
 
-    func testSignOutDeletesStoredSessionAndReturnsToSignedOut() throws {
+    func testSignOutDeletesStoredSessionAndReturnsToSignedOut() async throws {
         let store = AppGitHubFixtureCredentialStore(session: GitHubSession(
             accessToken: "access-token",
             tokenType: "bearer",
@@ -85,26 +97,174 @@ final class GitHubAuthControllerTests: XCTestCase {
 
         controller.signOut()
 
-        XCTAssertEqual(controller.state, .signedOut)
+        await waitUntil("sign-out") { controller.state == .signedOut }
         XCTAssertNil(try store.loadSession())
     }
 
     func testSignOutDuringAccountLookupDiscardsLateToken() async throws {
         let transport = DelayedAccountTransport()
         let store = AppGitHubFixtureCredentialStore()
-        let recorder = GitHubRequestLogModel()
+        let recorder = RecordingAuthMetrics()
         let controller = controller(transport: transport, store: store, recorder: recorder)
 
         controller.startSignIn()
         await waitUntil("account lookup") { await transport.accountIsPending }
         controller.signOut()
+        await waitUntil("sign-out") { controller.state == .signedOut }
         await transport.finishAccountLookup()
         await waitUntil("completed account request") {
-            recorder.records.first?.endpoint == "api.example.test/user"
+            await recorder.lastOperation == "authenticatedUser"
         }
 
         XCTAssertEqual(controller.state, .signedOut)
         XCTAssertNil(try store.loadSession())
+    }
+
+    func testCancelDiscardsLateTokenAndKeepsRestoredAccount() async throws {
+        let transport = DelayedAccountTransport()
+        let saved = GitHubSession(accessToken: "restored-token", tokenType: "Bearer", username: "restored")
+        let store = AppGitHubFixtureCredentialStore(session: saved)
+        let recorder = RecordingAuthMetrics()
+        let controller = controller(transport: transport, store: store, recorder: recorder)
+
+        controller.startSignIn()
+        await waitUntil("account lookup") { await transport.accountIsPending }
+        controller.cancelSignIn()
+        await transport.finishAccountLookup()
+        await waitUntil("completed account request") {
+            await recorder.lastOperation == "authenticatedUser"
+        }
+
+        XCTAssertEqual(controller.state, .authenticated(username: "restored"))
+        XCTAssertEqual(try store.loadSession(), saved)
+    }
+
+    func testBackendPreservesTypedDenialAndServerExpiration() async throws {
+        let denial = GitHubCore.GitHubDeviceAuthorizationError.accessDenied(description: nil, documentationURL: nil)
+        for (errorCode, expected) in [("access_denied", denial), ("expired_token", .expiredToken)] {
+            let transport = AppGitHubFixtureTransport([
+                .init(Self.deviceAuthorization),
+                .init("{\"error\":\"\(errorCode)\"}"),
+            ])
+            let store = AppGitHubFixtureCredentialStore()
+            let backend = backend(transport: transport, store: store)
+            backend.startSignIn { _ in }
+            await waitUntil(errorCode) {
+                if case .failed = backend.authentication { return true }
+                return false
+            }
+            guard case .failed(let error) = backend.authentication else {
+                return XCTFail("Expected a typed device authorization error.")
+            }
+            XCTAssertEqual(error as? GitHubCore.GitHubDeviceAuthorizationError, expected)
+            XCTAssertNil(try store.loadSession())
+        }
+    }
+
+    func testDeviceExpiresDuringWaitWithoutSendingAnExpiredPoll() async throws {
+        let transport = AppGitHubFixtureTransport([
+            .init(Self.deviceAuthorization.replacingOccurrences(of: "\"expires_in\":900", with: "\"expires_in\":2")),
+        ])
+        let time = FixtureClock()
+        let backend = backend(
+            transport: transport,
+            now: { time.now() },
+            sleep: { duration in
+                XCTAssertEqual(duration, .seconds(2))
+                time.advance(by: 2)
+            }
+        )
+
+        backend.startSignIn { _ in }
+        await waitUntil("local expiry") {
+            if case .failed(let error) = backend.authentication {
+                return error as? GitHubCore.GitHubDeviceAuthorizationError == .expiredToken
+            }
+            return false
+        }
+        let requests = await transport.requests
+        XCTAssertEqual(requests.map { $0.url?.path }, ["/login/device/code"])
+    }
+
+    func testAccountSwitchAndSignOutDiscardDelayedAuthenticatedReads() async throws {
+        let transport = DelayedAccountTransport(heldToken: "restored-token")
+        let store = AppGitHubFixtureCredentialStore(session: GitHubSession(
+            accessToken: "restored-token", tokenType: "Bearer", username: "restored"
+        ))
+        let backend = backend(transport: transport, store: store)
+        let client = backend.client
+        let oldRead = Task { try await client.withAuthenticatedReads { try await $0.authenticatedUser() } }
+        await waitUntil("restored account read") { await transport.accountIsPending }
+
+        backend.startSignIn { _ in }
+        await waitUntil("replacement account") {
+            if case .authenticated(username: "octocat") = backend.authentication { return true }
+            return false
+        }
+        await transport.finishAccountLookup(login: "restored")
+        await assertCancelled(oldRead)
+        XCTAssertEqual(try store.loadSession()?.accessToken, "access-token")
+        let newUser = try await client.authenticatedUser()
+        XCTAssertEqual(newUser.login, "octocat")
+
+        await transport.holdUserRequest(forToken: "access-token")
+        let signedOutRead = Task { try await client.authenticatedUser() }
+        await waitUntil("replacement account read") { await transport.accountIsPending }
+        backend.signOut()
+        await waitUntil("sign-out") {
+            if case .signedOut = backend.authentication { return true }
+            return false
+        }
+        await transport.finishAccountLookup()
+        await assertCancelled(signedOutRead)
+        XCTAssertNil(try store.loadSession())
+
+        do {
+            _ = try await client.authenticatedUser()
+            XCTFail("Expected a signed-out client to reject an authenticated request.")
+        } catch let error as GitHubCore.GitHubAPIClientError {
+            XCTAssertEqual(error, .missingSession)
+        }
+        let headers = await transport.accountAuthorizationHeaders
+        XCTAssertEqual(headers, ["Bearer restored-token", "Bearer access-token", "Bearer access-token", "Bearer access-token"])
+    }
+
+    func testSignedHostRestoresAndDeletesAnIsolatedKeychainSession() async throws {
+        let store = KeychainGitHubCredentialStore(
+            service: "\(KeychainGitHubCredentialStore.defaultService).tests.\(UUID().uuidString)"
+        )
+        defer { try? store.deleteSession() }
+        let saved = GitHubSession(
+            accessToken: "keychain-fixture-token", tokenType: "Bearer", scopes: ["repo"], username: "keychain-fixture"
+        )
+        try store.saveSession(saved)
+        let transport = AppGitHubFixtureTransport([.init(#"{"login":"keychain-fixture"}"#)])
+        let backend = backend(transport: transport, store: store)
+        let controller = GitHubAuthController(backend: backend)
+
+        XCTAssertEqual(controller.state, .authenticated(username: "keychain-fixture"))
+        let user = try await backend.client.authenticatedUser()
+        XCTAssertEqual(user.login, "keychain-fixture")
+        let requests = await transport.requests
+        XCTAssertEqual(requests.first?.value(forHTTPHeaderField: "Authorization"), "Bearer keychain-fixture-token")
+
+        controller.signOut()
+        await waitUntil("Keychain sign-out") { controller.state == .signedOut }
+        XCTAssertNil(try store.loadSession())
+        let relaunched = GitHubAuthController(backend: self.backend(transport: transport, store: store))
+        XCTAssertEqual(relaunched.state, .signedOut)
+    }
+
+    private func assertCancelled<T: Sendable>(
+        _ task: Task<T, any Error>, file: StaticString = #filePath, line: UInt = #line
+    ) async {
+        do {
+            _ = try await task.value
+            XCTFail("Expected the old authenticated read to be cancelled", file: file, line: line)
+        } catch is CancellationError {
+        } catch {
+            XCTFail("Unexpected error: \(error)", file: file, line: line)
+        }
     }
 
     private func controller(
@@ -112,24 +272,32 @@ final class GitHubAuthControllerTests: XCTestCase {
         transport: any GitHubCore.GitHubHTTPTransport,
         store: AppGitHubFixtureCredentialStore = AppGitHubFixtureCredentialStore(),
         urlOpener: RecordingURLOpener = RecordingURLOpener(),
-        sleeper: any DeviceAuthorizationSleepProviding = RecordingDeviceAuthorizationSleeper(),
-        recorder: GitHubRequestLogModel? = nil
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { _ in },
+        recorder: (any GitHubCore.GitHubRequestMetricsRecording)? = nil
     ) -> GitHubAuthController {
-        let credentials = AppGitHubCredentials(store: store)
-        let client = GitHubClient(
+        GitHubAuthController(
+            backend: backend(clientID: clientID, transport: transport, store: store, sleep: sleep, recorder: recorder),
+            urlOpener: urlOpener
+        )
+    }
+
+    private func backend(
+        clientID: String? = "abc123",
+        transport: any GitHubCore.GitHubHTTPTransport,
+        store: any GitHubCredentialStore = AppGitHubFixtureCredentialStore(),
+        now: @escaping @Sendable () -> Date = { Date() },
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { _ in },
+        recorder: (any GitHubCore.GitHubRequestMetricsRecording)? = nil
+    ) -> SwiftGitHubBackend {
+        SwiftGitHubBackend(
+            configuration: OAuthAppConfiguration.resolve(clientID: clientID),
+            credentialStore: store,
             transport: transport,
-            credentialSource: credentials,
             apiBaseURL: URL(string: "https://api.example.test")!,
             graphQLURL: URL(string: "https://api.example.test/graphql")!,
-            now: { Date() },
+            now: now,
+            sleep: sleep,
             metricsRecorder: recorder
-        )
-        return GitHubAuthController(
-            configurationProvider: StubGitHubOAuthConfigurationProvider(clientID: clientID),
-            client: client,
-            credentials: credentials,
-            urlOpener: urlOpener,
-            sleeper: sleeper
         )
     }
 
@@ -151,8 +319,14 @@ final class GitHubAuthControllerTests: XCTestCase {
     nonisolated private static let token = #"{"access_token":"access-token","token_type":"bearer","scope":"repo"}"#
 
     private actor DelayedAccountTransport: GitHubCore.GitHubHTTPTransport {
+        private var heldToken: String
         private var account: CheckedContinuation<String, Never>?
+        private(set) var accountAuthorizationHeaders: [String] = []
         var accountIsPending: Bool { account != nil }
+
+        init(heldToken: String = "access-token") {
+            self.heldToken = heldToken
+        }
 
         func data(for request: URLRequest) async throws -> (Data, URLResponse) {
             let url = try XCTUnwrap(request.url)
@@ -163,25 +337,45 @@ final class GitHubAuthControllerTests: XCTestCase {
             case "/login/oauth/access_token":
                 body = GitHubAuthControllerTests.token
             case "/user":
-                body = await withCheckedContinuation { account = $0 }
+                let header = try XCTUnwrap(request.value(forHTTPHeaderField: "Authorization"))
+                accountAuthorizationHeaders.append(header)
+                if header == "Bearer \(heldToken)" {
+                    body = await withCheckedContinuation { account = $0 }
+                } else {
+                    body = #"{"login":"octocat"}"#
+                }
             default:
                 throw URLError(.resourceUnavailable)
             }
             return (Data(body.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
         }
 
-        func finishAccountLookup() {
-            account?.resume(returning: #"{"login":"octocat"}"#)
+        func holdUserRequest(forToken token: String) {
+            heldToken = token
+        }
+
+        func finishAccountLookup(login: String = "octocat") {
+            account?.resume(returning: #"{"login":"\#(login)"}"#)
             account = nil
         }
     }
-}
 
-private struct StubGitHubOAuthConfigurationProvider: GitHubOAuthConfigurationProviding {
-    let clientID: String?
+    private final class FixtureClock: Sendable {
+        private let date = Mutex(Date(timeIntervalSince1970: 0))
 
-    func configurationResolution() -> OAuthAppConfiguration.Resolution {
-        OAuthAppConfiguration.resolve(clientID: clientID)
+        func now() -> Date { date.withLock { $0 } }
+
+        func advance(by seconds: TimeInterval) {
+            date.withLock { $0 = $0.addingTimeInterval(seconds) }
+        }
+    }
+
+    private actor RecordingAuthMetrics: GitHubCore.GitHubRequestMetricsRecording {
+        private(set) var lastOperation: String?
+
+        func record(_ request: GitHubCore.GitHubRequestRecord) async {
+            lastOperation = request.operation
+        }
     }
 }
 
@@ -214,16 +408,10 @@ private final class RecordingURLOpener: ExternalURLOpening, @unchecked Sendable 
     }
 }
 
-private actor RecordingDeviceAuthorizationSleeper: DeviceAuthorizationSleepProviding {
+private actor RecordingDeviceAuthorizationSleeper {
     private(set) var recordedDurations: [Duration] = []
 
-    func sleep(for duration: Duration) async throws {
+    func sleep(_ duration: Duration) async throws {
         recordedDurations.append(duration)
-    }
-}
-
-private struct CancellingDeviceAuthorizationSleeper: DeviceAuthorizationSleepProviding {
-    func sleep(for duration: Duration) async throws {
-        throw CancellationError()
     }
 }

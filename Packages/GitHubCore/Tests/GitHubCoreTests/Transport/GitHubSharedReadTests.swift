@@ -98,6 +98,86 @@ final class GitHubSharedReadTests: XCTestCase {
         _ = try await rotated.value
     }
 
+    func testSessionUpdateCancelsOnlyAuthenticatedWorkAfterPersistenceSucceeds() async throws {
+        let transport = GitHubReadFixture.GatedTransport()
+        let metrics = GitHubAPIFixture.RecordingMetrics()
+        defer { Task { await transport.close() } }
+        let client = fixture.client(transport, metrics: metrics)
+        let seedPublic = Task {
+            try await client.api.getPublic("/user", operation: "publicUser") as GitHubReadFixture.User
+        }
+        try await fixture.eventually { await transport.requests.count == 1 }
+        try await transport.complete(0, with: reply(login: "public", etag: "public"))
+        _ = try await seedPublic.value
+
+        let signedIn = Task { try await self.user(client) }
+        try await fixture.eventually { await transport.requests.count == 2 }
+        do {
+            try await client.replaceAuthenticatedSession(with: nil) { _ in throw URLError(.cannotWriteToFile) }
+            XCTFail("Expected the persistence failure to reach the caller.")
+        } catch let error as URLError {
+            XCTAssertEqual(error.code, .cannotWriteToFile)
+        }
+        try await transport.complete(1, with: reply(login: "signed-in", etag: "private"))
+        let user = try await signedIn.value
+        XCTAssertEqual(user.login, "signed-in")
+
+        let publicRead = Task {
+            try await client.api.getPublic("/user", operation: "publicUser") as GitHubReadFixture.User
+        }
+        try await fixture.eventually { await transport.requests.count == 3 }
+        let oldRead = Task { try await self.user(client) }
+        try await fixture.eventually { await transport.requests.count == 4 }
+        try await client.replaceAuthenticatedSession(with: nil, persist: fixture.credentials.replace)
+
+        let requests = await transport.requests
+        XCTAssertNil(requests[2].value(forHTTPHeaderField: "Authorization"))
+        XCTAssertEqual(requests[2].value(forHTTPHeaderField: "If-None-Match"), #""public""#)
+        XCTAssertEqual(requests[3].value(forHTTPHeaderField: "If-None-Match"), #""private""#)
+        try await transport.complete(2, with: .init(statusCode: 304))
+        try await transport.complete(3, with: reply(login: "outdated", etag: "outdated"))
+        let publicUser = try await publicRead.value
+        XCTAssertEqual(publicUser.login, "public")
+        do {
+            _ = try await oldRead.value
+            XCTFail("Expected sign-out to cancel the old subscriber.")
+        } catch is CancellationError {}
+        try await fixture.eventually { await metrics.records.count == 4 }
+        let records = await metrics.records
+        XCTAssertEqual(records.filter(\.isAuthenticated).map(\.isFromCurrentSession), [false, false])
+        XCTAssertEqual(records.filter { !$0.isAuthenticated }.map(\.isFromCurrentSession), [true, true])
+    }
+
+    func testDirectWriteKeepsOutcomeAfterReplacementAndRetiresOnlyOldDiagnostics() async throws {
+        let transport = GitHubReadFixture.GatedTransport()
+        let metrics = GitHubAPIFixture.RecordingMetrics()
+        defer { Task { await transport.close() } }
+        let client = fixture.client(transport, metrics: metrics)
+        let repository = try XCTUnwrap(GitHubRepository(owner: "fixture", name: "project"))
+        let pinned = try await client.api.pinCredentials().client
+        let write = Task { try await pinned.rerunWorkflowJob(repository: repository, jobID: 1) }
+        try await fixture.eventually { await transport.requests.count == 1 }
+
+        let replacement = GitHubSession(accessToken: "second-token", tokenType: "Bearer", username: "second")
+        let credentials = fixture.credentials
+        try await client.replaceAuthenticatedSession(with: replacement) { credentials.replace(with: $0) }
+        let newRead = Task { try await client.authenticatedUser() }
+        try await fixture.eventually { await transport.requests.count == 2 }
+        try await transport.complete(1, with: reply(login: "second", etag: "current"))
+        let newUser = try await newRead.value
+        XCTAssertEqual(newUser.login, "second")
+
+        try await transport.complete(0, with: .init(statusCode: 201))
+        try await write.value
+        let requests = await transport.requests
+        XCTAssertEqual(requests.map(\.httpMethod), ["POST", "GET"])
+        XCTAssertEqual(requests.map { $0.value(forHTTPHeaderField: "Authorization") },
+                       ["Bearer first-token", "Bearer second-token"])
+        let records = await metrics.records
+        XCTAssertEqual(records.map(\.operation), ["authenticatedUser", "rerunWorkflowJob"])
+        XCTAssertEqual(records.map(\.isFromCurrentSession), [true, false])
+    }
+
     func testSelectiveInvalidationPreservesOtherSubscribersAndValidators() async throws {
         let transport = GitHubReadFixture.GatedTransport()
         defer { Task { await transport.close() } }

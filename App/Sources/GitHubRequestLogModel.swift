@@ -46,12 +46,17 @@ final class GitHubRequestLogModel: GitHubRequestMetricsRecording, @unchecked Sen
 
     nonisolated func record(_ request: GitHubRequestRecord) async {
         await MainActor.run {
+            guard !Task.isCancelled, request.isFromCurrentSession else { return }
             records.insert(request, at: 0)
 
             if records.count > maximumRecordCount {
                 records.removeLast(records.count - maximumRecordCount)
             }
         }
+    }
+
+    func discardRetiredSessionRecords() {
+        records.removeAll { !$0.isFromCurrentSession }
     }
 
     func clear() {

@@ -51,7 +51,11 @@ struct GitHubReadFixture {
         }
 
         func use(token: String, login: String = "fixture") {
-            lock.withLock { session = GitHubSession(accessToken: token, tokenType: "Bearer", username: login) }
+            replace(with: GitHubSession(accessToken: token, tokenType: "Bearer", username: login))
+        }
+
+        func replace(with value: GitHubSession?) {
+            lock.withLock { session = value }
         }
     }
 

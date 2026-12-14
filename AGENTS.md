@@ -10,8 +10,11 @@
   - SwiftUI scenes, views, and observable UI state.
   - Settings UX and launch-time wiring.
   - Menu-bar presentation and user interaction.
-  - Browser login launch and device-flow polling lifecycle.
-  - Keychain store selection and release installation.
+  - Browser login launch, device-code presentation, and release installation.
+  - OAuth configuration and Keychain store selection for the in-process backend.
+- `App/Sources/Backend`:
+  - In-process composition of the shared GitHub client and request policy.
+  - OAuth device-flow lifecycle and the adapter for the existing persisted Keychain session.
 - `Packages/GitHubCore`:
   - OAuth device-code request and token polling helpers.
   - GitHub GraphQL and REST transport, typed operations, domain models, fixtures, and tests.

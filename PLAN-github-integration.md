@@ -176,7 +176,7 @@ Each estimate is for one engineer. Land each phase after its acceptance checks p
 
 | Production entry point | Previous path | GitHubCore path |
 |---|---|---|
-| Settings sign-in and sign-out | `GitHubAuthController` and legacy device flow | `startDeviceAuthorization` and `pollDeviceAuthorization`. The app stores the session and deletes it on sign-out. |
+| Settings sign-in and sign-out | `GitHubAuthController` and legacy device flow | `SwiftGitHubBackend` calls `startDeviceAuthorization` and `pollDeviceAuthorization`. It restores, saves and deletes the session through the existing Keychain store. The app presents the code and opens the browser. |
 | Dashboard refresh, repository alerts, and job reruns | Snapshot, enrichment, and retry services | `listPullRequestSnapshots`, `enrichPullRequests`, and `rerunWorkflowJob`. |
 | Settings repository picker, workflow filters, and Actions Insights | Repository, workflow, job, and Insights services | `listRepositories`, `listWorkflows`, `listWorkflowJobNames`, and `loadActionsInsights`. |
 | PR window summary, checks, activity, review threads, and replies | `PullRequestDetailService` | `pullRequest`, `pullRequestActivity`, `pullRequestReviewThreads`, and `reviewThreadReplies`. |

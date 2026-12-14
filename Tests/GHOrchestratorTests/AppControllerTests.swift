@@ -36,7 +36,6 @@ final class AppControllerTests: XCTestCase {
         let now = Date(timeIntervalSince1970: 1_799_999_900)
         let controller = AppController(
             settingsStore: configuredSettingsStore(),
-            authController: MutableAuthController(state: .authenticated(username: "octocat")),
             sleeper: CancellingSleeper(),
             dockIconVisibilityController: RecordingDockIconVisibilityController(),
             startAtLoginController: RecordingStartAtLoginController(),
@@ -45,9 +44,13 @@ final class AppControllerTests: XCTestCase {
             startsAutomaticUpdateChecks: false,
             gitHubTransport: transport,
             credentialStore: credentials,
+            gitHubConfiguration: BundleGitHubOAuthConfigurationProvider(
+                environment: ["GH_ORCHESTRATOR_GITHUB_CLIENT_ID": "fixture-oauth-client"]
+            ),
             gitHubNow: { now }
         )
 
+        XCTAssertEqual(controller.authController.state, .authenticated(username: "octocat"))
         await waitUntil("the collapsed dashboard") { controller.dashboardModel.lastRefreshedAt != nil }
         guard case .loaded(let sections) = controller.dashboardModel.contentState else {
             return XCTFail("Expected rows through the production dashboard composition.")
@@ -77,6 +80,11 @@ final class AppControllerTests: XCTestCase {
         XCTAssertEqual(controller.requestLogModel.records.first { $0.rateLimit?.remaining == 59 }?.statusCode, 200)
         XCTAssertEqual(controller.requestLogModel.latestRateLimit?.remaining, 4999)
         XCTAssertEqual(controller.requestLogModel.latestRateLimitsByResource.map(\.remaining), [4999])
+
+        controller.authController.signOut()
+        await waitUntil("sign-out reaches Settings") { controller.settingsModel.authenticationState == .signedOut }
+        XCTAssertNil(controller.requestLogModel.latestRateLimit)
+        XCTAssertEqual(controller.requestLogModel.records.first?.operation, "latestPublicRelease")
     }
 
     func testPRDestinationRoutesToReusableWindowAndRestoresDockOnClose() async throws {
@@ -489,15 +497,15 @@ final class AppControllerTests: XCTestCase {
 
     private func waitUntil(
         _ description: String,
-        timeoutIterations: Int = 100,
         condition: @escaping () -> Bool
     ) async {
-        for _ in 0..<timeoutIterations {
+        let deadline = ContinuousClock.now + .seconds(2)
+        while ContinuousClock.now < deadline {
             if condition() {
                 return
             }
 
-            await Task.yield()
+            try? await Task.sleep(for: .milliseconds(5))
         }
 
         XCTFail("Timed out waiting for \(description)")

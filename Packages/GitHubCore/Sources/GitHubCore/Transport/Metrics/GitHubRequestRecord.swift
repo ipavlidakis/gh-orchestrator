@@ -27,6 +27,15 @@ public struct GitHubRequestRecord: Equatable, Identifiable, Sendable {
     /// This does not measure compressed wire bytes. A failed transfer can have no byte count.
     public let decodedResponseBytes: Int?
 
+    private let issuingSession: Session?
+
+    /// Whether this record still belongs in current-session diagnostics.
+    ///
+    /// Public and caller-created records remain eligible. Authenticated records from this client
+    /// become ineligible on session replacement or sign-out. Account lookup during OAuth uses
+    /// an uncommitted session. Recheck this value when publishing a record after an actor hop.
+    public var isFromCurrentSession: Bool { issuingSession?.isCurrent ?? true }
+
     /// Creates a diagnostic record with the supplied request metadata.
     public init(
         id: UUID = UUID(),
@@ -59,6 +68,28 @@ public struct GitHubRequestRecord: Equatable, Identifiable, Sendable {
         transportDuration: Duration?,
         decodedResponseBytes: Int?
     ) {
+        self.init(
+            id: id, timestamp: timestamp, method: method, endpoint: endpoint,
+            statusCode: statusCode, rateLimit: rateLimit, errorMessage: errorMessage,
+            isAuthenticated: isAuthenticated, operation: operation, transportDuration: transportDuration,
+            decodedResponseBytes: decodedResponseBytes, issuingSession: nil
+        )
+    }
+
+    init(
+        id: UUID = UUID(),
+        timestamp: Date,
+        method: String,
+        endpoint: String,
+        statusCode: Int?,
+        rateLimit: GitHubRateLimitStatus?,
+        errorMessage: String?,
+        isAuthenticated: Bool,
+        operation: String?,
+        transportDuration: Duration?,
+        decodedResponseBytes: Int?,
+        issuingSession: Session?
+    ) {
         self.id = id
         self.timestamp = timestamp
         self.method = method
@@ -70,5 +101,28 @@ public struct GitHubRequestRecord: Equatable, Identifiable, Sendable {
         self.operation = operation
         self.transportDuration = transportDuration
         self.decodedResponseBytes = decodedResponseBytes
+        self.issuingSession = issuingSession
+    }
+
+    /// Carries only record eligibility across the coordinator, executor and recorder.
+    final class Session: @unchecked Sendable, Equatable {
+        static let uncommitted = Session(current: false)
+
+        private let lock = NSLock()
+        private var current: Bool
+
+        init(current: Bool = true) {
+            self.current = current
+        }
+
+        var isCurrent: Bool { lock.withLock { current } }
+
+        func retire() {
+            lock.withLock { current = false }
+        }
+
+        static func == (lhs: Session, rhs: Session) -> Bool {
+            lhs === rhs
+        }
     }
 }

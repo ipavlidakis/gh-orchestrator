@@ -9,6 +9,7 @@ actor GitHubReadCoordinator {
     private let sleep: @Sendable (Duration) async throws -> Void
     private var cache: GitHubConditionalReadCache
     private var session: GitHubSession?
+    private var diagnosticSession = GitHubRequestRecord.Session()
     private var generations: [GitHubReadPolicy.Scope: UInt64] = [:]
     private var flights: [Key: Flight] = [:]
     private var throttles: [ThrottleKey: GitHubRateLimitError] = [:]
@@ -32,12 +33,27 @@ actor GitHubReadCoordinator {
         try Task.checkCancellation()
         let current = try source.loadSession()
         if current != session {
-            _ = invalidate(.authenticated)
-            throttles = throttles.filter { $0.key.partition != .authenticated }
-            session = current
+            _ = activateSession(current)
         }
         guard let current else { throw GitHubAPIClientError.missingSession }
-        return Credentials(session: current, scope: scope(for: .authenticated))
+        return Credentials(session: current, scope: scope(for: .authenticated), diagnosticSession: diagnosticSession)
+    }
+
+    func replaceSession(
+        with session: GitHubSession?,
+        persist: @Sendable (GitHubSession?) throws -> Void
+    ) throws -> UInt64 {
+        try Task.checkCancellation()
+        try persist(session)
+        return activateSession(session)
+    }
+
+    private func activateSession(_ session: GitHubSession?) -> UInt64 {
+        diagnosticSession.retire()
+        diagnosticSession = GitHubRequestRecord.Session()
+        self.session = session
+        throttles = throttles.filter { $0.key.partition != .authenticated }
+        return invalidate(.authenticated)
     }
 
     func invalidate(_ partition: GitHubReadPolicy.Scope) -> UInt64 {
@@ -108,10 +124,11 @@ actor GitHubReadCoordinator {
             return
         }
         let flightID = UUID()
+        let issuingSession = key.scope.partition == .authenticated ? diagnosticSession : nil
         let task = Task {
             let result: Result<Data, any Error>
             do {
-                result = .success(try await fetch(request, for: key, id: flightID))
+                result = .success(try await fetch(request, for: key, id: flightID, issuingSession: issuingSession))
             } catch {
                 result = .failure(error)
             }
@@ -135,7 +152,9 @@ actor GitHubReadCoordinator {
         for subscriber in flight.subscribers.values { subscriber.resume(returning: result) }
     }
 
-    private func fetch(_ request: URLRequest, for key: Key, id: UUID) async throws -> Data {
+    private func fetch(
+        _ request: URLRequest, for key: Key, id: UUID, issuingSession: GitHubRequestRecord.Session?
+    ) async throws -> Data {
         let primary = ThrottleKey(key: key, kind: key.kind)
         let secondary = ThrottleKey(key: key, kind: nil)
         let startedAt = executor.now()
@@ -149,7 +168,7 @@ actor GitHubReadCoordinator {
         var didRetry = false
 
         while true {
-            let response = try await executor.send(request, operation: key.operation)
+            let response = try await executor.send(request, operation: key.operation, issuingSession: issuingSession)
             try checkCurrent(key.scope)
             guard flights[key]?.id == id else { throw CancellationError() }
             do {
@@ -212,6 +231,7 @@ actor GitHubReadCoordinator {
     struct Credentials: Sendable {
         let session: GitHubSession
         let scope: Scope
+        let diagnosticSession: GitHubRequestRecord.Session
     }
 
     struct Key: Hashable {

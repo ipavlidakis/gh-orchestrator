@@ -1,5 +1,7 @@
 import AppKit
 import GHOrchestratorCore
+import struct GHOrchestratorCore.GitHubSession
+import struct GHOrchestratorCore.OAuthAppConfiguration
 import GitHubCore
 import SwiftUI
 import Vision
@@ -89,6 +91,44 @@ final class ActionsCheckDiagnosticsTests: XCTestCase {
         XCTAssertFalse(completedRequests.contains("log entry"))
     }
 
+    func testRetryCompletingAfterSignOutCannotRestoreAuthenticatedQuota() async throws {
+        let transport = Transport()
+        let log = GitHubRequestLogModel()
+        let store = AppGitHubFixtureCredentialStore(session: GitHubSession(
+            accessToken: "fixture", tokenType: "Bearer", username: "fixture"
+        ))
+        let backend = SwiftGitHubBackend(
+            configuration: OAuthAppConfiguration.resolve(clientID: "fixture-client"),
+            credentialStore: store, transport: transport, metricsRecorder: log,
+            onSessionChanged: log.discardRetiredSessionRecords
+        )
+        _ = try await backend.client.latestPublicRelease(in: address.repository)
+        let service = GitHubCorePullRequestDetailService(client: backend.client)
+        let revision = try await service.checks(address, after: nil).actionsRevision
+        let panel = ActionsCheckPanelModel(provider: service, revision: try XCTUnwrap(revision), target: .run(id: 99))
+        await panel.loadDetails()
+        await transport.holdRetryResponse()
+        defer { Task { await transport.finishRetryResponse() } }
+        let retry = Task { await panel.retryFailedJobs() }
+        try await waitUntil { await transport.retryIsPending }
+
+        backend.signOut()
+        try await waitUntil {
+            if case .signedOut = backend.authentication { return true }
+            return false
+        }
+        XCTAssertEqual(log.records.compactMap(\.operation), ["latestPublicRelease"])
+        await transport.finishRetryResponse()
+
+        let accepted = await retry.value
+        XCTAssertTrue(accepted)
+        XCTAssertEqual(panel.retryState, .requested)
+        let requests = await transport.requests
+        XCTAssertEqual(requests.filter { $0 == "retry" }.count, 1)
+        XCTAssertEqual(log.records.compactMap(\.operation), ["latestPublicRelease"])
+        XCTAssertNil(log.latestRateLimit)
+    }
+
     func testActionsPanelShowsAttemptsRetryLogAndGitHubFallbackInBothAppearances() async throws {
         let transport = Transport()
         let service = makeService(transport)
@@ -151,9 +191,9 @@ final class ActionsCheckDiagnosticsTests: XCTestCase {
         ))
     }
 
-    private func waitUntil(_ condition: () -> Bool) async throws {
+    private func waitUntil(_ condition: () async -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
-        while !condition() {
+        while await !condition() {
             if ContinuousClock.now >= deadline { throw URLError(.timedOut) }
             try await Task.sleep(for: .milliseconds(5))
         }
@@ -170,15 +210,26 @@ final class ActionsCheckDiagnosticsTests: XCTestCase {
         private var storageStatus = 200
         private var permission = "WRITE"
         private var requeued = false
+        private var holdRetry = false
+        private var pendingRetry: CheckedContinuation<Void, Never>?
         private(set) var requests: [String] = []
+        var retryIsPending: Bool { pendingRetry != nil }
 
         func setStorageStatus(_ code: Int) { storageStatus = code }
         func setReadOnly() { permission = "READ" }
+        func holdRetryResponse() { holdRetry = true }
+
+        func finishRetryResponse() {
+            holdRetry = false
+            pendingRetry?.resume()
+            pendingRetry = nil
+        }
 
         func data(for request: URLRequest) async throws -> (Data, URLResponse) {
             let url = try XCTUnwrap(request.url)
             let body: [String: Any]
             var status = 200
+            var headers: [String: String]?
             if url.path == "/graphql" {
                 let payload = try JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any]
                 let query = try XCTUnwrap(payload?["query"] as? String)
@@ -245,14 +296,24 @@ final class ActionsCheckDiagnosticsTests: XCTestCase {
                 requests.append("retry")
                 requeued = true
                 XCTAssertEqual(request.httpMethod, "POST")
+                if holdRetry {
+                    await withCheckedContinuation { pendingRetry = $0 }
+                }
                 body = [:]
                 status = 201
+                headers = [
+                    "x-ratelimit-limit": "5000", "x-ratelimit-remaining": "4990",
+                    "x-ratelimit-used": "10", "x-ratelimit-reset": "1800000000", "x-ratelimit-resource": "core",
+                ]
+            } else if url.path.hasSuffix("/releases/latest") {
+                XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+                body = ["tag_name": "v1.0", "html_url": "https://github.com/fixture/project/releases/1", "assets": []]
             } else {
                 throw URLError(.unsupportedURL)
             }
             return (
                 try JSONSerialization.data(withJSONObject: body),
-                try XCTUnwrap(HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil))
+                try XCTUnwrap(HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers))
             )
         }
 
