@@ -13,6 +13,6 @@ enum PullRequestGraphQLFields {
 
     static let reactionFields = "viewerCanReact reactionGroups { content viewerHasReacted reactors { totalCount } }"
     static let commentFields = "id body bodyHTML url createdAt author { login avatarUrl(size: 56) url } \(reactionFields)"
-    static let deletableCommentFields = "\(commentFields) viewerDidAuthor viewerCanDelete"
-    static let reviewCommentFields = "\(deletableCommentFields) pullRequestReview { id }"
+    static let issueCommentFields = "\(commentFields) viewerDidAuthor viewerCanDelete viewerCanUpdate lastEditedAt"
+    static let reviewCommentFields = "\(issueCommentFields) pullRequestReview { id }"
 }

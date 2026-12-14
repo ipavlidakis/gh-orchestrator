@@ -302,7 +302,7 @@ button:disabled { cursor: default; opacity: .55; }
         return external;
     }
     function appendCommentActions(header, row) {
-        if (!row.canDelete) return;
+        if (!row.canDelete && !row.canEditComment) return;
         const menu = button("…", "comment-actions", function () {
             const rect = menu.getBoundingClientRect();
             post({kind: "comment-menu", id: row.id, x: String(rect.left), y: String(rect.bottom)});

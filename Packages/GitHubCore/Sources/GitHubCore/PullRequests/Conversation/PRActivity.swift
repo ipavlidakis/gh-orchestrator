@@ -13,12 +13,18 @@ public struct PRActivity: Decodable, Identifiable, Equatable, Sendable {
     public var reviewCommentCount: Int?
     public let viewerDidAuthor: Bool?
     public let viewerCanDelete: Bool?
+    public let viewerCanUpdate: Bool?
+    public let lastEditedAt: Date?
+    /// The Markdown and edit time to bind to a top-level comment draft.
+    public var editVersion: PRCommentVersion { PRCommentVersion(body: body, lastEditedAt: lastEditedAt) }
+    /// Whether this timeline entry is an issue comment the viewer may edit.
+    public var canEdit: Bool { kind == "IssueComment" && viewerCanUpdate == true }
     /// Whether the viewer can delete this timeline entry as its author.
     public var canDelete: Bool { kind == "IssueComment" && viewerDidAuthor == true && viewerCanDelete == true }
     public var viewerCanReact: Bool?
     public var reactionGroups: [PRReactionGroup]?
 
-    private enum CodingKeys: String, CodingKey { case id, __typename, body, bodyHTML, url, createdAt, submittedAt, author, actor, state, commit, comments, viewerCanReact, reactionGroups, viewerDidAuthor, viewerCanDelete }
+    private enum CodingKeys: String, CodingKey { case id, __typename, body, bodyHTML, url, createdAt, submittedAt, author, actor, state, commit, comments, viewerCanReact, reactionGroups, viewerDidAuthor, viewerCanDelete, viewerCanUpdate, lastEditedAt }
     private struct ReviewComments: Decodable { let totalCount: Int }
     private struct Commit: Decodable {
         let oid: String
@@ -55,6 +61,8 @@ public struct PRActivity: Decodable, Identifiable, Equatable, Sendable {
         reviewCommentCount = try c.decodeIfPresent(ReviewComments.self, forKey: .comments)?.totalCount
         viewerDidAuthor = try c.decodeIfPresent(Bool.self, forKey: .viewerDidAuthor)
         viewerCanDelete = try c.decodeIfPresent(Bool.self, forKey: .viewerCanDelete)
+        viewerCanUpdate = try c.decodeIfPresent(Bool.self, forKey: .viewerCanUpdate)
+        lastEditedAt = try c.decodeIfPresent(Date.self, forKey: .lastEditedAt)
         viewerCanReact = try c.decodeIfPresent(Bool.self, forKey: .viewerCanReact)
         reactionGroups = try c.decodeIfPresent([PRReactionGroup].self, forKey: .reactionGroups)
     }
@@ -65,5 +73,6 @@ public struct PRActivity: Decodable, Identifiable, Equatable, Sendable {
         url = comment.url; createdAt = comment.createdAt; author = comment.author; state = nil; reviewCommentCount = nil
         viewerCanReact = comment.viewerCanReact; reactionGroups = comment.reactionGroups
         viewerDidAuthor = comment.viewerDidAuthor; viewerCanDelete = comment.viewerCanDelete
+        viewerCanUpdate = comment.viewerCanUpdate; lastEditedAt = comment.lastEditedAt
     }
 }

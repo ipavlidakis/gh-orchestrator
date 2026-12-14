@@ -1,6 +1,7 @@
 # In-app PR Viewer
 
 ## Decision Log
+- 2026-12-14 (issue #16): Put permitted lifecycle transitions in the viewer toolbar's native Pull request actions menu with confirmation. Add Edit comment to the existing native comment menus in Conversation and Files changed. Bind each draft to the original Markdown and edit timestamp. Confirm current state and permission before dispatch, and reconcile through read-only checks when a result is uncertain.
 - 2026-12-14: Keep the last confirmed Conversation visible while its summary, activity, review threads and check pages refresh independently. Reconcile viewer writes from GitHub confirmations and refresh the affected reads. When GitHub may have applied a write, verify the outcome before enabling another submission.
 - 2026-12-14: Start file catalog and patch reads when Files changed opens or a file or comment needs them. Pause patch pagination in Conversation and invalidate diff data on refresh. Confirm each patch page against both commit IDs before showing it. Keep delayed links and the existing file and patch limits. This supersedes PV27's eager loading on window open.
 - 2026-10-11: Start bounded file catalog and patch loading when a PR window opens while retaining lazy diff rendering. Conversation-to-diff navigation must survive delayed catalog/patch pages and finish at the requested comment without another click.
@@ -45,6 +46,13 @@
 - 2026-10-08: Following the user's approval to try the rendering recommendation, replace the conversation table with one Apple WebKit surface and app-bundled HTML/CSS/JavaScript for viewport virtualization. Fetch GitHub bodyHTML in the existing core queries; retain raw Markdown as a visible fallback. Native window/sidebar/pagination remain. No third-party dependencies; math and diagram enrichment remain an explicitly reported limitation of this trial.
 
 ## Task Board
+
+### PV32: Pull request lifecycle and comment editing
+- status: `done`
+- owner: `github-pr-lifecycle-comment-editing`
+- goal: Implement [issue #16](https://github.com/ipavlidakis/gh-orchestrator/issues/16) from merged #15. Keep #17's Actions checks and dashboard wiring separate.
+- verification: All 133 GitHubCore tests and 31 focused macOS cases passed. Fixtures exercise all four transitions, permissions, stale and already-applied writes, both comment node types, credential rotation and read-only recovery, plus refreshes finishing across edits. The native test opened the toolbar action and both comment menus, saved from the Conversation editor, and captured both appearances. Tuist generation and Debug signature verification passed.
+- notes: GitHub's mutation inputs have no expected state or body revision field. Fresh preflight checks protect changes already visible on GitHub, with a race between that read and the mutation. Live validation used read-only schema and state queries. The pre-existing app stayed running. The project lead owns publication and verification alongside #17.
 
 ### PV30: Reconcile PR viewer refreshes and writes
 - status: `done`

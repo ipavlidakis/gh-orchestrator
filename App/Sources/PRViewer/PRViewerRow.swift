@@ -27,6 +27,7 @@ struct PRViewerRow: Encodable, Sendable {
     var reactionGroups: [PRReactionGroup] = []
     var isReacting = false
     var canDelete = false
+    var canEditComment = false
     var isDeleting = false
     var deletionError: String? = nil
     var defaultExpanded = false
@@ -39,7 +40,9 @@ struct PRViewerRow: Encodable, Sendable {
         let base: String
     }
 
-    static func prepare(address: PullRequestAddress, summary: PRSummary?, activity: [PRActivity], threads: [PRThread], loading: Set<String> = [], errors: [String: String] = [:]) -> [Self] {
+    static func prepare(address: PullRequestAddress, summary: PRSummary?, activity: [PRActivity], threads: [PRThread],
+                        loading: Set<String> = [], errors: [String: String] = [:], editableComments: Bool = false,
+                        commentDraftIDs: Set<String> = []) -> [Self] {
         var rows: [Self] = []
         if let summary {
             let relative = RelativeDateTimeFormatter()
@@ -79,6 +82,7 @@ struct PRViewerRow: Encodable, Sendable {
                 row.reactionGroups = comment.reactionGroups ?? []
                 row.isReacting = loading.contains("Reaction:\(comment.id)")
                 row.canDelete = comment.canDelete
+                row.canEditComment = editableComments && (comment.viewerCanUpdate == true || commentDraftIDs.contains(comment.id))
                 row.isDeleting = loading.contains("Delete:\(comment.id)")
                 row.deletionError = errors["Delete:\(comment.id)"]
                 return row
@@ -103,6 +107,7 @@ struct PRViewerRow: Encodable, Sendable {
             row.reactionGroups = item.reactionGroups ?? []
             row.isReacting = loading.contains("Reaction:\(item.id)")
             row.canDelete = item.canDelete
+            row.canEditComment = editableComments && (item.canEdit || commentDraftIDs.contains(item.id))
             row.isDeleting = loading.contains("Delete:\(item.id)")
             row.deletionError = errors["Delete:\(item.id)"]
             let children = (groups[item.id] ?? []).sorted {
