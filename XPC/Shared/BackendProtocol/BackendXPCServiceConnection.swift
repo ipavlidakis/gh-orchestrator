@@ -3,7 +3,7 @@ import Foundation
 
 /// One actor per accepted, signing-gated connection. Backend state lives across accepted connections.
 actor BackendXPCServiceConnection {
-    private let id = UUID()
+    nonisolated let id = UUID()
     private let state: BackendXPCState
     private let versions: BackendXPCVersionRange
     private let capabilities: Set<BackendXPCCapability>
@@ -63,13 +63,17 @@ actor BackendXPCServiceConnection {
     func exchange(_ bytes: Data) async -> Data? {
         guard !closed, let negotiated,
               let request = try? negotiated.seal.decode(BackendXPCRequest.self, from: bytes, as: .request) else { return nil }
-        let outcome: BackendXPCResult
+        var outcome: BackendXPCResult
         if request.version != negotiated.version {
             outcome = .failed(.incompatibleVersion)
         } else if let capability = request.operation.capability, !negotiated.capabilities.contains(capability) {
             outcome = .failed(.unavailable)
         } else {
             outcome = await state.dispatch(request, connection: id)
+            // A wait can finish after the private session expires or a newer connection supersedes it.
+            if outcome.isSuccessful, let failure = await connectionFailure() {
+                outcome = .failed(request.operation.isWrite ? .uncertain(command: request.id) : failure)
+            }
         }
         guard !closed else { return nil }
         let response = BackendXPCResponse(
@@ -85,11 +89,29 @@ actor BackendXPCServiceConnection {
         }
     }
 
+    private func connectionFailure() async -> BackendXPCFailure? {
+        do {
+            try await state.checkConnection(id)
+            return nil
+        } catch let failure as BackendXPCFailure {
+            return failure
+        } catch {
+            return .disconnected
+        }
+    }
+
     func close() async {
         guard !closed else { return }
         closed = true
         negotiated = nil
         await state.detach(id)
         await didClose()
+    }
+}
+
+private extension BackendXPCResult {
+    var isSuccessful: Bool {
+        if case .failed = self { return false }
+        return true
     }
 }

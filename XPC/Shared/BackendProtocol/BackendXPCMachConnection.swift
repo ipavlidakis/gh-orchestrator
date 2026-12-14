@@ -41,6 +41,10 @@ final class BackendXPCMachConnection: BackendXPCChannel, @unchecked Sendable {
 
     private let connection: NSXPCConnection
     private let timeout: Duration
+    private let current = OSAllocatedUnfairLock(initialState: true)
+
+    var isCurrent: Bool { current.withLock { $0 } }
+    var physicalConnection: NSXPCConnection { connection }
 
     convenience init(peer: XPCPeerIdentity, onLoss: @escaping @Sendable () -> Void) {
         self.init(connection: NSXPCConnection(serviceName: peer.identifier), requirement: peer.requirement, onLoss: onLoss)
@@ -58,12 +62,21 @@ final class BackendXPCMachConnection: BackendXPCChannel, @unchecked Sendable {
         self.timeout = timeout
         connection.setCodeSigningRequirement(requirement)
         connection.remoteObjectInterface = interface
+        let current = self.current
+        let ended: @Sendable () -> Void = {
+            let wasCurrent = current.withLock {
+                let wasCurrent = $0
+                $0 = false
+                return wasCurrent
+            }
+            if wasCurrent { onLoss() }
+        }
         connection.interruptionHandler = { [weak connection] in
             // Disable Foundation's automatic reconnect on this physical channel.
+            ended()
             connection?.invalidate()
-            onLoss()
         }
-        connection.invalidationHandler = onLoss
+        connection.invalidationHandler = ended
         connection.resume()
     }
 
@@ -75,7 +88,10 @@ final class BackendXPCMachConnection: BackendXPCChannel, @unchecked Sendable {
         try await invoke { $0.backendExchange(bytes, reply: $1) }
     }
 
-    func invalidate() { connection.invalidate() }
+    func invalidate() {
+        current.withLock { $0 = false }
+        connection.invalidate()
+    }
 
     private func invoke(_ send: (BackendXPCWire, @escaping @Sendable (Data?) -> Void) -> Void) async throws -> Data {
         let reply = Reply()
