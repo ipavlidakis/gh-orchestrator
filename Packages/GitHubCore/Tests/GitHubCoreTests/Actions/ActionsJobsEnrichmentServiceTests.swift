@@ -6,8 +6,10 @@ import XCTest
 @testable import GitHubCore
 
 final class ActionsJobsEnrichmentServiceTests: XCTestCase {
+    private let support = ActionsTestSupport()
+
     func testBuildPullRequestItemsMapsCompletedJobsWithStepLinks() async throws {
-        let repository = actionsTestRepository
+        let repository = support.repository
         let snapshot = PullRequestSnapshotItem(
             repository: repository,
             number: 100,
@@ -49,8 +51,8 @@ final class ActionsJobsEnrichmentServiceTests: XCTestCase {
         let service = makeActionsService(
             results: [
                 .success(
-                    data: actionsFixture(named: "completed_jobs"),
-                    response: actionsHTTPResponse(url: "https://actions-api.example.test/repos/cli/cli/actions/runs/321/jobs", statusCode: 200)
+                    data: support.fixture(named: "completed_jobs"),
+                    response: support.httpResponse(url: "https://actions-api.example.test/repos/cli/cli/actions/runs/321/jobs", statusCode: 200)
                 )
             ]
         )
@@ -78,7 +80,7 @@ final class ActionsJobsEnrichmentServiceTests: XCTestCase {
     }
 
     func testBuildPullRequestItemsMapsQueuedJobsWithoutSteps() async throws {
-        let repository = actionsTestRepository
+        let repository = support.repository
         let snapshot = PullRequestSnapshotItem(
             repository: repository,
             number: 101,
@@ -111,8 +113,8 @@ final class ActionsJobsEnrichmentServiceTests: XCTestCase {
         let service = makeActionsService(
             results: [
                 .success(
-                    data: actionsFixture(named: "queued_jobs"),
-                    response: actionsHTTPResponse(url: "https://actions-api.example.test/repos/cli/cli/actions/runs/555/jobs", statusCode: 200)
+                    data: support.fixture(named: "queued_jobs"),
+                    response: support.httpResponse(url: "https://actions-api.example.test/repos/cli/cli/actions/runs/555/jobs", statusCode: 200)
                 )
             ]
         )
@@ -127,7 +129,7 @@ final class ActionsJobsEnrichmentServiceTests: XCTestCase {
     }
 
     func testBuildPullRequestItemsKeepsMixedExternalChecksAlongsideActionsRuns() async throws {
-        let repository = actionsTestRepository
+        let repository = support.repository
         let snapshot = PullRequestSnapshotItem(
             repository: repository,
             number: 102,
@@ -176,8 +178,8 @@ final class ActionsJobsEnrichmentServiceTests: XCTestCase {
         let service = makeActionsService(
             results: [
                 .success(
-                    data: actionsFixture(named: "completed_jobs"),
-                    response: actionsHTTPResponse(url: "https://actions-api.example.test/repos/cli/cli/actions/runs/321/jobs", statusCode: 200)
+                    data: support.fixture(named: "completed_jobs"),
+                    response: support.httpResponse(url: "https://actions-api.example.test/repos/cli/cli/actions/runs/321/jobs", statusCode: 200)
                 )
             ]
         )
@@ -191,7 +193,7 @@ final class ActionsJobsEnrichmentServiceTests: XCTestCase {
     }
 
     func testBuildPullRequestItemsFetchesWorkflowRunJobsOncePerRun() async throws {
-        let repository = actionsTestRepository
+        let repository = support.repository
         let sharedRun = WorkflowRunReferenceSnapshot(
             id: 321,
             url: URL(string: "https://github.com/cli/cli/actions/runs/321"),
@@ -234,12 +236,12 @@ final class ActionsJobsEnrichmentServiceTests: XCTestCase {
         let transport = StubActionsHTTPTransport(
             results: [
                 .success(
-                    data: actionsFixture(named: "completed_jobs"),
-                    response: actionsHTTPResponse(url: "https://actions-api.example.test/repos/cli/cli/actions/runs/321/jobs", statusCode: 200)
+                    data: support.fixture(named: "completed_jobs"),
+                    response: support.httpResponse(url: "https://actions-api.example.test/repos/cli/cli/actions/runs/321/jobs", statusCode: 200)
                 )
             ]
         )
-        let client = makeActionsTestClient(
+        let client = support.makeClient(
             transport: transport
         )
         let service = ActionsJobsEnrichmentService(client: client)
@@ -254,14 +256,14 @@ final class ActionsJobsEnrichmentServiceTests: XCTestCase {
     }
 
     func testCompletedRunJobsAreCachedUntilTheRunIsRerun() async throws {
-        let repository = actionsTestRepository
+        let repository = support.repository
         let credentials = SwitchingActionsCredentials()
         credentials.setToken("first")
-        let transport = RoutingActionsHTTPTransport { _ in
-            actionsFixture(named: "completed_jobs")
+        let transport = RoutingActionsHTTPTransport { [support] _ in
+            support.fixture(named: "completed_jobs")
         }
         let service = ActionsJobsEnrichmentService(
-            client: makeActionsTestClient(
+            client: support.makeClient(
                 transport: transport,
                 credentials: credentials
             )
@@ -334,15 +336,15 @@ final class ActionsJobsEnrichmentServiceTests: XCTestCase {
             { "total_count": 2, "jobs": [{ "id": \(id), "name": "Job \(id)", "status": "completed" }] }
             """.utf8)
         }
-        let client = makeActionsTestClient(transport: transport)
+        let client = support.makeClient(transport: transport)
 
-        let jobs = try await client.workflowRunJobs(repository: actionsTestRepository, runID: 321)
+        let jobs = try await WorkflowRunJobs(client: client).load(repository: support.repository, runID: 321)
 
         XCTAssertEqual(jobs.map(\.id), [1, 2])
     }
 
     func testEarlyCompletedCheckDoesNotFreezeQueuedOrRunningJobs() async throws {
-        let repository = actionsTestRepository
+        let repository = support.repository
         let snapshot = PullRequestSnapshotItem(
             repository: repository,
             number: 106,
@@ -375,10 +377,10 @@ final class ActionsJobsEnrichmentServiceTests: XCTestCase {
             """
             return .success(
                 data: Data(payload.utf8),
-                response: actionsHTTPResponse(url: "https://actions-api.example.test/repos/cli/cli/actions/runs/321/jobs", statusCode: 200)
+                response: support.httpResponse(url: "https://actions-api.example.test/repos/cli/cli/actions/runs/321/jobs", statusCode: 200)
             )
         })
-        let service = ActionsJobsEnrichmentService(client: makeActionsTestClient(
+        let service = ActionsJobsEnrichmentService(client: support.makeClient(
             transport: transport
         ))
         let snapshots = [RepositoryPullRequestSnapshot(repository: repository, pullRequests: [snapshot])]
@@ -410,7 +412,7 @@ final class ActionsJobsEnrichmentServiceTests: XCTestCase {
     }
 
     func testBuildPullRequestItemsFormatsGitHubAPIErrorsForDisplay() async {
-        let repository = actionsTestRepository
+        let repository = support.repository
         let snapshot = PullRequestSnapshotItem(
             repository: repository,
             number: 104,
@@ -444,7 +446,7 @@ final class ActionsJobsEnrichmentServiceTests: XCTestCase {
             results: [
                 .success(
                     data: Data(#"{"message":"API rate limit exceeded for user ID 472467."}"#.utf8),
-                    response: actionsHTTPResponse(url: "https://actions-api.example.test/repos/cli/cli/actions/runs/321/jobs", statusCode: 403)
+                    response: support.httpResponse(url: "https://actions-api.example.test/repos/cli/cli/actions/runs/321/jobs", statusCode: 403)
                 )
             ]
         )
@@ -463,31 +465,31 @@ final class ActionsJobsEnrichmentServiceTests: XCTestCase {
             XCTFail("Unexpected error: \(error)")
         }
     }
-}
 
-private final class SwitchingActionsCredentials: GitHubCredentialSource, @unchecked Sendable {
-    private let lock = NSLock()
-    private var token: String?
+    private final class SwitchingActionsCredentials: GitHubCredentialSource, @unchecked Sendable {
+        private let lock = NSLock()
+        private var token: String?
 
-    func setToken(_ token: String?) {
-        lock.withLock { self.token = token }
+        func setToken(_ token: String?) {
+            lock.withLock { self.token = token }
+        }
+
+        func loadSession() throws -> GitHubSession? {
+            lock.withLock { token.map { GitHubSession(accessToken: $0, tokenType: "Bearer") } }
+        }
     }
 
-    func loadSession() throws -> GitHubSession? {
-        lock.withLock { token.map { GitHubSession(accessToken: $0, tokenType: "Bearer") } }
+    private func makeActionsService(
+        results: [StubActionsHTTPTransport.Result]
+    ) -> ActionsJobsEnrichmentService {
+        let client = support.makeClient(
+            transport: StubActionsHTTPTransport(results: results)
+        )
+
+        return ActionsJobsEnrichmentService(client: client)
     }
-}
 
-private func makeActionsService(
-    results: [StubActionsHTTPTransport.Result]
-) -> ActionsJobsEnrichmentService {
-    let client = makeActionsTestClient(
-        transport: StubActionsHTTPTransport(results: results)
-    )
-
-    return ActionsJobsEnrichmentService(client: client)
-}
-
-private func date(_ iso8601String: String) -> Date {
-    ISO8601DateFormatter().date(from: iso8601String)!
+    private func date(_ iso8601String: String) -> Date {
+        ISO8601DateFormatter().date(from: iso8601String)!
+    }
 }

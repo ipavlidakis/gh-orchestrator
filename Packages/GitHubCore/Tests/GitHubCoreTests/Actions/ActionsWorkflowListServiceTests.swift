@@ -6,22 +6,24 @@ import XCTest
 @testable import GitHubCore
 
 final class ActionsWorkflowListServiceTests: XCTestCase {
+    private let support = ActionsTestSupport()
+
     func testListWorkflowsFetchesRepositoryWorkflowsAndSortsNames() async throws {
         let transport = StubActionsHTTPTransport(
             results: [
                 .success(
-                    data: actionsFixture(named: "list_workflows"),
-                    response: actionsHTTPResponse(url: "https://actions-api.example.test/repos/cli/cli/actions/workflows", statusCode: 200)
+                    data: support.fixture(named: "list_workflows"),
+                    response: support.httpResponse(url: "https://actions-api.example.test/repos/cli/cli/actions/workflows", statusCode: 200)
                 )
             ]
         )
-        let client = makeActionsTestClient(
+        let client = support.makeClient(
             transport: transport
         )
         let service = ActionsWorkflowListService(client: client)
 
         let workflows = try await service.listWorkflows(
-            repository: actionsTestRepository
+            repository: support.repository
         )
         let requests = await transport.recordedRequests()
 
@@ -36,13 +38,13 @@ final class ActionsWorkflowListServiceTests: XCTestCase {
             results: [
                 .success(
                     data: Data(#"{"message":"Actions disabled"}"#.utf8),
-                    response: actionsHTTPResponse(url: "https://actions-api.example.test/repos/cli/cli/actions/workflows", statusCode: 403)
+                    response: support.httpResponse(url: "https://actions-api.example.test/repos/cli/cli/actions/workflows", statusCode: 403)
                 )
             ]
         )
 
         do {
-            _ = try await service.listWorkflows(repository: actionsTestRepository)
+            _ = try await service.listWorkflows(repository: support.repository)
             XCTFail("Expected workflow list failure")
         } catch {
             XCTAssertEqual(
@@ -55,7 +57,7 @@ final class ActionsWorkflowListServiceTests: XCTestCase {
     private func makeWorkflowListService(
         results: [StubActionsHTTPTransport.Result]
     ) -> ActionsWorkflowListService {
-        let client = makeActionsTestClient(
+        let client = support.makeClient(
             transport: StubActionsHTTPTransport(results: results)
         )
 

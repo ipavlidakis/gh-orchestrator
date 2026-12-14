@@ -189,7 +189,7 @@ final class PullRequestSnapshotServiceTests: XCTestCase {
         XCTAssertEqual(request.url?.absoluteString, "https://api.github.example/graphql")
         XCTAssertEqual(request.httpMethod, "POST")
         XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer access-token")
-        XCTAssertEqual(payload.query, GHPullRequestSnapshotService.searchQuery(limits: fixtureQueryLimits))
+        XCTAssertEqual(payload.query, PullRequestSearchQuery(limits: fixtureQueryLimits, scope: .mine, repositories: [repository]).document)
         XCTAssertEqual(payload.variables.searchQuery, "is:pr is:open author:@me archived:false sort:updated-desc")
     }
 
@@ -200,7 +200,7 @@ final class PullRequestSnapshotServiceTests: XCTestCase {
             reviewThreadCommentLimit: 80,
             checkContextLimit: -1
         )
-        let query = GHPullRequestSnapshotService.searchQuery(limits: limits)
+        let query = PullRequestSearchQuery(limits: limits, scope: .mine, repositories: []).document
         XCTAssertTrue(query.contains("search(query: $searchQuery, type: ISSUE, first: 100, after: $cursor)"))
         XCTAssertTrue(query.contains("reviewThreads(first: 1)"))
         XCTAssertTrue(query.contains("comments(last: 80)"))
@@ -208,14 +208,16 @@ final class PullRequestSnapshotServiceTests: XCTestCase {
     }
 
     func testSearchQueryUsesCallerConnectionLimits() {
-        let query = GHPullRequestSnapshotService.searchQuery(
+        let query = PullRequestSearchQuery(
             limits: PullRequestSnapshotQueryLimits(
                 searchResultLimit: 7,
                 reviewThreadLimit: 8,
                 reviewThreadCommentLimit: 4,
                 checkContextLimit: 9
-            )
-        )
+            ),
+            scope: .mine,
+            repositories: []
+        ).document
 
         XCTAssertTrue(query.contains("search(query: $searchQuery, type: ISSUE, first: 7, after: $cursor)"))
         XCTAssertTrue(query.contains("reviewThreads(first: 8)"))
@@ -356,52 +358,52 @@ final class PullRequestSnapshotServiceTests: XCTestCase {
             XCTFail("Unexpected error: \(error)")
         }
     }
-}
 
-private let fixtureQueryLimits = PullRequestSnapshotQueryLimits(
-    searchResultLimit: 10,
-    reviewThreadLimit: 10,
-    reviewThreadCommentLimit: 5,
-    checkContextLimit: 15
-)
+    private let fixtureQueryLimits = PullRequestSnapshotQueryLimits(
+        searchResultLimit: 10,
+        reviewThreadLimit: 10,
+        reviewThreadCommentLimit: 5,
+        checkContextLimit: 15
+    )
 
-private func searchPage(
-    repositories: [String],
-    hasNextPage: Bool = false,
-    endCursor: String? = nil,
-    issueCount: Int? = nil
-) throws -> Data {
-    let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: try pullRequestFixture(named: "approved_pr")) as? [String: Any])
-    let data = try XCTUnwrap(fixture["data"] as? [String: Any])
-    let search = try XCTUnwrap(data["search"] as? [String: Any])
-    let template = try XCTUnwrap((search["nodes"] as? [[String: Any]])?.first)
-    let nodes = repositories.map { repository -> [String: Any] in
-        var node = template
-        node["repository"] = ["nameWithOwner": repository]
-        node["url"] = "https://github.com/\(repository)/pull/13152"
-        return node
+    private func searchPage(
+        repositories: [String],
+        hasNextPage: Bool = false,
+        endCursor: String? = nil,
+        issueCount: Int? = nil
+    ) throws -> Data {
+        let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: try pullRequestFixture(named: "approved_pr")) as? [String: Any])
+        let data = try XCTUnwrap(fixture["data"] as? [String: Any])
+        let search = try XCTUnwrap(data["search"] as? [String: Any])
+        let template = try XCTUnwrap((search["nodes"] as? [[String: Any]])?.first)
+        let nodes = repositories.map { repository -> [String: Any] in
+            var node = template
+            node["repository"] = ["nameWithOwner": repository]
+            node["url"] = "https://github.com/\(repository)/pull/13152"
+            return node
+        }
+        return try JSONSerialization.data(withJSONObject: ["data": ["search": [
+            "nodes": nodes,
+            "issueCount": issueCount ?? repositories.count,
+            "pageInfo": ["hasNextPage": hasNextPage, "endCursor": endCursor.map { $0 as Any } ?? NSNull()]
+        ]]])
     }
-    return try JSONSerialization.data(withJSONObject: ["data": ["search": [
-        "nodes": nodes,
-        "issueCount": issueCount ?? repositories.count,
-        "pageInfo": ["hasNextPage": hasNextPage, "endCursor": endCursor.map { $0 as Any } ?? NSNull()]
-    ]]])
-}
 
-private func makeService(
-    results: [PullRequestQueuedHTTPTransport.Result]
-) -> GHPullRequestSnapshotService {
-    let client = makePullRequestTestClient(transport: PullRequestQueuedHTTPTransport(results: results))
+    private func makeService(
+        results: [PullRequestQueuedHTTPTransport.Result]
+    ) -> GHPullRequestSnapshotService {
+        let client = makePullRequestTestClient(transport: PullRequestQueuedHTTPTransport(results: results))
 
-    return GHPullRequestSnapshotService(client: client)
-}
+        return GHPullRequestSnapshotService(client: client)
+    }
 
-private struct PullRequestGraphQLPayload: Decodable {
-    let query: String
-    let variables: PullRequestVariables
-}
+    private struct PullRequestGraphQLPayload: Decodable {
+        let query: String
+        let variables: Variables
 
-private struct PullRequestVariables: Decodable {
-    let searchQuery: String
-    let cursor: String?
+        struct Variables: Decodable {
+            let searchQuery: String
+            let cursor: String?
+        }
+    }
 }

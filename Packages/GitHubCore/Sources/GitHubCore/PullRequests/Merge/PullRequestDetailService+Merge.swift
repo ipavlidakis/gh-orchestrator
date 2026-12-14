@@ -1,0 +1,41 @@
+extension PullRequestDetailService {
+    /// Merges the pull request or changes auto-merge after rechecking the expected refs and viewer permissions.
+    public func merge(_ address: PullRequestAddress, request: PRMergeRequest) async throws -> PRMergeUpdate {
+        let current = try await summary(address)
+        guard let id = current.id, !id.isEmpty, !request.expectedHeadOID.isEmpty, current.headRefOid == request.expectedHeadOID, current.baseRefName == request.expectedBaseRefName else {
+            throw GitHubAPIClientError.invalidResponse(message: "The pull request head or base branch changed. Refresh and review it before confirming again.")
+        }
+        let mutation: String, inputType: String, permitted: Bool
+        switch request.action {
+        case .merge:
+            (mutation, inputType, permitted) = ("mergePullRequest", "MergePullRequestInput", current.canMerge(method: request.method, bypassRules: request.bypassRules))
+        case .enableAutoMerge:
+            (mutation, inputType, permitted) = ("enablePullRequestAutoMerge", "EnablePullRequestAutoMergeInput", !request.bypassRules && current.canEnableAutoMerge(method: request.method))
+        case .disableAutoMerge:
+            (mutation, inputType, permitted) = ("disablePullRequestAutoMerge", "DisablePullRequestAutoMergeInput", !request.bypassRules && current.state == "OPEN" && current.viewerCanDisableAutoMerge == true && current.autoMergeRequest?.mergeMethod == request.method)
+        }
+        guard permitted else {
+            throw GitHubAPIClientError.invalidResponse(message: "This action is no longer available. Refresh merge status to check permissions, repository methods and requirements.")
+        }
+        try Task.checkCancellation()
+        struct Input: Encodable { let pullRequestId: String; let mergeMethod: PRMergeMethod?; let expectedHeadOid: String? }
+        struct Variables: Encodable { let input: Input }
+        struct Result: Decodable { let action: Payload? }
+        struct Payload: Decodable { let pullRequest: PRMergeUpdate? }
+        let disabling = request.action == .disableAutoMerge
+        let result: Result = try await client.graphQL(query: """
+        mutation PRMerge($input: \(inputType)!) {
+          action: \(mutation)(input: $input) { pullRequest { id state autoMergeRequest { mergeMethod } } }
+        }
+        """, variables: Variables(input: Input(pullRequestId: id, mergeMethod: disabling ? nil : request.method, expectedHeadOid: disabling ? nil : request.expectedHeadOID)))
+        guard let updated = result.action?.pullRequest, updated.id == id else { throw missingMutation() }
+        let confirmed: Bool
+        switch request.action {
+        case .merge: confirmed = updated.state == "MERGED"
+        case .enableAutoMerge: confirmed = updated.state == "MERGED" || (updated.state == "OPEN" && updated.autoMergeRequest?.mergeMethod == request.method)
+        case .disableAutoMerge: confirmed = updated.state == "OPEN" && updated.autoMergeRequest == nil
+        }
+        guard confirmed else { throw missingMutation() }
+        return updated
+    }
+}

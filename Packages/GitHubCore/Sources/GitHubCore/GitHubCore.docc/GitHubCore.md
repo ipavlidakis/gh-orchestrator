@@ -1,4 +1,4 @@
-# GitHubCore
+# ``GitHubCore``
 
 Use typed, asynchronous GitHub operations from a Swift app or command-line tool.
 
@@ -29,3 +29,18 @@ Create a ``GitHubClient`` with the transport, credential source, endpoints, and 
 - ``GitHubRepository``
 - ``GitHubRelease``
 - ``GitHubReleaseAsset``
+
+### Pull requests
+
+- ``PullRequestAddress``
+- ``PullRequestDetailService``
+- ``GHPullRequestSnapshotService``
+- ``PullRequestSnapshotQueryLimits``
+
+### GitHub Actions
+
+- ``ActionsWorkflowListService``
+- ``ActionsWorkflowJobListService``
+- ``ActionsJobRetryService``
+- ``ActionsJobsEnrichmentService``
+- ``ActionsInsightsService``

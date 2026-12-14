@@ -6,16 +6,18 @@ import XCTest
 @testable import GitHubCore
 
 final class ActionsInsightsServiceTests: XCTestCase {
+    private let support = ActionsTestSupport()
+
     func testPreviousMonthUsesPreviousCalendarMonth() throws {
-        let now = try XCTUnwrap(parseISO8601Date("2026-04-15T12:00:00Z"))
+        let now = try XCTUnwrap(parseDate("2026-04-15T12:00:00Z"))
 
         let interval = ActionsInsightsPeriod.previousMonth.dateInterval(
             containing: now,
             calendar: calendar
         )
 
-        XCTAssertEqual(interval.start, try XCTUnwrap(parseISO8601Date("2026-03-01T00:00:00Z")))
-        XCTAssertEqual(interval.end, try XCTUnwrap(parseISO8601Date("2026-04-01T00:00:00Z")))
+        XCTAssertEqual(interval.start, try XCTUnwrap(parseDate("2026-03-01T00:00:00Z")))
+        XCTAssertEqual(interval.end, try XCTUnwrap(parseDate("2026-04-01T00:00:00Z")))
     }
 
     func testWorkflowInsightsAggregateCompletedRuns() async throws {
@@ -62,7 +64,7 @@ final class ActionsInsightsServiceTests: XCTestCase {
             results: [
                 .success(
                     data: workflowRunsJSON,
-                    response: actionsHTTPResponse(url: "https://actions-api.example.test/repos/cli/cli/actions/workflows/10/runs", statusCode: 200)
+                    response: support.httpResponse(url: "https://actions-api.example.test/repos/cli/cli/actions/workflows/10/runs", statusCode: 200)
                 )
             ]
         )
@@ -71,11 +73,11 @@ final class ActionsInsightsServiceTests: XCTestCase {
         insightsCalendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 14 * 60 * 60))
 
         let dashboard = try await service.loadInsights(
-            repository: actionsTestRepository,
+            repository: support.repository,
             workflow: ActionsWorkflowItem(id: 10, name: "CI", path: ".github/workflows/ci.yml", state: "active"),
             jobName: nil,
             period: .last30Days,
-            now: try XCTUnwrap(parseISO8601Date("2026-04-15T12:00:00Z")),
+            now: try XCTUnwrap(parseDate("2026-04-15T12:00:00Z")),
             calendar: insightsCalendar
         )
         let requests = await transport.recordedRequests()
@@ -89,8 +91,8 @@ final class ActionsInsightsServiceTests: XCTestCase {
         XCTAssertEqual(dashboard.summary.failureCount, 1)
         XCTAssertEqual(dashboard.summary.averageDurationSeconds, 900)
         XCTAssertEqual(dashboard.dataPoints.map(\.date), [
-            try XCTUnwrap(parseISO8601Date("2026-04-01T10:00:00Z")),
-            try XCTUnwrap(parseISO8601Date("2026-04-02T10:00:00Z"))
+            try XCTUnwrap(parseDate("2026-04-01T10:00:00Z")),
+            try XCTUnwrap(parseDate("2026-04-02T10:00:00Z"))
         ])
     }
 
@@ -185,11 +187,11 @@ final class ActionsInsightsServiceTests: XCTestCase {
         let service = makeService(transport: transport)
 
         let dashboard = try await service.loadInsights(
-            repository: actionsTestRepository,
+            repository: support.repository,
             workflow: ActionsWorkflowItem(id: 10, name: "CI", path: ".github/workflows/ci.yml", state: "active"),
             jobName: "Build",
             period: .last30Days,
-            now: try XCTUnwrap(parseISO8601Date("2026-04-15T12:00:00Z")),
+            now: try XCTUnwrap(parseDate("2026-04-15T12:00:00Z")),
             calendar: calendar
         )
         let requests = await transport.recordedRequests()
@@ -213,16 +215,16 @@ final class ActionsInsightsServiceTests: XCTestCase {
         let transport = RoutingActionsHTTPTransport { request in
             let page = request.url?.query?.contains("page=2") == true ? 2 : 1
             let ids = page == 1 ? Array(1...100) : Array(101...150)
-            return Self.workflowRunsPayload(total: 150, ids: ids)
+            return Payloads().workflowRunsPayload(total: 150, ids: ids)
         }
         let service = makeService(transport: transport)
 
         let dashboard = try await service.loadInsights(
-            repository: actionsTestRepository,
+            repository: support.repository,
             workflow: ActionsWorkflowItem(id: 10, name: "CI", path: ".github/workflows/ci.yml", state: "active"),
             jobName: nil,
             period: .last30Days,
-            now: try XCTUnwrap(parseISO8601Date("2026-04-15T12:00:00Z")),
+            now: try XCTUnwrap(parseDate("2026-04-15T12:00:00Z")),
             calendar: calendar
         )
         let requests = await transport.recordedRequests()
@@ -235,14 +237,14 @@ final class ActionsInsightsServiceTests: XCTestCase {
     func testJobsForCompletedRunsAreCachedAcrossLoads() async throws {
         let transport = RoutingActionsHTTPTransport { request in
             if request.url?.path.hasSuffix("/jobs") == true {
-                return Self.jobsPayload(runID: 1)
+                return Payloads().jobsPayload(runID: 1)
             }
-            return Self.workflowRunsPayload(total: 1, ids: [1])
+            return Payloads().workflowRunsPayload(total: 1, ids: [1])
         }
         let service = makeService(transport: transport)
-        let repository = actionsTestRepository
+        let repository = support.repository
         let workflow = ActionsWorkflowItem(id: 10, name: "CI", path: ".github/workflows/ci.yml", state: "active")
-        let now = try XCTUnwrap(parseISO8601Date("2026-04-15T12:00:00Z"))
+        let now = try XCTUnwrap(parseDate("2026-04-15T12:00:00Z"))
 
         let first = try await service.loadInsights(repository: repository, workflow: workflow, jobName: "Build", period: .last30Days, now: now, calendar: calendar)
         let second = try await service.loadInsights(repository: repository, workflow: workflow, jobName: "Build", period: .last30Days, now: now, calendar: calendar)
@@ -272,12 +274,12 @@ final class ActionsInsightsServiceTests: XCTestCase {
             }
             let page = request.url?.query?.contains("page=2") == true ? 2 : 1
             let ids = page == 1 ? Array(1...100) : Array(101...runCount)
-            return Self.workflowRunsPayload(total: runCount, ids: ids, includeNodeIDs: true)
+            return Payloads().workflowRunsPayload(total: runCount, ids: ids, includeNodeIDs: true)
         }
         let service = makeService(transport: transport)
-        let repository = actionsTestRepository
+        let repository = support.repository
         let workflow = ActionsWorkflowItem(id: 10, name: "CI", path: ".github/workflows/ci.yml", state: "active")
-        let now = try XCTUnwrap(parseISO8601Date("2026-04-15T12:00:00Z"))
+        let now = try XCTUnwrap(parseDate("2026-04-15T12:00:00Z"))
 
         let dashboard = try await service.loadInsights(repository: repository, workflow: workflow, jobName: "build", period: .last30Days, now: now, calendar: calendar)
         let again = try await service.loadInsights(repository: repository, workflow: workflow, jobName: "Build", period: .last30Days, now: now, calendar: calendar)
@@ -301,36 +303,42 @@ final class ActionsInsightsServiceTests: XCTestCase {
         }
     }
 
-    private static func workflowRunsPayload(total: Int, ids: [Int], includeNodeIDs: Bool = false) -> Data {
-        let runs = ids.map { id in
-            """
-            {"id": \(id), \(includeNodeIDs ? "\"node_id\": \"WFR_\(id)\"," : "") "name": "CI", "status": "completed", "conclusion": "success",
-             "html_url": "https://github.com/cli/cli/actions/runs/\(id)",
-             "created_at": "2026-04-01T10:00:00Z", "run_started_at": "2026-04-01T10:00:00Z",
-             "updated_at": "2026-04-01T10:10:00Z"}
-            """
-        }.joined(separator: ",")
-        return Data("{\"total_count\": \(total), \"workflow_runs\": [\(runs)]}".utf8)
-    }
+    private struct Payloads: Sendable {
+        func workflowRunsPayload(total: Int, ids: [Int], includeNodeIDs: Bool = false) -> Data {
+            let runs = ids.map { id in
+                """
+                {"id": \(id), \(includeNodeIDs ? "\"node_id\": \"WFR_\(id)\"," : "") "name": "CI", "status": "completed", "conclusion": "success",
+                 "html_url": "https://github.com/cli/cli/actions/runs/\(id)",
+                 "created_at": "2026-04-01T10:00:00Z", "run_started_at": "2026-04-01T10:00:00Z",
+                 "updated_at": "2026-04-01T10:10:00Z"}
+                """
+            }.joined(separator: ",")
+            return Data("{\"total_count\": \(total), \"workflow_runs\": [\(runs)]}".utf8)
+        }
 
-    private static func jobsPayload(runID: Int) -> Data {
-        Data(
-            """
-            {"total_count": 1, "jobs": [{"id": 9, "name": "Build",
-             "html_url": "https://github.com/cli/cli/actions/runs/\(runID)/job/9",
-             "status": "completed", "conclusion": "success",
-             "created_at": "2026-04-01T10:01:00Z", "started_at": "2026-04-01T10:02:00Z",
-             "completed_at": "2026-04-01T10:07:00Z", "steps": []}]}
-            """.utf8
-        )
+        func jobsPayload(runID: Int) -> Data {
+            Data(
+                """
+                {"total_count": 1, "jobs": [{"id": 9, "name": "Build",
+                 "html_url": "https://github.com/cli/cli/actions/runs/\(runID)/job/9",
+                 "status": "completed", "conclusion": "success",
+                 "created_at": "2026-04-01T10:01:00Z", "started_at": "2026-04-01T10:02:00Z",
+                 "completed_at": "2026-04-01T10:07:00Z", "steps": []}]}
+                """.utf8
+            )
+        }
     }
 
     private func makeService(transport: any GitHubHTTPTransport) -> ActionsInsightsService {
         ActionsInsightsService(
-            client: makeActionsTestClient(transport: transport),
+            client: support.makeClient(transport: transport),
             maximumWorkflowRunCount: 1_000,
             maximumJobPageCount: 10
         )
+    }
+
+    private func parseDate(_ value: String) -> Date? {
+        ISO8601DateFormatter().date(from: value)
     }
 
     private var calendar: Calendar {

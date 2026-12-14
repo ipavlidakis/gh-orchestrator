@@ -6,26 +6,28 @@ import XCTest
 @testable import GitHubCore
 
 final class ActionsWorkflowJobListServiceTests: XCTestCase {
+    private let support = ActionsTestSupport()
+
     func testListJobNamesAggregatesRecentWorkflowRunJobs() async throws {
-        let transport = RoutingActionsHTTPTransport { request in
+        let transport = RoutingActionsHTTPTransport { [support] request in
             switch request.url?.path {
             case "/repos/cli/cli/actions/workflows/10/runs":
-                return actionsFixture(named: "workflow_runs")
+                return support.fixture(named: "workflow_runs")
             case "/repos/cli/cli/actions/runs/321/jobs":
-                return actionsFixture(named: "completed_jobs")
+                return support.fixture(named: "completed_jobs")
             case "/repos/cli/cli/actions/runs/555/jobs":
-                return actionsFixture(named: "queued_jobs")
+                return support.fixture(named: "queued_jobs")
             default:
                 throw StubActionsTransportError.noQueuedResponse
             }
         }
-        let client = makeActionsTestClient(
+        let client = support.makeClient(
             transport: transport
         )
         let service = ActionsWorkflowJobListService(client: client, runSampleLimit: 5)
 
         let jobNames = try await service.listJobNames(
-            repository: actionsTestRepository,
+            repository: support.repository,
             workflow: ActionsWorkflowItem(id: 10, name: "CI", path: ".github/workflows/ci.yml", state: "active")
         )
         let requests = await transport.recordedRequests()
@@ -46,13 +48,13 @@ final class ActionsWorkflowJobListServiceTests: XCTestCase {
             results: [
                 .success(
                     data: Data(#"{"workflow_runs":[]}"#.utf8),
-                    response: actionsHTTPResponse(url: "https://actions-api.example.test/repos/cli/cli/actions/workflows/10/runs", statusCode: 200)
+                    response: support.httpResponse(url: "https://actions-api.example.test/repos/cli/cli/actions/workflows/10/runs", statusCode: 200)
                 )
             ]
         )
 
         let jobNames = try await service.listJobNames(
-            repository: actionsTestRepository,
+            repository: support.repository,
             workflow: ActionsWorkflowItem(id: 10, name: "CI", path: ".github/workflows/ci.yml", state: "active")
         )
 
@@ -64,14 +66,14 @@ final class ActionsWorkflowJobListServiceTests: XCTestCase {
             results: [
                 .success(
                     data: Data(#"{"message":"Actions disabled"}"#.utf8),
-                    response: actionsHTTPResponse(url: "https://actions-api.example.test/repos/cli/cli/actions/workflows/10/runs", statusCode: 403)
+                    response: support.httpResponse(url: "https://actions-api.example.test/repos/cli/cli/actions/workflows/10/runs", statusCode: 403)
                 )
             ]
         )
 
         do {
             _ = try await service.listJobNames(
-                repository: actionsTestRepository,
+                repository: support.repository,
                 workflow: ActionsWorkflowItem(id: 10, name: "CI", path: ".github/workflows/ci.yml", state: "active")
             )
             XCTFail("Expected workflow job list failure")
@@ -86,7 +88,7 @@ final class ActionsWorkflowJobListServiceTests: XCTestCase {
     private func makeWorkflowJobListService(
         results: [StubActionsHTTPTransport.Result]
     ) -> ActionsWorkflowJobListService {
-        let client = makeActionsTestClient(
+        let client = support.makeClient(
             transport: StubActionsHTTPTransport(results: results)
         )
 
