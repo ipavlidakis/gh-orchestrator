@@ -240,3 +240,47 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - evidence: AI Butler run `other-cccecf260a362c32` retains signed macOS 27.2.1 launch evidence, request JSONL, package logs and Xcode result bundles. The separate Debug process finished launch with isolated settings, no OAuth configuration and blocked network. The existing app stayed running. Fixture traffic excludes live GitHub quota and latency.
 - PR #51 review: A separate Swift module with a normal `import GitHubCore` type-checks an independent backend that issues references and returns empty and populated results with typed warnings. The package fixtures check that the Swift client rejects independent references before accessing credentials or sending a request, including references with metadata matching a listed PR.
 - handoff: Ready for milestone lead review. #28 owns shared parity fixtures, and #42 owns session and credential lifecycle changes.
+
+### #49 Prepare the Swift backend comparison
+
+- owner: `ipavlidakis`
+- status: `done`
+- base: `1cd8c8482641df2b0acd40dbd8866ff9b60b839d`
+- scope: Offline benchmark preparation. The app cutover and controlled comparison follow #47 and #48.
+- verification: The focused Swift fixture passed. Two interleaved pairs using the prebuilt Swift fixture yielded four verified runs of 27 steps across 18 scenarios. Each cold and warm listing returned 100 rows over two requests and 49,863 bytes. Replaying all three retained #41 samples matched their 11 traffic phases. The runner rejected changed parity bytes, missing model-readiness measurements, mismatched metrics coverage and a short control run. A synthetic metrics replay confirmed paired deltas and percentile calculations. Synthetic arm timeouts retained partial evidence, exercised wrapper cleanup and the direct-command kill fallback, and preserved an independent process.
+- evidence: AI Butler run `other-0cb50e5a914f5beb` retains `results/backend-benchmark-pr-smoke/`, `logs/backend-benchmark-pr-contract.log` and `logs/backend-benchmark-pr-timeout.log`. The unchanged app and packages retain their #55 build and test evidence.
+
+#### Replay and pairing
+
+Source the AI Butler artifact environment from this checkout. Build and verify the in-process package fixture once, then launch it afresh for each sample. Both smoke arms use Swift in-process.
+
+```bash
+./script/verify_dashboard_parity.sh
+fixture_cmd="env DASHBOARD_PARITY_REPORT=1 swift test --package-path Packages/GitHubCore --scratch-path \"$AGENT_SWIFTPM_DIR/github-core\" --filter DashboardParityTests --skip-build"
+python3 script/benchmark_backends.py --a "$fixture_cmd" --b "$fixture_cmd" \
+    --output "$AGENT_RESULTS_DIR/backend-benchmark-smoke"
+```
+
+Set `--b` to the prebuilt XPC adapter command when #47 and #48 are integrated. The runner parses each command as an argument list. A wrapper can select a fixture profile, own its child processes and write prefixed observations to standard output. Replay the same versioned input and transport behavior in both arms. In the default format, emit `DASHBOARD_PARITY ` followed by each #28 observation. The existing comparator checks every run against the fixture, including synthetic quota, and reports dashboard operation elapsed time from the adapter. Each listing should return 100 rows over two HTTP requests and 49,863 decoded bytes. The first listing starts with a fresh backend and the second reuses it.
+
+For native model readiness and broader traffic, prebuild the hosted `GitHubRequestBaselineTests` from the [#41 runner](script/github_request_baseline.sh) with `build-for-testing` in each task-owned DerivedData path. Use the same signed optimization configuration, serial macOS destination and test selection for both arms. The wrapper runs `test-without-building` with a fresh result bundle and retains xcsift-filtered output and the full test log in the artifact run. Forward the `GITHUB_REQUEST_BASELINE ` lines to the benchmark command with `--format native --native-reference "$baseline_jsonl"`, where `baseline_jsonl` is one retained #41 sample. The test makes the workload assertions. The runner checks the 11 recorded traffic phases against the reference by scenario, operation, status, decoded bytes and synthetic quota. Concurrent replies can receive different cumulative quota readings. The cutover owner still needs to route that test's fixture transport and entry points through the selected backend.
+
+For future app, process or package collectors, use `--format metrics`. Each `BACKEND_BENCHMARK ` line carries a `scenario`, optional `step` and numeric `metrics` object with units in the keys, for example `{"scenario":"quiet-poll","metrics":{"windowMs":10000,"combinedCpuMs":5}}`. Use identical measurement coverage in paired commands. Capture XPC-only timings in dedicated XPC controls. Record the in-process reconnect metric as inapplicable in the comparison report.
+
+Each new output directory has `plan.json` with commands, host, revisions and fixture provenance, `order.jsonl` with actual run order, and a log and raw JSONL per arm per pair. `summary.json` reports each arm and the paired B−A differences with count, min, median p50, nearest-rank p95 and max. A command, parity, traffic or coverage failure ends the run with the partial artifacts available for diagnosis.
+
+Each arm command has a 120-second default timeout. Set `--arm-timeout SECONDS` to suit the workload. On timeout, the runner retains the attempted pair and arm in the run order, saves the arm log and any emitted observation lines, and stops without a summary. It sends `SIGTERM` to the direct command and allows up to five seconds for cleanup before terminating that same command with `SIGKILL`. Wrappers must handle `SIGTERM` and clean up their own task-owned descendants within that window.
+
+Run the formal `control` lane first with both arms on the same backend. Alternate A/B and B/A serially with at least 30 pairs per scenario on the quiet target host. Schedule the collection windows around other builds and profiling, and invalidate pairs affected by interruptions. Record adapter SHAs, signed build and toolchain details, OS and architecture, release channel, fixture delays, isolated settings, cache seed, window lengths and launch flags in `--context` or an artifact referenced there. Use a fresh process for each cold run, the same deterministic seed for each warm run, equal idle and poll windows, and the same instrumentation in both arms. Derive noise bounds from repeated control pairs and obtain the milestone lead's numeric budget sign-off before the `comparison` lane. The smoke lane validates execution and evidence format. Its timings have no role in setting budgets.
+
+#### Collection boundaries
+
+| Metric | Measurement and remaining work |
+| --- | --- |
+| Dashboard, useful content and completion | #28 reports operation elapsed time and exact offline traffic. #41 reports model readiness for 100 rows, Conversation and the first selected patch, plus scenario elapsed time. The hosted readiness marker includes fixture polling granularity. For on-screen latency, use the same action and first useful rendered-state markers on both signed app modes. |
+| Cold and warm startup | From fixture-controlled launch to first useful rendered content, using a monotonic clock and fresh app and service PIDs. A warm launch pre-seeds the same settings and supported cache state before timing. The current #28 and #41 cold and warm listings time work after their respective test hosts have launched. |
+| Reconnect | For interruption and for service death, time from the injected lifecycle event to first valid snapshot applied by the app. Preserve the service and valid snapshot in the quiet reconnect case and assert zero HTTP. Record the service incarnation and which path resumed, resnapshotted or refetched. |
+| CPU and wakeups | For explicit task-owned app and service PIDs, collect start/end deltas with `proc_pid_rusage` for user and system CPU time, package idle wakeups and interrupt wakeups. Report the two wakeup counters separately. Sum app and service deltas for the same idle, poll and expansion windows, recording PID changes or missing samples. For windows with a restart, capture both service incarnations or mark the window incomplete. |
+| Memory | Sample per-PID physical footprint with `proc_pid_rusage` on a fixed cadence across the same windows. Keep per-process readings and report the sum at aligned idle and peak sample times. Label the peak as sampled and retain the interval. Report helper footprints too when the scenario launches them. |
+| IPC | Count messages and encoded envelope bytes by direction and phase at the app/service boundary, including the first snapshot and replay. Record the measurement boundary. NSXPC wire framing or out-of-line transport cost needs its own observation before it can be reported. In-process XPC traffic is zero. |
+| Build and package | Time isolated matching Release builds with `/usr/bin/time -p`. Use matching signed universal archives and packaging inputs. Count logical regular-file bytes in the app, report the embedded service size separately, and use `stat -f %z` for the DMG file. Run this later alongside #49's signed packaging gate. |
