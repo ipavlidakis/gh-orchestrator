@@ -3,18 +3,8 @@ import Foundation
 import FoundationNetworking
 #endif
 
+/// Sends prepared HTTP requests on behalf of the library.
 public protocol GitHubHTTPTransport: Sendable {
+    /// Returns the response bytes and metadata for a single request.
     func data(for request: URLRequest) async throws -> (Data, URLResponse)
-}
-
-public struct URLSessionGitHubHTTPTransport: GitHubHTTPTransport {
-    public let session: URLSession
-
-    public init(session: URLSession) {
-        self.session = session
-    }
-
-    public func data(for request: URLRequest) async throws -> (Data, URLResponse) {
-        try await session.data(for: request)
-    }
 }

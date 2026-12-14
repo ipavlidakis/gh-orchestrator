@@ -1,7 +1,7 @@
 import Foundation
 
-enum GitHubAPIErrorMessageFormatter {
-    static func normalize(data: Data) -> String {
+struct GitHubAPIErrorMessageFormatter {
+    func normalize(data: Data) -> String {
         if let envelope = decodeEnvelope(from: data) {
             let messages = [
                 envelope.message,
@@ -22,7 +22,7 @@ enum GitHubAPIErrorMessageFormatter {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func deduplicated(_ messages: [String]) -> [String] {
+    private func deduplicated(_ messages: [String]) -> [String] {
         var seen = Set<String>()
         var orderedMessages: [String] = []
 
@@ -41,23 +41,23 @@ enum GitHubAPIErrorMessageFormatter {
         return orderedMessages
     }
 
-    private static func decodeEnvelope(from data: Data) -> GitHubAPIErrorEnvelope? {
+    private func decodeEnvelope(from data: Data) -> GitHubAPIErrorEnvelope? {
         try? JSONDecoder().decode(GitHubAPIErrorEnvelope.self, from: data)
     }
-}
 
-private struct GitHubAPIErrorEnvelope: Decodable {
-    let message: String?
-    let errorDescription: String?
-    let errors: [GitHubAPIErrorItem]?
+    private struct GitHubAPIErrorEnvelope: Decodable {
+        let message: String?
+        let errorDescription: String?
+        let errors: [GitHubAPIErrorItem]?
 
-    enum CodingKeys: String, CodingKey {
-        case message
-        case errorDescription = "error_description"
-        case errors
+        enum CodingKeys: String, CodingKey {
+            case message
+            case errorDescription = "error_description"
+            case errors
+        }
+
+        struct GitHubAPIErrorItem: Decodable {
+            let message: String?
+        }
     }
-}
-
-private struct GitHubAPIErrorItem: Decodable {
-    let message: String?
 }

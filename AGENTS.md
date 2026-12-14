@@ -23,6 +23,13 @@
 
 The app currently uses `Packages/GHOrchestratorCore`. `Packages/GitHubCore` is the standalone package for the planned switch. Keep it independent of app targets, platform services, and sibling packages. Supply credentials, endpoints, transport, and time through its interface. App adoption is tracked separately in [the GitHub integration plan](PLAN-github-integration.md).
 
+## GitHubCore style
+
+- Use DocC comments on public types and operations. Explain caller obligations, returned values, and meaningful errors.
+- Group source files by feature. Give each top-level definition a file named for the type or extension. Keep implementation details within their owning type when practical.
+- Give each component one responsibility. Compose small concrete types before adding subclassing or another protocol.
+- Prefer instance methods to static and free functions. Keep static Swift requirements and immutable constants where appropriate.
+
 ## UI Design
 - `DESIGN.md` is the implementation contract for UI: tokens, shared components, popover and Settings layout, icon generation, and how to verify visuals. Read it before adding or changing any view, and keep it aligned with the design canvas and the code.
 

@@ -35,7 +35,7 @@ struct GitHubTokenExchangeResponse: Decodable, Sendable {
         return GitHubSession(
             accessToken: accessToken,
             tokenType: tokenType,
-            scopes: Self.normalizedScopes(scope),
+            scopes: normalizedScopes(scope),
             refreshToken: refreshToken,
             accessTokenExpirationDate: expirationDate(after: expiresIn, from: now),
             refreshTokenExpirationDate: expirationDate(after: refreshTokenExpiresIn, from: now),
@@ -43,7 +43,7 @@ struct GitHubTokenExchangeResponse: Decodable, Sendable {
         )
     }
 
-    private static func normalizedScopes(_ scope: String?) -> [String] {
+    private func normalizedScopes(_ scope: String?) -> [String] {
         guard let scope else {
             return []
         }
@@ -73,31 +73,5 @@ struct GitHubTokenExchangeResponse: Decodable, Sendable {
         case error
         case errorDescription = "error_description"
         case errorURI = "error_uri"
-    }
-}
-
-public enum GitHubTokenExchangeError: Equatable, LocalizedError, Sendable {
-    case authorizationFailed(error: String, description: String?, documentationURL: URL?)
-    case missingAccessToken
-    case missingTokenType
-
-    public var errorDescription: String? {
-        switch self {
-        case .authorizationFailed(let error, let description, let documentationURL):
-            let details = [description, documentationURL?.absoluteString]
-                .compactMap { $0 }
-                .filter { !$0.isEmpty }
-                .joined(separator: " ")
-
-            if details.isEmpty {
-                return "GitHub token exchange failed with \(error)."
-            }
-
-            return "GitHub token exchange failed with \(error): \(details)"
-        case .missingAccessToken:
-            return "GitHub token exchange response did not include an access token."
-        case .missingTokenType:
-            return "GitHub token exchange response did not include a token type."
-        }
     }
 }
