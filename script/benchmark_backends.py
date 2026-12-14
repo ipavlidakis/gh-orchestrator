@@ -35,17 +35,30 @@ def digest(path):
 
 
 def native_traffic(rows):
-    # Concurrent operations can receive different cumulative quota readings.
-    # Compare request shape and quota readings as independent multisets.
     return {
         row["scenario"]: (
             row["httpRequestCount"], row["decodedResponseBytes"],
             sorted((call["operation"], call["statusCode"], call["decodedResponseBytes"], call["quota"]["resource"])
                    for call in row["requests"]),
-            sorted(json.dumps(call["quota"], sort_keys=True) for call in row["requests"]),
+            native_quota_at_phase_end(row["requests"]),
         )
         for row in rows
     }
+
+
+def native_quota_at_phase_end(requests):
+    # A conditional 304 observes the cumulative counter at completion without
+    # advancing it. Its position among concurrent reads can change the multiset
+    # of intermediate observations even when both arms use the same quota.
+    ending_usage = {}
+    for call in requests:
+        quota = call["quota"]
+        limit, used, remaining = quota["limit"], quota["used"], quota["remaining"]
+        if not all(type(count) is int and count >= 0 for count in (limit, used, remaining)) or used + remaining != limit:
+            raise ValueError(f"inconsistent fixture quota for {quota['resource']}")
+        bucket = (quota["resource"], quota["unit"], limit, quota["resetEpochSeconds"])
+        ending_usage[bucket] = max(ending_usage.get(bucket, 0), used)
+    return ending_usage
 
 
 def save_observations(log, raw, sample_format):
@@ -128,7 +141,7 @@ def run(args):
     output.mkdir()
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     write_json(output / "plan.json", {
-        "version": 1,
+        "version": 2,
         "lane": args.lane,
         "format": args.format,
         "pairs": args.pairs,
@@ -192,9 +205,11 @@ def run(args):
     for scenario, step, metric in sorted(coverage):
         key = (scenario, step, metric)
         a, b = samples["a"][key], samples["b"][key]
+        differences = [y - x for x, y in zip(a, b)]
         summary.append({
             "scenario": scenario, "step": step, "metric": metric,
-            "a": stats(a), "b": stats(b), "pairedBMinusA": stats([y - x for x, y in zip(a, b)]),
+            "a": stats(a), "b": stats(b), "pairedBMinusA": stats(differences),
+            "pairedAbsoluteDifference": stats([abs(difference) for difference in differences]),
         })
     write_json(output / "summary.json", {"lane": args.lane, "measurements": summary})
     print(f"Saved {args.lane} summary to {output / 'summary.json'}")
