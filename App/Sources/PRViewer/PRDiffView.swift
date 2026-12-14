@@ -12,20 +12,15 @@ struct PRDiffView: View {
 
     var body: some View {
         Group {
-            if model.loading && (model.files.isEmpty || (model.focusedThreadID != nil && (model.selectedFile == nil || model.selectedPatch == nil))) {
+            if isWaitingForContent {
                 ProgressView("Loading files…").frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                NavigationSplitView(columnVisibility: $columnVisibility) {
-                    PRDiffSidebar(model: model, reviewModel: reviewModel)
-                        .navigationSplitViewColumnWidth(min: 160, ideal: 220, max: 240)
-                } detail: {
-                    ZStack {
-                        PRDiffWebView(model: model, revision: "\(model.dataRevision):\(model.stateRevision):\(model.selectedPath ?? ""): \(model.query):\(model.extensions.sorted()):\(model.style):\(model.wraps):\(reviewModel?.threadRevision ?? 0)", openBrowser: openBrowser, reviewModel: reviewModel)
-                        if model.filteredFiles.isEmpty {
-                            ContentUnavailableView("No matching files", systemImage: "doc.text.magnifyingglass", description: Text("Change the filename or extension filters."))
-                        }
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                }.navigationSplitViewStyle(.balanced)
+                VStack(spacing: 0) {
+                    if let threadID = model.focusedThreadID, model.selectedFile == nil {
+                        missingThreadFile(threadID)
+                    }
+                    filesView
+                }
             }
         }
         .onChange(of: model.selectedPath) { _, path in if path != model.automaticallySelectedPath && model.focusedThreadID == nil { model.selectFile() } }
@@ -33,6 +28,38 @@ struct PRDiffView: View {
         .onChange(of: model.extensions) { _, _ in model.filterSelection() }
         .onChange(of: model.postedComment?.id) { _, _ in reviewModel?.reloadThreads() }
         .sheet(isPresented: $model.composerPresented) { composer }
+    }
+
+    private var filesView: some View {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
+            PRDiffSidebar(model: model, reviewModel: reviewModel)
+                .navigationSplitViewColumnWidth(min: 160, ideal: 220, max: 240)
+        } detail: {
+            ZStack {
+                PRDiffWebView(model: model, revision: "\(model.dataRevision):\(model.stateRevision):\(model.selectedPath ?? ""): \(model.query):\(model.extensions.sorted()):\(model.style):\(model.wraps):\(reviewModel?.threadRevision ?? 0)", openBrowser: openBrowser, reviewModel: reviewModel)
+                if model.filteredFiles.isEmpty {
+                    ContentUnavailableView("No matching files", systemImage: "doc.text.magnifyingglass", description: Text("Change the filename or extension filters."))
+                }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }.navigationSplitViewStyle(.balanced)
+    }
+
+    private var isWaitingForContent: Bool {
+        if model.focusedThreadID != nil {
+            return model.selectedFile == nil ? model.catalogLoading : model.patchesLoading && model.selectedPatch == nil
+        }
+        return model.catalogLoading && model.files.isEmpty
+    }
+
+    private func missingThreadFile(_ threadID: String) -> some View {
+        let url = reviewModel?.threads.first { $0.id == threadID }?.comments.nodes.first?.url
+        return HStack {
+            Label("This comment’s file is unavailable locally.", systemImage: "exclamationmark.triangle")
+            Spacer()
+            Button(url == nil ? "Open PR on GitHub" : "Open comment on GitHub", systemImage: "arrow.up.right.square") {
+                openBrowser(url ?? model.address.url)
+            }
+        }.font(.caption).padding(10)
     }
 
     private var composer: some View {

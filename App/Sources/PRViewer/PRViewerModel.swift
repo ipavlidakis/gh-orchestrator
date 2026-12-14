@@ -7,7 +7,13 @@ import Observation
 final class PRViewerModel {
     let address: PullRequestAddress
     let diffs: PRDiffModel?
-    var showsDiffs = false
+    var showsDiffs = false {
+        didSet {
+            guard oldValue != showsDiffs else { return }
+            if showsDiffs { diffs?.load() }
+            else { diffs?.pausePatches() }
+        }
+    }
     private let service: any PullRequestDetailLoading
     private(set) var summary: PRSummary?
     private(set) var activity: [PRActivity] = []
@@ -79,8 +85,8 @@ final class PRViewerModel {
 
     func refresh() {
         guard !isWriting else { return }
-        let reloadDiffs = diffs?.started == true
-        cancel()
+        cancelConversationRequests()
+        diffs?.reset()
         summary = nil
         activity = []
         threads = []
@@ -94,12 +100,26 @@ final class PRViewerModel {
         loadSummary()
         loadActivity()
         loadThreads()
-        if reloadDiffs { diffs?.refresh() }
+        if showsDiffs { diffs?.load() }
+    }
+
+    func refreshCurrentSection() {
+        guard !isWriting else { return }
+        if showsDiffs {
+            diffs?.refresh()
+            reloadThreads()
+        } else {
+            refresh()
+        }
     }
 
     func cancel() {
-        cancelCommentDeletion()
         diffs?.cancel()
+        cancelConversationRequests()
+    }
+
+    private func cancelConversationRequests() {
+        cancelCommentDeletion()
         generation = UUID()
         preparationID = UUID()
         tasks.values.forEach { $0.cancel() }
