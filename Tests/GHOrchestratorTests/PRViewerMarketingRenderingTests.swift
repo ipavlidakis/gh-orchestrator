@@ -111,11 +111,8 @@ private struct MarketingPRService: PullRequestDetailLoading, PullRequestDiffLoad
             "files": ["nodes": Self.files.map { ["path": $0, "additions": $0 == Self.path ? 13 : 1, "deletions": $0 == Self.path ? 2 : 1, "changeType": "MODIFIED", "viewerViewedState": $0 == Self.path ? "UNVIEWED" : "VIEWED"] }, "pageInfo": ["hasNextPage": false]]])
     }
 
-    func diffRevision(_ address: PullRequestAddress) async throws -> PRDiffRevision {
-        try await diffSnapshot(address, after: nil).revision
-    }
 
-    func diffPatches(_ address: PullRequestAddress, page: Int) async throws -> [PRDiffPatch] {
+    func diffPatches(_ address: PullRequestAddress, page: Int, expected: PRDiffRevision) async throws -> [PRDiffPatch] {
         let patch = """
         @@ -1,16 +1,27 @@
          import AVFoundation

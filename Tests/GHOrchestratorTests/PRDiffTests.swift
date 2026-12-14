@@ -1050,10 +1050,6 @@ final class PRDiffTests: XCTestCase {
 }
 
 extension PRViewerFixtureService: PullRequestDiffLoading {
-    func diffRevision(_ address: PullRequestAddress) async throws -> PRDiffRevision {
-        if let pagedDiffs { return try await pagedDiffs.diffRevision(address) }
-        return try decodeDiffFixture(["id": "PR42", "baseRefOid": "base", "headRefOid": "head"])
-    }
 
     func diffSnapshot(_ address: PullRequestAddress, after: String?) async throws -> PRDiffSnapshot {
         if let pagedDiffs { return try await pagedDiffs.diffSnapshot(address, after: after) }
@@ -1073,8 +1069,8 @@ extension PRViewerFixtureService: PullRequestDiffLoading {
         }
         return try decodeDiffFixture(["id": "PR42", "baseRefOid": "base", "headRefOid": "head", "changedFiles": paths.count, "files": ["nodes": nodes, "pageInfo": ["hasNextPage": false]]])
     }
-    func diffPatches(_ address: PullRequestAddress, page: Int) async throws -> [PRDiffPatch] {
-        if let pagedDiffs { return try await pagedDiffs.diffPatches(address, page: page) }
+    func diffPatches(_ address: PullRequestAddress, page: Int, expected: PRDiffRevision) async throws -> [PRDiffPatch] {
+        if let pagedDiffs { return try await pagedDiffs.diffPatches(address, page: page, expected: expected) }
         if diffEmptyFiles {
             var patches = [diffReviewThreads ? "binary.dat" : ".agents/.style.mdformat", "empty.txt", "unavailable.swift"].map { ["filename": $0, "sha": "empty-\($0)"] }
             patches.append(["filename": "renamed.txt", "previous_filename": "previous.txt", "sha": "renamed"])
@@ -1136,10 +1132,7 @@ actor PRDiffPagedFixtureService: PullRequestDiffLoading {
             "files": ["nodes": (start..<end).map { ["path": "Sources/File\($0).swift", "additions": 1, "deletions": 1, "changeType": "MODIFIED", "viewerViewedState": "UNVIEWED"] },
                 "pageInfo": ["hasNextPage": end < fileCount, "endCursor": String(end)]]])
     }
-    func diffRevision(_ address: PullRequestAddress) async throws -> PRDiffRevision {
-        try decodeDiffFixture(["id": "PR42", "baseRefOid": "base", "headRefOid": "head"])
-    }
-    func diffPatches(_ address: PullRequestAddress, page: Int) async throws -> [PRDiffPatch] {
+    func diffPatches(_ address: PullRequestAddress, page: Int, expected: PRDiffRevision) async throws -> [PRDiffPatch] {
         patchPages.append(page)
         if page == 2, !patchesReleased { await withCheckedContinuation { patchGate = $0 } }
         let start = (page - 1) * 100, end = min(start + 100, fileCount)

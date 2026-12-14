@@ -576,7 +576,8 @@ struct PRViewerWindowView: View {
                     if model.loading.contains("Merge") { ProgressView().controlSize(.small) }
                     Button(request.bypassRules ? "Bypass rules and merge" : title) { model.confirmMerge() }
                         .keyboardShortcut(.defaultAction).modifier(PRViewerSubmitStyle(glass: !reduceTransparency))
-                        .tint(request.bypassRules ? StatusTint.danger.color : .accentColor).disabled(model.isWriting)
+                        .tint(request.bypassRules ? StatusTint.danger.color : .accentColor)
+                        .disabled(model.isWriting || model.mergeAwaitingConfirmation)
                 }
             }
         }

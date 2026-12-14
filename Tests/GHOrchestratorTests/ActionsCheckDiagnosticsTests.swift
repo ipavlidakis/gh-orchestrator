@@ -59,7 +59,7 @@ final class ActionsCheckDiagnosticsTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let dashboard = MenuBarDashboardModel(
             settingsStore: SettingsStore(storageURL: directory.appendingPathComponent("settings.json")),
-            dataSource: LiveDashboardDataSource(client: service.client),
+            dataSource: LiveDashboardDataSource(client: service.actionsCheckClient),
             authenticationState: .authenticated(username: "fixture")
         )
         let id = "fixture/project#1"
@@ -103,7 +103,7 @@ final class ActionsCheckDiagnosticsTests: XCTestCase {
             onSessionChanged: log.discardRetiredSessionRecords
         )
         _ = try await backend.client.latestPublicRelease(in: address.repository)
-        let service = GitHubCorePullRequestDetailService(client: backend.client)
+        let service = PullRequestBackend(client: backend.client)
         let revision = try await service.checks(address, after: nil).actionsRevision
         let panel = ActionsCheckPanelModel(provider: service, revision: try XCTUnwrap(revision), target: .run(id: 99))
         await panel.loadDetails()
@@ -182,8 +182,8 @@ final class ActionsCheckDiagnosticsTests: XCTestCase {
         return (recognize.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
     }
 
-    private func makeService(_ transport: Transport) -> GitHubCorePullRequestDetailService {
-        GitHubCorePullRequestDetailService(client: GitHubClient(
+    private func makeService(_ transport: Transport) -> PullRequestBackend {
+        PullRequestBackend(client: GitHubClient(
             transport: transport, credentialSource: Credential(),
             apiBaseURL: URL(string: "https://api.example.test")!,
             graphQLURL: URL(string: "https://api.example.test/graphql")!,

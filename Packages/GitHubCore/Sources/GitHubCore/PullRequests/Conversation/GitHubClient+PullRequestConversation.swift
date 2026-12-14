@@ -75,6 +75,9 @@ extension GitHubClient {
         struct Comments: Decodable { let nodes: [PRComment] }
         struct Result: Decodable { let comments: Comments }
         if let threadID {
+            await api.invalidateAuthenticatedReads { key in
+                key.operation == "recentReviewThreadReplies" && pullRequestVariables(in: key)?["id"] as? String == threadID
+            }
             struct Variables: Encodable { let id: String }
             struct Thread: Decodable { let node: Result? }
             let result: Thread = try await api.graphQL(operation: "recentReviewThreadReplies", query: """
@@ -87,6 +90,7 @@ extension GitHubClient {
             guard let comments = result.node?.comments else { throw missingPullRequest() }
             return comments.nodes
         }
+        await invalidatePullRequestPreflight(address, operation: "recentPullRequestComments")
         let result: Result = try await fetchPullRequest(address, after: nil, operation: "recentPullRequestComments", fields: """
         comments(last: 50) { nodes { \(PullRequestGraphQLFields.issueCommentFields) } }
         """)
@@ -96,6 +100,7 @@ extension GitHubClient {
     /// Reads the latest inline review threads and their starting comments to reconcile a line comment.
     /// Each request covers at most 25 threads. An absent thread cannot establish that a write failed.
     public func recentPullRequestReviewThreads(_ address: PullRequestAddress) async throws -> [PRThread] {
+        await invalidatePullRequestPreflight(address, operation: "recentPullRequestReviewThreads")
         let result: ThreadsResult = try await fetchPullRequest(address, after: nil, operation: "recentPullRequestReviewThreads", fields: """
         reviewThreads(last: 25) {
           pageInfo { hasNextPage endCursor }
@@ -154,7 +159,7 @@ extension GitHubClient {
     ///   or deletion.
     public func deletePullRequestComment(commentID: String) async throws {
         let pinned = try await pinnedForPullRequestWrite()
-        await pinned.api.reads.invalidateAuthenticatedReads { key in
+        await pinned.api.invalidateAuthenticatedReads { key in
             key.operation == "pullRequestCommentDeletePermission" && pullRequestVariables(in: key)?["id"] as? String == commentID
         }
         struct PermissionVariables: Encodable { let id: String }

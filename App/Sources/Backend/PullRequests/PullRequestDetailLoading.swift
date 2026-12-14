@@ -7,7 +7,7 @@ protocol PullRequestDetailLoading: Sendable {
     func activity(_ address: PullRequestAddress, after: String?) async throws -> PRConnection<PRActivity>
     func threads(_ address: PullRequestAddress, after: String?) async throws -> PRConnection<PRThread>
     func replies(threadID: String, after: String?) async throws -> PRConnection<PRComment>
-    func recentComments(_ address: PullRequestAddress, threadID: String?) async throws -> [PRComment]
+    func confirmComment(_ address: PullRequestAddress, threadID: String?, confirmation: PRCommentConfirmation) async throws -> PRComment?
     func addComment(pullRequestID: String, body: String) async throws -> PRComment
     func reply(threadID: String, body: String) async throws -> PRComment
     func deleteComment(commentID: String) async throws
@@ -22,5 +22,5 @@ protocol PullRequestDetailLoading: Sendable {
 
 extension PullRequestDetailLoading {
     func invalidate(_ address: PullRequestAddress, resources: Set<PRReadResource>) async {}
-    func recentComments(_ address: PullRequestAddress, threadID: String?) async throws -> [PRComment] { [] }
+    func confirmComment(_ address: PullRequestAddress, threadID: String?, confirmation: PRCommentConfirmation) async throws -> PRComment? { nil }
 }

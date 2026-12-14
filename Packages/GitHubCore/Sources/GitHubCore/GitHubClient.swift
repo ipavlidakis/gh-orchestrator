@@ -105,6 +105,18 @@ public struct GitHubClient: Sendable {
         return result
     }
 
+    /// Returns a client bound to the current authenticated generation, with the same transport and read policy.
+    ///
+    /// Use it for a consumer whose displayed data and later commands belong to one session.
+    /// After sign-out or session replacement, reads and writes through it cannot use the new credentials.
+    /// A mutation already sent to GitHub can still return its outcome. Obtain a fresh client from
+    /// the original runtime for a new consumer. Throws if signed out or the binding was superseded.
+    public func authenticatedSessionClient() async throws -> Self {
+        let scoped = try await pinnedForPullRequestWrite()
+        try await scoped.api.checkCurrentCredentialSession()
+        return scoped
+    }
+
     func pinnedForPullRequestWrite() async throws -> Self {
         var scoped = self
         scoped.api = try await api.pinCredentials().client

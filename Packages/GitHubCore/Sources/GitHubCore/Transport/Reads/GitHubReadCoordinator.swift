@@ -62,8 +62,9 @@ actor GitHubReadCoordinator {
         return generations[partition, default: 0]
     }
 
-    func invalidateAuthenticatedReads(matching matches: @Sendable (Key) -> Bool) {
+    func invalidateAuthenticatedReads(in expected: Scope? = nil, matching matches: @Sendable (Key) -> Bool) {
         let active = scope(for: .authenticated)
+        guard expected == nil || expected == active else { return }
         invalidateReads { $0.scope == active && matches($0) }
     }
 

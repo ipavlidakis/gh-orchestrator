@@ -285,8 +285,8 @@ final class PRLifecycleEditingTests: XCTestCase {
         try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/orbit/nova/pull/42")!, host: "github.com"))
     }
 
-    private func service(_ transport: PRLifecycleEditingTransport) -> GitHubCorePullRequestDetailService {
-        GitHubCorePullRequestDetailService(client: GitHubClient(
+    private func service(_ transport: PRLifecycleEditingTransport) -> PullRequestBackend {
+        PullRequestBackend(client: GitHubClient(
             transport: transport, credentialSource: PRViewerFixtureCredentials(),
             apiBaseURL: URL(string: "https://api.example.test")!, graphQLURL: URL(string: "https://api.example.test/graphql")!,
             now: { .now }

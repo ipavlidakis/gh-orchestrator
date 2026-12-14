@@ -5,6 +5,179 @@ import XCTest
 
 @MainActor
 final class PRViewerGitHubCoreTests: XCTestCase {
+    func testRetiredViewerCannotInvalidateNewSessionReadsOrSendAnotherWrite() async throws {
+        let transport = PRViewerFixtureTransport()
+        let store = AppGitHubFixtureCredentialStore(session: .init(
+            accessToken: "fixture-token", tokenType: "Bearer", username: "old-fixture"
+        ))
+        let backend = SwiftGitHubBackend(
+            configuration: .notConfigured,
+            credentialStore: store,
+            transport: transport,
+            apiBaseURL: URL(string: "https://api.example.test")!,
+            graphQLURL: URL(string: "https://api.example.test/graphql")!
+        )
+        let address = try XCTUnwrap(PullRequestAddress(
+            url: URL(string: "https://github.com/orbit/nova/pull/42")!, host: "github.com"
+        ))
+        let oldViewer = backend.makePullRequestService()
+        let displayed = try await oldViewer.summary(address)
+
+        // The generation changes even if the replacement has the same bearer value.
+        let replacement = GitHubCore.GitHubSession(accessToken: "fixture-token", tokenType: "Bearer", username: "new-fixture")
+        try await backend.client.replaceAuthenticatedSession(with: replacement) { _ in
+            try store.saveSession(.init(
+                accessToken: "fixture-token", tokenType: "Bearer", username: "new-fixture"
+            ))
+        }
+        let newViewer = backend.makePullRequestService()
+        await transport.holdNextSummary()
+        let newRead = Task { try await newViewer.summary(address) }
+        defer { newRead.cancel(); Task { await transport.release(.summary) } }
+        try await waitUntil { await transport.isWaiting(.summary) }
+        await oldViewer.invalidate(address, resources: [.summary])
+        do {
+            _ = try await oldViewer.addComment(pullRequestID: XCTUnwrap(displayed.id), body: "Hello **team**")
+            XCTFail("A command from the retired viewer must not reach GitHub")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("session changed"), error.localizedDescription)
+        }
+        await transport.release(.summary)
+        let loaded = try await newRead.value
+        XCTAssertEqual(loaded.id, displayed.id)
+        let reads = await transport.reads
+        XCTAssertEqual(reads, ["summary", "summary"])
+        let writes = await transport.mutations
+        XCTAssertTrue(writes.isEmpty)
+    }
+
+    func testFailedFileRefreshKeepsTheLastConfirmedCatalogAndPatches() async throws {
+        let transport = PRViewerFixtureTransport()
+        await transport.release(.catalog)
+        await transport.release(.patches)
+        let model = try makeViewer(transport: transport)
+        defer { model.cancel() }
+        let diff = try XCTUnwrap(model.diffs)
+        model.showsDiffs = true
+        try await waitUntil { diff.patches.count == 101 && !diff.loading }
+        let paths = diff.files.map(\.path)
+        let shas = diff.patches.map(\.sha)
+        diff.selectedPath = "File100.swift"
+
+        await transport.failNextCatalogContinuation()
+        model.refreshCurrentSection()
+        try await waitUntil { !diff.loading && diff.errors["Files"] != nil }
+        XCTAssertEqual(diff.files.map(\.path), paths)
+        XCTAssertEqual(diff.patches.map(\.sha), shas)
+        XCTAssertEqual(diff.selectedPath, "File100.swift")
+
+        await transport.failNextPatchContinuation()
+        model.refreshCurrentSection()
+        try await waitUntil { !diff.loading && diff.errors["Patches"] != nil }
+        XCTAssertEqual(diff.files.map(\.path), paths)
+        XCTAssertEqual(diff.patches.map(\.sha), shas)
+        XCTAssertEqual(diff.selectedPath, "File100.swift")
+    }
+
+    func testReopeningFilesDuringRefreshWaitsForTheReplacementCatalog() async throws {
+        let transport = PRViewerFixtureTransport()
+        await transport.release(.catalog)
+        let model = try makeViewer(transport: transport)
+        defer { model.cancel(); Task { await transport.release(.catalog); await transport.release(.patches) } }
+        let diff = try XCTUnwrap(model.diffs)
+        model.showsDiffs = true
+        try await waitUntil { await transport.isWaiting(.patches) && diff.patches.count == 100 && !diff.catalogLoading }
+
+        await transport.holdCatalogContinuation()
+        model.refreshCurrentSection()
+        try await waitUntil { await transport.isWaiting(.catalog) }
+        model.showsDiffs = false
+        model.showsDiffs = true
+        XCTAssertFalse(diff.patchesLoading)
+        XCTAssertEqual(diff.patches.count, 100)
+
+        await transport.release(.catalog)
+        await transport.release(.patches)
+        try await waitUntil { diff.patches.count == 101 && !diff.loading }
+        XCTAssertTrue(diff.errors.isEmpty)
+    }
+
+    func testConfirmedViewedWriteSurvivesAStagedSameRevisionCatalog() async throws {
+        let transport = PRViewerFixtureTransport()
+        await transport.release(.catalog)
+        await transport.release(.patches)
+        let model = try makeViewer(transport: transport)
+        defer { model.cancel(); Task { await transport.release(.catalog) } }
+        let diff = try XCTUnwrap(model.diffs)
+        model.showsDiffs = true
+        try await waitUntil { diff.patches.count == 101 && !diff.loading }
+        let target = "File0.swift"
+        let initialReads = await transport.catalogReads.count
+        XCTAssertFalse(diff.viewed.contains(target))
+
+        await transport.holdCatalogContinuation()
+        model.refreshCurrentSection()
+        try await waitUntil { await transport.isWaiting(.catalog) }
+        diff.setViewed(target, true)
+        try await waitUntil { !diff.isWriting && diff.viewed.contains(target) }
+        XCTAssertTrue(diff.catalogLoading)
+        XCTAssertTrue(diff.collapsed.contains(target))
+
+        await transport.release(.catalog)
+        try await waitUntil { !diff.loading }
+        XCTAssertEqual(diff.files.count, 101)
+        XCTAssertEqual(diff.patches.count, 101)
+        XCTAssertTrue(diff.viewed.contains(target))
+        XCTAssertTrue(diff.collapsed.contains(target))
+        XCTAssertTrue(diff.errors.isEmpty)
+        let writes = await transport.mutations
+        let refreshReads = await Array(transport.catalogReads.dropFirst(initialReads))
+        XCTAssertEqual(writes, ["PRFileViewed"])
+        XCTAssertEqual(refreshReads, [nil, "catalog-next", nil])
+    }
+
+    func testLateViewedWriteCannotUpdateAReplacementRevision() async throws {
+        let transport = PRViewerFixtureTransport()
+        await transport.release(.catalog)
+        await transport.release(.patches)
+        let model = try makeViewer(transport: transport)
+        defer {
+            model.cancel()
+            Task {
+                await transport.release(.catalogStart)
+                await transport.release(.viewedWrite)
+            }
+        }
+        let diff = try XCTUnwrap(model.diffs)
+        model.showsDiffs = true
+        try await waitUntil { diff.patches.count == 101 && !diff.loading }
+        let target = "File0.swift"
+
+        await transport.holdNextCatalogStart()
+        await transport.holdViewedWriteResponse()
+        model.refreshCurrentSection()
+        try await waitUntil { await transport.isWaiting(.catalogStart) }
+        diff.setViewed(target, true)
+        try await waitUntil { await transport.isWaiting(.viewedWrite) }
+
+        await transport.changeRevision(base: "next-base", head: "next-head", viewedPaths: ["File100.swift"])
+        await transport.release(.catalogStart)
+        try await waitUntil { diff.snapshotRevision?.headRefOid == "next-head" && !diff.loading }
+        XCTAssertFalse(diff.viewed.contains(target))
+        let readsOnReplacement = await transport.catalogReads
+
+        await transport.release(.viewedWrite)
+        try await waitUntil { !diff.isWriting }
+        XCTAssertEqual(diff.snapshotRevision?.baseRefOid, "next-base")
+        XCTAssertFalse(diff.viewed.contains(target))
+        XCTAssertFalse(diff.collapsed.contains(target))
+        XCTAssertNil(diff.errors[target])
+        let finalReads = await transport.catalogReads
+        let writes = await transport.mutations
+        XCTAssertEqual(finalReads, readsOnReplacement)
+        XCTAssertEqual(writes, ["PRFileViewed"])
+    }
+
     func testRefreshKeepsDraftAndReadingAnchorWhileCheckPagesStayIndependent() async throws {
         let transport = PRViewerFixtureTransport()
         let model = try makeViewer(transport: transport)
@@ -306,7 +479,7 @@ final class PRViewerGitHubCoreTests: XCTestCase {
         )
         let url = URL(string: "https://github.com/orbit/nova/pull/42")!
         let address = try XCTUnwrap(PullRequestAddress(url: url, host: "github.com"))
-        return PRViewerModel(address: address, service: GitHubCorePullRequestDetailService(client: client))
+        return PRViewerModel(address: address, service: PullRequestBackend(client: client))
     }
 
     private func waitUntil(_ condition: () async -> Bool) async throws {
@@ -319,22 +492,27 @@ final class PRViewerGitHubCoreTests: XCTestCase {
 }
 
 struct PRViewerFixtureCredentials: GitHubCredentialSource {
-    func loadSession() throws -> GitHubSession? {
-        GitHubSession(accessToken: "fixture-token", tokenType: "Bearer")
+    func loadSession() throws -> GitHubCore.GitHubSession? {
+        GitHubCore.GitHubSession(accessToken: "fixture-token", tokenType: "Bearer")
     }
 }
 
 actor PRViewerFixtureTransport: GitHubHTTPTransport {
-    enum Page: Hashable { case catalog, patches, summary, activity, review }
+    enum Page: Hashable { case catalogStart, catalog, patches, summary, activity, review, viewedWrite }
     enum ReviewResponse { case confirmed, denied, invalidLine, lost, movedHead }
 
+    private let host: String
     private var released: Set<Page> = []
     private var pending: [Page: CheckedContinuation<Void, Never>] = [:]
     private var base = "base"
     private var head = "head"
-    private var targetViewed = true
+    private var viewedPaths: Set<String> = ["File100.swift"]
+    private var gateCatalogStart = false
+    private var holdViewedWrite = false
     private var gateSummary = false
     private var gateActivity = false
+    private var failCatalogContinuation = false
+    private var failPatchContinuation = false
     private var loseCommentResponse = false
     private var hideCommentConfirmation = false
     private var denyComment = false
@@ -348,14 +526,26 @@ actor PRViewerFixtureTransport: GitHubHTTPTransport {
     private var hideReview = false
     private(set) var finishedHeldActivity = false
     private(set) var reads: [String] = []
+    private(set) var catalogReads: [String?] = []
     private(set) var mutations: [String] = []
     private(set) var patchPages: [Int] = []
     private(set) var completedPatchPages: [Int] = []
 
+    init(host: String = "api.example.test") { self.host = host }
+
     func changeHead(to value: String) { head = value }
-    func changeRevision(base: String, head: String) { self.base = base; self.head = head }
+    func changeRevision(base: String, head: String, viewedPaths: Set<String>? = nil) {
+        self.base = base
+        self.head = head
+        if let viewedPaths { self.viewedPaths = viewedPaths }
+    }
     func holdNextSummary() { gateSummary = true }
     func holdActivityContinuation() { gateActivity = true }
+    func holdCatalogContinuation() { released.remove(.catalog) }
+    func holdNextCatalogStart() { gateCatalogStart = true }
+    func holdViewedWriteResponse() { holdViewedWrite = true }
+    func failNextCatalogContinuation() { failCatalogContinuation = true }
+    func failNextPatchContinuation() { failPatchContinuation = true }
     func isWaiting(_ page: Page) -> Bool { pending[page] != nil }
     func showConfirmation() { hideCommentConfirmation = false }
     func denyNextComment() { denyComment = true }
@@ -382,7 +572,7 @@ actor PRViewerFixtureTransport: GitHubHTTPTransport {
 
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
         let url = try XCTUnwrap(request.url)
-        XCTAssertEqual(url.host, "api.example.test")
+        XCTAssertEqual(url.host, host)
         XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-token")
         let payload: Any
         if url.path == "/graphql" {
@@ -397,6 +587,10 @@ actor PRViewerFixtureTransport: GitHubHTTPTransport {
             XCTAssertTrue(page == 1 || page == 2)
             let revisionAtRequest = "\(base)-\(head)"
             patchPages.append(page)
+            if page == 2, failPatchContinuation {
+                failPatchContinuation = false
+                throw URLError(.networkConnectionLost)
+            }
             if page == 2 { await waitForRelease(.patches) }
             let indexes = page == 2 ? 100..<101 : 0..<100
             payload = indexes.map { ["filename": "File\($0).swift", "sha": "\(revisionAtRequest)-blob\($0)", "patch": "@@ -1 +1 @@\n-old\n+new"] }
@@ -414,6 +608,10 @@ actor PRViewerFixtureTransport: GitHubHTTPTransport {
             XCTAssertEqual(variables["owner"] as? String, "orbit")
             XCTAssertEqual(variables["name"] as? String, "nova")
             XCTAssertEqual(variables["number"] as? Int, 42)
+            if query.contains("files(first:"), after != nil, failCatalogContinuation {
+                failCatalogContinuation = false
+                throw URLError(.networkConnectionLost)
+            }
             return ["data": ["repository": ["pullRequest": await pullRequest(query: query, after: after)]]]
         }
         if query.hasPrefix("query PRReplies") {
@@ -446,11 +644,17 @@ actor PRViewerFixtureTransport: GitHubHTTPTransport {
             return ["data": ["node": ["id": "posted", "__typename": "IssueComment", "viewerDidAuthor": true, "viewerCanDelete": false]]]
         }
         if query.hasPrefix("mutation PRFileViewed") {
-            XCTAssertTrue(query.contains("action: unmarkFileAsViewed"))
-            XCTAssertEqual(variables["input"] as? [String: String], ["path": "File100.swift", "pullRequestId": "PR42"])
+            let input = try XCTUnwrap(variables["input"] as? [String: String])
+            let path = try XCTUnwrap(input["path"])
+            XCTAssertEqual(input["pullRequestId"], "PR42")
+            XCTAssertTrue(["File0.swift", "File100.swift"].contains(path))
+            let viewed = query.contains("action: markFileAsViewed")
+            XCTAssertTrue(viewed || query.contains("action: unmarkFileAsViewed"))
             mutations.append("PRFileViewed")
-            targetViewed = false
-            return ["data": ["action": ["pullRequest": revision]]]
+            if viewed { viewedPaths.insert(path) } else { viewedPaths.remove(path) }
+            let writtenRevision = revision
+            if holdViewedWrite { await waitForRelease(.viewedWrite) }
+            return ["data": ["action": ["pullRequest": writtenRevision]]]
         }
         XCTFail("Unexpected fixture query: \(query)")
         throw URLError(.unsupportedURL)
@@ -504,10 +708,16 @@ actor PRViewerFixtureTransport: GitHubHTTPTransport {
     private func pullRequest(query: String, after: String?) async -> [String: Any] {
         if query.contains("files(first:") {
             XCTAssertTrue(after == nil || after == "catalog-next")
+            catalogReads.append(after)
+            if after == nil, gateCatalogStart {
+                gateCatalogStart = false
+                await waitForRelease(.catalogStart)
+            }
             if after != nil { await waitForRelease(.catalog) }
             let indexes = after == nil ? 0..<100 : 100..<101
             let files: [[String: Any]] = indexes.map {
-                ["path": "File\($0).swift", "changeType": "MODIFIED", "additions": 1, "deletions": 1, "viewerViewedState": $0 == 100 && targetViewed ? "VIEWED" : "UNVIEWED"]
+                let path = "File\($0).swift"
+                return ["path": path, "changeType": "MODIFIED", "additions": 1, "deletions": 1, "viewerViewedState": viewedPaths.contains(path) ? "VIEWED" : "UNVIEWED"]
             }
             // Return the focused file as viewed to exercise automatic expansion when it arrives.
             let fields: [String: Any] = ["changedFiles": 101, "files": connection(files, next: after == nil ? "catalog-next" : nil)]
