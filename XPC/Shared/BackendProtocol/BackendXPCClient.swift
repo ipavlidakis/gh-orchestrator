@@ -1,0 +1,191 @@
+import CryptoKit
+import Foundation
+
+/// Connects lazily. Feature calls are never automatically repeated after connection loss.
+actor BackendXPCClient {
+    typealias Factory = @Sendable (_ connectionID: UUID, _ onLoss: @escaping @Sendable () -> Void) throws -> any BackendXPCChannel
+
+    private struct Verified: Sendable {
+        let peer: BackendXPCPeer
+        let seal: BackendXPCSeal
+    }
+
+    private struct Connection {
+        let id: UUID
+        let channel: any BackendXPCChannel
+        let verification: Task<Verified, Error>
+    }
+
+    private let factory: Factory
+    private let versions: BackendXPCVersionRange
+    private let capabilities: Set<BackendXPCCapability>
+    private var connection: Connection?
+    private var observedGeneration: (incarnation: UUID, value: BackendXPCGeneration)?
+    private var stopped = false
+
+    init(
+        versions: BackendXPCVersionRange = .current,
+        capabilities: Set<BackendXPCCapability> = Set(BackendXPCCapability.allCases),
+        factory: @escaping Factory
+    ) {
+        self.factory = factory
+        self.versions = versions
+        self.capabilities = capabilities
+    }
+
+    deinit { connection?.channel.invalidate() }
+
+    func ready() async throws -> BackendXPCPeer {
+        let (_, verified) = try await verifiedConnection()
+        return verified.peer
+    }
+
+    /// Use the channel only for this verified peer. The caller must keep the captured physical
+    /// channel and use its own private protocol rather than resolving a new channel on loss.
+    func channel(for peer: BackendXPCPeer) async throws -> any BackendXPCChannel {
+        guard let connection, connection.id == peer.connectionID else { throw BackendXPCFailure.disconnected }
+        let verified = try await connection.verification.value
+        guard self.connection?.id == connection.id, verified.peer == peer else { throw BackendXPCFailure.disconnected }
+        return connection.channel
+    }
+
+    private func verifiedConnection() async throws -> (Connection, Verified) {
+        guard !stopped else { throw BackendXPCFailure.disconnected }
+        let current: Connection
+        if let connection {
+            current = connection
+        } else {
+            let id = UUID()
+            let channel = try factory(id) { [weak self] in
+                Task { await self?.lost(id) }
+            }
+            let privateKey = Curve25519.KeyAgreement.PrivateKey()
+            let hello = BackendXPCHello(
+                nonce: UUID(), versions: versions, capabilities: capabilities.map(\.rawValue).sorted(),
+                publicKey: privateKey.publicKey.rawRepresentation
+            )
+            let verification = Task {
+                let bytes = try await channel.hello(BackendXPCCodec.encode(hello, limit: BackendXPCCodec.maximumHelloBytes))
+                let reply = try BackendXPCCodec.decode(BackendXPCHelloReply.self, from: bytes, limit: BackendXPCCodec.maximumHelloBytes)
+                guard reply.nonce == hello.nonce else { throw BackendXPCFailure.invalidMessage }
+                guard let version = reply.version, hello.versions.contains(version) else {
+                    throw BackendXPCFailure.incompatibleVersion
+                }
+                let enabled = Set(reply.capabilities.compactMap(BackendXPCCapability.init(rawValue:)))
+                guard Set(reply.capabilities).isSubset(of: hello.capabilities), let publicKey = reply.publicKey else {
+                    throw BackendXPCFailure.invalidMessage
+                }
+                return Verified(peer: BackendXPCPeer(
+                    connectionID: id, incarnation: reply.incarnation, version: version, capabilities: enabled
+                ), seal: try BackendXPCSeal(
+                    privateKey: privateKey, peerKey: publicKey, nonce: hello.nonce, incarnation: reply.incarnation, version: version
+                ))
+            }
+            current = Connection(id: id, channel: channel, verification: verification)
+            connection = current
+        }
+        do {
+            let verified = try await current.verification.value
+            guard connection?.id == current.id else { throw BackendXPCFailure.disconnected }
+            return (current, verified)
+        } catch {
+            lost(current.id)
+            throw error
+        }
+    }
+
+    func send(_ operation: BackendXPCOperation, id: UUID = UUID(), on peer: BackendXPCPeer? = nil) async throws -> BackendXPCResult {
+        if let peer, connection?.id != peer.connectionID { throw BackendXPCFailure.disconnected }
+        let (current, verified) = try await verifiedConnection()
+        if let peer, peer != verified.peer { throw BackendXPCFailure.disconnected }
+        if let capability = operation.capability, !verified.peer.capabilities.contains(capability) {
+            throw BackendXPCFailure.unavailable
+        }
+        try Task.checkCancellation()
+        let request = BackendXPCRequest(id: id, version: verified.peer.version, operation: operation)
+        let bytes = try verified.seal.encode(request, as: .request)
+        let response: BackendXPCResponse
+        do {
+            response = try await withTaskCancellationHandler {
+                let reply = try await current.channel.exchange(bytes)
+                return try verified.seal.decode(BackendXPCResponse.self, from: reply, as: .reply)
+            } onCancel: {
+                Task {
+                    let cancel = BackendXPCRequest(id: UUID(), version: verified.peer.version, operation: .cancel(id))
+                    if let bytes = try? verified.seal.encode(cancel, as: .request) {
+                        _ = try? await current.channel.exchange(bytes)
+                    }
+                }
+            }
+            guard response.id == id, response.version == verified.peer.version,
+                  response.incarnation == verified.peer.incarnation else { throw BackendXPCFailure.invalidMessage }
+        } catch {
+            if !(error is CancellationError) { lost(current.id) }
+            if operation.isWrite { throw BackendXPCFailure.uncertain(command: id) }
+            throw error
+        }
+        guard connection?.id == current.id else {
+            throw operation.isWrite ? BackendXPCFailure.uncertain(command: id) : BackendXPCFailure.disconnected
+        }
+        if case .failed(let failure) = response.result { throw failure }
+        do { try validate(response.result, for: operation) }
+        catch {
+            if operation.isWrite { throw BackendXPCFailure.uncertain(command: id) }
+            throw error
+        }
+        switch response.result {
+        case .read(_, let generation) where superseded(generation, peer: verified.peer):
+            throw BackendXPCFailure.staleGeneration
+        case .written(_, let generation) where superseded(generation, peer: verified.peer):
+            throw BackendXPCFailure.uncertain(command: id)
+        default: break
+        }
+        if !operation.isWrite { try Task.checkCancellation() }
+        return response.result
+    }
+
+    private func superseded(_ generation: BackendXPCGeneration, peer: BackendXPCPeer) -> Bool {
+        guard let observedGeneration, observedGeneration.incarnation == peer.incarnation else { return false }
+        return generation != observedGeneration.value && generation.epoch <= observedGeneration.value.epoch
+    }
+
+    private func validate(_ result: BackendXPCResult, for operation: BackendXPCOperation) throws {
+        switch (operation, result) {
+        case (.subscribe(let scope, _), .subscribed(let subscription)) where subscription.checkpoint.scope == scope: return
+        case (.next, .delivery), (.refresh, .acknowledged), (.unsubscribe, .acknowledged), (.cancel, .acknowledged): return
+        case (.read(let read, let expected), .read(let value, let generation)):
+            guard generation == expected else { throw BackendXPCFailure.staleGeneration }
+            guard read.accepts(value) else { throw BackendXPCFailure.invalidMessage }
+        case (.write(let write, let expected), .written(let value, let generation)):
+            guard generation == expected, write.accepts(value) else { throw BackendXPCFailure.invalidMessage }
+        default: throw BackendXPCFailure.invalidMessage
+        }
+    }
+
+    func observe(_ cursor: BackendXPCCursor, from peer: BackendXPCPeer) throws {
+        guard connection?.id == peer.connectionID, cursor.incarnation == peer.incarnation else {
+            throw BackendXPCFailure.disconnected
+        }
+        if let observedGeneration, observedGeneration.incarnation == cursor.incarnation,
+           cursor.generation != observedGeneration.value, cursor.generation.epoch <= observedGeneration.value.epoch {
+            throw BackendXPCFailure.staleGeneration
+        }
+        observedGeneration = (cursor.incarnation, cursor.generation)
+    }
+
+    func disconnect() {
+        if let connection { lost(connection.id) }
+    }
+
+    func shutdown() {
+        stopped = true
+        disconnect()
+    }
+
+    private func lost(_ id: UUID) {
+        guard let connection, connection.id == id else { return }
+        self.connection = nil
+        connection.verification.cancel()
+        connection.channel.invalidate()
+    }
+}

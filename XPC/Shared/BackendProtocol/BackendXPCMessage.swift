@@ -1,0 +1,106 @@
+import Foundation
+
+enum BackendXPCCapability: String, Codable, Hashable, Sendable, CaseIterable {
+    case scopedState, dashboard, pullRequests, actions, repositories
+}
+
+struct BackendXPCVersionRange: Codable, Equatable, Sendable {
+    let minimum: UInt16
+    let maximum: UInt16
+
+    static let current = Self(minimum: 1, maximum: 1)
+
+    func contains(_ version: UInt16) -> Bool {
+        minimum <= version && version <= maximum
+    }
+}
+
+/// The first message on a physical connection has no session, scope, or feature data.
+struct BackendXPCHello: Codable, Sendable {
+    let nonce: UUID
+    let versions: BackendXPCVersionRange
+    let capabilities: [String]
+    let publicKey: Data
+}
+
+struct BackendXPCHelloReply: Codable, Sendable {
+    let nonce: UUID
+    let version: UInt16?
+    let capabilities: [String]
+    let incarnation: UUID
+    let publicKey: Data?
+}
+
+struct BackendXPCPeer: Equatable, Sendable {
+    let connectionID: UUID
+    let incarnation: UUID
+    let version: UInt16
+    let capabilities: Set<BackendXPCCapability>
+}
+
+struct BackendXPCRequest: Codable, Sendable {
+    let id: UUID
+    let version: UInt16
+    let operation: BackendXPCOperation
+}
+
+enum BackendXPCOperation: Codable, Sendable {
+    case subscribe(scope: BackendXPCScope, after: BackendXPCCursor?)
+    case next(subscription: UUID, after: BackendXPCCursor?, wait: Bool)
+    case unsubscribe(UUID)
+    case cancel(UUID)
+    case refresh(BackendXPCDashboardCategory, generation: BackendXPCGeneration)
+    case read(BackendXPCRead, generation: BackendXPCGeneration)
+    case write(BackendXPCWrite, generation: BackendXPCGeneration)
+
+    var capability: BackendXPCCapability? {
+        switch self {
+        case .subscribe, .next, .unsubscribe: .scopedState
+        case .refresh: .dashboard
+        case .read(.actions, _), .read(.jobLog, _), .write(.rerunFailedJob, _): .actions
+        case .read(.repositories, _): .repositories
+        case .read, .write: .pullRequests
+        case .cancel: nil
+        }
+    }
+
+    var isWrite: Bool {
+        if case .write = self { return true }
+        return false
+    }
+}
+
+struct BackendXPCResponse: Codable, Sendable {
+    let id: UUID
+    let version: UInt16
+    let incarnation: UUID
+    let result: BackendXPCResult
+}
+
+enum BackendXPCResult: Codable, Equatable, Sendable {
+    case subscribed(BackendXPCSubscription)
+    case delivery(BackendXPCDelivery)
+    case read(BackendXPCReadResult, generation: BackendXPCGeneration)
+    case written(BackendXPCWriteResult, generation: BackendXPCGeneration)
+    case acknowledged
+    case failed(BackendXPCFailure)
+}
+
+enum BackendXPCCodec {
+    static let maximumMessageBytes = 2 * 1024 * 1024
+    static let maximumHelloBytes = 4 * 1024
+
+    static func encode<Value: Encodable>(_ value: Value, limit: Int = maximumMessageBytes) throws -> Data {
+        let data = try JSONEncoder().encode(value)
+        guard data.count <= limit else { throw BackendXPCFailure.responseTooLarge }
+        return data
+    }
+
+    static func decode<Value: Decodable>(
+        _ type: Value.Type, from data: Data, limit: Int = maximumMessageBytes
+    ) throws -> Value {
+        guard data.count <= limit else { throw BackendXPCFailure.responseTooLarge }
+        do { return try JSONDecoder().decode(type, from: data) }
+        catch { throw BackendXPCFailure.invalidMessage }
+    }
+}
