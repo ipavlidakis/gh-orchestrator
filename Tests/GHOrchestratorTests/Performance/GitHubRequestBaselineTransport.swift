@@ -76,7 +76,7 @@ actor GitHubRequestBaselineTransport: GitHubHTTPTransport {
             if payload.query.contains("timelineItems(first:") { return .activity }
             if payload.query.contains("reviewThreads(first:") { return .threads }
             if payload.query.contains("contexts(first:") { return payload.after == "checks-next" ? .checksNext : .checksFirst }
-            if payload.query.contains("viewerCanUpdate title body bodyHTML") { return .summary }
+            if payload.query.contains("title body bodyHTML") { return .summary }
             if payload.query.contains("files(first:") {
                 return payload.after == "catalog-next" ? .catalogNext : .catalogFirst
             }
