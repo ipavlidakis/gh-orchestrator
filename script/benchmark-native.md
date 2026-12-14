@@ -46,3 +46,17 @@ Use the larger arm p95 and the maximum absolute difference across pairs when pro
 Use the same fixture endpoints, delays, settings, and markers on both product arms. The hosted model results do not set budgets for presentation, startup, recovery, IPC, or process resources.
 
 For the #49 local package specimens, use version `0.7.0` and build `67`. After Tuist generation and before archiving, set the same synthetic value in both generated app plists with `plutil -replace GitHubOAuthClientID -string fixture-size-only Derived/InfoPlists/GHOrchestrator-Info.plist`. Verify it again in the signed archive. The packaged app includes the embedded proof helper on the baseline revision, so report its size as part of the baseline total.
+
+## Loopback fixture for the signed product probe
+
+From the checkout's artifact environment, `bash script/backend-fixture/build.sh` builds the external fixture once and prints its executable path. The artifact includes the exact #41 transport source and DashboardParity response input used by the executable. Keep the executable at that path. `python3 script/backend-fixture/test_server.py "$fixture_server"` checks the HTTP behavior without launching the app.
+
+```bash
+fixture_server="$(bash script/backend-fixture/build.sh)"
+python3 script/backend-fixture/run_arm.py --server "$fixture_server" \
+    --app "$signed_probe_app" --mode in-process --output "$AGENT_RESULTS_DIR/product-arm-a"
+```
+
+The launcher verifies the signed `BackendNativeProbe` marker before spawning either process. It starts a fresh fixture at `http://127.0.0.1:<port>`, preserves app stdin for the command driver, and precreates the private event file. The app receives `CFFIXED_USER_HOME` pointing to the arm's fresh private `home` with `Library/Preferences`. `GH_BACKEND_PROBE_LAUNCH` reports the app and fixture PIDs, fixture URL, event path, and monotonic launch timestamp. The app writes readiness events independently. The launch record and both logs remain in the output directory.
+
+Send the same HTTP method, path, query, body and conditional headers as the normal GitHub request, using `Authorization: Bearer fixture-token`. The fixture reuses #41's request routing, bodies, ETags, synthetic counters and 4 ms delay. Call `POST /__fixture/approve-first-pr` with that authorization and an empty body to advance the fixture before the changed poll. Its `204` response leaves the quota counters alone. Start a new server for each benchmark arm to reset the fixture state.
