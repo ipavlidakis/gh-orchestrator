@@ -104,17 +104,40 @@ struct TransportProofClient {
     }
 
     private func verify(_ reply: Reply) throws {
-        let service = Bundle.main.bundleURL.appending(path: "Contents/XPCServices/GHOrchestratorXPC.xpc")
-        let expected = Bundle(url: service)?.executableURL?.resolvingSymlinksInPath().path
-        var buffer = [UInt8](repeating: 0, count: Int(MAXPATHLEN) * 4)
-        let count = proc_pidpath(reply.processID, &buffer, UInt32(buffer.count))
-        let actual = String(decoding: buffer.prefix { $0 != 0 }, as: UTF8.self)
-        guard reply.processID != getpid(), count > 0, actual == expected,
+        let clientPID = getpid()
+        guard let clientPath = executablePath(of: clientPID) else {
+            throw failure("Could not locate the running probe executable")
+        }
+        // Launch Services can start the app from an App Translocation mount.
+        // Resolve its helper in the running bundle and compare file identities.
+        let runningBundle = URL(fileURLWithPath: clientPath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let service = runningBundle.appending(path: "Contents/XPCServices/GHOrchestratorXPC.xpc")
+        let expected = Bundle(url: service)?.executableURL?.path
+        let actual = executablePath(of: reply.processID)
+        guard reply.processID != clientPID,
+              let expected, let actual, isSameFile(actual, as: expected),
               reply.build == Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
         else {
-            throw failure("Service path, process or build did not match the probe app (pid=\(reply.processID), build=\(reply.build), path=\(actual))")
+            throw failure("Service path, process or build did not match the probe app (pid=\(reply.processID), build=\(reply.build), path=\(actual ?? "unknown"), expected=\(expected ?? "unknown"))")
         }
-        print("PASS round-trip client-pid=\(getpid()) service-pid=\(reply.processID) build=\(reply.build) path=\(actual)")
+        print("PASS round-trip client-pid=\(clientPID) service-pid=\(reply.processID) build=\(reply.build) path=\(actual)")
+    }
+
+    private func executablePath(of processID: Int32) -> String? {
+        var buffer = [UInt8](repeating: 0, count: Int(MAXPATHLEN) * 4)
+        guard proc_pidpath(processID, &buffer, UInt32(buffer.count)) > 0 else { return nil }
+        return String(decoding: buffer.prefix { $0 != 0 }, as: UTF8.self)
+    }
+
+    private func isSameFile(_ actual: String, as expected: String) -> Bool {
+        var actualMetadata = stat()
+        var expectedMetadata = stat()
+        return stat(actual, &actualMetadata) == 0 && stat(expected, &expectedMetadata) == 0
+            && actualMetadata.st_dev == expectedMetadata.st_dev
+            && actualMetadata.st_ino == expectedMetadata.st_ino
     }
 
     private func failure(_ description: String) -> NSError {
