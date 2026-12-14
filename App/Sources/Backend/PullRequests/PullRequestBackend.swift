@@ -177,8 +177,17 @@ extension PullRequestBackend: PullRequestLifecycleEditing {
 }
 
 extension PullRequestBackend: ActionsCheckProviding {
-    typealias Revision = DashboardPullRequestRevision
+    func loadActionsCheckDetails(
+        for revision: DashboardPullRequestRevision, target: ActionsCheckTarget
+    ) async throws -> ActionsCheckDetails {
+        try await read { try await $0.loadActionsCheckDetails(for: revision, target: target) }
+    }
 
-    // The existing Actions details adapter is shared with the dashboard.
-    nonisolated var actionsCheckClient: GitHubClient { client }
+    func loadActionsJobLog(for details: ActionsCheckDetails) async throws -> ActionsJobLog {
+        try await read { try await $0.loadActionsJobLog(for: details) }
+    }
+
+    func rerunFailedActionsJobs(for details: ActionsCheckDetails) async throws {
+        try await sessionClient().rerunFailedActionsJobs(for: details)
+    }
 }

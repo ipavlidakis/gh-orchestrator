@@ -7,6 +7,7 @@ import struct GHOrchestratorCore.ActionsInsightsSummary
 import struct GHOrchestratorCore.ActionsWorkflowItem
 import GitHubCore
 
+/// Maps authenticated GitHub catalog and Insights results to the existing Settings models.
 struct GitHubCoreSettingsService: RepositoryListing, ActionsWorkflowListing, ActionsWorkflowJobListing, ActionsInsightsLoading {
     private let client: GitHubClient
 

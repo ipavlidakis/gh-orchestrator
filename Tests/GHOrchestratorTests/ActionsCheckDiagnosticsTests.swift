@@ -54,18 +54,33 @@ final class ActionsCheckDiagnosticsTests: XCTestCase {
 
     func testDashboardLoadsActionsDetailsAndReloadsOnlyTheExpandedChecksAfterRetry() async throws {
         let transport = Transport()
-        let service = makeService(transport)
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let dashboard = MenuBarDashboardModel(
+        let controller = AppController(
             settingsStore: SettingsStore(storageURL: directory.appendingPathComponent("settings.json")),
-            dataSource: LiveDashboardDataSource(client: service.actionsCheckClient),
-            authenticationState: .authenticated(username: "fixture")
+            sleeper: CancellingSleeper(),
+            dockIconVisibilityController: RecordingDockIconVisibilityController(),
+            startAtLoginController: RecordingStartAtLoginController(),
+            notificationDelivery: AppControllerRecordingNotificationDelivery(),
+            startsAutomaticUpdateChecks: false,
+            gitHubTransport: transport,
+            credentialStore: AppGitHubFixtureCredentialStore(session: GitHubSession(
+                accessToken: "fixture", tokenType: "Bearer", username: "fixture"
+            )),
+            gitHubConfiguration: BundleGitHubOAuthConfigurationProvider(
+                environment: ["GH_ORCHESTRATOR_GITHUB_CLIENT_ID": "fixture-client"]
+            )
         )
+        let dashboard = controller.dashboardModel
         let id = "fixture/project#1"
         try await waitUntil { dashboard.lastRefreshedAt != nil }
         let collapsedRequests = await transport.requests
         XCTAssertEqual(collapsedRequests, ["dashboard"])
+
+        dashboard.toggleCommentsExpansion(for: id)
+        try await waitUntil { dashboard.commentDetails(for: id).value?.comments.count == 1 }
+        XCTAssertEqual(dashboard.commentDetails(for: id).value?.comments.first?.bodyText, "Fixture comment")
 
         dashboard.toggleChecksExpansion(for: id)
         try await waitUntil { dashboard.checkDetails(for: id).value?.workflowRuns.first?.jobs.count == 1 }
@@ -78,8 +93,10 @@ final class ActionsCheckDiagnosticsTests: XCTestCase {
 
         let revision = try XCTUnwrap(dashboard.actionsCheckRevision(for: id))
         let provider = try XCTUnwrap(dashboard.actionsCheckProvider)
-        let panel = ActionsCheckPanelModel(provider: provider, revision: revision, target: .run(id: workflow.id))
+        let panel = ActionsCheckPanelModel(provider: provider, revision: revision, target: .job(id: 50, runID: workflow.id))
         await panel.loadDetails()
+        await panel.loadLog()
+        XCTAssertEqual(panel.log?.text, "AAAAAAAA")
         let accepted = await panel.retryFailedJobs()
         XCTAssertTrue(accepted)
         dashboard.reloadActionsChecks(for: revision)
@@ -88,7 +105,7 @@ final class ActionsCheckDiagnosticsTests: XCTestCase {
         XCTAssertEqual(completedRequests.filter { $0 == "dashboard" }.count, 1)
         XCTAssertEqual(completedRequests.filter { $0 == "jobs" }.count, 2)
         XCTAssertEqual(completedRequests.filter { $0 == "retry" }.count, 1)
-        XCTAssertFalse(completedRequests.contains("log entry"))
+        XCTAssertEqual(completedRequests.filter { $0 == "log entry" }.count, 1)
     }
 
     func testRetryCompletingAfterSignOutCannotRestoreAuthenticatedQuota() async throws {
@@ -257,6 +274,15 @@ final class ActionsCheckDiagnosticsTests: XCTestCase {
                 } else if query.contains("viewerPermission") {
                     requests.append("permission")
                     body = envelope(["headRefOid": head, "repository": ["viewerPermission": permission]])
+                } else if query.contains("reviewThreads") {
+                    requests.append("comments")
+                    body = envelope(["headRefOid": head, "reviewThreads": ["nodes": [[
+                        "isResolved": false, "isOutdated": false, "path": "File.swift",
+                        "comments": ["nodes": [[
+                            "url": "https://github.com/fixture/project/pull/1#discussion_r1",
+                            "bodyText": "Fixture comment", "author": ["login": "reviewer"],
+                        ]]],
+                    ]]]])
                 } else if query.contains("headRefOid") {
                     requests.append("head")
                     body = envelope(["headRefOid": head])
@@ -319,7 +345,7 @@ final class ActionsCheckDiagnosticsTests: XCTestCase {
 
         func actionsLogResponse(for request: URLRequest, limit: Int) async throws -> ActionsLogHTTPResponse {
             let url = try XCTUnwrap(request.url)
-            if url.host == "api.example.test" {
+            if url.path.hasSuffix("/logs") {
                 requests.append("log entry")
                 XCTAssertEqual(limit, 0)
                 return ActionsLogHTTPResponse(response: try XCTUnwrap(HTTPURLResponse(

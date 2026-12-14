@@ -1,5 +1,6 @@
 import Foundation
 import GHOrchestratorCore
+import struct GHOrchestratorCore.GitHubSession
 import enum GHOrchestratorCore.ReviewStatus
 import GitHubCore
 import XCTest
@@ -80,6 +81,151 @@ final class RepositoryNotificationMonitorTests: XCTestCase {
         try await nextPoll(sleeper)
         try await waitUntil { delivery.authorizationReturns == 1 }
         XCTAssertTrue(delivery.events.isEmpty)
+    }
+
+    func testWakePollsSameHeadChangesAndRetainsOnlyTheIncompleteRepositorySignal() async throws {
+        let store = configuredStore()
+        let other = try XCTUnwrap(store.settings.observedRepositories.last)
+        store.settings.updateNotificationSettings(.init(
+            repository: repository, enabled: true, enabledTriggers: [.approval, .newUnresolvedReviewComment, .workflowRunCompleted],
+            workflowNameFilters: ["Build"]
+        ))
+        store.settings.updateNotificationSettings(.init(
+            repository: other, enabled: true, enabledTriggers: [.approval, .newUnresolvedReviewComment]
+        ))
+        let transport = NotificationTransitionTransport()
+        let source = LiveRepositoryNotificationDataSource(client: GitHubClient(
+            transport: transport, credentialSource: FixtureNotificationCredentials(),
+            apiBaseURL: URL(string: "https://api.example.test")!,
+            graphQLURL: URL(string: "https://api.example.test/graphql")!,
+            now: { Date(timeIntervalSince1970: 0) }
+        ))
+        let sleeper = NotificationPollingSleeper()
+        let delivery = RecordingNotificationDelivery()
+        let poller = makeMonitor(store, source, sleeper, delivery)
+        try await waitUntil { !poller.isRefreshing }
+        XCTAssertTrue(delivery.events.isEmpty)
+
+        await transport.advance(to: .changed)
+        try await nextPoll(sleeper)
+        try await waitUntil { delivery.events.count == 4 && !poller.isRefreshing }
+        let firstRepositoryTriggers = delivery.events.filter { $0.repository == repository }.map(\.trigger)
+        XCTAssertEqual(Set(firstRepositoryTriggers), [.approval, .newUnresolvedReviewComment, .workflowRunCompleted])
+        XCTAssertEqual(delivery.events.filter { $0.repository == other }.map(\.trigger), [.newUnresolvedReviewComment])
+
+        await transport.advance(to: .recovered)
+        try await nextPoll(sleeper)
+        try await waitUntil { delivery.events.count == 5 && !poller.isRefreshing }
+        XCTAssertEqual(delivery.events.last?.repository, other)
+        XCTAssertEqual(delivery.events.last?.trigger, .approval)
+
+        try await nextPoll(sleeper)
+        try await waitUntil { await transport.requestCount == 12 && !poller.isRefreshing }
+        XCTAssertEqual(delivery.events.count, 5)
+        let sleeping = await sleeper.pendingCount
+        XCTAssertEqual(sleeping, 1)
+    }
+
+    func testPermissionRecoveryAndRelaunchKeepExistingApprovalsQuiet() async throws {
+        let storageURL = makeSettingsURL()
+        let store = configuredStore(storageURL: storageURL)
+        let source = SequencedNotificationDataSource([
+            [snapshot(.reviewRequired)], [snapshot(.approved)], [snapshot(.approved)],
+            [snapshot(.reviewRequired)], [snapshot(.approved)]
+        ])
+        let sleeper = NotificationPollingSleeper()
+        let delivery = RecordingNotificationDelivery(status: .denied)
+        let poller = makeMonitor(store, source, sleeper, delivery)
+        try await waitUntil { source.loadCount == 1 && !poller.isRefreshing }
+        try await nextPoll(sleeper)
+        try await waitUntil { delivery.authorizationReturns == 1 && !poller.isRefreshing }
+        delivery.status = .authorized
+        for expectedReads in 3...5 {
+            try await nextPoll(sleeper)
+            try await waitUntil { source.loadCount == expectedReads && !poller.isRefreshing }
+        }
+        XCTAssertEqual(delivery.events.map(\.trigger), [.approval])
+        poller.setAuthenticationState(.signedOut)
+        try await waitUntil { await sleeper.pendingCount == 0 }
+
+        let restoredStore = SettingsStore(storageURL: storageURL)
+        let relaunched = makeMonitor(restoredStore, source, sleeper, delivery)
+        try await waitUntil { source.loadCount == 6 && !relaunched.isRefreshing }
+        XCTAssertEqual(delivery.events.count, 1)
+    }
+
+    func testRemoveAndReAddInOneTurnSeedsAQuietBaselineAndDropsPendingDelivery() async throws {
+        let store = configuredStore()
+        store.settings.updateNotificationSettings(.init(
+            repository: repository, enabled: true, enabledTriggers: [.approval, .changesRequested]
+        ))
+        let original = store.settings
+        let source = SequencedNotificationDataSource([
+            [snapshot(.reviewRequired)], [snapshot(.approved)], [snapshot(.changesRequested)],
+            [snapshot(.approved)]
+        ])
+        let sleeper = NotificationPollingSleeper()
+        let delivery = RecordingNotificationDelivery()
+        let poller = makeMonitor(store, source, sleeper, delivery)
+        try await waitUntil { source.loadCount == 1 && !poller.isRefreshing }
+
+        delivery.blockAuthorization = true
+        try await nextPoll(sleeper)
+        try await waitUntil { delivery.authorizationBlocked }
+        SettingsModel(store: store).removeObservedRepositories(withIDs: [repository.id])
+        store.settings = original
+        delivery.releaseAuthorization()
+        try await waitUntil { source.loadCount == 3 && !poller.isRefreshing }
+        XCTAssertTrue(delivery.events.isEmpty)
+
+        try await nextPoll(sleeper)
+        try await waitUntil { delivery.events.count == 1 && !poller.isRefreshing }
+        XCTAssertEqual(delivery.events.map(\.trigger), [.approval])
+        XCTAssertEqual(delivery.authorizationReturns, 2)
+    }
+
+    func testProductionSignOutInvalidatesAuthorizationBeforeTheSessionUpdateReturns() async throws {
+        let store = configuredStore()
+        let transport = AppGitHubFixtureTransport([
+            .init(listing(reviewDecision: "REVIEW_REQUIRED")),
+            .init(listing(reviewDecision: "APPROVED"))
+        ])
+        let sleeper = NotificationPollingSleeper()
+        let delivery = RecordingNotificationDelivery()
+        let credentials = DelayedSignOutCredentialStore()
+        defer { credentials.finishDeletion() }
+        let controller = AppController(
+            settingsStore: store, dataSource: MockDashboardDataSource(sections: []), sleeper: sleeper,
+            dockIconVisibilityController: RecordingDockIconVisibilityController(),
+            startAtLoginController: RecordingStartAtLoginController(), notificationDelivery: delivery,
+            startsAutomaticUpdateChecks: false, gitHubTransport: transport,
+            credentialStore: credentials,
+            gitHubConfiguration: BundleGitHubOAuthConfigurationProvider(
+                environment: ["GH_ORCHESTRATOR_GITHUB_CLIENT_ID": "fixture-oauth-client"]
+            )
+        )
+        try await waitUntil {
+            let requests = await transport.requests.count
+            let pending = await sleeper.pendingCount
+            return requests == 1 && pending == 2 && delivery.authorizationReturns == 1
+        }
+        delivery.blockAuthorization = true
+        await sleeper.wakeAll()
+        try await waitUntil { delivery.authorizationBlocked }
+        controller.authController.signOut()
+        delivery.releaseAuthorization()
+        try await waitUntil { delivery.authorizationReturns == 2 }
+        XCTAssertEqual(controller.authController.state, account)
+        XCTAssertTrue(delivery.events.isEmpty)
+        credentials.finishDeletion()
+        try await waitUntil {
+            let pending = await sleeper.pendingCount
+            return controller.dashboardModel.state == .signedOut && pending == 0
+        }
+        XCTAssertTrue(delivery.events.isEmpty)
+        let requests = await transport.requests
+        XCTAssertEqual(requests.count, 2)
+        XCTAssertTrue(requests.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == "Bearer fixture-token" })
     }
 
     func testAccountChangeWhileAuthorizationIsPendingSuppressesStaleDelivery() async throws {
@@ -180,16 +326,26 @@ final class RepositoryNotificationMonitorTests: XCTestCase {
     private func makeMonitor(
         _ store: SettingsStore, _ source: any RepositoryNotificationDataSource,
         _ sleeper: NotificationPollingSleeper, _ delivery: RecordingNotificationDelivery
-    ) -> RepositoryNotificationMonitor {
-        RepositoryNotificationMonitor(
-            settingsStore: store, dataSource: source, sleeper: sleeper, delivery: delivery, authenticationState: account
-        )
+    ) -> RepositoryNotificationPoller {
+        let poller = RepositoryNotificationPoller(
+            settings: store.settings, dataSource: source, sleeper: sleeper, authenticationState: account
+        ) { events, isCurrent in
+            await delivery.deliver(events, while: isCurrent)
+        }
+        store.addSettingsChangeHandler { [weak poller] old, new in
+            poller?.settingsDidChange(from: old, to: new)
+        }
+        return poller
     }
 
-    private func configuredStore() -> SettingsStore {
+    private func makeSettingsURL() -> URL {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
-        let store = SettingsStore(storageURL: directory.appendingPathComponent("settings.json"))
+        return directory.appendingPathComponent("settings.json")
+    }
+
+    private func configuredStore(storageURL: URL? = nil) -> SettingsStore {
+        let store = SettingsStore(storageURL: storageURL ?? makeSettingsURL())
         store.settings = AppSettings(
             observedRepositories: [repository, ObservedRepository(owner: "swiftlang", name: "swift")],
             pollingIntervalSeconds: 60,
@@ -244,7 +400,7 @@ private final class RecordingNotificationDelivery: LocalNotificationDelivering {
     private(set) var events: [RepositoryNotificationEvent] = []
     private(set) var authorizationReturns = 0
     private(set) var sendReturns = 0
-    private let status: LocalNotificationAuthorizationStatus
+    var status: LocalNotificationAuthorizationStatus
     private var authorization: CheckedContinuation<Void, Never>?
     private var send: CheckedContinuation<Void, Never>?
     var blockAuthorization = false
@@ -302,6 +458,7 @@ private actor NotificationPollingSleeper: DashboardSleepProviding {
     private(set) var intervals: [Duration] = []
 
     var hasPendingSleep: Bool { !pending.isEmpty }
+    var pendingCount: Int { pending.count }
 
     func sleep(for duration: Duration) async throws {
         let id = UUID()
@@ -317,6 +474,12 @@ private actor NotificationPollingSleeper: DashboardSleepProviding {
         if let id = pending.keys.first { pending.removeValue(forKey: id)?.resume() }
     }
 
+    func wakeAll() {
+        let active = pending
+        pending.removeAll()
+        for continuation in active.values { continuation.resume() }
+    }
+
     private func cancel(_ id: UUID) {
         pending.removeValue(forKey: id)?.resume(throwing: CancellationError())
     }
@@ -325,5 +488,99 @@ private actor NotificationPollingSleeper: DashboardSleepProviding {
 private struct FixtureNotificationCredentials: GitHubCredentialSource {
     func loadSession() throws -> GitHubCore.GitHubSession? {
         .init(accessToken: "fixture-token", tokenType: "Bearer")
+    }
+}
+
+private final class DelayedSignOutCredentialStore: GitHubCredentialStore {
+    private let ready = DispatchSemaphore(value: 0)
+    private let store = AppGitHubFixtureCredentialStore(session: GitHubSession(
+        accessToken: "fixture-token", tokenType: "Bearer", username: "octocat"
+    ))
+
+    func loadSession() throws -> GitHubSession? { try store.loadSession() }
+    func saveSession(_ session: GitHubSession) throws { try store.saveSession(session) }
+
+    func deleteSession() throws {
+        guard ready.wait(timeout: .now() + 5) == .success else { throw URLError(.timedOut) }
+        try store.deleteSession()
+    }
+
+    func finishDeletion() { ready.signal() }
+}
+
+private actor NotificationTransitionTransport: GitHubCore.GitHubHTTPTransport {
+    enum Phase { case baseline, changed, recovered }
+
+    private var phase = Phase.baseline
+    private(set) var requestCount = 0
+
+    func advance(to phase: Phase) { self.phase = phase }
+
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        let url = try XCTUnwrap(request.url)
+        requestCount += 1
+        let payload: String
+        switch url.path {
+        case "/graphql":
+            let body = try XCTUnwrap(request.httpBody)
+            let query = try JSONDecoder().decode(PollQuery.self, from: body)
+            payload = listing(repository: "\(query.variables.owner)/\(query.variables.name)")
+        case "/repos/openai/codex/actions/runs/10":
+            payload = phase == .baseline
+                ? #"{"id":10,"run_attempt":1,"status":"in_progress"}"#
+                : #"{"id":10,"run_attempt":1,"status":"completed","conclusion":"success"}"#
+        default:
+            throw URLError(.unsupportedURL)
+        }
+        let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
+        return (Data(payload.utf8), response)
+    }
+
+    private func listing(repository: String) -> String {
+        let hasActions = repository == "openai/codex"
+        let partial = !hasActions && phase == .changed
+        let reviewDecision = switch phase {
+        case .baseline: #""REVIEW_REQUIRED""#
+        case .changed, .recovered: partial ? "null" : #""APPROVED""#
+        }
+        let comment = """
+        {"url":"https://github.com/\(repository)/pull/42#discussion_r1","bodyText":"Review comment",
+         "createdAt":"2026-12-01T10:00:00Z","author":{"login":"reviewer"}}
+        """
+        let thread = """
+        {"id":"thread-1","path":"File.swift","isResolved":false,"isOutdated":false,"comments":\(connection([comment]))}
+        """
+        let threads = connection(phase == .baseline ? [] : [thread])
+        let suites = connection([
+            #"{"id":"suite-10","status":"COMPLETED","workflowRun":{"resourcePath":"/openai/codex/actions/runs/10","workflow":{"name":"Build"}}}"#
+        ])
+        let actions = hasActions ? """
+        ,"commits":{"nodes":[{"commit":{"oid":"same-head","checkSuites":\(suites)}}]}
+        """ : ""
+        let pullRequest = """
+        {"number":42,"title":"Fixture PR","url":"https://github.com/\(repository)/pull/42","headRefOid":"same-head",
+         "reviewDecision":\(reviewDecision),"reviewThreads":\(threads)\(actions)}
+        """
+        let error = partial ? """
+        ,"errors":[{"type":"FORBIDDEN","path":["repository","pullRequests","nodes",0,"reviewDecision"],"message":"Review decision unavailable"}]
+        """ : ""
+        return """
+        {"data":{"repository":{"isArchived":false,"pullRequests":\(connection([pullRequest]))}}\(error)}
+        """
+    }
+
+    private func connection(_ nodes: [String]) -> String {
+        """
+        {"totalCount":\(nodes.count),"pageInfo":{"hasNextPage":false},"nodes":[\(nodes.joined(separator: ","))]}
+        """
+    }
+
+    private struct PollQuery: Decodable {
+        let variables: Variables
+
+        struct Variables: Decodable {
+            let owner: String
+            let name: String
+        }
     }
 }

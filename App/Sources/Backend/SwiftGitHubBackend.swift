@@ -1,10 +1,16 @@
 import Foundation
+import protocol GHOrchestratorCore.ActionsInsightsLoading
+import protocol GHOrchestratorCore.ActionsWorkflowJobListing
+import protocol GHOrchestratorCore.ActionsWorkflowListing
 import protocol GHOrchestratorCore.GitHubCredentialStore
+import protocol GHOrchestratorCore.RepositoryListing
+import enum GHOrchestratorCore.GitHubAuthenticationState
+import struct GHOrchestratorCore.AppSettings
 import struct GHOrchestratorCore.OAuthAppConfiguration
 import GitHubCore
 import Observation
 
-/// Owns the in-process session and the client shared by the existing feature adapters.
+/// Composes the in-process session, authenticated schedules, and typed feature adapters.
 @MainActor
 @Observable
 final class SwiftGitHubBackend {
@@ -68,6 +74,40 @@ final class SwiftGitHubBackend {
 
     func makePullRequestService() -> any PullRequestDetailLoading {
         PullRequestBackend(client: client)
+    }
+
+    func makeDashboardDataSource() -> LiveDashboardDataSource {
+        LiveDashboardDataSource(listing: client, details: client)
+    }
+
+    func makeDashboardRefreshScheduler(
+        dataSource: (any DashboardDataSource)? = nil, sleeper: any DashboardSleepProviding
+    ) -> DashboardRefreshScheduler {
+        DashboardRefreshScheduler(dataSource: dataSource ?? makeDashboardDataSource(), sleeper: sleeper) { [weak self] in
+            guard let self else { return false }
+            return self.sessionUpdateTask == nil
+        }
+    }
+
+    func makeNotificationPoller(
+        settings: AppSettings, sleeper: any DashboardSleepProviding, authenticationState: GitHubAuthenticationState,
+        onEvents: @escaping RepositoryNotificationPoller.EventHandler
+    ) -> RepositoryNotificationPoller {
+        RepositoryNotificationPoller(
+            settings: settings, dataSource: LiveRepositoryNotificationDataSource(client: client), sleeper: sleeper,
+            authenticationState: authenticationState, isSessionAvailable: { [weak self] in
+                guard let self else { return false }
+                return self.sessionUpdateTask == nil
+            }, onEvents: onEvents
+        )
+    }
+
+    func makePublicReleaseChecker(repository: GitHubRepository) -> ReleaseUpdateChecker {
+        ReleaseUpdateChecker(client: client, repository: repository)
+    }
+
+    func makeSettingsService() -> any (RepositoryListing & ActionsWorkflowListing & ActionsWorkflowJobListing & ActionsInsightsLoading) {
+        GitHubCoreSettingsService(client: client)
     }
 
     func startSignIn(onVerificationRequired: @escaping @MainActor (URL) -> Void) {

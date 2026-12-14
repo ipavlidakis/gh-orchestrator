@@ -14,7 +14,7 @@ final class LiveDashboardDataSourceTests: XCTestCase {
             .init(fallbackFixture),
             .init(jobsFixture),
             .init(headFixture),
-            .init(headFixture),
+            .init(runFixture), .init(jobsFixture), .init(accessFixture), .init(runFixture),
             .init("", status: 201),
             .init(dashboardSearchFixture(verdict: "SUCCESS", reviewDecision: "APPROVED")),
         ])
@@ -162,39 +162,27 @@ final class LiveDashboardDataSourceTests: XCTestCase {
         ])
     }
 
-    func testRerunPreservesTypedPermissionFailureAndCancellation() async throws {
-        let denied = AppGitHubFixtureTransport([
-            .init(#"{"message":"Resource not accessible"}"#, status: 403)
-        ])
+    func testLiveDashboardRequiresARevisionForJobReruns() async throws {
+        let transport = AppGitHubFixtureTransport([])
         do {
-            try await makeDataSource(transport: denied).rerunWorkflowJob(repository: repository, jobID: 21)
-            XCTFail("Expected a typed rerun failure")
-        } catch let error as GitHubCore.ActionsJobRetryError {
-            let address = try XCTUnwrap(repository.gitHubRepository)
-            guard case .rerunFailed(let rejectedRepository, 21, let message, let underlying) = error else {
-                return XCTFail("Unexpected rerun failure: \(error)")
-            }
-            XCTAssertEqual(rejectedRepository, address)
-            XCTAssertTrue(message.contains("GitHub denied the retry request"))
-            XCTAssertEqual(underlying, .requestFailed(statusCode: 403, message: "Resource not accessible"))
-        }
-
-        do {
-            try await makeDataSource(transport: DashboardCancelledTransport()).rerunWorkflowJob(repository: repository, jobID: 21)
-            XCTFail("Expected cancellation to propagate")
-        } catch is CancellationError {}
+            try await makeDataSource(transport: transport).rerunWorkflowJob(repository: repository, jobID: 21)
+            XCTFail("Expected a missing-head error")
+        } catch DashboardDetailError.missingHead {}
+        let requests = await transport.requests
+        XCTAssertTrue(requests.isEmpty)
     }
 
     private let repository = ObservedRepository(owner: "openai", name: "codex")
 
     private func makeDataSource(transport: any GitHubCore.GitHubHTTPTransport) -> LiveDashboardDataSource {
-        LiveDashboardDataSource(client: GitHubClient(
+        let client = GitHubClient(
             transport: transport,
             credentialSource: DashboardFixtureCredentials(),
             apiBaseURL: URL(string: "https://enterprise.example/api/v3")!,
             graphQLURL: URL(string: "https://enterprise.example/graphql")!,
             now: { Date(timeIntervalSince1970: 0) }
-        ))
+        )
+        return LiveDashboardDataSource(listing: client, details: client)
     }
 
     private func makeSettingsStore(_ settings: AppSettings) -> SettingsStore {
@@ -287,6 +275,14 @@ final class LiveDashboardDataSourceTests: XCTestCase {
         #"{"data":{"repository":{"pullRequest":{"headRefOid":"\#(head)"}}}}"#
     }
 
+    private var accessFixture: String {
+        #"{"data":{"repository":{"pullRequest":{"headRefOid":"\#(head)","repository":{"viewerPermission":"WRITE"}}}}}"#
+    }
+
+    private var runFixture: String {
+        #"{"id":99,"head_sha":"\#(head)","run_attempt":1,"created_at":"1970-01-01T00:00:00Z","status":"completed"}"#
+    }
+
     private var commentsFixture: String {
         """
         {"data":{"repository":{"pullRequest":{"headRefOid":"\(head)",
@@ -319,12 +315,6 @@ final class LiveDashboardDataSourceTests: XCTestCase {
           "steps":[{"number":2,"name":"Run tests","status":"completed","conclusion":"failure"}]
         }]}
         """
-}
-
-private struct DashboardCancelledTransport: GitHubCore.GitHubHTTPTransport {
-    func data(for _: URLRequest) async throws -> (Data, URLResponse) {
-        throw CancellationError()
-    }
 }
 
 private struct DashboardFixtureCredentials: GitHubCore.GitHubCredentialSource {

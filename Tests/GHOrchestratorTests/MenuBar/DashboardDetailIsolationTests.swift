@@ -75,14 +75,15 @@ final class DashboardDetailIsolationTests: XCTestCase {
         let storage = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         addTeardownBlock { try? FileManager.default.removeItem(at: storage) }
         let store = SettingsStore(storageURL: storage.appendingPathComponent("settings.json"))
+        let client = GitHubClient(
+            transport: transport, credentialSource: Credential(),
+            apiBaseURL: URL(string: "https://api.example.test")!,
+            graphQLURL: URL(string: "https://api.example.test/graphql")!,
+            now: { .now }, readPolicy: .standard
+        )
         return MenuBarDashboardModel(
             settingsStore: store,
-            dataSource: LiveDashboardDataSource(client: GitHubClient(
-                transport: transport, credentialSource: Credential(),
-                apiBaseURL: URL(string: "https://api.example.test")!,
-                graphQLURL: URL(string: "https://api.example.test/graphql")!,
-                now: { .now }, readPolicy: .standard
-            )),
+            dataSource: LiveDashboardDataSource(listing: client, details: client),
             sleeper: NoPolling(),
             authenticationState: .authenticated(username: "fixture")
         )

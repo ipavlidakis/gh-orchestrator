@@ -62,29 +62,6 @@ extension GitHubClient {
         return result.reviewThreads.unresolvedComments
     }
 
-    /// Requests a dashboard job rerun and evicts the affected REST representations.
-    ///
-    /// Supply the workflow run and job IDs from expanded checks for this revision.
-    /// Other repositories, PR heads, and unrelated reads retain their cached responses.
-    public func rerunDashboardWorkflowJob(
-        for revision: DashboardPullRequestRevision,
-        runID: Int,
-        jobID: Int
-    ) async throws {
-        let (client, head) = try await dashboardDetailClient(for: revision)
-        try await actionsRetries.perform(.init(
-            generation: revision.generation, repository: revision.address.repository.normalizedLookupKey,
-            runID: runID, jobID: jobID, runAttempt: nil
-        )) {
-            let confirmation: DashboardHead = try await dashboardDetail(
-                for: revision.address, client: client, operation: "dashboardConfirmHead", fields: "headRefOid"
-            )
-            try requireDashboardHead(confirmation.headRefOid, matches: head)
-            try await rerunWorkflowJob(using: client, repository: revision.address.repository, jobID: jobID)
-            await invalidateActionCheckReads(client: client, revision: revision, head: head, runID: runID)
-        }
-    }
-
     func invalidateActionCheckReads(
         client: URLSessionGitHubAPIClient, revision: DashboardPullRequestRevision, head: String, runID: Int
     ) async {

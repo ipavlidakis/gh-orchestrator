@@ -572,6 +572,78 @@ final class MenuBarDashboardModelTests: XCTestCase {
         }
     }
 
+    func testEquivalentManualAndTimerRefreshesShareTheInFlightRead() async throws {
+        let store = SettingsStore(storageURL: makeIsolatedStorageURL())
+        let item = pullRequest(number: 7)
+        let sections = [RepositorySection(repository: item.repository, pullRequests: [item])]
+        let source = DelayedDashboardDataSource(sections: sections)
+        let sleeper = ResumableSleeper()
+        let model = MenuBarDashboardModel(
+            settingsStore: store, dataSource: source, sleeper: sleeper,
+            authenticationState: .authenticated(username: "octocat")
+        )
+        await source.waitUntilLoadStarts()
+
+        model.refresh()
+        model.setMenuVisible(true)
+        await sleeper.finishNextSleep()
+        await sleeper.waitForNextSleep()
+        model.refresh()
+        let inFlightCount = await source.currentLoadCount()
+        XCTAssertEqual(inFlightCount, 1)
+
+        await source.finishLoading()
+        await waitForLoadedState(on: model)
+        XCTAssertEqual(model.state, .loaded(sections))
+        model.setAuthenticationState(.signedOut)
+        await sleeper.finishNextSleep()
+    }
+
+    func testRemovingAndRestoringTheObservedScopeDiscardsAnInFlightListing() async throws {
+        let repository = ObservedRepository(owner: "openai", name: "codex")
+        let store = SettingsStore(storageURL: makeIsolatedStorageURL())
+        store.settings = AppSettings(observedRepositories: [repository], dashboardPullRequestScope: .all)
+        let source = ScopedDashboardDataSource()
+        let model = MenuBarDashboardModel(
+            settingsStore: store, dataSource: source, sleeper: RecordingSleeper(),
+            authenticationState: .authenticated(username: "octocat")
+        )
+        try await source.waitForReads(1)
+
+        store.settings.observedRepositories = []
+        store.settings.observedRepositories = [repository]
+        try await source.waitForReads(2)
+        let fresh = RepositorySection(repository: repository, pullRequests: [pullRequest(number: 8)])
+        await source.finishRead(1, sections: [fresh])
+        await waitForLoadedState(on: model)
+        let retired = RepositorySection(repository: repository, pullRequests: [pullRequest(number: 7)])
+        await source.finishRead(0, sections: [retired])
+
+        XCTAssertEqual(model.contentState, .loaded([fresh]))
+    }
+
+    func testCategoryChangesInOneTurnKeepTheLatestListingInLoadingState() async throws {
+        let store = SettingsStore(storageURL: makeIsolatedStorageURL())
+        let source = ScopedDashboardDataSource()
+        let model = MenuBarDashboardModel(
+            settingsStore: store, dataSource: source, sleeper: RecordingSleeper(),
+            authenticationState: .authenticated(username: "octocat")
+        )
+        try await source.waitForReads(1)
+
+        model.setPullRequestScope(.reviewRequested)
+        model.setPullRequestScope(.all)
+        try await source.waitForReads(2)
+        XCTAssertTrue(model.isRefreshing)
+        let item = pullRequest(number: 7)
+        let sections = [RepositorySection(repository: item.repository, pullRequests: [item])]
+        await source.finishRead(1, sections: sections)
+        await waitForLoadedState(on: model)
+        await source.finishRead(0, sections: [])
+
+        XCTAssertEqual(model.contentState, .loaded(sections))
+    }
+
     func testRetryWorkflowJobRefreshesLoadedContentOnSuccess() async throws {
         let store = SettingsStore(storageURL: makeIsolatedStorageURL())
         store.settings = AppSettings(
@@ -996,11 +1068,35 @@ private actor ResumableSleeper: DashboardSleepProviding {
     }
 
     func finishNextSleep() async {
+        await waitForNextSleep()
+        continuations.removeFirst().resume()
+    }
+
+    func waitForNextSleep() async {
         while continuations.isEmpty {
             await Task.yield()
         }
+    }
+}
 
-        continuations.removeFirst().resume()
+private actor ScopedDashboardDataSource: DashboardDataSource {
+    private var reads: [CheckedContinuation<DashboardRefreshResult, Never>?] = []
+
+    func loadDashboard(for _: AppSettings, filter _: DashboardFilter) async throws -> DashboardRefreshResult {
+        await withCheckedContinuation { reads.append($0) }
+    }
+
+    func finishRead(_ index: Int, sections: [RepositorySection]) {
+        reads[index]?.resume(returning: DashboardRefreshResult(sections: sections))
+        reads[index] = nil
+    }
+
+    func waitForReads(_ count: Int) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while reads.count < count {
+            guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
+            try await Task.sleep(for: .milliseconds(5))
+        }
     }
 }
 
