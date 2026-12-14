@@ -3,9 +3,9 @@ import Foundation
 import FoundationNetworking
 #endif
 import XCTest
-@testable import GitHubCore
+import GitHubCore
 
-final class ActionsInsightsServiceTests: XCTestCase {
+final class ActionsInsightsTests: XCTestCase {
     private let support = ActionsTestSupport()
 
     func testPreviousMonthUsesPreviousCalendarMonth() throws {
@@ -68,17 +68,19 @@ final class ActionsInsightsServiceTests: XCTestCase {
                 )
             ]
         )
-        let service = makeService(transport: transport)
+        let client = support.makeClient(transport: transport)
+        let asOf = try XCTUnwrap(parseDate("2026-04-15T12:00:00Z"))
         var insightsCalendar = calendar
         insightsCalendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 14 * 60 * 60))
 
-        let dashboard = try await service.loadInsights(
+        let dashboard = try await client.loadActionsInsights(
             repository: support.repository,
             workflow: ActionsWorkflowItem(id: 10, name: "CI", path: ".github/workflows/ci.yml", state: "active"),
-            jobName: nil,
             period: .last30Days,
-            now: try XCTUnwrap(parseDate("2026-04-15T12:00:00Z")),
-            calendar: insightsCalendar
+            maximumWorkflowRunCount: 1_000,
+            maximumJobPageCount: 10,
+            calendar: insightsCalendar,
+            asOf: asOf
         )
         let requests = await transport.recordedRequests()
 
@@ -86,6 +88,7 @@ final class ActionsInsightsServiceTests: XCTestCase {
         XCTAssertEqual(requests[0].url?.path, "/repos/cli/cli/actions/workflows/10/runs")
         XCTAssertEqual(requests[0].url?.query?.contains("per_page=100"), true)
         XCTAssertEqual(requests[0].url?.query?.contains("created="), true)
+        XCTAssertEqual(dashboard.dateInterval.end, asOf)
         XCTAssertEqual(dashboard.summary.totalCount, 2)
         XCTAssertEqual(dashboard.summary.successCount, 1)
         XCTAssertEqual(dashboard.summary.failureCount, 1)
@@ -184,15 +187,17 @@ final class ActionsInsightsServiceTests: XCTestCase {
             default: return workflowRunsJSON
             }
         }
-        let service = makeService(transport: transport)
+        let client = support.makeClient(transport: transport)
 
-        let dashboard = try await service.loadInsights(
+        let dashboard = try await client.loadActionsInsights(
             repository: support.repository,
             workflow: ActionsWorkflowItem(id: 10, name: "CI", path: ".github/workflows/ci.yml", state: "active"),
             jobName: "Build",
             period: .last30Days,
-            now: try XCTUnwrap(parseDate("2026-04-15T12:00:00Z")),
-            calendar: calendar
+            maximumWorkflowRunCount: 1_000,
+            maximumJobPageCount: 10,
+            calendar: calendar,
+            asOf: try XCTUnwrap(parseDate("2026-04-15T12:00:00Z"))
         )
         let requests = await transport.recordedRequests()
 
@@ -211,48 +216,105 @@ final class ActionsInsightsServiceTests: XCTestCase {
         XCTAssertEqual(dashboard.summary.averageDurationSeconds, 750)
     }
 
-    func testWorkflowRunPagesAfterTheFirstLoadAndAreAllAggregated() async throws {
+    func testWorkflowRunLimitAppliesPerLoadUsingTheClientClock() async throws {
         let transport = RoutingActionsHTTPTransport { request in
             let page = request.url?.query?.contains("page=2") == true ? 2 : 1
             let ids = page == 1 ? Array(1...100) : Array(101...150)
             return Payloads().workflowRunsPayload(total: 150, ids: ids)
         }
-        let service = makeService(transport: transport)
+        let now = try XCTUnwrap(parseDate("2026-04-15T12:00:00Z"))
+        let client = support.makeClient(transport: transport, now: { now })
+        let workflow = ActionsWorkflowItem(id: 10, name: "CI", path: ".github/workflows/ci.yml", state: "active")
 
-        let dashboard = try await service.loadInsights(
+        let capped = try await client.loadActionsInsights(
             repository: support.repository,
-            workflow: ActionsWorkflowItem(id: 10, name: "CI", path: ".github/workflows/ci.yml", state: "active"),
-            jobName: nil,
+            workflow: workflow,
             period: .last30Days,
-            now: try XCTUnwrap(parseDate("2026-04-15T12:00:00Z")),
+            maximumWorkflowRunCount: 10,
+            maximumJobPageCount: 10,
+            calendar: calendar
+        )
+        let dashboard = try await client.loadActionsInsights(
+            repository: support.repository,
+            workflow: workflow,
+            period: .last30Days,
+            maximumWorkflowRunCount: 1_000,
+            maximumJobPageCount: 10,
             calendar: calendar
         )
         let requests = await transport.recordedRequests()
 
-        XCTAssertEqual(requests.count, 2)
+        XCTAssertEqual(requests.count, 3)
+        XCTAssertEqual(capped.dateInterval.end, now)
+        XCTAssertEqual(capped.summary.totalCount, 10)
+        XCTAssertTrue(capped.isWorkflowRunResultCapped)
         XCTAssertEqual(dashboard.summary.totalCount, 150)
         XCTAssertFalse(dashboard.isWorkflowRunResultCapped)
     }
 
-    func testJobsForCompletedRunsAreCachedAcrossLoads() async throws {
+    func testJobsForCompletedRunsAreCachedOnlyForCurrentCredentials() async throws {
         let transport = RoutingActionsHTTPTransport { request in
             if request.url?.path.hasSuffix("/jobs") == true {
                 return Payloads().jobsPayload(runID: 1)
             }
             return Payloads().workflowRunsPayload(total: 1, ids: [1])
         }
-        let service = makeService(transport: transport)
+        let credentials = SwitchingActionsCredentials()
         let repository = support.repository
         let workflow = ActionsWorkflowItem(id: 10, name: "CI", path: ".github/workflows/ci.yml", state: "active")
         let now = try XCTUnwrap(parseDate("2026-04-15T12:00:00Z"))
+        let client = support.makeClient(transport: transport, credentials: credentials, now: { now })
 
-        let first = try await service.loadInsights(repository: repository, workflow: workflow, jobName: "Build", period: .last30Days, now: now, calendar: calendar)
-        let second = try await service.loadInsights(repository: repository, workflow: workflow, jobName: "Build", period: .last30Days, now: now, calendar: calendar)
+        for token in ["first", "first", "second"] {
+            credentials.setToken(token)
+            let dashboard = try await client.loadActionsInsights(
+                repository: repository,
+                workflow: workflow,
+                jobName: "Build",
+                period: .last30Days,
+                maximumWorkflowRunCount: 1_000,
+                maximumJobPageCount: 10,
+                calendar: calendar
+            )
+            XCTAssertEqual(dashboard.summary.totalCount, 1)
+        }
         let jobRequests = await transport.recordedRequests().filter { $0.url?.path.hasSuffix("/jobs") == true }
 
-        XCTAssertEqual(jobRequests.count, 1)
-        XCTAssertEqual(first, second)
-        XCTAssertEqual(second.summary.totalCount, 1)
+        XCTAssertEqual(jobRequests.map { $0.value(forHTTPHeaderField: "Authorization") }, ["Bearer first", "Bearer second"])
+    }
+
+    func testCachedRESTJobsRespectEachCallPageLimit() async throws {
+        let transport = RoutingActionsHTTPTransport { request in
+            guard request.url?.path.hasSuffix("/jobs") == true else {
+                return Payloads().workflowRunsPayload(total: 1, ids: [1])
+            }
+            let ids = request.url?.query == "per_page=100&page=2" ? [101] : Array(1...100)
+            return Payloads().jobsPayload(runID: 1, total: 101, ids: ids)
+        }
+        let now = try XCTUnwrap(parseDate("2026-04-15T12:00:00Z"))
+        let client = support.makeClient(transport: transport, now: { now })
+        let workflow = ActionsWorkflowItem(id: 10, name: "CI", path: ".github/workflows/ci.yml", state: "active")
+
+        for pageLimit in [1, 2, 1, 2] {
+            let dashboard = try await client.loadActionsInsights(
+                repository: support.repository,
+                workflow: workflow,
+                jobName: "Build",
+                period: .last30Days,
+                maximumWorkflowRunCount: 1,
+                maximumJobPageCount: pageLimit,
+                calendar: calendar
+            )
+            XCTAssertEqual(dashboard.summary.totalCount, pageLimit == 1 ? 100 : 101)
+            XCTAssertEqual(dashboard.isJobResultCapped, pageLimit == 1)
+        }
+        let jobRequests = await transport.recordedRequests().filter { $0.url?.path.hasSuffix("/jobs") == true }
+
+        XCTAssertEqual(jobRequests.compactMap(\.url?.query), [
+            "per_page=100&page=1",
+            "per_page=100&page=1",
+            "per_page=100&page=2"
+        ])
     }
 
     func testJobInsightsBatchRunsIntoFewGraphQLRequests() async throws {
@@ -276,13 +338,31 @@ final class ActionsInsightsServiceTests: XCTestCase {
             let ids = page == 1 ? Array(1...100) : Array(101...runCount)
             return Payloads().workflowRunsPayload(total: runCount, ids: ids, includeNodeIDs: true)
         }
-        let service = makeService(transport: transport)
+        let client = support.makeClient(transport: transport)
         let repository = support.repository
         let workflow = ActionsWorkflowItem(id: 10, name: "CI", path: ".github/workflows/ci.yml", state: "active")
         let now = try XCTUnwrap(parseDate("2026-04-15T12:00:00Z"))
 
-        let dashboard = try await service.loadInsights(repository: repository, workflow: workflow, jobName: "build", period: .last30Days, now: now, calendar: calendar)
-        let again = try await service.loadInsights(repository: repository, workflow: workflow, jobName: "Build", period: .last30Days, now: now, calendar: calendar)
+        let dashboard = try await client.loadActionsInsights(
+            repository: repository,
+            workflow: workflow,
+            jobName: "build",
+            period: .last30Days,
+            maximumWorkflowRunCount: 1_000,
+            maximumJobPageCount: 10,
+            calendar: calendar,
+            asOf: now
+        )
+        let again = try await client.loadActionsInsights(
+            repository: repository,
+            workflow: workflow,
+            jobName: "Build",
+            period: .last30Days,
+            maximumWorkflowRunCount: 1_000,
+            maximumJobPageCount: 1,
+            calendar: calendar,
+            asOf: now
+        )
         let requests = await transport.recordedRequests()
         let graphQLRequests = requests.filter { $0.url?.path == "/graphql" }
         let jobRESTRequests = requests.filter { $0.url?.path.hasSuffix("/jobs") == true }
@@ -293,6 +373,81 @@ final class ActionsInsightsServiceTests: XCTestCase {
         XCTAssertEqual(dashboard.summary.successCount, runCount)
         XCTAssertEqual(dashboard.summary.averageDurationSeconds, 600)
         XCTAssertEqual(dashboard, again)
+    }
+
+    func testGraphQLJobCacheRefetchesIncompleteSlicesAndRetainsCompleteCappedSlices() async throws {
+        let runIDs = Array(1...7)
+        let completedJob = """
+        {"name":"Build","status":"COMPLETED","conclusion":"SUCCESS",
+         "startedAt":"2026-04-01T10:00:00Z","completedAt":"2026-04-01T10:10:00Z"}
+        """
+        let unfinishedJob = #"{"name":"Build","status":"IN_PROGRESS"}"#
+
+        func checkRuns(total: Int, nodes: [String]) -> String {
+            """
+            {"checkSuite":{"checkRuns":{"totalCount":\(total),"nodes":[\(nodes.joined(separator: ","))]}}}
+            """
+        }
+
+        func batchResponse(_ nodes: [String]) -> StubActionsHTTPTransport.Result {
+            .success(
+                data: Data("{\"data\":{\"nodes\":[\(nodes.joined(separator: ","))]}}".utf8),
+                response: support.httpResponse(url: "https://actions-api.example.test/graphql", statusCode: 200)
+            )
+        }
+
+        let completeRun = checkRuns(total: 1, nodes: [completedJob])
+        let runResponse = StubActionsHTTPTransport.Result.success(
+            data: Payloads().workflowRunsPayload(total: runIDs.count, ids: runIDs, includeNodeIDs: true),
+            response: support.httpResponse(
+                url: "https://actions-api.example.test/repos/cli/cli/actions/workflows/10/runs",
+                statusCode: 200
+            )
+        )
+        let transport = StubActionsHTTPTransport(results: [
+            runResponse,
+            batchResponse([
+                "null",
+                #"{"checkSuite":{"checkRuns":{"totalCount":1,"nodes":null}}}"#,
+                checkRuns(total: 2, nodes: [completedJob]),
+                checkRuns(total: 1, nodes: ["null"]),
+                checkRuns(total: 1, nodes: [unfinishedJob]),
+                completeRun,
+                checkRuns(total: 101, nodes: Array(repeating: completedJob, count: 100))
+            ]),
+            runResponse,
+            batchResponse([
+                completeRun,
+                completeRun,
+                checkRuns(total: 2, nodes: [completedJob, completedJob]),
+                completeRun,
+                completeRun
+            ]),
+            runResponse
+        ])
+        let now = try XCTUnwrap(parseDate("2026-04-15T12:00:00Z"))
+        let client = support.makeClient(transport: transport, now: { now })
+        let workflow = ActionsWorkflowItem(id: 10, name: "CI", path: ".github/workflows/ci.yml", state: "active")
+
+        for expectedJobCount in [102, 107, 107] {
+            let dashboard = try await client.loadActionsInsights(
+                repository: support.repository,
+                workflow: workflow,
+                jobName: "Build",
+                period: .last30Days,
+                maximumWorkflowRunCount: runIDs.count,
+                maximumJobPageCount: 1,
+                calendar: calendar
+            )
+            XCTAssertEqual(dashboard.summary.totalCount, expectedJobCount)
+            XCTAssertTrue(dashboard.isJobResultCapped)
+        }
+
+        let requests = await transport.recordedRequests().filter { $0.url?.path == "/graphql" }
+        let batches = try requests.map { request in
+            try JSONDecoder().decode(JobsBatchRequest.self, from: XCTUnwrap(request.httpBody)).variables.ids
+        }
+        XCTAssertEqual(batches, [runIDs.map { "WFR_\($0)" }, (1...5).map { "WFR_\($0)" }])
     }
 
     private struct JobsBatchRequest: Decodable {
@@ -316,25 +471,18 @@ final class ActionsInsightsServiceTests: XCTestCase {
             return Data("{\"total_count\": \(total), \"workflow_runs\": [\(runs)]}".utf8)
         }
 
-        func jobsPayload(runID: Int) -> Data {
-            Data(
+        func jobsPayload(runID: Int, total: Int = 1, ids: [Int] = [9]) -> Data {
+            let jobs = ids.map { id in
                 """
-                {"total_count": 1, "jobs": [{"id": 9, "name": "Build",
-                 "html_url": "https://github.com/cli/cli/actions/runs/\(runID)/job/9",
+                {"id": \(id), "name": "Build",
+                 "html_url": "https://github.com/cli/cli/actions/runs/\(runID)/job/\(id)",
                  "status": "completed", "conclusion": "success",
                  "created_at": "2026-04-01T10:01:00Z", "started_at": "2026-04-01T10:02:00Z",
-                 "completed_at": "2026-04-01T10:07:00Z", "steps": []}]}
-                """.utf8
-            )
+                 "completed_at": "2026-04-01T10:07:00Z", "steps": []}
+                """
+            }.joined(separator: ",")
+            return Data("{\"total_count\": \(total), \"jobs\": [\(jobs)]}".utf8)
         }
-    }
-
-    private func makeService(transport: any GitHubHTTPTransport) -> ActionsInsightsService {
-        ActionsInsightsService(
-            client: support.makeClient(transport: transport),
-            maximumWorkflowRunCount: 1_000,
-            maximumJobPageCount: 10
-        )
     }
 
     private func parseDate(_ value: String) -> Date? {

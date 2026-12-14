@@ -1,38 +1,51 @@
+import Foundation
+
 public extension GitHubClient {
-    /// Lists the Actions workflows available in a repository.
-    var workflows: ActionsWorkflowListService {
-        ActionsWorkflowListService(client: api)
-    }
-
-    /// Requests a retry for an Actions job using the current credentials.
-    var workflowJobRetries: ActionsJobRetryService {
-        ActionsJobRetryService(client: api)
-    }
-
-    /// Creates a job-name reader. The service uses a minimum sample limit of one workflow run.
-    func workflowJobs(runSampleLimit: Int) -> ActionsWorkflowJobListService {
-        ActionsWorkflowJobListService(client: api, runSampleLimit: runSampleLimit)
-    }
-
-    /// Creates a service that adds workflow jobs to pull request snapshots.
+    /// Returns enriched pull requests in snapshot order.
     ///
-    /// Retain the service to reuse completed jobs across refreshes. The cache uses the credentials for each read.
-    func actionsJobsEnrichment() -> ActionsJobsEnrichmentService {
-        ActionsJobsEnrichmentService(client: api)
+    /// Each workflow run's jobs are loaded once per call. Completed job lists may be reused while
+    /// their check snapshots and credential session still match.
+    /// Throws `ActionsJobsEnrichmentError` if a required job list cannot be loaded.
+    /// Errors from the caller's credential source and task cancellation propagate.
+    func enrichPullRequests(
+        from snapshots: [RepositoryPullRequestSnapshot]
+    ) async throws -> [PullRequestItem] {
+        try await actionsJobsEnrichmentService.enrichPullRequests(from: snapshots)
     }
 
-    /// Creates a service that summarizes workflow or job history within the supplied request limits.
+    /// Fetches a workflow's runs in the selected period and reports metrics for completed records.
     ///
-    /// Retain the service to reuse fetched jobs. The workflow run limit applies to each load.
-    /// GraphQL reads up to 100 check runs per workflow run. The job page limit applies to REST fallback.
-    func actionsInsights(
+    /// Supply a job name to report only matching jobs. Matching is case-insensitive and ignores
+    /// leading and trailing whitespace in the supplied name. A nil or blank name selects workflow
+    /// runs. The supplied calendar determines the reporting interval and daily buckets. When
+    /// `asOf` is nil, the interval uses the clock supplied when creating the client.
+    ///
+    /// Both limits have a minimum of one. The workflow run limit applies to this load, and the
+    /// job page limit applies per run when reading jobs over REST. GraphQL reads up to 100 check
+    /// runs per workflow run. Check the returned fetch-limit indicators before treating the metrics
+    /// as complete.
+    ///
+    /// Throws `ActionsInsightsError` for failed requests or invalid data.
+    /// Errors from the caller's credential source and task cancellation propagate.
+    func loadActionsInsights(
+        repository: GitHubRepository,
+        workflow: ActionsWorkflowItem,
+        jobName: String? = nil,
+        period: ActionsInsightsPeriod,
         maximumWorkflowRunCount: Int,
-        maximumJobPageCount: Int
-    ) -> ActionsInsightsService {
-        ActionsInsightsService(
-            client: api,
+        maximumJobPageCount: Int,
+        calendar: Calendar,
+        asOf: Date? = nil
+    ) async throws -> ActionsInsightsDashboard {
+        try await actionsInsightsService.loadInsights(
+            repository: repository,
+            workflow: workflow,
+            jobName: jobName,
+            period: period,
             maximumWorkflowRunCount: maximumWorkflowRunCount,
-            maximumJobPageCount: maximumJobPageCount
+            maximumJobPageCount: maximumJobPageCount,
+            calendar: calendar,
+            asOf: asOf ?? now()
         )
     }
 }

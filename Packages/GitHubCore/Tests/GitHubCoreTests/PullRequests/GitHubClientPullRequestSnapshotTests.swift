@@ -3,20 +3,20 @@ import Foundation
 import FoundationNetworking
 #endif
 import XCTest
-@testable import GitHubCore
+import GitHubCore
 
-final class PullRequestSnapshotServiceTests: XCTestCase {
+final class GitHubClientPullRequestSnapshotTests: XCTestCase {
     func testAllScopeIncludesOnlySuppliedRepositories() async throws {
         let transport = PullRequestQueuedHTTPTransport(results: [.success(
             data: try pullRequestFixture(named: "no_prs"),
             response: makePullRequestTestHTTPResponse(url: "https://api.github.example/graphql", statusCode: 200)
         )])
-        let service = GHPullRequestSnapshotService(client: makePullRequestTestClient(transport: transport))
+        let client = makePullRequestTestClient(transport: transport)
         let repositories = try [
             XCTUnwrap(GitHubRepository(owner: "openai", name: "codex")),
             XCTUnwrap(GitHubRepository(owner: "cli", name: "cli"))
         ]
-        _ = try await service.fetchRepositorySnapshots(for: repositories, scope: .all, queryLimits: fixtureQueryLimits)
+        _ = try await client.listPullRequestSnapshots(for: repositories, scope: .all, queryLimits: fixtureQueryLimits)
         let requests = await transport.recordedRequests()
         let payload = try JSONDecoder().decode(PullRequestGraphQLPayload.self, from: XCTUnwrap(requests.first?.httpBody))
         XCTAssertEqual(payload.variables.searchQuery, "is:pr is:open repo:openai/codex repo:cli/cli archived:false sort:updated-desc")
@@ -24,8 +24,8 @@ final class PullRequestSnapshotServiceTests: XCTestCase {
 
     func testAllScopeWithoutRepositoriesMakesNoRequest() async throws {
         let transport = PullRequestQueuedHTTPTransport(results: [])
-        let service = GHPullRequestSnapshotService(client: makePullRequestTestClient(transport: transport))
-        let snapshots = try await service.fetchRepositorySnapshots(for: [], scope: .all, queryLimits: fixtureQueryLimits)
+        let client = makePullRequestTestClient(transport: transport)
+        let snapshots = try await client.listPullRequestSnapshots(for: [], scope: .all, queryLimits: fixtureQueryLimits)
         XCTAssertTrue(snapshots.isEmpty)
         let requests = await transport.recordedRequests()
         XCTAssertTrue(requests.isEmpty)
@@ -35,8 +35,8 @@ final class PullRequestSnapshotServiceTests: XCTestCase {
         let transport = PullRequestRoutingHTTPTransport { _ in
             Data(#"{"data":{"search":{"issueCount":2,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"__typename":"PullRequest","repository":{"nameWithOwner":"outside/first"},"number":1,"title":"First","url":"https://github.com/outside/first/pull/1","isDraft":false,"updatedAt":"2026-10-08T10:00:00Z"},{"__typename":"PullRequest","repository":{"nameWithOwner":"outside/second"},"number":1,"title":"Second","url":"https://github.com/outside/second/pull/1","isDraft":false,"updatedAt":"2026-10-08T10:00:00Z"}]}}}"#.utf8)
         }
-        let service = GHPullRequestSnapshotService(client: makePullRequestTestClient(transport: transport))
-        let snapshots = try await service.fetchRepositorySnapshots(for: [
+        let client = makePullRequestTestClient(transport: transport)
+        let snapshots = try await client.listPullRequestSnapshots(for: [
             try XCTUnwrap(GitHubRepository(owner: "configured", name: "one")),
             try XCTUnwrap(GitHubRepository(owner: "configured", name: "two"))
         ], scope: .mine, queryLimits: fixtureQueryLimits)
@@ -58,11 +58,11 @@ final class PullRequestSnapshotServiceTests: XCTestCase {
             nodes[0]["mergeable"] = raw.isEmpty ? nil : raw
             nodes[0]["statusCheckRollup"] = ["state": "SUCCESS", "contexts": ["nodes": []]]
             search["nodes"] = nodes; data["search"] = search
-            let service = makeService(results: [.success(
+            let client = makeClient(results: [.success(
                 data: try JSONSerialization.data(withJSONObject: ["data": data]),
                 response: makePullRequestTestHTTPResponse(url: "https://api.github.example/graphql", statusCode: 200)
             )])
-            let snapshots = try await service.fetchRepositorySnapshots(for: [repository], scope: .mine, queryLimits: fixtureQueryLimits)
+            let snapshots = try await client.listPullRequestSnapshots(for: [repository], scope: .mine, queryLimits: fixtureQueryLimits)
             let item = try XCTUnwrap(snapshots.first?.pullRequests.first)
             XCTAssertEqual(item.mergeable, expected, "Snapshot mergeability for \(raw)")
             XCTAssertEqual(item.reviewStatus, .approved, "Approval does not imply conflict-free status")
@@ -70,9 +70,9 @@ final class PullRequestSnapshotServiceTests: XCTestCase {
         }
     }
 
-    func testFetchRepositorySnapshotsReturnsEmptyListForNoPullRequestsFixture() async throws {
+    func testListPullRequestSnapshotsReturnsEmptyListForNoPullRequestsFixture() async throws {
         let repository = try XCTUnwrap(GitHubRepository(owner: "openai", name: "codex"))
-        let service = makeService(
+        let client = makeClient(
             results: [
                 .success(
                     data: try pullRequestFixture(named: "no_prs"),
@@ -81,14 +81,14 @@ final class PullRequestSnapshotServiceTests: XCTestCase {
             ]
         )
 
-        let snapshots = try await service.fetchRepositorySnapshots(for: [repository], scope: .mine, queryLimits: fixtureQueryLimits)
+        let snapshots = try await client.listPullRequestSnapshots(for: [repository], scope: .mine, queryLimits: fixtureQueryLimits)
 
         XCTAssertTrue(snapshots.isEmpty)
     }
 
-    func testFetchRepositorySnapshotsMapsApprovedPullRequestFixture() async throws {
+    func testListPullRequestSnapshotsMapsApprovedPullRequestFixture() async throws {
         let repository = try XCTUnwrap(GitHubRepository(owner: "cli", name: "cli"))
-        let service = makeService(
+        let client = makeClient(
             results: [
                 .success(
                     data: try pullRequestFixture(named: "approved_pr"),
@@ -97,7 +97,7 @@ final class PullRequestSnapshotServiceTests: XCTestCase {
             ]
         )
 
-        let snapshots = try await service.fetchRepositorySnapshots(for: [repository], scope: .mine, queryLimits: fixtureQueryLimits)
+        let snapshots = try await client.listPullRequestSnapshots(for: [repository], scope: .mine, queryLimits: fixtureQueryLimits)
         let pullRequest = try XCTUnwrap(snapshots.first?.pullRequests.first)
 
         XCTAssertEqual(pullRequest.reviewStatus, .approved)
@@ -110,9 +110,9 @@ final class PullRequestSnapshotServiceTests: XCTestCase {
         XCTAssertEqual(pullRequest.statusContexts.first?.context, "mergeable")
     }
 
-    func testFetchRepositorySnapshotsMapsReviewRequiredFixtureCountingOnlyActiveThreads() async throws {
+    func testListPullRequestSnapshotsMapsReviewRequiredFixtureCountingOnlyActiveThreads() async throws {
         let repository = try XCTUnwrap(GitHubRepository(owner: "cli", name: "cli"))
-        let service = makeService(
+        let client = makeClient(
             results: [
                 .success(
                     data: try pullRequestFixture(named: "review_required_pr"),
@@ -121,7 +121,7 @@ final class PullRequestSnapshotServiceTests: XCTestCase {
             ]
         )
 
-        let snapshots = try await service.fetchRepositorySnapshots(for: [repository], scope: .mine, queryLimits: fixtureQueryLimits)
+        let snapshots = try await client.listPullRequestSnapshots(for: [repository], scope: .mine, queryLimits: fixtureQueryLimits)
         let pullRequest = try XCTUnwrap(snapshots.first?.pullRequests.first)
 
         XCTAssertEqual(pullRequest.reviewStatus, .reviewRequired)
@@ -147,9 +147,9 @@ final class PullRequestSnapshotServiceTests: XCTestCase {
         XCTAssertNil(pullRequest.unresolvedReviewComments.last?.createdAt)
     }
 
-    func testFetchRepositorySnapshotsMapsDraftPullRequestFixture() async throws {
+    func testListPullRequestSnapshotsMapsDraftPullRequestFixture() async throws {
         let repository = try XCTUnwrap(GitHubRepository(owner: "cli", name: "cli"))
-        let service = makeService(
+        let client = makeClient(
             results: [
                 .success(
                     data: try pullRequestFixture(named: "draft_pr"),
@@ -158,7 +158,7 @@ final class PullRequestSnapshotServiceTests: XCTestCase {
             ]
         )
 
-        let snapshots = try await service.fetchRepositorySnapshots(for: [repository], scope: .mine, queryLimits: fixtureQueryLimits)
+        let snapshots = try await client.listPullRequestSnapshots(for: [repository], scope: .mine, queryLimits: fixtureQueryLimits)
         let pullRequest = try XCTUnwrap(snapshots.first?.pullRequests.first)
 
         XCTAssertTrue(pullRequest.isDraft)
@@ -166,7 +166,7 @@ final class PullRequestSnapshotServiceTests: XCTestCase {
         XCTAssertEqual(pullRequest.checkRollupState, .failing)
     }
 
-    func testFetchRepositorySnapshotsBuildsGlobalAuthoredQuery() async throws {
+    func testListPullRequestSnapshotsBuildsGlobalAuthoredQuery() async throws {
         let repository = try XCTUnwrap(GitHubRepository(owner: "openai", name: "codex"))
         let transport = PullRequestQueuedHTTPTransport(
             results: [
@@ -177,9 +177,8 @@ final class PullRequestSnapshotServiceTests: XCTestCase {
             ]
         )
         let client = makePullRequestTestClient(transport: transport)
-        let service = GHPullRequestSnapshotService(client: client)
 
-        _ = try await service.fetchRepositorySnapshots(for: [repository], scope: .mine, queryLimits: fixtureQueryLimits)
+        _ = try await client.listPullRequestSnapshots(for: [repository], scope: .mine, queryLimits: fixtureQueryLimits)
 
         let requests = await transport.recordedRequests()
         let request = try XCTUnwrap(requests.first)
@@ -189,35 +188,31 @@ final class PullRequestSnapshotServiceTests: XCTestCase {
         XCTAssertEqual(request.url?.absoluteString, "https://api.github.example/graphql")
         XCTAssertEqual(request.httpMethod, "POST")
         XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer access-token")
-        XCTAssertEqual(payload.query, PullRequestSearchQuery(limits: fixtureQueryLimits, scope: .mine, repositories: [repository]).document)
+        XCTAssertTrue(payload.query.contains("search(query: $searchQuery, type: ISSUE"))
         XCTAssertEqual(payload.variables.searchQuery, "is:pr is:open author:@me archived:false sort:updated-desc")
     }
 
-    func testSearchQueryClampsOnlyToGitHubConnectionBounds() {
+    func testSearchQueryClampsOnlyToGitHubConnectionBounds() async throws {
         let limits = PullRequestSnapshotQueryLimits(
             searchResultLimit: 101,
             reviewThreadLimit: 0,
             reviewThreadCommentLimit: 80,
             checkContextLimit: -1
         )
-        let query = PullRequestSearchQuery(limits: limits, scope: .mine, repositories: []).document
+        let query = try await recordedSearchQuery(limits: limits)
         XCTAssertTrue(query.contains("search(query: $searchQuery, type: ISSUE, first: 100, after: $cursor)"))
         XCTAssertTrue(query.contains("reviewThreads(first: 1)"))
         XCTAssertTrue(query.contains("comments(last: 80)"))
         XCTAssertTrue(query.contains("contexts(first: 1)"))
     }
 
-    func testSearchQueryUsesCallerConnectionLimits() {
-        let query = PullRequestSearchQuery(
-            limits: PullRequestSnapshotQueryLimits(
-                searchResultLimit: 7,
-                reviewThreadLimit: 8,
-                reviewThreadCommentLimit: 4,
-                checkContextLimit: 9
-            ),
-            scope: .mine,
-            repositories: []
-        ).document
+    func testSearchQueryUsesCallerConnectionLimits() async throws {
+        let query = try await recordedSearchQuery(limits: PullRequestSnapshotQueryLimits(
+            searchResultLimit: 7,
+            reviewThreadLimit: 8,
+            reviewThreadCommentLimit: 4,
+            checkContextLimit: 9
+        ))
 
         XCTAssertTrue(query.contains("search(query: $searchQuery, type: ISSUE, first: 7, after: $cursor)"))
         XCTAssertTrue(query.contains("reviewThreads(first: 8)"))
@@ -225,7 +220,7 @@ final class PullRequestSnapshotServiceTests: XCTestCase {
         XCTAssertTrue(query.contains("contexts(first: 9)"))
     }
 
-    func testFetchRepositorySnapshotsBuildsRequestedReviewsQuery() async throws {
+    func testListPullRequestSnapshotsBuildsRequestedReviewsQuery() async throws {
         let repository = try XCTUnwrap(GitHubRepository(owner: "openai", name: "codex"))
         let transport = PullRequestQueuedHTTPTransport(
             results: [
@@ -236,9 +231,8 @@ final class PullRequestSnapshotServiceTests: XCTestCase {
             ]
         )
         let client = makePullRequestTestClient(transport: transport)
-        let service = GHPullRequestSnapshotService(client: client)
 
-        _ = try await service.fetchRepositorySnapshots(
+        _ = try await client.listPullRequestSnapshots(
             for: [repository],
             scope: .reviewRequested,
             queryLimits: fixtureQueryLimits
@@ -259,8 +253,8 @@ final class PullRequestSnapshotServiceTests: XCTestCase {
             .success(data: try searchPage(repositories: ["outside/first", "outside/second"], issueCount: 2),
                      response: makePullRequestTestHTTPResponse(url: "https://api.github.example/graphql", statusCode: 200))
         ])
-        let service = GHPullRequestSnapshotService(client: makePullRequestTestClient(transport: transport))
-        let snapshots = try await service.fetchRepositorySnapshots(
+        let client = makePullRequestTestClient(transport: transport)
+        let snapshots = try await client.listPullRequestSnapshots(
             for: [],
             scope: .mine,
             queryLimits: .init(searchResultLimit: 1, reviewThreadLimit: 8, reviewThreadCommentLimit: 4, checkContextLimit: 9)
@@ -274,13 +268,13 @@ final class PullRequestSnapshotServiceTests: XCTestCase {
     }
 
     func testLaterSearchPageFailureDoesNotReturnAnIncompleteCategory() async throws {
-        let service = makeService(results: [
+        let client = makeClient(results: [
             .success(data: try searchPage(repositories: ["outside/first"], hasNextPage: true, endCursor: "page-one", issueCount: 2),
                      response: makePullRequestTestHTTPResponse(url: "https://api.github.example/graphql", statusCode: 200)),
             .failure(GitHubAPIClientError.transportFailed(message: "network unavailable"))
         ])
         do {
-            _ = try await service.fetchRepositorySnapshots(for: [], scope: .mine, queryLimits: fixtureQueryLimits)
+            _ = try await client.listPullRequestSnapshots(for: [], scope: .mine, queryLimits: fixtureQueryLimits)
             XCTFail("An incomplete category must not be reported as loaded")
         } catch let error as PullRequestSnapshotServiceError {
             XCTAssertTrue(error.localizedDescription.contains("network unavailable"))
@@ -291,9 +285,9 @@ final class PullRequestSnapshotServiceTests: XCTestCase {
         for cursor in [nil, "", "repeated"] as [String?] {
             let page = try searchPage(repositories: ["outside/first"], hasNextPage: true, endCursor: cursor, issueCount: 2)
             let transport = PullRequestRoutingHTTPTransport { _ in page }
-            let service = GHPullRequestSnapshotService(client: makePullRequestTestClient(transport: transport))
+            let client = makePullRequestTestClient(transport: transport)
             do {
-                _ = try await service.fetchRepositorySnapshots(for: [], scope: .mine, queryLimits: fixtureQueryLimits)
+                _ = try await client.listPullRequestSnapshots(for: [], scope: .mine, queryLimits: fixtureQueryLimits)
                 XCTFail("Invalid pagination must fail rather than truncate or loop")
             } catch let error as PullRequestSnapshotServiceError {
                 XCTAssertTrue(error.localizedDescription.contains("pagination cursor"))
@@ -302,12 +296,12 @@ final class PullRequestSnapshotServiceTests: XCTestCase {
     }
 
     func testGlobalSearchReportsGitHubResultLimitInsteadOfTruncating() async throws {
-        let service = makeService(results: [.success(
+        let client = makeClient(results: [.success(
             data: try searchPage(repositories: [], issueCount: 1_001),
             response: makePullRequestTestHTTPResponse(url: "https://api.github.example/graphql", statusCode: 200)
         )])
         do {
-            _ = try await service.fetchRepositorySnapshots(for: [], scope: .mine, queryLimits: fixtureQueryLimits)
+            _ = try await client.listPullRequestSnapshots(for: [], scope: .mine, queryLimits: fixtureQueryLimits)
             XCTFail("A category above GitHub's search limit must not appear complete")
         } catch let error as PullRequestSnapshotServiceError {
             XCTAssertTrue(error.localizedDescription.contains("1,000-result search limit"))
@@ -321,21 +315,21 @@ final class PullRequestSnapshotServiceTests: XCTestCase {
         var nodes = try XCTUnwrap(search["nodes"] as? [[String: Any]])
         nodes[0].removeValue(forKey: "repository")
         search["nodes"] = nodes; data["search"] = search; page["data"] = data
-        let service = makeService(results: [.success(
+        let client = makeClient(results: [.success(
             data: try JSONSerialization.data(withJSONObject: page),
             response: makePullRequestTestHTTPResponse(url: "https://api.github.example/graphql", statusCode: 200)
         )])
         do {
-            _ = try await service.fetchRepositorySnapshots(for: [], scope: .mine, queryLimits: fixtureQueryLimits)
+            _ = try await client.listPullRequestSnapshots(for: [], scope: .mine, queryLimits: fixtureQueryLimits)
             XCTFail("A PR without repository identity cannot be grouped safely")
         } catch let error as PullRequestSnapshotServiceError {
             XCTAssertTrue(error.localizedDescription.contains("repository"))
         }
     }
 
-    func testFetchRepositorySnapshotsFormatsGitHubAPIErrorsForDisplay() async throws {
+    func testListPullRequestSnapshotsFormatsGitHubAPIErrorsForDisplay() async throws {
         let repository = try XCTUnwrap(GitHubRepository(owner: "ipavlidakis", name: "gh-orchestrator"))
-        let service = makeService(
+        let client = makeClient(
             results: [
                 .success(
                     data: Data(#"{"errors":[{"message":"API rate limit exceeded for user ID 472467."}]}"#.utf8),
@@ -345,8 +339,8 @@ final class PullRequestSnapshotServiceTests: XCTestCase {
         )
 
         do {
-            _ = try await service.fetchRepositorySnapshots(for: [repository], scope: .mine, queryLimits: fixtureQueryLimits)
-            XCTFail("Expected fetchRepositorySnapshots to throw")
+            _ = try await client.listPullRequestSnapshots(for: [repository], scope: .mine, queryLimits: fixtureQueryLimits)
+            XCTFail("Expected listPullRequestSnapshots to throw")
         } catch let error as PullRequestSnapshotServiceError {
             guard case .requestFailed(_, let underlying) = error else { return XCTFail("Expected a request failure") }
             XCTAssertEqual(underlying, .requestFailed(statusCode: 403, message: "API rate limit exceeded for user ID 472467."))
@@ -365,6 +359,19 @@ final class PullRequestSnapshotServiceTests: XCTestCase {
         reviewThreadCommentLimit: 5,
         checkContextLimit: 15
     )
+
+    private func recordedSearchQuery(limits: PullRequestSnapshotQueryLimits) async throws -> String {
+        let transport = PullRequestQueuedHTTPTransport(results: [.success(
+            data: try pullRequestFixture(named: "no_prs"),
+            response: makePullRequestTestHTTPResponse(url: "https://api.github.example/graphql", statusCode: 200)
+        )])
+        let client = makePullRequestTestClient(transport: transport)
+        _ = try await client.listPullRequestSnapshots(for: [], scope: .mine, queryLimits: limits)
+
+        let requests = await transport.recordedRequests()
+        let body = try XCTUnwrap(requests.first?.httpBody)
+        return try JSONDecoder().decode(PullRequestGraphQLPayload.self, from: body).query
+    }
 
     private func searchPage(
         repositories: [String],
@@ -389,12 +396,10 @@ final class PullRequestSnapshotServiceTests: XCTestCase {
         ]]])
     }
 
-    private func makeService(
+    private func makeClient(
         results: [PullRequestQueuedHTTPTransport.Result]
-    ) -> GHPullRequestSnapshotService {
-        let client = makePullRequestTestClient(transport: PullRequestQueuedHTTPTransport(results: results))
-
-        return GHPullRequestSnapshotService(client: client)
+    ) -> GitHubClient {
+        makePullRequestTestClient(transport: PullRequestQueuedHTTPTransport(results: results))
     }
 
     private struct PullRequestGraphQLPayload: Decodable {

@@ -1,12 +1,14 @@
 import Foundation
 
 struct ActionsInsightsJobBatchLoader {
+    private static let maximumCheckRunCount = 100
+
     let client: URLSessionGitHubAPIClient
 
     /// Returns check runs for a batch of GitHub workflow run node IDs.
-    func load(nodeIDs: [String]) async throws -> [ActionsInsightsJobResult] {
+    func load(nodeIDs: [String]) async throws -> [Fetch] {
         let response: Response = try await client.graphQL(
-            query: query,
+            query: Self.query,
             variables: Variables(ids: nodeIDs)
         )
 
@@ -18,7 +20,8 @@ struct ActionsInsightsJobBatchLoader {
 
         return response.nodes.map { node in
             let checkRuns = node?.checkSuite?.checkRuns
-            let nodes = checkRuns?.nodes?.compactMap { $0 } ?? []
+            let rawNodes = checkRuns?.nodes
+            let nodes = rawNodes?.compactMap { $0 } ?? []
             let jobs = nodes.map { checkRun in
                 ActionsInsightsJobResult.Job(
                     name: checkRun.name,
@@ -31,16 +34,27 @@ struct ActionsInsightsJobBatchLoader {
                 )
             }
 
-            return ActionsInsightsJobResult(jobs: jobs, isCapped: (checkRuns?.totalCount ?? nodes.count) > nodes.count)
+            let totalCount = checkRuns?.totalCount
+            let expectedCount = totalCount.map { min($0, Self.maximumCheckRunCount) }
+            let canCache = rawNodes?.count == nodes.count
+                && expectedCount == nodes.count
+                && jobs.allSatisfy { $0.record != nil }
+            let result = ActionsInsightsJobResult(jobs: jobs, isCapped: (totalCount ?? nodes.count) > nodes.count)
+            return Fetch(result: result, canCache: canCache)
         }
     }
 
-    private let query = """
+    struct Fetch: Sendable {
+        let result: ActionsInsightsJobResult
+        let canCache: Bool
+    }
+
+    private static let query = """
     query($ids: [ID!]!) {
       nodes(ids: $ids) {
         ... on WorkflowRun {
           checkSuite {
-            checkRuns(first: 100) {
+            checkRuns(first: \(maximumCheckRunCount)) {
               totalCount
               nodes {
                 name

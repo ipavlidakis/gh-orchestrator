@@ -3,9 +3,9 @@ import Foundation
 import FoundationNetworking
 #endif
 import XCTest
-@testable import GitHubCore
+import GitHubCore
 
-final class ActionsWorkflowJobListServiceTests: XCTestCase {
+final class ActionsWorkflowJobListTests: XCTestCase {
     private let support = ActionsTestSupport()
 
     func testListJobNamesAggregatesRecentWorkflowRunJobs() async throws {
@@ -21,14 +21,12 @@ final class ActionsWorkflowJobListServiceTests: XCTestCase {
                 throw StubActionsTransportError.noQueuedResponse
             }
         }
-        let client = support.makeClient(
-            transport: transport
-        )
-        let service = ActionsWorkflowJobListService(client: client, runSampleLimit: 5)
+        let client = support.makeClient(transport: transport)
 
-        let jobNames = try await service.listJobNames(
+        let jobNames = try await client.listWorkflowJobNames(
             repository: support.repository,
-            workflow: ActionsWorkflowItem(id: 10, name: "CI", path: ".github/workflows/ci.yml", state: "active")
+            workflow: ActionsWorkflowItem(id: 10, name: "CI", path: ".github/workflows/ci.yml", state: "active"),
+            runSampleLimit: 5
         )
         let requests = await transport.recordedRequests()
 
@@ -44,7 +42,7 @@ final class ActionsWorkflowJobListServiceTests: XCTestCase {
     }
 
     func testListJobNamesReturnsEmptyWhenWorkflowHasNoRuns() async throws {
-        let service = makeWorkflowJobListService(
+        let client = makeClient(
             results: [
                 .success(
                     data: Data(#"{"workflow_runs":[]}"#.utf8),
@@ -53,16 +51,17 @@ final class ActionsWorkflowJobListServiceTests: XCTestCase {
             ]
         )
 
-        let jobNames = try await service.listJobNames(
+        let jobNames = try await client.listWorkflowJobNames(
             repository: support.repository,
-            workflow: ActionsWorkflowItem(id: 10, name: "CI", path: ".github/workflows/ci.yml", state: "active")
+            workflow: ActionsWorkflowItem(id: 10, name: "CI", path: ".github/workflows/ci.yml", state: "active"),
+            runSampleLimit: 5
         )
 
         XCTAssertTrue(jobNames.isEmpty)
     }
 
     func testListJobNamesFormatsGitHubErrors() async {
-        let service = makeWorkflowJobListService(
+        let client = makeClient(
             results: [
                 .success(
                     data: Data(#"{"message":"Actions disabled"}"#.utf8),
@@ -72,9 +71,10 @@ final class ActionsWorkflowJobListServiceTests: XCTestCase {
         )
 
         do {
-            _ = try await service.listJobNames(
+            _ = try await client.listWorkflowJobNames(
                 repository: support.repository,
-                workflow: ActionsWorkflowItem(id: 10, name: "CI", path: ".github/workflows/ci.yml", state: "active")
+                workflow: ActionsWorkflowItem(id: 10, name: "CI", path: ".github/workflows/ci.yml", state: "active"),
+                runSampleLimit: 5
             )
             XCTFail("Expected workflow job list failure")
         } catch {
@@ -85,13 +85,11 @@ final class ActionsWorkflowJobListServiceTests: XCTestCase {
         }
     }
 
-    private func makeWorkflowJobListService(
+    private func makeClient(
         results: [StubActionsHTTPTransport.Result]
-    ) -> ActionsWorkflowJobListService {
-        let client = support.makeClient(
+    ) -> GitHubClient {
+        support.makeClient(
             transport: StubActionsHTTPTransport(results: results)
         )
-
-        return ActionsWorkflowJobListService(client: client, runSampleLimit: 5)
     }
 }

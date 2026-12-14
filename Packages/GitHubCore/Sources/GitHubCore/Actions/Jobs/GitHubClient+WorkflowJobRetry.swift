@@ -1,23 +1,16 @@
 import Foundation
 
-/// Requests reruns of GitHub Actions jobs.
-public struct ActionsJobRetryService: Sendable {
-    private let client: any GitHubAPIClient
-
-    init(client: any GitHubAPIClient) {
-        self.client = client
-    }
-
+public extension GitHubClient {
     /// Requests a rerun of a job identified by its GitHub Actions job ID.
     ///
-    /// Returns when GitHub accepts the request. Throws an Actions job retry error if the request
-    /// fails. Task cancellation propagates.
-    public func rerunJob(
+    /// Returns when GitHub accepts the request. Throws `ActionsJobRetryError` if the request fails.
+    /// Task cancellation propagates.
+    func rerunWorkflowJob(
         repository: GitHubRepository,
         jobID: Int
     ) async throws {
         do {
-            try await client.rerunWorkflowJob(
+            try await api.rerunWorkflowJob(
                 repository: repository,
                 jobID: jobID
             )

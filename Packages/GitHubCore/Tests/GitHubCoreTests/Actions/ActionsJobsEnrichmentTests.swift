@@ -5,10 +5,10 @@ import FoundationNetworking
 import XCTest
 @testable import GitHubCore
 
-final class ActionsJobsEnrichmentServiceTests: XCTestCase {
+final class ActionsJobsEnrichmentTests: XCTestCase {
     private let support = ActionsTestSupport()
 
-    func testBuildPullRequestItemsMapsCompletedJobsWithStepLinks() async throws {
+    func testEnrichPullRequestsMapsCompletedJobsWithStepLinks() async throws {
         let repository = support.repository
         let snapshot = PullRequestSnapshotItem(
             repository: repository,
@@ -48,7 +48,7 @@ final class ActionsJobsEnrichmentServiceTests: XCTestCase {
             statusContexts: []
         )
 
-        let service = makeActionsService(
+        let client = makeClient(
             results: [
                 .success(
                     data: support.fixture(named: "completed_jobs"),
@@ -56,7 +56,7 @@ final class ActionsJobsEnrichmentServiceTests: XCTestCase {
                 )
             ]
         )
-        let items = try await service.buildPullRequestItems(
+        let items = try await client.enrichPullRequests(
             from: [RepositoryPullRequestSnapshot(repository: repository, pullRequests: [snapshot])]
         )
 
@@ -79,7 +79,7 @@ final class ActionsJobsEnrichmentServiceTests: XCTestCase {
         XCTAssertEqual(items.first?.externalChecks, [])
     }
 
-    func testBuildPullRequestItemsMapsQueuedJobsWithoutSteps() async throws {
+    func testEnrichPullRequestsMapsQueuedJobsWithoutSteps() async throws {
         let repository = support.repository
         let snapshot = PullRequestSnapshotItem(
             repository: repository,
@@ -110,7 +110,7 @@ final class ActionsJobsEnrichmentServiceTests: XCTestCase {
             statusContexts: []
         )
 
-        let service = makeActionsService(
+        let client = makeClient(
             results: [
                 .success(
                     data: support.fixture(named: "queued_jobs"),
@@ -118,7 +118,7 @@ final class ActionsJobsEnrichmentServiceTests: XCTestCase {
                 )
             ]
         )
-        let items = try await service.buildPullRequestItems(
+        let items = try await client.enrichPullRequests(
             from: [RepositoryPullRequestSnapshot(repository: repository, pullRequests: [snapshot])]
         )
 
@@ -128,7 +128,7 @@ final class ActionsJobsEnrichmentServiceTests: XCTestCase {
         XCTAssertTrue(job.steps.isEmpty)
     }
 
-    func testBuildPullRequestItemsKeepsMixedExternalChecksAlongsideActionsRuns() async throws {
+    func testEnrichPullRequestsKeepsMixedExternalChecksAlongsideActionsRuns() async throws {
         let repository = support.repository
         let snapshot = PullRequestSnapshotItem(
             repository: repository,
@@ -175,7 +175,7 @@ final class ActionsJobsEnrichmentServiceTests: XCTestCase {
             ]
         )
 
-        let service = makeActionsService(
+        let client = makeClient(
             results: [
                 .success(
                     data: support.fixture(named: "completed_jobs"),
@@ -183,7 +183,7 @@ final class ActionsJobsEnrichmentServiceTests: XCTestCase {
                 )
             ]
         )
-        let items = try await service.buildPullRequestItems(
+        let items = try await client.enrichPullRequests(
             from: [RepositoryPullRequestSnapshot(repository: repository, pullRequests: [snapshot])]
         )
 
@@ -192,7 +192,7 @@ final class ActionsJobsEnrichmentServiceTests: XCTestCase {
         XCTAssertEqual(items.first?.workflowRuns.count, 1)
     }
 
-    func testBuildPullRequestItemsFetchesWorkflowRunJobsOncePerRun() async throws {
+    func testEnrichPullRequestsFetchesWorkflowRunJobsOncePerRun() async throws {
         let repository = support.repository
         let sharedRun = WorkflowRunReferenceSnapshot(
             id: 321,
@@ -241,12 +241,9 @@ final class ActionsJobsEnrichmentServiceTests: XCTestCase {
                 )
             ]
         )
-        let client = support.makeClient(
-            transport: transport
-        )
-        let service = ActionsJobsEnrichmentService(client: client)
+        let client = support.makeClient(transport: transport)
 
-        let items = try await service.buildPullRequestItems(
+        let items = try await client.enrichPullRequests(
             from: [RepositoryPullRequestSnapshot(repository: repository, pullRequests: [snapshot])]
         )
         let requests = await transport.recordedRequests()
@@ -262,12 +259,7 @@ final class ActionsJobsEnrichmentServiceTests: XCTestCase {
         let transport = RoutingActionsHTTPTransport { [support] _ in
             support.fixture(named: "completed_jobs")
         }
-        let service = ActionsJobsEnrichmentService(
-            client: support.makeClient(
-                transport: transport,
-                credentials: credentials
-            )
-        )
+        let client = support.makeClient(transport: transport, credentials: credentials)
 
         func snapshots(completedAt: TimeInterval) -> [RepositoryPullRequestSnapshot] {
             let snapshot = PullRequestSnapshotItem(
@@ -306,16 +298,16 @@ final class ActionsJobsEnrichmentServiceTests: XCTestCase {
             return [RepositoryPullRequestSnapshot(repository: repository, pullRequests: [snapshot])]
         }
 
-        let first = try await service.buildPullRequestItems(from: snapshots(completedAt: 1_700_000_000))
-        let second = try await service.buildPullRequestItems(from: snapshots(completedAt: 1_700_000_000))
+        let first = try await client.enrichPullRequests(from: snapshots(completedAt: 1_700_000_000))
+        let second = try await client.enrichPullRequests(from: snapshots(completedAt: 1_700_000_000))
         let afterCachedLoads = await transport.recordedRequests().count
-        _ = try await service.buildPullRequestItems(from: snapshots(completedAt: 1_700_000_900))
+        _ = try await client.enrichPullRequests(from: snapshots(completedAt: 1_700_000_900))
         let afterRerun = await transport.recordedRequests().count
         credentials.setToken("second")
-        _ = try await service.buildPullRequestItems(from: snapshots(completedAt: 1_700_000_900))
+        _ = try await client.enrichPullRequests(from: snapshots(completedAt: 1_700_000_900))
         credentials.setToken(nil)
         do {
-            _ = try await service.buildPullRequestItems(from: snapshots(completedAt: 1_700_000_900))
+            _ = try await client.enrichPullRequests(from: snapshots(completedAt: 1_700_000_900))
             XCTFail("Expected a signed-out client to reject cached jobs")
         } catch let error as GitHubAPIClientError {
             XCTAssertEqual(error, .missingSession)
@@ -338,7 +330,7 @@ final class ActionsJobsEnrichmentServiceTests: XCTestCase {
         }
         let client = support.makeClient(transport: transport)
 
-        let jobs = try await WorkflowRunJobs(client: client).load(repository: support.repository, runID: 321)
+        let jobs = try await WorkflowRunJobs(client: client.api).load(repository: support.repository, runID: 321)
 
         XCTAssertEqual(jobs.map(\.id), [1, 2])
     }
@@ -380,15 +372,13 @@ final class ActionsJobsEnrichmentServiceTests: XCTestCase {
                 response: support.httpResponse(url: "https://actions-api.example.test/repos/cli/cli/actions/runs/321/jobs", statusCode: 200)
             )
         })
-        let service = ActionsJobsEnrichmentService(client: support.makeClient(
-            transport: transport
-        ))
+        let client = support.makeClient(transport: transport)
         let snapshots = [RepositoryPullRequestSnapshot(repository: repository, pullRequests: [snapshot])]
 
-        let queued = try await service.buildPullRequestItems(from: snapshots)
-        let running = try await service.buildPullRequestItems(from: snapshots)
-        let completed = try await service.buildPullRequestItems(from: snapshots)
-        let cached = try await service.buildPullRequestItems(from: snapshots)
+        let queued = try await client.enrichPullRequests(from: snapshots)
+        let running = try await client.enrichPullRequests(from: snapshots)
+        let completed = try await client.enrichPullRequests(from: snapshots)
+        let cached = try await client.enrichPullRequests(from: snapshots)
         let requests = await transport.recordedRequests()
 
         XCTAssertEqual(queued.first?.workflowRuns.first?.jobs.last?.status, "queued")
@@ -411,7 +401,7 @@ final class ActionsJobsEnrichmentServiceTests: XCTestCase {
         )
     }
 
-    func testBuildPullRequestItemsFormatsGitHubAPIErrorsForDisplay() async {
+    func testEnrichPullRequestsFormatsGitHubAPIErrorsForDisplay() async {
         let repository = support.repository
         let snapshot = PullRequestSnapshotItem(
             repository: repository,
@@ -442,7 +432,7 @@ final class ActionsJobsEnrichmentServiceTests: XCTestCase {
             statusContexts: []
         )
 
-        let service = makeActionsService(
+        let client = makeClient(
             results: [
                 .success(
                     data: Data(#"{"message":"API rate limit exceeded for user ID 472467."}"#.utf8),
@@ -452,10 +442,10 @@ final class ActionsJobsEnrichmentServiceTests: XCTestCase {
         )
 
         do {
-            _ = try await service.buildPullRequestItems(
+            _ = try await client.enrichPullRequests(
                 from: [RepositoryPullRequestSnapshot(repository: repository, pullRequests: [snapshot])]
             )
-            XCTFail("Expected buildPullRequestItems to throw")
+            XCTFail("Expected enrichPullRequests to throw")
         } catch let error as ActionsJobsEnrichmentError {
             XCTAssertEqual(
                 error.localizedDescription,
@@ -466,27 +456,12 @@ final class ActionsJobsEnrichmentServiceTests: XCTestCase {
         }
     }
 
-    private final class SwitchingActionsCredentials: GitHubCredentialSource, @unchecked Sendable {
-        private let lock = NSLock()
-        private var token: String?
-
-        func setToken(_ token: String?) {
-            lock.withLock { self.token = token }
-        }
-
-        func loadSession() throws -> GitHubSession? {
-            lock.withLock { token.map { GitHubSession(accessToken: $0, tokenType: "Bearer") } }
-        }
-    }
-
-    private func makeActionsService(
+    private func makeClient(
         results: [StubActionsHTTPTransport.Result]
-    ) -> ActionsJobsEnrichmentService {
-        let client = support.makeClient(
+    ) -> GitHubClient {
+        support.makeClient(
             transport: StubActionsHTTPTransport(results: results)
         )
-
-        return ActionsJobsEnrichmentService(client: client)
     }
 
     private func date(_ iso8601String: String) -> Date {

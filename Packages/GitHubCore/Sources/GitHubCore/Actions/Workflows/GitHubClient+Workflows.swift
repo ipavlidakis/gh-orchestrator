@@ -1,19 +1,13 @@
 import Foundation
 
-/// Lists the GitHub Actions workflow definitions visible to the current session.
-public struct ActionsWorkflowListService: Sendable {
-    private let client: any GitHubAPIClient
-
-    init(client: any GitHubAPIClient) {
-        self.client = client
-    }
-
+public extension GitHubClient {
     /// Fetches workflows for a repository and sorts them by display name.
     ///
-    /// Blank names are omitted and names are deduplicated case-insensitively. Task cancellation propagates.
-    public func listWorkflows(repository: GitHubRepository) async throws -> [ActionsWorkflowItem] {
+    /// Blank names are omitted and names are deduplicated case-insensitively.
+    /// Throws `ActionsWorkflowListError` on a failed request or invalid response. Task cancellation propagates.
+    func listWorkflows(repository: GitHubRepository) async throws -> [ActionsWorkflowItem] {
         do {
-            let response: WorkflowsResponse = try await client.get(
+            let response: WorkflowsResponse = try await api.get(
                 "/repos/\(repository.fullName)/actions/workflows"
             )
 

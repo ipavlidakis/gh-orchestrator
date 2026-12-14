@@ -3,9 +3,9 @@ import Foundation
 import FoundationNetworking
 #endif
 import XCTest
-@testable import GitHubCore
+import GitHubCore
 
-final class ActionsWorkflowListServiceTests: XCTestCase {
+final class ActionsWorkflowListTests: XCTestCase {
     private let support = ActionsTestSupport()
 
     func testListWorkflowsFetchesRepositoryWorkflowsAndSortsNames() async throws {
@@ -17,12 +17,9 @@ final class ActionsWorkflowListServiceTests: XCTestCase {
                 )
             ]
         )
-        let client = support.makeClient(
-            transport: transport
-        )
-        let service = ActionsWorkflowListService(client: client)
+        let client = support.makeClient(transport: transport)
 
-        let workflows = try await service.listWorkflows(
+        let workflows = try await client.listWorkflows(
             repository: support.repository
         )
         let requests = await transport.recordedRequests()
@@ -34,7 +31,7 @@ final class ActionsWorkflowListServiceTests: XCTestCase {
     }
 
     func testListWorkflowsFormatsGitHubErrors() async {
-        let service = makeWorkflowListService(
+        let client = makeClient(
             results: [
                 .success(
                     data: Data(#"{"message":"Actions disabled"}"#.utf8),
@@ -44,7 +41,7 @@ final class ActionsWorkflowListServiceTests: XCTestCase {
         )
 
         do {
-            _ = try await service.listWorkflows(repository: support.repository)
+            _ = try await client.listWorkflows(repository: support.repository)
             XCTFail("Expected workflow list failure")
         } catch {
             XCTAssertEqual(
@@ -54,13 +51,11 @@ final class ActionsWorkflowListServiceTests: XCTestCase {
         }
     }
 
-    private func makeWorkflowListService(
+    private func makeClient(
         results: [StubActionsHTTPTransport.Result]
-    ) -> ActionsWorkflowListService {
-        let client = support.makeClient(
+    ) -> GitHubClient {
+        support.makeClient(
             transport: StubActionsHTTPTransport(results: results)
         )
-
-        return ActionsWorkflowListService(client: client)
     }
 }

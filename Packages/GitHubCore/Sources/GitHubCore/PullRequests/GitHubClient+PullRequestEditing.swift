@@ -1,9 +1,19 @@
 import Foundation
 
-extension PullRequestDetailService {
-    /// Sets a Markdown checkbox at a UTF-16 offset after verifying the expected description and edit permission.
-    public func setDescriptionTask(_ address: PullRequestAddress, offset: Int, checked: Bool, expectedBody: String) async throws -> PRDescriptionUpdate {
-        let current = try await summary(address)
+extension GitHubClient {
+    /// Sets a Markdown checkbox after verifying the expected description and edit permission.
+    ///
+    /// Supply the last loaded description and the checkbox's UTF-16 offset in it.
+    /// - Returns: The updated Markdown and HTML description from GitHub.
+    /// - Throws: ``GitHubAPIClientError`` if the description changed, the offset is invalid,
+    ///   or GitHub rejects or fails to confirm the update.
+    public func setPullRequestDescriptionTask(
+        _ address: PullRequestAddress,
+        offset: Int,
+        checked: Bool,
+        expectedBody: String
+    ) async throws -> PRDescriptionUpdate {
+        let current = try await pullRequest(address)
         guard current.viewerCanUpdate == true, let id = current.id else {
             throw GitHubAPIClientError.invalidResponse(message: "You cannot edit this pull request description. Check your repository access on GitHub.")
         }
@@ -18,23 +28,34 @@ extension PullRequestDetailService {
         struct Variables: Encodable { let id: String; let body: String }
         struct Result: Decodable { let updatePullRequest: Payload? }
         struct Payload: Decodable { let pullRequest: PRDescriptionUpdate? }
-        let result: Result = try await client.graphQL(query: """
+        let result: Result = try await api.graphQL(query: """
         mutation PRDescriptionTask($id: ID!, $body: String!) {
           updatePullRequest(input: {pullRequestId: $id, body: $body}) {
             pullRequest { id body bodyHTML }
           }
         }
         """, variables: Variables(id: id, body: body))
-        guard let updated = result.updatePullRequest?.pullRequest, updated.id == id else { throw missingMutation() }
+        guard let updated = result.updatePullRequest?.pullRequest, updated.id == id else { throw missingPullRequestMutation() }
         return updated
     }
 
-    /// Updates the title and description after verifying both original values and the viewer's edit permission.
-    public func updateText(_ address: PullRequestAddress, title: String, body: String, expectedTitle: String, expectedBody: String) async throws -> PRTextUpdate {
+    /// Updates the title and description after verifying the original values and edit permission.
+    ///
+    /// Supply a nonblank title, the new Markdown description, and both last loaded values.
+    /// - Returns: The updated title and Markdown and HTML description from GitHub.
+    /// - Throws: ``GitHubAPIClientError`` if the title is blank, the original values changed,
+    ///   or GitHub rejects or fails to confirm the update.
+    public func updatePullRequestText(
+        _ address: PullRequestAddress,
+        title: String,
+        body: String,
+        expectedTitle: String,
+        expectedBody: String
+    ) async throws -> PRTextUpdate {
         guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw GitHubAPIClientError.invalidResponse(message: "Enter a pull request title before saving.")
         }
-        let current = try await summary(address)
+        let current = try await pullRequest(address)
         guard current.viewerCanUpdate == true, let id = current.id else {
             throw GitHubAPIClientError.invalidResponse(message: "You cannot edit this pull request. Check your repository access on GitHub.")
         }
@@ -45,14 +66,14 @@ extension PullRequestDetailService {
         struct Variables: Encodable { let id: String; let title: String; let body: String }
         struct Result: Decodable { let updatePullRequest: Payload? }
         struct Payload: Decodable { let pullRequest: PRTextUpdate? }
-        let result: Result = try await client.graphQL(query: """
+        let result: Result = try await api.graphQL(query: """
         mutation PRText($id: ID!, $title: String!, $body: String!) {
           updatePullRequest(input: {pullRequestId: $id, title: $title, body: $body}) {
             pullRequest { id title body bodyHTML }
           }
         }
         """, variables: Variables(id: id, title: title, body: body))
-        guard let updated = result.updatePullRequest?.pullRequest, updated.id == id else { throw missingMutation() }
+        guard let updated = result.updatePullRequest?.pullRequest, updated.id == id else { throw missingPullRequestMutation() }
         return updated
     }
 }

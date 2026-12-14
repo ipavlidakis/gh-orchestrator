@@ -3,20 +3,19 @@ import Foundation
 import FoundationNetworking
 #endif
 import XCTest
-@testable import GitHubCore
+import GitHubCore
 
 extension XCTestCase {
     func makePullRequestTestClient(
         transport: any GitHubHTTPTransport,
         credentialSource: PullRequestTestCredentialSource = PullRequestTestCredentialSource()
-    ) -> URLSessionGitHubAPIClient {
-        URLSessionGitHubAPIClient(
+    ) -> GitHubClient {
+        GitHubClient(
             transport: transport,
             credentialSource: credentialSource,
             apiBaseURL: URL(string: "https://api.github.example")!,
             graphQLURL: URL(string: "https://api.github.example/graphql")!,
-            now: { Date(timeIntervalSince1970: 0) },
-            metricsRecorder: nil
+            now: { Date(timeIntervalSince1970: 0) }
         )
     }
 

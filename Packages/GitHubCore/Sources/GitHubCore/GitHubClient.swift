@@ -1,8 +1,15 @@
 import Foundation
 
-/// A GitHub client configured by its caller. The caller owns sign-in and session persistence.
+/// The entry point for GitHub operations.
+///
+/// Create a client with your dependencies, then call operations directly on it.
+/// Reuse the client across requests to reuse its credential-scoped Actions caches.
+/// Your app or CLI presents sign-in instructions and stores the returned session.
 public struct GitHubClient: Sendable {
     let api: URLSessionGitHubAPIClient
+    let now: @Sendable () -> Date
+    let actionsInsightsService: ActionsInsightsService
+    let actionsJobsEnrichmentService: ActionsJobsEnrichmentService
 
     /// Creates a client with caller-supplied endpoints, credentials, transport, and time.
     public init(
@@ -13,7 +20,7 @@ public struct GitHubClient: Sendable {
         now: @escaping @Sendable () -> Date,
         metricsRecorder: (any GitHubRequestMetricsRecording)? = nil
     ) {
-        api = URLSessionGitHubAPIClient(
+        let api = URLSessionGitHubAPIClient(
             transport: transport,
             credentialSource: credentialSource,
             apiBaseURL: apiBaseURL,
@@ -21,6 +28,10 @@ public struct GitHubClient: Sendable {
             now: now,
             metricsRecorder: metricsRecorder
         )
+        self.api = api
+        self.now = now
+        actionsInsightsService = ActionsInsightsService(client: api)
+        actionsJobsEnrichmentService = ActionsJobsEnrichmentService(client: api)
     }
 
     /// Returns the GitHub account for the credentials currently supplied by the caller.

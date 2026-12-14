@@ -4,7 +4,9 @@ Use typed, asynchronous GitHub operations from a Swift app or command-line tool.
 
 ## Overview
 
-Create a ``GitHubClient`` with the transport, credential source, endpoints, and clock your application uses. The library handles GitHub requests and decodes responses. Your application opens the browser during sign-in and stores the session GitHub returns.
+Create a ``GitHubClient`` with your transport, credential source, endpoints, and clock. Call GitHub operations directly on the client. Reuse the client across requests to reuse cached Actions job data.
+
+Your app or CLI opens the browser during sign-in, schedules polls, and stores the session GitHub returns.
 
 ## Topics
 
@@ -33,14 +35,17 @@ Create a ``GitHubClient`` with the transport, credential source, endpoints, and 
 ### Pull requests
 
 - ``PullRequestAddress``
-- ``PullRequestDetailService``
-- ``GHPullRequestSnapshotService``
+- ``GitHubClient/pullRequest(_:checksAfter:)``
+- ``GitHubClient/listPullRequestSnapshots(for:scope:queryLimits:)``
+- ``GitHubClient/pullRequestDiff(_:after:)``
+- ``GitHubClient/addPullRequestComment(pullRequestID:body:)``
 - ``PullRequestSnapshotQueryLimits``
 
 ### GitHub Actions
 
-- ``ActionsWorkflowListService``
-- ``ActionsWorkflowJobListService``
-- ``ActionsJobRetryService``
-- ``ActionsJobsEnrichmentService``
-- ``ActionsInsightsService``
+- ``GitHubClient/listWorkflows(repository:)``
+- ``GitHubClient/listWorkflowJobNames(repository:workflow:runSampleLimit:)``
+- ``GitHubClient/rerunWorkflowJob(repository:jobID:)``
+- ``GitHubClient/enrichPullRequests(from:)``
+- ``GitHubClient/loadActionsInsights(repository:workflow:jobName:period:maximumWorkflowRunCount:maximumJobPageCount:calendar:asOf:)``
+- ``ActionsInsightsDashboard``

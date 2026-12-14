@@ -2,22 +2,22 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
-@testable import GitHubCore
+import GitHubCore
 
 struct ActionsTestSupport: Sendable {
     let repository = GitHubRepository(owner: "cli", name: "cli")!
 
     func makeClient(
         transport: any GitHubHTTPTransport,
-        credentials: any GitHubCredentialSource = ActionsTestCredentialSource()
-    ) -> URLSessionGitHubAPIClient {
-        URLSessionGitHubAPIClient(
+        credentials: any GitHubCredentialSource = ActionsTestCredentialSource(),
+        now: @escaping @Sendable () -> Date = { Date(timeIntervalSince1970: 0) }
+    ) -> GitHubClient {
+        GitHubClient(
             transport: transport,
             credentialSource: credentials,
             apiBaseURL: URL(string: "https://actions-api.example.test")!,
             graphQLURL: URL(string: "https://actions-api.example.test/graphql")!,
-            now: { Date(timeIntervalSince1970: 0) },
-            metricsRecorder: nil
+            now: now
         )
     }
 

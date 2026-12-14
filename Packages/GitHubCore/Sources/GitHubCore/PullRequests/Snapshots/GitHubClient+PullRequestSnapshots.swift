@@ -1,16 +1,13 @@
-/// Discovers open pull requests through GitHub search and groups them by repository.
-public struct GHPullRequestSnapshotService: PullRequestSnapshotFetching {
-    private let client: any GitHubAPIClient
-
-    init(client: any GitHubAPIClient) {
-        self.client = client
-    }
-
-    /// Loads and deduplicates all matching pull requests, then groups them by repository.
+extension GitHubClient {
+    /// Lists open pull requests with their checks and review information, grouped by repository.
     ///
-    /// - Throws: ``PullRequestSnapshotServiceError`` if a page fails, pagination is invalid,
-    ///   or GitHub reports more than 1,000 matches.
-    public func fetchRepositorySnapshots(
+    /// The ``PullRequestScope/all`` scope searches only the supplied repositories and returns an
+    /// empty list if there are none. Authored and review-requested searches span all accessible
+    /// repositories. The supplied query limits bound each page and its nested results.
+    /// - Returns: The deduplicated results from all search pages, sorted by repository.
+    /// - Throws: ``PullRequestSnapshotServiceError`` if a page fails, pagination is invalid, or
+    ///   GitHub reports more than 1,000 matches. Cancellation propagates as a cancellation error.
+    public func listPullRequestSnapshots(
         for repositories: [GitHubRepository],
         scope: PullRequestScope,
         queryLimits: PullRequestSnapshotQueryLimits
@@ -56,7 +53,7 @@ public struct GHPullRequestSnapshotService: PullRequestSnapshotFetching {
         after cursor: String?
     ) async throws -> PullRequestSearchResponseDTO.SearchResultDTO {
         do {
-            let response: PullRequestSearchResponseDTO.SearchDataDTO = try await client.graphQL(
+            let response: PullRequestSearchResponseDTO.SearchDataDTO = try await api.graphQL(
                 query: search.document,
                 variables: search.variables(after: cursor)
             )

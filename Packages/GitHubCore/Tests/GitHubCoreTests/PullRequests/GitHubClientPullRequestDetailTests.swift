@@ -3,9 +3,9 @@ import Foundation
 import FoundationNetworking
 #endif
 import XCTest
-@testable import GitHubCore
+import GitHubCore
 
-final class PullRequestDetailServiceTests: XCTestCase {
+final class GitHubClientPullRequestDetailTests: XCTestCase {
     func testCommentDeletionRechecksOwnershipPermissionAndConfirmsEachSupportedMutation() async throws {
         for kind in ["IssueComment", "PullRequestReviewComment"] {
             for outcome in ["confirmed", "other-author", "denied", "missing", "unconfirmed", "server-error"] {
@@ -23,9 +23,9 @@ final class PullRequestDetailServiceTests: XCTestCase {
                     let token: Any = outcome == "unconfirmed" ? NSNull() : try XCTUnwrap(variables["token"] as? String)
                     return try JSONSerialization.data(withJSONObject: ["data": ["action": ["clientMutationId": token]]])
                 }
-                let service = PullRequestDetailService(client: makePullRequestTestClient(transport: transport))
+                let client = makePullRequestTestClient(transport: transport)
                 do {
-                    try await service.deleteComment(commentID: "C1")
+                    try await client.deletePullRequestComment(commentID: "C1")
                     XCTAssertEqual(outcome, "confirmed")
                 } catch {
                     XCTAssertNotEqual(outcome, "confirmed", error.localizedDescription)
@@ -39,9 +39,9 @@ final class PullRequestDetailServiceTests: XCTestCase {
     func testReviewThreadsPreserveOldSideRangesAndOutdatedLocations() async throws {
         let response = #"{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"id":"T1","path":"old.swift","line":53,"diffSide":"LEFT","startLine":50,"startDiffSide":"LEFT","originalLine":55,"isResolved":false,"isOutdated":false,"comments":{"nodes":[],"pageInfo":{"hasNextPage":false}}},{"id":"T2","path":"new.swift","line":null,"diffSide":"RIGHT","originalLine":12,"isResolved":true,"isOutdated":true,"comments":{"nodes":[],"pageInfo":{"hasNextPage":false}}}],"pageInfo":{"hasNextPage":true,"endCursor":"next-threads"}}}}}}"#
         let transport = PullRequestQueuedHTTPTransport(results: [.success(data: Data(response.utf8), response: makePullRequestTestHTTPResponse(url: "https://api.github.example/graphql", statusCode: 200))])
-        let service = PullRequestDetailService(client: makePullRequestTestClient(transport: transport))
+        let client = makePullRequestTestClient(transport: transport)
         let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/a/b/pull/1")!, host: "github.com"))
-        let page = try await service.threads(address, after: "previous-threads")
+        let page = try await client.pullRequestReviewThreads(address, after: "previous-threads")
         XCTAssertEqual(page.nodes.first?.diffSide, "LEFT")
         XCTAssertEqual(page.nodes.first?.startLine, 50)
         XCTAssertEqual(page.nodes.first?.startDiffSide, "LEFT")
@@ -57,12 +57,37 @@ final class PullRequestDetailServiceTests: XCTestCase {
         XCTAssertEqual((payload["variables"] as? [String: Any])?["after"] as? String, "previous-threads")
     }
 
+    func testReviewThreadRepliesUseThreadIDAndPageCursor() async throws {
+        let response = """
+        {"data":{"node":{"comments":{"nodes":[{
+            "id":"C1","body":"A reply","url":"https://github.com/a/b/pull/1#discussion_r1",
+            "createdAt":"2026-10-10T00:00:00Z","pullRequestReview":{"id":"R1"}
+        }],"pageInfo":{"hasNextPage":true,"endCursor":"next-replies"}}}}}
+        """
+        let transport = PullRequestQueuedHTTPTransport(results: [.success(
+            data: Data(response.utf8),
+            response: makePullRequestTestHTTPResponse(url: "https://api.github.example/graphql", statusCode: 200)
+        )])
+        let client = makePullRequestTestClient(transport: transport)
+
+        let page = try await client.reviewThreadReplies(threadID: "T1", after: "previous-replies")
+
+        XCTAssertEqual(page.nodes.first?.id, "C1")
+        XCTAssertEqual(page.nodes.first?.pullRequestReview?.id, "R1")
+        XCTAssertEqual(try page.pageInfo.nextCursor(after: "previous-replies"), "next-replies")
+        let requests = await transport.recordedRequests()
+        let body = try XCTUnwrap(requests.first?.httpBody)
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        let variables = try XCTUnwrap(payload["variables"] as? [String: String])
+        XCTAssertEqual(variables, ["id": "T1", "after": "previous-replies"])
+    }
+
     func testRevisionQueryDoesNotDeclareAnUnusedPaginationVariable() async throws {
         let current = #"{"data":{"repository":{"pullRequest":{"id":"PR1","baseRefOid":"base","headRefOid":"head"}}}}"#
         let transport = PullRequestQueuedHTTPTransport(results: [.success(data: Data(current.utf8), response: makePullRequestTestHTTPResponse(url: "https://api.github.example/graphql", statusCode: 200))])
-        let service = PullRequestDetailService(client: makePullRequestTestClient(transport: transport))
+        let client = makePullRequestTestClient(transport: transport)
         let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/a/b/pull/1")!, host: "github.com"))
-        _ = try await service.diffRevision(address)
+        _ = try await client.pullRequestDiffRevision(address)
         let requests = await transport.recordedRequests()
         let payload = try XCTUnwrap(try JSONSerialization.jsonObject(with: XCTUnwrap(requests.first?.httpBody)) as? [String: Any])
         let query = try XCTUnwrap(payload["query"] as? String)
@@ -70,24 +95,25 @@ final class PullRequestDetailServiceTests: XCTestCase {
     }
 
     func testLineCommentsEncodeOldAndNewRangesAndRefuseStaleWrites() async throws {
-        let current = #"{"data":{"repository":{"pullRequest":{"id":"PR1","baseRefOid":"base","headRefOid":"head"}}}}"#
+        let revisionJSON = #"{"id":"PR1","baseRefOid":"base","headRefOid":"head"}"#
+        let current = #"{"data":{"repository":{"pullRequest":\#(revisionJSON)}}}"#
         let confirmation = #"{"data":{"addPullRequestReview":{"pullRequestReview":{"state":"COMMENTED","comments":{"nodes":[{"id":"C1","body":"Please rename","bodyHTML":"<p>Please rename</p>","url":"https://github.com/a/b/pull/1#discussion_r1","createdAt":"2026-10-10T00:00:00Z"}]}}}}}"#
         let stale = current.replacingOccurrences(of: "\"head\"", with: "\"new-head\"")
         let responses = [current, confirmation, current, confirmation, stale, current, #"{"data":{"addPullRequestReview":null}}"#]
         let transport = PullRequestQueuedHTTPTransport(results: responses.map {
             .success(data: Data($0.utf8), response: makePullRequestTestHTTPResponse(url: "https://api.github.example/graphql", statusCode: 200))
         })
-        let service = PullRequestDetailService(client: makePullRequestTestClient(transport: transport))
+        let client = makePullRequestTestClient(transport: transport)
         let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/a/b/pull/1")!, host: "github.com"))
-        let revision = PRDiffRevision(id: "PR1", baseRefOid: "base", headRefOid: "head")
+        let revision = try JSONDecoder().decode(PRDiffRevision.self, from: Data(revisionJSON.utf8))
         let oneLine = try XCTUnwrap(PRDiffLineSelection(path: "Test.swift", start: 2, end: 2, startSide: .left, endSide: .left))
         let range = try XCTUnwrap(PRDiffLineSelection(path: "Test.swift", start: 2, end: 4, startSide: .right, endSide: .right))
         for selection in [oneLine, range] {
-            let comment = try await service.addLineComment(address, selection: selection, body: "Please rename", expected: revision)
+            let comment = try await client.addPullRequestLineComment(address, selection: selection, body: "Please rename", expected: revision)
             XCTAssertEqual(comment.id, "C1")
         }
         for message in ["changed on GitHub", "did not confirm"] {
-            do { _ = try await service.addLineComment(address, selection: range, body: "Please rename", expected: revision); XCTFail("Expected \(message)") }
+            do { _ = try await client.addPullRequestLineComment(address, selection: range, body: "Please rename", expected: revision); XCTFail("Expected \(message)") }
             catch { XCTAssertTrue(error.localizedDescription.contains(message), error.localizedDescription) }
         }
         let requests = await transport.recordedRequests()
@@ -132,10 +158,10 @@ final class PullRequestDetailServiceTests: XCTestCase {
         })
         let repository = try XCTUnwrap(GitHubRepository(owner: "a", name: "b"))
         let address = try XCTUnwrap(PullRequestAddress(repository: repository, number: 1))
-        let service = PullRequestDetailService(client: makePullRequestTestClient(transport: transport))
-        let state = try await service.diffSnapshot(address, after: nil)
+        let client = makePullRequestTestClient(transport: transport)
+        let state = try await client.pullRequestDiff(address, after: nil)
         XCTAssertTrue(try XCTUnwrap(state.files.nodes.first).isViewed)
-        let files = try await service.diffPatches(address, page: 2)
+        let files = try await client.pullRequestDiffPatches(address, page: 2)
         XCTAssertEqual(files.first?.previousFilename, "Old.swift")
         XCTAssertTrue(files.first?.patch?.contains("+new") == true)
         let requests = await transport.recordedRequests()
@@ -146,19 +172,20 @@ final class PullRequestDetailServiceTests: XCTestCase {
     }
 
     func testFileViewedWritesConfirmGitHubAndRejectStaleOrUnconfirmedState() async throws {
-        let current = #"{"data":{"repository":{"pullRequest":{"id":"PR1","baseRefOid":"base","headRefOid":"head"}}}}"#
+        let revisionJSON = #"{"id":"PR1","baseRefOid":"base","headRefOid":"head"}"#
+        let current = #"{"data":{"repository":{"pullRequest":\#(revisionJSON)}}}"#
         let confirmation = #"{"data":{"action":{"pullRequest":{"id":"PR1","baseRefOid":"base","headRefOid":"head"}}}}"#
         let stale = current.replacingOccurrences(of: "\"head\"", with: "\"new-head\"")
         let transport = PullRequestQueuedHTTPTransport(results: [current, confirmation, current, confirmation, current, #"{"data":{"action":null}}"#, stale].map {
             .success(data: Data($0.utf8), response: makePullRequestTestHTTPResponse(url: "https://api.github.example/graphql", statusCode: 200))
         })
-        let service = PullRequestDetailService(client: makePullRequestTestClient(transport: transport))
+        let client = makePullRequestTestClient(transport: transport)
         let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/a/b/pull/1")!, host: "github.com"))
-        let revision = PRDiffRevision(id: "PR1", baseRefOid: "base", headRefOid: "head")
-        try await service.setFileViewed(address, path: "Sources/Test.swift", viewed: true, expected: revision)
-        try await service.setFileViewed(address, path: "Sources/Test.swift", viewed: false, expected: revision)
+        let revision = try JSONDecoder().decode(PRDiffRevision.self, from: Data(revisionJSON.utf8))
+        try await client.setPullRequestFileViewed(address, path: "Sources/Test.swift", viewed: true, expected: revision)
+        try await client.setPullRequestFileViewed(address, path: "Sources/Test.swift", viewed: false, expected: revision)
         for message in ["did not confirm", "changed on GitHub"] {
-            do { try await service.setFileViewed(address, path: "Sources/Test.swift", viewed: true, expected: revision); XCTFail("Expected \(message)") }
+            do { try await client.setPullRequestFileViewed(address, path: "Sources/Test.swift", viewed: true, expected: revision); XCTFail("Expected \(message)") }
             catch { XCTAssertTrue(error.localizedDescription.contains(message), error.localizedDescription) }
         }
         let requests = await transport.recordedRequests()
@@ -198,15 +225,15 @@ final class PullRequestDetailServiceTests: XCTestCase {
             return query.contains("mutation PRRequestReviewers") ? mutationResponse : summaryResponse
         }
         let credentials = PullRequestTestCredentialSource(session: GitHubSession(accessToken: "repo-only-token", tokenType: "bearer", scopes: ["repo"]))
-        let service = PullRequestDetailService(client: makePullRequestTestClient(transport: transport, credentialSource: credentials))
-        let loaded = try await service.summary(address)
+        let client = makePullRequestTestClient(transport: transport, credentialSource: credentials)
+        let loaded = try await client.pullRequest(address)
         XCTAssertEqual(loaded.title, "PR")
         XCTAssertEqual(loaded.viewerCanUpdate, true)
         XCTAssertEqual(loaded.reviewRequests?.nodes.map(\.id), ["RR-team", "RR-user"])
         XCTAssertEqual(loaded.reviewRequests?.nodes.first?.isTeam, true)
         XCTAssertNil(loaded.reviewRequests?.nodes.first?.requestedReviewer)
         XCTAssertEqual(loaded.reviewRequests?.nodes.last?.requestedReviewer?.login, "morgan")
-        let confirmed = try await service.requestReviewers(address, userIDs: ["U1"])
+        let confirmed = try await client.requestPullRequestReviewers(address, userIDs: ["U1"])
         XCTAssertEqual(confirmed.id, "PR1")
         XCTAssertEqual(confirmed.reviewRequests.nodes.map(\.id), ["RR-team", "RR-user"])
         XCTAssertEqual(confirmed.reviewRequests.nodes.first?.isTeam, true)
@@ -225,15 +252,15 @@ final class PullRequestDetailServiceTests: XCTestCase {
             textSummaryResponse(),
             #"{"data":{"updatePullRequest":null}}"#
         ].map { .success(data: Data($0.utf8), response: makePullRequestTestHTTPResponse(url: "https://api.github.example/graphql", statusCode: 200)) })
-        let service = PullRequestDetailService(client: makePullRequestTestClient(transport: transport))
-        let result = try await service.updateText(address, title: "Updated 👩‍💻", body: "- [x] Ship\r\n", expectedTitle: "PR", expectedBody: "Original")
+        let client = makePullRequestTestClient(transport: transport)
+        let result = try await client.updatePullRequestText(address, title: "Updated 👩‍💻", body: "- [x] Ship\r\n", expectedTitle: "PR", expectedBody: "Original")
         XCTAssertEqual(result.title, "Updated 👩‍💻")
         XCTAssertEqual(result.bodyHTML, "<p>Saved</p>")
         for expected in ["changed on GitHub", "changed on GitHub", "cannot edit", "did not confirm"] {
-            do { _ = try await service.updateText(address, title: "Updated", body: "Draft", expectedTitle: "PR", expectedBody: "Original"); XCTFail("Expected \(expected)") }
+            do { _ = try await client.updatePullRequestText(address, title: "Updated", body: "Draft", expectedTitle: "PR", expectedBody: "Original"); XCTFail("Expected \(expected)") }
             catch { XCTAssertTrue(error.localizedDescription.contains(expected), error.localizedDescription) }
         }
-        do { _ = try await service.updateText(address, title: "  ", body: "Draft", expectedTitle: "PR", expectedBody: "Original"); XCTFail("Empty title must be rejected") }
+        do { _ = try await client.updatePullRequestText(address, title: "  ", body: "Draft", expectedTitle: "PR", expectedBody: "Original"); XCTFail("Empty title must be rejected") }
         catch { XCTAssertTrue(error.localizedDescription.contains("Enter a pull request title")) }
         let requests = await transport.recordedRequests()
         XCTAssertEqual(requests.count, 7, "Stale fields, access denial and blank titles never mutate")
@@ -256,18 +283,18 @@ final class PullRequestDetailServiceTests: XCTestCase {
             #"{"data":{"requestReviews":null}}"#
         ]
         let transport = PullRequestQueuedHTTPTransport(results: responses.map { .success(data: Data($0.utf8), response: makePullRequestTestHTTPResponse(url: "https://api.github.example/graphql", statusCode: 200)) })
-        let service = PullRequestDetailService(client: makePullRequestTestClient(transport: transport))
-        let first = try await service.reviewers(address, query: "mor", after: nil)
+        let client = makePullRequestTestClient(transport: transport)
+        let first = try await client.searchPullRequestReviewers(address, query: "mor", after: nil)
         XCTAssertEqual(first.nodes.first?.login, "morgan")
-        let next = try await service.reviewers(address, query: "mor", after: first.pageInfo.nextCursor())
+        let next = try await client.searchPullRequestReviewers(address, query: "mor", after: first.pageInfo.nextCursor())
         XCTAssertEqual(next.nodes.first?.login, "sam")
         XCTAssertNil(try next.pageInfo.nextCursor())
-        let added = try await service.requestReviewers(address, userIDs: ["U1"])
+        let added = try await client.requestPullRequestReviewers(address, userIDs: ["U1"])
         XCTAssertEqual(added.reviewRequests.nodes.first?.id, "RR-team")
         XCTAssertEqual(added.reviewRequests.nodes.first?.isTeam, true)
         XCTAssertEqual(added.reviewRequests.nodes.compactMap { $0.requestedReviewer?.login }, ["morgan"])
         for expected in ["cannot request reviewers", "did not confirm"] {
-            do { _ = try await service.requestReviewers(address, userIDs: ["U1"]); XCTFail("Expected \(expected)") }
+            do { _ = try await client.requestPullRequestReviewers(address, userIDs: ["U1"]); XCTFail("Expected \(expected)") }
             catch { XCTAssertTrue(error.localizedDescription.contains(expected), error.localizedDescription) }
         }
         let requests = await transport.recordedRequests()
@@ -308,8 +335,8 @@ final class PullRequestDetailServiceTests: XCTestCase {
                 let transport = PullRequestQueuedHTTPTransport(results: try [mergeSummaryResponse(overrides: overrides), mutation].map {
                     .success(data: Data($0.utf8), response: makePullRequestTestHTTPResponse(url: "https://api.github.example/graphql", statusCode: 200))
                 })
-                let service = PullRequestDetailService(client: makePullRequestTestClient(transport: transport))
-                let result = try await service.merge(address, request: PRMergeRequest(method: method, action: action, expectedHeadOID: "head1", expectedBaseRefName: "main", bypassRules: action == .merge))
+                let client = makePullRequestTestClient(transport: transport)
+                let result = try await client.mergePullRequest(address, request: PRMergeRequest(method: method, action: action, expectedHeadOID: "head1", expectedBaseRefName: "main", bypassRules: action == .merge))
                 XCTAssertEqual(result.state, action == .merge ? "MERGED" : "OPEN")
                 XCTAssertEqual(result.autoMergeRequest?.mergeMethod, action == .enableAutoMerge ? method : nil)
                 let requests = await transport.recordedRequests()
@@ -336,9 +363,9 @@ final class PullRequestDetailServiceTests: XCTestCase {
         for (overrides, bypass, confirmation) in denied.map({ ($0, false, "") }) + [(["mergeStateStatus": "BLOCKED"], true, ""), ([:], false, #"{"data":{"action":{"pullRequest":{"id":"PR1","state":"OPEN","autoMergeRequest":null}}}}"#), ([:], false, #"{"errors":[{"message":"Merging is blocked"}]}"#)] {
             let responses = [try mergeSummaryResponse(overrides: overrides)] + (confirmation.isEmpty ? [] : [confirmation])
             let transport = PullRequestQueuedHTTPTransport(results: responses.map { .success(data: Data($0.utf8), response: makePullRequestTestHTTPResponse(url: "https://api.github.example/graphql", statusCode: 200)) })
-            let service = PullRequestDetailService(client: makePullRequestTestClient(transport: transport))
+            let client = makePullRequestTestClient(transport: transport)
             do {
-                _ = try await service.merge(address, request: PRMergeRequest(method: .squash, action: .merge, expectedHeadOID: "head1", expectedBaseRefName: "main", bypassRules: bypass))
+                _ = try await client.mergePullRequest(address, request: PRMergeRequest(method: .squash, action: .merge, expectedHeadOID: "head1", expectedBaseRefName: "main", bypassRules: bypass))
                 XCTFail("Unsafe or unconfirmed merge must fail: \(overrides)")
             } catch {}
             let requests = await transport.recordedRequests()
@@ -367,12 +394,12 @@ final class PullRequestDetailServiceTests: XCTestCase {
         let transport = PullRequestQueuedHTTPTransport(results: try [response(body, canUpdate: true), confirmation, response(body + "Elsewhere", canUpdate: true), response(body, canUpdate: false), response(body, canUpdate: true), #"{"data":{"updatePullRequest":null}}"#].map {
             .success(data: Data($0.utf8), response: makePullRequestTestHTTPResponse(url: "https://api.github.example/graphql", statusCode: 200))
         })
-        let service = PullRequestDetailService(client: makePullRequestTestClient(transport: transport))
-        let updated = try await service.setDescriptionTask(address, offset: offset, checked: true, expectedBody: body)
+        let client = makePullRequestTestClient(transport: transport)
+        let updated = try await client.setPullRequestDescriptionTask(address, offset: offset, checked: true, expectedBody: body)
         XCTAssertEqual(updated.body, updatedBody)
         XCTAssertEqual(updated.bodyHTML, "<p>Saved by GitHub</p>")
         for expectedError in ["changed on GitHub", "cannot edit", "did not confirm"] {
-            do { _ = try await service.setDescriptionTask(address, offset: offset, checked: true, expectedBody: body); XCTFail("Expected \(expectedError)") }
+            do { _ = try await client.setPullRequestDescriptionTask(address, offset: offset, checked: true, expectedBody: body); XCTFail("Expected \(expectedError)") }
             catch { XCTAssertTrue(error.localizedDescription.contains(expectedError), error.localizedDescription) }
         }
         let requests = await transport.recordedRequests()
@@ -402,13 +429,13 @@ final class PullRequestDetailServiceTests: XCTestCase {
         let transport = PullRequestQueuedHTTPTransport(results: [first, second].map {
             .success(data: Data($0.utf8), response: makePullRequestTestHTTPResponse(url: "https://api.github.example/graphql", statusCode: 200))
         })
-        let service = PullRequestDetailService(client: makePullRequestTestClient(transport: transport))
+        let client = makePullRequestTestClient(transport: transport)
         let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/a/b/pull/1")!, host: "github.com"))
-        let page1 = try await service.activity(address, after: nil)
+        let page1 = try await client.pullRequestActivity(address, after: nil)
         XCTAssertEqual(page1.nodes.map(\.id), ["C1"])
         XCTAssertNil(page1.nodes[0].author)
         XCTAssertEqual(page1.nodes[0].bodyHTML, "<p><strong>hello</strong></p>")
-        let page2 = try await service.activity(address, after: page1.pageInfo.nextCursor())
+        let page2 = try await client.pullRequestActivity(address, after: page1.pageInfo.nextCursor())
         XCTAssertEqual(page2.nodes[0].body, "Fix startup")
         XCTAssertNil(page2.nodes[0].bodyHTML)
         XCTAssertNil(try page2.pageInfo.nextCursor())
@@ -438,16 +465,16 @@ final class PullRequestDetailServiceTests: XCTestCase {
         let transport = PullRequestQueuedHTTPTransport(results: results.map {
             .success(data: Data($0.utf8), response: makePullRequestTestHTTPResponse(url: "https://api.github.example/graphql", statusCode: 200))
         })
-        let service = PullRequestDetailService(client: makePullRequestTestClient(transport: transport))
+        let client = makePullRequestTestClient(transport: transport)
         let body = "Keep `code`, \"quotes\" and\nnewlines. 👍🏽 👩‍💻 🇬🇷 👨‍👩‍👧‍👦 :rocket:"
-        let posted = try await service.addComment(pullRequestID: "PR1", body: body)
-        let reply = try await service.reply(threadID: "T1", body: body)
+        let posted = try await client.addPullRequestComment(pullRequestID: "PR1", body: body)
+        let reply = try await client.replyToReviewThread(threadID: "T1", body: body)
         XCTAssertEqual(posted.bodyHTML, "<p>New comment</p>")
         XCTAssertEqual(reply.author?.url?.absoluteString, "https://github.com/alex")
         XCTAssertNil(posted.pullRequestReview)
         XCTAssertEqual(reply.pullRequestReview?.id, "R1")
-        let resolved = try await service.setResolved(threadID: "T1", resolved: true)
-        let reopened = try await service.setResolved(threadID: "T1", resolved: false)
+        let resolved = try await client.setReviewThreadResolved(threadID: "T1", resolved: true)
+        let reopened = try await client.setReviewThreadResolved(threadID: "T1", resolved: false)
         XCTAssertTrue(resolved.isResolved)
         XCTAssertTrue(resolved.viewerCanUnresolve)
         XCTAssertFalse(reopened.isResolved)
@@ -470,10 +497,10 @@ final class PullRequestDetailServiceTests: XCTestCase {
             .success(data: Data(#"{"data":{"addPullRequestReviewThreadReply":null}}"#.utf8), response: makePullRequestTestHTTPResponse(url: "https://api.github.example/graphql", statusCode: 200)),
             .success(data: Data(#"{"errors":[{"message":"Not permitted"}]}"#.utf8), response: makePullRequestTestHTTPResponse(url: "https://api.github.example/graphql", statusCode: 200))
         ])
-        let service = PullRequestDetailService(client: makePullRequestTestClient(transport: transport))
-        do { _ = try await service.reply(threadID: "T1", body: "Reply"); XCTFail("Missing confirmation must fail") }
+        let client = makePullRequestTestClient(transport: transport)
+        do { _ = try await client.replyToReviewThread(threadID: "T1", body: "Reply"); XCTFail("Missing confirmation must fail") }
         catch { XCTAssertTrue(error.localizedDescription.contains("did not confirm")) }
-        do { _ = try await service.setResolved(threadID: "T1", resolved: true); XCTFail("Denied resolution must fail") }
+        do { _ = try await client.setReviewThreadResolved(threadID: "T1", resolved: true); XCTFail("Denied resolution must fail") }
         catch { XCTAssertTrue(error.localizedDescription.contains("Not permitted")) }
         let requests = await transport.recordedRequests()
         XCTAssertEqual(requests.count, 2, "Writes must not automatically retry")
@@ -484,16 +511,16 @@ final class PullRequestDetailServiceTests: XCTestCase {
         let removed = added.replacingOccurrences(of: "\"viewerHasReacted\":true", with: "\"viewerHasReacted\":false").replacingOccurrences(of: "\"totalCount\":3", with: "\"totalCount\":2")
         let responses = [added, removed, added.replacingOccurrences(of: "\"C1\"", with: "\"another-comment\""), #"{"errors":[{"message":"Not permitted"}]}"#]
         let transport = PullRequestQueuedHTTPTransport(results: responses.map { .success(data: Data($0.utf8), response: makePullRequestTestHTTPResponse(url: "https://api.github.example/graphql", statusCode: 200)) })
-        let service = PullRequestDetailService(client: makePullRequestTestClient(transport: transport))
-        let first = try await service.setReaction(subjectID: "C1", content: .heart, added: true)
-        let second = try await service.setReaction(subjectID: "C1", content: .heart, added: false)
+        let client = makePullRequestTestClient(transport: transport)
+        let first = try await client.setPullRequestReaction(subjectID: "C1", content: .heart, added: true)
+        let second = try await client.setPullRequestReaction(subjectID: "C1", content: .heart, added: false)
         XCTAssertEqual(first.reactionGroups.first?.reactors.totalCount, 3)
         XCTAssertEqual(first.reactionGroups.first?.viewerHasReacted, true)
         XCTAssertEqual(second.reactionGroups.first?.viewerHasReacted, false)
         XCTAssertEqual(second.reactionGroups.first?.reactors.totalCount, 2)
-        do { _ = try await service.setReaction(subjectID: "C1", content: .heart, added: true); XCTFail("Wrong subject confirmation must fail") }
+        do { _ = try await client.setPullRequestReaction(subjectID: "C1", content: .heart, added: true); XCTFail("Wrong subject confirmation must fail") }
         catch { XCTAssertTrue(error.localizedDescription.contains("did not confirm")) }
-        do { _ = try await service.setReaction(subjectID: "C1", content: .heart, added: true); XCTFail("Denied action must fail") }
+        do { _ = try await client.setPullRequestReaction(subjectID: "C1", content: .heart, added: true); XCTFail("Denied action must fail") }
         catch { XCTAssertTrue(error.localizedDescription.contains("Not permitted")) }
         let requests = await transport.recordedRequests()
         XCTAssertEqual(requests.count, 4, "Reaction writes must not automatically retry")

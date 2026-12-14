@@ -84,6 +84,14 @@ Each estimate is for one engineer. Land each phase after its acceptance checks p
 - verification: DocC built with warnings treated as errors. All 77 GitHubCore tests and 131 existing core tests passed. A standalone CLI built against a copy of GitHubCore and read `cli/cli#13152` with a fixture transport. Tuist generation and the macOS app build passed. Swift symbol graphs confirmed the same 645 public declarations.
 - review: The review confirmed public compatibility. The package now documents which Actions reads use the caller's page limits. Pull request models live with the pull request operations. The two public static helpers retain their existing call syntax.
 
+### GC03: Make GitHubClient the public facade
+
+- status: `done`
+- owner: `codex-main`
+- scope: Put GitHub operations directly on `GitHubClient`. Keep request, response, and dependency types public. Keep services and caches inside the package and preserve operation behavior.
+- verification: All 80 GitHubCore tests and 131 existing core tests passed. DocC built with warnings treated as errors. A separate CLI built against a copy of the package and used one client to read pull requests, workflows, and a public release with fixture responses. Tuist generation and the macOS app build passed.
+- review: Verified that the client exposes the existing operations directly. The Actions tests cover account switches, different page limits on the same client, and a retry after an incomplete GraphQL job response.
+
 ### Roadmap
 
 1. **Build GitHubCore independently.** Add GitHub behavior and its tests to the new package. Leave the app on its current implementation. Prove the package builds outside this repository. Update the repo contract to document both packages during the transition.

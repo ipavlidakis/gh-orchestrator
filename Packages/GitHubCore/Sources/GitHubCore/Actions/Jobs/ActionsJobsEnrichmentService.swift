@@ -1,7 +1,6 @@
 import Foundation
 
-/// Combines pull request snapshots with the jobs of their GitHub Actions workflow runs.
-public struct ActionsJobsEnrichmentService: Sendable {
+struct ActionsJobsEnrichmentService: Sendable {
     private let client: URLSessionGitHubAPIClient
     private let jobsCaches = CredentialCache<ActionsEnrichmentJobLoader.Cache>()
 
@@ -9,12 +8,7 @@ public struct ActionsJobsEnrichmentService: Sendable {
         self.client = client
     }
 
-    /// Returns enriched pull requests in snapshot order.
-    ///
-    /// Each workflow run's jobs are loaded once per call. Completed job lists may be reused while
-    /// their check snapshots and credential session still match. Throws if a required job list
-    /// cannot be loaded. Task cancellation propagates.
-    public func buildPullRequestItems(
+    func enrichPullRequests(
         from snapshots: [RepositoryPullRequestSnapshot]
     ) async throws -> [PullRequestItem] {
         let pullRequests = snapshots.flatMap(\.pullRequests)

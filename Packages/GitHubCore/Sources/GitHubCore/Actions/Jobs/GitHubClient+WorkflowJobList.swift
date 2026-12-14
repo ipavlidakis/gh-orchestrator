@@ -1,33 +1,25 @@
 import Foundation
 
-/// Discovers job names by sampling runs of a GitHub Actions workflow.
-public struct ActionsWorkflowJobListService: Sendable {
-    private let client: any GitHubAPIClient
-    private let runSampleLimit: Int
-
-    init(
-        client: any GitHubAPIClient,
-        runSampleLimit: Int
-    ) {
-        self.client = client
-        self.runSampleLimit = max(runSampleLimit, 1)
-    }
-
+public extension GitHubClient {
     /// Returns the unique job names found in the sampled workflow runs.
     ///
-    /// Names are trimmed, deduplicated case-insensitively, and sorted for display. Task cancellation propagates.
-    public func listJobNames(
+    /// The sample uses the first workflow run page and treats limits below one as one.
+    /// Names are trimmed, deduplicated case-insensitively, and sorted for display.
+    /// Throws `ActionsWorkflowJobListError` on a failed request or invalid response. Task cancellation propagates.
+    func listWorkflowJobNames(
         repository: GitHubRepository,
-        workflow: ActionsWorkflowItem
+        workflow: ActionsWorkflowItem,
+        runSampleLimit: Int
     ) async throws -> [String] {
         do {
-            let runsResponse: ActionsWorkflowRunsResponseDTO = try await client.get(
+            let runsResponse: ActionsWorkflowRunsResponseDTO = try await api.get(
                 "/repos/\(repository.fullName)/actions/workflows/\(workflow.id)/runs"
             )
 
-            let runIDs = runsResponse.workflowRuns.prefix(runSampleLimit).map(\.id)
+            let runIDs = runsResponse.workflowRuns.prefix(max(runSampleLimit, 1)).map(\.id)
+            let jobs = WorkflowRunJobs(client: api)
             let jobNamesByRun = try await BoundedConcurrency().map(runIDs) { runID in
-                try await WorkflowRunJobs(client: client).load(repository: repository, runID: runID).map(\.name)
+                try await jobs.load(repository: repository, runID: runID).map(\.name)
             }
 
             return normalizedJobNames(jobNamesByRun.flatMap { $0 })

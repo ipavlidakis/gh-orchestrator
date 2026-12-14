@@ -1,4 +1,4 @@
-@testable import GitHubCore
+import GitHubCore
 
 struct PullRequestTestCredentialSource: GitHubCredentialSource {
     let session: GitHubSession

@@ -3,9 +3,9 @@ import Foundation
 import FoundationNetworking
 #endif
 import XCTest
-@testable import GitHubCore
+import GitHubCore
 
-final class ActionsJobRetryServiceTests: XCTestCase {
+final class ActionsJobRetryTests: XCTestCase {
     private let support = ActionsTestSupport()
 
     func testRerunJobSendsOnePostForTheRequestedJob() async throws {
@@ -13,9 +13,9 @@ final class ActionsJobRetryServiceTests: XCTestCase {
         let transport = StubActionsHTTPTransport(results: [
             .success(data: Data(), response: support.httpResponse(url: url, statusCode: 201))
         ])
-        let service = ActionsJobRetryService(client: support.makeClient(transport: transport))
+        let client = support.makeClient(transport: transport)
 
-        try await service.rerunJob(repository: support.repository, jobID: 42)
+        try await client.rerunWorkflowJob(repository: support.repository, jobID: 42)
 
         let requests = await transport.recordedRequests()
         XCTAssertEqual(requests.map(\.httpMethod), ["POST"])
@@ -30,10 +30,10 @@ final class ActionsJobRetryServiceTests: XCTestCase {
                 response: support.httpResponse(url: url, statusCode: 403)
             )
         ])
-        let service = ActionsJobRetryService(client: support.makeClient(transport: transport))
+        let client = support.makeClient(transport: transport)
 
         do {
-            try await service.rerunJob(repository: support.repository, jobID: 42)
+            try await client.rerunWorkflowJob(repository: support.repository, jobID: 42)
             XCTFail("Expected rerun to fail")
         } catch ActionsJobRetryError.rerunFailed(let repository, let jobID, let message, let underlying) {
             XCTAssertEqual(underlying, .requestFailed(statusCode: 403, message: "Resource not accessible"))

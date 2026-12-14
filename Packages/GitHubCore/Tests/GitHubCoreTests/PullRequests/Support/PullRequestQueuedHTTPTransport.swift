@@ -2,7 +2,7 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
-@testable import GitHubCore
+import GitHubCore
 
 actor PullRequestQueuedHTTPTransport: GitHubHTTPTransport {
     enum Result {

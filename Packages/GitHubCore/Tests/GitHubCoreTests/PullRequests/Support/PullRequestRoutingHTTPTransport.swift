@@ -2,7 +2,7 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
-@testable import GitHubCore
+import GitHubCore
 
 /// Answers each request from a handler, so tests stay deterministic when requests run concurrently.
 actor PullRequestRoutingHTTPTransport: GitHubHTTPTransport {

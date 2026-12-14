@@ -51,13 +51,13 @@ struct ActionsInsightsJobLoader {
         let batchResults = try await BoundedConcurrency().map(batches, limit: 4) { indexes in
             let nodeIDs = indexes.compactMap { runs[$0].nodeID }
             let fetches = try await ActionsInsightsJobBatchLoader(client: client).load(nodeIDs: nodeIDs)
-            for (index, fetch) in zip(indexes, fetches) {
-                await jobsCache.store(fetch, for: self.cacheKey(repository: repository, run: runs[index]))
+            for (index, fetch) in zip(indexes, fetches) where fetch.canCache {
+                await jobsCache.store(fetch.result, for: self.cacheKey(repository: repository, run: runs[index]))
             }
             return Array(zip(indexes, fetches))
         }
         for (index, fetch) in batchResults.joined() {
-            results[index] = fetch
+            results[index] = fetch.result
         }
 
         let restResults = try await BoundedConcurrency().map(restIndexes) { index in
@@ -71,13 +71,14 @@ struct ActionsInsightsJobLoader {
         return results.compactMap { $0 }
     }
 
-    /// Completed runs only change when re-run, which bumps `updated_at`, so
-    /// `(run id, completedAt)` identifies an immutable job list.
+    /// Rerunning a completed workflow bumps `updated_at`. Each REST page limit identifies
+    /// a distinct result for the run, including its fetch-limit indicator.
     private func cacheKey(repository: GitHubRepository, run: ActionsInsightsWorkflowRunLoader.Run) -> Cache.Key {
         Cache.Key(
             repository: repository.fullName.lowercased(),
             runID: run.id,
-            completedAt: run.record.completedAt
+            completedAt: run.record.completedAt,
+            source: run.nodeID.map(Cache.Key.Source.graphQL) ?? .rest(maximumPageCount: maximumJobPageCount)
         )
     }
 
@@ -126,6 +127,12 @@ struct ActionsInsightsJobLoader {
             let repository: String
             let runID: Int
             let completedAt: Date
+            let source: Source
+
+            enum Source: Hashable, Sendable {
+                case graphQL(nodeID: String)
+                case rest(maximumPageCount: Int)
+            }
         }
 
         private let maximumEntryCount = 5_000
@@ -136,7 +143,7 @@ struct ActionsInsightsJobLoader {
         }
 
         func store(_ fetch: ActionsInsightsJobResult, for key: Key) {
-            if entries.count >= maximumEntryCount {
+            if entries.count >= maximumEntryCount, entries[key] == nil {
                 entries.removeAll(keepingCapacity: true)
             }
 

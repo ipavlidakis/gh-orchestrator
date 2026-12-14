@@ -1,7 +1,13 @@
-extension PullRequestDetailService {
-    /// Merges the pull request or changes auto-merge after rechecking the expected refs and viewer permissions.
-    public func merge(_ address: PullRequestAddress, request: PRMergeRequest) async throws -> PRMergeUpdate {
-        let current = try await summary(address)
+extension GitHubClient {
+    /// Merges the pull request or enables or disables auto-merge as specified by the request.
+    ///
+    /// Supply the last reviewed head commit and base branch with the request. The client
+    /// rechecks both and verifies that the merge method and viewer permissions allow the action.
+    /// - Returns: The resulting merge or auto-merge state confirmed by GitHub.
+    /// - Throws: ``GitHubAPIClientError`` if the pull request changed, the action is unavailable,
+    ///   or GitHub rejects or fails to confirm the action.
+    public func mergePullRequest(_ address: PullRequestAddress, request: PRMergeRequest) async throws -> PRMergeUpdate {
+        let current = try await pullRequest(address)
         guard let id = current.id, !id.isEmpty, !request.expectedHeadOID.isEmpty, current.headRefOid == request.expectedHeadOID, current.baseRefName == request.expectedBaseRefName else {
             throw GitHubAPIClientError.invalidResponse(message: "The pull request head or base branch changed. Refresh and review it before confirming again.")
         }
@@ -23,19 +29,19 @@ extension PullRequestDetailService {
         struct Result: Decodable { let action: Payload? }
         struct Payload: Decodable { let pullRequest: PRMergeUpdate? }
         let disabling = request.action == .disableAutoMerge
-        let result: Result = try await client.graphQL(query: """
+        let result: Result = try await api.graphQL(query: """
         mutation PRMerge($input: \(inputType)!) {
           action: \(mutation)(input: $input) { pullRequest { id state autoMergeRequest { mergeMethod } } }
         }
         """, variables: Variables(input: Input(pullRequestId: id, mergeMethod: disabling ? nil : request.method, expectedHeadOid: disabling ? nil : request.expectedHeadOID)))
-        guard let updated = result.action?.pullRequest, updated.id == id else { throw missingMutation() }
+        guard let updated = result.action?.pullRequest, updated.id == id else { throw missingPullRequestMutation() }
         let confirmed: Bool
         switch request.action {
         case .merge: confirmed = updated.state == "MERGED"
         case .enableAutoMerge: confirmed = updated.state == "MERGED" || (updated.state == "OPEN" && updated.autoMergeRequest?.mergeMethod == request.method)
         case .disableAutoMerge: confirmed = updated.state == "OPEN" && updated.autoMergeRequest == nil
         }
-        guard confirmed else { throw missingMutation() }
+        guard confirmed else { throw missingPullRequestMutation() }
         return updated
     }
 }
