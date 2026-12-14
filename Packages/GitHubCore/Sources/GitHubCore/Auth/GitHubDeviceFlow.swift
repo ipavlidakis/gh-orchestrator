@@ -14,7 +14,9 @@ struct GitHubDeviceFlow: Sendable {
             clientID: configuration.clientID,
             scopes: configuration.scopes
         )
-        return try await postOAuthForm(deviceRequest.encodedForm(), to: configuration.deviceCodeURL)
+        return try await postOAuthForm(
+            deviceRequest.encodedForm(), to: configuration.deviceCodeURL, operation: "startDeviceAuthorization"
+        )
     }
 
     func pollDeviceAuthorization(
@@ -28,7 +30,8 @@ struct GitHubDeviceFlow: Sendable {
         )
         let tokenResponse: GitHubTokenExchangeResponse = try await postOAuthForm(
             pollRequest.encodedForm(),
-            to: configuration.accessTokenURL
+            to: configuration.accessTokenURL,
+            operation: "pollDeviceAuthorization"
         )
 
         if let errorCode = tokenResponse.error?.trimmingCharacters(in: .whitespacesAndNewlines), !errorCode.isEmpty {
@@ -40,14 +43,16 @@ struct GitHubDeviceFlow: Sendable {
         return .success(session.withUsername(user.login))
     }
 
-    private func postOAuthForm<Response: Decodable>(_ form: Data, to url: URL) async throws -> Response {
+    private func postOAuthForm<Response: Decodable>(
+        _ form: Data, to url: URL, operation: String
+    ) async throws -> Response {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
         request.httpBody = form
 
-        return try await executor.response(for: request, failureContext: "GitHub OAuth token exchange")
+        return try await executor.response(for: request, operation: operation, failureContext: "GitHub OAuth token exchange")
     }
 
     private func pollResult(

@@ -8,7 +8,7 @@ import XCTest
 @MainActor
 struct GitHubAPIFixture {
     func makeClient(
-        transport: Transport,
+        transport: any GitHubHTTPTransport,
         credentials: Credentials = Credentials(
             result: .success(GitHubSession(accessToken: "stored-token", tokenType: " bearer "))
         ),

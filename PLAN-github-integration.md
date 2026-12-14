@@ -1,6 +1,52 @@
 # GitHub integration plan
 
-## Recommendation
+## Milestone 1 delivery plan
+
+### GC08: Review and sequence the GitHub integration milestone
+
+- status: `done`
+- owner: `project-lead`
+- Scope: review the current app and T3 Code, agree on measurable acceptance checks, file milestone issues, and assign the first independent tasks.
+- Verification: Reviewed `f9792bb18ee3` against pinned T3 Code source and incorporated an independent plan review. All 83 GitHubCore and 127 GHOrchestratorCore tests passed. Filed ten issues with explicit dependencies in milestone 1 and delegated #9 and #10 in separate checkouts at the same base. Performance measurement starts in #9.
+
+The app already uses a single Swift `GitHubClient`. PRs #5 and #6 established the standalone package, #7 added the project skills, and #8 moved the app onto the package and preserved accessible PRs when GitHub denies some search rows. This review starts from GH Orchestrator `f9792bb18ee3` and [T3 Code `a580c0957805`](https://github.com/pingdotgg/t3code/commit/a580c0957805a138ad32e9e5d55495ed72406770). The comparison covers repository source. Live app latency and API cost still need measurement.
+
+### Decision log
+
+- 2026-12-14. Keep one direct Swift client, the current device flow and Keychain selection, and the existing dashboard and notification schedules. Apply T3 Code's narrow reads, resource-specific freshness, and write reconciliation within those boundaries. The production app continues to run locally without a companion service.
+- 2026-12-14. Treat request count, response payload bytes, GraphQL points, and time to useful content as separate measures. Capture the existing workload before changing production behavior. Use deterministic request and correctness checks for CI and repeat latency comparisons on the same host and workload.
+- 2026-12-14. Publish milestone PRs as `ipavlidakis-bot`. The project lead reviews the actual PR diff and approves the verified head as `ipavlidakis`. Each issue has one owner and a separate checkout. The lead schedules overlapping changes and records the verified base, head, and results before approval.
+
+### Findings at the current base
+
+| Surface | GH Orchestrator | Behavior to adopt |
+| --- | --- | --- |
+| Dashboard | Global search includes nested comments and check contexts. `LiveDashboardDataSource` waits for job enrichment before returning rows. Existing disclosure controls infer availability from loaded detail arrays. | Use narrow search rows and a check verdict. Represent available, loading, and empty detail explicitly. Load selected details on demand. Preserve partial-access warnings, filters, ordering and the visible review and merge states. [T3 listing query](https://github.com/pingdotgg/t3code/blob/a580c0957805a138ad32e9e5d55495ed72406770/packages/source-control-github/src/server/pullRequestListings.graphql) |
+| Read policy | GitHubCore has credential-scoped Actions caches and advances job pages using the total count or page size. The common executor treats 304 as a failure and drops retry headers before operation-level policy can use them. | Share identical in-flight reads. Add conditional REST reads for supported resources and isolate results by host, credentials, representation, and inputs. Back off when GitHub asks. [T3 conditional checks](https://github.com/pingdotgg/t3code/blob/a580c0957805a138ad32e9e5d55495ed72406770/packages/source-control-github/src/server/gitHubConditionalChecks.ts) |
+| Notifications | The monitor polls enabled repositories with the rich dashboard loader and uses a single refresh result. A failed fetch keeps the full previous baseline. Delivery authorization can suspend after the generation check. | Fetch only enabled signals, batch within limits, and advance complete baselines per repository and signal. Recheck account and settings before delivery. Refresh same-head changes and periodically reconcile signals that abbreviated reads can miss. [T3 watch planning](https://github.com/pingdotgg/t3code/blob/a580c0957805a138ad32e9e5d55495ed72406770/apps/server/src/orchestration-v2/PullRequestWatchReactor.ts) |
+| PR viewer | Opening Conversation starts the file and patch pipeline. Refresh can restart it after a visit to Files changed. Check pagination can request the whole summary again. | Load patch data on demand and preserve deep links and last-good Conversation. Share bounded reads by revision. Load checks independently. [T3 PR API](https://github.com/pingdotgg/t3code/blob/a580c0957805a138ad32e9e5d55495ed72406770/packages/source-control-github/src/server/GitHubPullRequestApi.ts) |
+| PR and Actions writes | The app supports edits, discussion actions, reviewer requests, line comments, viewed state, merges, and job reruns. Its per-action refresh behavior varies. Formal PR review submission, ready/draft and close/reopen, editable comments, and native check logs remain parity gaps. | Reconcile only the views affected by a write. Bind reviews to the displayed head and preserve drafts on rejection. Add native actions where GitHub reports permission. [T3 PR service](https://github.com/pingdotgg/t3code/blob/a580c0957805a138ad32e9e5d55495ed72406770/apps/server/src/pullRequest/PullRequestService.ts) |
+
+### Delivery order and ownership
+
+| Work | Depends on | Acceptance |
+| --- | --- | --- |
+| [Request metrics and repeatable baseline](https://github.com/ipavlidakis/gh-orchestrator/issues/9) | Current main | Name operations and measure transport duration, decoded payload bytes and quota independently. Measure cold and warm dashboard, quiet and changed notification polls, Conversation and expanded Files and Actions. Cover 100 PRs and a long job collection. Fixture results are repeatable and scrubbed. Report live observations separately. |
+| [Shared reads and rate-limit policy](https://github.com/ipavlidakis/gh-orchestrator/issues/11) | #9 | At most one outbound read per identical in-flight key. Cancellation of one subscriber preserves another. Exercise account changes, late responses, forced refresh, bounded cache, authorized 200/304, missing validators, forbidden 403, quota 403/429, and GraphQL rate-limit responses. Never automatically replay writes. |
+| [Lightweight dashboard and expanded details](https://github.com/ipavlidakis/gh-orchestrator/issues/12) | #9, #11 | Zero job or review-comment-body reads with rows collapsed. First rows appear while a detail response is blocked. Aim for at least 50% fewer response payload bytes on the fixed 100-PR workload. Report GraphQL points and first-content latency independently. Preserve row status, disclosure, filters, warnings, and 31/100/101-job expansion. |
+| [Trigger-specific notification reads](https://github.com/ipavlidakis/gh-orchestrator/issues/13) | #9, #11 | Creation-only makes zero comment or job reads. Use authoritative run state for workflow-only alerts. Cover every saved trigger and filter, unchanged head with changed review/check/comment, missing search coverage, two-repository partial failure and recovery, account switches, duplicates, and settings changes during authorization. |
+| [On-demand viewer diffs](https://github.com/ipavlidakis/gh-orchestrator/issues/10) | Current main | Conversation makes zero patch requests on first open and on refresh after visiting Files changed. Preserve the one-click jump to file 2,100 at old line 5,500. Cover base-only changes, force-push, stale completions, renames, file and memory caps, visible fallback, and drafts. |
+| [Viewer refresh and write reconciliation](https://github.com/ipavlidakis/gh-orchestrator/issues/14) | #10, #11 | Keep last-good Conversation on refresh. Page checks independently. A targeted write updates only affected resources and invalidates matching cache entries. Exercise writes racing stale reads, ambiguous write responses and explicit recovery. Preserve permissions, cursors, selections and drafts where valid. |
+| [Formal PR reviews](https://github.com/ipavlidakis/gh-orchestrator/issues/15) | #14 | Submit Comment, Approve and Request changes through the native viewer, with optional line comments where supported. Pass the reviewed commit ID. Test stale heads, moved bases, permissions, partial failure, and duplicate prevention. Account for the race between the freshness check and GitHub's review write. |
+| [PR lifecycle and comment editing](https://github.com/ipavlidakis/gh-orchestrator/issues/16) | #15 | Add draft/ready, close/reopen and editing of permitted comments. Preserve merge controls and drafts. Verify denied, stale and successful transitions with typed errors and affected-view refresh. |
+| [Actions diagnostics](https://github.com/ipavlidakis/gh-orchestrator/issues/17) | #12, #14 | Open bounded logs on demand for supported GitHub Actions checks. Reuse the existing job retry and add failed-run retry only where supported. Keep external check links, terminal outcomes, current rerun attempts and explicit permissions visible. |
+| [Release metadata refresh](https://github.com/ipavlidakis/gh-orchestrator/issues/18) | #11 | Share equivalent startup/manual reads, honor wake freshness, and reuse public 304 payloads. Keep public quota separate from authenticated quota. Preserve current release selection and installer policy. |
+
+Begin metrics and diff work in parallel. Compare the retained baseline before landing consumer optimizations. Dashboard and notification teams own separate app paths. Coordinate shared transport changes by interface and integrate viewer changes in order because their models and tests overlap. Keep broader PR creation, merge queue and stacks, GitHub Issues UI, and other forges as product decisions after the desktop workflows above. The existing GitHub links remain usable for these operations.
+
+Each implementation lead applies the repo's team, development, test, and review skills. Use GitHubCore and affected app tests, unique result bundles, Tuist generation, and signed native launch verification when app behavior changes. For user-facing changes, check the affected native surface and the states in its feature plan. Run authenticated reads with the app session where available. Exercise writes with fixtures and report the scope of any live verification, the exact candidate SHA, and existing failures separately. The existing [milestone](https://github.com/ipavlidakis/gh-orchestrator/milestone/1) lists the work and its due date.
+
+## Original architecture review
 
 Start the Swift rewrite with an independent `GitHubCore` package. Measure one dashboard refresh before changing fetch behavior. Then defer job and comment reads until a feature needs them. Keep direct GitHub HTTP, OAuth device flow, and Keychain in the app's production configuration.
 
@@ -133,6 +179,15 @@ Each estimate is for one engineer. Land each phase after its acceptance checks p
 - owner: `codex-migration`
 - scope: Show the access warning at the trailing edge of the dashboard header. Show the full GitHub message on hover.
 - verification: All 143 app tests in the final run passed with the GC05 baseline exclusions. Tuist generation and signed build and launch passed.
+
+### GC09: Measure GitHub request cost and establish a repeatable performance baseline
+
+- status: `done`
+- owner: `github-core-request-baseline`
+- scope: Add operation-aware GitHubCore diagnostics and record the pre-optimization fixture workload for [issue #9](https://github.com/ipavlidakis/gh-orchestrator/issues/9) from `f9792bb18ee348f40942a073ba5e03529251ae21`.
+- repeat: Source the host artifact environment and run [`./script/github_request_baseline.sh`](script/github_request_baseline.sh). The script runs the macOS fixture and writes sanitized request metrics to the host artifacts.
+- baseline: Across three runs, the cold and warm 100-PR dashboard loads made 5 and 3 requests. Quiet and changed notification polls each made 3. Opening Conversation made 8, including eager Files reads. Switching to Files after those reads settled and expanding Actions after the dashboard loaded each made 0. The completed Actions workflow returned 31 jobs over 2 pages during the cold dashboard load.
+- verification: 84 GitHubCore tests, 40 focused macOS integration tests, Tuist generation, and a signed Debug build passed. The report and per-run metrics are in the host artifacts. The fixture measures model readiness and decoded payloads. Live quota, wire bytes, and on-screen rendering remain unmeasured. Standalone app launch was deferred because another checkout's app was running.
 
 ### Decision Log
 

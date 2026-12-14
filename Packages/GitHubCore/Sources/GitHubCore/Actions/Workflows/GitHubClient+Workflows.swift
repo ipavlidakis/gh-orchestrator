@@ -8,7 +8,8 @@ public extension GitHubClient {
     func listWorkflows(repository: GitHubRepository) async throws -> [ActionsWorkflowItem] {
         do {
             let response: WorkflowsResponse = try await api.get(
-                "/repos/\(repository.fullName)/actions/workflows"
+                "/repos/\(repository.fullName)/actions/workflows",
+                operation: "listWorkflows"
             )
 
             return deduplicatedWorkflowItems(
