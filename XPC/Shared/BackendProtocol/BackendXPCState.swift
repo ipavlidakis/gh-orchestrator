@@ -2,6 +2,10 @@ import Foundation
 
 /// Owns the service checkpoints, subscriptions and request fences independently of connection lifetime.
 actor BackendXPCState {
+    enum Schedule: Hashable, Sendable {
+        case dashboard, notifications
+    }
+
     private struct ScopeState {
         var revision: UInt64 = 0
         var snapshot: BackendXPCSnapshot
@@ -29,8 +33,14 @@ actor BackendXPCState {
         let credential: BackendXPCSessionContext
     }
 
+    private struct ConfigurationPreparation {
+        let id = UUID()
+        let task: Task<Void, Never>
+    }
+
     nonisolated let incarnation: UUID
-    private(set) var generation = BackendXPCGeneration()
+    private(set) var generation: BackendXPCGeneration
+    private var notificationGeneration: BackendXPCGeneration
     private var signedIn = false
     private let runtime: any BackendXPCFeatureRuntime
     private let historyLimit: Int
@@ -46,13 +56,14 @@ actor BackendXPCState {
     private var pendingCancellation: [UUID: [UUID]] = [:]
     private var refreshing: [BackendXPCDashboardCategory: RequestKey] = [:]
     private var refreshAfterCurrent: Set<BackendXPCDashboardCategory> = []
-    private var configuration: BackendXPCConfiguration?
-    private var configurationChangeID: UUID?
-    private var scheduler: Task<Void, Never>?
+    private var configured: BackendXPCConfigurationChange?
+    private var configurationPreparation: ConfigurationPreparation?
+    private var dashboardTimer: Task<Void, Never>?
+    private var notificationTimer: Task<Void, Never>?
     private var rejectedAccount: UUID?
     private var notificationRefresh: Task<Void, Never>?
     private var dashboardSchedulingSuspended = false
-    private let sleep: @Sendable (Duration) async throws -> Void
+    private let sleep: @Sendable (Schedule, Duration) async throws -> Void
     // Receipts persist across connection loss. Saturation fails closed until the generation advances.
     private var writes: Set<UUID> = []
     private let writeLimit = 16_384
@@ -60,17 +71,24 @@ actor BackendXPCState {
     init(
         runtime: any BackendXPCFeatureRuntime, historyLimit: Int = 64, requiresSessionInstallation: Bool = false,
         incarnation: UUID = UUID(),
-        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+        sleep: @escaping @Sendable (Schedule, Duration) async throws -> Void = { _, duration in
+            try await Task.sleep(for: duration)
+        }
     ) {
         self.runtime = runtime
         self.historyLimit = min(max(1, historyLimit), 64)
         self.requiresSessionInstallation = requiresSessionInstallation
         self.incarnation = incarnation
         self.sleep = sleep
+        let initialGeneration = BackendXPCGeneration()
+        generation = initialGeneration
+        notificationGeneration = initialGeneration
     }
 
     deinit {
-        scheduler?.cancel()
+        configurationPreparation?.task.cancel()
+        dashboardTimer?.cancel()
+        notificationTimer?.cancel()
         notificationRefresh?.cancel()
     }
 
@@ -122,38 +140,57 @@ actor BackendXPCState {
     func replaceAccountGeneration(account: UUID = UUID(), signedIn: Bool = false) -> BackendXPCGeneration {
         if account == generation.account, signedIn == self.signedIn { return generation }
         self.signedIn = signedIn
-        configuration = nil
-        configurationChangeID = nil
-        scheduler?.cancel()
-        scheduler = nil
+        configured = nil
+        configurationPreparation?.task.cancel()
+        configurationPreparation = nil
+        dashboardTimer?.cancel()
+        dashboardTimer = nil
         generation = BackendXPCGeneration(account: account, epoch: generation.epoch + 1)
-        reset()
+        notificationGeneration = BackendXPCGeneration(
+            account: account, configuration: generation.configuration, epoch: max(generation.epoch, notificationGeneration.epoch + 1)
+        )
+        resetFeatures()
+        resetNotifications()
         return generation
     }
 
     @discardableResult
     func replaceConfigurationGeneration() async -> BackendXPCGeneration {
-        let previous = generation
-        let diagnostics = scopeState(.diagnostics).snapshot
-        generation.configuration = UUID()
-        generation.epoch += 1
+        let previous = advanceFeatureGeneration()
         let current = generation
-        reset()
-        scopes[.diagnostics] = ScopeState(snapshot: diagnostics)
         await runtime.retireConfiguration(previous)
         return current
     }
 
-    private func reset() {
-        scopes.removeAll()
+    private func advanceFeatureGeneration() -> BackendXPCGeneration {
+        let previous = generation
+        let diagnostics = scopeState(.diagnostics).snapshot
+        generation.configuration = UUID()
+        generation.epoch += 1
+        resetFeatures(retaining: diagnostics)
+        return previous
+    }
+
+    private func resetFeatures(retaining diagnostics: BackendXPCSnapshot? = nil) {
+        scopes = scopes.filter { $0.key == .notifications }
+        if let diagnostics { scopes[.diagnostics] = ScopeState(snapshot: diagnostics) }
         writes.removeAll()
         refreshing.removeAll()
         refreshAfterCurrent.removeAll()
+        for work in requests.values { work.cancel() }
+        for id in waiters.keys.filter({ subscriptions[$0]?.scope != .notifications }) { finishWaiting(id) }
+    }
+
+    private func resetNotifications() {
+        scopes[.notifications] = nil
+        notificationTimer?.cancel()
+        notificationTimer = nil
         notificationRefresh?.cancel()
         notificationRefresh = nil
-        for work in requests.values { work.cancel() }
-        for id in Array(waiters.keys) { finishWaiting(id) }
+        for id in waiters.keys.filter({ subscriptions[$0]?.scope == .notifications }) { finishWaiting(id) }
     }
+
+    private var configuration: BackendXPCConfiguration? { configured?.configuration }
 
     func reference(
         scope: BackendXPCScope, address: BackendXPCAddress, head: String, base: String? = nil
@@ -191,7 +228,7 @@ actor BackendXPCState {
     }
 
     func publish(_ occurrence: BackendXPCNotification, generation expected: BackendXPCGeneration) throws {
-        guard expected == generation else { throw BackendXPCFailure.staleGeneration }
+        guard expected == notificationGeneration else { throw BackendXPCFailure.staleGeneration }
         guard signedIn else { throw BackendXPCFailure.signedOut }
         try append(.notification(occurrence), scope: .notifications)
     }
@@ -199,7 +236,7 @@ actor BackendXPCState {
     func publish(
         _ diagnostic: BackendXPCDiagnostic, credential: BackendXPCSessionContext, generation expected: BackendXPCGeneration
     ) throws {
-        guard expected == generation, let installedConnection,
+        guard expected == generation || expected == notificationGeneration, let installedConnection,
               installedConnection.credential.session === credential.session else { return }
         try checkConnection(installedConnection.id)
         try append(.diagnostic(diagnostic), scope: .diagnostics)
@@ -228,7 +265,8 @@ actor BackendXPCState {
     }
 
     private func cursor(_ scope: BackendXPCScope, _ revision: UInt64) -> BackendXPCCursor {
-        BackendXPCCursor(incarnation: incarnation, generation: generation, scope: scope, revision: revision)
+        let generation = scope == .notifications ? notificationGeneration : self.generation
+        return BackendXPCCursor(incarnation: incarnation, generation: generation, scope: scope, revision: revision)
     }
 
     private func append(_ update: BackendXPCUpdate, scope: BackendXPCScope) throws {
@@ -273,13 +311,13 @@ actor BackendXPCState {
         let state = scopeState(scope)
         let current = cursor(scope, state.revision)
         if scope == .notifications, let after, after.scope == scope, after.incarnation == incarnation,
-           after.generation.account == generation.account, after.generation.epoch < generation.epoch,
+           after.generation.account == current.generation.account, after.generation.epoch < current.generation.epoch,
            state.events.first?.cursor.revision == 1 {
             // A continuing subscriber can still read occurrences that arrived during the configuration change.
             return .snapshot(BackendXPCEvent(cursor: cursor(scope, 0), update: .snapshot(state.snapshot)))
         }
         let snapshot = BackendXPCDelivery.snapshot(BackendXPCEvent(cursor: current, update: .snapshot(state.snapshot)))
-        guard let after, after.incarnation == incarnation, after.generation == generation,
+        guard let after, after.incarnation == incarnation, after.generation == current.generation,
               after.scope == scope, after.revision <= current.revision else { return snapshot }
         guard after.revision != current.revision else { return .events([]) }
         let updates = state.events.filter { $0.cursor.revision > after.revision }
@@ -378,38 +416,97 @@ actor BackendXPCState {
     }
 
     private func configure(_ change: BackendXPCConfigurationChange, connection: UUID) async throws -> BackendXPCResult {
-        if configurationChangeID != change.id {
+        if configured?.id != change.id {
+            let previous = configured
             let next = change.configuration
-            scheduler?.cancel()
-            configuration = next
-            configurationChangeID = change.id
-            let configured = await replaceConfigurationGeneration()
-            await runtime.configureNotifications(change, generation: configured)
-            guard configured == generation else { throw BackendXPCFailure.staleGeneration }
-            dashboardSchedulingSuspended = false
-            scheduler = Task { [weak self, sleep] in
-                while !Task.isCancelled {
-                    await self?.tick(next, generation: configured)
-                    do { try await sleep(.seconds(next.pollInterval)) }
-                    catch { return }
-                }
+            configured = change
+            let dashboard: (retired: BackendXPCGeneration, current: BackendXPCGeneration)?
+            if previous?.dashboardScope != change.dashboardScope || previous.map({ next.changesDashboard(from: $0.configuration) }) == true {
+                dashboardTimer?.cancel()
+                dashboardTimer = nil
+                dashboardSchedulingSuspended = false
+                let retired = advanceFeatureGeneration()
+                dashboard = (retired, generation)
+            } else {
+                dashboard = nil
             }
+            let notifications: BackendXPCGeneration?
+            if previous?.notificationScope != change.notificationScope
+                || previous.map({ next.changesNotifications(from: $0.configuration) }) == true {
+                notificationGeneration.configuration = change.notificationScope
+                notificationGeneration.epoch += 1
+                resetNotifications()
+                notifications = notificationGeneration
+            } else {
+                notifications = nil
+            }
+            let pending = configurationPreparation?.task
+            let task = Task { [weak self] in
+                await pending?.value
+                guard !Task.isCancelled else { return }
+                await self?.activateSchedules(change, dashboard: dashboard, notifications: notifications)
+            }
+            configurationPreparation = ConfigurationPreparation(task: task)
         }
+        let preparation = configurationPreparation
+        await preparation?.task.value
         try checkConnection(connection)
+        guard configured?.id == change.id else { throw BackendXPCFailure.staleGeneration }
+        if let current = configurationPreparation {
+            guard current.id == preparation?.id else { throw BackendXPCFailure.staleGeneration }
+            configurationPreparation = nil
+        }
         let checkpoint = cursor(.status, scopeState(.status).revision)
         return .configured(checkpoint)
     }
 
-    private func tick(_ configuration: BackendXPCConfiguration, generation expected: BackendXPCGeneration) {
-        guard !Task.isCancelled, expected == generation,
-              let installedConnection, (try? checkConnection(installedConnection.id)) != nil else { return }
-        if !dashboardSchedulingSuspended {
-            Task { await refreshConfiguredDashboard(generation: expected) }
+    private func activateSchedules(
+        _ change: BackendXPCConfigurationChange,
+        dashboard: (retired: BackendXPCGeneration, current: BackendXPCGeneration)?,
+        notifications: BackendXPCGeneration?
+    ) async {
+        let configuration = change.configuration
+        if let dashboard {
+            await runtime.retireConfiguration(dashboard.retired)
+            if dashboard.current == generation {
+                dashboardTimer = timer(.dashboard, interval: configuration.pollInterval, generation: dashboard.current)
+            }
         }
+        if let notifications, notifications.account == generation.account, signedIn {
+            await runtime.configureNotifications(change, generation: notifications)
+            if notifications == notificationGeneration, !configuration.notificationSubscriptions.isEmpty {
+                notificationTimer = timer(.notifications, interval: configuration.pollInterval, generation: notifications)
+            }
+        }
+    }
+
+    private func timer(_ schedule: Schedule, interval: Int, generation expected: BackendXPCGeneration) -> Task<Void, Never> {
+        Task { [weak self, sleep] in
+            while !Task.isCancelled {
+                await self?.tick(schedule, generation: expected)
+                do { try await sleep(schedule, .seconds(interval)) }
+                catch { return }
+            }
+        }
+    }
+
+    private func tick(_ schedule: Schedule, generation expected: BackendXPCGeneration) {
+        switch schedule {
+        case .dashboard:
+            guard !Task.isCancelled, expected == generation, !dashboardSchedulingSuspended else { return }
+            Task { await refreshConfiguredDashboard(generation: expected) }
+        case .notifications:
+            pollNotifications(generation: expected)
+        }
+    }
+
+    private func pollNotifications(generation expected: BackendXPCGeneration) {
+        guard !Task.isCancelled, expected == notificationGeneration, let configuration,
+              let installedConnection, (try? checkConnection(installedConnection.id)) != nil else { return }
         guard notificationRefresh == nil else { return }
         let credential = installedConnection.credential
         notificationRefresh = Task {
-            defer { if expected == generation { notificationRefresh = nil } }
+            defer { if expected == notificationGeneration { notificationRefresh = nil } }
             let events = try? await credential.session.withSession(generation: credential.account) { _ in
                 try await BackendXPCSessionContext.$current.withValue(credential) {
                     try await BackendXPCSessionContext.$requestGeneration.withValue(expected) {

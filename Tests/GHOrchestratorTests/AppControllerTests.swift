@@ -25,7 +25,10 @@ final class AppControllerTests: XCTestCase {
         let clock = XPCTestPollClock(stream: ticks.stream)
         let service = BackendXPCState(
             runtime: runtime, requiresSessionInstallation: true, incarnation: incarnation,
-            sleep: { duration in try await clock.sleep(duration) }
+            sleep: { schedule, duration in
+                if schedule == .notifications { try await clock.sleep(duration) }
+                else { try await Task.sleep(for: duration) }
+            }
         )
         diagnostics.bind(service)
         let identifier = try XCTUnwrap(Bundle.main.bundleIdentifier)

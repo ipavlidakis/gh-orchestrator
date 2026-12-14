@@ -15,7 +15,7 @@ final class BackendXPCDashboardDriver: DashboardRefreshDriving {
     private let onSessionRejected: @MainActor () -> Void
     private var authentication: GitHubAuthenticationState = .signedOut
     private var settings: AppSettings?
-    private var configurationID: UUID?
+    private var dashboardScope: UUID?
     private var settingsTask: Task<Void, Never>?
     private var updates: Task<Void, Never>?
     private var recoveringConnection = false
@@ -46,7 +46,7 @@ final class BackendXPCDashboardDriver: DashboardRefreshDriving {
         guard state != authentication else { return }
         authentication = state
         self.settings = nil
-        configurationID = nil
+        dashboardScope = nil
         settingsTask?.cancel()
         settingsTask = nil
         updates?.cancel()
@@ -61,27 +61,29 @@ final class BackendXPCDashboardDriver: DashboardRefreshDriving {
         guard case .authenticated = authentication else { return }
         let next = BackendXPCConfiguration(settings)
         guard let change = settingsChanges.next(next, force: previous == nil) else { return }
-        configurationID = change.id
+        let scope = change.dashboardScope
         let revision = authenticationRevision.withLock { $0 }
-        recoveringConnection = false
         let previousSettingsTask = settingsTask
-        updates?.cancel()
         settingsTask = Task { [weak self, connection, settingsChanges] in
             await previousSettingsTask?.value
-            guard self?.isCurrent(revision, configurationID: change.id) == true else { return }
+            guard !Task.isCancelled, self?.authenticationRevision.withLock({ $0 }) == revision else { return }
             do {
                 try await connection.configure(change)
                 settingsChanges.acknowledge(change.id)
             } catch {
-                if self?.isCurrent(revision, configurationID: change.id) == true { self?.report(error) }
+                if self?.isCurrent(revision, dashboardScope: scope) == true { self?.report(error) }
             }
         }
+        guard dashboardScope != scope || updates == nil else { return }
+        dashboardScope = scope
+        recoveringConnection = false
+        updates?.cancel()
         let setup = settingsTask
         updates = Task { [weak self, connection] in
             await setup?.value
             let feed = await connection.makeSubscription(for: .dashboard(next.category))
             while !Task.isCancelled {
-                guard await self?.receiveOne(feed, revision: revision, configurationID: change.id) == true else { break }
+                guard await self?.receiveOne(feed, revision: revision, dashboardScope: scope) == true else { break }
             }
             await feed.close()
         }
@@ -89,34 +91,33 @@ final class BackendXPCDashboardDriver: DashboardRefreshDriving {
 
     func refresh(settings: AppSettings, afterMutation: Bool) {
         applySettings(settings)
-        guard case .authenticated = authentication, let configurationID else { return }
+        guard case .authenticated = authentication, let dashboardScope else { return }
         let revision = authenticationRevision.withLock { $0 }
         let setup = settingsTask
         Task { [weak self, connection] in
             await setup?.value
-            guard self?.isCurrent(revision, configurationID: configurationID) == true else { return }
+            guard self?.isCurrent(revision, dashboardScope: dashboardScope) == true else { return }
             do {
                 try await connection.refreshDashboard(BackendXPCConfiguration(settings).category, afterMutation: afterMutation)
             } catch {
-                if self?.isCurrent(revision, configurationID: configurationID) == true { self?.report(error) }
+                if self?.isCurrent(revision, dashboardScope: dashboardScope) == true { self?.report(error) }
             }
         }
     }
 
-    private func receiveOne(_ feed: BackendXPCSubscriptionClient, revision: Int, configurationID: UUID) async -> Bool {
-        guard isCurrent(revision, configurationID: configurationID) else { return false }
+    private func receiveOne(_ feed: BackendXPCSubscriptionClient, revision: Int, dashboardScope: UUID) async -> Bool {
+        guard isCurrent(revision, dashboardScope: dashboardScope) else { return false }
         do {
             let change = try await feed.synchronize(wait: true)
             recoveringConnection = false
             if case .changed = change,
                let checkpoint = await feed.checkpoint,
                case .dashboard(let snapshot) = await feed.snapshot,
-               isCurrent(revision, configurationID: configurationID) {
-                settingsChanges.acknowledge(configurationID)
-                try await apply(snapshot, checkpoint: checkpoint, revision: revision, configurationID: configurationID)
+               isCurrent(revision, dashboardScope: dashboardScope) {
+                try await apply(snapshot, checkpoint: checkpoint, revision: revision, dashboardScope: dashboardScope)
             }
         } catch {
-            guard isCurrent(revision, configurationID: configurationID) else { return false }
+            guard isCurrent(revision, dashboardScope: dashboardScope) else { return false }
             if case BackendXPCFailure.disconnected = error, !recoveringConnection {
                 recoveringConnection = true
                 return true
@@ -126,11 +127,11 @@ final class BackendXPCDashboardDriver: DashboardRefreshDriving {
             do { try await Task.sleep(for: .seconds(1)) }
             catch { return false }
         }
-        return isCurrent(revision, configurationID: configurationID)
+        return isCurrent(revision, dashboardScope: dashboardScope)
     }
 
     private func apply(
-        _ snapshot: BackendXPCDashboardSnapshot, checkpoint: BackendXPCCursor, revision: Int, configurationID: UUID
+        _ snapshot: BackendXPCDashboardSnapshot, checkpoint: BackendXPCCursor, revision: Int, dashboardScope: UUID
     ) async throws {
         guard let settings else { return }
         switch snapshot {
@@ -144,7 +145,7 @@ final class BackendXPCDashboardDriver: DashboardRefreshDriving {
                 pullRequestScope: settings.dashboardPullRequestScope, focusedRepositoryID: settings.dashboardFocusedRepositoryID
             )
             let result = try await dataSource.loadDashboard(for: settings, filter: filter)
-            if isCurrent(revision, configurationID: configurationID) {
+            if isCurrent(revision, dashboardScope: dashboardScope) {
                 onUpdate?(.loaded(result, scope: filter.pullRequestScope))
 #if BACKEND_NATIVE_PROBE
                 BackendNativeProbeEvents.dashboardApplied(checkpoint, rows: snapshot.rows.count)
@@ -153,8 +154,8 @@ final class BackendXPCDashboardDriver: DashboardRefreshDriving {
         }
     }
 
-    private func isCurrent(_ revision: Int, configurationID: UUID) -> Bool {
-        !Task.isCancelled && authenticationRevision.withLock { $0 } == revision && settingsChanges.isCurrent(configurationID)
+    private func isCurrent(_ revision: Int, dashboardScope: UUID) -> Bool {
+        !Task.isCancelled && authenticationRevision.withLock { $0 } == revision && settingsChanges.isCurrentDashboard(dashboardScope)
     }
 
     private func report(_ error: any Error) {

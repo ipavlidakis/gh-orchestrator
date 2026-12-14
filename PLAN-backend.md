@@ -2,6 +2,8 @@
 
 ## Decision Log
 
+- 2026-12-15. For #49, retain the dashboard and notification deadlines independently within the shared Swift helper. A settings change advances only its affected scope. Preserve the running read, checkpoint and usable data of the unaffected surface. Account replacement retires both scopes. Use private protocol version 2 for the scoped configuration and notification cursor semantics.
+
 - 2026-12-14. For #47, start each XPC connection with a version and capability offer, a nonce, and an ephemeral public key. Wait for the signing-gated reply before sending sealed feature messages. Scope cursors, references and command receipts to the service incarnation and opaque account and configuration generations. Deliver scoped updates in bounded batches. Reconnect from retained state and use a targeted authoritative read to reconcile an uncertain write.
 
 - 2026-12-14. For #45, the in-process backend owns the dashboard refresh and repository notification schedules. Each has one in-flight read for its current scope. Keep the existing request shapes, menu visibility behavior, continuous-clock cadence across sleep, and quiet in-memory notification baselines. Advance complete notification scopes even when macOS delivery is denied, and check session and subscription generations again after authorization and before each native post.

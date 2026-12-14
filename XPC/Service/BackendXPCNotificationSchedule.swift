@@ -19,12 +19,11 @@ actor BackendXPCNotificationSchedule {
         if self.generation?.account != generation.account { baseline = RepositoryNotificationBaseline() }
         self.generation = generation
         baseline.removeScopes(change.retiredNotificationScopes)
-        let subscriptions = RepositoryNotificationSubscription.enabled(in: change.configuration.notificationSettings)
-        baseline.retainScopes(in: subscriptions.map(\.settings))
+        baseline.retainScopes(in: change.configuration.notificationSubscriptions.map(\.settings))
     }
 
     func poll(_ configuration: BackendXPCConfiguration, generation: BackendXPCGeneration) async throws -> [BackendXPCNotification] {
-        let subscriptions = RepositoryNotificationSubscription.enabled(in: configuration.notificationSettings)
+        let subscriptions = configuration.notificationSubscriptions
         guard self.generation == generation, !subscriptions.isEmpty else { return [] }
         let snapshots = try await dataSource.load(subscriptions)
         try Task.checkCancellation()

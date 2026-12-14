@@ -231,6 +231,8 @@ actor BackendXPCClient {
         guard connection?.id == peer.connectionID, cursor.incarnation == peer.incarnation else {
             throw BackendXPCFailure.disconnected
         }
+        // Notification replay validates its own scoped generation. It cannot advance a feature request fence.
+        if cursor.scope == .notifications { return }
         if let observedGeneration, observedGeneration.incarnation == cursor.incarnation,
            cursor.generation != observedGeneration.value, cursor.generation.epoch <= observedGeneration.value.epoch {
             throw BackendXPCFailure.staleGeneration
