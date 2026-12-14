@@ -119,32 +119,29 @@ final class GitHubRequestBaselineTests: XCTestCase {
         defer { model.cancel() }
 
         let conversationStart = ContinuousClock.now
-        // Match PRViewerWindow.present: start Conversation reads and then eager Files work.
         model.refresh()
-        diff.load()
         try await waitUntil { model.loading.isEmpty }
         let conversationReady = ContinuousClock.now
         XCTAssertNotNil(model.summary)
         XCTAssertEqual(model.activity.count, 1)
         XCTAssertEqual(model.threads.count, 1)
         XCTAssertTrue(model.errors.isEmpty)
-        try await waitUntil { !diff.loading }
-        let initialLoadEnd = ContinuousClock.now
-        XCTAssertTrue(diff.errors.isEmpty)
+        XCTAssertFalse(diff.started)
         try await recorder.emit(
-            "conversationOpen", start: conversationStart, end: initialLoadEnd, contentReady: conversationReady
+            "conversationOpen", start: conversationStart, end: conversationReady, contentReady: conversationReady
         )
 
         let filesStart = ContinuousClock.now
         model.showsDiffs = true
-        // Match the Files selection handler when the first review-thread page had no next cursor.
-        diff.load()
+        try await waitUntil { diff.selectedPatch != nil || !diff.loading }
+        let filesReady = ContinuousClock.now
+        XCTAssertNotNil(diff.selectedPatch)
         try await waitUntil { !diff.loading }
         XCTAssertEqual(diff.files.count, 101)
         XCTAssertEqual(diff.patches.count, 101)
-        XCTAssertNotNil(diff.selectedPatch)
-        let filesReady = ContinuousClock.now
-        try await recorder.emit("filesAfterConversation", start: filesStart, end: filesReady, contentReady: filesReady)
+        XCTAssertTrue(diff.errors.isEmpty)
+        let filesLoadEnd = ContinuousClock.now
+        try await recorder.emit("filesAfterConversation", start: filesStart, end: filesLoadEnd, contentReady: filesReady)
     }
 
     private func waitUntil(_ condition: () -> Bool) async throws {

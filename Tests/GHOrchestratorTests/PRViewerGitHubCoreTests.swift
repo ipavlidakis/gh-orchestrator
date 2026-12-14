@@ -59,7 +59,7 @@ final class PRViewerGitHubCoreTests: XCTestCase {
         }
 
         model.refresh()
-        diff.load()
+        model.showsDiffs = true
         try await waitUntil { model.threads.count == 1 && diff.files.count == 100 && diff.patches.count == 100 }
         let target = "File100.swift"
         diff.query = "File0.swift"
@@ -102,6 +102,75 @@ final class PRViewerGitHubCoreTests: XCTestCase {
         XCTAssertEqual(confirmedWrites, ["PRFileViewed"])
     }
 
+    func testBaseOnlyChangeAndForcePushRejectUnconfirmedPatchPages() async throws {
+        for (base, head) in [("new-base", "head"), ("base", "new-head")] {
+            let transport = PRViewerFixtureTransport()
+            let model = try makeViewer(transport: transport)
+            let diff = try XCTUnwrap(model.diffs)
+            defer { model.cancel(); Task { await transport.release(.patches) } }
+            await transport.release(.catalog)
+            model.showsDiffs = true
+            try await waitUntil { await transport.patchPages == [1, 2] && diff.patches.count == 100 && !diff.catalogLoading }
+
+            let path = "File0.swift"
+            diff.selectedPath = path
+            diff.selectLines(path: path, start: 1, end: 1, startSide: .right, endSide: .right)
+            diff.composeComment()
+            diff.commentDraft = "Keep this draft"
+
+            await transport.changeRevision(base: base, head: head)
+            await transport.release(.patches)
+            try await waitUntil { !diff.loading }
+            XCTAssertTrue(diff.patches.isEmpty)
+            XCTAssertNil(diff.nextPatchPage)
+            XCTAssertTrue(diff.errors["Revision"]?.contains("This PR changed on GitHub") == true)
+            XCTAssertFalse(diff.composerPresented)
+            XCTAssertEqual(diff.selectedPath, path)
+
+            model.refreshCurrentSection()
+            try await waitUntil { !diff.loading && diff.patches.count == 101 }
+            XCTAssertEqual(diff.selectedPath, path)
+            XCTAssertEqual(diff.selectedPatch?.sha, "\(base)-\(head)-blob0")
+            diff.selectLines(path: path, start: 1, end: 1, startSide: .right, endSide: .right)
+            diff.composeComment()
+            XCTAssertEqual(diff.commentDraft, "Keep this draft")
+            XCTAssertTrue(diff.errors.isEmpty)
+        }
+    }
+
+    func testConversationRefreshMakesNoPatchRequestsAndRejectsLateResults() async throws {
+        let transport = PRViewerFixtureTransport()
+        let model = try makeViewer(transport: transport)
+        let diff = try XCTUnwrap(model.diffs)
+        defer { model.cancel(); Task { await transport.release(.patches) } }
+        await transport.release(.catalog)
+
+        model.refreshCurrentSection()
+        try await waitUntil { model.loading.isEmpty }
+        let initialPages = await transport.patchPages
+        XCTAssertEqual(initialPages, [])
+        model.showsDiffs = true
+        try await waitUntil { await transport.patchPages == [1, 2] && diff.patches.count == 100 }
+
+        model.showsDiffs = false
+        await transport.changeRevision(base: "new-base", head: "head")
+        model.refreshCurrentSection()
+        try await waitUntil { model.loading.isEmpty }
+        let refreshedPages = await transport.patchPages
+        XCTAssertEqual(refreshedPages, [1, 2])
+        XCTAssertTrue(diff.patches.isEmpty)
+        XCTAssertFalse(diff.loading)
+
+        model.showsDiffs = true
+        try await waitUntil { !diff.loading && diff.patches.count == 101 }
+        let reopenedPages = await transport.patchPages
+        XCTAssertEqual(reopenedPages, [1, 2, 1, 2])
+        await transport.release(.patches)
+        try await waitUntil { await transport.completedPatchPages == [1, 1, 2, 2] }
+        XCTAssertEqual(diff.patches.last?.sha, "new-base-head-blob100")
+        XCTAssertTrue(diff.errors.isEmpty)
+    }
+
     private func makeViewer(transport: PRViewerFixtureTransport) throws -> PRViewerModel {
         let client = GitHubClient(
             transport: transport,
@@ -115,9 +184,9 @@ final class PRViewerGitHubCoreTests: XCTestCase {
         return PRViewerModel(address: address, service: GitHubCorePullRequestDetailService(client: client))
     }
 
-    private func waitUntil(_ condition: () -> Bool) async throws {
+    private func waitUntil(_ condition: () async -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
-        while !condition() {
+        while await !condition() {
             guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
             try await Task.sleep(for: .milliseconds(10))
         }
@@ -135,10 +204,14 @@ private actor PRViewerFixtureTransport: GitHubHTTPTransport {
 
     private var released: Set<Page> = []
     private var pending: [Page: CheckedContinuation<Void, Never>] = [:]
+    private var base = "base"
     private var head = "head"
     private(set) var mutations: [String] = []
+    private(set) var patchPages: [Int] = []
+    private(set) var completedPatchPages: [Int] = []
 
     func changeHead(to value: String) { head = value }
+    func changeRevision(base: String, head: String) { self.base = base; self.head = head }
 
     func release(_ page: Page) {
         released.insert(page)
@@ -146,7 +219,7 @@ private actor PRViewerFixtureTransport: GitHubHTTPTransport {
     }
 
     private func waitForRelease(_ page: Page) async {
-        if !released.contains(page) { await withCheckedContinuation { pending[page] = $0 } }
+        if !released.contains(page), pending[page] == nil { await withCheckedContinuation { pending[page] = $0 } }
     }
 
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
@@ -162,11 +235,14 @@ private actor PRViewerFixtureTransport: GitHubHTTPTransport {
             XCTAssertEqual(url.path, "/repos/orbit/nova/pulls/42/files")
             let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
             XCTAssertEqual(query.first { $0.name == "per_page" }?.value, "100")
-            let page = query.first { $0.name == "page" }?.value
-            XCTAssertTrue(page == "1" || page == "2")
-            if page == "2" { await waitForRelease(.patches) }
-            let indexes = page == "2" ? 100..<101 : 0..<100
-            payload = indexes.map { ["filename": "File\($0).swift", "sha": "blob\($0)", "patch": "@@ -1 +1 @@\n-old\n+new"] }
+            let page = try XCTUnwrap(query.first { $0.name == "page" }.flatMap { Int($0.value ?? "") })
+            XCTAssertTrue(page == 1 || page == 2)
+            let revisionAtRequest = "\(base)-\(head)"
+            patchPages.append(page)
+            if page == 2 { await waitForRelease(.patches) }
+            let indexes = page == 2 ? 100..<101 : 0..<100
+            payload = indexes.map { ["filename": "File\($0).swift", "sha": "\(revisionAtRequest)-blob\($0)", "patch": "@@ -1 +1 @@\n-old\n+new"] }
+            completedPatchPages.append(page)
         }
         return (try JSONSerialization.data(withJSONObject: payload), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
     }
@@ -207,7 +283,7 @@ private actor PRViewerFixtureTransport: GitHubHTTPTransport {
         throw URLError(.unsupportedURL)
     }
 
-    private var revision: [String: String] { ["id": "PR42", "baseRefOid": "base", "headRefOid": head] }
+    private var revision: [String: String] { ["id": "PR42", "baseRefOid": base, "headRefOid": head] }
 
     private func pullRequest(query: String, after: String?) async -> [String: Any] {
         if query.contains("files(first:") {
@@ -218,8 +294,8 @@ private actor PRViewerFixtureTransport: GitHubHTTPTransport {
                 ["path": "File\($0).swift", "changeType": "MODIFIED", "additions": 1, "deletions": 1, "viewerViewedState": $0 == 100 ? "VIEWED" : "UNVIEWED"]
             }
             // Return the focused file as viewed to exercise automatic expansion when it arrives.
-            return ["id": "PR42", "baseRefOid": "base", "headRefOid": head, "changedFiles": 101,
-                    "files": connection(files, next: after == nil ? "catalog-next" : nil)]
+            let fields: [String: Any] = ["changedFiles": 101, "files": connection(files, next: after == nil ? "catalog-next" : nil)]
+            return fields.merging(revision) { current, _ in current }
         }
         if query.contains("reviewThreads(first:") {
             let thread: [String: Any] = ["id": "thread", "path": "File100.swift", "line": 1, "diffSide": "RIGHT",

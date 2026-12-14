@@ -8,24 +8,49 @@ import XCTest
 
 @MainActor
 final class PRDiffTests: XCTestCase {
-    func testWindowPreloadsFilesWithoutMountingDiffRenderer() async throws {
+    func testConversationOpensAndRefreshesWithoutPatchRequests() async throws {
+        try await wait { NSRunningApplication.current.isFinishedLaunching }
         let pages = PRDiffPagedFixtureService()
         let controller = PRViewerWindowController(address: address, service: PRViewerFixtureService(pagedDiffs: pages), openBrowser: { _ in }, onClose: {})
+        let openedAt = Date()
         controller.present(url: address.url)
         defer { controller.close(); Task { await pages.release() } }
         let model = try XCTUnwrap(controller.model.diffs)
-        try await wait { model.files.count == 100 && model.patches.count == 100 }
+        let window = try XCTUnwrap(controller.window)
+        window.level = .floating
+        try await wait {
+            guard let web = self.conversationWeb(in: window.contentView!) else { return false }
+            return (try? await web.evaluateJavaScript("!!document.querySelector('article.summary h1')")) as? Bool == true
+        }
+        let firstContentMilliseconds = Date().timeIntervalSince(openedAt) * 1_000
         XCTAssertFalse(controller.model.showsDiffs)
-        XCTAssertNil(diffWeb(in: try XCTUnwrap(controller.window?.contentView)), "Preloading must not mount the hidden diff renderer")
+        XCTAssertFalse(model.started)
+        let initialPages = await pages.patchPages
+        XCTAssertEqual(initialPages, [])
+        XCTAssertNil(diffWeb(in: try XCTUnwrap(window.contentView)))
+
+        controller.model.showsDiffs = true
+        try await wait { await pages.patchPages == [1, 2] && model.patches.count == 100 }
         controller.present(url: address.url)
         let requests = await pages.patchPages
-        XCTAssertEqual(requests, [1, 2], "Reopening the same window must share its in-flight loads")
-        controller.close()
+        XCTAssertEqual(requests, [1, 2], "Presenting the open window must share its in-flight loads")
+
+        controller.model.showsDiffs = false
+        let refresh = try XCTUnwrap(window.toolbar?.items.first { $0.itemIdentifier.rawValue == "refresh" }?.view)
+        try click(NSPoint(x: refresh.bounds.midX, y: refresh.bounds.midY), in: refresh)
+        try await wait { !model.started && controller.model.loading.isEmpty }
         await pages.release()
-        try await Task.sleep(for: .milliseconds(100))
-        XCTAssertEqual(model.files.count, 100, "Closing the window must cancel pending catalog publication")
-        XCTAssertEqual(model.patches.count, 100, "Closing the window must cancel pending patch publication")
+        try await wait { await pages.completedPatchPages == [1, 2] }
+        let afterRefresh = await pages.patchPages
+        XCTAssertEqual(afterRefresh, requests, "Refreshing Conversation must issue zero patch requests")
+        XCTAssertTrue(model.files.isEmpty)
+        XCTAssertTrue(model.patches.isEmpty)
         XCTAssertFalse(model.loading)
+
+        let evidence = XCTAttachment(string: "First mounted Conversation summary: \(firstContentMilliseconds) ms\nPatch requests on open: \(initialPages.count)\nPatch requests during Conversation refresh: \(afterRefresh.count - requests.count)")
+        evidence.name = "Lazy diff request counts and first useful content"
+        evidence.lifetime = .keepAlways
+        add(evidence)
     }
 
     func testConversationNavigationWaitsForLaterCatalogAndPatchPages() async throws {
@@ -36,19 +61,18 @@ final class PRDiffTests: XCTestCase {
         defer { controller.close(); Task { await pages.release() } }
         let window = try XCTUnwrap(controller.window), model = try XCTUnwrap(controller.model.diffs)
         window.center(); window.level = .floating; window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
-        try await wait { model.files.count == 100 && model.patches.count == 100 && controller.model.threads.count == 3 }
+        try await wait { controller.model.threads.count == 3 && self.conversationWeb(in: window.contentView!) != nil }
+        let beforeLink = await pages.patchPages
+        XCTAssertEqual(beforeLink, [])
         let conversation = try XCTUnwrap(conversationWeb(in: XCTUnwrap(window.contentView)))
         controller.model.focus(rowID: "reply-3")
         try await wait { (try? await conversation.evaluateJavaScript("!!document.querySelector('[data-row-id=\"reply-3\"] .disclosure-title')")) as? Bool == true }
         try await clickElement("[data-row-id='reply-3'] .disclosure-title", in: conversation)
-        try await wait { controller.model.showsDiffs }
-        try await Task.sleep(for: .milliseconds(100))
+        try await wait { controller.model.showsDiffs && model.files.count == 100 && model.patches.count == 100 }
         XCTAssertNil(diffWeb(in: try XCTUnwrap(window.contentView)), "Wait for the requested file instead of mounting an unrelated batch")
         XCTAssertEqual(model.selectedPath, "Sources/File2099.swift")
         XCTAssertEqual(model.focusedThreadID, "thread-2")
-        let directory = URL(fileURLWithPath: "/tmp/gho-pr-diff")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try captureNative(window, to: directory.appendingPathComponent("pending-file-navigation.png"))
+        try captureDiffEvidence(window, named: "pending-file-navigation.png")
         await pages.releaseCatalog()
         try await wait { model.files.count == 2100 }
         XCTAssertNil(diffWeb(in: try XCTUnwrap(window.contentView)), "The target's patch has not arrived yet")
@@ -61,9 +85,11 @@ final class PRDiffTests: XCTestCase {
         let card = try XCTUnwrap(chrome.reviewThreads["thread-2"])
         XCTAssertTrue(card.frame.intersects(chrome.bounds), "The delayed target comment must be visible without another click")
         XCTAssertFalse(card.rootView.fileLevel, "Navigate to the requested line after its patch arrives")
+        XCTAssertEqual(card.rootView.thread.line, 5_500)
+        XCTAssertEqual(card.rootView.thread.diffSide, "LEFT")
         XCTAssertEqual(model.visiblePath, "Sources/File2099.swift")
         XCTAssertTrue(model.errors.isEmpty, "\(model.errors)")
-        try captureNative(window, to: directory.appendingPathComponent("late-file-comment-navigation.png"))
+        try captureDiffEvidence(window, named: "late-file-comment-navigation.png")
     }
 
     func testFilteringRemovesDirectoriesAndKeepsTreeRowsCompact() async throws {
@@ -296,22 +322,67 @@ final class PRDiffTests: XCTestCase {
         XCTAssertNil(accessibilityButton("No text diff", in: window))
         let header = try XCTUnwrap(chrome.headers[".agents/.style.mdformat"])
         try await wait { window.isKeyWindow && NSApp.isActive }
-        try click(NSPoint(x: 180, y: header.isFlipped ? 22 : header.bounds.height - 22), in: header)
+        header.layoutSubtreeIfNeeded()
+        try click(NSPoint(x: 21, y: header.isFlipped ? 22 : header.bounds.height - 22), in: header)
         try await wait { model.collapsed.contains(".agents/.style.mdformat") }
         try await wait { chrome.headers[".agents/.style.mdformat"]?.frame.height == 44 }
         XCTAssertFalse(model.viewed.contains(".agents/.style.mdformat"))
-        try click(NSPoint(x: 180, y: 22), in: XCTUnwrap(chrome.headers[".agents/.style.mdformat"]))
+        try click(NSPoint(x: 21, y: 22), in: XCTUnwrap(chrome.headers[".agents/.style.mdformat"]))
         try await wait { chrome.headers[".agents/.style.mdformat"]?.frame.height == 80 }
         XCTAssertTrue(model.errors.isEmpty, "Empty diff disclosure must not fail in the renderer: \(model.errors)")
         let visibleCodeLines = try await web.evaluateJavaScript("Array.from(document.querySelectorAll('diffs-container')).flatMap(e => Array.from(e.shadowRoot.querySelectorAll('[data-line],[data-column-number]'))).filter(e => e.getBoundingClientRect().height > 0).length")
         XCTAssertEqual(visibleCodeLines as? Int, 0, "Empty diffs must not show a synthetic code line below the native message")
-        let directory = URL(fileURLWithPath: "/tmp/gho-pr-diff")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             window.appearance = NSAppearance(named: appearance)
             try await Task.sleep(for: .milliseconds(200))
-            try captureNative(window, to: directory.appendingPathComponent("empty-diffs-\(name).png"))
+            try captureDiffEvidence(window, named: "empty-diffs-\(name).png")
         }
+    }
+
+    func testGitHubFallbackOpensWithheldDiffsAndAnUnavailableRenamedPath() async throws {
+        try await wait { NSRunningApplication.current.isFinishedLaunching }
+        let previousPolicy = NSApp.activationPolicy()
+        NSApp.setActivationPolicy(.regular)
+        defer { NSApp.setActivationPolicy(previousPolicy) }
+        var openedURLs: [URL] = []
+        let fixture = PRViewerFixtureService(diffEmptyFiles: true, diffReviewThreads: true, diffThreadPath: "previous.txt")
+        let controller = PRViewerWindowController(address: address, service: fixture, openBrowser: { openedURLs.append($0) }, onClose: {})
+        controller.present(url: address.url)
+        defer { controller.close() }
+        controller.model.showsDiffs = true
+        let model = try XCTUnwrap(controller.model.diffs)
+        let window = try XCTUnwrap(controller.window)
+        window.level = .floating
+        window.setContentSize(NSSize(width: 1180, height: 820))
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        try await wait { !model.loading && self.diffWeb(in: window.contentView!) != nil && window.isKeyWindow && NSApp.isActive }
+        let web = try XCTUnwrap(diffWeb(in: XCTUnwrap(window.contentView)))
+        let chrome = try XCTUnwrap(web.superview as? PRDiffChromeView)
+        try await wait { chrome.headers.count == 4 && chrome.headers.values.allSatisfy { $0.frame.height > 70 } }
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(model.patches.first { $0.filename == "renamed.txt" }?.previousFilename, "previous.txt")
+        for (index, path) in ["binary.dat", "unavailable.swift"].enumerated() {
+            let header = try XCTUnwrap(chrome.headers[path])
+            header.layoutSubtreeIfNeeded()
+            let y = header.isFlipped ? 61 : header.bounds.height - 61
+            try click(NSPoint(x: header.bounds.maxX - 58, y: y), in: header)
+            try await wait { openedURLs.count == index + 1 }
+            XCTAssertEqual(openedURLs.last?.path, address.url.appendingPathComponent("files").path)
+            XCTAssertTrue(openedURLs.last?.fragment?.hasPrefix("diff-") == true)
+        }
+
+        try await wait { controller.model.threads.count == 3 }
+        controller.model.openDiffThread("thread-1")
+        XCTAssertEqual(model.selectedPath, "previous.txt")
+        let content = try XCTUnwrap(window.contentView)
+        content.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(100))
+        let safeArea = content.safeAreaRect
+        let y = content.isFlipped ? safeArea.minY + 15 : safeArea.maxY - 15
+        try click(NSPoint(x: safeArea.maxX - 80, y: y), in: content)
+        try await wait { openedURLs.count == 3 }
+        XCTAssertEqual(openedURLs.last, controller.model.threads.first?.comments.nodes.first?.url)
     }
 
     func testLargePRScrollTrackingKeepsRendererBounded() async throws {
@@ -367,10 +438,11 @@ final class PRDiffTests: XCTestCase {
         let report: [String: Any] = ["files": 2_100, "changedLines": 525_000, "loadMilliseconds": loadMilliseconds, "jumps": renderTimes.count,
             "renderP95Milliseconds": sortedRender[Int(Double(sortedRender.count - 1) * 0.95)], "nativeP95Milliseconds": sortedNative[Int(Double(sortedNative.count - 1) * 0.95)],
             "maximumMountedLines": maxLines, "maximumNativeHeaders": maxHeaders, "configurationCallsDuringScrolling": configurationCalls]
-        let directory = URL(fileURLWithPath: "/tmp/gho-pr-diff")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]).write(to: directory.appendingPathComponent("large-pr-performance.json"))
-        try captureNative(window, to: directory.appendingPathComponent("large-pr-scroll-sync.png"))
+        let metrics = XCTAttachment(data: try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]), uniformTypeIdentifier: "public.json")
+        metrics.name = "Large PR performance"
+        metrics.lifetime = .keepAlways
+        add(metrics)
+        try captureDiffEvidence(window, named: "large-pr-scroll-sync.png")
         model.selectFile()
         try await wait {
             let scroll = (try? await web.evaluateJavaScript("window.__INSTANCE.getScrollTop()")) as? Double
@@ -440,6 +512,44 @@ final class PRDiffTests: XCTestCase {
         let finalPages = await service.patchPages
         XCTAssertEqual(finalPages, [1, 2, 3])
         XCTAssertTrue(model.errors.isEmpty)
+    }
+
+    func testReturningToConversationPausesPatchPagination() async throws {
+        let pages = PRDiffPagedFixtureService()
+        let viewer = PRViewerModel(address: address, service: PRViewerFixtureService(pagedDiffs: pages))
+        let model = try XCTUnwrap(viewer.diffs)
+        defer { viewer.cancel(); Task { await pages.release() } }
+        await pages.releaseCatalog()
+        viewer.showsDiffs = true
+        try await wait { await pages.patchPages == [1, 2] }
+
+        viewer.showsDiffs = false
+        await pages.releasePatches()
+        try await wait { !model.loading }
+        let pausedPages = await pages.patchPages
+        XCTAssertEqual(pausedPages, [1, 2])
+        XCTAssertEqual(model.patches.count, 200)
+
+        viewer.showsDiffs = true
+        try await wait { !model.loading && model.patches.count == 230 }
+        let resumedPages = await pages.patchPages
+        XCTAssertEqual(resumedPages, [1, 2, 3], "Confirmed pages must survive tab changes")
+    }
+
+    func testPatchMemoryLimitStopsPaginationAndLeavesFileMetadataAvailable() async throws {
+        let service = PRDiffPagedFixtureService(oversizedFirstPatch: true)
+        let model = PRDiffModel(address: address, service: service)
+        defer { model.cancel(); Task { await service.release() } }
+        await service.releaseCatalog()
+        model.load()
+        try await wait { !model.loading }
+
+        XCTAssertEqual(model.files.count, 230)
+        XCTAssertTrue(model.patches.isEmpty)
+        XCTAssertNil(model.nextPatchPage)
+        XCTAssertTrue(model.errors["Limit"]?.contains("local memory limit") == true)
+        let requests = await service.patchPages
+        XCTAssertEqual(requests, [1])
     }
 
     func testFileTreeGroupsPathsWithoutCouplingFolderAndDiffDisclosure() async throws {
@@ -917,6 +1027,11 @@ final class PRDiffTests: XCTestCase {
         let own = ["\(String(describing: element.accessibilityRole?())): \(String(describing: element.accessibilityLabel?()))"]
         return own + (element.accessibilityChildren?() ?? []).flatMap { self.accessibilityControls(in: $0) }
     }
+    private func captureDiffEvidence(_ window: NSWindow, named filename: String) throws {
+        guard let directory = ProcessInfo.processInfo.environment["GH_ORCHESTRATOR_DIFF_SCREENSHOT_DIR"] else { return }
+        try captureNative(window, to: URL(fileURLWithPath: directory).appendingPathComponent(filename))
+    }
+
     private func captureNative(_ window: NSWindow, to url: URL) throws {
         let capture = Process()
         capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
@@ -936,13 +1051,15 @@ final class PRDiffTests: XCTestCase {
 
 extension PRViewerFixtureService: PullRequestDiffLoading {
     func diffRevision(_ address: PullRequestAddress) async throws -> PRDiffRevision {
-        try await diffSnapshot(address, after: nil).revision
+        if let pagedDiffs { return try await pagedDiffs.diffRevision(address) }
+        return try decodeDiffFixture(["id": "PR42", "baseRefOid": "base", "headRefOid": "head"])
     }
 
     func diffSnapshot(_ address: PullRequestAddress, after: String?) async throws -> PRDiffSnapshot {
         if let pagedDiffs { return try await pagedDiffs.diffSnapshot(address, after: after) }
         if diffEmptyFiles {
-            let cases = [(".agents/.style.mdformat", "MODIFIED", 0), ("empty.txt", "ADDED", 0), ("renamed.txt", "RENAMED", 0), ("unavailable.swift", "MODIFIED", 5)]
+            let cases = [(diffReviewThreads ? "binary.dat" : ".agents/.style.mdformat", "MODIFIED", 0),
+                         ("empty.txt", "ADDED", 0), ("renamed.txt", "RENAMED", 0), ("unavailable.swift", "MODIFIED", 5)]
             return try decodeDiffFixture(["id": "PR42", "baseRefOid": "base", "headRefOid": "head", "changedFiles": cases.count,
                 "files": ["nodes": cases.map { ["path": $0.0, "changeType": $0.1, "additions": $0.2, "deletions": 0, "viewerViewedState": "UNVIEWED"] }, "pageInfo": ["hasNextPage": false]]])
         }
@@ -959,7 +1076,9 @@ extension PRViewerFixtureService: PullRequestDiffLoading {
     func diffPatches(_ address: PullRequestAddress, page: Int) async throws -> [PRDiffPatch] {
         if let pagedDiffs { return try await pagedDiffs.diffPatches(address, page: page) }
         if diffEmptyFiles {
-            return try decodeDiffFixture([".agents/.style.mdformat", "empty.txt", "renamed.txt", "unavailable.swift"].map { ["filename": $0, "sha": "empty-\($0)"] })
+            var patches = [diffReviewThreads ? "binary.dat" : ".agents/.style.mdformat", "empty.txt", "unavailable.swift"].map { ["filename": $0, "sha": "empty-\($0)"] }
+            patches.append(["filename": "renamed.txt", "previous_filename": "previous.txt", "sha": "renamed"])
+            return try decodeDiffFixture(patches)
         }
         if diffLinesPerFile > 0 {
             let start = (page - 1) * PRDiffPatch.pageSize, end = min(start + PRDiffPatch.pageSize, diffFileCount)
@@ -992,12 +1111,18 @@ private func decodeDiffFixture<T: Decodable>(_ value: Any) throws -> T {
 actor PRDiffPagedFixtureService: PullRequestDiffLoading {
     let linesPerFile: Int
     let fileCount: Int
+    let oversizedFirstPatch: Bool
     private var catalogReleased = false, patchesReleased = false
     private var catalogGate: CheckedContinuation<Void, Never>?
     private var patchGate: CheckedContinuation<Void, Never>?
     private(set) var patchPages: [Int] = []
+    private(set) var completedPatchPages: [Int] = []
 
-    init(linesPerFile: Int = 1, fileCount: Int = 230) { self.linesPerFile = linesPerFile; self.fileCount = fileCount }
+    init(linesPerFile: Int = 1, fileCount: Int = 230, oversizedFirstPatch: Bool = false) {
+        self.linesPerFile = linesPerFile
+        self.fileCount = fileCount
+        self.oversizedFirstPatch = oversizedFirstPatch
+    }
 
     func releaseCatalog() { catalogReleased = true; catalogGate?.resume(); catalogGate = nil }
     func releasePatches() { patchesReleased = true; patchGate?.resume(); patchGate = nil }
@@ -1017,12 +1142,17 @@ actor PRDiffPagedFixtureService: PullRequestDiffLoading {
     func diffPatches(_ address: PullRequestAddress, page: Int) async throws -> [PRDiffPatch] {
         patchPages.append(page)
         if page == 2, !patchesReleased { await withCheckedContinuation { patchGate = $0 } }
-        try Task.checkCancellation()
         let start = (page - 1) * 100, end = min(start + 100, fileCount)
         let patch = "@@ -1,\(linesPerFile) +1,\(linesPerFile) @@\n" + (0..<linesPerFile).map { "-let old\($0) = 1\n+let new\($0) = 2\n" }.joined()
         let prefixLines = min(linesPerFile, 250)
         let prefixPatch = "@@ -0,0 +1,\(prefixLines) @@\n" + (0..<prefixLines).map { "+let value\($0) = \($0)\n" }.joined()
-        return try decodeDiffFixture((start..<end).map { ["filename": "Sources/File\($0).swift", "sha": "blob\($0)", "patch": $0 == fileCount - 1 ? patch : prefixPatch] })
+        let oversized = oversizedFirstPatch ? String(repeating: "x", count: 16_777_217) : nil
+        let result: [PRDiffPatch] = try decodeDiffFixture((start..<end).map { index in
+            let text = index == fileCount - 1 ? patch : prefixPatch
+            return ["filename": "Sources/File\(index).swift", "sha": "blob\(index)", "patch": index == 0 ? oversized ?? text : text]
+        })
+        completedPatchPages.append(page)
+        return result
     }
     func setFileViewed(_ address: PullRequestAddress, path: String, viewed: Bool, expected: PRDiffRevision) async throws {}
     func addLineComment(_ address: PullRequestAddress, selection: PRDiffLineSelection, body: String, expected: PRDiffRevision) async throws -> PRComment {
