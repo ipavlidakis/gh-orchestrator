@@ -1,7 +1,11 @@
 import Foundation
 
 extension PullRequestSearchResponseDTO.SearchNodeDTO {
-    func snapshot(in repository: GitHubRepository) throws -> PullRequestSnapshotItem? {
+    func snapshot(
+        in repository: GitHubRepository,
+        dashboardRevision: DashboardPullRequestRevision? = nil,
+        checksWithheld: Bool = false
+    ) throws -> PullRequestSnapshotItem? {
         guard typename == "PullRequest" else {
             return nil
         }
@@ -18,44 +22,7 @@ extension PullRequestSearchResponseDTO.SearchNodeDTO {
             )
         }
 
-        let unresolvedCount = reviewThreads?.nodes.reduce(into: 0) { count, thread in
-            if !thread.isResolved && !thread.isOutdated {
-                count += 1
-            }
-        } ?? 0
-
-        let unresolvedComments = (reviewThreads?.nodes ?? [])
-            .filter { !$0.isResolved && !$0.isOutdated }
-            .flatMap { thread in
-                (thread.comments?.nodes ?? []).compactMap { comment -> UnresolvedReviewCommentSnapshot? in
-                    guard
-                        let url = comment.url,
-                        let authorLogin = comment.author?.login,
-                        let bodyText = comment.bodyText,
-                        let filePath = thread.path,
-                        !bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    else {
-                        return nil
-                    }
-
-                    return UnresolvedReviewCommentSnapshot(
-                        url: url,
-                        authorLogin: authorLogin,
-                        bodyText: bodyText,
-                        filePath: filePath,
-                        authorAvatarURL: comment.author?.avatarUrl,
-                        createdAt: comment.createdAt
-                    )
-                }
-            }
-
-        let mappedCheckRuns = statusCheckRollup?.contexts.nodes.compactMap { context in
-            mapCheckRun(context)
-        } ?? []
-
-        let mappedStatusContexts = statusCheckRollup?.contexts.nodes.compactMap { context in
-            mapStatusContext(context)
-        } ?? []
+        let comments = reviewThreads?.unresolvedComments
 
         return PullRequestSnapshotItem(
             repository: repository,
@@ -68,11 +35,16 @@ extension PullRequestSearchResponseDTO.SearchNodeDTO {
             updatedAt: updatedAt,
             reviewStatus: mapReviewStatus(reviewDecision),
             mergeable: mergeable.flatMap(MergeableState.init(rawValue:)) ?? .unknown,
-            unresolvedReviewThreadCount: unresolvedCount,
-            unresolvedReviewComments: unresolvedComments,
-            checkRollupState: mapCheckRollupState(statusCheckRollup?.state),
-            checkRuns: mappedCheckRuns,
-            statusContexts: mappedStatusContexts
+            unresolvedReviewThreadCount: comments?.threadCount ?? 0,
+            unresolvedReviewComments: comments?.comments ?? [],
+            checkRollupState: dashboardRevision.map { revision in
+                guard !checksWithheld, let head = revision.headOID,
+                      let node = commits?.nodes?.last, let commit = node?.commit, commit.oid?.lowercased() == head else { return .unavailable }
+                return commit.verdict
+            } ?? mapCheckRollupState(statusCheckRollup?.state),
+            checkRuns: statusCheckRollup?.contexts.checkRuns ?? [],
+            statusContexts: statusCheckRollup?.contexts.statusContexts ?? [],
+            dashboardRevision: dashboardRevision
         )
     }
 
@@ -100,55 +72,5 @@ extension PullRequestSearchResponseDTO.SearchNodeDTO {
         default:
             return .none
         }
-    }
-
-    private func mapCheckRun(_ context: PullRequestSearchResponseDTO.CheckContextNodeDTO) -> CheckRunSnapshot? {
-        guard context.typename == "CheckRun",
-              let name = context.name,
-              let status = context.status
-        else {
-            return nil
-        }
-
-        return CheckRunSnapshot(
-            name: name,
-            status: status,
-            conclusion: context.conclusion,
-            detailsURL: context.detailsUrl,
-            completedAt: context.completedAt,
-            appName: context.checkSuite?.app?.name,
-            appSlug: context.checkSuite?.app?.slug,
-            workflowRun: mapWorkflowRun(context.checkSuite?.workflowRun)
-        )
-    }
-
-    private func mapStatusContext(_ context: PullRequestSearchResponseDTO.CheckContextNodeDTO) -> StatusContextSnapshot? {
-        guard context.typename == "StatusContext",
-              let name = context.context,
-              let state = context.state
-        else {
-            return nil
-        }
-
-        return StatusContextSnapshot(
-            context: name,
-            state: state,
-            targetURL: context.targetUrl,
-            description: context.description
-        )
-    }
-
-    private func mapWorkflowRun(
-        _ workflowRun: PullRequestSearchResponseDTO.WorkflowRunDTO?
-    ) -> WorkflowRunReferenceSnapshot? {
-        guard let workflowRun else {
-            return nil
-        }
-
-        return WorkflowRunReferenceSnapshot(
-            id: workflowRun.databaseId,
-            url: workflowRun.url,
-            workflowName: workflowRun.workflow?.name
-        )
     }
 }

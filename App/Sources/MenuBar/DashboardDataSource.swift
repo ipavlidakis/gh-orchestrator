@@ -1,6 +1,7 @@
 import Foundation
 import GHOrchestratorCore
 import enum GHOrchestratorCore.ActionsJobRetryError
+import enum GHOrchestratorCore.CheckRollupState
 import enum GHOrchestratorCore.PullRequestScope
 import struct GHOrchestratorCore.PullRequestItem
 import GitHubCore
@@ -28,6 +29,10 @@ protocol DashboardDataSource: Sendable {
         filter: DashboardFilter
     ) async throws -> [RepositorySection]
     func loadDashboard(for settings: AppSettings, filter: DashboardFilter) async throws -> DashboardRefreshResult
+    func loadChecks(for revision: DashboardPullRequestRevision, verdict: CheckRollupState, settings: AppSettings)
+        async throws -> DashboardChecks
+    func loadComments(for revision: DashboardPullRequestRevision, settings: AppSettings) async throws -> DashboardComments
+    func rerunDashboardWorkflowJob(for revision: DashboardPullRequestRevision, runID: Int, jobID: Int) async throws
     func rerunWorkflowJob(
         repository: ObservedRepository,
         jobID: Int
@@ -38,6 +43,19 @@ extension DashboardDataSource {
     func loadDashboard(for settings: AppSettings, filter: DashboardFilter) async throws -> DashboardRefreshResult {
         let sections = try await loadSections(for: settings, filter: filter)
         return DashboardRefreshResult(sections: sections)
+    }
+
+    func loadChecks(for revision: DashboardPullRequestRevision, verdict: CheckRollupState, settings: AppSettings)
+        async throws -> DashboardChecks {
+        throw GitHubCore.GitHubAPIClientError.invalidResponse(message: "Check details are unavailable.")
+    }
+
+    func loadComments(for revision: DashboardPullRequestRevision, settings: AppSettings) async throws -> DashboardComments {
+        throw GitHubCore.GitHubAPIClientError.invalidResponse(message: "Review comments are unavailable.")
+    }
+
+    func rerunDashboardWorkflowJob(for revision: DashboardPullRequestRevision, runID: Int, jobID: Int) async throws {
+        try await rerunWorkflowJob(repository: ObservedRepository(revision.address.repository), jobID: jobID)
     }
 }
 
@@ -66,21 +84,44 @@ struct LiveDashboardDataSource: DashboardDataSource {
     }
 
     func loadDashboard(for settings: AppSettings, filter: DashboardFilter) async throws -> DashboardRefreshResult {
-        let result = try await client.listAccessiblePullRequestSnapshots(
+        let result = try await client.listDashboardPullRequests(
             for: settings.observedRepositories.compactMap(\.gitHubRepository),
             scope: gitHubScope(filter.pullRequestScope),
             queryLimits: queryLimits(for: settings)
         )
-        let sections = try await sections(from: result.snapshots, settings: settings)
+        let rows = result.snapshots.flatMap(\.pullRequests)
+        let revisions = Dictionary(uniqueKeysWithValues: rows.compactMap { row in
+            row.dashboardRevision.map { (row.id, $0) }
+        })
+        let sections = sections(from: rows.map(PullRequestItem.init), settings: settings)
         let warning = result.accessMessages.isEmpty ? nil : result.accessMessages.joined(separator: "\n")
-        return DashboardRefreshResult(sections: sections, accessWarning: warning)
+        return DashboardRefreshResult(sections: sections, accessWarning: warning, revisions: revisions)
+    }
+
+    func loadChecks(for revision: DashboardPullRequestRevision, verdict: CheckRollupState, settings: AppSettings)
+        async throws -> DashboardChecks {
+        DashboardChecks(try await client.loadDashboardChecks(
+            for: revision, verdict: GitHubCore.CheckRollupState(verdict), queryLimits: queryLimits(for: settings)
+        ))
+    }
+
+    func loadComments(for revision: DashboardPullRequestRevision, settings: AppSettings) async throws -> DashboardComments {
+        DashboardComments(try await client.loadDashboardReviewComments(for: revision, queryLimits: queryLimits(for: settings)))
+    }
+
+    func rerunDashboardWorkflowJob(for revision: DashboardPullRequestRevision, runID: Int, jobID: Int) async throws {
+        try await client.rerunDashboardWorkflowJob(for: revision, runID: runID, jobID: jobID)
     }
 
     private func sections(from snapshots: [GitHubCore.RepositoryPullRequestSnapshot], settings: AppSettings) async throws -> [RepositorySection] {
         let items = try await client.enrichPullRequests(from: snapshots)
-        return aggregationService.makeSections(
+        return sections(from: items.map(PullRequestItem.init), settings: settings)
+    }
+
+    private func sections(from items: [PullRequestItem], settings: AppSettings) -> [RepositorySection] {
+        aggregationService.makeSections(
             observedRepositories: settings.observedRepositories,
-            pullRequests: items.map(PullRequestItem.init),
+            pullRequests: items,
             sortOrder: settings.pullRequestSortOrder,
             repositorySortOrder: settings.repositorySortOrder
         )

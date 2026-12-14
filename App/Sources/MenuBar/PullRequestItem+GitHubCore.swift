@@ -11,6 +11,30 @@ import struct GHOrchestratorCore.WorkflowRunItem
 import GitHubCore
 
 extension PullRequestItem {
+    init(_ snapshot: GitHubCore.PullRequestSnapshotItem) {
+        self.init(
+            repository: ObservedRepository(snapshot.repository),
+            number: snapshot.number,
+            title: snapshot.title,
+            url: snapshot.url,
+            authorLogin: snapshot.authorLogin,
+            isDraft: snapshot.isDraft,
+            createdAt: snapshot.createdAt,
+            updatedAt: snapshot.updatedAt,
+            reviewStatus: ReviewStatus(snapshot.reviewStatus),
+            mergeable: MergeableState(snapshot.mergeable),
+            unresolvedReviewThreadCount: 0,
+            unresolvedReviewComments: [],
+            checkRollupState: CheckRollupState(snapshot.checkRollupState),
+            externalChecks: [],
+            workflowRuns: []
+        )
+    }
+
+    var isReadyToMerge: Bool {
+        !isDraft && reviewStatus == .approved && checkRollupState == .passing && mergeable == .mergeable
+    }
+
     init(_ item: GitHubCore.PullRequestItem) {
         self.init(
             repository: ObservedRepository(item.repository),
@@ -57,6 +81,7 @@ private extension CheckRollupState {
     init(_ state: GitHubCore.CheckRollupState) {
         self = switch state {
         case .none: .none
+        case .unavailable: .unavailable
         case .pending: .pending
         case .passing: .passing
         case .failing: .failing
@@ -129,5 +154,38 @@ private extension ActionStepItem {
             completedAt: step.completedAt,
             detailsURL: step.detailsURL
         )
+    }
+}
+
+
+extension GitHubCore.CheckRollupState {
+    init(_ state: CheckRollupState) {
+        switch state {
+        case .none: self = .none
+        case .unavailable: self = .unavailable
+        case .pending: self = .pending
+        case .passing: self = .passing
+        case .failing: self = .failing
+        }
+    }
+}
+
+extension DashboardChecks {
+    init(_ details: GitHubCore.DashboardCheckDetails) {
+        self.init(
+            workflowRuns: details.workflowRuns.map(WorkflowRunItem.init),
+            externalChecks: details.externalChecks.map(ExternalCheckItem.init)
+        )
+    }
+}
+
+extension DashboardComments {
+    init(_ detail: GitHubCore.DashboardReviewComments) {
+        self.init(threadCount: detail.threadCount, comments: detail.comments.map { comment in
+            UnresolvedReviewCommentItem(
+                url: comment.url, authorLogin: comment.authorLogin, bodyText: comment.bodyText,
+                filePath: comment.filePath, authorAvatarURL: comment.authorAvatarURL, createdAt: comment.createdAt
+            )
+        })
     }
 }

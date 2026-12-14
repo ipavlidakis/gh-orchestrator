@@ -18,6 +18,9 @@ public struct PullRequestSnapshotItem: Equatable, Identifiable, Sendable {
     public let checkRuns: [CheckRunSnapshot]
     public let statusContexts: [StatusContextSnapshot]
 
+    /// The head and credential scope for a dashboard listing row.
+    public let dashboardRevision: DashboardPullRequestRevision?
+
     /// The stable identity formed from the normalized repository name and pull request number.
     public var id: String {
         "\(repository.normalizedLookupKey)#\(number)"
@@ -39,7 +42,8 @@ public struct PullRequestSnapshotItem: Equatable, Identifiable, Sendable {
         unresolvedReviewComments: [UnresolvedReviewCommentSnapshot],
         checkRollupState: CheckRollupState,
         checkRuns: [CheckRunSnapshot],
-        statusContexts: [StatusContextSnapshot]
+        statusContexts: [StatusContextSnapshot],
+        dashboardRevision: DashboardPullRequestRevision? = nil
     ) {
         self.repository = repository
         self.number = number
@@ -56,5 +60,6 @@ public struct PullRequestSnapshotItem: Equatable, Identifiable, Sendable {
         self.checkRollupState = checkRollupState
         self.checkRuns = checkRuns
         self.statusContexts = statusContexts
+        self.dashboardRevision = dashboardRevision
     }
 }

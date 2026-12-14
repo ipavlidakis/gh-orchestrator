@@ -30,12 +30,13 @@ struct ActionsJobsEnrichmentService: Sendable {
         if !fetchTargets.isEmpty {
             let pinned = try await client.pinCredentials()
             let cache = await jobsCaches.value(for: pinned.generation) { ActionsEnrichmentJobLoader.Cache() }
-            let loader = ActionsEnrichmentJobLoader(client: pinned.client, cache: cache)
+            let loader = ActionsEnrichmentJobLoader(client: pinned.client)
             fetchedJobs = try await BoundedConcurrency().map(fetchTargets) { target in
                 try await loader.load(
                     repository: target.repository,
                     runKey: target.runKey,
-                    checkRuns: target.reference.checkRuns
+                    checkRuns: target.reference.checkRuns,
+                    cache: cache
                 )
             }
             try await pinned.client.checkPinnedRead()
@@ -46,17 +47,10 @@ struct ActionsJobsEnrichmentService: Sendable {
         }
 
         return zip(pullRequests, referencesByPullRequest).map { snapshot, references in
-            let workflowRuns = references.map { reference in
-                let jobs = jobsByRunKey[ActionsEnrichmentJobLoader.RunKey(repository: snapshot.repository, runID: reference.id)] ?? []
-                let state = workflowState(jobs: jobs, reference: reference)
-                return WorkflowRunItem(
-                    id: reference.id,
-                    name: reference.workflowName ?? reference.checkName,
-                    status: state.status,
-                    conclusion: state.conclusion,
-                    detailsURL: reference.url ?? reference.fallbackDetailsURL,
-                    jobs: jobs
-                )
+            let details = checkDetails(
+                checkRuns: snapshot.checkRuns, statusContexts: snapshot.statusContexts, references: references
+            ) { reference in
+                jobsByRunKey[ActionsEnrichmentJobLoader.RunKey(repository: snapshot.repository, runID: reference.id)] ?? []
             }
 
             return PullRequestItem(
@@ -82,10 +76,61 @@ struct ActionsJobsEnrichmentService: Sendable {
                     )
                 },
                 checkRollupState: snapshot.checkRollupState,
-                externalChecks: externalChecks(for: snapshot),
-                workflowRuns: workflowRuns
+                externalChecks: details.externalChecks,
+                workflowRuns: details.workflowRuns
             )
         }
+    }
+
+    func dashboardCheckDetails(
+        repository: GitHubRepository,
+        checkRuns: [CheckRunSnapshot],
+        statusContexts: [StatusContextSnapshot],
+        workflowMetadata: [Int: ActionsWorkflowRunsResponseDTO.WorkflowRunDTO],
+        client: URLSessionGitHubAPIClient
+    ) async throws -> DashboardCheckDetails {
+        let references = deduplicatedWorkflowRunReferences(from: checkRuns)
+        let jobs = try await BoundedConcurrency().map(references) { reference in
+            try await ActionsEnrichmentJobLoader(client: client).fetchJobs(repository: repository, runID: reference.id)
+        }
+        let jobsByRunID = Dictionary(uniqueKeysWithValues: zip(references.map(\.id), jobs))
+        return checkDetails(
+            checkRuns: checkRuns, statusContexts: statusContexts, references: references,
+            workflowMetadata: workflowMetadata, includeUnassociatedActionsChecks: true
+        ) { jobsByRunID[$0.id] ?? [] }
+    }
+
+    private func checkDetails(
+        checkRuns: [CheckRunSnapshot],
+        statusContexts: [StatusContextSnapshot],
+        references: [WorkflowRunReference],
+        workflowMetadata: [Int: ActionsWorkflowRunsResponseDTO.WorkflowRunDTO] = [:],
+        includeUnassociatedActionsChecks: Bool = false,
+        jobsForRun: (WorkflowRunReference) -> [ActionJobItem]
+    ) -> DashboardCheckDetails {
+        let runs = references.map { reference in
+            let jobs = jobsForRun(reference)
+            let state = workflowState(jobs: jobs, reference: reference)
+            let metadata = workflowMetadata[reference.id]
+            // Either source reporting a running job keeps the rerun action disabled.
+            let reportedStatus = metadata?.status?.lowercased()
+            let status = state.status.lowercased() == "completed" ? (reportedStatus ?? state.status) : state.status
+            return WorkflowRunItem(
+                id: reference.id,
+                name: metadata?.name ?? reference.workflowName ?? reference.checkName,
+                status: status,
+                conclusion: metadata == nil ? state.conclusion : (status == "completed" ? (metadata?.conclusion ?? state.conclusion) : nil),
+                detailsURL: metadata?.htmlURL ?? reference.url ?? reference.fallbackDetailsURL,
+                jobs: jobs
+            )
+        }
+        return DashboardCheckDetails(
+            workflowRuns: runs,
+            externalChecks: externalChecks(
+                checkRuns: checkRuns, statusContexts: statusContexts,
+                includeUnassociatedActionsChecks: includeUnassociatedActionsChecks
+            )
+        )
     }
 
     private func workflowState(
@@ -106,9 +151,13 @@ struct ActionsJobsEnrichmentService: Sendable {
         return ("completed", failure ?? (conclusions.contains("success") ? "success" : conclusions.first))
     }
 
-    private func externalChecks(for snapshot: PullRequestSnapshotItem) -> [ExternalCheckItem] {
-        let externalCheckRuns = snapshot.checkRuns.compactMap { checkRun -> ExternalCheckItem? in
-            guard !isActionsBacked(checkRun) else {
+    private func externalChecks(
+        checkRuns: [CheckRunSnapshot],
+        statusContexts: [StatusContextSnapshot],
+        includeUnassociatedActionsChecks: Bool
+    ) -> [ExternalCheckItem] {
+        let externalCheckRuns = checkRuns.compactMap { checkRun -> ExternalCheckItem? in
+            guard !isActionsBacked(checkRun) || (includeUnassociatedActionsChecks && checkRun.workflowRun == nil) else {
                 return nil
             }
 
@@ -121,7 +170,7 @@ struct ActionsJobsEnrichmentService: Sendable {
             )
         }
 
-        let statusContextChecks = snapshot.statusContexts.map { statusContext in
+        let statusContextChecks = statusContexts.map { statusContext in
             ExternalCheckItem(
                 name: statusContext.context,
                 status: statusContext.state,

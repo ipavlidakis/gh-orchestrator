@@ -431,33 +431,7 @@ struct MenuBarPlaceholderView: View {
                     ForEach(sections) { section in
                         RepositorySectionView(
                             section: section,
-                            showsAuthor: model.pullRequestScope == .reviewRequested,
-                            isCollapsed: model.collapsedRepositoryIDs.contains(section.repository.normalizedLookupKey),
-                            expandedChecksIDs: model.expandedChecksPullRequestIDs,
-                            expandedCommentIDs: model.expandedCommentPullRequestIDs,
-                            onToggleCollapsed: {
-                                model.toggleRepositoryCollapsed(
-                                    repositoryID: section.repository.normalizedLookupKey
-                                )
-                            },
-                            onToggleChecks: { pullRequestID in
-                                model.toggleChecksExpansion(for: pullRequestID)
-                            },
-                            onToggleComments: { pullRequestID in
-                                model.toggleCommentsExpansion(for: pullRequestID)
-                            },
-                            isRetryingJob: { jobID in
-                                model.isRetryingJob(jobID)
-                            },
-                            retryErrorMessage: { jobID in
-                                model.retryErrorMessage(for: jobID)
-                            },
-                            onRetryWorkflowJob: { repository, jobID in
-                                model.retryWorkflowJob(
-                                    repository: repository,
-                                    jobID: jobID
-                                )
-                            },
+                            model: model,
                             onOpenURL: openURLAction
                         )
                     }
@@ -533,21 +507,18 @@ private struct RefreshFailureStateView: View {
 
 private struct RepositorySectionView: View {
     let section: RepositorySection
-    let showsAuthor: Bool
-    let isCollapsed: Bool
-    let expandedChecksIDs: Set<String>
-    let expandedCommentIDs: Set<String>
-    let onToggleCollapsed: () -> Void
-    let onToggleChecks: (String) -> Void
-    let onToggleComments: (String) -> Void
-    let isRetryingJob: (Int) -> Bool
-    let retryErrorMessage: (Int) -> String?
-    let onRetryWorkflowJob: (ObservedRepository, Int) -> Void
+    let model: MenuBarDashboardModel
     let onOpenURL: (URL) -> Void
-    
+
+    private var isCollapsed: Bool {
+        model.collapsedRepositoryIDs.contains(section.repository.normalizedLookupKey)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button(action: onToggleCollapsed) {
+            Button {
+                model.toggleRepositoryCollapsed(repositoryID: section.repository.normalizedLookupKey)
+            } label: {
                 HStack(spacing: 8) {
                     Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
                         .font(.system(size: 10, weight: .semibold))
@@ -575,18 +546,7 @@ private struct RepositorySectionView: View {
                 ForEach(section.pullRequests) { pullRequest in
                     PullRequestRowView(
                         pullRequest: pullRequest,
-                        showsAuthor: showsAuthor,
-                        isChecksExpanded: expandedChecksIDs.contains(pullRequest.id),
-                        isCommentsExpanded: expandedCommentIDs.contains(pullRequest.id),
-                        onToggleChecks: {
-                            onToggleChecks(pullRequest.id)
-                        },
-                        onToggleComments: {
-                            onToggleComments(pullRequest.id)
-                        },
-                        isRetryingJob: isRetryingJob,
-                        retryErrorMessage: retryErrorMessage,
-                        onRetryWorkflowJob: onRetryWorkflowJob,
+                        model: model,
                         onOpenURL: onOpenURL
                     )
                 }
@@ -597,16 +557,26 @@ private struct RepositorySectionView: View {
 
 private struct PullRequestRowView: View {
     let pullRequest: PullRequestItem
-    let showsAuthor: Bool
-    let isChecksExpanded: Bool
-    let isCommentsExpanded: Bool
-    let onToggleChecks: () -> Void
-    let onToggleComments: () -> Void
-    let isRetryingJob: (Int) -> Bool
-    let retryErrorMessage: (Int) -> String?
-    let onRetryWorkflowJob: (ObservedRepository, Int) -> Void
+    let model: MenuBarDashboardModel
     let onOpenURL: (URL) -> Void
-    
+
+    private var showsAuthor: Bool { model.pullRequestScope == .reviewRequested }
+    private var isChecksExpanded: Bool { model.expandedChecksPullRequestIDs.contains(pullRequest.id) }
+    private var isCommentsExpanded: Bool { model.expandedCommentPullRequestIDs.contains(pullRequest.id) }
+    private var loadsDetails: Bool { model.usesOnDemandDetails(for: pullRequest.id) }
+
+    private var checksDetail: DashboardDetailState<DashboardChecks> {
+        if loadsDetails { return model.checkDetails(for: pullRequest.id) }
+        return .loaded(DashboardChecks(workflowRuns: pullRequest.workflowRuns, externalChecks: pullRequest.externalChecks))
+    }
+
+    private var commentsDetail: DashboardDetailState<DashboardComments> {
+        if loadsDetails { return model.commentDetails(for: pullRequest.id) }
+        return .loaded(DashboardComments(
+            threadCount: pullRequest.unresolvedReviewThreadCount, comments: pullRequest.unresolvedReviewComments
+        ))
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Button {
@@ -631,21 +601,36 @@ private struct PullRequestRowView: View {
                 }
                 .padding(.top, 2)
 
-                checksSummary
-                    .padding(.top, 6)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             .onTapGesture(perform: toggleIfExpandable)
 
+            checksSummary
+                .padding(.top, 6)
+
             if isChecksExpanded && hasExpandableChecks {
-                ExpandedPullRequestDetailsView(
-                    pullRequest: pullRequest,
-                    isRetryingJob: isRetryingJob,
-                    retryErrorMessage: retryErrorMessage,
-                    onRetryWorkflowJob: onRetryWorkflowJob,
-                    onOpenURL: onOpenURL
-                )
+                detailStatus(checksDetail, loadingLabel: "Loading check details")
+                if let details = checksDetail.value {
+                    if details.isEmpty {
+                        Text("No check details").font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        if let progress = checksProgress(for: details.workflowRuns) {
+                            Text("\(progress.passed + progress.failed) of \(progress.passed + progress.failed + progress.pending) jobs done")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            ChecksProgressBar(passed: progress.passed, failed: progress.failed, pending: progress.pending)
+                        }
+                        ExpandedPullRequestDetailsView(
+                            repository: pullRequest.repository,
+                            details: details,
+                            isRetryingJob: model.isRetryingJob,
+                            retryErrorMessage: model.retryErrorMessage,
+                            onRetryWorkflowJob: model.retryWorkflowJob,
+                            onOpenURL: onOpenURL
+                        )
+                    }
+                }
             }
 
             commentsDisclosure
@@ -668,15 +653,15 @@ private struct PullRequestRowView: View {
     }
 
     private func toggleIfExpandable() {
-        if hasExpandableChecks { onToggleChecks() }
+        if hasExpandableChecks { model.toggleChecksExpansion(for: pullRequest.id) }
     }
 
     @ViewBuilder
     private var stateChips: some View {
         StatusChip(
-            title: pullRequest.isDraft ? "Draft" : "Ready",
-            systemImage: pullRequest.isDraft ? "pencil" : "checkmark",
-            tint: pullRequest.isDraft ? .neutral : .success
+            title: pullRequest.isDraft ? "Draft" : (pullRequest.isReadyToMerge ? "Ready" : "Open"),
+            systemImage: pullRequest.isDraft ? "pencil" : (pullRequest.isReadyToMerge ? "checkmark" : "arrow.triangle.branch"),
+            tint: pullRequest.isReadyToMerge ? .success : .neutral
         )
         StatusChip(
             title: reviewLabel(for: pullRequest.reviewStatus),
@@ -710,37 +695,40 @@ private struct PullRequestRowView: View {
         case .passing: .success
         case .failing: .danger
         case .pending: .warning
-        case .none: .neutral
+        case .none, .unavailable: .neutral
         }
     }
 
+    @ViewBuilder
     private var checksSummary: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 6) {
-                Label(checksLabel(for: pullRequest.checkRollupState), systemImage: checksSymbol(for: pullRequest.checkRollupState))
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(checksTint.color)
-                if let progress = checksProgress {
-                    Text("· \(progress.passed + progress.failed) of \(progress.passed + progress.failed + progress.pending) done")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-                if hasExpandableChecks {
+        if hasExpandableChecks {
+            Button(action: toggleIfExpandable) {
+                HStack(spacing: 6) {
+                    checkVerdict
+                    Spacer(minLength: 0)
                     Image(systemName: isChecksExpanded ? "chevron.down" : "chevron.right")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                 }
+                .contentShape(Rectangle())
             }
-
-            if let progress = checksProgress {
-                ChecksProgressBar(passed: progress.passed, failed: progress.failed, pending: progress.pending)
-            }
+            .buttonStyle(.plain)
+            .accessibilityValue(isChecksExpanded ? "Expanded" : "Collapsed")
+            .help("Show or hide check details")
+        } else {
+            checkVerdict
         }
     }
 
-    private var checksProgress: (passed: Int, failed: Int, pending: Int)? {
-        let jobs = pullRequest.workflowRuns.flatMap(\.jobs)
+    private var checkVerdict: some View {
+        Label(checksLabel(for: pullRequest.checkRollupState), systemImage: checksSymbol(for: pullRequest.checkRollupState))
+            .font(.system(size: 12.5, weight: .semibold))
+            .foregroundStyle(checksTint.color)
+    }
+
+    private func checksProgress(for workflowRuns: [WorkflowRunItem]) -> (passed: Int, failed: Int, pending: Int)? {
+        let jobs = workflowRuns.flatMap(\.jobs)
         guard !jobs.isEmpty else { return nil }
         var passed = 0, failed = 0, pending = 0
         for job in jobs {
@@ -760,12 +748,18 @@ private struct PullRequestRowView: View {
     private var commentsDisclosure: some View {
         if hasExpandableComments {
             DisclosureGroup(isExpanded: Binding(get: { isCommentsExpanded }, set: { expanded in
-                if expanded != isCommentsExpanded { onToggleComments() }
+                if expanded != isCommentsExpanded { model.toggleCommentsExpansion(for: pullRequest.id) }
             })) {
-                ExpandedUnresolvedCommentsView(
-                    comments: pullRequest.unresolvedReviewComments,
-                    onOpenURL: onOpenURL
-                )
+                detailStatus(commentsDetail, loadingLabel: "Loading review comments")
+                if let detail = commentsDetail.value {
+                    if detail.comments.isEmpty {
+                        Text(detail.threadCount == 0 ? "No unresolved comments" : "No readable comments in these threads")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ExpandedUnresolvedCommentsView(comments: detail.comments, onOpenURL: onOpenURL)
+                    }
+                }
             } label: {
                 Label(commentsLabel(), systemImage: "text.bubble")
             }
@@ -775,14 +769,30 @@ private struct PullRequestRowView: View {
         }
     }
     
+    @ViewBuilder
+    private func detailStatus<Value>(_ state: DashboardDetailState<Value>, loadingLabel: String) -> some View {
+        switch state {
+        case .unloaded, .loading(nil):
+            ProgressView(loadingLabel).controlSize(.small).font(.caption)
+        case .failed(let message, _):
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(message).font(.caption).foregroundStyle(.secondary)
+                Button("Retry") { model.retryExpandedDetail(for: pullRequest.id) }
+                    .controlSize(.small)
+            }
+        case .loading, .loaded:
+            EmptyView()
+        }
+    }
+
     private var hasExpandableChecks: Bool {
-        !pullRequest.workflowRuns.isEmpty || !pullRequest.externalChecks.isEmpty
+        loadsDetails || !pullRequest.workflowRuns.isEmpty || !pullRequest.externalChecks.isEmpty
     }
-    
+
     private var hasExpandableComments: Bool {
-        !pullRequest.unresolvedReviewComments.isEmpty
+        loadsDetails || !pullRequest.unresolvedReviewComments.isEmpty
     }
-    
+
     private var pullRequestMetadataText: String {
         var components = ["#\(pullRequest.number)"]
         
@@ -834,6 +844,8 @@ private struct PullRequestRowView: View {
         switch state {
         case .none:
             "No checks"
+        case .unavailable:
+            "Checks unavailable"
         case .pending:
             "Checks pending"
         case .passing:
@@ -844,7 +856,10 @@ private struct PullRequestRowView: View {
     }
     
     private func commentsLabel() -> String {
-        "\(pullRequest.unresolvedReviewThreadCount) unresolved"
+        if let comments = commentsDetail.value {
+            return "\(comments.threadCount) unresolved"
+        }
+        return "Review comments"
     }
     
     private func checksSymbol(for state: CheckRollupState) -> String {
@@ -857,13 +872,15 @@ private struct PullRequestRowView: View {
             return "clock"
         case .none:
             return "minus.circle"
+        case .unavailable:
+            return "questionmark.circle"
         }
     }
-    
 }
 
 private struct ExpandedPullRequestDetailsView: View {
-    let pullRequest: PullRequestItem
+    let repository: ObservedRepository
+    let details: DashboardChecks
     let isRetryingJob: (Int) -> Bool
     let retryErrorMessage: (Int) -> String?
     let onRetryWorkflowJob: (ObservedRepository, Int) -> Void
@@ -871,10 +888,10 @@ private struct ExpandedPullRequestDetailsView: View {
     
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if !pullRequest.workflowRuns.isEmpty {
+            if !details.workflowRuns.isEmpty {
                 TimelineView(.periodic(from: .now, by: 60)) { context in
                     VStack(alignment: .leading, spacing: 0) {
-                        ForEach(pullRequest.workflowRuns, id: \.id) { workflowRun in
+                        ForEach(details.workflowRuns, id: \.id) { workflowRun in
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack(spacing: 8) {
                                     Image(systemName: "bolt.fill")
@@ -912,7 +929,7 @@ private struct ExpandedPullRequestDetailsView: View {
                                             retryErrorMessage: retryErrorMessage(job.id),
                                             onRetryWorkflowJob: {
                                                 onRetryWorkflowJob(
-                                                    pullRequest.repository,
+                                                    repository,
                                                     job.id
                                                 )
                                             },
@@ -933,13 +950,13 @@ private struct ExpandedPullRequestDetailsView: View {
                 }
             }
 
-            if !pullRequest.externalChecks.isEmpty {
+            if !details.externalChecks.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Other checks")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                     
-                    ForEach(Array(pullRequest.externalChecks.enumerated()), id: \.offset) { _, check in
+                    ForEach(Array(details.externalChecks.enumerated()), id: \.offset) { _, check in
                         Button {
                             if let url = check.detailsURL {
                                 onOpenURL(url)
@@ -1501,9 +1518,7 @@ private struct DashboardFooterBar: View {
     private var summary: String {
         let pullRequests = sections.flatMap(\.pullRequests)
         let failing = pullRequests.filter { $0.checkRollupState == .failing }.count
-        let ready = pullRequests.filter {
-            !$0.isDraft && $0.reviewStatus == .approved && $0.checkRollupState == .passing && $0.mergeable == .mergeable
-        }.count
+        let ready = pullRequests.count(where: \.isReadyToMerge)
         var parts = ["\(pullRequests.count) open"]
         if failing > 0 { parts.append("\(failing) failing") }
         if ready > 0 { parts.append("\(ready) ready") }

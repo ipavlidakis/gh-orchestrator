@@ -21,6 +21,18 @@ final class DashboardRenderingTests: XCTestCase {
         }
     }
 
+    func testUnavailableVerdictHasItsOwnLabelAndIsNeverReady() async throws {
+        for scheme in [ColorScheme.light, .dark] {
+            let bitmap = try await renderDashboard(conclusion: "success", scheme: scheme, verdict: .unavailable)
+            let request = VNRecognizeTextRequest()
+            try VNImageRequestHandler(cgImage: XCTUnwrap(bitmap.cgImage), options: [:]).perform([request])
+            let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+            XCTAssertTrue(text.contains("Checks unavailable"), text)
+            XCTAssertFalse(text.contains("No checks"), text)
+            XCTAssertFalse(text.contains("1 ready"), text)
+        }
+    }
+
     func testSkippedJobRendersWithoutFailureColorInBothAppearances() async throws {
         for scheme in [ColorScheme.light, .dark] {
             let skipped = try await renderDashboard(conclusion: "skipped", scheme: scheme)
@@ -43,7 +55,12 @@ final class DashboardRenderingTests: XCTestCase {
         }
     }
 
-    private func renderDashboard(conclusion: String, scheme: ColorScheme, mergeable: MergeableState = .mergeable) async throws -> NSBitmapImageRep {
+    private func renderDashboard(
+        conclusion: String,
+        scheme: ColorScheme,
+        mergeable: MergeableState = .mergeable,
+        verdict: CheckRollupState = .passing
+    ) async throws -> NSBitmapImageRep {
         let storageURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let store = SettingsStore(storageURL: storageURL)
         defer { try? FileManager.default.removeItem(at: storageURL) }
@@ -62,7 +79,7 @@ final class DashboardRenderingTests: XCTestCase {
             reviewStatus: .approved,
             mergeable: mergeable,
             unresolvedReviewThreadCount: 0,
-            checkRollupState: .passing,
+            checkRollupState: verdict,
             workflowRuns: [WorkflowRunItem(
                 id: 1,
                 name: "CI",
@@ -71,7 +88,9 @@ final class DashboardRenderingTests: XCTestCase {
             )]
         )
         model.state = .loaded([RepositorySection(repository: repository, pullRequests: [pullRequest])])
-        model.expandedChecksPullRequestIDs = [pullRequest.id]
+        if verdict != .unavailable {
+            model.expandedChecksPullRequestIDs = [pullRequest.id]
+        }
         let updates = SoftwareUpdateModel(store: store, checker: StubSoftwareUpdateChecker(), installer: DMGSoftwareUpdateInstaller())
         let view = MenuBarPlaceholderView(
             model: model,
@@ -104,8 +123,11 @@ final class DashboardRenderingTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(10))
         }
         lastRenderedAccessibilityLabels = labels
-        if conclusion == "skipped" || mergeable == .conflicting {
-            let outputURL = FileManager.default.temporaryDirectory.appendingPathComponent("gh-orchestrator-dashboard-\(mergeable.rawValue.lowercased())-\(scheme).png")
+        if conclusion == "skipped" || mergeable == .conflicting || verdict == .unavailable {
+            let directory = ProcessInfo.processInfo.environment["AGENT_SCREENSHOTS_DIR"].map { URL(fileURLWithPath: $0) }
+                ?? FileManager.default.temporaryDirectory
+            let scenario = verdict == .unavailable ? "unavailable" : mergeable.rawValue.lowercased()
+            let outputURL = directory.appendingPathComponent("gh-orchestrator-dashboard-\(scenario)-\(scheme).png")
             try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: outputURL)
             print("Dashboard visual evidence: \(outputURL.path)")
         }

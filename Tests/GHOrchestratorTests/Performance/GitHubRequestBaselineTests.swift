@@ -49,7 +49,8 @@ final class GitHubRequestBaselineTests: XCTestCase {
             authenticationState: .authenticated(username: "fixture")
         )
         try await waitUntil { !model.isRefreshing }
-        _ = try dashboardRows(in: model)
+        let coldRows = try dashboardRows(in: model)
+        XCTAssertTrue(coldRows.allSatisfy { $0.workflowRuns.isEmpty && $0.unresolvedReviewComments.isEmpty })
         let coldReady = ContinuousClock.now
         try await recorder.emit("dashboardCold", start: coldStart, end: coldReady, contentReady: coldReady)
 
@@ -64,9 +65,24 @@ final class GitHubRequestBaselineTests: XCTestCase {
         let expansionStart = ContinuousClock.now
         model.toggleChecksExpansion(for: row.id)
         XCTAssertTrue(model.expandedChecksPullRequestIDs.contains(row.id))
-        XCTAssertEqual(row.workflowRuns.first { $0.id == 10 }?.jobs.count, 31)
+        try await waitUntil { model.checkDetails(for: row.id).value != nil }
+        XCTAssertEqual(model.checkDetails(for: row.id).value?.workflowRuns.first { $0.id == 10 }?.jobs.count, 31)
         let expansionReady = ContinuousClock.now
         try await recorder.emit("actionsExpanded", start: expansionStart, end: expansionReady, contentReady: expansionReady)
+
+        model.toggleChecksExpansion(for: row.id)
+        let reexpandStart = ContinuousClock.now
+        model.toggleChecksExpansion(for: row.id)
+        try await waitUntil { model.checkDetails(for: row.id).value != nil }
+        let reexpandReady = ContinuousClock.now
+        try await recorder.emit("actionsReexpanded", start: reexpandStart, end: reexpandReady, contentReady: reexpandReady)
+
+        let commentsStart = ContinuousClock.now
+        model.toggleCommentsExpansion(for: row.id)
+        try await waitUntil { model.commentDetails(for: row.id).value != nil }
+        XCTAssertEqual(model.commentDetails(for: row.id).value?.comments.count, 1)
+        let commentsReady = ContinuousClock.now
+        try await recorder.emit("dashboardCommentsExpanded", start: commentsStart, end: commentsReady, contentReady: commentsReady)
     }
 
     private func dashboardRows(in model: MenuBarDashboardModel) throws -> [PullRequestItem] {

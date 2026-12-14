@@ -15,6 +15,8 @@ public enum ReviewStatus: String, Codable, CaseIterable, Sendable {
 
 public enum CheckRollupState: String, Codable, CaseIterable, Sendable {
     case none
+    /// The current head verdict could not be verified.
+    case unavailable
     case pending
     case passing
     case failing

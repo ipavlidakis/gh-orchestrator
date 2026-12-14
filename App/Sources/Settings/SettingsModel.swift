@@ -435,7 +435,7 @@ final class SettingsModel {
     }
 
     var graphQLDashboardLimitAdvisoryMessage: String {
-        "Higher limits can multiply GraphQL cost because review threads, comments, and check contexts are nested under every returned PR."
+        "Review threads, comments, and check contexts are loaded when you expand a pull request."
     }
 
     var deviceAuthorizationUserCode: String? {
