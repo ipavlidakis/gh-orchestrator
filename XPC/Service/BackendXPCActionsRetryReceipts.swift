@@ -40,4 +40,12 @@ actor BackendXPCActionsRetryReceipts<Scope: Equatable & Sendable> {
         // successful POST response establishes that this command was accepted.
         return entries[command]?.scope == scope && entries[command]?.accepted == true
     }
+
+    func retire(where matches: @Sendable (Scope) -> Bool) {
+        order.removeAll { id in
+            guard let entry = entries[id], matches(entry.scope) else { return false }
+            entries.removeValue(forKey: id)
+            return true
+        }
+    }
 }

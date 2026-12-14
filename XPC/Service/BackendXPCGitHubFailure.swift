@@ -4,7 +4,7 @@ enum BackendXPCGitHubFailure {
     /// Preserves the shared authentication and throttle boundaries without exporting raw GitHub messages.
     static func shared(_ error: GitHubAPIClientError) -> BackendXPCFailure? {
         switch error {
-        case .missingSession:
+        case .missingSession, .requestFailed(401, _):
             return .signedOut
         case .rateLimited(let limit):
             let bucket: BackendXPCThrottle.Bucket

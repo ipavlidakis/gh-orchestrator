@@ -6,6 +6,8 @@ import Observation
 @Observable
 final class GitHubRequestLogModel: GitHubRequestMetricsRecording, @unchecked Sendable {
     private let maximumRecordCount: Int
+    private var remoteAccount: UUID?
+    private var seenRemoteRecords: Set<UUID> = []
 
     private(set) var records: [GitHubRequestRecord] = []
 
@@ -57,6 +59,24 @@ final class GitHubRequestLogModel: GitHubRequestMetricsRecording, @unchecked Sen
 
     func discardRetiredSessionRecords() {
         records.removeAll { !$0.isFromCurrentSession }
+    }
+
+    func discardAuthenticatedRecords() {
+        records.removeAll(where: \.isAuthenticated)
+        remoteAccount = nil
+        seenRemoteRecords.removeAll()
+    }
+
+    func mergeRemote(_ received: [GitHubRequestRecord], account: UUID) {
+        if remoteAccount != account {
+            discardAuthenticatedRecords()
+            remoteAccount = account
+        }
+        let fresh = received.filter { !seenRemoteRecords.contains($0.id) }
+        seenRemoteRecords = Set(received.map(\.id))
+        if !fresh.isEmpty {
+            records = Array((fresh + records).sorted { $0.timestamp > $1.timestamp }.prefix(maximumRecordCount))
+        }
     }
 
     func clear() {

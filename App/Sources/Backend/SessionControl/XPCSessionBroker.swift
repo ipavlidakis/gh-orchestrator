@@ -34,6 +34,7 @@ actor XPCSessionBroker {
 
     func beginAuthorization() throws -> UUID {
         try checkRunning()
+        retireConnection()
         let authorization = UUID()
         self.authorization = authorization
         return authorization
@@ -63,7 +64,7 @@ actor XPCSessionBroker {
     /// Reserve an attempt before starting the signing-gated handshake on a fresh connection.
     func beginConnection() throws -> ConnectionAttempt {
         try checkRunning()
-        guard !persistenceFailed else { throw XPCSessionControlError.unavailable }
+        guard authorization == nil, !persistenceFailed else { throw XPCSessionControlError.unavailable }
         retireConnection()
         let attempt = ConnectionAttempt(id: UUID(), accountGeneration: accountGeneration)
         self.attempt = attempt

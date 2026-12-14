@@ -1,0 +1,39 @@
+import GHOrchestratorCore
+import enum GHOrchestratorCore.PullRequestScope
+import GitHubCore
+
+/// Only settings that affect helper scheduling and GitHub requests cross the connection.
+struct BackendXPCConfiguration: Codable, Equatable, Sendable {
+    let category: BackendXPCDashboardCategory
+    let repositories: [ObservedRepository]
+    let notifications: [RepositoryNotificationSettings]
+    let pageSize: Int
+    let interval: Int
+
+    init(_ settings: AppSettings) {
+        category = switch settings.dashboardPullRequestScope {
+        case .mine: .authored
+        case .reviewRequested: .reviewRequested
+        case .all: .observed
+        }
+        repositories = settings.observedRepositories
+        notifications = settings.repositoryNotificationSettings
+        pageSize = AppSettings.clampGraphQLConnectionLimit(settings.graphQLSearchResultLimit)
+        interval = AppSettings.clampPollingInterval(settings.pollingIntervalSeconds)
+    }
+
+    var dashboardRequest: DashboardListingRequest {
+        let scope: DashboardListingRequest.Category = switch category {
+        case .authored: .authored
+        case .reviewRequested: .reviewRequested
+        case .observed: .observedRepositories(repositories.compactMap(\.gitHubRepository))
+        }
+        return DashboardListingRequest(category: scope, pageSize: pageSize)
+    }
+
+    var notificationSettings: AppSettings {
+        AppSettings(observedRepositories: repositories, repositoryNotificationSettings: notifications)
+    }
+
+    var pollInterval: Int { AppSettings.clampPollingInterval(interval) }
+}

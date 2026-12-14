@@ -105,8 +105,8 @@ final class BackendXPCMachConnection: BackendXPCChannel, @unchecked Sendable {
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 guard reply.install(continuation) else { return }
-                guard let proxy = connection.remoteObjectProxyWithErrorHandler({ error in
-                    reply.finish(.failure(error))
+                guard let proxy = connection.remoteObjectProxyWithErrorHandler({ _ in
+                    reply.finish(.failure(BackendXPCFailure.disconnected))
                 }) as? BackendXPCWire else {
                     reply.finish(.failure(BackendXPCFailure.disconnected))
                     return

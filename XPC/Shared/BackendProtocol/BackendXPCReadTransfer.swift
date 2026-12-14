@@ -56,6 +56,10 @@ struct BackendXPCReadTransfers {
         if let entry = entries.removeValue(forKey: id) { retainedBytes -= entry.data.count }
     }
 
+    mutating func retain(generation: BackendXPCGeneration) {
+        for id in entries.keys.filter({ entries[$0]?.generation != generation }) { cancel(id) }
+    }
+
     private mutating func discardExpired() {
         let now = ContinuousClock.now
         for id in entries.keys.filter({ (entries[$0]?.expires ?? now) <= now }) { cancel(id) }

@@ -9,6 +9,7 @@ struct BackendXPCServiceRuntime: BackendXPCFeatureRuntime {
     private let viewer: BackendXPCViewerService
     private let actions: BackendXPCActionsService
     private let settings: BackendXPCSettingsService
+    private let notifications: BackendXPCNotificationSchedule
 
     init(
         incarnation: UUID = UUID(),
@@ -37,6 +38,7 @@ struct BackendXPCServiceRuntime: BackendXPCFeatureRuntime {
             try await viewer.resolveActionsRevision(reference, generation: generation)
         }
         settings = BackendXPCSettingsService(client: client)
+        notifications = BackendXPCNotificationSchedule(dataSource: LiveRepositoryNotificationDataSource(client: client), now: now)
     }
 
     func read(_ operation: BackendXPCRead, generation: BackendXPCGeneration) async throws -> BackendXPCReadResult {
@@ -96,6 +98,38 @@ struct BackendXPCServiceRuntime: BackendXPCFeatureRuntime {
     func retireAccount(_ account: UUID) async {
         await client.retireAuthenticatedSession(cacheIdentity: account)
         await catalog.retireAccount(account)
+        await notifications.retireAccount(account)
+        await viewer.retireAccount(account)
+        await actions.retireAccount(account)
+        await dashboard.retireAccount(account)
+    }
+
+    func retireConfiguration(_ generation: BackendXPCGeneration) async {
+        await catalog.retireConfiguration(generation)
+        await viewer.retireConfiguration(generation)
+        await actions.retireConfiguration(generation)
+        await dashboard.retireConfiguration(generation)
+    }
+
+    func refresh(
+        _ configuration: BackendXPCConfiguration, generation: BackendXPCGeneration
+    ) async throws -> BackendXPCDashboardSnapshot {
+        do {
+            let listing = try await client.loadDashboard(configuration.dashboardRequest)
+            return try await catalog.snapshot(listing, category: configuration.category, generation: generation)
+        } catch let error as GitHubAPIClientError {
+            throw BackendXPCGitHubFailure.shared(error) ?? .unavailable
+        }
+    }
+
+    func configureNotifications(_ configuration: BackendXPCConfiguration, generation: BackendXPCGeneration) async {
+        await notifications.configure(configuration, generation: generation)
+    }
+
+    func pollNotifications(
+        _ configuration: BackendXPCConfiguration, generation: BackendXPCGeneration
+    ) async throws -> [BackendXPCNotification] {
+        try await notifications.poll(configuration, generation: generation)
     }
 
     private struct CredentialSource: GitHubCredentialSource {

@@ -4,13 +4,18 @@ import Foundation
 /// baseline, then use `wait: true` to receive new state without a GitHub read or a busy poll.
 actor BackendXPCSubscriptionClient {
     private let client: BackendXPCClient
+    private let ready: @Sendable () async throws -> BackendXPCPeer
     private var replay: BackendXPCReplay
     private var active: (peer: BackendXPCPeer, id: UUID)?
     private var busy = false
     private var closed = false
 
-    init(client: BackendXPCClient, scope: BackendXPCScope) {
+    init(
+        client: BackendXPCClient, scope: BackendXPCScope,
+        ready: (@Sendable () async throws -> BackendXPCPeer)? = nil
+    ) {
         self.client = client
+        self.ready = ready ?? { try await client.ready() }
         replay = BackendXPCReplay(scope: scope)
     }
 
@@ -22,7 +27,7 @@ actor BackendXPCSubscriptionClient {
         guard !busy else { throw BackendXPCFailure.alreadySubmitted }
         busy = true
         defer { busy = false }
-        let peer = try await client.ready()
+        let peer = try await ready()
         guard !closed else { throw BackendXPCFailure.cancelled }
         let delivery: BackendXPCDelivery
         if let active, active.peer == peer {

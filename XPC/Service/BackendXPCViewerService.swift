@@ -131,6 +131,20 @@ actor BackendXPCViewerService {
         return revision.stamp
     }
 
+    func retireAccount(_ account: UUID) {
+        retire { $0.account == account }
+    }
+
+    func retireConfiguration(_ generation: BackendXPCGeneration) {
+        retire { $0 == generation }
+    }
+
+    private func retire(where matches: (BackendXPCGeneration) -> Bool) {
+        actions.removeAll { matches($0.reference.generation) }
+        reviews.removeAll { matches($0.generation) }
+        patches.retire(where: matches)
+    }
+
     private func issueActionsReference(
         _ stamp: DashboardPullRequestRevision, generation: BackendXPCGeneration
     ) -> BackendXPCReference? {
@@ -165,6 +179,7 @@ actor BackendXPCViewerService {
     private func recordReview(
         _ outcome: ReviewReceipt.Outcome, id: UUID, address: PullRequestAddress, generation: BackendXPCGeneration
     ) {
+        guard !Task.isCancelled else { return }
         if reviews.count == 32 { reviews.removeFirst() }
         reviews.append(ReviewReceipt(id: id, address: address, generation: generation, outcome: outcome))
     }

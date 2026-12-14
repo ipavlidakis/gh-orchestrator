@@ -10,6 +10,103 @@ import GHOrchestratorCore
 
 @MainActor
 final class AppControllerTests: XCTestCase {
+    func testXPCLaunchRoutesAppFeaturesNotificationsAndDiagnosticsThroughOneService() async throws {
+        let transport = try BackendXPCFeatureParityHTTP()
+        let publicTransport = AppGitHubFixtureTransport([
+            .init(#"{"tag_name":"v999.0.0","html_url":"https://github.com/orbit/app/releases/1","assets":[{"name":"App.dmg","browser_download_url":"https://github.com/orbit/app/App.dmg","size":2},{"name":"App.dmg.sha256.txt","browser_download_url":"https://github.com/orbit/app/App.dmg.sha256.txt","size":64}]}"#)
+        ])
+        let diagnostics = BackendXPCDiagnosticRecorder()
+        let incarnation = UUID()
+        let runtime = BackendXPCServiceRuntime(
+            incarnation: incarnation, transport: transport, apiBaseURL: URL(string: "https://api.example.test")!,
+            graphQLURL: URL(string: "https://api.example.test/graphql")!, metricsRecorder: diagnostics
+        )
+        let ticks = AsyncStream<Void>.makeStream()
+        let clock = XPCTestPollClock(stream: ticks.stream)
+        let service = BackendXPCState(
+            runtime: runtime, requiresSessionInstallation: true, incarnation: incarnation,
+            sleep: { duration in try await clock.sleep(duration) }
+        )
+        diagnostics.bind(service)
+        let identifier = try XCTUnwrap(Bundle.main.bundleIdentifier)
+        let team = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "XPCSigningTeamIdentifier") as? String)
+        let requirement = "anchor apple generic and identifier \"\(identifier)\" and certificate leaf[subject.OU] = \"\(team)\""
+        let listener = BackendXPCFixtureListener(state: service, requirement: requirement, installsSession: true)
+        defer { ticks.continuation.finish(); listener.invalidate() }
+        let credentials = AppGitHubFixtureCredentialStore(session: GitHubSession(
+            accessToken: "fixture-token", tokenType: "Bearer", username: "fixture"
+        ))
+        let repository = ObservedRepository(owner: "fixture", name: "project")
+        let store = SettingsStore(storageURL: makeIsolatedStorageURL())
+        store.settings = AppSettings(
+            observedRepositories: [repository], pullRequestOpenDestination: .inApp,
+            graphQLSearchResultLimit: 50,
+            repositoryNotificationSettings: [.init(repository: repository, enabled: true, enabledTriggers: [.approval])]
+        )
+        let delivery = AppControllerRecordingNotificationDelivery()
+        var client: XPCBackendConnection?
+        let controller = AppController(
+            settingsStore: store, backendSelection: .xpc,
+            xpcConnectionFactory: { broker in
+                let connection = XPCBackendConnection(broker: broker, requirement: requirement) {
+                    NSXPCConnection(listenerEndpoint: listener.endpoint)
+                }
+                client = connection
+                return connection
+            },
+            dockIconVisibilityController: RecordingDockIconVisibilityController(),
+            startAtLoginController: RecordingStartAtLoginController(), notificationDelivery: delivery,
+            startsAutomaticUpdateChecks: false, gitHubTransport: publicTransport, credentialStore: credentials,
+            gitHubConfiguration: BundleGitHubOAuthConfigurationProvider(
+                environment: ["GH_ORCHESTRATOR_GITHUB_CLIENT_ID": "fixture-oauth-client"]
+            )
+        )
+        let connection = try XCTUnwrap(client)
+        try await waitForNativeViewer {
+            if case .loaded(let sections) = controller.dashboardModel.contentState {
+                return sections.flatMap(\.pullRequests).count == 100
+                    && controller.requestLogModel.records.contains { $0.operation == "listDashboardPullRequests" }
+            }
+            return false
+        }
+        controller.settingsModel.loadRepositoryCatalogIfNeeded()
+        try await waitForNativeViewer { controller.settingsModel.discoveredRepositories == [repository] }
+        controller.openURL(URL(string: "https://github.com/fixture/project/pull/1")!)
+        let viewer = try XCTUnwrap(controller.prViewerWindows.values.first)
+        defer { viewer.close() }
+        try await waitForNativeViewer { viewer.model.summary?.title == "Fixture PR" && viewer.model.loading.isEmpty }
+        XCTAssertTrue(delivery.deliveredEvents.isEmpty)
+
+        let before = await transport.requests
+        let checkpoint = try await connection.status().checkpoint
+        await connection.disconnect()
+        let resumed = try await connection.status(after: checkpoint)
+        XCTAssertEqual(resumed.checkpoint, checkpoint)
+        let after = await transport.requests
+        XCTAssertEqual(after, before)
+        XCTAssertNil(controller.dashboardModel.refreshWarningMessage)
+
+        await transport.approveFirstPullRequest()
+        ticks.continuation.yield(())
+        try await waitForNativeViewer { delivery.deliveredEvents.count == 1 }
+        XCTAssertEqual(delivery.deliveredEvents.first?.trigger, .approval)
+        XCTAssertEqual(delivery.deliveredEvents.first?.pullRequestNumber, 1)
+
+        await controller.softwareUpdateModel.checkForUpdatesNow()
+        XCTAssertEqual(controller.softwareUpdateModel.availableUpdate?.version, "999.0.0")
+        let appRequests = await publicTransport.requests
+        XCTAssertEqual(appRequests.map { $0.url?.path }, ["/repos/ipavlidakis/gh-orchestrator/releases/latest"])
+        XCTAssertNil(appRequests.first?.value(forHTTPHeaderField: "Authorization"))
+        let serviceRequests = await transport.requests
+        XCTAssertTrue(serviceRequests.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == "Bearer fixture-token" })
+
+        controller.authController.signOut()
+        try await waitForNativeViewer { controller.settingsModel.authenticationState == .signedOut }
+        XCTAssertNil(try credentials.loadSession())
+        XCTAssertTrue(controller.prViewerWindows.isEmpty)
+        XCTAssertEqual(controller.requestLogModel.records.map(\.operation), ["latestPublicRelease"])
+    }
+
     func testNativeViewerUsesTheDefaultBackendForConversationChecksFilesAndReview() async throws {
         let transport = PRViewerFixtureTransport(host: "api.github.com")
         await transport.release(.catalog)
@@ -639,6 +736,16 @@ final class AppControllerTests: XCTestCase {
         }
 
         return storageURL
+    }
+}
+
+private struct XPCTestPollClock: Sendable {
+    let stream: AsyncStream<Void>
+
+    func sleep(_ duration: Duration) async throws {
+        XCTAssertEqual(duration, .seconds(60))
+        var next = stream.makeAsyncIterator()
+        guard await next.next() != nil else { throw CancellationError() }
     }
 }
 

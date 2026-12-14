@@ -3,7 +3,7 @@ import GHOrchestratorCore
 import Synchronization
 
 @MainActor
-final class RepositoryNotificationPoller {
+final class RepositoryNotificationPoller: RepositoryNotificationDriving {
     typealias EventHandler = @MainActor ([RepositoryNotificationEvent], _ isCurrent: @MainActor () -> Bool) async -> Void
 
     private let dataSource: any RepositoryNotificationDataSource

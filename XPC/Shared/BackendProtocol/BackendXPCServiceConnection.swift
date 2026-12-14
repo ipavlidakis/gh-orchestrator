@@ -78,6 +78,11 @@ actor BackendXPCServiceConnection {
             if !request.operation.retiresAccount, outcome.isSuccessful, let failure = await connectionFailure() {
                 outcome = .failed(request.operation.isWrite ? .uncertain(command: request.id) : failure)
             }
+            switch outcome {
+            case .configured(let cursor): transfers.retain(generation: cursor.generation)
+            case .failed(.signedOut), .failed(.disconnected): transfers = BackendXPCReadTransfers()
+            default: break
+            }
         }
         guard !closed else { return nil }
         let response = BackendXPCResponse(

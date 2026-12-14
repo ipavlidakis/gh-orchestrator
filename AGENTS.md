@@ -11,12 +11,14 @@
   - Settings UX and launch-time wiring.
   - Menu-bar presentation and user interaction.
   - Browser login launch, device-code presentation, and release installation.
-  - OAuth configuration and Keychain store selection for the in-process backend.
+  - OAuth configuration, launch-time backend selection, and the legacy Keychain session for both backends.
 - `App/Sources/Backend`:
-  - In-process composition of the shared GitHub client and request policy.
-  - Typed GitHub feature services for the dashboard, PR viewer, Actions checks and Settings.
-  - Authenticated dashboard refresh and repository notification scheduling, scope invalidation, and notification baselines.
-  - OAuth device-flow lifecycle and the adapter for the existing persisted Keychain session.
+  - In-process backend composition and the typed app-facing XPC adapters.
+  - OAuth device-flow lifecycle, private session provisioning, and the adapter for the persisted Keychain session.
+  - In-process dashboard refresh and repository notification scheduling for the launch-time rollback.
+- `XPC/Service`:
+  - Signing-gated bundled listener, typed GitHub feature dispatch, and the authenticated GitHub client.
+  - Service-mode dashboard refresh, repository notification scheduling and baselines, scoped revisions, and diagnostics.
 - `Packages/GitHubCore`:
   - OAuth device-code request and token polling helpers.
   - GitHub GraphQL and REST transport, typed operations, domain models, fixtures, and tests.
@@ -27,7 +29,7 @@
   - Prefer value types, `Codable`, and explicit mappers over ad hoc dictionaries.
   - Keep failures visible and actionable, especially for missing OAuth configuration, unauthenticated sessions, and API or auth failures.
 
-The app uses one `GitHubClient` for production GitHub requests. Keep `GitHubCore` independent of app targets, platform services, and sibling packages. Supply credentials, endpoints, transport, and time through its interface. See [the GitHub integration plan](PLAN-github-integration.md).
+One `GitHubClient` owns authenticated feature requests for the selected backend per launch. Public release reads use an independent anonymous partition. Keep `GitHubCore` independent of app targets, platform services, and sibling packages. Supply credentials, endpoints, transport, and time through its interface. See [the GitHub integration plan](PLAN-github-integration.md).
 
 ## GitHubCore style
 

@@ -61,6 +61,10 @@ actor BackendXPCDashboardCatalog {
     func retireAccount(_ account: UUID) {
         if generation?.account == account { entries.removeAll() }
     }
+
+    func retireConfiguration(_ generation: BackendXPCGeneration) {
+        if self.generation == generation { entries.removeAll() }
+    }
 }
 
 private extension BackendXPCDashboardRow {

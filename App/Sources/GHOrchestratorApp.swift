@@ -12,7 +12,9 @@ struct GHOrchestratorApp: App {
 
     init() {
         let applicationIconController = ApplicationIconController()
-        let controller = AppController(applicationIconController: applicationIconController)
+        let controller = AppController(
+            backendSelection: BackendLaunchSelection.forLaunch(), applicationIconController: applicationIconController
+        )
 
         _controller = State(initialValue: controller)
         self.settingsWindowMenuVisibilityController = SettingsWindowMenuVisibilityController()

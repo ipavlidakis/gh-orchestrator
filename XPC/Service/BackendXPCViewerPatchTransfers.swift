@@ -32,6 +32,10 @@ struct BackendXPCViewerPatchTransfers {
         return chunk(key, bytes: transfer.bytes, offset: offset)
     }
 
+    mutating func retire(where matches: (BackendXPCGeneration) -> Bool) {
+        pending.removeAll { matches($0.key.generation) }
+    }
+
     private mutating func chunk(_ key: Key, bytes: Data, offset: Int) -> BackendXPCViewerPatchChunk {
         let end = min(offset + BackendXPCViewerPatchChunk.maximumBytes, bytes.count)
         let next = end < bytes.count ? end : nil
