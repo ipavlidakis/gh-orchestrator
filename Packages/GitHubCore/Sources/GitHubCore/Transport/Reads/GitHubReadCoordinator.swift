@@ -32,12 +32,25 @@ actor GitHubReadCoordinator {
         try Task.checkCancellation()
         let current = try source.loadSession()
         if current != session {
-            _ = invalidate(.authenticated)
-            throttles = throttles.filter { $0.key.partition != .authenticated }
-            session = current
+            _ = activateSession(current)
         }
         guard let current else { throw GitHubAPIClientError.missingSession }
         return Credentials(session: current, scope: scope(for: .authenticated))
+    }
+
+    func replaceSession(
+        with session: GitHubSession?,
+        persist: @Sendable (GitHubSession?) throws -> Void
+    ) throws -> UInt64 {
+        try Task.checkCancellation()
+        try persist(session)
+        return activateSession(session)
+    }
+
+    private func activateSession(_ session: GitHubSession?) -> UInt64 {
+        self.session = session
+        throttles = throttles.filter { $0.key.partition != .authenticated }
+        return invalidate(.authenticated)
     }
 
     func invalidate(_ partition: GitHubReadPolicy.Scope) -> UInt64 {

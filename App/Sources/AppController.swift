@@ -39,6 +39,7 @@ final class AppController {
         prDetailService: (any PullRequestDetailLoading)? = nil,
         gitHubTransport: any GitHubCore.GitHubHTTPTransport = GitHubCore.URLSessionGitHubHTTPTransport(session: .shared),
         credentialStore: any GitHubCredentialStore = KeychainGitHubCredentialStore(),
+        gitHubConfiguration: any GitHubOAuthConfigurationProviding = BundleGitHubOAuthConfigurationProvider(),
         gitHubNow: @escaping @Sendable () -> Date = { Date() },
         openURL: @escaping @MainActor (URL) -> Void = { url in
             NSWorkspace.shared.open(url)
@@ -60,21 +61,16 @@ final class AppController {
         self.notificationDelivery = resolvedNotificationDelivery
         self.openURLAction = openURL
 
-        let credentials = AppGitHubCredentials(store: credentialStore)
-        let client = GitHubClient(
+        let backend = SwiftGitHubBackend(
+            configuration: gitHubConfiguration.configurationResolution(),
+            credentialStore: credentialStore,
             transport: gitHubTransport,
-            credentialSource: credentials,
-            apiBaseURL: URL(string: "https://api.github.com")!,
-            graphQLURL: URL(string: "https://api.github.com/graphql")!,
             now: gitHubNow,
             metricsRecorder: resolvedRequestLogModel,
-            readPolicy: .standard
+            onSessionChanged: resolvedRequestLogModel.clearAuthenticatedRecords
         )
-        let resolvedAuthController = authController ?? GitHubAuthController(
-            client: client,
-            credentials: credentials,
-            now: gitHubNow
-        )
+        let client = backend.client
+        let resolvedAuthController = authController ?? GitHubAuthController(backend: backend)
         self.prDetailService = prDetailService ?? GitHubCorePullRequestDetailService(client: client)
         let resolvedDataSource = dataSource ?? LiveDashboardDataSource(client: client, backend: client)
         let settingsService = GitHubCoreSettingsService(client: client)

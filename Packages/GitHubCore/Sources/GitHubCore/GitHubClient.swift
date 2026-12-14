@@ -66,9 +66,27 @@ public struct GitHubClient: Sendable {
     public func invalidateReads(in scope: GitHubReadPolicy.Scope = .authenticated) async {
         let generation = await api.invalidateReads(in: scope)
         if scope == .authenticated {
-            await actionsInsightsService.discardReads(before: generation)
-            await actionsJobsEnrichmentService.discardReads(before: generation)
+            await discardAuthenticatedReads(before: generation)
         }
+    }
+
+    /// Commits a new authenticated session, or signs out when `session` is nil.
+    ///
+    /// The caller must persist the supplied value to this client's credential source or throw
+    /// without changing it. The client serializes persistence with read credential pinning,
+    /// cancels old authenticated reads and resets authenticated throttle state on success.
+    /// Public reads, cached responses and throttle state stay in their own partition.
+    public func replaceAuthenticatedSession(
+        with session: GitHubSession?,
+        persist: @Sendable (GitHubSession?) throws -> Void
+    ) async throws {
+        let generation = try await api.reads.replaceSession(with: session, persist: persist)
+        await discardAuthenticatedReads(before: generation)
+    }
+
+    private func discardAuthenticatedReads(before generation: UInt64) async {
+        await actionsInsightsService.discardReads(before: generation)
+        await actionsJobsEnrichmentService.discardReads(before: generation)
     }
 
     /// Pins the current credentials for this client's reads inside a compound operation.

@@ -1,0 +1,175 @@
+import Foundation
+import protocol GHOrchestratorCore.GitHubCredentialStore
+import struct GHOrchestratorCore.OAuthAppConfiguration
+import GitHubCore
+import Observation
+
+/// Owns the in-process session and the client shared by the existing feature adapters.
+@MainActor
+@Observable
+final class SwiftGitHubBackend {
+    enum Authentication {
+        case notConfigured
+        case signedOut
+        case authorizing(userCode: String? = nil, verificationURI: URL? = nil)
+        case authenticated(username: String)
+        case failed(any Error)
+    }
+
+    let client: GitHubClient
+    private(set) var authentication: Authentication
+
+    private let configuration: GitHubCore.OAuthAppConfiguration?
+    private let credentials: AppGitHubCredentials
+    private let now: @Sendable () -> Date
+    private let sleep: @Sendable (Duration) async throws -> Void
+    private let onSessionChanged: @MainActor () -> Void
+
+    @ObservationIgnored private var authorizationTask: Task<Void, Never>?
+    @ObservationIgnored private var sessionUpdateTask: Task<Void, Never>?
+    @ObservationIgnored private var sessionUpdateID: UUID?
+
+    init(
+        configuration: OAuthAppConfiguration.Resolution,
+        credentialStore: any GitHubCredentialStore,
+        transport: any GitHubHTTPTransport,
+        apiBaseURL: URL = URL(string: "https://api.github.com")!,
+        graphQLURL: URL = URL(string: "https://api.github.com/graphql")!,
+        now: @escaping @Sendable () -> Date = { Date() },
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        metricsRecorder: (any GitHubRequestMetricsRecording)? = nil,
+        onSessionChanged: @escaping @MainActor () -> Void = {}
+    ) {
+        let credentials = AppGitHubCredentials(store: credentialStore)
+        self.credentials = credentials
+        self.now = now
+        self.sleep = sleep
+        self.onSessionChanged = onSessionChanged
+        client = GitHubClient(
+            transport: transport, credentialSource: credentials, apiBaseURL: apiBaseURL, graphQLURL: graphQLURL,
+            now: now, metricsRecorder: metricsRecorder, readPolicy: .standard, sleep: sleep
+        )
+        switch configuration {
+        case .configured(let configuration):
+            self.configuration = GitHubCore.OAuthAppConfiguration(
+                clientID: configuration.clientID, scopes: configuration.scopes,
+                deviceCodeURL: configuration.deviceCodeURL, accessTokenURL: configuration.accessTokenURL
+            )
+            authentication = Self.restoreAuthentication(from: credentials)
+        case .notConfigured:
+            self.configuration = nil
+            authentication = .notConfigured
+        }
+    }
+
+    deinit {
+        authorizationTask?.cancel()
+    }
+
+    func startSignIn(onVerificationRequired: @escaping @MainActor (URL) -> Void) {
+        guard let configuration, sessionUpdateTask == nil else { return }
+        authorizationTask?.cancel()
+        authentication = .authorizing()
+
+        authorizationTask = Task { [weak self, client, now, sleep] in
+            do {
+                let device = try await client.startDeviceAuthorization(configuration: configuration)
+                try Task.checkCancellation()
+                let expiration = device.expirationDate(from: now())
+                self?.authentication = .authorizing(userCode: device.userCode, verificationURI: device.verificationURI)
+                onVerificationRequired(device.verificationURI)
+
+                var interval = device.interval
+                while true {
+                    try Task.checkCancellation()
+                    let remaining = expiration.timeIntervalSince(now())
+                    guard remaining > 0 else { throw GitHubDeviceAuthorizationError.expiredToken }
+                    try await sleep(.seconds(min(Double(interval), remaining)))
+                    try Task.checkCancellation()
+                    guard now() < expiration else { throw GitHubDeviceAuthorizationError.expiredToken }
+
+                    let result = try await client.pollDeviceAuthorization(
+                        configuration: configuration, deviceCode: device.deviceCode, interval: interval
+                    )
+                    try Task.checkCancellation()
+                    switch result {
+                    case .pending(let nextInterval):
+                        interval = nextInterval
+                    case .success(let session):
+                        guard let username = Self.username(in: session) else { throw UnresolvedAccount() }
+                        self?.authorizationTask = nil
+                        self?.updateSession(session, then: .authenticated(username: username))
+                        return
+                    }
+                }
+            } catch {
+                guard !Task.isCancelled, let self else { return }
+                self.authorizationTask = nil
+                if error is CancellationError {
+                    self.authentication = Self.restoreAuthentication(from: credentials)
+                } else {
+                    self.authentication = .failed(error)
+                }
+            }
+        }
+    }
+
+    func cancelSignIn() {
+        guard let authorizationTask else { return }
+        authorizationTask.cancel()
+        self.authorizationTask = nil
+        authentication = Self.restoreAuthentication(from: credentials)
+    }
+
+    func signOut() {
+        authorizationTask?.cancel()
+        authorizationTask = nil
+        updateSession(nil, then: configuration == nil ? .notConfigured : .signedOut)
+    }
+
+    private func updateSession(_ session: GitHubCore.GitHubSession?, then next: Authentication) {
+        let previousUpdate = sessionUpdateTask
+        let updateID = UUID()
+        sessionUpdateID = updateID
+        sessionUpdateTask = Task { [weak self, client, credentials] in
+            // A sign-out received during a save must delete the saved session before publishing.
+            await previousUpdate?.value
+            let result: Authentication
+            do {
+                try await client.replaceAuthenticatedSession(with: session) {
+                    try credentials.replaceSession($0)
+                }
+                self?.onSessionChanged()
+                result = next
+            } catch {
+                result = .failed(error)
+            }
+            guard let self, self.sessionUpdateID == updateID else { return }
+            self.sessionUpdateTask = nil
+            self.sessionUpdateID = nil
+            self.authentication = result
+        }
+    }
+
+    private static func restoreAuthentication(from credentials: AppGitHubCredentials) -> Authentication {
+        do {
+            guard let session = try credentials.loadSession(), let username = username(in: session) else {
+                return .signedOut
+            }
+            return .authenticated(username: username)
+        } catch {
+            return .failed(error)
+        }
+    }
+
+    private static func username(in session: GitHubCore.GitHubSession) -> String? {
+        let username = session.username?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return username?.isEmpty == false ? username : nil
+    }
+
+    private struct UnresolvedAccount: LocalizedError {
+        var errorDescription: String? {
+            "GitHub login succeeded, but the connected account name could not be resolved."
+        }
+    }
+}

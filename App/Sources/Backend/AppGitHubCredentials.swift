@@ -20,7 +20,12 @@ struct AppGitHubCredentials: GitHubCredentialSource {
         }
     }
 
-    func saveSession(_ session: GitHubCore.GitHubSession) throws {
+    func replaceSession(_ session: GitHubCore.GitHubSession?) throws {
+        guard let session else {
+            try store.deleteSession()
+            return
+        }
+
         try store.saveSession(GitHubSession(
             accessToken: session.accessToken,
             tokenType: session.tokenType,
@@ -30,9 +35,5 @@ struct AppGitHubCredentials: GitHubCredentialSource {
             refreshTokenExpirationDate: session.refreshTokenExpirationDate,
             username: session.username
         ))
-    }
-
-    func deleteSession() throws {
-        try store.deleteSession()
     }
 }

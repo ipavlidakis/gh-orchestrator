@@ -139,4 +139,30 @@ final class GitHubRequestLogModelTests: XCTestCase {
             ]
         )
     }
+
+    func testCancelledAuthenticatedResponseCannotReplaceCurrentQuota() async {
+        let model = GitHubRequestLogModel()
+        let current = GitHubRateLimitStatus(
+            limit: 5000, remaining: 4999, used: 1, resetDate: .now, resource: "core"
+        )
+        let outdated = GitHubRateLimitStatus(
+            limit: 5000, remaining: 10, used: 4990, resetDate: .now, resource: "core"
+        )
+        await model.record(GitHubRequestRecord(
+            timestamp: .now, method: "GET", endpoint: "api.github.com/user",
+            statusCode: 200, rateLimit: current, errorMessage: nil, isAuthenticated: true
+        ))
+
+        // A transport may deliver its response after the owning request is cancelled.
+        let lateCompletion = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            await model.record(GitHubRequestRecord(
+                timestamp: .now, method: "GET", endpoint: "api.github.com/user",
+                statusCode: 200, rateLimit: outdated, errorMessage: nil, isAuthenticated: true
+            ))
+        }
+        await lateCompletion.value
+
+        XCTAssertEqual(model.latestRateLimit, current)
+    }
 }

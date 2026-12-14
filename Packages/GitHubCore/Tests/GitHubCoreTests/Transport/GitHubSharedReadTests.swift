@@ -98,6 +98,51 @@ final class GitHubSharedReadTests: XCTestCase {
         _ = try await rotated.value
     }
 
+    func testSessionUpdateCancelsOnlyAuthenticatedWorkAfterPersistenceSucceeds() async throws {
+        let transport = GitHubReadFixture.GatedTransport()
+        defer { Task { await transport.close() } }
+        let client = fixture.client(transport)
+        let seedPublic = Task {
+            try await client.api.getPublic("/user", operation: "publicUser") as GitHubReadFixture.User
+        }
+        try await fixture.eventually { await transport.requests.count == 1 }
+        try await transport.complete(0, with: reply(login: "public", etag: "public"))
+        _ = try await seedPublic.value
+
+        let signedIn = Task { try await self.user(client) }
+        try await fixture.eventually { await transport.requests.count == 2 }
+        do {
+            try await client.replaceAuthenticatedSession(with: nil) { _ in throw URLError(.cannotWriteToFile) }
+            XCTFail("Expected the persistence failure to reach the caller.")
+        } catch let error as URLError {
+            XCTAssertEqual(error.code, .cannotWriteToFile)
+        }
+        try await transport.complete(1, with: reply(login: "signed-in", etag: "private"))
+        let user = try await signedIn.value
+        XCTAssertEqual(user.login, "signed-in")
+
+        let publicRead = Task {
+            try await client.api.getPublic("/user", operation: "publicUser") as GitHubReadFixture.User
+        }
+        try await fixture.eventually { await transport.requests.count == 3 }
+        let oldRead = Task { try await self.user(client) }
+        try await fixture.eventually { await transport.requests.count == 4 }
+        try await client.replaceAuthenticatedSession(with: nil, persist: fixture.credentials.replace)
+
+        let requests = await transport.requests
+        XCTAssertNil(requests[2].value(forHTTPHeaderField: "Authorization"))
+        XCTAssertEqual(requests[2].value(forHTTPHeaderField: "If-None-Match"), #""public""#)
+        XCTAssertEqual(requests[3].value(forHTTPHeaderField: "If-None-Match"), #""private""#)
+        try await transport.complete(2, with: .init(statusCode: 304))
+        try await transport.complete(3, with: reply(login: "outdated", etag: "outdated"))
+        let publicUser = try await publicRead.value
+        XCTAssertEqual(publicUser.login, "public")
+        do {
+            _ = try await oldRead.value
+            XCTFail("Expected sign-out to cancel the old subscriber.")
+        } catch is CancellationError {}
+    }
+
     func testSelectiveInvalidationPreservesOtherSubscribersAndValidators() async throws {
         let transport = GitHubReadFixture.GatedTransport()
         defer { Task { await transport.close() } }
