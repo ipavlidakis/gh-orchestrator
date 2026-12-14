@@ -71,11 +71,40 @@ struct URLSessionGitHubAPIClient: GitHubAPIClient {
         query: String,
         variables: Variables?
     ) async throws -> Response {
-        let request = try graphQLRequest(query: query, variables: variables, session: currentSession())
+        try await graphQLMutation(operation: operation, query: query, variables: variables, confirmingWrite: false)
+    }
+
+    func graphQLMutation<Response: Decodable, Variables: Encodable>(
+        operation: String,
+        query: String,
+        variables: Variables?,
+        confirmingWrite: Bool
+    ) async throws -> Response {
+        let session: GitHubSession
+        if let pinnedCredentials {
+            do { try await checkPinnedRead() }
+            catch { throw WriteSessionChanged() }
+            guard try credentialSource.loadSession() == pinnedCredentials.session else { throw WriteSessionChanged() }
+            session = pinnedCredentials.session
+        } else {
+            session = try currentSession()
+        }
+        let request = try graphQLRequest(query: query, variables: variables, session: session)
         let response = try await executor.send(request, operation: operation)
         let data = try executor.validatedData(from: response, graphQL: true)
-        let result: (data: Response, errors: [GraphQLError]) = try graphQLResult(from: data, accepting: { _ in false })
+        let result: (data: Response, errors: [GraphQLError]) = try graphQLResult(
+            from: data, confirmingWrite: confirmingWrite, accepting: { _ in false }
+        )
         return result.data
+    }
+
+    private struct WriteSessionChanged: LocalizedError {
+        var errorDescription: String? { "The GitHub session changed. The action was canceled before it was sent." }
+    }
+
+    struct GraphQLWriteUnconfirmed: LocalizedError {
+        let rejection: GitHubAPIClientError
+        var errorDescription: String? { rejection.localizedDescription }
     }
 
     private func graphQLRequest<Variables: Encodable>(
@@ -97,12 +126,16 @@ struct URLSessionGitHubAPIClient: GitHubAPIClient {
     }
 
     private func graphQLResult<Response: Decodable>(
-        from data: Data, accepting: (GraphQLError) -> Bool
+        from data: Data, confirmingWrite: Bool = false, accepting: (GraphQLError) -> Bool
     ) throws -> (data: Response, errors: [GraphQLError]) {
         let envelope = try GitHubJSONDecoder().decode(GraphQLResponseEnvelope<Response>.self, from: data)
         let rejectedErrors = envelope.errors.filter { !accepting($0) }
         if !rejectedErrors.isEmpty {
-            throw GitHubAPIClientError.graphQLRequestFailed(messages: rejectedErrors.map(\.message))
+            let rejection = GitHubAPIClientError.graphQLRequestFailed(messages: rejectedErrors.map(\.message))
+            if confirmingWrite, !rejectedErrors.allSatisfy(\.rejectsWrite) {
+                throw GraphQLWriteUnconfirmed(rejection: rejection)
+            }
+            throw rejection
         }
 
         guard let response = try envelope.data.get() else {
@@ -231,6 +264,11 @@ struct URLSessionGitHubAPIClient: GitHubAPIClient {
         let message: String
         let type: String?
         let path: [PathComponent]?
+
+        var rejectsWrite: Bool {
+            // An error in a returned field can follow a successful mutation.
+            (path?.count ?? 0) <= 1 && ["FORBIDDEN", "UNAUTHORIZED", "INSUFFICIENT_SCOPES", "NOT_FOUND", "UNPROCESSABLE"].contains(type ?? "")
+        }
 
         private enum CodingKeys: String, CodingKey { case message, type, path }
 

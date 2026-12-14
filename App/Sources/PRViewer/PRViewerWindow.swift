@@ -195,7 +195,7 @@ struct PRViewerWindowView: View {
                     else if key == "PR text" { Button("Open draft") { model.editText() } }
                     else if key == "Request review" { Button("Open reviewer picker") { model.reviewerPickerPresented = true } }
                     else if key == "Description" { Button("Refresh description") { model.loadSummary() } }
-                    else if !key.hasPrefix("Reaction:") { Button("Retry") { retry(key) } }
+                    else if !["Reaction:", "Resolve:", "Delete:"].contains(where: key.hasPrefix) { Button("Retry") { retry(key) } }
                 }
             }
             HStack {
@@ -239,6 +239,10 @@ struct PRViewerWindowView: View {
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.secondary.opacity(0.2)))
             if let error = model.errors["Comment"] {
                 Label(error, systemImage: "exclamationmark.triangle").font(.caption).textSelection(.enabled)
+            }
+            if model.awaitingCommentConfirmation {
+                Button("Check for posted comment") { model.checkCommentConfirmation() }
+                    .disabled(model.loading.contains("Comment"))
             }
             Text("GitHub Markdown supported").font(.caption).foregroundStyle(.secondary)
         }
@@ -395,7 +399,7 @@ struct PRViewerWindowView: View {
                 Divider()
                 DisclosureGroup(isExpanded: $checksExpanded) {
                     VStack(alignment: .leading, spacing: 12) {
-                        if model.checks.isEmpty { empty("No checks reported") }
+                        if model.checks.isEmpty, !model.loading.contains("Checks"), model.errors["Checks"] == nil { empty("No checks reported") }
                         ForEach(showsAllChecks ? model.checks : Array(model.checks.prefix(4))) { check in
                             Group {
                                 if let url = check.url {
@@ -649,9 +653,7 @@ struct PRViewerWindowView: View {
         case "Threads": model.loadThreads()
         case "Checks": model.loadChecks()
         case "Find reviewers": model.searchReviewers()
-        default:
-            if key.hasPrefix("Resolve:") { model.toggleResolved(String(key.dropFirst("Resolve:".count))) }
-            else { model.loadReplies(key) }
+        default: model.loadReplies(key)
         }
     }
 }

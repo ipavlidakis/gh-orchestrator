@@ -77,6 +77,9 @@ struct PRDiffView: View {
             if let error = model.errors["Comment"] {
                 Label(error, systemImage: "exclamationmark.triangle").font(.caption).textSelection(.enabled)
             }
+            if model.awaitingCommentConfirmation {
+                Button("Check for posted comment") { model.checkCommentConfirmation() }.disabled(model.postingComment)
+            }
             Text("Posts immediately. GitHub Markdown supported.").font(.caption).foregroundStyle(.secondary)
         }.padding(24).frame(width: 560).interactiveDismissDisabled(model.postingComment)
             .defaultFocus($editorFocused, true)
@@ -94,7 +97,7 @@ struct PRDiffView: View {
             Text("Comment on diff").font(.headline).frame(maxWidth: .infinity)
             if model.postingComment { ProgressView().controlSize(.small) }
             Button("Post comment") { model.postComment() }
-                .disabled(model.postingComment || model.commentDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(!model.canPostComment)
                 .keyboardShortcut(.return, modifiers: .command)
         }
     }

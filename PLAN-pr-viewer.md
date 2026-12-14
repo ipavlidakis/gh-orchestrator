@@ -1,6 +1,7 @@
 # In-app PR Viewer
 
 ## Decision Log
+- 2026-12-14: Keep the last confirmed Conversation visible while its summary, activity, review threads and check pages refresh independently. Reconcile viewer writes from GitHub confirmations and refresh the affected reads. When GitHub may have applied a write, verify the outcome before enabling another submission.
 - 2026-12-14: Start file catalog and patch reads when Files changed opens or a file or comment needs them. Pause patch pagination in Conversation and invalidate diff data on refresh. Confirm each patch page against both commit IDs before showing it. Keep delayed links and the existing file and patch limits. This supersedes PV27's eager loading on window open.
 - 2026-10-11: Start bounded file catalog and patch loading when a PR window opens while retaining lazy diff rendering. Conversation-to-diff navigation must survive delayed catalog/patch pages and finish at the requested comment without another click.
 - 2026-10-11: Add confirmed GitHub deletion of the current user's own issue/review comments in Conversation and Files changed, gated by ownership and server permission. Limit inline diff thread cards to half of the diff pane's width, leaving Conversation widths unchanged. Filename and comment-permalink navigation must open the corresponding inline thread through real pointer interaction.
@@ -44,6 +45,31 @@
 - 2026-10-08: Following the user's approval to try the rendering recommendation, replace the conversation table with one Apple WebKit surface and app-bundled HTML/CSS/JavaScript for viewport virtualization. Fetch GitHub bodyHTML in the existing core queries; retain raw Markdown as a visible fallback. Native window/sidebar/pagination remain. No third-party dependencies; math and diagram enrichment remain an explicitly reported limitation of this trial.
 
 ## Task Board
+
+### PV30: Reconcile PR viewer refreshes and writes
+- status: `done`
+- owner: `github-viewer-reconciliation`
+- goal: Implement [issue #14](https://github.com/ipavlidakis/gh-orchestrator/issues/14) with independent reads, dedicated check pagination, scoped write reconciliation and fixture request measurements. Preserve on-demand diffs and deep links.
+
+| Write | Affected reads |
+| --- | --- |
+| Title, description and task markers | Summary and listings that can contain the PR |
+| Top-level comment or deletion | Activity and applicable listings |
+| Reply or deletion in a thread | Affected reply connection, review activity and applicable listings. A deletion can remove the thread itself. |
+| Reaction | Activity for an issue comment or the owning thread's reply connection |
+| Resolve or reopen thread | Review threads and applicable listings |
+| Review requests | Summary review state and applicable listings |
+| Mark viewed or unviewed | The file catalog page containing the file |
+| Line comment | Activity, review threads and applicable listings |
+| Merge | Summary, activity, head checks and applicable listings |
+| Enable or disable auto-merge | Summary and applicable listings |
+| Actions job rerun (#12) | Target run and jobs, dashboard verdict and listing, and viewer checks for the same PR |
+
+- A denied comment or reply also refreshes permission from the summary or review threads. Existing drafts remain accessible when GitHub withdraws permission.
+- An unconfirmed comment submission retains its draft and blocks another submission for that target until a matching comment can be verified. Recovery searches recent GitHub results using identity, text and creation time. The bounded query can leave the outcome unknown.
+- verification: 106 GitHubCore tests and 19 focused macOS cases passed. The focused run covers loaded drafts and cursors, late reads, rejected writes after credential rotation, denied and ambiguous comments, merge outcomes, viewed files, and delayed deep links. Tuist generation and strict Debug signature verification passed.
+- measurement: The viewer fixture made four requests for Conversation open, one for the next check page, and five for Conversation refresh after Files with two loaded check pages. These scenarios made zero patch reads. Files still fetched two catalog pages, two patch pages and two revision confirmations. A confirmed issue comment revalidated its two loaded activity pages and left other viewer resources alone.
+- notes: A broader native run passed 35 of 48 cases. Screenshot capture, accessibility controls and some pointer-driven rendering need a working foreground display. The exact starting commit reproduced the sampled failures. Validation used fixtures for GitHub operations. The dashboard owns the rerun action and invalidates matching viewer check reads. An idle viewer updates on its next check read or manual refresh.
 
 ### PV29: Load PR patches on demand
 - status: `done`

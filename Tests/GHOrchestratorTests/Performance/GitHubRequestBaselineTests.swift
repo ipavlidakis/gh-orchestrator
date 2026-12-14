@@ -131,6 +131,14 @@ final class GitHubRequestBaselineTests: XCTestCase {
             "conversationOpen", start: conversationStart, end: conversationReady, contentReady: conversationReady
         )
 
+        let checksStart = ContinuousClock.now
+        model.loadChecks()
+        try await waitUntil { model.loading.isEmpty }
+        let checksReady = ContinuousClock.now
+        XCTAssertEqual(model.checks.count, 2)
+        XCTAssertTrue(model.errors.isEmpty)
+        try await recorder.emit("viewerChecksNext", start: checksStart, end: checksReady)
+
         let filesStart = ContinuousClock.now
         model.showsDiffs = true
         try await waitUntil { diff.selectedPatch != nil || !diff.loading }
@@ -142,6 +150,17 @@ final class GitHubRequestBaselineTests: XCTestCase {
         XCTAssertTrue(diff.errors.isEmpty)
         let filesLoadEnd = ContinuousClock.now
         try await recorder.emit("filesAfterConversation", start: filesStart, end: filesLoadEnd, contentReady: filesReady)
+
+        model.showsDiffs = false
+        let refreshStart = ContinuousClock.now
+        model.refreshCurrentSection()
+        XCTAssertEqual(model.activity.count, 1)
+        XCTAssertEqual(model.checks.count, 2)
+        try await waitUntil { model.loading.isEmpty }
+        let refreshReady = ContinuousClock.now
+        XCTAssertFalse(diff.loading)
+        XCTAssertTrue(model.errors.isEmpty)
+        try await recorder.emit("conversationRefreshAfterFiles", start: refreshStart, end: refreshReady)
     }
 
     private func waitUntil(_ condition: () -> Bool) async throws {

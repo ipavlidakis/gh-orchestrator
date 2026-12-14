@@ -216,13 +216,17 @@ final class GitHubClientPullRequestDetailTests: XCTestCase {
         summary["reviewRequests"] = reviewRequests
         repository["pullRequest"] = summary; summaryData["repository"] = repository; summaryEnvelope["data"] = summaryData
         let summaryResponse = try JSONSerialization.data(withJSONObject: summaryEnvelope)
+        summary["reviewRequests"] = ["nodes": [try XCTUnwrap((reviewRequests["nodes"] as? [[String: Any]])?.first)], "pageInfo": ["hasNextPage": false]]
+        repository["pullRequest"] = summary; summaryData["repository"] = repository; summaryEnvelope["data"] = summaryData
+        let preflightResponse = try JSONSerialization.data(withJSONObject: summaryEnvelope)
         let mutationResponse = try JSONSerialization.data(withJSONObject: ["data": ["requestReviews": ["pullRequest": ["id": "PR1", "reviewRequests": reviewRequests]]]])
         let scopeFailure = Data(#"{"errors":[{"type":"INSUFFICIENT_SCOPES","message":"Your token has not been granted the required scopes to execute this query. The 'id' field requires one of the following scopes: ['read:org', 'read:discussion'], but your token has only been granted: ['repo'] scopes."}]}"#.utf8)
         let transport = PullRequestRoutingHTTPTransport { request in
             let payload = try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any]
             let query = payload?["query"] as? String ?? ""
             if query.contains("... on Team") { return scopeFailure }
-            return query.contains("mutation PRRequestReviewers") ? mutationResponse : summaryResponse
+            if query.contains("mutation PRRequestReviewers") { return mutationResponse }
+            return query.contains("statusCheckRollup") ? summaryResponse : preflightResponse
         }
         let credentials = PullRequestTestCredentialSource(session: GitHubSession(accessToken: "repo-only-token", tokenType: "bearer", scopes: ["repo"]))
         let client = makePullRequestTestClient(transport: transport, credentialSource: credentials)
@@ -239,6 +243,95 @@ final class GitHubClientPullRequestDetailTests: XCTestCase {
         XCTAssertEqual(confirmed.reviewRequests.nodes.first?.isTeam, true)
         let requests = await transport.recordedRequests()
         XCTAssertEqual(requests.count, 3, "Summary, permission check and one mutation; no scope recovery or duplicate notification")
+    }
+
+    func testRepeatedTextAlreadyOnGitHubDoesNotSendMutation() async throws {
+        let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/a/b/pull/1")!, host: "github.com"))
+        let response = try textSummaryResponse(title: "Updated", body: "Saved")
+        let transport = PullRequestQueuedHTTPTransport(results: [
+            .success(data: Data(response.utf8), response: makePullRequestTestHTTPResponse(url: "https://api.github.example/graphql", statusCode: 200)),
+        ])
+        let client = makePullRequestTestClient(transport: transport)
+        let update = try await client.updatePullRequestText(address, title: "Updated", body: "Saved", expectedTitle: "Original", expectedBody: "Draft")
+        XCTAssertEqual(update.title, "Updated")
+        XCTAssertEqual(update.body, "Saved")
+        let requests = await transport.recordedRequests()
+        XCTAssertEqual(requests.count, 1)
+        let wire = String(decoding: try XCTUnwrap(requests.first?.httpBody), as: UTF8.self)
+        XCTAssertFalse(wire.contains("mutation"))
+    }
+
+    @MainActor
+    func testCredentialSwapAfterPreflightSendsNoMutation() async throws {
+        let fixture = GitHubReadFixture()
+        let transport = GitHubReadFixture.GatedTransport()
+        defer { Task { await transport.close() } }
+        let client = fixture.client(transport)
+        let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/a/b/pull/1")!, host: "github.com"))
+        let edit = Task {
+            try await client.updatePullRequestText(address, title: "Updated", body: "Saved", expectedTitle: "PR", expectedBody: "Before")
+        }
+        try await fixture.eventually { await transport.requests.count == 1 }
+        fixture.credentials.use(token: "replacement-token", login: "replacement")
+        try await transport.complete(0, with: .init(data: Data(textSummaryResponse(body: "Before").utf8)))
+        await transport.close()
+        do {
+            _ = try await edit.value
+            XCTFail("Expected the credential swap to abort the write")
+        } catch { XCTAssertTrue(error.localizedDescription.contains("canceled before it was sent"), error.localizedDescription) }
+        let requests = await transport.requests
+        XCTAssertEqual(requests.count, 1)
+        XCTAssertEqual(requests.first?.value(forHTTPHeaderField: "Authorization"), "Bearer first-token")
+    }
+
+    @MainActor
+    func testOlderSummaryFlightCannotSatisfyEditPreflight() async throws {
+        let fixture = GitHubReadFixture()
+        let transport = GitHubReadFixture.GatedTransport()
+        defer { Task { await transport.close() } }
+        let client = fixture.client(transport)
+        let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/a/b/pull/1")!, host: "github.com"))
+        let oldSummary = Task { try await client.pullRequestSummary(address) }
+        try await fixture.eventually { await transport.requests.count == 1 }
+        let edit = Task {
+            try await client.updatePullRequestText(address, title: "Updated", body: "Saved", expectedTitle: "PR", expectedBody: "Before")
+        }
+        try await fixture.eventually { await transport.requests.count == 2 }
+        try await transport.complete(1, with: .init(data: Data(textSummaryResponse(body: "Concurrent edit").utf8)))
+        try await transport.complete(0, with: .init(data: Data(textSummaryResponse(body: "Before").utf8)))
+        await transport.close()
+        do {
+            _ = try await edit.value
+            XCTFail("Expected the fresh comparison to reject the outdated draft")
+        } catch { XCTAssertTrue(error.localizedDescription.contains("changed on GitHub"), error.localizedDescription) }
+        let loaded = try await oldSummary.value
+        XCTAssertEqual(loaded.body, "Before")
+        let requestCount = await transport.requests.count
+        XCTAssertEqual(requestCount, 2)
+    }
+
+    func testCommentPermissionRejectionIsDefinitiveButPayloadErrorIsUnconfirmed() async throws {
+        let transport = PullRequestQueuedHTTPTransport(results: [
+            #"{"data":{"addComment":null},"errors":[{"type":"FORBIDDEN","path":["addComment"],"message":"No comment permission"}]}"#,
+            #"{"data":{"addComment":{"commentEdge":null}},"errors":[{"type":"FORBIDDEN","path":["addComment","commentEdge"],"message":"Comment body unavailable"}]}"#,
+        ].map {
+            .success(data: Data($0.utf8), response: makePullRequestTestHTTPResponse(url: "https://api.github.example/graphql", statusCode: 200))
+        })
+        let client = makePullRequestTestClient(transport: transport)
+        do {
+            _ = try await client.addPullRequestComment(pullRequestID: "PR1", body: "Try once")
+            XCTFail("Expected a denied mutation")
+        } catch let error as GitHubAPIClientError {
+            XCTAssertEqual(error, .graphQLRequestFailed(messages: ["No comment permission"]))
+        }
+        do {
+            _ = try await client.addPullRequestComment(pullRequestID: "PR1", body: "May have posted")
+            XCTFail("Expected an unconfirmed mutation")
+        } catch let error as PRWriteUnconfirmed {
+            XCTAssertTrue(error.localizedDescription.contains("Comment body unavailable"))
+        }
+        let count = await transport.recordedRequests().count
+        XCTAssertEqual(count, 2)
     }
 
     func testTextEditingRechecksBothFieldsAndRequiresConfirmedMutation() async throws {

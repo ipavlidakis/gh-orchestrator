@@ -34,6 +34,15 @@ public struct PRSummary: Decodable, Sendable {
     public struct CommitConnection: Decodable, Sendable {
         public let totalCount: Int?
         public let nodes: [CommitNode]
+
+        private enum CodingKeys: String, CodingKey { case totalCount, nodes }
+
+        /// Decodes the commit count, with optional nodes when the request includes check details.
+        public init(from decoder: any Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            totalCount = try values.decodeIfPresent(Int.self, forKey: .totalCount)
+            nodes = try values.decodeIfPresent([CommitNode].self, forKey: .nodes) ?? []
+        }
     }
     /// A commit in the summary's GraphQL commit connection.
     public struct CommitNode: Decodable, Sendable {

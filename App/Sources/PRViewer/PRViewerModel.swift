@@ -49,9 +49,12 @@ final class PRViewerModel {
     private(set) var selectedReviewers: [PRReviewer] = []
     private(set) var composerThreadID: String?
     private var drafts: [String: String] = [:]
+    private var uncertainComments: [String: PRCommentConfirmation] = [:]
+    var awaitingCommentConfirmation: Bool { uncertainComments[composerDraftKey] != nil }
+    private var composerDraftKey: String { composerThreadID ?? "pull-request" }
     var composerDraft: String {
-        get { drafts[composerThreadID ?? "pull-request"] ?? "" }
-        set { drafts[composerThreadID ?? "pull-request"] = newValue }
+        get { drafts[composerDraftKey] ?? "" }
+        set { drafts[composerDraftKey] = newValue }
     }
     var isWriting: Bool { diffs?.isWriting == true || loading.contains("Merge") || loading.contains("Description") || loading.contains("PR text") || loading.contains("Request review") || loading.contains("Comment") || loading.contains { $0.hasPrefix("Resolve:") || $0.hasPrefix("Reaction:") || $0.hasPrefix("Delete:") } }
     var canEditText: Bool { summary?.viewerCanUpdate == true && summary?.id != nil && !isWriting && !loading.contains("Summary") }
@@ -69,10 +72,20 @@ final class PRViewerModel {
     }
     var canComment: Bool { summary?.id != nil && summary?.locked != true && !loading.contains("Merge") }
     var canSubmitComment: Bool {
-        !loading.contains("Merge") && !loading.contains("Comment") && !composerDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-        (composerThreadID == nil ? canComment : threads.contains { $0.id == composerThreadID && $0.viewerCanReply == true })
+        !isWriting && !awaitingCommentConfirmation && !composerDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        (composerThreadID == nil ? canComment && !loading.contains("Summary") :
+            !loading.contains("Threads") && threads.contains { $0.id == composerThreadID && $0.viewerCanReply == true })
     }
     @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var requestIDs: [String: UUID] = [:]
+    @ObservationIgnored private var refreshReads: Set<String> = []
+    @ObservationIgnored private var activityPages = 0
+    @ObservationIgnored private var threadPages = 0
+    @ObservationIgnored private var checkPages = 0
+    @ObservationIgnored private var checksHead: String?
+    @ObservationIgnored private var replyPages: [String: Int] = [:]
+    @ObservationIgnored private var confirmedActivity: [String: PRActivity] = [:]
+    @ObservationIgnored private var confirmedReplies: [String: [PRComment]] = [:]
     @ObservationIgnored private var preparation: Task<Void, Never>?
     @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var preparationID = UUID()
@@ -81,25 +94,16 @@ final class PRViewerModel {
         self.address = address
         self.service = service
         diffs = (service as? any PullRequestDiffLoading).map { PRDiffModel(address: address, service: $0) }
+        diffs?.onLineComment = { [weak self] in self?.revalidate([.activity, .threads, .listing]) }
     }
 
     func refresh() {
         guard !isWriting else { return }
-        cancelConversationRequests()
         diffs?.reset()
-        summary = nil
-        activity = []
-        threads = []
-        checks = []
-        rows = []
-        revision += 1
-        activityCursor = nil
-        threadsCursor = nil
-        checksCursor = nil
-        errors = [:]
-        loadSummary()
-        loadActivity()
-        loadThreads()
+        reloadSummary(fresh: summary != nil || loading.contains("Summary"))
+        loadActivity(refresh: true)
+        loadThreads(refresh: true, refreshReplies: true)
+        loadChecks(refresh: true)
         if showsDiffs { diffs?.load() }
     }
 
@@ -107,7 +111,7 @@ final class PRViewerModel {
         guard !isWriting else { return }
         if showsDiffs {
             diffs?.refresh()
-            reloadThreads()
+            loadThreads(refresh: true, refreshReplies: true)
         } else {
             refresh()
         }
@@ -115,62 +119,93 @@ final class PRViewerModel {
 
     func cancel() {
         diffs?.cancel()
-        cancelConversationRequests()
-    }
-
-    private func cancelConversationRequests() {
-        cancelCommentDeletion()
         generation = UUID()
         preparationID = UUID()
         tasks.values.forEach { $0.cancel() }
         tasks = [:]
+        requestIDs = [:]
         preparation?.cancel()
         preparation = nil
         loading = []
     }
 
     func loadSummary() {
-        guard !loading.contains("Merge"), !loading.contains("Description"), !loading.contains("PR text"), !loading.contains("Request review") else { return }
+        guard !isWriting else { return }
         errors["Description"] = nil
+        reloadSummary(fresh: true)
+    }
+
+    private func reloadSummary(fresh: Bool) {
+        if fresh { cancelRead("Summary") }
         request("Summary") { [self] in
-            let result = try await service.summary(address, checksAfter: nil)
-            let cursor = try result.checksPageInfo?.nextCursor()
+            if fresh { await service.invalidate(address, resources: [.summary]) }
+            let result = try await service.summary(address)
             return { [self] in
-                summary = result; checks = result.checks; checksCursor = cursor
+                summary = result
                 if let method = result.autoMergeRequest?.mergeMethod { mergeMethod = method }
                 else if let methods = result.repository?.methods, !methods.contains(mergeMethod), let first = methods.first { mergeMethod = first }
-                bypassMergeRules = false
-                pendingMerge = nil
-                mergeConfirmationPresented = false
-                errors["Merge"] = nil
+                if let pendingMerge, !canConfirm(pendingMerge, with: result) { cancelMerge() }
+                let requested = Set(result.reviewRequests?.nodes.compactMap { $0.requestedReviewer?.id } ?? [])
+                selectedReviewers.removeAll { requested.contains($0.id) }
+                reviewerCandidates.removeAll { requested.contains($0.id) }
             }
         }
         prepareRows()
     }
 
-    func loadActivity() {
-        let cursor = activityCursor
-        request("Activity") { [self] in
-            let page = try await service.activity(address, after: cursor)
-            let next = try page.pageInfo.nextCursor()
+    func loadActivity() { loadActivity(refresh: refreshReads.contains("Activity")) }
+
+    private func loadActivity(refresh: Bool) {
+        if refresh { cancelRead("Activity") }
+        let cursor = refresh ? nil : activityCursor
+        let count = refresh ? max(1, activityPages) : 1
+        request("Activity", refreshing: refresh) { [self] in
+            if refresh { await service.invalidate(address, resources: [.activity]) }
+            let (page, next, loaded) = try await readPages(after: cursor, limit: count) {
+                try await service.activity(address, after: $0)
+            }
             return { [self] in
-                let existing = Set(activity.map(\.id))
-                activity += page.nodes.filter { !existing.contains($0.id) && !deletedCommentIDs.contains($0.id) }
+                var entries = refresh ? [] : activity
+                appendUnique(page, to: &entries, id: \.id)
+                for entry in page { confirmedActivity[entry.id] = nil }
+                appendUnique(confirmedActivity.values.sorted { $0.createdAt < $1.createdAt }, to: &entries, id: \.id)
+                activity = entries.filter { !deletedCommentIDs.contains($0.id) }
                 activityCursor = next
+                activityPages = refresh ? loaded : activityPages + loaded
             }
         }
     }
 
-    func loadThreads() {
-        let cursor = threadsCursor
-        request("Threads") { [self] in
-            let page = try await service.threads(address, after: cursor)
-            let next = try page.pageInfo.nextCursor()
+    func loadThreads() { loadThreads(refresh: refreshReads.contains("Threads")) }
+
+    private func loadThreads(refresh: Bool, refreshReplies: Bool = false) {
+        if refresh { cancelRead("Threads") }
+        let cursor = refresh ? nil : threadsCursor
+        let count = refresh ? max(1, threadPages) : 1
+        request("Threads", refreshing: refresh) { [self] in
+            if refresh { await service.invalidate(address, resources: [.threads]) }
+            let (page, next, loaded) = try await readPages(after: cursor, limit: count) {
+                try await service.threads(address, after: $0)
+            }
             return { [self] in
-                let existing = Set(threads.map(\.id))
-                threads = cursor == nil ? page.nodes : threads + page.nodes.filter { !existing.contains($0.id) }
-                threads = threads.compactMap(withoutDeletedComments)
+                let byID = Dictionary(threads.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                var entries = refresh ? [] : threads
+                let updated = page.map { thread in
+                    var thread = thread
+                    if let old = byID[thread.id], replyPages[thread.id] != nil {
+                        var comments = thread.comments.nodes
+                        appendUnique(old.comments.nodes, to: &comments, id: \.id)
+                        thread.comments = PRConnection(nodes: comments, pageInfo: old.comments.pageInfo)
+                    }
+                    return thread
+                }
+                appendUnique(updated, to: &entries, id: \.id)
+                threads = entries.compactMap(withoutDeletedComments)
                 threadsCursor = next
+                threadPages = refresh ? loaded : threadPages + loaded
+                if refreshReplies {
+                    for thread in threads where replyPages[thread.id] != nil { loadReplies(thread.id, refresh: true) }
+                }
             }
         }
     }
@@ -181,45 +216,121 @@ final class PRViewerModel {
         showsDiffs = true
     }
 
-    func reloadThreads() {
-        guard !loading.contains("Threads") else { return }
-        threadsCursor = nil
-        loadThreads()
-    }
+    func reloadThreads() { loadThreads(refresh: true) }
 
-    func loadChecks() {
-        guard let cursor = checksCursor else { return }
-        request("Checks") { [self] in
-            let result = try await service.summary(address, checksAfter: cursor)
-            let next = try result.checksPageInfo?.nextCursor()
+    func loadChecks() { loadChecks(refresh: refreshReads.contains("Checks") || checkPages == 0) }
+
+    private func loadChecks(refresh: Bool) {
+        if refresh { cancelRead("Checks") }
+        guard refresh || checksCursor != nil else { return }
+        let cursor = refresh ? nil : checksCursor
+        let count = refresh ? max(1, checkPages) : 1
+        request("Checks", refreshing: refresh) { [self] in
+            if refresh { await service.invalidate(address, resources: [.checks]) }
+            let result = try await readCheckPages(after: cursor, limit: count)
             return { [self] in
-                let existing = Set(checks.map(\.id))
-                checks += result.checks.filter { !existing.contains($0.id) }
-                checksCursor = next
+                var entries = result.replaces ? [] : checks
+                appendUnique(result.nodes, to: &entries, id: \.id)
+                checks = entries
+                checksCursor = result.cursor
+                checksHead = result.head
+                checkPages = result.replaces ? result.pages : checkPages + result.pages
             }
         }
     }
 
+    private struct CheckPages {
+        let nodes: [PRCheck]
+        let cursor: String?
+        let pages: Int
+        let head: String?
+        let replaces: Bool
+    }
+
+    private func readCheckPages(after: String?, limit: Int) async throws -> CheckPages {
+        var head = checksHead
+        do {
+            let (nodes, cursor, pages) = try await readPages(after: after, limit: limit) { cursor in
+                let result = try await service.checks(address, after: cursor)
+                if cursor == nil { head = result.headRefOid }
+                else if head != result.headRefOid { throw CheckHeadChanged() }
+                return result.checks
+            }
+            return CheckPages(nodes: nodes, cursor: cursor, pages: pages, head: head, replaces: after == nil)
+        } catch is CheckHeadChanged {
+            let result = try await service.checks(address, after: nil)
+            let cursor = try result.checks.pageInfo.nextCursor()
+            return CheckPages(nodes: result.checks.nodes, cursor: cursor, pages: 1, head: result.headRefOid, replaces: true)
+        }
+    }
+
+    private struct CheckHeadChanged: Error {}
+
     func loadReplies(_ threadID: String) {
-        guard let thread = threads.first(where: { $0.id == threadID }),
-              let cursor = try? thread.comments.pageInfo.nextCursor() else { return }
-        request(threadID) { [self] in
-            let page = try await service.replies(threadID: threadID, after: cursor)
+        loadReplies(threadID, refresh: refreshReads.contains(threadID))
+    }
+
+    private func loadReplies(_ threadID: String, refresh: Bool) {
+        if refresh { cancelRead(threadID) }
+        guard let thread = threads.first(where: { $0.id == threadID }) else { return }
+        let cursor = refresh ? nil : try? thread.comments.pageInfo.nextCursor()
+        guard refresh || cursor != nil else { return }
+        let count = refresh ? max(1, (replyPages[threadID] ?? 0) + 1) : 1
+        request(threadID, refreshing: refresh) { [self] in
+            if refresh { await service.invalidate(address, resources: [.replies(threadID: threadID)]) }
+            let (page, next, loaded) = try await readPages(after: cursor, limit: count) {
+                try await service.replies(threadID: threadID, after: $0)
+            }
             return { [self] in
                 guard let index = threads.firstIndex(where: { $0.id == threadID }) else { return }
-                threads[index].comments = PRConnection(nodes: threads[index].comments.nodes + page.nodes.filter { comment in !threads[index].comments.nodes.contains(where: { $0.id == comment.id }) }, pageInfo: page.pageInfo)
+                var entries = refresh ? [] : threads[index].comments.nodes
+                appendUnique(page, to: &entries, id: \.id)
+                let returned = Set(page.map(\.id))
+                confirmedReplies[threadID]?.removeAll { returned.contains($0.id) }
+                appendUnique(confirmedReplies[threadID] ?? [], to: &entries, id: \.id)
+                threads[index].comments = PRConnection(
+                    nodes: entries, pageInfo: PRPageInfo(hasNextPage: next != nil, endCursor: next)
+                )
+                replyPages[threadID] = refresh ? max(0, loaded - 1) : (replyPages[threadID] ?? 0) + loaded
                 threads = threads.compactMap(withoutDeletedComments)
             }
         }
     }
 
+    private func readPages<Node: Decodable & Sendable>(
+        after: String?, limit: Int, load: (String?) async throws -> PRConnection<Node>
+    ) async throws -> ([Node], String?, Int) {
+        var nodes: [Node] = []
+        var cursor = after
+        var seen = Set([after].compactMap { $0 })
+        for pageNumber in 1...limit {
+            let page = try await load(cursor)
+            try Task.checkCancellation()
+            nodes.append(contentsOf: page.nodes)
+            cursor = try page.pageInfo.nextCursor(after: cursor)
+            guard let cursor else { return (nodes, nil, pageNumber) }
+            guard seen.insert(cursor).inserted else {
+                throw GitHubAPIClientError.invalidResponse(message: "GitHub repeated a page cursor. Retry loading this section.")
+            }
+        }
+        return (nodes, cursor, limit)
+    }
+
+    private func appendUnique<Value, ID: Hashable>(
+        _ values: some Sequence<Value>, to existing: inout [Value], id: KeyPath<Value, ID>
+    ) {
+        var known = Set(existing.map { $0[keyPath: id] })
+        existing += values.filter { known.insert($0[keyPath: id]).inserted }
+    }
+
     func compose(threadID: String? = nil) {
         guard !loading.contains("Comment") else { return }
+        let hasDraft = drafts[threadID ?? "pull-request"]?.isEmpty == false
         if let threadID {
-            guard threads.contains(where: { $0.id == threadID && $0.viewerCanReply == true }) else { return }
-        } else if !canComment { return }
+            guard hasDraft || threads.contains(where: { $0.id == threadID && $0.viewerCanReply == true }) else { return }
+        } else if !canComment && !hasDraft { return }
         composerThreadID = threadID
-        errors["Comment"] = nil
+        if !hasDraft && !awaitingCommentConfirmation { errors["Comment"] = nil }
         composerPresented = true
     }
 
@@ -228,23 +339,68 @@ final class PRViewerModel {
         let body = composerDraft
         let threadID = composerThreadID
         guard let subjectID = threadID ?? summary?.id else { return }
-        request("Comment") { [self] in
+        let key = composerDraftKey
+        let knownIDs = threadID.flatMap { id in threads.first(where: { $0.id == id })?.comments.nodes.map(\.id) }
+            ?? activity.map(\.id)
+        let pending = PRCommentConfirmation(body: body, started: .now, knownIDs: Set(knownIDs))
+        let resources: Set<PRReadResource> = threadID.map { [.replies(threadID: $0), .activity, .listing] } ?? [.activity, .listing]
+        request("Comment", affects: resources, onFailure: { [self] error in
+            if error is GitHubAPIClientError { revalidate(threadID == nil ? [.summary] : [.threads]) }
+            guard error is PRWriteUnconfirmed || error is CancellationError else { return }
+            uncertainComments[key] = pending
+            try? await recoverComment(key: key, threadID: threadID, pending: pending)
+            if uncertainComments[key] != nil { errors["Comment"] = unconfirmedCommentMessage }
+        }) { [self] in
             let comment: PRComment
             if threadID != nil { comment = try await service.reply(threadID: subjectID, body: body) }
             else { comment = try await service.addComment(pullRequestID: subjectID, body: body) }
+            return { [self] in applyComment(comment, key: key, threadID: threadID, submittedBody: body) }
+        }
+    }
+
+    private var unconfirmedCommentMessage: String {
+        "GitHub may have posted this comment. Check for the posted comment before sending again. Your draft is still here."
+    }
+
+    func checkCommentConfirmation() {
+        let key = composerDraftKey, threadID = composerThreadID
+        guard let pending = uncertainComments[key] else { return }
+        request("Comment") { [self] in
+            try await recoverComment(key: key, threadID: threadID, pending: pending)
             return { [self] in
-                if let threadID, let index = threads.firstIndex(where: { $0.id == threadID }) {
-                    if !threads[index].comments.nodes.contains(where: { $0.id == comment.id }) {
-                        threads[index].comments = PRConnection(nodes: threads[index].comments.nodes + [comment], pageInfo: threads[index].comments.pageInfo)
-                    }
-                } else if threadID == nil, !activity.contains(where: { $0.id == comment.id }) {
-                    activity.append(PRActivity(comment: comment))
-                }
-                drafts[threadID ?? "pull-request"] = nil
-                composerPresented = false
-                focus(url: comment.url)
+                if uncertainComments[key] != nil { errors["Comment"] = unconfirmedCommentMessage }
             }
         }
+    }
+
+    private func recoverComment(key: String, threadID: String?, pending: PRCommentConfirmation) async throws {
+        let recent = try await service.recentComments(address, threadID: threadID)
+        try Task.checkCancellation()
+        if let comment = pending.match(in: recent) {
+            applyComment(comment, key: key, threadID: threadID, submittedBody: pending.body)
+            errors["Comment"] = nil
+        }
+    }
+
+    private func applyComment(_ comment: PRComment, key: String, threadID: String?, submittedBody: String) {
+        if let threadID {
+            confirmedReplies[threadID, default: []].append(comment)
+            if let index = threads.firstIndex(where: { $0.id == threadID }) {
+                var comments = threads[index].comments.nodes
+                appendUnique([comment], to: &comments, id: \.id)
+                threads[index].comments = PRConnection(nodes: comments, pageInfo: threads[index].comments.pageInfo)
+            }
+        } else {
+            let event = PRActivity(comment: comment)
+            confirmedActivity[comment.id] = event
+            appendUnique([event], to: &activity, id: \.id)
+        }
+        uncertainComments[key] = nil
+        if drafts[key] == submittedBody {
+            drafts[key] = nil
+            if composerDraftKey == key { composerPresented = false }
+        }
+        focus(url: comment.url)
     }
 
     func canDeleteComment(_ id: String) -> Bool {
@@ -266,17 +422,20 @@ final class PRViewerModel {
     func deleteConfirmedComment() {
         guard let id = pendingCommentDeletionID, !isWriting, canDeleteComment(id) else { cancelCommentDeletion(); return }
         cancelCommentDeletion()
-        request("Delete:\(id)") { [self] in
+        let threadID = threads.first(where: { $0.comments.nodes.contains { $0.id == id } })?.id
+        let resources: Set<PRReadResource> = threadID.map { [.threads, .replies(threadID: $0), .activity, .listing] } ?? [.activity, .listing]
+        request("Delete:\(id)", affects: resources) { [self] in
             try await service.deleteComment(commentID: id)
             return { [self] in
                 let reviewID = threads.flatMap(\.comments.nodes).first { $0.id == id }?.pullRequestReview?.id
                 deletedCommentIDs.insert(id)
+                confirmedActivity[id] = nil
+                if let threadID { confirmedReplies[threadID]?.removeAll { $0.id == id } }
                 activity.removeAll { $0.id == id }
                 if let index = activity.firstIndex(where: { $0.id == reviewID }), let count = activity[index].reviewCommentCount {
                     activity[index].reviewCommentCount = max(0, count - 1)
                 }
                 threads = threads.compactMap(withoutDeletedComments)
-                for thread in threads where thread.comments.nodes.isEmpty && thread.comments.pageInfo.hasNextPage { loadReplies(thread.id) }
                 diffs?.commentDeleted(id)
             }
         }
@@ -290,9 +449,9 @@ final class PRViewerModel {
     }
 
     func toggleResolved(_ threadID: String) {
-        guard !loading.contains("Merge"), let thread = threads.first(where: { $0.id == threadID }),
+        guard !isWriting, !loading.contains("Threads"), let thread = threads.first(where: { $0.id == threadID }),
               (thread.isResolved ? thread.viewerCanUnresolve : thread.viewerCanResolve) == true else { return }
-        request("Resolve:\(threadID)") { [self] in
+        request("Resolve:\(threadID)", affects: [.threads, .listing]) { [self] in
             let result = try await service.setResolved(threadID: threadID, resolved: !thread.isResolved)
             return { [self] in
                 guard let index = threads.firstIndex(where: { $0.id == result.id }) else { return }
@@ -312,21 +471,29 @@ final class PRViewerModel {
     }
 
     func toggleReaction(subjectID: String, content: PRReactionContent) {
-        guard !loading.contains("Merge"), let row = rows.first(where: { $0.id == subjectID && $0.canReact }),
-              !loading.contains("Reaction:\(subjectID)") else { return }
+        guard !isWriting, let row = rows.first(where: { $0.id == subjectID && $0.canReact }) else { return }
+        let threadID = threads.first(where: { $0.comments.nodes.contains { $0.id == subjectID } })?.id
+        let readKey = threadID ?? "Activity"
+        guard !loading.contains(readKey), threadID == nil || !loading.contains("Threads") else { return }
+        let resources: Set<PRReadResource> = threadID.map { [.replies(threadID: $0)] } ?? [.activity]
         let added = !row.reactionGroups.contains { $0.content == content && $0.viewerHasReacted }
-        request("Reaction:\(subjectID)") { [self] in
+        request("Reaction:\(subjectID)", affects: resources) { [self] in
             let result = try await service.setReaction(subjectID: subjectID, content: content, added: added)
             return { [self] in
                 if let index = activity.firstIndex(where: { $0.id == result.id }) {
                     activity[index].viewerCanReact = result.viewerCanReact
                     activity[index].reactionGroups = result.reactionGroups
+                    if confirmedActivity[result.id] != nil { confirmedActivity[result.id] = activity[index] }
                 }
                 for index in threads.indices {
                     var comments = threads[index].comments.nodes
                     guard let comment = comments.firstIndex(where: { $0.id == result.id }) else { continue }
                     comments[comment].viewerCanReact = result.viewerCanReact
                     comments[comment].reactionGroups = result.reactionGroups
+                    let threadID = threads[index].id
+                    if let pending = confirmedReplies[threadID]?.firstIndex(where: { $0.id == result.id }) {
+                        confirmedReplies[threadID]?[pending] = comments[comment]
+                    }
                     threads[index].comments = PRConnection(nodes: comments, pageInfo: threads[index].comments.pageInfo)
                 }
             }
@@ -335,10 +502,10 @@ final class PRViewerModel {
     }
 
     func setDescriptionTask(offset: Int, checked: Bool, expectedBody: String) {
-        guard let summary, summary.viewerCanUpdate == true, summary.body == expectedBody,
+        guard !isWriting, let summary, summary.viewerCanUpdate == true, summary.body == expectedBody,
               !loading.contains("Merge"), !loading.contains("Summary"), !loading.contains("Description"), !loading.contains("PR text"),
               PRDescriptionTask.items(in: summary.body).contains(where: { $0.offset == offset }) else { return }
-        request("Description") { [self] in
+        request("Description", affects: [.summary, .listing]) { [self] in
             let result = try await service.setDescriptionTask(address, offset: offset, checked: checked, expectedBody: expectedBody)
             return { [self] in
                 self.summary?.body = result.body
@@ -349,8 +516,8 @@ final class PRViewerModel {
     }
 
     func editText() {
-        guard canEditText, let summary else { return }
-        if editingSummary?.title != summary.title || editingSummary?.body != summary.body {
+        guard !isWriting, let summary, canEditText || editingSummary != nil else { return }
+        if editingSummary == nil {
             titleDraft = summary.title
             descriptionDraft = summary.body
             editingSummary = summary
@@ -362,7 +529,7 @@ final class PRViewerModel {
     func saveText() {
         guard canSaveText, let original = editingSummary else { return }
         let title = titleDraft, body = descriptionDraft
-        request("PR text") { [self] in
+        request("PR text", affects: [.summary, .listing]) { [self] in
             let result = try await service.updateText(address, title: title, body: body, expectedTitle: original.title, expectedBody: original.body)
             return { [self] in
                 guard summary?.id == result.id else { return }
@@ -378,16 +545,13 @@ final class PRViewerModel {
 
     func openReviewerPicker() {
         guard canEditText else { return }
-        selectedReviewers = []
-        reviewerQuery = ""
         reviewerPickerPresented = true
-        searchReviewers()
+        if reviewerCandidates.isEmpty { searchReviewers() }
     }
 
     func searchReviewers(after: String? = nil) {
         if after == nil {
-            tasks.removeValue(forKey: "Find reviewers")?.cancel()
-            loading.remove("Find reviewers")
+            cancelRead("Find reviewers")
             reviewerCandidates = []
             reviewersCursor = nil
         }
@@ -415,7 +579,7 @@ final class PRViewerModel {
     func requestSelectedReviewers() {
         guard canEditText, !selectedReviewers.isEmpty else { return }
         let users = selectedReviewers.map(\.id)
-        request("Request review") { [self] in
+        request("Request review", affects: [.summary, .listing]) { [self] in
             let result = try await service.requestReviewers(address, userIDs: users)
             return { [self] in
                 guard summary?.id == result.id else { return }
@@ -428,21 +592,17 @@ final class PRViewerModel {
 
     func beginMerge(_ action: PRMergeAction) {
         guard !isWriting, !loading.contains("Summary"), let summary, let head = summary.headRefOid else { return }
-        let permitted: Bool
-        switch action {
-        case .merge: permitted = summary.canMerge(method: mergeMethod, bypassRules: bypassMergeRules)
-        case .enableAutoMerge: permitted = !bypassMergeRules && summary.canEnableAutoMerge(method: mergeMethod)
-        case .disableAutoMerge: permitted = summary.state == "OPEN" && summary.autoMergeRequest != nil && summary.viewerCanDisableAutoMerge == true
-        }
-        guard permitted else { return }
-        pendingMerge = PRMergeRequest(method: action == .disableAutoMerge ? summary.autoMergeRequest?.mergeMethod ?? mergeMethod : mergeMethod, action: action, expectedHeadOID: head, expectedBaseRefName: summary.baseRefName, bypassRules: action == .merge && bypassMergeRules)
+        let request = PRMergeRequest(method: action == .disableAutoMerge ? summary.autoMergeRequest?.mergeMethod ?? mergeMethod : mergeMethod, action: action, expectedHeadOID: head, expectedBaseRefName: summary.baseRefName, bypassRules: action == .merge && bypassMergeRules)
+        guard canConfirm(request, with: summary) else { return }
+        pendingMerge = request
         errors["Merge"] = nil
         mergeConfirmationPresented = true
     }
 
     func confirmMerge() {
-        guard mergeConfirmationPresented, !isWriting, let pendingMerge else { return }
-        request("Merge") { [self] in
+        guard mergeConfirmationPresented, !isWriting, !loading.contains("Summary"), let pendingMerge else { return }
+        let resources: Set<PRReadResource> = pendingMerge.action == .merge ? [.summary, .activity, .checks, .listing] : [.summary, .listing]
+        request("Merge", affects: resources) { [self] in
             let result = try await service.merge(address, request: pendingMerge)
             return { [self] in
                 summary?.state = result.state
@@ -453,6 +613,16 @@ final class PRViewerModel {
             }
         }
         prepareRows()
+    }
+
+    private func canConfirm(_ request: PRMergeRequest, with summary: PRSummary) -> Bool {
+        guard summary.headRefOid == request.expectedHeadOID, summary.baseRefName == request.expectedBaseRefName else { return false }
+        switch request.action {
+        case .merge: return summary.canMerge(method: request.method, bypassRules: request.bypassRules)
+        case .enableAutoMerge: return !bypassMergeRules && summary.canEnableAutoMerge(method: request.method)
+        case .disableAutoMerge:
+            return summary.state == "OPEN" && summary.autoMergeRequest?.mergeMethod == request.method && summary.viewerCanDisableAutoMerge == true
+        }
     }
 
     func cancelMerge() {
@@ -466,28 +636,62 @@ final class PRViewerModel {
         focusRevision += 1
     }
 
-    private func request(_ key: String, operation: @escaping @MainActor () async throws -> (@MainActor () -> Void)) {
+    private func cancelRead(_ key: String) {
+        tasks.removeValue(forKey: key)?.cancel()
+        requestIDs.removeValue(forKey: key)
+        loading.remove(key)
+    }
+
+    private func request(
+        _ key: String,
+        refreshing: Bool = false,
+        affects resources: Set<PRReadResource> = [],
+        onFailure: (@MainActor (any Error) async -> Void)? = nil,
+        operation: @escaping @MainActor () async throws -> (@MainActor () -> Void)
+    ) {
         guard !loading.contains(key) else { return }
         loading.insert(key)
         errors[key] = nil
+        if refreshing { refreshReads.insert(key) }
         let token = generation
+        let requestID = UUID()
+        requestIDs[key] = requestID
         tasks[key] = Task { [weak self] in
+            guard let self else { return }
             do {
                 let apply = try await operation()
-                guard let self, self.generation == token, !Task.isCancelled else { return }
+                guard generation == token, requestIDs[key] == requestID, !Task.isCancelled else { return }
                 apply()
-                self.loading.remove(key)
-                self.tasks[key] = nil
-                self.prepareRows()
-                if key == "Merge" { self.loadSummary() }
-                if key == "Threads", self.showsDiffs, self.threadsCursor != nil { self.loadThreads() }
+                finishRequest(key)
+                refreshReads.remove(key)
+                revalidate(resources)
+                if key == "Threads", showsDiffs, threadsCursor != nil { loadThreads() }
             } catch {
-                guard let self, self.generation == token, !Task.isCancelled else { return }
-                self.errors[key] = error.localizedDescription
-                self.loading.remove(key)
-                self.tasks[key] = nil
-                if key.hasPrefix("Reaction:") || key.hasPrefix("Delete:") || ["Description", "PR text", "Summary", "Merge"].contains(key) { self.prepareRows() }
+                guard generation == token, requestIDs[key] == requestID, !Task.isCancelled else { return }
+                errors[key] = error.localizedDescription
+                if let onFailure { await onFailure(error) }
+                guard generation == token, requestIDs[key] == requestID, !Task.isCancelled else { return }
+                finishRequest(key)
+                revalidate(resources)
             }
+            if key != "Checks" && key != "Find reviewers" { prepareRows() }
+        }
+    }
+
+    private func finishRequest(_ key: String) {
+        loading.remove(key)
+        tasks[key] = nil
+        requestIDs[key] = nil
+    }
+
+    private func revalidate(_ resources: Set<PRReadResource>) {
+        if resources.contains(.summary) { reloadSummary(fresh: true) }
+        if resources.contains(.activity) { loadActivity(refresh: true) }
+        if resources.contains(.threads) { reloadThreads() }
+        if resources.contains(.checks) { loadChecks(refresh: true) }
+        for case let .replies(id) in resources { loadReplies(id, refresh: true) }
+        if resources.contains(.listing) {
+            Task { [service, address] in await service.invalidate(address, resources: [.listing]) }
         }
     }
 
