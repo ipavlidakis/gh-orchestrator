@@ -420,7 +420,17 @@
 - fixed 100-PR workload: cold rows went from 5 to 2 HTTP calls, 75,924 to 49,863 decoded bytes, and 143 to 74 ms to usable rows. Warm rows went from 3 to 2 calls, 69,010 to 49,863 bytes, and 139 to 69 ms. Both collapsed reads were listing-only. The payload reduction was 34% cold and 28% warm. A separate read-only sample on the same 100 public T3 Code PRs went from 12 to 2 actual GitHub GraphQL points.
 - notes: the main-account checkout started at `1cbc61692ef3` and uses the confirmed selective-invalidation parent `7a48f5200a84`. The two excluded native rendering methods reproduced Sort accessibility and screen-capture failures on initial HEAD. The broader candidate run also hit a key-window assertion. The signed standalone launch was deferred while another checkout's app was running.
 
+### T38: Keep Native Test Windows Out of the Dock
+
+- status: `done`
+- owner: `codex-main`
+- goal: prevent native window fixtures from creating Dock entries that can outlive their Xcode test hosts.
+- scope: exercise real test-window activation and keyboard focus with accessory activation. Verify requests made by the production Dock preference logic through the injected Dock controller in AppController tests.
+- verification: the Dock reported ten running icons while only the interactive build was registered. Refreshing the Dock cleared the stale icons without restarting that build. The native comment-menu and Save-shortcut test passed on three consecutive fresh hosts in accessory mode. All 49 focused macOS cases passed, with no GH Orchestrator icon observed in 39 Dock snapshots taken while the test host was running. The fifteen excluded capture and accessibility cases also failed on exact base `635df006`.
+
 ## Decision Log
+
+- 2026-12-14: use AppKit accessory activation for native fixtures that need key windows, toolbar actions, or keyboard shortcuts. AppController tests record Dock visibility requests without changing the test host's activation policy.
 
 - 2026-12-14: collapsed dashboard rows show the combined head verdict alone. Keep both disclosures available while detail is unloaded. The search limit controls listing pages, the check context limit bounds each REST check or status collection and the combined GraphQL fallback, and review thread and comment limits apply on comment expansion.
 - 2026-10-08: T36 replaces the segmented My PRs / All PRs control with a native menu for Authored by me and Needs my review. Discover open, non-archived PRs through global author/review-requested searches, including repositories outside the configured list. Paginate the category before grouping/sorting, preserve the repository focus across categories and launches, and filter locally without another API request. Legacy All migrates to Needs my review.

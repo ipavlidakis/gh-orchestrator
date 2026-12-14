@@ -203,7 +203,7 @@ final class PRLifecycleEditingTests: XCTestCase {
     func testNativeLifecycleAndBothCommentMenusOpenTheirSheets() async throws {
         try await wait { NSRunningApplication.current.isFinishedLaunching }
         let previousPolicy = NSApp.activationPolicy()
-        NSApp.setActivationPolicy(.regular)
+        NSApp.setActivationPolicy(.accessory)
         defer { NSApp.setActivationPolicy(previousPolicy) }
         let transport = PRLifecycleEditingTransport()
         let address = try self.address()

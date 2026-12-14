@@ -31,6 +31,8 @@ xcodebuild test -workspace GHOrchestrator.xcworkspace -scheme GHOrchestrator \
 
 Add `-only-testing:GHOrchestratorTests/<TestClass>` for a focused app run. Inspect the result with `xcrun xcresulttool get test-results summary --path <bundle>`.
 
+Run native focus and capture fixtures serially with `-parallel-testing-enabled NO` so they share the desktop one host at a time. Use AppKit accessory activation when a fixture needs a key window. Inject a recording Dock controller in AppController tests so they can check Dock visibility requests without creating Dock items.
+
 The repo launch check is `./script/build_and_run.sh --verify`. The helper stops matching app processes and removes stale workspace builds before launch. Check ownership before using it. It honors `DERIVED_DATA_PATH` and has no result-bundle option. On a host that requires a result bundle for every build, run `xcodebuild build` using the same workspace, scheme, destination, and output flags above. Use a fresh build result path. Launch the resulting Debug app in a session where it can be exercised without interrupting an existing instance. Verify the particular behavior separately from launch.
 
 ## UI evidence
