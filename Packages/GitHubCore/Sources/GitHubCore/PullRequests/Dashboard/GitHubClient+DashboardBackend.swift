@@ -63,7 +63,7 @@ extension GitHubClient: DashboardBackend {
         try await loadActionsCheckDetails(for: resolve(reference), target: target)
     }
 
-    private func resolve(_ reference: DashboardRevisionReference) throws -> DashboardPullRequestRevision {
+    func resolve(_ reference: DashboardRevisionReference) throws -> DashboardPullRequestRevision {
         try Task.checkCancellation()
         guard let generation = reference.gitHubGeneration(for: dashboardServiceID) else {
             throw DashboardDetailError.changedSession

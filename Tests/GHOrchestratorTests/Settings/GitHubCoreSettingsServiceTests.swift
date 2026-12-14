@@ -99,13 +99,13 @@ final class GitHubCoreSettingsServiceTests: XCTestCase {
     }
 }
 
-private struct SettingsFixtureCredentials: GitHubCredentialSource {
+struct SettingsFixtureCredentials: GitHubCredentialSource {
     func loadSession() throws -> GitHubCore.GitHubSession? {
         GitHubCore.GitHubSession(accessToken: "fixture-token", tokenType: "Bearer")
     }
 }
 
-private struct SettingsFixtureTransport: GitHubHTTPTransport {
+struct SettingsFixtureTransport: GitHubHTTPTransport {
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
         guard let url = request.url,
               request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture-token"

@@ -1,7 +1,7 @@
 import Foundation
 
 /// A safe, user-facing failure from Actions check diagnostics.
-public enum ActionsCheckError: LocalizedError, Equatable, Sendable {
+public enum ActionsCheckError: String, Codable, LocalizedError, Equatable, Sendable {
     case unsupportedCheck
     case logUnavailable
     case logExpired

@@ -247,10 +247,11 @@ struct ActionsCheckDiagnosticsTests {
             Task { await fixture.releasePost(); await fixture.releaseChecks() }
         }
         try await waitUntil { await fixture.isPostHeld }
-        let secondSurface = try await client.loadActionsCheckDetails(for: displayed.revision, target: .run(id: 99))
+        let revision = try #require(displayed.revision)
+        let secondSurface = try await client.loadActionsCheckDetails(for: revision, target: .run(id: 99))
         await #expect(throws: ActionsCheckError.retryInProgress) { try await client.rerunFailedActionsJobs(for: secondSurface) }
         await #expect(throws: ActionsCheckError.retryInProgress) {
-            try await client.rerunDashboardWorkflowJob(for: displayed.revision, runID: 99, jobID: 50)
+            try await client.rerunDashboardWorkflowJob(for: revision, runID: 99, jobID: 50)
         }
 
         await fixture.gateCheckReads()
