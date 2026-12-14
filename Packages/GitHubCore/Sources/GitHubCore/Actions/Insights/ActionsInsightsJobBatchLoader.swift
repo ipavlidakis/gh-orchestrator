@@ -8,6 +8,7 @@ struct ActionsInsightsJobBatchLoader {
     /// Returns check runs for a batch of GitHub workflow run node IDs.
     func load(nodeIDs: [String]) async throws -> [Fetch] {
         let response: Response = try await client.graphQL(
+            operation: "batchWorkflowRunChecks",
             query: Self.query,
             variables: Variables(ids: nodeIDs)
         )

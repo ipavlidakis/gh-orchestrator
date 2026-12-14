@@ -13,7 +13,8 @@ public extension GitHubClient {
     ) async throws -> [String] {
         do {
             let runsResponse: ActionsWorkflowRunsResponseDTO = try await api.get(
-                "/repos/\(repository.fullName)/actions/workflows/\(workflow.id)/runs"
+                "/repos/\(repository.fullName)/actions/workflows/\(workflow.id)/runs",
+                operation: "listWorkflowRuns"
             )
 
             let runIDs = runsResponse.workflowRuns.prefix(max(runSampleLimit, 1)).map(\.id)

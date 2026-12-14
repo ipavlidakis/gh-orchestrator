@@ -1,6 +1,8 @@
 import Foundation
 
-/// The rate-limit counters from a GitHub HTTP response.
+/// A snapshot of the rate-limit counters from a GitHub HTTP response.
+/// These counters describe a shared bucket. A GraphQL bucket counts points, and
+/// a change between responses can include usage from other concurrent requests.
 public struct GitHubRateLimitStatus: Equatable, Sendable {
     /// The total allowance in the current window.
     public let limit: Int

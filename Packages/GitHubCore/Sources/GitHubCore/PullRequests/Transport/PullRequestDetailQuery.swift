@@ -3,9 +3,9 @@ struct PullRequestDetailQuery {
     let after: String?
     let fields: String
 
-    func fetch<T: Decodable>(using client: any GitHubAPIClient) async throws -> T? {
+    func fetch<T: Decodable>(using client: any GitHubAPIClient, operation: String) async throws -> T? {
         let cursorDeclaration = fields.contains("$after") ? ", $after: String" : ""
-        let result: Result<T> = try await client.graphQL(query: """
+        let result: Result<T> = try await client.graphQL(operation: operation, query: """
         query PRViewer($owner: String!, $name: String!, $number: Int!\(cursorDeclaration)) {
           repository(owner: $owner, name: $name) { pullRequest(number: $number) { \(fields) } }
         }

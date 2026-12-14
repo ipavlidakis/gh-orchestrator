@@ -78,7 +78,8 @@ struct ActionsInsightsWorkflowRunLoader {
                     URLQueryItem(name: "page", value: "\(page)"),
                     URLQueryItem(name: "created", value: createdFilter(for: dateInterval))
                 ]
-            )
+            ),
+            operation: "listWorkflowRuns"
         )
     }
 

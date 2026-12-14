@@ -10,15 +10,22 @@ struct GitHubRequestExecutor: Sendable {
 
     func response<Response: Decodable>(
         for request: URLRequest,
+        operation: String,
         failureContext: String = "GitHub API request"
     ) async throws -> Response {
-        let payload = try await data(for: request, failureContext: failureContext)
+        let payload = try await data(for: request, operation: operation, failureContext: failureContext)
         return try GitHubJSONDecoder().decode(Response.self, from: payload)
     }
 
-    func data(for request: URLRequest, failureContext: String = "GitHub API request") async throws -> Data {
+    func data(
+        for request: URLRequest,
+        operation: String,
+        failureContext: String = "GitHub API request"
+    ) async throws -> Data {
         let responseData: Data
         let response: URLResponse
+        let clock = ContinuousClock()
+        let start = metricsRecorder.map { _ in clock.now }
 
         do {
             (responseData, response) = try await transport.data(for: request)
@@ -27,17 +34,30 @@ struct GitHubRequestExecutor: Sendable {
         } catch let error as URLError where error.code == .cancelled && Task.isCancelled {
             throw CancellationError()
         } catch {
-            await recordRequest(request, response: nil, errorMessage: error.localizedDescription)
+            let duration = start?.duration(to: clock.now)
+            let message = (error as? URLError).map { "Network request failed (URL error \($0.code.rawValue))." }
+                ?? "GitHub transport failed."
+            await recordRequest(
+                request, operation: operation, duration: duration, decodedResponseBytes: nil,
+                response: nil, errorMessage: message
+            )
             throw GitHubAPIClientError.transportFailed(message: error.localizedDescription)
         }
 
+        let duration = start?.duration(to: clock.now)
         guard let httpResponse = response as? HTTPURLResponse else {
             let message = "Expected an HTTPURLResponse from GitHub."
-            await recordRequest(request, response: nil, errorMessage: message)
+            await recordRequest(
+                request, operation: operation, duration: duration, decodedResponseBytes: responseData.count,
+                response: nil, errorMessage: message
+            )
             throw GitHubAPIClientError.invalidResponse(message: message)
         }
 
-        await recordRequest(request, response: httpResponse, errorMessage: nil)
+        await recordRequest(
+            request, operation: operation, duration: duration, decodedResponseBytes: responseData.count,
+            response: httpResponse, errorMessage: nil
+        )
 
         guard (200...299).contains(httpResponse.statusCode) else {
             let message = GitHubAPIErrorMessageFormatter().normalize(data: responseData)
@@ -51,7 +71,14 @@ struct GitHubRequestExecutor: Sendable {
         return responseData
     }
 
-    private func recordRequest(_ request: URLRequest, response: HTTPURLResponse?, errorMessage: String?) async {
+    private func recordRequest(
+        _ request: URLRequest,
+        operation: String,
+        duration: Duration?,
+        decodedResponseBytes: Int?,
+        response: HTTPURLResponse?,
+        errorMessage: String?
+    ) async {
         guard let metricsRecorder else {
             return
         }
@@ -64,7 +91,10 @@ struct GitHubRequestExecutor: Sendable {
                 statusCode: response?.statusCode,
                 rateLimit: response.flatMap(rateLimitStatus(from:)),
                 errorMessage: errorMessage,
-                isAuthenticated: request.value(forHTTPHeaderField: "Authorization") != nil
+                isAuthenticated: request.value(forHTTPHeaderField: "Authorization") != nil,
+                operation: operation,
+                transportDuration: duration,
+                decodedResponseBytes: decodedResponseBytes
             )
         )
     }

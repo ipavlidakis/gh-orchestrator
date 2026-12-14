@@ -28,7 +28,7 @@ extension GitHubClient {
         struct Variables: Encodable { let id: String; let body: String }
         struct Result: Decodable { let updatePullRequest: Payload? }
         struct Payload: Decodable { let pullRequest: PRDescriptionUpdate? }
-        let result: Result = try await api.graphQL(query: """
+        let result: Result = try await api.graphQL(operation: "setPullRequestDescriptionTask", query: """
         mutation PRDescriptionTask($id: ID!, $body: String!) {
           updatePullRequest(input: {pullRequestId: $id, body: $body}) {
             pullRequest { id body bodyHTML }
@@ -66,7 +66,7 @@ extension GitHubClient {
         struct Variables: Encodable { let id: String; let title: String; let body: String }
         struct Result: Decodable { let updatePullRequest: Payload? }
         struct Payload: Decodable { let pullRequest: PRTextUpdate? }
-        let result: Result = try await api.graphQL(query: """
+        let result: Result = try await api.graphQL(operation: "updatePullRequestText", query: """
         mutation PRText($id: ID!, $title: String!, $body: String!) {
           updatePullRequest(input: {pullRequestId: $id, title: $title, body: $body}) {
             pullRequest { id title body bodyHTML }

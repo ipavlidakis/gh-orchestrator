@@ -29,7 +29,7 @@ extension GitHubClient {
         struct Result: Decodable { let action: Payload? }
         struct Payload: Decodable { let pullRequest: PRMergeUpdate? }
         let disabling = request.action == .disableAutoMerge
-        let result: Result = try await api.graphQL(query: """
+        let result: Result = try await api.graphQL(operation: mutation, query: """
         mutation PRMerge($input: \(inputType)!) {
           action: \(mutation)(input: $input) { pullRequest { id state autoMergeRequest { mergeMethod } } }
         }

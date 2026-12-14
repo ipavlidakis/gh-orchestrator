@@ -1,0 +1,252 @@
+import Foundation
+import GHOrchestratorCore
+import struct GHOrchestratorCore.PullRequestItem
+import GitHubCore
+import XCTest
+@testable import GHOrchestrator
+
+@MainActor
+final class GitHubRequestBaselineTests: XCTestCase {
+    func testFixtureWorkload() async throws {
+        let transport = try GitHubRequestBaselineTransport()
+        let recorder = Recorder()
+        let client = GitHubClient(
+            transport: transport,
+            credentialSource: FixtureCredentials(),
+            apiBaseURL: URL(string: "https://api.example.test")!,
+            graphQLURL: URL(string: "https://api.example.test/graphql")!,
+            now: { Date(timeIntervalSince1970: 1_791_590_400) },
+            metricsRecorder: recorder
+        )
+        let repository = ObservedRepository(owner: "fixture", name: "project")
+        let settings = AppSettings(
+            observedRepositories: [repository],
+            graphQLSearchResultLimit: 50,
+            repositoryNotificationSettings: [
+                RepositoryNotificationSettings(repository: repository, enabled: true, enabledTriggers: [.approval])
+            ]
+        )
+        let source = LiveDashboardDataSource(client: client)
+        try await measureDashboard(source: source, settings: settings, recorder: recorder)
+        try await measureNotifications(source: source, settings: settings, transport: transport, recorder: recorder)
+        try await measureViewer(client: client, recorder: recorder)
+    }
+
+    private func measureDashboard(
+        source: LiveDashboardDataSource,
+        settings: AppSettings,
+        recorder: Recorder
+    ) async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = SettingsStore(storageURL: directory.appendingPathComponent("settings.json"))
+        store.settings = settings
+
+        let coldStart = ContinuousClock.now
+        let model = MenuBarDashboardModel(
+            settingsStore: store, dataSource: source, sleeper: NoPolling(),
+            authenticationState: .authenticated(username: "fixture")
+        )
+        try await waitUntil { !model.isRefreshing }
+        _ = try dashboardRows(in: model)
+        let coldReady = ContinuousClock.now
+        try await recorder.emit("dashboardCold", start: coldStart, end: coldReady, contentReady: coldReady)
+
+        let warmStart = ContinuousClock.now
+        model.refresh()
+        try await waitUntil { !model.isRefreshing }
+        let rows = try dashboardRows(in: model)
+        let warmReady = ContinuousClock.now
+        try await recorder.emit("dashboardWarm", start: warmStart, end: warmReady, contentReady: warmReady)
+
+        let row = try XCTUnwrap(rows.first { $0.number == 1 })
+        let expansionStart = ContinuousClock.now
+        model.toggleChecksExpansion(for: row.id)
+        XCTAssertTrue(model.expandedChecksPullRequestIDs.contains(row.id))
+        XCTAssertEqual(row.workflowRuns.first { $0.id == 10 }?.jobs.count, 31)
+        let expansionReady = ContinuousClock.now
+        try await recorder.emit("actionsExpanded", start: expansionStart, end: expansionReady, contentReady: expansionReady)
+    }
+
+    private func dashboardRows(in model: MenuBarDashboardModel) throws -> [PullRequestItem] {
+        guard case .loaded(let sections) = model.contentState else {
+            XCTFail("Expected loaded fixture dashboard rows.")
+            throw URLError(.badServerResponse)
+        }
+        XCTAssertNil(model.refreshWarningMessage)
+        XCTAssertNil(model.accessWarningMessage)
+        let rows = sections.flatMap(\.pullRequests)
+        XCTAssertEqual(rows.count, 100)
+        return rows
+    }
+
+    private func measureNotifications(
+        source: LiveDashboardDataSource,
+        settings: AppSettings,
+        transport: GitHubRequestBaselineTransport,
+        recorder: Recorder
+    ) async throws {
+        let filter = DashboardFilter(pullRequestScope: .all)
+        let evaluator = RepositoryNotificationEventEvaluator()
+        let seedSections = try await source.loadSections(for: settings, filter: filter)
+        let baseline = evaluator.evaluate(previousBaseline: nil, currentSections: seedSections, settings: settings).baseline
+        await recorder.discardRequests()
+
+        let quietStart = ContinuousClock.now
+        let quietSections = try await source.loadSections(for: settings, filter: filter)
+        let quiet = evaluator.evaluate(previousBaseline: baseline, currentSections: quietSections, settings: settings)
+        let quietEnd = ContinuousClock.now
+        XCTAssertTrue(quiet.events.isEmpty)
+        try await recorder.emit("notificationsQuiet", start: quietStart, end: quietEnd)
+
+        await transport.approveFirstPullRequest()
+        let changedStart = ContinuousClock.now
+        let changedSections = try await source.loadSections(for: settings, filter: filter)
+        let changed = evaluator.evaluate(previousBaseline: quiet.baseline, currentSections: changedSections, settings: settings)
+        let changedEnd = ContinuousClock.now
+        XCTAssertEqual(changed.events.map(\.trigger), [.approval])
+        XCTAssertEqual(changed.events.map(\.pullRequestNumber), [1])
+        try await recorder.emit("notificationsChanged", start: changedStart, end: changedEnd)
+    }
+
+    private func measureViewer(client: GitHubClient, recorder: Recorder) async throws {
+        let address = try XCTUnwrap(PullRequestAddress(
+            url: URL(string: "https://github.com/fixture/project/pull/1")!, host: "github.com"
+        ))
+        let model = PRViewerModel(address: address, service: GitHubCorePullRequestDetailService(client: client))
+        let diff = try XCTUnwrap(model.diffs)
+        defer { model.cancel() }
+
+        let conversationStart = ContinuousClock.now
+        // Match PRViewerWindow.present: start Conversation reads and then eager Files work.
+        model.refresh()
+        diff.load()
+        try await waitUntil { model.loading.isEmpty }
+        let conversationReady = ContinuousClock.now
+        XCTAssertNotNil(model.summary)
+        XCTAssertEqual(model.activity.count, 1)
+        XCTAssertEqual(model.threads.count, 1)
+        XCTAssertTrue(model.errors.isEmpty)
+        try await waitUntil { !diff.loading }
+        let initialLoadEnd = ContinuousClock.now
+        XCTAssertTrue(diff.errors.isEmpty)
+        try await recorder.emit(
+            "conversationOpen", start: conversationStart, end: initialLoadEnd, contentReady: conversationReady
+        )
+
+        let filesStart = ContinuousClock.now
+        model.showsDiffs = true
+        // Match the Files selection handler when the first review-thread page had no next cursor.
+        diff.load()
+        try await waitUntil { !diff.loading }
+        XCTAssertEqual(diff.files.count, 101)
+        XCTAssertEqual(diff.patches.count, 101)
+        XCTAssertNotNil(diff.selectedPatch)
+        let filesReady = ContinuousClock.now
+        try await recorder.emit("filesAfterConversation", start: filesStart, end: filesReady, contentReady: filesReady)
+    }
+
+    private func waitUntil(_ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !condition() {
+            guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
+            try await Task.sleep(for: .milliseconds(1))
+        }
+    }
+
+    private struct FixtureCredentials: GitHubCredentialSource {
+        func loadSession() throws -> GitHubCore.GitHubSession? {
+            GitHubCore.GitHubSession(accessToken: "fixture-token", tokenType: "Bearer")
+        }
+    }
+
+    private struct NoPolling: DashboardSleepProviding {
+        func sleep(for _: Duration) async throws { throw CancellationError() }
+    }
+
+    private actor Recorder: GitHubCore.GitHubRequestMetricsRecording {
+        private var requests: [GitHubCore.GitHubRequestRecord] = []
+
+        func record(_ request: GitHubCore.GitHubRequestRecord) async {
+            requests.append(request)
+        }
+
+        func discardRequests() {
+            requests.removeAll()
+        }
+
+        func emit(
+            _ scenario: String, start: ContinuousClock.Instant, end: ContinuousClock.Instant,
+            contentReady: ContinuousClock.Instant? = nil
+        ) throws {
+            let metrics = try requests.map { try RequestMetrics($0) }
+            let sample = Sample(
+                scenario: scenario,
+                elapsedMs: Self.milliseconds(start.duration(to: end)),
+                contentReadyMs: contentReady.map { Self.milliseconds(start.duration(to: $0)) },
+                httpRequestCount: metrics.count,
+                decodedResponseBytes: metrics.reduce(0) { $0 + $1.decodedResponseBytes },
+                summedTransportMs: metrics.reduce(0) { $0 + $1.transportMs },
+                requests: metrics
+            )
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .sortedKeys
+            let json = String(decoding: try encoder.encode(sample), as: UTF8.self)
+            print("GITHUB_REQUEST_BASELINE \(json)")
+            discardRequests()
+        }
+
+        private struct Sample: Encodable {
+            let scenario: String
+            let elapsedMs: Double
+            let contentReadyMs: Double?
+            let httpRequestCount: Int
+            let decodedResponseBytes: Int
+            let summedTransportMs: Double
+            let requests: [RequestMetrics]
+        }
+
+        /// Export only these fixture fields. GitHubRequestRecord also contains local log metadata.
+        private struct RequestMetrics: Encodable {
+            let operation: String
+            let statusCode: Int
+            let decodedResponseBytes: Int
+            let transportMs: Double
+            let quota: Quota
+
+            init(_ record: GitHubCore.GitHubRequestRecord) throws {
+                operation = try XCTUnwrap(record.operation)
+                statusCode = try XCTUnwrap(record.statusCode)
+                decodedResponseBytes = try XCTUnwrap(record.decodedResponseBytes)
+                let duration = try XCTUnwrap(record.transportDuration)
+                transportMs = Recorder.milliseconds(duration)
+                quota = try Quota(XCTUnwrap(record.rateLimit))
+                XCTAssertEqual(statusCode, 200)
+                XCTAssertGreaterThanOrEqual(duration, .milliseconds(4))
+            }
+        }
+
+        private struct Quota: Encodable {
+            let resource: String
+            let unit: String
+            let limit: Int
+            let remaining: Int
+            let used: Int
+            let resetEpochSeconds: Int
+
+            init(_ rateLimit: GitHubCore.GitHubRateLimitStatus) {
+                resource = rateLimit.resource
+                unit = resource == "graphql" ? "points" : "requests"
+                limit = rateLimit.limit
+                remaining = rateLimit.remaining
+                used = rateLimit.used
+                resetEpochSeconds = Int(rateLimit.resetDate.timeIntervalSince1970)
+            }
+        }
+
+        private static func milliseconds(_ duration: Duration) -> Double {
+            let parts = duration.components
+            return Double(parts.seconds) * 1_000 + Double(parts.attoseconds) / 1e15
+        }
+    }
+}
