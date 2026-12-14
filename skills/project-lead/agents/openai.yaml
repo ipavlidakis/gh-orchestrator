@@ -1,0 +1,4 @@
+interface:
+  display_name: "Project lead"
+  short_description: "Coordinate several GHOrchestrator teams"
+  default_prompt: "Use $project-lead to coordinate the requested GHOrchestrator scope across teams."

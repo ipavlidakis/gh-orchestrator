@@ -1,0 +1,4 @@
+interface:
+  display_name: "Reviewer role"
+  short_description: "Review a GHOrchestrator team plan or change"
+  default_prompt: "Use $role-reviewer to review this GHOrchestrator plan or candidate and report to the team lead."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Team lead"
+  short_description: "Lead one GHOrchestrator team to delivery"
+  default_prompt: "Use $team-lead to lead the requested team through this GHOrchestrator task."

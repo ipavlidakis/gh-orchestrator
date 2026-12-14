@@ -1,0 +1,4 @@
+interface:
+  display_name: "Test"
+  short_description: "Verify behavior with GHOrchestrator tests"
+  default_prompt: "Use $test to verify these GHOrchestrator acceptance conditions and report the evidence."

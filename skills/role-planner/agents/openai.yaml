@@ -1,0 +1,4 @@
+interface:
+  display_name: "Planner role"
+  short_description: "Plan a scoped GHOrchestrator team task"
+  default_prompt: "Use $role-planner to plan this GHOrchestrator assignment for the team lead."
