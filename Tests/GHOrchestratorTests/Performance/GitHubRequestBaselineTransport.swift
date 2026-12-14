@@ -57,6 +57,13 @@ actor GitHubRequestBaselineTransport: GitHubHTTPTransport {
     private func route(for request: URLRequest, url: URL) throws -> Route {
         if url.path == "/graphql", request.httpMethod == "POST", let body = request.httpBody {
             let payload = try JSONDecoder().decode(GraphQLRequest.self, from: body)
+            if payload.query.contains("query NotificationPullRequests(") {
+                guard payload.cursor == nil, !payload.query.contains("reviewThreads"),
+                      !payload.query.contains("checkSuites"), payload.query.contains("reviewDecision") else {
+                    throw URLError(.unsupportedURL)
+                }
+                return approved ? .notificationApproved : .notificationOpen
+            }
             if payload.query.contains("search(query:"), payload.query.contains("first: 50,") {
                 if payload.query.contains("commits(last: 1)") {
                     return payload.cursor == "search-next" ? .dashboardNext : .dashboardFirst
@@ -99,6 +106,7 @@ actor GitHubRequestBaselineTransport: GitHubHTTPTransport {
         case searchFirst, searchApproved, searchNext
         case dashboardFirst, dashboardNext, dashboardHead, dashboardComments
         case dashboardCheckRuns, dashboardCommitStatus, dashboardWorkflowRuns
+        case notificationOpen, notificationApproved
         case completedJobsFirst, completedJobsNext, activeJobs
         case summary, activity, threads, catalogFirst, catalogNext, patchesFirst, patchesNext, revision
 
@@ -169,6 +177,8 @@ actor GitHubRequestBaselineTransport: GitHubHTTPTransport {
                 ["id": 10, "name": "Fixture workflow 10", "status": "completed", "conclusion": "success"],
                 ["id": 20, "name": "Fixture workflow 20", "status": "in_progress"],
             ]],
+            .notificationOpen: notificationPullRequests(approved: false),
+            .notificationApproved: notificationPullRequests(approved: true),
             .completedJobsFirst: ["total_count": 31, "jobs": (1...30).map { job($0) }],
             .completedJobsNext: ["total_count": 31, "jobs": [job(31)]],
             .activeJobs: ["total_count": 1, "jobs": [job(32, active: true)]],
@@ -214,6 +224,19 @@ actor GitHubRequestBaselineTransport: GitHubHTTPTransport {
         var result = connection(nodes, next: next)
         result["issueCount"] = 100
         return ["data": ["search": result]]
+    }
+
+    private static func notificationPullRequests(approved: Bool) -> [String: Any] {
+        let nodes: [[String: Any]] = (1...100).map { number in
+            [
+                "number": number, "title": "Fixture PR \(number)",
+                "url": "https://github.com/\(repository)/pull/\(number)",
+                "reviewDecision": number == 1 && approved ? "APPROVED" : "REVIEW_REQUIRED",
+            ]
+        }
+        var pullRequests = connection(nodes)
+        pullRequests["totalCount"] = nodes.count
+        return ["data": ["repository": ["isArchived": false, "pullRequests": pullRequests]]]
     }
 
     private static func check(run: Int, active: Bool = false) -> [String: Any] {

@@ -29,7 +29,10 @@ final class GitHubRequestBaselineTests: XCTestCase {
         )
         let source = LiveDashboardDataSource(client: client)
         try await measureDashboard(source: source, settings: settings, recorder: recorder)
-        try await measureNotifications(source: source, settings: settings, transport: transport, recorder: recorder)
+        try await measureNotifications(
+            source: LiveRepositoryNotificationDataSource(client: client), settings: settings,
+            transport: transport, recorder: recorder
+        )
         try await measureViewer(client: client, recorder: recorder)
     }
 
@@ -98,28 +101,37 @@ final class GitHubRequestBaselineTests: XCTestCase {
     }
 
     private func measureNotifications(
-        source: LiveDashboardDataSource,
+        source: LiveRepositoryNotificationDataSource,
         settings: AppSettings,
         transport: GitHubRequestBaselineTransport,
         recorder: Recorder
     ) async throws {
-        let filter = DashboardFilter(pullRequestScope: .all)
+        let subscriptions = RepositoryNotificationSubscription.enabled(in: settings)
         let evaluator = RepositoryNotificationEventEvaluator()
-        let seedSections = try await source.loadSections(for: settings, filter: filter)
-        let baseline = evaluator.evaluate(previousBaseline: nil, currentSections: seedSections, settings: settings).baseline
+        let seed = try await source.load(subscriptions)
+        XCTAssertEqual(seed.first?.pullRequests.count, 100)
+        XCTAssertEqual(seed.first?.completeTriggers, [.approval])
+        let baseline = evaluator.evaluate(
+            previousBaseline: nil, snapshots: seed, settings: settings.repositoryNotificationSettings
+        ).baseline
         await recorder.discardRequests()
 
         let quietStart = ContinuousClock.now
-        let quietSections = try await source.loadSections(for: settings, filter: filter)
-        let quiet = evaluator.evaluate(previousBaseline: baseline, currentSections: quietSections, settings: settings)
+        let quietSnapshots = try await source.load(subscriptions)
+        let quiet = evaluator.evaluate(
+            previousBaseline: baseline, snapshots: quietSnapshots, settings: settings.repositoryNotificationSettings
+        )
         let quietEnd = ContinuousClock.now
+        XCTAssertEqual(quietSnapshots.first?.completeTriggers, [.approval])
         XCTAssertTrue(quiet.events.isEmpty)
         try await recorder.emit("notificationsQuiet", start: quietStart, end: quietEnd)
 
         await transport.approveFirstPullRequest()
         let changedStart = ContinuousClock.now
-        let changedSections = try await source.loadSections(for: settings, filter: filter)
-        let changed = evaluator.evaluate(previousBaseline: quiet.baseline, currentSections: changedSections, settings: settings)
+        let changedSnapshots = try await source.load(subscriptions)
+        let changed = evaluator.evaluate(
+            previousBaseline: quiet.baseline, snapshots: changedSnapshots, settings: settings.repositoryNotificationSettings
+        )
         let changedEnd = ContinuousClock.now
         XCTAssertEqual(changed.events.map(\.trigger), [.approval])
         XCTAssertEqual(changed.events.map(\.pullRequestNumber), [1])

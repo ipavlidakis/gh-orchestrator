@@ -99,43 +99,6 @@ final class LiveDashboardDataSourceTests: XCTestCase {
         XCTAssertTrue(requests.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == "Bearer fixture-token" })
     }
 
-    func testNotificationMonitorLoadsOnlyWatchedRepositoriesAndDeliversApproval() async throws {
-        let unwatched = ObservedRepository(owner: "swiftlang", name: "swift")
-        let store = makeSettingsStore(AppSettings(
-            observedRepositories: [repository, unwatched],
-            repositoryNotificationSettings: [
-                RepositoryNotificationSettings(repository: repository, enabled: true, enabledTriggers: [.approval])
-            ]
-        ))
-        let transport = AppGitHubFixtureTransport([
-            .init(searchFixture(reviewDecision: "REVIEW_REQUIRED")),
-            .init(jobsFixture),
-            .init(searchFixture(reviewDecision: "APPROVED"))
-        ])
-        let delivery = DashboardFixtureNotificationDelivery()
-        let monitor = RepositoryNotificationMonitor(
-            settingsStore: store,
-            dataSource: makeDataSource(transport: transport),
-            sleeper: DashboardFixturePollingSleeper(delay: .milliseconds(25)),
-            delivery: delivery,
-            authenticationState: .authenticated(username: "octocat")
-        )
-        defer { monitor.setAuthenticationState(.signedOut) }
-
-        try await waitUntil { !delivery.events.isEmpty }
-        XCTAssertEqual(delivery.events.map(\.trigger), [.approval])
-        XCTAssertEqual(delivery.events.first?.repository, repository)
-        XCTAssertEqual(delivery.events.first?.pullRequestNumber, 42)
-
-        let requests = await transport.requests
-        XCTAssertEqual(requests.first(where: { $0.httpMethod == "GET" })?.url?.path, "/api/v3/repos/openai/codex/actions/runs/99/jobs")
-        let searches = try requests.filter { $0.url?.path == "/graphql" }.map(searchPayload)
-        XCTAssertGreaterThanOrEqual(searches.count, 2)
-        XCTAssertTrue(searches.allSatisfy {
-            $0.variables.searchQuery == "is:pr is:open repo:openai/codex archived:false sort:updated-desc"
-        })
-    }
-
     func testDashboardShowsAvailablePullRequestsAndAccessWarning() async throws {
         let warning = "This organization uses an IP allowlist."
         let search = try partialSearchFixture(warning: warning)
@@ -344,14 +307,4 @@ private struct DashboardFixturePollingSleeper: DashboardSleepProviding {
         guard let delay else { throw CancellationError() }
         try await Task.sleep(for: delay)
     }
-}
-
-@MainActor
-private final class DashboardFixtureNotificationDelivery: LocalNotificationDelivering {
-    private(set) var events: [RepositoryNotificationEvent] = []
-
-    func authorizationStatus() async -> LocalNotificationAuthorizationStatus { .authorized }
-    func requestAuthorization() async throws -> LocalNotificationAuthorizationStatus { .authorized }
-    func deliver(_ event: RepositoryNotificationEvent) async throws { events.append(event) }
-    func deliverPreview(_: RepositoryNotificationEvent) async throws {}
 }

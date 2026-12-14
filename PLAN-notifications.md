@@ -11,6 +11,18 @@
 
 ## Task Board
 
+### N10: Trigger-Specific Repository Notification Polling
+- status: `done`
+- owner: `github-notification-signals`
+- depends_on: `PLAN-github-integration.md:GC09`, `PLAN-github-integration.md:GC11`
+- scope: [Issue #13](https://github.com/ipavlidakis/gh-orchestrator/issues/13). Read enabled signals through the application GitHub client, reconcile complete repository coverage, and preserve failed signal baselines and configured notification cadence.
+- implementation: Page the repository's open PR connection so search index omissions cannot hide PRs. If a nested GraphQL error removes a PR row, retry the compact connection and retain the incomplete details. Use Actions run state and fetch filtered jobs by run attempt. Keep account and settings invalidation active while awaiting notification authorization and delivery.
+- verification:
+  - All 109 GitHubCore tests, 130 GHOrchestratorCore tests, and 58 focused macOS integration tests passed. Tuist generation, the signed Debug build, and strict signature verification passed.
+  - The fixed 100-PR approval workload dropped from three HTTP reads to one on both quiet and changed polls compared with `1cbc61692ef3`. Decoded bytes fell from 69,010 to 13,097 on the quiet poll and from 69,003 to 13,090 on the changed poll. Fixture counters and local timings do not measure live GitHub quota or latency.
+  - The broad macOS run passed 152 of 172 tests. Eight of the 20 failing native UI or rendering cases were replayed and also failed on the starting revision. The other 12 were outside the focused verification.
+- notes: Mocked GitHub and notification delivery throughout the notification scenarios. A different checkout's running app prevented the standalone launch helper from being used safely.
+
 ### N09: Notification Click Dock Visibility
 - status: `done`
 - owner: `codex-main`

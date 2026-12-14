@@ -1,310 +1,298 @@
 import Foundation
+import GHOrchestratorCore
+import enum GHOrchestratorCore.ReviewStatus
+import GitHubCore
 import XCTest
 @testable import GHOrchestrator
-import GHOrchestratorCore
 
 @MainActor
 final class RepositoryNotificationMonitorTests: XCTestCase {
-    func testMonitorEstablishesBaselineWithoutDeliveringFirstLoad() async {
+    private let repository = ObservedRepository(owner: "openai", name: "codex")
+    private let account = GitHubAuthenticationState.authenticated(username: "octocat")
+
+    func testLiveMonitorPollsOnlyWatchedRepositoriesAndDeliversApproval() async throws {
         let store = configuredStore()
-        let dataSource = SequencedNotificationDataSource(
-            responses: [
-                [section(reviewStatus: .approved)]
-            ]
-        )
-        let delivery = RecordingNotificationDelivery(status: .authorized)
-
-        _ = RepositoryNotificationMonitor(
-            settingsStore: store,
-            dataSource: dataSource,
-            sleeper: NotificationCancellingSleeper(),
-            delivery: delivery,
-            authenticationState: .authenticated(username: "octocat")
-        )
-
-        await dataSource.waitForLoadCount(1)
-
-        XCTAssertTrue(delivery.deliveredEvents.isEmpty)
-    }
-
-    func testMonitorDeliversAuthorizedMatchingEventsAfterBaseline() async {
-        let store = configuredStore()
-        let dataSource = SequencedNotificationDataSource(
-            responses: [
-                [section(reviewStatus: .reviewRequired)],
-                [section(reviewStatus: .approved)]
-            ]
-        )
-        let sleeper = ResumableNotificationSleeper()
-        let delivery = RecordingNotificationDelivery(status: .authorized)
-
-        _ = RepositoryNotificationMonitor(
-            settingsStore: store,
-            dataSource: dataSource,
-            sleeper: sleeper,
-            delivery: delivery,
-            authenticationState: .authenticated(username: "octocat")
-        )
-
-        await dataSource.waitForLoadCount(1)
-        await sleeper.finishNextSleep()
-        await dataSource.waitForLoadCount(2)
-        await waitUntil("notification delivery") {
-            delivery.deliveredEvents.count == 1
-        }
-
-        XCTAssertEqual(delivery.deliveredEvents.map(\.trigger), [.approval])
-    }
-
-    func testConfiguringUnwatchedRepositoryPreservesNotificationBaseline() async {
-        let store = configuredStore()
-        let dataSource = SequencedNotificationDataSource(responses: [[section(reviewStatus: .reviewRequired)], [section(reviewStatus: .reviewRequired)], [section(reviewStatus: .approved)]])
-        let sleeper = ResumableNotificationSleeper()
-        let delivery = RecordingNotificationDelivery(status: .authorized)
-        let monitor = RepositoryNotificationMonitor(settingsStore: store, dataSource: dataSource, sleeper: sleeper, delivery: delivery, authenticationState: .authenticated(username: "octocat"))
-        await dataSource.waitForLoadCount(1)
-        await sleeper.finishNextSleep()
-        await dataSource.waitForLoadCount(2)
-
-        SettingsModel(store: store).configureRepository(ObservedRepository(owner: "orbit", name: "insights-only"))
-        await sleeper.finishNextSleep()
-        await dataSource.waitForLoadCount(3)
-        await waitUntil("approval after configuring an unwatched repository") { delivery.deliveredEvents.count == 1 }
-        XCTAssertEqual(delivery.deliveredEvents.map(\.trigger), [.approval])
-        monitor.setAuthenticationState(.signedOut)
-        await sleeper.finishNextSleep()
-    }
-
-    func testMonitorSuppressesDeliveryWhenNotificationsAreUnauthorized() async {
-        let store = configuredStore()
-        let dataSource = SequencedNotificationDataSource(
-            responses: [
-                [section(reviewStatus: .reviewRequired)],
-                [section(reviewStatus: .approved)]
-            ]
-        )
-        let sleeper = ResumableNotificationSleeper()
-        let delivery = RecordingNotificationDelivery(status: .denied)
-
-        _ = RepositoryNotificationMonitor(
-            settingsStore: store,
-            dataSource: dataSource,
-            sleeper: sleeper,
-            delivery: delivery,
-            authenticationState: .authenticated(username: "octocat")
-        )
-
-        await dataSource.waitForLoadCount(1)
-        await sleeper.finishNextSleep()
-        await dataSource.waitForLoadCount(2)
-
-        XCTAssertTrue(delivery.deliveredEvents.isEmpty)
-    }
-
-    func testMonitorUsesAllPullRequestScopeAndEnabledRepositoriesOnly() async {
-        let enabledRepository = ObservedRepository(owner: "openai", name: "codex")
-        let disabledRepository = ObservedRepository(owner: "swiftlang", name: "swift")
-        let store = SettingsStore(storageURL: makeIsolatedStorageURL())
-        store.settings = AppSettings(
-            observedRepositories: [
-                enabledRepository,
-                disabledRepository
-            ],
-            repositoryNotificationSettings: [
-                RepositoryNotificationSettings(repository: enabledRepository, enabled: true),
-                RepositoryNotificationSettings(repository: disabledRepository, enabled: false)
-            ]
-        )
-        let dataSource = SequencedNotificationDataSource(responses: [[]])
-
-        _ = RepositoryNotificationMonitor(
-            settingsStore: store,
-            dataSource: dataSource,
-            sleeper: NotificationCancellingSleeper(),
-            delivery: RecordingNotificationDelivery(status: .authorized),
-            authenticationState: .authenticated(username: "octocat")
-        )
-
-        await dataSource.waitForLoadCount(1)
-
-        let filters = await dataSource.recordedFilters()
-        let settings = await dataSource.recordedSettings()
-
-        XCTAssertEqual(filters.map(\.pullRequestScope), [.all])
-        XCTAssertEqual(filters.map(\.focusedRepositoryID), [nil])
-        XCTAssertEqual(settings[0].observedRepositories.map(\.fullName), ["openai/codex"])
-    }
-
-    func testNotificationResponseRouterOpensStoredTargetURL() async {
-        var openedURLs: [URL] = []
-        let router = NotificationResponseRouter { url in
-            openedURLs.append(url)
-        }
-        let targetURL = URL(string: "https://github.com/openai/codex/pull/1")!
-
-        router.route(userInfo: [
-            LocalNotificationUserInfo.targetURLKey: targetURL.absoluteString
+        let transport = AppGitHubFixtureTransport([
+            .init(listing(reviewDecision: "REVIEW_REQUIRED")),
+            .init(listing(reviewDecision: "APPROVED"))
         ])
+        let source = LiveRepositoryNotificationDataSource(client: GitHubClient(
+            transport: transport, credentialSource: FixtureNotificationCredentials(),
+            apiBaseURL: URL(string: "https://api.example.test")!,
+            graphQLURL: URL(string: "https://api.example.test/graphql")!,
+            now: { Date(timeIntervalSince1970: 0) }
+        ))
+        let sleeper = NotificationPollingSleeper()
+        let delivery = RecordingNotificationDelivery()
+        let monitor = makeMonitor(store, source, sleeper, delivery)
+        defer { monitor.setAuthenticationState(.signedOut) }
 
-        await waitUntil("notification URL routing") {
-            openedURLs == [targetURL]
+        try await waitUntil { await transport.requests.count == 1 }
+        XCTAssertTrue(delivery.events.isEmpty)
+        try await nextPoll(sleeper)
+        try await waitUntil { delivery.events.count == 1 }
+
+        XCTAssertEqual(delivery.events.map(\.trigger), [.approval])
+        XCTAssertEqual(delivery.events.map(\.repository), [repository])
+        XCTAssertEqual(delivery.events.map(\.pullRequestNumber), [42])
+        let requests = await transport.requests
+        XCTAssertEqual(requests.map(\.httpMethod), ["POST", "POST"])
+        for request in requests {
+            let body = try XCTUnwrap(request.httpBody)
+            let request = try JSONDecoder().decode(PollRequest.self, from: body)
+            XCTAssertEqual(request.variables.owner, "openai")
+            XCTAssertEqual(request.variables.name, "codex")
+            XCTAssertFalse(request.query.contains("reviewThreads"))
+            XCTAssertFalse(request.query.contains("checkSuites"))
         }
+        let intervals = await sleeper.intervals
+        XCTAssertTrue(intervals.allSatisfy { $0 == .seconds(60) })
+    }
+
+    func testConfiguringUnwatchedRepositoryPreservesNotificationBaseline() async throws {
+        let store = configuredStore()
+        let dataSource = SequencedNotificationDataSource([
+            [snapshot(.reviewRequired)], [snapshot(.reviewRequired)], [snapshot(.approved)]
+        ])
+        let sleeper = NotificationPollingSleeper()
+        let delivery = RecordingNotificationDelivery()
+        let monitor = makeMonitor(store, dataSource, sleeper, delivery)
+        defer { monitor.setAuthenticationState(.signedOut) }
+
+        try await waitUntil { dataSource.loadCount == 1 }
+        try await nextPoll(sleeper)
+        try await waitUntil { dataSource.loadCount == 2 }
+        SettingsModel(store: store).configureRepository(ObservedRepository(owner: "orbit", name: "insights-only"))
+        try await nextPoll(sleeper)
+        try await waitUntil { delivery.events.count == 1 }
+
+        XCTAssertEqual(delivery.events.map(\.trigger), [.approval])
+    }
+
+    func testUnauthorizedNotificationsAreSuppressed() async throws {
+        let source = SequencedNotificationDataSource([[snapshot(.reviewRequired)], [snapshot(.approved)]])
+        let sleeper = NotificationPollingSleeper()
+        let delivery = RecordingNotificationDelivery(status: .denied)
+        let monitor = makeMonitor(configuredStore(), source, sleeper, delivery)
+        defer { monitor.setAuthenticationState(.signedOut) }
+
+        try await waitUntil { source.loadCount == 1 }
+        try await nextPoll(sleeper)
+        try await waitUntil { delivery.authorizationReturns == 1 }
+        XCTAssertTrue(delivery.events.isEmpty)
+    }
+
+    func testAccountChangeWhileAuthorizationIsPendingSuppressesStaleDelivery() async throws {
+        let source = SequencedNotificationDataSource([[snapshot(.reviewRequired)], [snapshot(.approved)]])
+        let sleeper = NotificationPollingSleeper()
+        let delivery = RecordingNotificationDelivery()
+        delivery.blockAuthorization = true
+        let monitor = makeMonitor(configuredStore(), source, sleeper, delivery)
+        defer { monitor.setAuthenticationState(.signedOut) }
+
+        try await waitUntil { source.loadCount == 1 }
+        try await nextPoll(sleeper)
+        try await waitUntil { delivery.authorizationBlocked }
+        monitor.authenticationWillChange()
+        // The observation callback invalidates the response before the new account is applied on the main actor.
+        delivery.releaseAuthorization()
+        try await waitUntil { delivery.authorizationReturns == 1 }
+        XCTAssertTrue(delivery.events.isEmpty)
+
+        monitor.setAuthenticationState(.authenticated(username: "new-account"))
+        try await waitUntil { source.loadCount == 3 }
+        XCTAssertTrue(delivery.events.isEmpty)
+    }
+
+    func testSettingsChangeWhileAuthorizationIsPendingSuppressesStaleDelivery() async throws {
+        let store = configuredStore()
+        let source = SequencedNotificationDataSource([[snapshot(.reviewRequired)], [snapshot(.approved)]])
+        let sleeper = NotificationPollingSleeper()
+        let delivery = RecordingNotificationDelivery()
+        delivery.blockAuthorization = true
+        let monitor = makeMonitor(store, source, sleeper, delivery)
+        defer { monitor.setAuthenticationState(.signedOut) }
+
+        try await waitUntil { source.loadCount == 1 }
+        try await nextPoll(sleeper)
+        try await waitUntil { delivery.authorizationBlocked }
+        store.settings.updateNotificationSettings(.init(repository: repository, enabled: true, enabledTriggers: [.changesRequested]))
+        delivery.releaseAuthorization()
+        try await waitUntil { source.loadCount == 3 && delivery.authorizationReturns == 1 }
+        XCTAssertTrue(delivery.events.isEmpty)
+    }
+
+    func testGenerationIsCheckedBeforeEachSend() async throws {
+        let source = SequencedNotificationDataSource([[snapshot(.reviewRequired, count: 2)], [snapshot(.approved, count: 2)]])
+        let sleeper = NotificationPollingSleeper()
+        let delivery = RecordingNotificationDelivery()
+        delivery.blockFirstSend = true
+        let monitor = makeMonitor(configuredStore(), source, sleeper, delivery)
+        defer { monitor.setAuthenticationState(.signedOut) }
+
+        try await waitUntil { source.loadCount == 1 }
+        try await nextPoll(sleeper)
+        try await waitUntil { delivery.sendBlocked }
+        monitor.setAuthenticationState(.signedOut)
+        delivery.releaseSend()
+        try await waitUntil { delivery.sendReturns == 1 }
+        XCTAssertEqual(delivery.events.map(\.pullRequestNumber), [1])
+    }
+
+    func testNotificationResponseRouterOpensStoredTargetURL() async throws {
+        var openedURLs: [URL] = []
+        let router = NotificationResponseRouter { openedURLs.append($0) }
+        let targetURL = URL(string: "https://github.com/openai/codex/pull/1")!
+        router.route(userInfo: [LocalNotificationUserInfo.targetURLKey: targetURL.absoluteString])
+        try await waitUntil { openedURLs == [targetURL] }
+    }
+
+    private func makeMonitor(
+        _ store: SettingsStore, _ source: any RepositoryNotificationDataSource,
+        _ sleeper: NotificationPollingSleeper, _ delivery: RecordingNotificationDelivery
+    ) -> RepositoryNotificationMonitor {
+        RepositoryNotificationMonitor(
+            settingsStore: store, dataSource: source, sleeper: sleeper, delivery: delivery, authenticationState: account
+        )
     }
 
     private func configuredStore() -> SettingsStore {
-        let repository = ObservedRepository(owner: "openai", name: "codex")
-        let store = SettingsStore(storageURL: makeIsolatedStorageURL())
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let store = SettingsStore(storageURL: directory.appendingPathComponent("settings.json"))
         store.settings = AppSettings(
-            observedRepositories: [repository],
-            repositoryNotificationSettings: [
-                RepositoryNotificationSettings(repository: repository, enabled: true)
-            ]
+            observedRepositories: [repository, ObservedRepository(owner: "swiftlang", name: "swift")],
+            pollingIntervalSeconds: 60,
+            repositoryNotificationSettings: [.init(repository: repository, enabled: true, enabledTriggers: [.approval])]
         )
         return store
     }
 
-    private func waitUntil(
-        _ description: String,
-        timeoutIterations: Int = 100,
-        condition: @escaping () -> Bool
-    ) async {
-        for _ in 0..<timeoutIterations {
-            if condition() {
-                return
-            }
-
-            await Task.yield()
-        }
-
-        XCTFail("Timed out waiting for \(description)")
+    private func snapshot(_ reviewStatus: ReviewStatus, count: Int = 1) -> RepositoryNotificationSnapshot {
+        .init(repository: repository, pullRequests: (1...count).map { number in
+            .init(number: number, title: "Add notifications", url: URL(string: "https://github.com/openai/codex/pull/\(number)")!,
+                  reviewStatus: reviewStatus)
+        }, completeTriggers: [.approval])
     }
 
-    private func makeIsolatedStorageURL() -> URL {
-        let rootURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("GHOrchestrator.RepositoryNotificationMonitorTests.\(UUID().uuidString)", isDirectory: true)
-        let storageURL = rootURL
-            .appendingPathComponent("Application Support", isDirectory: true)
-            .appendingPathComponent("GHOrchestrator", isDirectory: true)
-            .appendingPathComponent("settings.json", isDirectory: false)
+    private func listing(reviewDecision: String) -> String {
+        """
+        {"data":{"repository":{"isArchived":false,"pullRequests":{
+          "totalCount":1,"pageInfo":{"hasNextPage":false},"nodes":[{
+            "number":42,"title":"Fixture review","url":"https://github.com/openai/codex/pull/42","reviewDecision":"\(reviewDecision)"
+          }]
+        }}}}
+        """
+    }
 
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: rootURL)
+    private func nextPoll(_ sleeper: NotificationPollingSleeper) async throws {
+        try await waitUntil { await sleeper.hasPendingSleep }
+        await sleeper.wake()
+    }
+
+    private func waitUntil(_ condition: () async -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !(await condition()) {
+            guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
+            try await Task.sleep(for: .milliseconds(5))
         }
+    }
 
-        return storageURL
+    private struct PollRequest: Decodable {
+        let query: String
+        let variables: Variables
+
+        struct Variables: Decodable {
+            let owner: String
+            let name: String
+        }
     }
 }
 
 @MainActor
 private final class RecordingNotificationDelivery: LocalNotificationDelivering {
-    private(set) var deliveredEvents: [RepositoryNotificationEvent] = []
-    var status: LocalNotificationAuthorizationStatus
+    private(set) var events: [RepositoryNotificationEvent] = []
+    private(set) var authorizationReturns = 0
+    private(set) var sendReturns = 0
+    private let status: LocalNotificationAuthorizationStatus
+    private var authorization: CheckedContinuation<Void, Never>?
+    private var send: CheckedContinuation<Void, Never>?
+    var blockAuthorization = false
+    var blockFirstSend = false
 
-    init(status: LocalNotificationAuthorizationStatus) {
-        self.status = status
-    }
+    init(status: LocalNotificationAuthorizationStatus = .authorized) { self.status = status }
+
+    var authorizationBlocked: Bool { authorization != nil }
+    var sendBlocked: Bool { send != nil }
 
     func authorizationStatus() async -> LocalNotificationAuthorizationStatus {
-        status
-    }
-
-    func requestAuthorization() async throws -> LocalNotificationAuthorizationStatus {
-        status = .authorized
+        if blockAuthorization { await withCheckedContinuation { authorization = $0 } }
+        authorizationReturns += 1
         return status
     }
 
+    func releaseAuthorization() {
+        blockAuthorization = false
+        authorization?.resume()
+        authorization = nil
+    }
+
+    func requestAuthorization() async throws -> LocalNotificationAuthorizationStatus { status }
+
     func deliver(_ event: RepositoryNotificationEvent) async throws {
-        deliveredEvents.append(event)
+        events.append(event)
+        if blockFirstSend && events.count == 1 { await withCheckedContinuation { send = $0 } }
+        sendReturns += 1
+    }
+
+    func releaseSend() {
+        send?.resume()
+        send = nil
     }
 
     func deliverPreview(_: RepositoryNotificationEvent) async throws {}
 }
 
-private actor SequencedNotificationDataSource: DashboardDataSource {
-    private let responses: [[RepositorySection]]
-    private var loadCount = 0
-    private var filters: [DashboardFilter] = []
-    private var settings: [AppSettings] = []
+@MainActor
+private final class SequencedNotificationDataSource: RepositoryNotificationDataSource {
+    private let responses: [[RepositoryNotificationSnapshot]]
+    private(set) var loadCount = 0
 
-    init(responses: [[RepositorySection]]) {
-        self.responses = responses
-    }
+    init(_ responses: [[RepositoryNotificationSnapshot]]) { self.responses = responses }
 
-    func loadSections(
-        for settings: AppSettings,
-        filter: DashboardFilter
-    ) async throws -> [RepositorySection] {
-        self.settings.append(settings)
-        filters.append(filter)
-
-        let responseIndex = min(loadCount, max(responses.count - 1, 0))
-        loadCount += 1
-
-        return responses.isEmpty ? [] : responses[responseIndex]
-    }
-
-    func rerunWorkflowJob(
-        repository _: ObservedRepository,
-        jobID _: Int
-    ) async throws {}
-
-    func waitForLoadCount(_ expectedCount: Int) async {
-        while loadCount < expectedCount {
-            await Task.yield()
-        }
-    }
-
-    func recordedFilters() -> [DashboardFilter] {
-        filters
-    }
-
-    func recordedSettings() -> [AppSettings] {
-        settings
+    func load(_: [RepositoryNotificationSubscription]) async throws -> [RepositoryNotificationSnapshot] {
+        defer { loadCount += 1 }
+        return responses[min(loadCount, responses.count - 1)]
     }
 }
 
-private struct NotificationCancellingSleeper: DashboardSleepProviding {
-    func sleep(for _: Duration) async throws {
-        throw CancellationError()
-    }
-}
+private actor NotificationPollingSleeper: DashboardSleepProviding {
+    private var pending: [UUID: CheckedContinuation<Void, any Error>] = [:]
+    private(set) var intervals: [Duration] = []
 
-private actor ResumableNotificationSleeper: DashboardSleepProviding {
-    private var continuations: [CheckedContinuation<Void, any Error>] = []
+    var hasPendingSleep: Bool { !pending.isEmpty }
 
-    func sleep(for _: Duration) async throws {
-        try await withCheckedThrowingContinuation { continuation in
-            continuations.append(continuation)
+    func sleep(for duration: Duration) async throws {
+        let id = UUID()
+        intervals.append(duration)
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { pending[id] = $0 }
+        } onCancel: {
+            Task { await self.cancel(id) }
         }
     }
 
-    func finishNextSleep() {
-        guard !continuations.isEmpty else {
-            return
-        }
+    func wake() {
+        if let id = pending.keys.first { pending.removeValue(forKey: id)?.resume() }
+    }
 
-        continuations.removeFirst().resume()
+    private func cancel(_ id: UUID) {
+        pending.removeValue(forKey: id)?.resume(throwing: CancellationError())
     }
 }
 
-private func section(
-    reviewStatus: ReviewStatus
-) -> RepositorySection {
-    let repository = ObservedRepository(owner: "openai", name: "codex")
-    return RepositorySection(
-        repository: repository,
-        pullRequests: [
-            PullRequestItem(
-                repository: repository,
-                number: 1,
-                title: "Add notifications",
-                url: URL(string: "https://github.com/openai/codex/pull/1")!,
-                isDraft: false,
-                updatedAt: Date(timeIntervalSince1970: 1_700_000_000),
-                reviewStatus: reviewStatus,
-                unresolvedReviewThreadCount: 0,
-                checkRollupState: .passing
-            )
-        ]
-    )
+private struct FixtureNotificationCredentials: GitHubCredentialSource {
+    func loadSession() throws -> GitHubCore.GitHubSession? {
+        .init(accessToken: "fixture-token", tokenType: "Bearer")
+    }
 }
