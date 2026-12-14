@@ -109,6 +109,31 @@ final class BackendXPCViewerParityTests: XCTestCase {
         XCTAssertEqual(routes, [.comment, .confirmation])
     }
 
+    func testGraphQLDenialDoesNotForwardExternalTextAndStillPreservesTheDraft() async throws {
+        let http = PRViewerFixtureTransport()
+        let fixture = try await BackendXPCViewerFixture.signed(transport: http)
+        let model = PRViewerModel(address: fixture.adapter.address, service: fixture.adapter)
+        defer { model.cancel(); fixture.listener.invalidate() }
+        model.refresh()
+        try await wait { model.loading.isEmpty && model.summary != nil }
+        await http.denyNextComment()
+        model.compose()
+        model.composerDraft = "Hello **team**"
+        model.submitComment()
+        try await wait { model.loading.isEmpty }
+
+        let failure = await fixture.requests.lastWriteFailure
+        XCTAssertEqual(failure, .viewer(.gitHub(.graphQLRejected)))
+        let bytes = try BackendXPCCodec.encode(XCTUnwrap(failure))
+        XCTAssertFalse(String(decoding: bytes, as: UTF8.self).contains("Conversation is locked"))
+        XCTAssertTrue(model.errors["Comment"]?.contains("check your permissions") == true)
+        XCTAssertEqual(model.summary?.locked, true)
+        XCTAssertEqual(model.composerDraft, "Hello **team**")
+        XCTAssertFalse(model.awaitingCommentConfirmation)
+        let writes = await http.mutations
+        XCTAssertEqual(writes, ["PRComment"])
+    }
+
     func testReviewWithLostGitHubAndMachRepliesRetainsTheDraftUntilTargetedReadBack() async throws {
         let http = PRViewerFixtureTransport()
         let fixture = try await BackendXPCViewerFixture.signed(transport: http)

@@ -152,6 +152,23 @@ final class BackendXPCViewerWireTests: XCTestCase {
         XCTAssertEqual(try roundTrip(BackendXPCViewerFailure.reviewRejected(.staleRevision)), .reviewRejected(.staleRevision))
     }
 
+    func testGitHubFailuresEncodeOnlyTypedStatusAndDiscardExternalMessages() throws {
+        let externalText = "Untrusted error body supplied by a GitHub integration"
+        let failures: [(GitHubAPIClientError, BackendXPCViewerGitHubFailure)] = [
+            (.transportFailed(message: externalText), .transportUnavailable),
+            (.requestFailed(statusCode: 403, message: externalText), .httpStatus(403)),
+            (.requestFailed(statusCode: Int.max, message: externalText), .invalidResponse),
+            (.graphQLRequestFailed(messages: [externalText]), .graphQLRejected),
+            (.invalidResponse(message: externalText), .invalidResponse)
+        ]
+        for (error, expected) in failures {
+            let failure = BackendXPCViewerFailure.gitHub(BackendXPCViewerGitHubFailure(error))
+            let bytes = try BackendXPCCodec.encode(failure)
+            XCTAssertFalse(String(decoding: bytes, as: UTF8.self).contains(externalText))
+            XCTAssertEqual(try BackendXPCCodec.decode(BackendXPCViewerFailure.self, from: bytes), .gitHub(expected))
+        }
+    }
+
     private func roundTrip<Value: Codable>(_ value: Value) throws -> Value {
         try BackendXPCCodec.decode(Value.self, from: BackendXPCCodec.encode(value))
     }

@@ -1,9 +1,9 @@
 import Foundation
 
 /// A GitHub primary quota or secondary throttle reported by REST or GraphQL.
-public struct GitHubRateLimitError: Error, Codable, Equatable, LocalizedError, Sendable {
+public struct GitHubRateLimitError: Error, Equatable, LocalizedError, Sendable {
     /// Which GitHub limit was reported.
-    public enum Kind: String, Codable, Sendable {
+    public enum Kind: String, Sendable {
         /// The available quota was exhausted.
         case primary
         /// GitHub is temporarily throttling requests.

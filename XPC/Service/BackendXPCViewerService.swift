@@ -200,7 +200,7 @@ actor BackendXPCViewerService {
         case is PullRequestDiffRevisionChanged: BackendXPCFailure.viewer(.diffRevisionChanged)
         case let rejection as PRActionRejection: BackendXPCFailure.viewer(.actionRejected(rejection))
         case let rejection as PRReviewRejection: BackendXPCFailure.viewer(.reviewRejected(rejection))
-        case let failure as GitHubAPIClientError: BackendXPCFailure.viewer(.gitHub(failure))
+        case let failure as GitHubAPIClientError: BackendXPCFailure.viewer(.gitHub(BackendXPCViewerGitHubFailure(failure)))
         default: error
         }
     }

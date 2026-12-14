@@ -1,7 +1,7 @@
 import Foundation
 
 /// A GitHub request failure that preserves its HTTP status or GraphQL messages when available.
-public enum GitHubAPIClientError: Error, Codable, Equatable, LocalizedError, Sendable {
+public enum GitHubAPIClientError: Error, Equatable, LocalizedError, Sendable {
     /// The credential source has no current session for an authenticated request.
     case missingSession
     /// The transport did not return an HTTP response.

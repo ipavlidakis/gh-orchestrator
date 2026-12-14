@@ -59,6 +59,7 @@ actor ViewerFixtureRequests: XPCBackendRequesting {
     private let state: BackendXPCState
     private let account: UUID
     private(set) var patchOffsets: [Int] = []
+    private(set) var lastWriteFailure: BackendXPCFailure?
 
     init(client: BackendXPCClient, state: BackendXPCState, account: UUID) {
         self.client = client
@@ -79,10 +80,15 @@ actor ViewerFixtureRequests: XPCBackendRequesting {
 
     func write(_ operation: BackendXPCWrite, id: UUID) async throws -> BackendXPCWriteResult {
         let generation = try await currentGeneration()
-        guard case .written(let result, _) = try await client.send(.write(operation, generation: generation), id: id) else {
-            throw BackendXPCFailure.uncertain(command: id)
+        do {
+            guard case .written(let result, _) = try await client.send(.write(operation, generation: generation), id: id) else {
+                throw BackendXPCFailure.uncertain(command: id)
+            }
+            return result
+        } catch let failure as BackendXPCFailure {
+            lastWriteFailure = failure
+            throw failure
         }
-        return result
     }
 
     private func currentGeneration() async throws -> BackendXPCGeneration {

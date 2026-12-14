@@ -276,9 +276,21 @@ struct BackendXPCViewerAdapter: PullRequestDetailLoading, PullRequestDiffLoading
         case .viewer(.diffRevisionChanged): PullRequestDiffRevisionChanged()
         case .viewer(.actionRejected(let error)): error
         case .viewer(.reviewRejected(let error)): error
-        case .viewer(.gitHub(let error)): error
+        case .viewer(.gitHub(let failure)): appGitHubError(failure)
         case .cancelled: CancellationError()
         default: failure
+        }
+    }
+
+    private func appGitHubError(_ failure: BackendXPCViewerGitHubFailure) -> any Error {
+        let message = failure.localizedDescription
+        switch failure {
+        case .missingSession: return GitHubAPIClientError.missingSession
+        case .transportUnavailable: return GitHubAPIClientError.transportFailed(message: message)
+        case .httpStatus(let status): return GitHubAPIClientError.requestFailed(statusCode: status, message: message)
+        case .graphQLRejected: return GitHubAPIClientError.graphQLRequestFailed(messages: [message])
+        case .invalidResponse: return GitHubAPIClientError.invalidResponse(message: message)
+        case .throttled: return failure
         }
     }
 }
