@@ -174,13 +174,6 @@ Tuist generation and strict signature verification of the signed Debug app passe
 
 ## Task Board
 
-### #46 Prove a signed Swift XPC service on macOS 15 and later
-
-- owner: `ipavlidakis-bot`
-- status: `in_progress`
-- base: `da84a5f81a66bb75cb2f646c8b795969802c0cfb`
-- scope: Start the signed synthetic transport proof independently. #45 remains the prerequisite for integration and reruns on main.
-
 ### #43 Route the PR viewer through the Swift backend
 
 - owner: `ipavlidakis-bot`
@@ -234,3 +227,15 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - evidence: AI Butler run `other-cccecf260a362c32` retains signed macOS 27.2.1 launch evidence, request JSONL, package logs and Xcode result bundles. The separate Debug process finished launch with isolated settings, no OAuth configuration and blocked network. The existing app stayed running. Fixture traffic excludes live GitHub quota and latency.
 - PR #51 review: A separate Swift module with a normal `import GitHubCore` type-checks an independent backend that issues references and returns empty and populated results with typed warnings. The package fixtures check that the Swift client rejects independent references before accessing credentials or sending a request, including references with metadata matching a listed PR.
 - handoff: Ready for milestone lead review. #28 owns shared parity fixtures, and #42 owns session and credential lifecycle changes.
+
+### #46 Prove a signed Swift XPC service on macOS 15 and later
+
+- owner: `ipavlidakis-bot`
+- status: `blocked`
+- starting base: `da84a5f81a66bb75cb2f646c8b795969802c0cfb`
+- implementation: `f1adc1ef16fd797eaa5b837b8353e194e2c867b2`. Native Tuist embedding and a signed synthetic client using the real app target. See the [proof procedure](Tests/XPCTransportProof/README.md).
+- verification: Tuist 4.158.2 generation, a signed Debug round trip, and the default app's `GitHubRequestBaselineTests/testFixtureWorkload` passed on macOS 27.2.1 build 26B131, native arm64, Xcode 27.2 build 27B52. The Developer ID probe launched the helper on demand and recovered on the same connection after forced termination, with service PID 96291 replaced by 96577. The genuine service dropped both wrong-client signatures before dispatching the echo. The genuine client rejected both wrong-service replies with `NSCocoaErrorDomain/4102`. The two wrong-service probes received only the synthetic challenge. Future feature and credential traffic must wait for a verified reply.
+- archive and DMG: Both archives had distinct matching bundle and code-signing identifiers, a shared team, hardened runtime, empty entitlements, strict nested signatures, and macOS 15.0 deployment on arm64 and x86_64. The helper's compiled instructions matched on both slices between the normal and proof archives. Apple accepted staging submission `f402a6d7-8a0c-44dc-9914-b18d04a88cf8`. Staple validation, Gatekeeper assessment of the image and mounted app, and the mounted build 58 round trip passed. Intel slice inspection is covered. Native Intel and Rosetta execution are pending.
+- install: Isolated app launches of 0.6.0 and the normal 0.7.0 archive passed with networking, the login Keychain and shared preferences blocked. The local installer replaced the verified public 0.6.0 build 57 with probe build 58. Replacing the terminated build 58 client at the same path with build 59 advanced the helper from PID 3115 to 3123. A clean quarantined copy passed Gatekeeper assessment and Launch Services translocated it, then held the child before code execution pending first-open consent. A consented first-open round trip and end-to-end settings/session compatibility remain open.
+- evidence: AI Butler run `other-52109d6997370d49` retains the Xcode results, unmodified archives, `xpc-transport.JkpltB` with the four disposable signature fixtures, `transport-unified.log`, `isolated-app-launch.log`, the notarized staging image and SHA-256, `staging-dmg-install.log`, `quarantine-launch-unified-scoped.log`, and `installer-replacement.log`.
+- handoff: Keep the candidate draft. After #45 merges, rerun the signed Debug and universal Developer ID builds, identity matrix, lifecycle and install checks, Gatekeeper first-open, and default app/backend regression tests on the integrated revision. Run the signed proof and compatibility matrix on an authorized macOS 15 host or VM and record the actual OS build and execution architecture. The current Mac has no macOS 15 guest and no available Intel execution lane.
