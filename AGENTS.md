@@ -34,6 +34,12 @@ The app currently uses `Packages/GHOrchestratorCore`. `Packages/GitHubCore` is t
 ## UI Design
 - `DESIGN.md` is the implementation contract for UI: tokens, shared components, popover and Settings layout, icon generation, and how to verify visuals. Read it before adding or changing any view, and keep it aligned with the design canvas and the code.
 
+## Project skills
+
+- Use the matching [project skill](skills/README.md) for development, testing, review, release, or profiling. Read its linked guidance as needed.
+- Use the team and role skills when the user requests coordinated agent work. Follow the active host's delegation rules.
+- Edit skill sources in `skills/`. Tracked links in `.agents/skills/` and `.claude/skills/` expose the same files to both agents.
+
 ## Task Workflow
 - `PLAN.md` is the shared program plan and registry for repo-wide history, cross-feature decisions, and active feature-plan pointers.
 - Feature-specific work may live in dedicated `PLAN-*.md` files.

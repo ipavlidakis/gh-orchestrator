@@ -1,0 +1,4 @@
+interface:
+  display_name: "Profile"
+  short_description: "Measure GHOrchestrator performance"
+  default_prompt: "Use $profile to measure this GHOrchestrator workload against a comparable baseline."

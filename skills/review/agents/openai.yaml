@@ -1,0 +1,4 @@
+interface:
+  display_name: "Review"
+  short_description: "Review a GHOrchestrator diff or pull request"
+  default_prompt: "Use $review to review this GHOrchestrator candidate and report actionable findings."

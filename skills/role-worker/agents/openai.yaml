@@ -1,0 +1,4 @@
+interface:
+  display_name: "Worker role"
+  short_description: "Implement a scoped GHOrchestrator team task"
+  default_prompt: "Use $role-worker to complete this GHOrchestrator assignment and run its checks."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Development"
+  short_description: "Implement GHOrchestrator features and fixes"
+  default_prompt: "Use $development to implement this GHOrchestrator change using the existing app and package boundaries."
