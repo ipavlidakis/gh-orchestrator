@@ -124,12 +124,13 @@ struct GitHubClientDashboardTests {
         #expect(conditional.allSatisfy { $0.status == 304 && $0.validator != nil })
         #expect(conditional.filter { $0.path.hasSuffix("/jobs") }.map(\.page) == Array(1...((jobCount + 29) / 30)))
 
-        try await client.rerunDashboardWorkflowJob(for: revision, runID: completedRun.id, jobID: 1)
+        try await client.rerunDashboardWorkflowJob(for: revision, runID: completedRun.id, jobID: jobCount)
         let requeued = try await client.loadDashboardChecks(for: revision, verdict: .passing, queryLimits: limits)
         #expect(requeued.workflowRuns.first?.status == "in_progress")
         #expect(requeued.workflowRuns.first?.jobs.first?.status == "in_progress")
         let requests = await transport.records
         #expect(requests.filter { $0.path.hasSuffix("/rerun") }.count == 1)
+        #expect(requests.filter { $0.path.hasSuffix("/attempts/1/jobs") }.map(\.page) == Array(1...((jobCount + 29) / 30)))
         let freshReads = requests.suffix(4 + (jobCount + 29) / 30)
         #expect(freshReads.allSatisfy { $0.status == 200 && $0.validator == nil })
     }
@@ -172,7 +173,8 @@ struct GitHubClientDashboardTests {
 
     @Test
     func dashboardRerunDoesNotPostIfCredentialsRotateDuringTheHeadCheck() async throws {
-        let transport = DashboardTransport()
+        let transport = DashboardTransport(jobCount: 1)
+        await transport.finishChecks()
         let credentials = SwitchingActionsCredentials()
         credentials.setToken("original")
         let client = makeClient(transport, credentialSource: credentials)
@@ -199,7 +201,8 @@ struct GitHubClientDashboardTests {
 
     @Test
     func dashboardRerunCancelsOnlyTheMatchingViewerCheckRead() async throws {
-        let transport = DashboardTransport()
+        let transport = DashboardTransport(jobCount: 1)
+        await transport.finishChecks()
         let client = makeClient(transport)
         let revision = try await firstRevision(client)
         let same = ViewerVariables(owner: "Fixture", name: "PROJECT", number: 1)
@@ -225,6 +228,47 @@ struct GitHubClientDashboardTests {
         await #expect(throws: CancellationError.self) { _ = try await matching.value }
         #expect(try await differentPR.value.ok)
         #expect(try await differentRepository.value.ok)
+    }
+
+    @Test
+    func dashboardRerunRejectsAnOldJobMissingWriteAccessAndChangedHead() async throws {
+        let transport = DashboardTransport(jobCount: 1)
+        await transport.finishChecks()
+        let client = makeClient(transport)
+        let revision = try await firstRevision(client)
+
+        await #expect(throws: ActionsCheckError.runChanged) {
+            try await client.rerunDashboardWorkflowJob(for: revision, runID: 99, jobID: 2)
+        }
+        await transport.setPermission("READ")
+        await #expect(throws: ActionsCheckError.retryNotPermitted) {
+            try await client.rerunDashboardWorkflowJob(for: revision, runID: 99, jobID: 1)
+        }
+        await transport.setPermission("WRITE")
+        await transport.forcePushAfterFallback()
+        await #expect(throws: DashboardDetailError.changedHead) {
+            try await client.rerunDashboardWorkflowJob(for: revision, runID: 99, jobID: 1)
+        }
+        #expect(await transport.records.allSatisfy { !$0.path.hasSuffix("/rerun") })
+    }
+
+    @Test
+    func dashboardRerunRechecksTheRunAndDoesNotReplayAnUnconfirmedPost() async throws {
+        let transport = DashboardTransport(jobCount: 1)
+        await transport.finishChecks()
+        let client = makeClient(transport)
+        let revision = try await firstRevision(client)
+        await transport.advanceAttemptOnPermissionCheck()
+        await #expect(throws: ActionsCheckError.runChanged) {
+            try await client.rerunDashboardWorkflowJob(for: revision, runID: 99, jobID: 1)
+        }
+        #expect(await transport.rerunRequests == 0)
+        await transport.dropRerunReply()
+        let error = await #expect(throws: ActionsJobRetryError.self) {
+            try await client.rerunDashboardWorkflowJob(for: revision, runID: 99, jobID: 1)
+        }
+        #expect(error?.localizedDescription.contains("did not confirm the retry") == true)
+        #expect(await transport.rerunRequests == 1)
     }
 
     private func viewerChecks(_ client: GitHubClient, variables: ViewerVariables) async throws -> ViewerChecks {
@@ -270,6 +314,11 @@ struct GitHubClientDashboardTests {
         private let pagedListing: Bool
         private var checksCompleted = false
         private var pushesOnConfirmation = false
+        private var permission = "WRITE"
+        private var attempt = 1
+        private var advancesAttemptOnPermissionCheck = false
+        private var dropsRerunReply = false
+        private(set) var rerunRequests = 0
         private var version = 0
         private let head = String(repeating: "a", count: 40)
         private let externalHead = String(repeating: "b", count: 40)
@@ -327,6 +376,9 @@ struct GitHubClientDashboardTests {
         }
 
         func forcePushAfterFallback() { pushesOnConfirmation = true }
+        func setPermission(_ value: String) { permission = value }
+        func advanceAttemptOnPermissionCheck() { advancesAttemptOnPermissionCheck = true }
+        func dropRerunReply() { dropsRerunReply = true }
 
         func data(for request: URLRequest) async throws -> (Data, URLResponse) {
             let url = try #require(request.url)
@@ -373,11 +425,21 @@ struct GitHubClientDashboardTests {
                         await withCheckedContinuation { blockedHeadCheck = $0 }
                     }
                     let isExternal = vars?["number"] as? Int == 2
-                    body = detail(["headRefOid": isExternal || pushesOnConfirmation ? externalHead : head])
+                    var fields: [String: Any] = ["headRefOid": isExternal || pushesOnConfirmation ? externalHead : head]
+                    if query?.contains("viewerPermission") == true {
+                        fields["repository"] = ["viewerPermission": permission]
+                        if advancesAttemptOnPermissionCheck {
+                            attempt += 1
+                            advancesAttemptOnPermissionCheck = false
+                        }
+                    }
+                    body = detail(fields)
                 }
             case ("POST", _) where path.hasSuffix("/rerun"):
+                rerunRequests += 1
                 checksCompleted = false
                 version += 1
+                if dropsRerunReply { throw URLError(.networkConnectionLost) }
                 status = 201
             case ("GET", _) where !restSupported:
                 status = 404
@@ -403,11 +465,16 @@ struct GitHubClientDashboardTests {
                 body = ["workflow_runs": [[
                     "id": 99, "name": "CI", "status": checksCompleted ? "completed" : "in_progress",
                 ]]]
+            case ("GET", _) where path.hasSuffix("/actions/runs/99"):
+                body = [
+                    "id": 99, "head_sha": head, "run_attempt": attempt, "created_at": Date.now.ISO8601Format(),
+                    "status": checksCompleted ? "completed" : "in_progress",
+                ]
             case ("GET", _) where path.hasSuffix("/jobs"):
                 headers["ETag"] = etag
                 let start = 1 + (page - 1) * 30
                 let end = min(page * 30, jobCount)
-                let jobs = (start...end).map { job($0) }
+                let jobs = start <= end ? (start...end).map { job($0) } : []
                 body = ["total_count": jobCount, "jobs": jobs]
             default:
                 throw URLError(.unsupportedURL)

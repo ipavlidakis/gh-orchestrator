@@ -12,7 +12,7 @@
 - Do not add a database, disk metrics cache, or third-party charting dependency.
 - 2026-10-01: live fetching proved slow (sequential per-run job requests, sequential run pages). Decision: fetch concurrently (bounded to 8 in flight) and keep an in-memory-only cache of completed-run job lists keyed by `(repo, run id, updated_at)`; no disk cache.
 - Default the time period to the previous calendar month.
-- Keep GitHub REST request construction, decoding, and aggregation in `GHOrchestratorCore`; keep SwiftUI views in the app target.
+- Keep GitHub request construction, decoding and aggregation in `GitHubCore`. The [Swift backend](PLAN-backend.md#44-route-dashboard-details-actions-and-repository-discovery-through-the-swift-backend) supplies the typed Insights and catalog operations. The app maps these results to existing Settings models and owns persisted selections and SwiftUI views.
 
 ## Task Board
 

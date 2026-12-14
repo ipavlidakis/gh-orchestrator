@@ -59,6 +59,19 @@ final class SettingsModel {
             repositoryListTask = nil
             discoveredRepositories = []
             repositoryListState = .idle
+            workflowListTasksByRepositoryID.values.forEach { $0.cancel() }
+            workflowListTasksByRepositoryID.removeAll()
+            workflowJobListTasksByKey.values.forEach { $0.cancel() }
+            workflowJobListTasksByKey.removeAll()
+            workflowListStatesByRepositoryID.removeAll()
+            workflowJobListStatesByKey.removeAll()
+            workflowItemsByRepositoryID.removeAll()
+            actionsInsightsTask?.cancel()
+            actionsInsightsTask = nil
+            actionsInsightsState = .idle
+            if case .authenticated = authenticationState {
+                advanceActionsInsightsCascade()
+            }
         }
     }
     private(set) var discoveredRepositories: [ObservedRepository] = []

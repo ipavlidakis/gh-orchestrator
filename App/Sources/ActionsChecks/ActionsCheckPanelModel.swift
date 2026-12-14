@@ -25,7 +25,7 @@ final class ActionsCheckPanelModel {
         provider: any ActionsCheckProviding<Revision>, revision: Revision, target: ActionsCheckTarget
     ) {
         self.provider = provider
-        self.fetchDetails = { try await provider.actionsDetails(for: revision, target: target) }
+        self.fetchDetails = { try await provider.loadActionsCheckDetails(for: revision, target: target) }
     }
 
     func loadDetails() async {
@@ -51,7 +51,7 @@ final class ActionsCheckPanelModel {
             if logRequest == request { isLoadingLog = false }
         }
         do {
-            let result = try await provider.actionsJobLog(for: details)
+            let result = try await provider.loadActionsJobLog(for: details)
             try Task.checkCancellation()
             guard logRequest == request else { return }
             log = result
@@ -73,7 +73,7 @@ final class ActionsCheckPanelModel {
         guard retryState == .idle else { return false }
         retryState = .requesting
         do {
-            try await provider.retryFailedActionsJobs(for: details)
+            try await provider.rerunFailedActionsJobs(for: details)
             retryState = .requested
             return true
         } catch {

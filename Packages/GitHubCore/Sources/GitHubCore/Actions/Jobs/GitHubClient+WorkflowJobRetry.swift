@@ -46,6 +46,10 @@ extension GitHubClient {
             let detail = message.trimmingCharacters(in: .whitespacesAndNewlines)
             let reason = detail.isEmpty ? "" : " GitHub said: \(detail)"
             return "GitHub denied the retry request.\(reason) Jobs can only be re-run after the whole workflow run finishes, and the signed-in account needs write access (and organization approval for this app)."
+        case .transportFailed, .invalidResponse:
+            return ActionsCheckError.retryUnconfirmed.localizedDescription
+        case .requestFailed(let statusCode, _) where (500...599).contains(statusCode):
+            return ActionsCheckError.retryUnconfirmed.localizedDescription
         default:
             return error.displayMessage
         }

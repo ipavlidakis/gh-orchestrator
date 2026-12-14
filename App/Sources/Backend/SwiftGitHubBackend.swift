@@ -1,5 +1,9 @@
 import Foundation
+import protocol GHOrchestratorCore.ActionsInsightsLoading
+import protocol GHOrchestratorCore.ActionsWorkflowJobListing
+import protocol GHOrchestratorCore.ActionsWorkflowListing
 import protocol GHOrchestratorCore.GitHubCredentialStore
+import protocol GHOrchestratorCore.RepositoryListing
 import struct GHOrchestratorCore.OAuthAppConfiguration
 import GitHubCore
 import Observation
@@ -68,6 +72,14 @@ final class SwiftGitHubBackend {
 
     func makePullRequestService() -> any PullRequestDetailLoading {
         PullRequestBackend(client: client)
+    }
+
+    func makeDashboardDataSource() -> LiveDashboardDataSource {
+        LiveDashboardDataSource(listing: client, details: client)
+    }
+
+    func makeSettingsService() -> any (RepositoryListing & ActionsWorkflowListing & ActionsWorkflowJobListing & ActionsInsightsLoading) {
+        GitHubCoreSettingsService(client: client)
     }
 
     func startSignIn(onVerificationRequired: @escaping @MainActor (URL) -> Void) {

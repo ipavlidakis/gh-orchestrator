@@ -72,8 +72,8 @@ final class AppController {
         let client = backend.client
         let resolvedAuthController = authController ?? GitHubAuthController(backend: backend)
         self.makePullRequestService = { prDetailService ?? backend.makePullRequestService() }
-        let resolvedDataSource = dataSource ?? LiveDashboardDataSource(client: client, backend: client)
-        let settingsService = GitHubCoreSettingsService(client: client)
+        let resolvedDataSource = dataSource ?? backend.makeDashboardDataSource()
+        let settingsService = backend.makeSettingsService()
         let resolvedSoftwareUpdateChecker = softwareUpdateChecker ?? ReleaseUpdateChecker(
             client: client,
             repository: GitHubRepository(

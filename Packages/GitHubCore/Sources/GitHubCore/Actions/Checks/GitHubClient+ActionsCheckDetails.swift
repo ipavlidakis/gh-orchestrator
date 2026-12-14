@@ -68,8 +68,7 @@ extension GitHubClient {
             generation: revision.generation, repository: repository.normalizedLookupKey,
             runID: details.runID, jobID: nil, runAttempt: details.runAttempt
         )) {
-            let access = try await actionsCheckAccess(revision, head: head, client: client)
-            guard access.canWrite else { throw ActionsCheckError.retryNotPermitted }
+            try await requireActionsRetryAccess(revision, head: head, client: client)
             let path = "/repos/\(repository.fullName)/actions/runs/\(details.runID)"
             let run: Run = try await client.readCurrentActionsRun(path)
             guard run.id == details.runID, run.attempt == details.runAttempt,
@@ -82,13 +81,56 @@ extension GitHubClient {
         }
     }
 
-    private func actionsCheckAccess(
+    /// Requests one rerun of a completed job from the displayed PR's current workflow attempt.
+    ///
+    /// Supply the run and job IDs from expanded checks. The job must belong to the current
+    /// attempt, and the PR head and repository write permission must still match. Errors
+    /// propagate without replaying the POST. Acceptance invalidates the affected check reads.
+    public func rerunDashboardWorkflowJob(
+        for revision: DashboardPullRequestRevision, runID: Int, jobID: Int
+    ) async throws {
+        let (client, head) = try await dashboardDetailClient(for: revision)
+        guard runID > 0, jobID > 0 else { throw ActionsCheckError.unsupportedCheck }
+        let repository = revision.address.repository
+        try await actionsRetries.perform(.init(
+            generation: revision.generation, repository: repository.normalizedLookupKey,
+            runID: runID, jobID: jobID, runAttempt: nil
+        )) {
+            let path = "/repos/\(repository.fullName)/actions/runs/\(runID)"
+            let run: Run = try await client.get(path, operation: "actionsCheckRun")
+            guard run.id == runID, run.headSHA.lowercased() == head, run.attempt > 0,
+                  run.status == "completed" else { throw ActionsCheckError.runChanged }
+            guard !run.retryLimitReached(asOf: now()) else { throw ActionsCheckError.retryLimitReached }
+
+            // The individual job response can omit its attempt. Use the attempt's job listing.
+            let jobs = try await WorkflowRunJobs(client: client).load(repository: repository, runID: runID, attempt: run.attempt)
+            guard jobs.contains(where: { $0.id == jobID && $0.status == "completed" }) else {
+                throw ActionsCheckError.runChanged
+            }
+            try await requireActionsRetryAccess(revision, head: head, client: client)
+            let current: Run = try await client.readCurrentActionsRun(path)
+            guard current.id == run.id, current.headSHA.lowercased() == head, current.attempt == run.attempt,
+                  current.status == "completed" else { throw ActionsCheckError.runChanged }
+            try await rerunWorkflowJob(using: client, repository: repository, jobID: jobID)
+            await invalidateActionCheckReads(client: client, revision: revision, head: head, runID: runID)
+        }
+    }
+
+    private func requireActionsRetryAccess(
         _ revision: DashboardPullRequestRevision, head: String, client: URLSessionGitHubAPIClient
+    ) async throws {
+        let access = try await actionsCheckAccess(revision, head: head, client: client, operation: "confirmActionsRetryAccess")
+        guard access.canWrite else { throw ActionsCheckError.retryNotPermitted }
+    }
+
+    private func actionsCheckAccess(
+        _ revision: DashboardPullRequestRevision, head: String, client: URLSessionGitHubAPIClient,
+        operation: String = "actionsCheckAccess"
     ) async throws -> Access {
         let query = PullRequestDetailQuery(
             address: revision.address, after: nil, fields: "headRefOid repository { viewerPermission }"
         )
-        guard let access: Access = try await query.fetch(using: client, operation: "actionsCheckAccess"),
+        guard let access: Access = try await query.fetch(using: client, operation: operation),
               access.headRefOid?.lowercased() == head else { throw DashboardDetailError.changedHead }
         return access
     }

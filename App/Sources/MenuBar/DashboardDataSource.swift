@@ -1,6 +1,5 @@
 import Foundation
 import GHOrchestratorCore
-import enum GHOrchestratorCore.ActionsJobRetryError
 import enum GHOrchestratorCore.CheckRollupState
 import enum GHOrchestratorCore.PullRequestScope
 import struct GHOrchestratorCore.PullRequestItem
@@ -24,6 +23,7 @@ struct DashboardFilter: Equatable, Sendable {
 }
 
 protocol DashboardDataSource: Sendable {
+    var actionsCheckProvider: (any ActionsCheckProviding<DashboardRevisionReference>)? { get }
     func loadDashboard(for settings: AppSettings, filter: DashboardFilter) async throws -> DashboardRefreshResult
     func loadChecks(for revision: DashboardRevisionReference, verdict: CheckRollupState, settings: AppSettings)
         async throws -> DashboardChecks
@@ -36,6 +36,8 @@ protocol DashboardDataSource: Sendable {
 }
 
 extension DashboardDataSource {
+    var actionsCheckProvider: (any ActionsCheckProviding<DashboardRevisionReference>)? { nil }
+
     func loadChecks(for revision: DashboardRevisionReference, verdict: CheckRollupState, settings: AppSettings)
         async throws -> DashboardChecks {
         throw GitHubCore.GitHubAPIClientError.invalidResponse(message: "Check details are unavailable.")
@@ -48,21 +50,27 @@ extension DashboardDataSource {
     func rerunDashboardWorkflowJob(for revision: DashboardRevisionReference, runID: Int, jobID: Int) async throws {
         throw GitHubCore.GitHubAPIClientError.invalidResponse(message: "Dashboard job retries are unavailable.")
     }
+
+    func rerunWorkflowJob(repository: ObservedRepository, jobID: Int) async throws {
+        throw DashboardDetailError.missingHead
+    }
 }
 
-struct LiveDashboardDataSource: DashboardDataSource, ActionsCheckProviding {
-    private let client: GitHubClient
-    private let backend: any DashboardBackend
+struct LiveDashboardDataSource: DashboardDataSource {
+    private let listing: any DashboardBackend
+    private let details: any DashboardDetailLoading
     private let aggregationService: any RepositorySectionAggregating
-    var actionsCheckClient: GitHubClient { client }
 
-    init(
-        client: GitHubClient,
-        backend: (any DashboardBackend)? = nil,
+    let actionsCheckProvider: (any ActionsCheckProviding<DashboardRevisionReference>)?
+
+    init<Details: DashboardDetailLoading & ActionsCheckProviding>(
+        listing: any DashboardBackend,
+        details: Details,
         aggregationService: any RepositorySectionAggregating = RepositorySectionAggregationService()
-    ) {
-        self.client = client
-        self.backend = backend ?? client
+    ) where Details.Revision == DashboardRevisionReference {
+        self.listing = listing
+        self.details = details
+        self.actionsCheckProvider = details
         self.aggregationService = aggregationService
     }
 
@@ -74,7 +82,7 @@ struct LiveDashboardDataSource: DashboardDataSource, ActionsCheckProviding {
         case .reviewRequested: category = .reviewRequested
         case .all: category = .observedRepositories(observed)
         }
-        let listing = try await backend.loadDashboard(.init(category: category, pageSize: settings.graphQLSearchResultLimit))
+        let listing = try await listing.loadDashboard(.init(category: category, pageSize: settings.graphQLSearchResultLimit))
         let revisions = Dictionary(uniqueKeysWithValues: listing.rows.map { ($0.id, $0.revision) })
         let items = listing.rows.map { row in
             let discovered = row.revision.address.repository
@@ -95,25 +103,19 @@ struct LiveDashboardDataSource: DashboardDataSource, ActionsCheckProviding {
         )
     }
 
-    func actionsDetails(
-        for revision: DashboardRevisionReference, target: ActionsCheckTarget
-    ) async throws -> ActionsCheckDetails {
-        try await client.loadActionsCheckDetails(for: revision, target: target)
-    }
-
     func loadChecks(for revision: DashboardRevisionReference, verdict: CheckRollupState, settings: AppSettings)
         async throws -> DashboardChecks {
-        DashboardChecks(try await client.loadDashboardChecks(
+        DashboardChecks(try await details.loadDashboardChecks(
             for: revision, verdict: GitHubCore.CheckRollupState(verdict), queryLimits: queryLimits(for: settings)
         ))
     }
 
     func loadComments(for revision: DashboardRevisionReference, settings: AppSettings) async throws -> DashboardComments {
-        DashboardComments(try await client.loadDashboardReviewComments(for: revision, queryLimits: queryLimits(for: settings)))
+        DashboardComments(try await details.loadDashboardReviewComments(for: revision, queryLimits: queryLimits(for: settings)))
     }
 
     func rerunDashboardWorkflowJob(for revision: DashboardRevisionReference, runID: Int, jobID: Int) async throws {
-        try await client.rerunDashboardWorkflowJob(for: revision, runID: runID, jobID: jobID)
+        try await details.rerunDashboardWorkflowJob(for: revision, runID: runID, jobID: jobID)
     }
 
     private func queryLimits(for settings: AppSettings) -> GitHubCore.PullRequestSnapshotQueryLimits {
@@ -122,23 +124,6 @@ struct LiveDashboardDataSource: DashboardDataSource, ActionsCheckProviding {
             reviewThreadLimit: settings.graphQLReviewThreadLimit,
             reviewThreadCommentLimit: settings.graphQLReviewThreadCommentLimit,
             checkContextLimit: settings.graphQLCheckContextLimit
-        )
-    }
-
-    func rerunWorkflowJob(
-        repository: ObservedRepository,
-        jobID: Int
-    ) async throws {
-        guard let address = repository.gitHubRepository else {
-            throw ActionsJobRetryError.rerunFailed(
-                repository: repository,
-                jobID: jobID,
-                message: "Expected a valid GitHub repository owner and name."
-            )
-        }
-        try await client.rerunWorkflowJob(
-            repository: address,
-            jobID: jobID
         )
     }
 }

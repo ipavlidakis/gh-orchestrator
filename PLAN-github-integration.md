@@ -177,8 +177,9 @@ Each estimate is for one engineer. Land each phase after its acceptance checks p
 | Production entry point | Previous path | GitHubCore path |
 |---|---|---|
 | Settings sign-in and sign-out | `GitHubAuthController` and legacy device flow | `SwiftGitHubBackend` calls `startDeviceAuthorization` and `pollDeviceAuthorization`. It restores, saves and deletes the session through the existing Keychain store. The app presents the code and opens the browser. |
-| Dashboard refresh, repository alerts, and job reruns | Snapshot, enrichment, and retry services | `listPullRequestSnapshots`, `enrichPullRequests`, and `rerunWorkflowJob`. |
-| Settings repository picker, workflow filters, and Actions Insights | Repository, workflow, job, and Insights services | `listRepositories`, `listWorkflows`, `listWorkflowJobNames`, and `loadActionsInsights`. |
+| Dashboard refresh, disclosures, and job reruns | Snapshot, enrichment, and retry services | The Swift backend supplies `loadDashboard`, `loadDashboardChecks`, `loadDashboardReviewComments`, and `rerunDashboardWorkflowJob` using scoped dashboard references. |
+| Repository alerts | Snapshot and enrichment services | The notification adapter uses the shared client's notification operations. |
+| Settings repository picker, workflow filters, and Actions Insights | Repository, workflow, job, and Insights services | The Swift backend supplies `listRepositories`, `listWorkflows`, `listWorkflowJobNames`, and `loadActionsInsights`. |
 | PR window summary, checks, activity, review threads, and replies | `PullRequestDetailService` | `pullRequest`, `pullRequestActivity`, `pullRequestReviewThreads`, and `reviewThreadReplies`. |
 | PR edits, task toggles, comments, reactions, thread resolution, reviewers, and merge | `PullRequestDetailService` | The typed text, conversation, reviewer, and merge methods on `GitHubClient`. |
 | File catalog, patch pages, revision reads, line comments, and viewed state | `PullRequestDetailService` | The typed diff, line comment, and viewed-state methods on `GitHubClient`. |
