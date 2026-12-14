@@ -96,6 +96,11 @@ struct PRDiffView: View {
             Button("Cancel") { model.composerPresented = false }.disabled(model.postingComment).keyboardShortcut(.cancelAction)
             Text("Comment on diff").font(.headline).frame(maxWidth: .infinity)
             if model.postingComment { ProgressView().controlSize(.small) }
+            if let reviewModel, reviewModel.supportsFormalReviews {
+                Button("Add to review") { reviewModel.addReviewAnnotation() }
+                    .disabled(!reviewModel.canAddReviewAnnotation)
+                    .help("Save this line comment in the review draft")
+            }
             Button("Post comment") { model.postComment() }
                 .disabled(!model.canPostComment)
                 .keyboardShortcut(.return, modifiers: .command)

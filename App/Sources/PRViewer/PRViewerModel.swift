@@ -7,6 +7,7 @@ import Observation
 final class PRViewerModel {
     let address: PullRequestAddress
     let diffs: PRDiffModel?
+    let reviewDraft = PRReviewDraft()
     var showsDiffs = false {
         didSet {
             guard oldValue != showsDiffs else { return }
@@ -56,7 +57,7 @@ final class PRViewerModel {
         get { drafts[composerDraftKey] ?? "" }
         set { drafts[composerDraftKey] = newValue }
     }
-    var isWriting: Bool { diffs?.isWriting == true || loading.contains("Merge") || loading.contains("Description") || loading.contains("PR text") || loading.contains("Request review") || loading.contains("Comment") || loading.contains { $0.hasPrefix("Resolve:") || $0.hasPrefix("Reaction:") || $0.hasPrefix("Delete:") } }
+    var isWriting: Bool { reviewBusy || diffs?.isWriting == true || loading.contains("Merge") || loading.contains("Description") || loading.contains("PR text") || loading.contains("Request review") || loading.contains("Comment") || loading.contains { $0.hasPrefix("Resolve:") || $0.hasPrefix("Reaction:") || $0.hasPrefix("Delete:") } }
     var canEditText: Bool { summary?.viewerCanUpdate == true && summary?.id != nil && !isWriting && !loading.contains("Summary") }
     var canSaveText: Bool {
         canEditText && !titleDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
@@ -710,5 +711,119 @@ final class PRViewerModel {
             self.revision += 1
             if let url = self.pendingCommentURL { self.focus(url: url) }
         }
+    }
+}
+
+extension PRViewerModel {
+    private static let reviewRequestKey = "PR review"
+
+    var reviewBusy: Bool { loading.contains(Self.reviewRequestKey) }
+    var supportsFormalReviews: Bool { service is any PullRequestReviewSubmitting }
+    var displayedReviewRevision: PRDiffRevision? { showsDiffs ? diffs?.snapshotRevision : summary?.reviewRevision }
+    var canOpenReview: Bool {
+        guard supportsFormalReviews, !isWriting else { return false }
+        if reviewDraft.revision != nil { return true }
+        guard let summary else { return false }
+        return displayedReviewRevision != nil && summary.reviewRestriction(for: .comment) == nil
+    }
+
+    var reviewRevisionChanged: Bool {
+        guard let revision = reviewDraft.revision, let displayedReviewRevision else { return false }
+        return revision != displayedReviewRevision
+    }
+
+    var postedReviewRevisionChanged: Bool {
+        guard let posted = reviewDraft.postedReview, let current = summary?.reviewRevision else { return false }
+        return !loading.contains("Summary") && posted.revision != current
+    }
+
+    var canSubmitReview: Bool {
+        guard !isWriting, !loading.contains("Summary"), reviewDraft.uncertain == nil, !reviewDraft.requiresRefresh,
+              let request = reviewDraft.request, request.revision == displayedReviewRevision, let summary else { return false }
+        return summary.reviewRestriction(for: request.event) == nil && request.hasRequiredContent
+    }
+
+    func openReview() {
+        guard canOpenReview else { return }
+        if reviewDraft.revision == nil { reviewDraft.revision = displayedReviewRevision }
+        reviewDraft.isPresented = true
+    }
+
+    func refreshReviewRevision() {
+        guard !isWriting, reviewDraft.uncertain == nil else { return }
+        reviewDraft.requiresRefresh = false
+        reviewDraft.error = nil
+        reloadSummary(fresh: true)
+        if showsDiffs { diffs?.refresh() }
+    }
+
+    func useDisplayedReviewRevision() {
+        guard !isWriting, !loading.contains("Summary"), reviewDraft.uncertain == nil,
+              reviewRevisionChanged, reviewDraft.annotations.isEmpty, let displayedReviewRevision else { return }
+        reviewDraft.revision = displayedReviewRevision
+        reviewDraft.requiresRefresh = false
+        reviewDraft.error = nil
+    }
+
+    var canAddReviewAnnotation: Bool {
+        guard canOpenReview, reviewDraft.uncertain == nil, !reviewDraft.requiresRefresh, let summary,
+              let diffs, let selection = diffs.commentSelection, let revision = diffs.commentRevision,
+              diffs.canPostComment, displayedReviewRevision == revision, summary.reviewRestriction(for: .comment) == nil,
+              reviewDraft.revision == nil || reviewDraft.revision == revision else { return false }
+        return reviewDraft.annotations.count < PRReviewSubmission.annotationLimit ||
+            reviewDraft.annotations.contains { $0.selection == selection }
+    }
+
+    func addReviewAnnotation() {
+        guard canAddReviewAnnotation, let diffs, let selection = diffs.commentSelection else { return }
+        reviewDraft.revision = diffs.commentRevision
+        reviewDraft.setAnnotation(selection, body: diffs.commentDraft)
+        diffs.commentDraft = ""
+        diffs.composerPresented = false
+    }
+
+    func submitReview() {
+        guard canSubmitReview, let submission = reviewDraft.request, let service = service as? any PullRequestReviewSubmitting else { return }
+        reviewDraft.error = nil
+        request(Self.reviewRequestKey, onFailure: { [self] error in
+            reviewDraft.error = error.localizedDescription
+            if let uncertain = error as? PRReviewUnconfirmed {
+                reviewDraft.uncertain = uncertain
+            } else if error as? PRReviewRejection == .staleRevision {
+                reviewDraft.requiresRefresh = true
+            } else if error is GitHubAPIClientError || error is PRReviewRejection {
+                reloadSummary(fresh: true)
+            }
+            errors[Self.reviewRequestKey] = nil
+        }) { [self] in
+            let review = try await service.submitReview(address, request: submission)
+            return { [self] in applyReview(review, hasAnnotations: !submission.annotations.isEmpty) }
+        }
+    }
+
+    func checkReviewConfirmation() {
+        guard !isWriting, let attempt = reviewDraft.uncertain, let service = service as? any PullRequestReviewSubmitting else { return }
+        request(Self.reviewRequestKey, onFailure: { [self] error in
+            reviewDraft.error = error.localizedDescription
+            errors[Self.reviewRequestKey] = nil
+        }) { [self] in
+            let review = try await service.confirmReview(attempt)
+            return { [self] in
+                if let review { applyReview(review, hasAnnotations: !reviewDraft.annotations.isEmpty) }
+                else { reviewDraft.error = "GitHub has yet to confirm this review. Your draft is still here." }
+            }
+        }
+    }
+
+    private func applyReview(_ review: PRActivity, hasAnnotations: Bool) {
+        confirmedActivity[review.id] = review
+        appendUnique([review], to: &activity, id: \.id)
+        if let revision = reviewDraft.revision {
+            reviewDraft.postedReview = PRReviewDraft.PostedReview(revision: revision, url: review.url)
+        }
+        reviewDraft.clear()
+        var resources: Set<PRReadResource> = [.summary, .activity, .listing]
+        if hasAnnotations { resources.insert(.threads) }
+        revalidate(resources)
     }
 }
