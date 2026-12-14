@@ -8,7 +8,7 @@ extension GitHubClient {
     /// repository reads retain their existing policy and throttle deadlines.
     public func invalidatePullRequestReads(_ address: PullRequestAddress, resources: Set<PRReadResource>) async {
         let operations = Dictionary(grouping: resources, by: \.operation)
-        await api.reads.invalidateAuthenticatedReads { key in
+        await api.invalidateAuthenticatedReads { key in
             let listing = key.operation == "pullRequestSearch" || key.operation == "listDashboardPullRequests"
             let matchingResources = listing ? (resources.contains(.listing) ? [.listing] : []) : operations[key.operation] ?? []
             guard !matchingResources.isEmpty else { return false }
@@ -31,7 +31,7 @@ extension GitHubClient {
     }
 
     func invalidatePullRequestPreflight(_ address: PullRequestAddress, operation: String) async {
-        await api.reads.invalidateAuthenticatedReads { key in
+        await api.invalidateAuthenticatedReads { key in
             guard key.operation == operation, let variables = pullRequestVariables(in: key) else { return false }
             return matchesPullRequest(address, variables: variables)
         }

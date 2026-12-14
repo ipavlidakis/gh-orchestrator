@@ -454,7 +454,10 @@ final class GitHubClientPullRequestDetailTests: XCTestCase {
             ["repository": ["mergeCommitAllowed": true, "squashMergeAllowed": true, "rebaseMergeAllowed": true, "autoMergeAllowed": true, "viewerPermission": "READ"]]
         ]
         for (overrides, bypass, confirmation) in denied.map({ ($0, false, "") }) + [(["mergeStateStatus": "BLOCKED"], true, ""), ([:], false, #"{"data":{"action":{"pullRequest":{"id":"PR1","state":"OPEN","autoMergeRequest":null}}}}"#), ([:], false, #"{"errors":[{"message":"Merging is blocked"}]}"#)] {
-            let responses = [try mergeSummaryResponse(overrides: overrides)] + (confirmation.isEmpty ? [] : [confirmation])
+            var responses = [try mergeSummaryResponse(overrides: overrides)] + (confirmation.isEmpty ? [] : [confirmation])
+            if !confirmation.isEmpty {
+                responses.append(try mergeSummaryResponse())
+            }
             let transport = PullRequestQueuedHTTPTransport(results: responses.map { .success(data: Data($0.utf8), response: makePullRequestTestHTTPResponse(url: "https://api.github.example/graphql", statusCode: 200)) })
             let client = makePullRequestTestClient(transport: transport)
             do {
@@ -462,7 +465,38 @@ final class GitHubClientPullRequestDetailTests: XCTestCase {
                 XCTFail("Unsafe or unconfirmed merge must fail: \(overrides)")
             } catch {}
             let requests = await transport.recordedRequests()
-            XCTAssertEqual(requests.count, responses.count, "Denied operations stop before mutation; failed writes never retry")
+            XCTAssertEqual(requests.count, responses.count, "Denied operations stop before mutation. An uncertain reply can add only a read.")
+        }
+    }
+
+    func testLostMergeResponseChecksTheReviewedRevisionWithoutResendingTheMutation() async throws {
+        let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/a/b/pull/1")!, host: "github.com"))
+        for head in ["head1", "moved-head"] {
+            let response = makePullRequestTestHTTPResponse(url: "https://api.github.example/graphql", statusCode: 200)
+            let transport = PullRequestQueuedHTTPTransport(results: [
+                .success(data: Data(try mergeSummaryResponse().utf8), response: response),
+                .failure(URLError(.networkConnectionLost)),
+                .success(data: Data(try mergeSummaryResponse(overrides: ["state": "MERGED", "headRefOid": head]).utf8), response: response),
+            ])
+            let client = makePullRequestTestClient(transport: transport)
+            do {
+                let result = try await client.mergePullRequest(address, request: PRMergeRequest(
+                    method: .squash, action: .merge, expectedHeadOID: "head1", expectedBaseRefName: "main"
+                ))
+                XCTAssertEqual(head, "head1")
+                XCTAssertEqual(result.state, "MERGED")
+            } catch is PRWriteUnconfirmed {
+                XCTAssertEqual(head, "moved-head")
+            }
+
+            let requests = await transport.recordedRequests()
+            let queries = try requests.map { request in
+                let payload = try JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any]
+                return try XCTUnwrap(payload?["query"] as? String)
+            }
+            XCTAssertEqual(queries.count, 3)
+            XCTAssertEqual(queries.filter { $0.hasPrefix("mutation ") }.count, 1)
+            XCTAssertEqual(queries.first, queries.last)
         }
     }
 

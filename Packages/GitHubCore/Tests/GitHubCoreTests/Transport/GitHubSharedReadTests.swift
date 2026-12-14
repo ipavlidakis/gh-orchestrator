@@ -6,6 +6,31 @@ import XCTest
 final class GitHubSharedReadTests: XCTestCase {
     private let fixture = GitHubReadFixture()
 
+    func testViewerSessionSharesEquivalentPullRequestReadsWithTheRuntime() async throws {
+        let transport = GitHubReadFixture.GatedTransport()
+        defer { Task { await transport.close() } }
+        let client = fixture.client(transport)
+        let viewer = try await client.authenticatedSessionClient()
+        let address = try XCTUnwrap(PullRequestAddress(
+            repository: GitHubRepository(owner: "a", name: "b")!, number: 1
+        ))
+        let first = Task { try await viewer.pullRequestSummary(address) }
+        let second = Task { try await client.pullRequestSummary(address) }
+        try await fixture.eventually { await client.api.reads.pendingSubscriberCount == 2 }
+        try await fixture.eventually { await transport.requests.count >= 1 }
+        let response = """
+        {"data":{"repository":{"pullRequest":{"id":"PR1","title":"Shared summary","body":"","bodyHTML":"",
+          "state":"OPEN","isDraft":false,"createdAt":"2026-10-09T00:00:00Z","headRefName":"feature","baseRefName":"main",
+          "additions":1,"deletions":0,"mergeable":"MERGEABLE","commits":{"nodes":[]}}}}}
+        """
+        try await transport.complete(0, with: .init(data: Data(response.utf8)))
+        await transport.close()
+        let titles = try await [first.value.title, second.value.title]
+        XCTAssertEqual(titles, ["Shared summary", "Shared summary"])
+        let requests = await transport.requests
+        XCTAssertEqual(requests.count, 1)
+    }
+
     func testCancellingOneSubscriberKeepsTheSharedReadForTheOther() async throws {
         let transport = GitHubReadFixture.GatedTransport()
         defer { Task { await transport.close() } }

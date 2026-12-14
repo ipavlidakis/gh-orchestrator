@@ -3,12 +3,98 @@ import Observation
 import Synchronization
 import SwiftUI
 import UserNotifications
+import WebKit
 import XCTest
 @testable import GHOrchestrator
 import GHOrchestratorCore
 
 @MainActor
 final class AppControllerTests: XCTestCase {
+    func testNativeViewerUsesTheDefaultBackendForConversationChecksFilesAndReview() async throws {
+        let transport = PRViewerFixtureTransport(host: "api.github.com")
+        await transport.release(.catalog)
+        await transport.release(.patches)
+        let store = SettingsStore(storageURL: makeIsolatedStorageURL())
+        store.settings = AppSettings(pullRequestOpenDestination: .inApp)
+        let controller = AppController(
+            settingsStore: store,
+            dataSource: MutableDashboardDataSource(),
+            sleeper: CancellingSleeper(),
+            dockIconVisibilityController: RecordingDockIconVisibilityController(),
+            startAtLoginController: RecordingStartAtLoginController(),
+            notificationDelivery: AppControllerRecordingNotificationDelivery(),
+            startsAutomaticUpdateChecks: false,
+            gitHubTransport: transport,
+            credentialStore: AppGitHubFixtureCredentialStore(session: GitHubSession(
+                accessToken: "fixture-token", tokenType: "Bearer", username: "fixture"
+            )),
+            gitHubConfiguration: BundleGitHubOAuthConfigurationProvider(
+                environment: ["GH_ORCHESTRATOR_GITHUB_CLIENT_ID": "fixture-oauth-client"]
+            ),
+            openURL: { _ in XCTFail("The viewer must stay in the app") }
+        )
+        let url = try XCTUnwrap(URL(string: "https://github.com/orbit/nova/pull/42"))
+        controller.openURL(url)
+        let viewer = try XCTUnwrap(controller.prViewerWindows.values.first)
+        defer { viewer.close() }
+        let model = viewer.model
+        let root = try XCTUnwrap(viewer.window?.contentView)
+        try await waitForNativeViewer {
+            guard let web = self.firstWebView(in: root) else { return false }
+            return (try? await web.evaluateJavaScript("document.querySelector('article.summary h1')?.textContent")) as? String == "Fixture PR"
+                && model.checks.map(\.name) == ["build"] && model.loading.isEmpty
+        }
+        model.loadChecks()
+        try await waitForNativeViewer { model.checks.map(\.name) == ["build", "lint"] }
+        let initialPages = await transport.patchPages
+        XCTAssertEqual(initialPages, [])
+
+        model.showsDiffs = true
+        try await waitForNativeViewer {
+            guard let web = self.firstWebView(in: root) else { return false }
+            return (try? await web.evaluateJavaScript("!!window.prDiff")) as? Bool == true
+                && model.diffs?.patches.count == 101 && model.diffs?.loading == false
+        }
+        model.showsDiffs = false
+        model.refreshCurrentSection()
+        try await waitForNativeViewer { model.loading.isEmpty }
+        let refreshedPages = await transport.patchPages
+        XCTAssertEqual(refreshedPages, [1, 2])
+
+        model.openReview()
+        try await waitForNativeViewer { viewer.window?.attachedSheet != nil }
+        model.reviewDraft.body = "Review from the signed app host."
+        await transport.setReviewResponse(.lost)
+        model.submitReview()
+        try await waitForNativeViewer { model.reviewDraft.uncertain != nil && model.loading.isEmpty }
+        XCTAssertEqual(model.reviewDraft.body, "Review from the signed app host.")
+        model.submitReview()
+        await transport.showReview()
+        model.checkReviewConfirmation()
+        try await waitForNativeViewer { viewer.window?.attachedSheet == nil && model.loading.isEmpty }
+        let writes = await transport.mutations
+        XCTAssertEqual(writes, ["COMMENT"])
+        XCTAssertEqual(model.activity.last?.body, "Review from the signed app host.")
+    }
+
+    private func firstWebView(in view: NSView) -> WKWebView? {
+        if let web = view as? WKWebView { return web }
+        return view.subviews.lazy.compactMap { self.firstWebView(in: $0) }.first
+    }
+
+    private func waitForNativeViewer(
+        file: StaticString = #filePath, line: UInt = #line, _ condition: () async -> Bool
+    ) async throws {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while await !condition() {
+            guard ContinuousClock.now < deadline else {
+                XCTFail("The native viewer did not reach the expected state", file: file, line: line)
+                throw URLError(.timedOut)
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
     func testProductionDashboardSettingsAndReleaseReadsUseTheInjectedGitHubClient() async throws {
         let transport = AppGitHubFixtureTransport([
             .init("""

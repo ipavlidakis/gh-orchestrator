@@ -5,6 +5,103 @@ import XCTest
 
 @MainActor
 final class PRViewerGitHubCoreTests: XCTestCase {
+    func testRetiredViewerCannotInvalidateNewSessionReadsOrSendAnotherWrite() async throws {
+        let transport = PRViewerFixtureTransport()
+        let store = AppGitHubFixtureCredentialStore(session: .init(
+            accessToken: "fixture-token", tokenType: "Bearer", username: "old-fixture"
+        ))
+        let backend = SwiftGitHubBackend(
+            configuration: .notConfigured,
+            credentialStore: store,
+            transport: transport,
+            apiBaseURL: URL(string: "https://api.example.test")!,
+            graphQLURL: URL(string: "https://api.example.test/graphql")!
+        )
+        let address = try XCTUnwrap(PullRequestAddress(
+            url: URL(string: "https://github.com/orbit/nova/pull/42")!, host: "github.com"
+        ))
+        let oldViewer = backend.makePullRequestService()
+        let displayed = try await oldViewer.summary(address)
+
+        // The generation changes even if the replacement has the same bearer value.
+        let replacement = GitHubCore.GitHubSession(accessToken: "fixture-token", tokenType: "Bearer", username: "new-fixture")
+        try await backend.client.replaceAuthenticatedSession(with: replacement) { _ in
+            try store.saveSession(.init(
+                accessToken: "fixture-token", tokenType: "Bearer", username: "new-fixture"
+            ))
+        }
+        let newViewer = backend.makePullRequestService()
+        await transport.holdNextSummary()
+        let newRead = Task { try await newViewer.summary(address) }
+        defer { newRead.cancel(); Task { await transport.release(.summary) } }
+        try await waitUntil { await transport.isWaiting(.summary) }
+        await oldViewer.invalidate(address, resources: [.summary])
+        do {
+            _ = try await oldViewer.addComment(pullRequestID: XCTUnwrap(displayed.id), body: "Hello **team**")
+            XCTFail("A command from the retired viewer must not reach GitHub")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("session changed"), error.localizedDescription)
+        }
+        await transport.release(.summary)
+        let loaded = try await newRead.value
+        XCTAssertEqual(loaded.id, displayed.id)
+        let reads = await transport.reads
+        XCTAssertEqual(reads, ["summary", "summary"])
+        let writes = await transport.mutations
+        XCTAssertTrue(writes.isEmpty)
+    }
+
+    func testFailedFileRefreshKeepsTheLastConfirmedCatalogAndPatches() async throws {
+        let transport = PRViewerFixtureTransport()
+        await transport.release(.catalog)
+        await transport.release(.patches)
+        let model = try makeViewer(transport: transport)
+        defer { model.cancel() }
+        let diff = try XCTUnwrap(model.diffs)
+        model.showsDiffs = true
+        try await waitUntil { diff.patches.count == 101 && !diff.loading }
+        let paths = diff.files.map(\.path)
+        let shas = diff.patches.map(\.sha)
+        diff.selectedPath = "File100.swift"
+
+        await transport.failNextCatalogContinuation()
+        model.refreshCurrentSection()
+        try await waitUntil { !diff.loading && diff.errors["Files"] != nil }
+        XCTAssertEqual(diff.files.map(\.path), paths)
+        XCTAssertEqual(diff.patches.map(\.sha), shas)
+        XCTAssertEqual(diff.selectedPath, "File100.swift")
+
+        await transport.failNextPatchContinuation()
+        model.refreshCurrentSection()
+        try await waitUntil { !diff.loading && diff.errors["Patches"] != nil }
+        XCTAssertEqual(diff.files.map(\.path), paths)
+        XCTAssertEqual(diff.patches.map(\.sha), shas)
+        XCTAssertEqual(diff.selectedPath, "File100.swift")
+    }
+
+    func testReopeningFilesDuringRefreshWaitsForTheReplacementCatalog() async throws {
+        let transport = PRViewerFixtureTransport()
+        await transport.release(.catalog)
+        let model = try makeViewer(transport: transport)
+        defer { model.cancel(); Task { await transport.release(.catalog); await transport.release(.patches) } }
+        let diff = try XCTUnwrap(model.diffs)
+        model.showsDiffs = true
+        try await waitUntil { await transport.isWaiting(.patches) && diff.patches.count == 100 && !diff.catalogLoading }
+
+        await transport.holdCatalogContinuation()
+        model.refreshCurrentSection()
+        try await waitUntil { await transport.isWaiting(.catalog) }
+        model.showsDiffs = false
+        model.showsDiffs = true
+        XCTAssertFalse(diff.patchesLoading)
+        XCTAssertEqual(diff.patches.count, 100)
+
+        await transport.release(.catalog)
+        await transport.release(.patches)
+        try await waitUntil { diff.patches.count == 101 && !diff.loading }
+        XCTAssertTrue(diff.errors.isEmpty)
+    }
+
     func testRefreshKeepsDraftAndReadingAnchorWhileCheckPagesStayIndependent() async throws {
         let transport = PRViewerFixtureTransport()
         let model = try makeViewer(transport: transport)
@@ -306,7 +403,7 @@ final class PRViewerGitHubCoreTests: XCTestCase {
         )
         let url = URL(string: "https://github.com/orbit/nova/pull/42")!
         let address = try XCTUnwrap(PullRequestAddress(url: url, host: "github.com"))
-        return PRViewerModel(address: address, service: GitHubCorePullRequestDetailService(client: client))
+        return PRViewerModel(address: address, service: PullRequestBackend(client: client))
     }
 
     private func waitUntil(_ condition: () async -> Bool) async throws {
@@ -319,8 +416,8 @@ final class PRViewerGitHubCoreTests: XCTestCase {
 }
 
 struct PRViewerFixtureCredentials: GitHubCredentialSource {
-    func loadSession() throws -> GitHubSession? {
-        GitHubSession(accessToken: "fixture-token", tokenType: "Bearer")
+    func loadSession() throws -> GitHubCore.GitHubSession? {
+        GitHubCore.GitHubSession(accessToken: "fixture-token", tokenType: "Bearer")
     }
 }
 
@@ -328,6 +425,7 @@ actor PRViewerFixtureTransport: GitHubHTTPTransport {
     enum Page: Hashable { case catalog, patches, summary, activity, review }
     enum ReviewResponse { case confirmed, denied, invalidLine, lost, movedHead }
 
+    private let host: String
     private var released: Set<Page> = []
     private var pending: [Page: CheckedContinuation<Void, Never>] = [:]
     private var base = "base"
@@ -335,6 +433,8 @@ actor PRViewerFixtureTransport: GitHubHTTPTransport {
     private var targetViewed = true
     private var gateSummary = false
     private var gateActivity = false
+    private var failCatalogContinuation = false
+    private var failPatchContinuation = false
     private var loseCommentResponse = false
     private var hideCommentConfirmation = false
     private var denyComment = false
@@ -352,10 +452,15 @@ actor PRViewerFixtureTransport: GitHubHTTPTransport {
     private(set) var patchPages: [Int] = []
     private(set) var completedPatchPages: [Int] = []
 
+    init(host: String = "api.example.test") { self.host = host }
+
     func changeHead(to value: String) { head = value }
     func changeRevision(base: String, head: String) { self.base = base; self.head = head }
     func holdNextSummary() { gateSummary = true }
     func holdActivityContinuation() { gateActivity = true }
+    func holdCatalogContinuation() { released.remove(.catalog) }
+    func failNextCatalogContinuation() { failCatalogContinuation = true }
+    func failNextPatchContinuation() { failPatchContinuation = true }
     func isWaiting(_ page: Page) -> Bool { pending[page] != nil }
     func showConfirmation() { hideCommentConfirmation = false }
     func denyNextComment() { denyComment = true }
@@ -382,7 +487,7 @@ actor PRViewerFixtureTransport: GitHubHTTPTransport {
 
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
         let url = try XCTUnwrap(request.url)
-        XCTAssertEqual(url.host, "api.example.test")
+        XCTAssertEqual(url.host, host)
         XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-token")
         let payload: Any
         if url.path == "/graphql" {
@@ -397,6 +502,10 @@ actor PRViewerFixtureTransport: GitHubHTTPTransport {
             XCTAssertTrue(page == 1 || page == 2)
             let revisionAtRequest = "\(base)-\(head)"
             patchPages.append(page)
+            if page == 2, failPatchContinuation {
+                failPatchContinuation = false
+                throw URLError(.networkConnectionLost)
+            }
             if page == 2 { await waitForRelease(.patches) }
             let indexes = page == 2 ? 100..<101 : 0..<100
             payload = indexes.map { ["filename": "File\($0).swift", "sha": "\(revisionAtRequest)-blob\($0)", "patch": "@@ -1 +1 @@\n-old\n+new"] }
@@ -414,6 +523,10 @@ actor PRViewerFixtureTransport: GitHubHTTPTransport {
             XCTAssertEqual(variables["owner"] as? String, "orbit")
             XCTAssertEqual(variables["name"] as? String, "nova")
             XCTAssertEqual(variables["number"] as? Int, 42)
+            if query.contains("files(first:"), after != nil, failCatalogContinuation {
+                failCatalogContinuation = false
+                throw URLError(.networkConnectionLost)
+            }
             return ["data": ["repository": ["pullRequest": await pullRequest(query: query, after: after)]]]
         }
         if query.hasPrefix("query PRReplies") {

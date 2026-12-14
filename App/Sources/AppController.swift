@@ -15,7 +15,7 @@ final class AppController {
     let notificationMonitor: RepositoryNotificationMonitor
     let softwareUpdateModel: SoftwareUpdateModel
     private(set) var prViewerWindows: [GitHubCore.PullRequestAddress: PRViewerWindowController] = [:]
-    private let prDetailService: any PullRequestDetailLoading
+    private let makePullRequestService: @MainActor () -> any PullRequestDetailLoading
     private let dockIconVisibilityController: any DockIconVisibilityControlling
     private let applicationIconController: any ApplicationIconControlling
     private let startAtLoginController: any StartAtLoginControlling
@@ -71,7 +71,7 @@ final class AppController {
         )
         let client = backend.client
         let resolvedAuthController = authController ?? GitHubAuthController(backend: backend)
-        self.prDetailService = prDetailService ?? GitHubCorePullRequestDetailService(client: client)
+        self.makePullRequestService = { prDetailService ?? backend.makePullRequestService() }
         let resolvedDataSource = dataSource ?? LiveDashboardDataSource(client: client, backend: client)
         let settingsService = GitHubCoreSettingsService(client: client)
         let resolvedSoftwareUpdateChecker = softwareUpdateChecker ?? ReleaseUpdateChecker(
@@ -190,7 +190,7 @@ final class AppController {
             if let existing = prViewerWindows[address] {
                 viewer = existing
             } else {
-                viewer = PRViewerWindowController(address: address, service: prDetailService,
+                viewer = PRViewerWindowController(address: address, service: makePullRequestService(),
                     openBrowser: { [weak self] url in self?.openInBrowser(url) },
                     openContentURL: { [weak self] url in self?.openURL(url) },
                     onClose: { [weak self] in

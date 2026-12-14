@@ -62,7 +62,7 @@ extension GitHubClient {
             }
         }
         let operation = "pullRequestCommentEditPreflight"
-        await api.reads.invalidateAuthenticatedReads { key in
+        await api.invalidateAuthenticatedReads { key in
             key.operation == operation && pullRequestVariables(in: key)?["id"] as? String == target.id
         }
         let result: Result = try await api.graphQL(operation: operation, query: """

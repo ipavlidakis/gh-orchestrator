@@ -257,6 +257,10 @@ struct URLSessionGitHubAPIClient: GitHubAPIClient {
         if let pinnedCredentials { try await reads.checkCurrent(pinnedCredentials.scope) }
     }
 
+    func invalidateAuthenticatedReads(matching matches: @Sendable (GitHubReadCoordinator.Key) -> Bool) async {
+        await reads.invalidateAuthenticatedReads(in: pinnedCredentials?.scope, matching: matches)
+    }
+
     func invalidateReads(in scope: GitHubReadPolicy.Scope) async -> UInt64 {
         await reads.invalidate(scope)
     }

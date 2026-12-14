@@ -10,15 +10,18 @@ final class GitHubRequestBaselineTests: XCTestCase {
     func testFixtureWorkload() async throws {
         let transport = try GitHubRequestBaselineTransport()
         let recorder = Recorder()
-        let client = GitHubClient(
+        let backend = SwiftGitHubBackend(
+            configuration: .notConfigured,
+            credentialStore: AppGitHubFixtureCredentialStore(session: .init(
+                accessToken: "fixture-token", tokenType: "Bearer"
+            )),
             transport: transport,
-            credentialSource: FixtureCredentials(),
             apiBaseURL: URL(string: "https://api.example.test")!,
             graphQLURL: URL(string: "https://api.example.test/graphql")!,
             now: { Date(timeIntervalSince1970: 1_791_590_400) },
-            metricsRecorder: recorder,
-            readPolicy: .standard
+            metricsRecorder: recorder
         )
+        let client = backend.client
         let repository = ObservedRepository(owner: "fixture", name: "project")
         let settings = AppSettings(
             observedRepositories: [repository],
@@ -33,7 +36,7 @@ final class GitHubRequestBaselineTests: XCTestCase {
             source: LiveRepositoryNotificationDataSource(client: client), settings: settings,
             transport: transport, recorder: recorder
         )
-        try await measureViewer(client: client, recorder: recorder)
+        try await measureViewer(backend: backend, recorder: recorder)
     }
 
     private func measureDashboard(
@@ -138,11 +141,11 @@ final class GitHubRequestBaselineTests: XCTestCase {
         try await recorder.emit("notificationsChanged", start: changedStart, end: changedEnd)
     }
 
-    private func measureViewer(client: GitHubClient, recorder: Recorder) async throws {
+    private func measureViewer(backend: SwiftGitHubBackend, recorder: Recorder) async throws {
         let address = try XCTUnwrap(PullRequestAddress(
             url: URL(string: "https://github.com/fixture/project/pull/1")!, host: "github.com"
         ))
-        let model = PRViewerModel(address: address, service: GitHubCorePullRequestDetailService(client: client))
+        let model = PRViewerModel(address: address, service: backend.makePullRequestService())
         let diff = try XCTUnwrap(model.diffs)
         defer { model.cancel() }
 
@@ -196,12 +199,6 @@ final class GitHubRequestBaselineTests: XCTestCase {
         while !condition() {
             guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
             try await Task.sleep(for: .milliseconds(1))
-        }
-    }
-
-    private struct FixtureCredentials: GitHubCredentialSource {
-        func loadSession() throws -> GitHubCore.GitHubSession? {
-            GitHubCore.GitHubSession(accessToken: "fixture-token", tokenType: "Bearer")
         }
     }
 

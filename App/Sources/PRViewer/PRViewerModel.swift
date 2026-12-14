@@ -51,6 +51,7 @@ final class PRViewerModel {
     var bypassMergeRules = false
     var mergeConfirmationPresented = false
     private(set) var pendingMerge: PRMergeRequest?
+    private(set) var mergeAwaitingConfirmation = false
     private var editingSummary: PRSummary?
     var reviewerPickerPresented = false
     var reviewerQuery = ""
@@ -109,12 +110,12 @@ final class PRViewerModel {
 
     func refresh() {
         guard !isWriting else { return }
-        diffs?.reset()
+        if !showsDiffs { diffs?.reset() }
         reloadSummary(fresh: summary != nil || loading.contains("Summary"))
         loadActivity(refresh: true)
         loadThreads(refresh: true, refreshReplies: true)
         loadChecks(refresh: true)
-        if showsDiffs { diffs?.load() }
+        if showsDiffs { diffs?.refresh() }
     }
 
     func refreshCurrentSection() {
@@ -409,9 +410,9 @@ final class PRViewerModel {
     }
 
     private func recoverComment(key: String, threadID: String?, pending: PRCommentConfirmation) async throws {
-        let recent = try await service.recentComments(address, threadID: threadID)
+        let confirmed = try await service.confirmComment(address, threadID: threadID, confirmation: pending)
         try Task.checkCancellation()
-        if let comment = pending.match(in: recent) {
+        if let comment = confirmed {
             applyComment(comment, key: key, threadID: threadID, submittedBody: pending.body)
             errors["Comment"] = nil
         }
@@ -628,6 +629,10 @@ final class PRViewerModel {
 
     func beginMerge(_ action: PRMergeAction) {
         guard !isWriting, !loading.contains("Summary"), let summary, let head = summary.headRefOid else { return }
+        if mergeAwaitingConfirmation {
+            mergeConfirmationPresented = true
+            return
+        }
         let request = PRMergeRequest(method: action == .disableAutoMerge ? summary.autoMergeRequest?.mergeMethod ?? mergeMethod : mergeMethod, action: action, expectedHeadOID: head, expectedBaseRefName: summary.baseRefName, bypassRules: action == .merge && bypassMergeRules)
         guard canConfirm(request, with: summary) else { return }
         pendingMerge = request
@@ -636,9 +641,12 @@ final class PRViewerModel {
     }
 
     func confirmMerge() {
-        guard mergeConfirmationPresented, !isWriting, !loading.contains("Summary"), let pendingMerge else { return }
+        guard mergeConfirmationPresented, !mergeAwaitingConfirmation, !isWriting,
+              !loading.contains("Summary"), let pendingMerge else { return }
         let resources: Set<PRReadResource> = pendingMerge.action == .merge ? [.summary, .activity, .checks, .listing] : [.summary, .listing]
-        request("Merge", affects: resources) { [self] in
+        request("Merge", affects: resources, onFailure: { [self] error in
+            mergeAwaitingConfirmation = error is PRWriteUnconfirmed
+        }) { [self] in
             let result = try await service.merge(address, request: pendingMerge)
             return { [self] in
                 summary?.state = result.state
@@ -665,6 +673,7 @@ final class PRViewerModel {
         guard !loading.contains("Merge") else { return }
         mergeConfirmationPresented = false
         pendingMerge = nil
+        mergeAwaitingConfirmation = false
     }
 
     func focus(rowID: String?) {

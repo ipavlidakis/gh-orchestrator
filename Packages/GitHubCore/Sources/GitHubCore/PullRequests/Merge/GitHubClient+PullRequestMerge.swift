@@ -5,7 +5,8 @@ extension GitHubClient {
     /// rechecks both and verifies that the merge method and viewer permissions allow the action.
     /// - Returns: The resulting merge or auto-merge state confirmed by GitHub.
     /// - Throws: ``GitHubAPIClientError`` if the pull request changed, the action is unavailable,
-    ///   or GitHub rejects or fails to confirm the action.
+    ///   or GitHub rejects it. Throws ``PRWriteUnconfirmed`` if a fresh read cannot confirm
+    ///   the outcome after GitHub may have applied the action.
     public func mergePullRequest(_ address: PullRequestAddress, request: PRMergeRequest) async throws -> PRMergeUpdate {
         let pinned = try await pinnedForPullRequestWrite()
         let current = try await pinned.pullRequestWritePreflight(address)
@@ -33,14 +34,23 @@ extension GitHubClient {
         struct Result: Decodable { let action: Payload? }
         struct Payload: Decodable { let pullRequest: PRMergeUpdate? }
         let disabling = request.action == .disableAutoMerge
-        let result: Result = try await pinned.mutatePullRequest(operation: mutation, query: """
-        mutation PRMerge($input: \(inputType)!) {
-          action: \(mutation)(input: $input) { pullRequest { id state autoMergeRequest { mergeMethod } } }
+        do {
+            let result: Result = try await pinned.mutatePullRequest(operation: mutation, query: """
+            mutation PRMerge($input: \(inputType)!) {
+              action: \(mutation)(input: $input) { pullRequest { id state autoMergeRequest { mergeMethod } } }
+            }
+            """, variables: Variables(input: Input(pullRequestId: id, mergeMethod: disabling ? nil : request.method, expectedHeadOid: disabling ? nil : request.expectedHeadOID)))
+            guard let updated = result.action?.pullRequest, updated.id == id,
+                  isConfirmed(updated.state, autoMerge: updated.autoMergeRequest, for: request) else {
+                throw missingPullRequestMutation()
+            }
+            return updated
+        } catch let error as PRWriteUnconfirmed {
+            guard let latest = try? await pinned.pullRequestWritePreflight(address), latest.id == id,
+                  latest.headRefOid == request.expectedHeadOID, latest.baseRefName == request.expectedBaseRefName,
+                  isConfirmed(latest.state, autoMerge: latest.autoMergeRequest, for: request) else { throw error }
+            return PRMergeUpdate(id: id, state: latest.state, autoMergeRequest: latest.autoMergeRequest)
         }
-        """, variables: Variables(input: Input(pullRequestId: id, mergeMethod: disabling ? nil : request.method, expectedHeadOid: disabling ? nil : request.expectedHeadOID)))
-        guard let updated = result.action?.pullRequest, updated.id == id else { throw missingPullRequestMutation() }
-        guard isConfirmed(updated.state, autoMerge: updated.autoMergeRequest, for: request) else { throw missingPullRequestMutation() }
-        return updated
     }
 
     private func isConfirmed(_ state: String, autoMerge: PRAutoMergeRequest?, for request: PRMergeRequest) -> Bool {

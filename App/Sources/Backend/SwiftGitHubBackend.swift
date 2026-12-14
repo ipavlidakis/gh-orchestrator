@@ -66,6 +66,10 @@ final class SwiftGitHubBackend {
         authorizationTask?.cancel()
     }
 
+    func makePullRequestService() -> any PullRequestDetailLoading {
+        PullRequestBackend(client: client)
+    }
+
     func startSignIn(onVerificationRequired: @escaping @MainActor (URL) -> Void) {
         guard let configuration, sessionUpdateTask == nil else { return }
         authorizationTask?.cancel()
