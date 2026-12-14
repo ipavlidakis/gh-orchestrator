@@ -5,6 +5,8 @@ actor BackendXPCHTTPFixture: GitHubHTTPTransport {
     enum Route: Equatable { case listing, repositories, conversation, revision, files, patch(Int), actions, rerun, comment, confirmation }
 
     static let path = "File2100.swift"
+    static let knownCommentID = "known-comment"
+    static let postedCommentID = "new-comment"
     static let patch = "@@ -1,6000 +1,6000 @@\n" + (1...6000).map { " line \($0) of the selected fixture file\n" }.joined()
     private static let head = String(repeating: "a", count: 40)
     private static let base = String(repeating: "b", count: 40)
@@ -14,11 +16,18 @@ actor BackendXPCHTTPFixture: GitHubHTTPTransport {
     private let baseline: GitHubRequestBaselineTransport
     private(set) var routes: [Route] = []
     private(set) var listingBytes = 0
-    private var comment: String?
+    private var postedComment: String?
+    private var knownComment: String?
+    private var showPostedComment = true
     private var holdDiscovery = false
     private var pendingDiscovery: CheckedContinuation<Void, Never>?
 
     init() throws { baseline = try GitHubRequestBaselineTransport() }
+
+    func seedKnownComment(_ body: String, showPostedComment: Bool) {
+        knownComment = body
+        self.showPostedComment = showPostedComment
+    }
 
     func holdNextDiscovery() { holdDiscovery = true }
     var discoveryIsPending: Bool { pendingDiscovery != nil }
@@ -80,12 +89,15 @@ actor BackendXPCHTTPFixture: GitHubHTTPTransport {
                 throw URLError(.cannotDecodeContentData)
             }
             routes.append(.comment)
-            comment = body
-            return try response(["data": ["addComment": ["commentEdge": ["node": commentPayload(body)]]]], url: url)
+            postedComment = body
+            return try response(["data": ["addComment": ["commentEdge": ["node": commentPayload(body, id: Self.postedCommentID)]]]], url: url)
         }
         if query.contains("comments(last: 50)") {
             routes.append(.confirmation)
-            let nodes = comment.map { [commentPayload($0)] } ?? []
+            var nodes = knownComment.map { [commentPayload($0, id: Self.knownCommentID)] } ?? []
+            if showPostedComment, let postedComment {
+                nodes.append(commentPayload(postedComment, id: Self.postedCommentID))
+            }
             return try response(envelope(["comments": ["nodes": nodes]]), url: url)
         }
         if query.contains("timelineItems(first:") {
@@ -123,10 +135,10 @@ actor BackendXPCHTTPFixture: GitHubHTTPTransport {
         ["data": ["repository": ["pullRequest": fields]]]
     }
 
-    private func commentPayload(_ body: String) -> [String: Any] {
+    private func commentPayload(_ body: String, id: String) -> [String: Any] {
         [
-            "id": "new-comment", "body": body, "bodyHTML": "<p>Fixture comment</p>", "createdAt": Self.date,
-            "url": "https://github.com/fixture/project/pull/1#new-comment", "viewerDidAuthor": true,
+            "id": id, "body": body, "bodyHTML": "<p>Fixture comment</p>", "createdAt": Self.date,
+            "url": "https://github.com/fixture/project/pull/1#\(id)", "viewerDidAuthor": true,
             "author": ["login": "fixture", "url": "https://github.com/fixture", "avatarUrl": "https://example.test/fixture.png"]
         ]
     }

@@ -138,11 +138,9 @@ actor BackendXPCGitHubFixture: BackendXPCFeatureRuntime {
             let log = try await pinned.loadActionsJobLog(for: selectedAction.domain)
             let (chunk, next) = try chunk(Data(log.text.utf8), offset: offset, limit: BackendXPCLogChunk.maximumBytes)
             return .jobLog(.init(content: chunk, nextOffset: next))
-        case .confirmComment(_, let body, let since):
-            let matches = try await pinned.recentPullRequestComments(address).filter {
-                $0.body == body && $0.createdAt >= since && $0.viewerDidAuthor == true
-            }
-            return .confirmedComment(matches.count == 1 ? matches.first.map(wireComment) : nil)
+        case .confirmComment(_, let confirmation):
+            let comments = try await pinned.recentPullRequestComments(address)
+            return .confirmedComment(confirmation.match(in: comments).map(wireComment))
         case .repositories:
             throw BackendXPCFailure.invalidMessage
         }

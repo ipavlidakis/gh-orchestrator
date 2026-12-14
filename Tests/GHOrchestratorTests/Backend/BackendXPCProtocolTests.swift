@@ -1,4 +1,5 @@
 import Foundation
+import os
 import XCTest
 @testable import GHOrchestrator
 
@@ -118,24 +119,41 @@ final class BackendXPCProtocolTests: XCTestCase {
         await fixture.client.shutdown()
     }
 
-    func testLossAfterMutationReconcilesThroughOneReadAndNeverResends() async throws {
-        let fixture = try await Fixture.loopback()
+    func testLostCommentReplyConfirmsNewCommentWithSameSecondTimestamp() async throws {
+        let confirmed = try await reconcileLostComment(showPostedComment: true)
+        XCTAssertEqual(confirmed?.id, BackendXPCHTTPFixture.postedCommentID)
+        XCTAssertEqual(confirmed?.createdAt, Date(timeIntervalSince1970: 1_791_590_400))
+    }
+
+    func testLostCommentReplyDoesNotConfirmKnownIdenticalComment() async throws {
+        let confirmed = try await reconcileLostComment(showPostedComment: false)
+        XCTAssertNil(confirmed)
+    }
+
+    private func reconcileLostComment(showPostedComment: Bool) async throws -> BackendXPCComment? {
+        let dropNextReply = OSAllocatedUnfairLock(initialState: false)
+        let fixture = try await Fixture.signed(dropNextReply: dropNextReply)
+        defer { fixture.listener?.invalidate() }
         let generation = await fixture.state.generation
         let reference = try await loadReference(fixture, generation: generation)
         let command = UUID()
-        let comment = BackendXPCOperation.write(.addComment(reference, body: "Retain this draft"), generation: generation)
-        fixture.link?.dropNextReply()
+        let draft = PRCommentConfirmation(
+            body: "Retain this draft", started: Date(timeIntervalSince1970: 1_791_590_400.8),
+            knownIDs: [BackendXPCHTTPFixture.knownCommentID]
+        )
+        await fixture.http.seedKnownComment(draft.body, showPostedComment: showPostedComment)
+        let comment = BackendXPCOperation.write(.addComment(reference, body: draft.body), generation: generation)
+        dropNextReply.withLock { $0 = true }
         await expectFailure(.uncertain(command: command)) { try await fixture.client.send(comment, id: command) }
         await expectFailure(.alreadySubmitted) { try await fixture.client.send(comment, id: command) }
-        let since = Date(timeIntervalSince1970: 1_791_590_400)
-        let read = BackendXPCOperation.read(.confirmComment(reference, body: "Retain this draft", since: since), generation: generation)
+        let read = BackendXPCOperation.read(.confirmComment(reference, confirmation: draft), generation: generation)
         let result = try await fixture.client.send(read)
-        guard case .read(.confirmedComment(let comment), _) = result else { return XCTFail("Expected targeted reconciliation") }
-        XCTAssertEqual(comment?.id, "new-comment")
+        guard case .read(.confirmedComment(let confirmed), _) = result else { throw BackendXPCFailure.invalidMessage }
         await assertAsyncEqual(1) { await fixture.http.routes.filter { $0 == .comment }.count }
         await assertAsyncEqual(1) { await fixture.http.routes.filter { $0 == .confirmation }.count }
         await assertAsyncEqual(2) { await fixture.http.routes.filter { $0 == .listing }.count }
         await fixture.client.shutdown()
+        return confirmed
     }
 
     func testCancelsFeatureAndFencesAccountAndConfigurationRaces() async throws {

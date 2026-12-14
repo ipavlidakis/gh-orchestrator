@@ -117,14 +117,14 @@ enum BackendXPCRead: Codable, Equatable, Sendable {
     case actions(BackendXPCReference, target: BackendXPCActionTarget)
     case jobLog(BackendXPCReference, job: BackendXPCActionDetails, offset: Int)
     case repositories(after: String?)
-    case confirmComment(BackendXPCReference, body: String, since: Date)
+    case confirmComment(BackendXPCReference, confirmation: PRCommentConfirmation)
 
     var reference: BackendXPCReference? {
         switch self {
         case .repositories: nil
         case .summary(let reference), .conversation(let reference, _), .checks(let reference, _),
              .files(let reference, _), .patch(let reference, _, _, _, _), .actions(let reference, _),
-             .jobLog(let reference, _, _), .confirmComment(let reference, _, _): reference
+             .jobLog(let reference, _, _), .confirmComment(let reference, _): reference
         }
     }
 

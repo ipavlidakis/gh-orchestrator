@@ -10,7 +10,7 @@ struct Fixture {
     let listener: BackendXPCFixtureListener?
     let link: BackendXPCLoopback?
 
-    static func signed(historyLimit: Int = 64) async throws -> Self {
+    static func signed(historyLimit: Int = 64, dropNextReply: OSAllocatedUnfairLock<Bool>? = nil) async throws -> Self {
         let http = try BackendXPCHTTPFixture()
         let runtime = BackendXPCGitHubFixture(transport: http)
         let state = BackendXPCState(runtime: runtime, historyLimit: historyLimit)
@@ -23,7 +23,11 @@ struct Fixture {
         let requirement = "anchor apple generic and identifier \"\(identifier)\" and certificate leaf[subject.OU] = \"\(team)\""
         let listener = BackendXPCFixtureListener(state: state, requirement: requirement)
         let client = BackendXPCClient { _, onLoss in
-            BackendXPCMachConnection(connection: NSXPCConnection(listenerEndpoint: listener.endpoint), requirement: requirement, onLoss: onLoss)
+            let channel = BackendXPCMachConnection(
+                connection: NSXPCConnection(listenerEndpoint: listener.endpoint), requirement: requirement, onLoss: onLoss
+            )
+            if let dropNextReply { return ReplyDroppingChannel(channel: channel, dropNextReply: dropNextReply) }
+            return channel
         }
         return Self(http: http, runtime: runtime, state: state, client: client, listener: listener, link: nil)
     }
@@ -35,9 +39,35 @@ struct Fixture {
         await runtime.bind(state)
         await state.replaceAccountGeneration(signedIn: true)
         let link = BackendXPCLoopback(state: state)
-        let client = BackendXPCClient(versions: versions) { _, onLoss in link.connect(onLoss: onLoss) }
+        let client = BackendXPCClient(versions: versions) { _, _ in link.connect() }
         return Self(http: http, runtime: runtime, state: state, client: client, listener: nil, link: link)
     }
+}
+
+/// Drops an opaque reply after the signed Mach exchange completes, then closes that connection.
+private struct ReplyDroppingChannel: BackendXPCChannel {
+    let channel: BackendXPCMachConnection
+    let dropNextReply: OSAllocatedUnfairLock<Bool>
+
+    func hello(_ bytes: Data) async throws -> Data {
+        try await channel.hello(bytes)
+    }
+
+    func exchange(_ bytes: Data) async throws -> Data {
+        let reply = try await channel.exchange(bytes)
+        let drop = dropNextReply.withLock {
+            let requested = $0
+            $0 = false
+            return requested
+        }
+        if drop {
+            invalidate()
+            throw BackendXPCFailure.disconnected
+        }
+        return reply
+    }
+
+    func invalidate() { channel.invalidate() }
 }
 
 /// The host is the signed app. The anonymous fixture listener dies with its test host.
@@ -63,20 +93,17 @@ final class BackendXPCFixtureListener: NSObject, NSXPCListenerDelegate, @uncheck
     func invalidate() { listener.invalidate() }
 }
 
-/// Deterministically loses replies or swaps the listener between sends. The service and wire codec
-/// are the same as the signed fixture, and the fixture never inspects decrypted mutations.
+/// Deterministically swaps the listener between sends using the same service and wire codec.
 final class BackendXPCLoopback: Sendable {
     private struct State {
         var state: BackendXPCState
         var replacement: BackendXPCServiceConnection?
-        var dropReply = false
         var featureCount = 0
     }
 
     private struct Channel: BackendXPCChannel {
         let link: BackendXPCLoopback
         let service: BackendXPCServiceConnection
-        let onLoss: @Sendable () -> Void
 
         func hello(_ bytes: Data) async throws -> Data {
             guard let reply = await service.hello(bytes) else { throw BackendXPCFailure.disconnected }
@@ -86,11 +113,6 @@ final class BackendXPCLoopback: Sendable {
         func exchange(_ bytes: Data) async throws -> Data {
             let replacement = link.recordFeature()
             let reply = await (replacement ?? service).exchange(bytes)
-            if link.shouldDropReply() {
-                await service.close()
-                onLoss()
-                throw BackendXPCFailure.disconnected
-            }
             guard let reply else { throw BackendXPCFailure.disconnected }
             return reply
         }
@@ -103,11 +125,9 @@ final class BackendXPCLoopback: Sendable {
 
     init(state: BackendXPCState) { lock = OSAllocatedUnfairLock(initialState: State(state: state)) }
 
-    func connect(onLoss: @escaping @Sendable () -> Void) -> any BackendXPCChannel {
-        Channel(link: self, service: BackendXPCServiceConnection(state: lock.withLock { $0.state }), onLoss: onLoss)
+    func connect() -> any BackendXPCChannel {
+        Channel(link: self, service: BackendXPCServiceConnection(state: lock.withLock { $0.state }))
     }
-
-    func dropNextReply() { lock.withLock { $0.dropReply = true } }
 
     func replaceService(with state: BackendXPCState) async {
         // The outstanding channel's first post-replacement message reaches a fresh unnegotiated session.
@@ -123,14 +143,6 @@ final class BackendXPCLoopback: Sendable {
             let replacement = $0.replacement
             $0.replacement = nil
             return replacement
-        }
-    }
-
-    private func shouldDropReply() -> Bool {
-        lock.withLock {
-            let drop = $0.dropReply
-            $0.dropReply = false
-            return drop
         }
     }
 }
