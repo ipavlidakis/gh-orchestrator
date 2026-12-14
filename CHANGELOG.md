@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.0 (Build 57) - 2026-12-14
+
+- The menu-bar dashboard loads lightweight PR summaries first and fetches detailed checks, Actions jobs, and unresolved comments when you expand a PR. Shared reads and conditional refreshes reduce repeat GitHub requests.
+- Notifications fetch only the signals you enable. If one repository or signal fails to refresh, the remaining notifications can still update.
+- The PR viewer keeps the conversation visible during refresh and loads diffs when you open Files changed or follow an inline comment link.
+- Submit Comment, Approve, or Request Changes reviews from the PR viewer, including inline feedback. Where GitHub grants permission, edit comments, mark PRs ready for review, move them back to draft, and close or reopen them.
+- Inspect supported GitHub Actions job logs in the app and retry an eligible failed job or the failed jobs in its workflow.
+- In Notifications settings, remove an observed repository with Backspace or the row’s Remove menu. Confirming stops polling and notifications for that repository. Its matching PRs can still appear in the global dashboard.
+
+Requires macOS 15 or later.
+
+[Full list of changes since 0.5.9](https://github.com/ipavlidakis/gh-orchestrator/compare/0.5.9...0.6.0)
+
 ## 0.5.7 (Build 54) - 2026-10-08
 
 - Show merge-conflict status alongside review badges in the menu-bar dashboard.

@@ -1585,6 +1585,20 @@
 - verification: Reviewed public T3 Code `1d667c9095e4` and this repo at `35db93ae2dd4`. Astra 6.3 Medium completed an independent review. All 131 baseline Swift core tests passed. Checked source links, Markdown whitespace, and plan wording.
 - notes: Extract the standalone Swift package first. The revised plan defines caller-supplied dependencies and a standalone CLI acceptance check. Measure requests before changing polling. Live network performance and the installed T3 release remain unmeasured.
 
+### T77: Release GHOrchestrator 0.6.0 (Build 57)
+
+- status: `done`
+- owner: `release-0.6.0`
+- depends_on: `PLAN-github-integration.md:GC15`, `PLAN-github-integration.md:GC17`, `PLAN-notifications.md:N11`, `PLAN-pr-viewer.md:PV32`
+- goal: publish 0.6.0 build 57 as a universal Developer ID release for macOS 15+ and verify the public DMG, checksum, and automatic Homebrew update.
+- source: tag `0.6.0` resolves to the exact archived source `c17f067411ca22b766464d84afebc8c89342b93b`.
+- verification:
+  - All 11 milestone issues were closed. The archived source shares exact tree `a728752e368ddd504956028a3f6c39b78055c09b` with verified #39 head `e491b5c149412f73f58e43cf8039de71d4e04420`. Reviewed the 40 native-host integration results and the serial focus test. Tuist generation, Xcode 27.2 Release archive, packaging dry run, and both Homebrew automation test groups passed.
+  - The archive and mounted app passed strict Developer ID signature checks. Both slices used Hardened Runtime, and the bundled renderer matched source. Apple accepted notarization submission `6503c30d-2bcc-48e0-8a7f-086ea3c3e36e`. The release lead independently verified the public download's checksum, staple, strict codesign, and Gatekeeper acceptance as Notarized Developer ID. The downloaded app reported 0.6.0 build 57, macOS 15.0 minimum, and arm64 plus x86_64.
+  - GitHub published release ID `481933479` as latest stable. Public DMG asset `880547657` has SHA-256 `da349be96269066c4c033f1efa2893ac9c3666f884bbc22d34406cb7c0775ee7`, and checksum asset `880547893` has SHA-256 `5883217d84c657b332ce58e17aca809f48f3c1eec4652fcdd7cd97b0f932642b`. Both match the authenticated draft downloads and final local files. [GHOrchestrator 0.6.0](https://github.com/ipavlidakis/gh-orchestrator/releases/tag/0.6.0)
+  - The release-triggered Homebrew workflow succeeded. Cask commit `a3bf8b86de900b3720ea26d0955f31dedb6967ba` records version 0.6.0 and the published DMG digest. [Homebrew workflow 49332965328](https://github.com/ipavlidakis/gh-orchestrator/actions/runs/49332965328)
+- notes: The first package had a blank OAuth setting in the generated plist and was discarded before upload. The runner supplied the configured value through that plist, checked the rebuilt archive before notarization, then verified the same value in the mounted DMG. Packaging output redacted the value. The running app stayed active during packaging and public verification.
+
 ## Suggested Parallel Pickup Order
 ### Historical v1 phase
 - Agent 1: `T01`
