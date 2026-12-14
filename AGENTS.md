@@ -21,6 +21,8 @@
   - Prefer value types, `Codable`, and explicit mappers over ad hoc dictionaries.
   - Keep failures visible and actionable, especially for missing OAuth configuration, unauthenticated sessions, and API or auth failures.
 
+The app currently uses `Packages/GHOrchestratorCore`. `Packages/GitHubCore` is the standalone package for the planned switch. Keep it independent of app targets, platform services, and sibling packages. Supply credentials, endpoints, transport, and time through its interface. App adoption is tracked separately in [the GitHub integration plan](PLAN-github-integration.md).
+
 ## UI Design
 - `DESIGN.md` is the implementation contract for UI: tokens, shared components, popover and Settings layout, icon generation, and how to verify visuals. Read it before adding or changing any view, and keep it aligned with the design canvas and the code.
 
