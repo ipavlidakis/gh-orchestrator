@@ -676,6 +676,44 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertNil(store.settings.actionsInsightsSelectionsByRepositoryID[second.id])
     }
 
+    func testForgettingRepositoryCancelsPendingWorkflowJobAndInsightsReads() async {
+        let repository = ObservedRepository(owner: "orbit", name: "removed")
+        let workflow = ActionsWorkflowItem(id: 42, name: "CI", path: ".github/workflows/ci.yml", state: "active")
+        let store = SettingsStore(storageURL: makeIsolatedStorageURL())
+        store.settings = AppSettings(
+            observedRepositories: [repository],
+            actionsInsightsSelection: .init(repositoryID: repository.id, workflowID: workflow.id, workflowName: workflow.name, jobName: "Test")
+        )
+        let source = SuspendedRepositoryReads(workflow: workflow)
+        let model = SettingsModel(
+            store: store, authenticationState: .authenticated(username: "fixture"),
+            workflowListService: source, workflowJobListService: source, actionsInsightsService: source
+        )
+        model.workflowListStatesByRepositoryID[repository.id] = .loaded([workflow.name])
+        model.workflowItemsByRepositoryID[repository.id] = [workflow]
+        model.workflowJobListStatesByKey[.init(repositoryID: repository.id, workflowName: workflow.name)] = .loaded(["Test"])
+
+        model.refreshActionsInsights()
+        model.refreshWorkflowNames(repositoryID: repository.id)
+        model.refreshWorkflowJobNames(repositoryID: repository.id, workflow: workflow)
+        await waitUntil("all repository reads are suspended") { await source.pendingCount == 3 }
+
+        model.removeObservedRepositories(withIDs: [repository.id])
+        model.loadWorkflowNamesIfNeeded(repositoryID: repository.id)
+        model.loadWorkflowJobNamesIfNeeded(repositoryID: repository.id, workflow: workflow)
+        await source.finish()
+        await waitUntil("cancelled repositories returned late results") { await source.completedCount == 3 }
+
+        let cancellationStatuses = await source.cancellationStatuses
+        XCTAssertEqual(cancellationStatuses, [true, true, true])
+        XCTAssertNil(model.actionsInsightsSelectedRepository)
+        XCTAssertEqual(model.actionsInsightsState, .idle)
+        XCTAssertEqual(model.workflowListState(repositoryID: repository.id), .idle)
+        XCTAssertTrue(model.availableWorkflows(repositoryID: repository.id).isEmpty)
+        XCTAssertEqual(model.workflowJobListState(repositoryID: repository.id, workflowName: workflow.name), .idle)
+        XCTAssertTrue(store.settings.actionsInsightsSelectionsByRepositoryID.isEmpty)
+    }
+
     private func makeIsolatedStorageURL() -> URL {
         let rootURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("GHOrchestrator.SettingsModelTests.\(UUID().uuidString)", isDirectory: true)
@@ -816,5 +854,47 @@ private actor StubActionsInsightsLoading: ActionsInsightsLoading {
             now: now
         )
         return dashboard
+    }
+}
+
+private actor SuspendedRepositoryReads: ActionsWorkflowListing, ActionsWorkflowJobListing, ActionsInsightsLoading {
+    let workflow: ActionsWorkflowItem
+    private var pending: [CheckedContinuation<Void, Never>] = []
+    private var finished = false
+    private(set) var cancellationStatuses: [Bool] = []
+    var pendingCount: Int { pending.count }
+    var completedCount: Int { cancellationStatuses.count }
+
+    init(workflow: ActionsWorkflowItem) { self.workflow = workflow }
+
+    func finish() {
+        finished = true
+        for continuation in pending { continuation.resume() }
+        pending.removeAll()
+    }
+
+    private func waitForResult() async {
+        if !finished { await withCheckedContinuation { pending.append($0) } }
+        cancellationStatuses.append(Task.isCancelled)
+    }
+
+    func listWorkflows(repository: ObservedRepository) async throws -> [ActionsWorkflowItem] {
+        await waitForResult()
+        return [workflow]
+    }
+
+    func listJobNames(repository: ObservedRepository, workflow: ActionsWorkflowItem) async throws -> [String] {
+        await waitForResult()
+        return ["Late job"]
+    }
+
+    func loadInsights(repository: ObservedRepository, workflow: ActionsWorkflowItem, jobName: String?,
+                      period: ActionsInsightsPeriod, now: Date) async throws -> ActionsInsightsDashboard {
+        await waitForResult()
+        return ActionsInsightsDashboard(
+            dateInterval: DateInterval(start: now, duration: 60),
+            summary: .init(totalCount: 1, successCount: 1, failureCount: 0, averageDurationSeconds: 30),
+            dataPoints: []
+        )
     }
 }

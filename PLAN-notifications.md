@@ -11,6 +11,17 @@
 
 ## Task Board
 
+### N11: Remove an Observed Repository from Notifications
+- status: `done`
+- owner: `ipavlidakis/remove-observed-repository`
+- depends_on: `N10`, `PLAN.md:T72`
+- scope: [Issue #37](https://github.com/ipavlidakis/gh-orchestrator/issues/37). Use Backspace in the focused repository list and Remove in an observed row's context menu. Share the existing local confirmation and reconciliation, including late results. Preserve independent global authored and review-requested discovery.
+- verification:
+  - All 15 focused GHOrchestratorCore tests, 28 GitHubCore discovery and snapshot tests, and 40 macOS integration tests passed. Fixture reads verified that removal stops polling the repository and discards late notifications, workflow lists, job lists and Insights results. A matching PR from the removed repository remained in both global search categories.
+  - The native Settings fixture passed three serial runs on macOS 27.2.1 using an accessory test host. It right-clicked an alternate row, removed the selected and final rows using Backspace, edited the toolbar search, and reopened the temporary settings file. Earlier event timing failures were resolved by waiting for the menu to close and the toolbar and list focus to settle.
+  - Tuist generation, the signed Debug build, strict signature verification and `git diff --check` passed.
+- notes: Both entry points show the same native alert with the existing local deletion copy. Actions Insights retains its Forget saved repository settings context action. Verification used local fixtures with no live writes. The user's running app stayed active during the signed test host runs.
+
 ### N10: Trigger-Specific Repository Notification Polling
 - status: `done`
 - owner: `github-notification-signals`

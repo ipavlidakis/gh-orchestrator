@@ -778,7 +778,11 @@ struct NotificationSettingsPane: View {
                 }
             }
 
-            RepositorySearchSettingsGroup(model: model, selectedRepositoryID: selectedRepository?.id) { repository in
+            RepositorySearchSettingsGroup(
+                model: model,
+                selectedRepositoryID: selectedRepository?.id,
+                removalAction: .removeObservation
+            ) { repository in
                 model.configureRepository(repository)
                 selectedRepositoryID = repository.id
             }

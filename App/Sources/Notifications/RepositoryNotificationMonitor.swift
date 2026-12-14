@@ -124,6 +124,9 @@ final class RepositoryNotificationMonitor {
         let account = authenticationState
         refreshTask = Task { [weak self, dataSource] in
             defer { self?.finishRefresh(generation: generation) }
+            guard !Task.isCancelled,
+                  self?.settingsChanges.withLock({ $0.generation }) == settingsVersion,
+                  self?.authenticationGeneration.withLock({ $0 }) == authenticationVersion else { return }
             guard let snapshots = try? await dataSource.load(configuration.subscriptions) else { return }
             await self?.apply(
                 snapshots, configuration: configuration,

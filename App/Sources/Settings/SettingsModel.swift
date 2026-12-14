@@ -4,6 +4,16 @@ import Observation
 
 @Observable
 final class SettingsModel {
+    struct WorkflowJobKey: Hashable {
+        let repositoryID: String
+        private let workflowName: String
+
+        init(repositoryID: String, workflowName: String) {
+            self.repositoryID = RepositoryNotificationSettings.normalizedRepositoryID(repositoryID)
+            self.workflowName = RepositoryNotificationSettings.normalizedWorkflowName(workflowName)
+        }
+    }
+
     private var isUpdatingPollingIntervalText = false
 
     let store: SettingsStore
@@ -23,7 +33,7 @@ final class SettingsModel {
     private var workflowListTasksByRepositoryID: [String: Task<Void, Never>] = [:]
 
     @ObservationIgnored
-    private var workflowJobListTasksByKey: [String: Task<Void, Never>] = [:]
+    private var workflowJobListTasksByKey: [WorkflowJobKey: Task<Void, Never>] = [:]
 
     @ObservationIgnored
     private var actionsInsightsTask: Task<Void, Never>?
@@ -55,7 +65,7 @@ final class SettingsModel {
     private(set) var repositoryListState: SettingsRepositoryListState = .idle
     var notificationAuthorizationStatus: LocalNotificationAuthorizationStatus
     var workflowListStatesByRepositoryID: [String: SettingsWorkflowListState] = [:]
-    var workflowJobListStatesByKey: [String: SettingsWorkflowListState] = [:]
+    var workflowJobListStatesByKey: [WorkflowJobKey: SettingsWorkflowListState] = [:]
     var workflowItemsByRepositoryID: [String: [ActionsWorkflowItem]] = [:]
     var actionsInsightsState: SettingsActionsInsightsState = .idle
 #if DEBUG
@@ -655,7 +665,8 @@ final class SettingsModel {
         let selectedPeriod = actionsInsightsPeriod
         actionsInsightsState = .loading
 
-        let task = Task { [actionsInsightsService] in
+        let task = Task { @MainActor [actionsInsightsService] in
+            guard !Task.isCancelled else { return }
             do {
                 let dashboard = try await actionsInsightsService.loadInsights(
                     repository: repository,
@@ -664,33 +675,15 @@ final class SettingsModel {
                     period: selectedPeriod,
                     now: now
                 )
-                guard !Task.isCancelled else {
-                    return
-                }
-
-                await MainActor.run {
-                    guard !Task.isCancelled else {
-                        return
-                    }
-
-                    self.actionsInsightsState = .loaded(dashboard)
-                    self.actionsInsightsTask = nil
-                }
+                guard !Task.isCancelled else { return }
+                self.actionsInsightsState = .loaded(dashboard)
+                self.actionsInsightsTask = nil
             } catch is CancellationError {
                 return
             } catch {
-                guard !Task.isCancelled else {
-                    return
-                }
-
-                await MainActor.run {
-                    guard !Task.isCancelled else {
-                        return
-                    }
-
-                    self.actionsInsightsState = .failed(error.localizedDescription)
-                    self.actionsInsightsTask = nil
-                }
+                guard !Task.isCancelled else { return }
+                self.actionsInsightsState = .failed(error.localizedDescription)
+                self.actionsInsightsTask = nil
             }
         }
 
@@ -698,33 +691,29 @@ final class SettingsModel {
     }
 
     func removeObservedRepositories(withIDs ids: Set<String>) {
-        guard !ids.isEmpty else {
-            return
-        }
-
-        let normalizedIDs = Set(
-            ids.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
-                .filter { !$0.isEmpty }
-        )
-
-        guard !normalizedIDs.isEmpty else {
-            return
-        }
-
-        let updatedRepositories = store.settings.observedRepositories.filter { repository in
-            !normalizedIDs.contains(repository.id)
-        }
-
-        guard updatedRepositories != store.settings.observedRepositories else {
+        let normalizedIDs = Set(ids.map(RepositoryNotificationSettings.normalizedRepositoryID))
+        let removedIDs = normalizedIDs.intersection(observedRepositories.map(\.normalizedLookupKey))
+        guard !removedIDs.isEmpty else {
             return
         }
 
         let previousInsightsRepositoryID = actionsInsightsSelectedRepositoryID
         var updatedSettings = store.settings
-        updatedSettings.observedRepositories = updatedRepositories
+        updatedSettings.observedRepositories.removeAll { removedIDs.contains($0.normalizedLookupKey) }
         updatedSettings.reconcileNotificationSettingsWithObservedRepositories()
         updatedSettings.reconcileActionsInsightsSelectionWithObservedRepositories()
         store.settings = updatedSettings
+        for repositoryID in removedIDs {
+            workflowListTasksByRepositoryID.removeValue(forKey: repositoryID)?.cancel()
+            workflowListStatesByRepositoryID.removeValue(forKey: repositoryID)
+            workflowItemsByRepositoryID.removeValue(forKey: repositoryID)
+
+        }
+        let jobKeys = workflowJobListStatesByKey.keys.filter { removedIDs.contains($0.repositoryID) }
+        for key in jobKeys {
+            workflowJobListTasksByKey.removeValue(forKey: key)?.cancel()
+            workflowJobListStatesByKey.removeValue(forKey: key)
+        }
         if actionsInsightsSelectedRepositoryID != previousInsightsRepositoryID {
             reloadActionsInsightsAfterSelectionChange()
             loadActionsInsightsDependenciesIfNeeded()
@@ -876,7 +865,7 @@ final class SettingsModel {
         workflowName: String
     ) -> SettingsWorkflowListState {
         workflowJobListStatesByKey[
-            workflowJobListStateKey(
+            WorkflowJobKey(
                 repositoryID: repositoryID,
                 workflowName: workflowName
             )
@@ -887,7 +876,7 @@ final class SettingsModel {
         repositoryID: String,
         workflow: ActionsWorkflowItem
     ) {
-        let key = workflowJobListStateKey(
+        let key = WorkflowJobKey(
             repositoryID: repositoryID,
             workflowName: workflow.name
         )
@@ -907,7 +896,7 @@ final class SettingsModel {
         repositoryID: String,
         workflow: ActionsWorkflowItem
     ) {
-        let key = workflowJobListStateKey(
+        let key = WorkflowJobKey(
             repositoryID: repositoryID,
             workflowName: workflow.name
         )
@@ -1063,44 +1052,32 @@ final class SettingsModel {
     }
 
     private func loadWorkflowNames(repositoryID: String) {
+        guard let repository = observedRepositories.first(where: { $0.normalizedLookupKey == repositoryID }) else {
+            return
+        }
+
         guard let workflowListService else {
             workflowListStatesByRepositoryID[repositoryID] = .failed("Sign in before loading repository workflows.")
             return
         }
 
-        guard let repository = store.settings.observedRepositories.first(where: {
-            $0.normalizedLookupKey == repositoryID
-        }) else {
-            return
-        }
-
         workflowListStatesByRepositoryID[repositoryID] = .loading
 
-        let task = Task { [workflowListService] in
+        let task = Task { @MainActor [workflowListService] in
+            guard !Task.isCancelled else { return }
             do {
                 let workflows = try await workflowListService.listWorkflows(repository: repository)
-                guard !Task.isCancelled else {
-                    return
-                }
-
-                let names = workflows.map(\.name)
-                await MainActor.run {
-                    self.workflowListStatesByRepositoryID[repositoryID] = .loaded(names)
-                    self.workflowItemsByRepositoryID[repositoryID] = workflows
-                    self.workflowListTasksByRepositoryID[repositoryID] = nil
-                    self.advanceActionsInsightsCascade()
-                }
+                guard !Task.isCancelled else { return }
+                self.workflowListStatesByRepositoryID[repositoryID] = .loaded(workflows.map(\.name))
+                self.workflowItemsByRepositoryID[repositoryID] = workflows
+                self.workflowListTasksByRepositoryID[repositoryID] = nil
+                self.advanceActionsInsightsCascade()
             } catch is CancellationError {
                 return
             } catch {
-                guard !Task.isCancelled else {
-                    return
-                }
-
-                await MainActor.run {
-                    self.workflowListStatesByRepositoryID[repositoryID] = .failed(error.localizedDescription)
-                    self.workflowListTasksByRepositoryID[repositoryID] = nil
-                }
+                guard !Task.isCancelled else { return }
+                self.workflowListStatesByRepositoryID[repositoryID] = .failed(error.localizedDescription)
+                self.workflowListTasksByRepositoryID[repositoryID] = nil
             }
         }
 
@@ -1111,62 +1088,45 @@ final class SettingsModel {
         repositoryID: String,
         workflow: ActionsWorkflowItem
     ) {
-        let key = workflowJobListStateKey(
+        let key = WorkflowJobKey(
             repositoryID: repositoryID,
             workflowName: workflow.name
         )
+
+        guard let repository = observedRepositories.first(where: {
+            $0.normalizedLookupKey == key.repositoryID
+        }) else {
+            return
+        }
 
         guard let workflowJobListService else {
             workflowJobListStatesByKey[key] = .failed("Sign in before loading workflow jobs.")
             return
         }
 
-        let normalizedRepositoryID = RepositoryNotificationSettings.normalizedRepositoryID(repositoryID)
-        guard let repository = store.settings.observedRepositories.first(where: {
-            $0.normalizedLookupKey == normalizedRepositoryID
-        }) else {
-            return
-        }
-
         workflowJobListStatesByKey[key] = .loading
 
-        let task = Task { [workflowJobListService] in
+        let task = Task { @MainActor [workflowJobListService] in
+            guard !Task.isCancelled else { return }
             do {
                 let jobNames = try await workflowJobListService.listJobNames(
                     repository: repository,
                     workflow: workflow
                 )
-                guard !Task.isCancelled else {
-                    return
-                }
-
-                await MainActor.run {
-                    self.workflowJobListStatesByKey[key] = .loaded(jobNames)
-                    self.workflowJobListTasksByKey[key] = nil
-                    self.advanceActionsInsightsCascade()
-                }
+                guard !Task.isCancelled else { return }
+                self.workflowJobListStatesByKey[key] = .loaded(jobNames)
+                self.workflowJobListTasksByKey[key] = nil
+                self.advanceActionsInsightsCascade()
             } catch is CancellationError {
                 return
             } catch {
-                guard !Task.isCancelled else {
-                    return
-                }
-
-                await MainActor.run {
-                    self.workflowJobListStatesByKey[key] = .failed(error.localizedDescription)
-                    self.workflowJobListTasksByKey[key] = nil
-                }
+                guard !Task.isCancelled else { return }
+                self.workflowJobListStatesByKey[key] = .failed(error.localizedDescription)
+                self.workflowJobListTasksByKey[key] = nil
             }
         }
 
         workflowJobListTasksByKey[key] = task
-    }
-
-    private func workflowJobListStateKey(
-        repositoryID: String,
-        workflowName: String
-    ) -> String {
-        "\(RepositoryNotificationSettings.normalizedRepositoryID(repositoryID))::\(RepositoryNotificationSettings.normalizedWorkflowName(workflowName))"
     }
 
 }
