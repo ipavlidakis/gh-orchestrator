@@ -2,6 +2,7 @@
 
 ## Decision Log
 
+- 2026-12-14. For the #43 review, retain viewed-state confirmations that arrive while a same-revision replacement catalog is staged. Scope mutation and confirmation publication to the displayed base and head that initiated the action.
 - 2026-12-14. For #43, give each PR window typed feature interfaces from the Swift backend. Bind the window's requests, targeted invalidations and confirmation reads to the authenticated generation that supplied its data. Validate patch pages against the displayed base and head in the backend. Keep independently loaded sections, window-local draft and navigation state, and the existing Actions details adapter for #44.
 - 2026-12-14. For #42, compose one client in the in-process Swift backend. Commit Keychain changes through the existing authenticated read coordinator so the persisted session, read generation and pending reads change together. Keep anonymous releases in their existing read, cache and throttle partition. The app supplies OAuth configuration and presents the device code and verification URL.
 - 2026-12-14. For the #42 diagnostics review, bind authenticated records to the issuing session at credential selection and check that session at display time. A late reply from an already-sent mutation can still confirm its outcome to the original caller.
@@ -183,6 +184,7 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - workload: All 11 macOS request scenarios matched the exact base and all three #41 samples for request counts, operation and status counts, decoded bytes and synthetic quota. #28 parity passed 27 steps across 18 scenarios.
 - broader native run: Fourteen capture, focus and rendering failures also occurred on the exact base. A reviewer-draft timeout passed on both revisions in focused reruns. The isolated-home Keychain run stalled in macOS authorization. A separate signed run restored, used and deleted a unique synthetic item in the login Keychain and reported the existing Security main-thread warning. Viewer credentials and mutations used injected fixtures.
 - evidence: AI Butler run `other-cfb2eabd1699e3a0` retains the exact-base and candidate workload JSONL, comparison, package and signing logs, Xcode result bundles, and paired review captures.
+- PR #54 review: Both new gated fixtures failed on `fab7d51cf9c75c132264a65eda7b9d7739243d03` and passed with the correction. A completed viewed write survives staged catalog publication with one mutation and one targeted confirmation read. A reply for a retired base/head clears pending state without changing the replacement catalog or requesting its file page. All 29 focused macOS cases passed, and the 11 traffic scenarios matched the prior PR head and exact base. The same AI Butler run retains the `43-viewed-race-*` evidence.
 - handoff: Ready for milestone lead review. #44 owns the remaining concrete Actions client interfaces and the Actions and Settings migration.
 
 ### #42 Centralize the in-process Swift session and request policy

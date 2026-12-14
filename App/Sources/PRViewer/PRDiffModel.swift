@@ -59,6 +59,7 @@ final class PRDiffModel {
     private var previousRevision: PRDiffRevision?
     private var refreshCatalog = false
     @ObservationIgnored private var catalogCursors: [String: String?] = [:]
+    @ObservationIgnored private var viewedConfirmedDuringCatalogLoad: Set<String> = []
     @ObservationIgnored var onLineComment: (@MainActor () -> Void)?
     @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var generation = UUID()
@@ -83,6 +84,7 @@ final class PRDiffModel {
     func cancel() {
         generation = UUID()
         tasks.values.forEach { $0.cancel() }; tasks = [:]
+        viewedConfirmedDuringCatalogLoad.removeAll()
         wantsPatches = false
         catalogLoading = false; patchesLoading = false; pending = []; postingComment = false; stateRevision += 1
     }
@@ -126,6 +128,9 @@ final class PRDiffModel {
         let token = generation
         tasks["Files"] = Task { [weak self] in
             guard let self else { return }
+            defer {
+                if generation == token { viewedConfirmedDuringCatalogLoad.removeAll() }
+            }
             do {
                 let refreshing = refreshCatalog
                 if refreshing { await service.invalidateFiles(address) }
@@ -190,10 +195,13 @@ final class PRDiffModel {
     }
 
     private func publishFiles(_ entries: [PRDiffFile], replacing: Bool) {
-        let alreadyViewed = Set(entries.filter(\.isViewed).map(\.path))
+        // A staged catalog page may predate a confirmed viewed-state change on this revision.
+        let confirmed = replacing ? viewedConfirmedDuringCatalogLoad.intersection(entries.lazy.map(\.path)) : []
+        let alreadyViewed = Set(entries.lazy.filter { $0.isViewed && !confirmed.contains($0.path) }.map(\.path))
         if replacing {
-            collapsed.subtract(viewed.subtracting(alreadyViewed))
-            viewed = alreadyViewed
+            let updatedViewed = alreadyViewed.union(viewed.intersection(confirmed))
+            collapsed.subtract(viewed.subtracting(updatedViewed))
+            viewed = updatedViewed
             files = entries
         } else {
             viewed.formUnion(alreadyViewed)
@@ -399,28 +407,35 @@ final class PRDiffModel {
         let token = generation
         tasks[path] = Task { [weak self] in
             guard let self else { return }
+            defer {
+                if generation == token {
+                    pending.remove(path); tasks[path] = nil; stateRevision += 1
+                }
+            }
+            guard generation == token, snapshotRevision == expected, !Task.isCancelled else { return }
             do {
                 try await service.setFileViewed(address, path: path, viewed: value, expected: expected)
-                guard generation == token, !Task.isCancelled else { return }
+                guard generation == token, snapshotRevision == expected, !Task.isCancelled else { return }
                 applyViewed(value, at: path)
             } catch {
-                guard generation == token, !Task.isCancelled else { return }
+                guard generation == token, snapshotRevision == expected, !Task.isCancelled else { return }
                 errors[path] = error.localizedDescription
             }
             do {
                 let confirmed = try await service.fileViewed(address, path: path, after: cursor, expected: expected)
-                guard generation == token, !Task.isCancelled else { return }
-                if confirmed != viewed.contains(path) { applyViewed(confirmed, at: path) }
+                guard generation == token, snapshotRevision == expected, !Task.isCancelled else { return }
+                applyViewed(confirmed, at: path)
                 if confirmed == value { errors[path] = nil }
             } catch {
-                guard generation == token, !Task.isCancelled else { return }
+                guard generation == token, snapshotRevision == expected, !Task.isCancelled else { return }
                 if errors[path] == nil { errors[path] = error.localizedDescription }
             }
-            pending.remove(path); tasks[path] = nil; stateRevision += 1
         }
     }
 
     private func applyViewed(_ value: Bool, at path: String) {
+        if catalogLoading { viewedConfirmedDuringCatalogLoad.insert(path) }
+        guard viewed.contains(path) != value else { return }
         if value {
             viewed.insert(path); collapsed.insert(path)
             if path == selectedPath { selection = nil }
