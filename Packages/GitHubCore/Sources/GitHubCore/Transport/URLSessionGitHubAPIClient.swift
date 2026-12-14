@@ -5,7 +5,9 @@ import FoundationNetworking
 
 struct URLSessionGitHubAPIClient: GitHubAPIClient {
     private let executor: GitHubRequestExecutor
-    private var credentialSource: any GitHubCredentialSource
+    let reads: GitHubReadCoordinator
+    private let credentialSource: any GitHubCredentialSource
+    private var pinnedCredentials: GitHubReadCoordinator.Credentials?
     private let apiBaseURL: URL
     private let graphQLURL: URL
 
@@ -15,24 +17,30 @@ struct URLSessionGitHubAPIClient: GitHubAPIClient {
         apiBaseURL: URL,
         graphQLURL: URL,
         now: @escaping @Sendable () -> Date,
-        metricsRecorder: (any GitHubRequestMetricsRecording)?
+        metricsRecorder: (any GitHubRequestMetricsRecording)?,
+        readPolicy: GitHubReadPolicy = .sharingOnly,
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
         executor = GitHubRequestExecutor(transport: transport, now: now, metricsRecorder: metricsRecorder)
+        reads = GitHubReadCoordinator(executor: executor, policy: readPolicy, sleep: sleep)
         self.credentialSource = credentialSource
         self.apiBaseURL = apiBaseURL
         self.graphQLURL = graphQLURL
     }
 
     func get<Response: Decodable>(_ path: String, operation: String) async throws -> Response {
-        let request = try authenticatedRequest(url: endpointURL(path: path), method: "GET")
-        return try await executor.response(for: request, operation: operation)
+        let credentials = try await readCredentials()
+        let request = authenticatedRequest(url: endpointURL(path: path), method: "GET", session: credentials.session)
+        let data = try await reads.data(for: request, operation: operation, kind: .rest, credentials: credentials)
+        return try GitHubJSONDecoder().decode(Response.self, from: data)
     }
 
     func getPublic<Response: Decodable>(_ path: String, operation: String) async throws -> Response {
         var request = baseRequest(url: endpointURL(path: path), method: "GET")
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
-        return try await executor.response(for: request, operation: operation)
+        let data = try await reads.data(for: request, operation: operation, kind: .rest)
+        return try GitHubJSONDecoder().decode(Response.self, from: data)
     }
 
     func graphQL<Response: Decodable, Variables: Encodable>(
@@ -52,17 +60,46 @@ struct URLSessionGitHubAPIClient: GitHubAPIClient {
         variables: Variables?,
         accepting: (GraphQLError) -> Bool
     ) async throws -> (data: Response, errors: [GraphQLError]) {
+        let credentials = try await readCredentials()
+        let request = try graphQLRequest(query: query, variables: variables, session: credentials.session)
+        let data = try await reads.data(for: request, operation: operation, kind: .graphQL, credentials: credentials)
+        return try graphQLResult(from: data, accepting: accepting)
+    }
+
+    func graphQLMutation<Response: Decodable, Variables: Encodable>(
+        operation: String,
+        query: String,
+        variables: Variables?
+    ) async throws -> Response {
+        let request = try graphQLRequest(query: query, variables: variables, session: currentSession())
+        let response = try await executor.send(request, operation: operation)
+        let data = try executor.validatedData(from: response, graphQL: true)
+        let result: (data: Response, errors: [GraphQLError]) = try graphQLResult(from: data, accepting: { _ in false })
+        return result.data
+    }
+
+    private func graphQLRequest<Variables: Encodable>(
+        query: String, variables: Variables?, session: GitHubSession
+    ) throws -> URLRequest {
         let requestBody = GraphQLRequestBody(query: query, variables: variables)
-        var request = try authenticatedRequest(url: graphQLURL, method: "POST")
+        var request = authenticatedRequest(url: graphQLURL, method: "POST", session: session)
 
         do {
-            request.httpBody = try JSONEncoder().encode(requestBody)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .sortedKeys
+            request.httpBody = try encoder.encode(requestBody)
         } catch {
             throw GitHubAPIClientError.invalidResponse(message: error.localizedDescription)
         }
 
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let envelope: GraphQLResponseEnvelope<Response> = try await executor.response(for: request, operation: operation)
+        return request
+    }
+
+    private func graphQLResult<Response: Decodable>(
+        from data: Data, accepting: (GraphQLError) -> Bool
+    ) throws -> (data: Response, errors: [GraphQLError]) {
+        let envelope = try GitHubJSONDecoder().decode(GraphQLResponseEnvelope<Response>.self, from: data)
         let rejectedErrors = envelope.errors.filter { !accepting($0) }
         if !rejectedErrors.isEmpty {
             throw GitHubAPIClientError.graphQLRequestFailed(messages: rejectedErrors.map(\.message))
@@ -81,7 +118,8 @@ struct URLSessionGitHubAPIClient: GitHubAPIClient {
     func rerunWorkflowJob(repository: GitHubRepository, jobID: Int) async throws {
         var request = try authenticatedRequest(
             url: endpointURL(path: "/repos/\(repository.fullName)/actions/jobs/\(jobID)/rerun"),
-            method: "POST"
+            method: "POST",
+            session: currentSession()
         )
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         _ = try await executor.data(for: request, operation: "rerunWorkflowJob")
@@ -96,17 +134,33 @@ struct URLSessionGitHubAPIClient: GitHubAPIClient {
     }
 
     private func authenticatedUser(using session: GitHubSession) async throws -> GitHubAuthenticatedUser {
-        let request = try authenticatedRequest(url: endpointURL(path: "/user"), method: "GET", session: session)
+        let request = authenticatedRequest(url: endpointURL(path: "/user"), method: "GET", session: session)
         return try await executor.response(for: request, operation: "authenticatedUser")
     }
 
-    func pinCredentials() throws -> (client: Self, session: GitHubSession) {
-        guard let session = try credentialSource.loadSession() else {
-            throw GitHubAPIClientError.missingSession
-        }
+    func pinCredentials() async throws -> (client: Self, generation: UInt64) {
+        let credentials = try await readCredentials()
         var client = self
-        client.credentialSource = PinnedCredentials(session: session)
-        return (client, session)
+        client.pinnedCredentials = credentials
+        return (client, credentials.scope.generation)
+    }
+
+    func checkPinnedRead() async throws {
+        if let pinnedCredentials { try await reads.checkCurrent(pinnedCredentials.scope) }
+    }
+
+    func invalidateReads(in scope: GitHubReadPolicy.Scope) async -> UInt64 {
+        await reads.invalidate(scope)
+    }
+
+    private func readCredentials() async throws -> GitHubReadCoordinator.Credentials {
+        if let pinnedCredentials { return pinnedCredentials }
+        return try await reads.pin(credentialSource)
+    }
+
+    private func currentSession() throws -> GitHubSession {
+        guard let session = try credentialSource.loadSession() else { throw GitHubAPIClientError.missingSession }
+        return session
     }
 
     private func endpointURL(path: String) -> URL {
@@ -127,11 +181,7 @@ struct URLSessionGitHubAPIClient: GitHubAPIClient {
         return components.url ?? url
     }
 
-    private func authenticatedRequest(url: URL, method: String, session: GitHubSession? = nil) throws -> URLRequest {
-        guard let session = try session ?? credentialSource.loadSession() else {
-            throw GitHubAPIClientError.missingSession
-        }
-
+    private func authenticatedRequest(url: URL, method: String, session: GitHubSession) -> URLRequest {
         var request = baseRequest(url: url, method: method)
         request.setValue(authorizationHeaderValue(for: session), forHTTPHeaderField: "Authorization")
         return request
@@ -152,12 +202,6 @@ struct URLSessionGitHubAPIClient: GitHubAPIClient {
         }
 
         return "\(tokenType) \(session.accessToken)"
-    }
-
-    private struct PinnedCredentials: GitHubCredentialSource {
-        let session: GitHubSession
-
-        func loadSession() throws -> GitHubSession? { session }
     }
 
     private struct GraphQLRequestBody<Variables: Encodable>: Encodable {

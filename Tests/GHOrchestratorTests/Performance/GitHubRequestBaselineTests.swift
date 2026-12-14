@@ -16,7 +16,8 @@ final class GitHubRequestBaselineTests: XCTestCase {
             apiBaseURL: URL(string: "https://api.example.test")!,
             graphQLURL: URL(string: "https://api.example.test/graphql")!,
             now: { Date(timeIntervalSince1970: 1_791_590_400) },
-            metricsRecorder: recorder
+            metricsRecorder: recorder,
+            readPolicy: .standard
         )
         let repository = ObservedRepository(owner: "fixture", name: "project")
         let settings = AppSettings(
@@ -218,7 +219,8 @@ final class GitHubRequestBaselineTests: XCTestCase {
                 let duration = try XCTUnwrap(record.transportDuration)
                 transportMs = Recorder.milliseconds(duration)
                 quota = try Quota(XCTUnwrap(record.rateLimit))
-                XCTAssertEqual(statusCode, 200)
+                XCTAssertTrue([200, 304].contains(statusCode))
+                if statusCode == 304 { XCTAssertEqual(decodedResponseBytes, 0) }
                 XCTAssertGreaterThanOrEqual(duration, .milliseconds(4))
             }
         }

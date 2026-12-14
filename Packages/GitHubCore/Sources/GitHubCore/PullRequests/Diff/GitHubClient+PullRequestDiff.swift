@@ -41,7 +41,7 @@ extension GitHubClient {
         struct Review: Decodable { let state: String; let comments: Comments }
         struct Comments: Decodable { let nodes: [PRComment] }
         let thread = Thread(path: selection.path, line: selection.end, side: selection.endSide, startLine: selection.isRange ? selection.start : nil, startSide: selection.isRange ? selection.startSide : nil, body: body)
-        let result: Result = try await api.graphQL(operation: "addPullRequestLineComment", query: """
+        let result: Result = try await api.graphQLMutation(operation: "addPullRequestLineComment", query: """
         mutation PRDiffComment($input: AddPullRequestReviewInput!) {
           addPullRequestReview(input: $input) { pullRequestReview { state comments(first: 1) { nodes { \(PullRequestGraphQLFields.reviewCommentFields) } } } }
         }
@@ -86,7 +86,7 @@ extension GitHubClient {
         struct Payload: Decodable { let pullRequest: PRDiffRevision? }
         let mutation = viewed ? "markFileAsViewed" : "unmarkFileAsViewed"
         let inputType = viewed ? "MarkFileAsViewedInput" : "UnmarkFileAsViewedInput"
-        let result: Result = try await api.graphQL(operation: "setPullRequestFileViewed", query: """
+        let result: Result = try await api.graphQLMutation(operation: "setPullRequestFileViewed", query: """
         mutation PRFileViewed($input: \(inputType)!) {
           action: \(mutation)(input: $input) { pullRequest { id baseRefOid headRefOid } }
         }

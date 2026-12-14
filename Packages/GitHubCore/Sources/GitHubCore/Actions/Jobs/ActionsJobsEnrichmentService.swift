@@ -1,15 +1,15 @@
 import Foundation
 
 struct ActionsJobsEnrichmentService: Sendable {
-    private let client: URLSessionGitHubAPIClient
     private let jobsCaches = CredentialCache<ActionsEnrichmentJobLoader.Cache>()
 
-    init(client: URLSessionGitHubAPIClient) {
-        self.client = client
+    func discardReads(before generation: UInt64) async {
+        await jobsCaches.discard(before: generation)
     }
 
     func enrichPullRequests(
-        from snapshots: [RepositoryPullRequestSnapshot]
+        from snapshots: [RepositoryPullRequestSnapshot],
+        client: URLSessionGitHubAPIClient
     ) async throws -> [PullRequestItem] {
         let pullRequests = snapshots.flatMap(\.pullRequests)
         let referencesByPullRequest = pullRequests.map { deduplicatedWorkflowRunReferences(from: $0.checkRuns) }
@@ -28,8 +28,8 @@ struct ActionsJobsEnrichmentService: Sendable {
 
         var fetchedJobs: [[ActionJobItem]] = []
         if !fetchTargets.isEmpty {
-            let pinned = try client.pinCredentials()
-            let cache = await jobsCaches.value(for: pinned.session) { ActionsEnrichmentJobLoader.Cache() }
+            let pinned = try await client.pinCredentials()
+            let cache = await jobsCaches.value(for: pinned.generation) { ActionsEnrichmentJobLoader.Cache() }
             let loader = ActionsEnrichmentJobLoader(client: pinned.client, cache: cache)
             fetchedJobs = try await BoundedConcurrency().map(fetchTargets) { target in
                 try await loader.load(
@@ -38,6 +38,7 @@ struct ActionsJobsEnrichmentService: Sendable {
                     checkRuns: target.reference.checkRuns
                 )
             }
+            try await pinned.client.checkPinnedRead()
         }
         var jobsByRunKey: [ActionsEnrichmentJobLoader.RunKey: [ActionJobItem]] = [:]
         for (target, jobs) in zip(fetchTargets, fetchedJobs) {

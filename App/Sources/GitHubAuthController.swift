@@ -75,6 +75,7 @@ final class GitHubAuthController: GitHubAuthControlling {
             return
         }
 
+        Task { [client] in await client.invalidateReads() }
         guard case .configured = configurationProvider.configurationResolution() else {
             state = .notConfigured
             return

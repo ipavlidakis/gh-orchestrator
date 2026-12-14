@@ -3,7 +3,7 @@ import Foundation
 import FoundationNetworking
 #endif
 import XCTest
-import GitHubCore
+@testable import GitHubCore
 
 final class GitHubClientPullRequestSnapshotTests: XCTestCase {
     func testAllScopeIncludesOnlySuppliedRepositories() async throws {
@@ -326,6 +326,37 @@ final class GitHubClientPullRequestSnapshotTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testStrictAndPartialSearchShareTheWireResponseAndInterpretItIndependently() async throws {
+        let transport = GitHubReadFixture.GatedTransport()
+        defer { Task { await transport.close() } }
+        let fixture = GitHubReadFixture()
+        let client = fixture.client(transport)
+        let limits = fixtureQueryLimits
+        let strict = Task { try await client.listPullRequestSnapshots(for: [], scope: .mine, queryLimits: limits) }
+        let partial = Task { try await client.listAccessiblePullRequestSnapshots(for: [], scope: .mine, queryLimits: limits) }
+        try await fixture.eventually { await client.api.reads.pendingSubscriberCount == 2 }
+        try await fixture.eventually { await transport.requests.count >= 1 }
+        try await transport.complete(0, with: .init(data: searchPage(
+            repositories: ["outside/first"], accessDeniedMessage: "Access restricted."
+        )))
+        await transport.close()
+
+        do {
+            _ = try await strict.value
+            XCTFail("Strict callers require complete results")
+        } catch let error as PullRequestSnapshotServiceError {
+            XCTAssertEqual(error, .requestFailed(
+                message: "Access restricted.", underlying: .graphQLRequestFailed(messages: ["Access restricted."])
+            ))
+        }
+        let allowed = try await partial.value
+        let requests = await transport.requests
+        XCTAssertEqual(allowed.snapshots.map(\.repository.fullName), ["outside/first"])
+        XCTAssertEqual(allowed.accessMessages, ["Access restricted."])
+        XCTAssertEqual(requests.count, 1)
+    }
+
     func testAccessibleSearchPreservesQueryFailureWhenSearchDataIsNull() async throws {
         let client = makeClient(results: [.success(
             data: Data(#"{"errors":[{"type":"RATE_LIMITED","path":["search"],"message":"API rate limit exceeded."}],"data":{"search":null}}"#.utf8),
@@ -338,7 +369,10 @@ final class GitHubClientPullRequestSnapshotTests: XCTestCase {
         } catch let error as PullRequestSnapshotServiceError {
             XCTAssertEqual(error, .requestFailed(
                 message: "API rate limit exceeded.",
-                underlying: .graphQLRequestFailed(messages: ["API rate limit exceeded."])
+                underlying: .rateLimited(GitHubRateLimitError(
+                    kind: .primary, statusCode: 200, resource: nil,
+                    retryAt: Date(timeIntervalSince1970: 60), message: "API rate limit exceeded."
+                ))
             ))
         }
     }
@@ -405,7 +439,10 @@ final class GitHubClientPullRequestSnapshotTests: XCTestCase {
             XCTFail("Expected listPullRequestSnapshots to throw")
         } catch let error as PullRequestSnapshotServiceError {
             guard case .requestFailed(_, let underlying) = error else { return XCTFail("Expected a request failure") }
-            XCTAssertEqual(underlying, .requestFailed(statusCode: 403, message: "API rate limit exceeded for user ID 472467."))
+            XCTAssertEqual(underlying, .rateLimited(GitHubRateLimitError(
+                kind: .primary, statusCode: 403, resource: nil, retryAt: Date(timeIntervalSince1970: 60),
+                message: "API rate limit exceeded for user ID 472467."
+            )))
             XCTAssertEqual(
                 error.localizedDescription,
                 "Failed to load pull requests: API rate limit exceeded for user ID 472467."

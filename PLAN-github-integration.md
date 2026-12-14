@@ -189,6 +189,16 @@ Each estimate is for one engineer. Land each phase after its acceptance checks p
 - baseline: Across three runs, the cold and warm 100-PR dashboard loads made 5 and 3 requests. Quiet and changed notification polls each made 3. Opening Conversation made 8, including eager Files reads. Switching to Files after those reads settled and expanding Actions after the dashboard loaded each made 0. The completed Actions workflow returned 31 jobs over 2 pages during the cold dashboard load.
 - verification: 84 GitHubCore tests, 40 focused macOS integration tests, Tuist generation, and a signed Debug build passed. The report and per-run metrics are in the host artifacts. The fixture measures model readiness and decoded payloads. Live quota, wire bytes, and on-screen rendering remain unmeasured. Standalone app launch was deferred because another checkout's app was running.
 
+### GC11: Share credential-scoped reads and honor GitHub rate limits
+
+- status: `done`
+- owner: `github-core-shared-reads`
+- scope: Implement the shared read contract and verification for [issue #11](https://github.com/ipavlidakis/gh-orchestrator/issues/11) on the approved GC09 head `f6a0d8500482f9c2d0875d82f9218e0261b733c6`.
+- contract: Reuse the client to share matching reads. Use `withAuthenticatedReads` across caller-managed read sequences and `invalidateReads` before an unconditional refresh. Production opts into conditional REST reads with 64 entries, a 4 MiB body budget, and a 10-minute lifetime. Rate-limit recovery makes at most one retry with a wait of up to two seconds. Longer throttles surface a typed error and defer further reads in the affected quota scope until its deadline.
+- verification: 101 GitHubCore tests and 30 focused macOS integration tests passed. Tuist generation and signed Debug build verification passed. Standalone launch was deferred while another checkout's app was running.
+- workload: GC09's before/after HTTP counts were 5/5 for the cold dashboard, 3/3 for the warm dashboard, 3/3 for each notification poll, 8/8 for Conversation, and 0/0 for both Files and Actions expansion. The warm dashboard and each poll revalidated one fixture REST response with a bodyless 304. A separate gated fixture verified that two overlapping search consumers shared one HTTP request. Live quota and latency were outside these checks.
+- integration: Integrated with the on-demand viewer on `0752c7527e80`. All 101 GitHubCore and 32 focused macOS tests passed, including the shared workload and native diff opening and deep-link regressions. The integrated fixture retained one bodyless 304 per warm dashboard or notification poll. Conversation made three requests and no patch reads. Tuist generation and signature verification passed.
+
 ### Decision Log
 
 - The dashboard can display partial results when GitHub marks individual PR search rows as forbidden. It displays the access error. Notification reads require complete results to keep their baselines accurate.

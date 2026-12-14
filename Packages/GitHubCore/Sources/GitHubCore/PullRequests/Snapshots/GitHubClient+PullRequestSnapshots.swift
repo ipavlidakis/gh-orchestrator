@@ -49,9 +49,17 @@ extension GitHubClient {
         var seenAccessMessages = Set<String>()
         var cursor: String?
 
+        let client: URLSessionGitHubAPIClient
+        do {
+            client = try await api.pinCredentials().client
+        } catch {
+            throw snapshotRequestError(error)
+        }
         repeat {
             try Task.checkCancellation()
-            let (page, errors) = try await fetchSearchPage(search, after: cursor, acceptsForbiddenRows: acceptsForbiddenRows)
+            let (page, errors) = try await fetchSearchPage(
+                search, client: client, after: cursor, acceptsForbiddenRows: acceptsForbiddenRows
+            )
             guard page.issueCount <= 1_000 else {
                 throw PullRequestSnapshotServiceError.requestFailed(message: "This category exceeds GitHub's 1,000-result search limit (\(page.issueCount) matches).")
             }
@@ -87,41 +95,38 @@ extension GitHubClient {
         let snapshots = Dictionary(grouping: items, by: \.repository.normalizedLookupKey).values.map { items in
             RepositoryPullRequestSnapshot(repository: items[0].repository, pullRequests: items)
         }.sorted { $0.repository.normalizedLookupKey < $1.repository.normalizedLookupKey }
+        try await client.checkPinnedRead()
         return PullRequestSnapshotResult(snapshots: snapshots, accessMessages: accessMessages)
     }
 
     private func fetchSearchPage(
         _ search: PullRequestSearchQuery,
+        client: URLSessionGitHubAPIClient,
         after cursor: String?,
         acceptsForbiddenRows: Bool
     ) async throws -> (PullRequestSearchResponseDTO.SearchResultDTO, [URLSessionGitHubAPIClient.GraphQLError]) {
         do {
-            let response: (data: PullRequestSearchResponseDTO.SearchDataDTO, errors: [URLSessionGitHubAPIClient.GraphQLError]) = try await api.graphQL(
+            let response: (data: PullRequestSearchResponseDTO.SearchDataDTO, errors: [URLSessionGitHubAPIClient.GraphQLError]) = try await client.graphQL(
                 operation: "pullRequestSearch",
                 query: search.document,
                 variables: search.variables(after: cursor),
                 accepting: { acceptsForbiddenRows && $0.forbiddenSearchRow != nil }
             )
             return (response.data.search, response.errors)
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch let error as GitHubAPIClientError {
-            switch error {
-            case .invalidResponse(let message):
-                throw PullRequestSnapshotServiceError.invalidResponse(
-                    message: message
-                )
-            default:
-                throw PullRequestSnapshotServiceError.requestFailed(
-                    message: error.displayMessage,
-                    underlying: error
-                )
-            }
         } catch {
-            throw PullRequestSnapshotServiceError.requestFailed(
-                message: error.localizedDescription
-            )
+            throw snapshotRequestError(error)
         }
+    }
+
+    private func snapshotRequestError(_ error: any Error) -> any Error {
+        if error is CancellationError { return error }
+        if let error = error as? GitHubAPIClientError {
+            if case .invalidResponse(let message) = error {
+                return PullRequestSnapshotServiceError.invalidResponse(message: message)
+            }
+            return PullRequestSnapshotServiceError.requestFailed(message: error.displayMessage, underlying: error)
+        }
+        return PullRequestSnapshotServiceError.requestFailed(message: error.localizedDescription)
     }
 }
 

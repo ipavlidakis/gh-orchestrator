@@ -10,7 +10,7 @@ public extension GitHubClient {
     func enrichPullRequests(
         from snapshots: [RepositoryPullRequestSnapshot]
     ) async throws -> [PullRequestItem] {
-        try await actionsJobsEnrichmentService.enrichPullRequests(from: snapshots)
+        try await actionsJobsEnrichmentService.enrichPullRequests(from: snapshots, client: api)
     }
 
     /// Fetches a workflow's runs in the selected period and reports metrics for completed records.
@@ -45,7 +45,8 @@ public extension GitHubClient {
             maximumWorkflowRunCount: maximumWorkflowRunCount,
             maximumJobPageCount: maximumJobPageCount,
             calendar: calendar,
-            asOf: asOf ?? now()
+            asOf: asOf ?? now(),
+            client: api
         )
     }
 }

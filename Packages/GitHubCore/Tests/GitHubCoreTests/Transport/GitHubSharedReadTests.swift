@@ -1,0 +1,153 @@
+import Foundation
+import XCTest
+@testable import GitHubCore
+
+@MainActor
+final class GitHubSharedReadTests: XCTestCase {
+    private let fixture = GitHubReadFixture()
+
+    func testCancellingOneSubscriberKeepsTheSharedReadForTheOther() async throws {
+        let transport = GitHubReadFixture.GatedTransport()
+        defer { Task { await transport.close() } }
+        let client = fixture.client(transport)
+        let first = Task { try await client.authenticatedUser() }
+        let second = Task { try await client.authenticatedUser() }
+        try await fixture.eventually { await client.api.reads.pendingSubscriberCount == 2 }
+        try await fixture.eventually { await transport.requests.count >= 1 }
+
+        first.cancel()
+        do {
+            _ = try await first.value
+            XCTFail("Expected the first subscriber to cancel before transport completes")
+        } catch is CancellationError {}
+
+        try await transport.complete(0, with: .init(data: try GitHubAPIFixture().data("authenticated_user")))
+        await transport.close()
+        let user = try await second.value
+        let requests = await transport.requests
+        XCTAssertEqual(user.login, "octocat")
+        XCTAssertEqual(requests.count, 1)
+    }
+
+    func testInvalidationCancelsAndLateCompletionCannotReplaceFreshRepresentation() async throws {
+        let transport = GitHubReadFixture.GatedTransport()
+        let metrics = GitHubAPIFixture.RecordingMetrics()
+        defer { Task { await transport.close() } }
+        let client = fixture.client(transport, metrics: metrics)
+        let old = Task { try await self.user(client) }
+        try await fixture.eventually { await transport.requests.count == 1 }
+
+        await client.invalidateReads()
+        do {
+            _ = try await old.value
+            XCTFail("Expected invalidation to cancel the old subscriber")
+        } catch is CancellationError {}
+
+        let fresh = Task { try await self.user(client) }
+        try await fixture.eventually { await transport.requests.count == 2 }
+        try await transport.complete(1, with: reply(login: "fresh", etag: "fresh"))
+        let freshUser = try await fresh.value
+        XCTAssertEqual(freshUser.login, "fresh")
+
+        try await transport.complete(0, with: reply(login: "obsolete", etag: "obsolete"))
+        try await fixture.eventually { await metrics.records.count == 2 }
+        let revalidated = Task { try await self.user(client) }
+        try await fixture.eventually { await transport.requests.count == 3 }
+        let requests = await transport.requests
+        XCTAssertNil(requests[1].value(forHTTPHeaderField: "If-None-Match"))
+        XCTAssertEqual(requests[2].value(forHTTPHeaderField: "If-None-Match"), #""fresh""#)
+        try await transport.complete(2, with: .init(statusCode: 304))
+        let revalidatedUser = try await revalidated.value
+        XCTAssertEqual(revalidatedUser, freshUser)
+
+        await client.invalidateReads()
+        let forced = Task { try await self.user(client) }
+        try await fixture.eventually { await transport.requests.count == 4 }
+        let forcedRequest = await transport.requests[3]
+        XCTAssertNil(forcedRequest.value(forHTTPHeaderField: "If-None-Match"))
+        try await transport.complete(3, with: reply(login: "forced", etag: "forced"))
+        let forcedUser = try await forced.value
+        XCTAssertEqual(forcedUser.login, "forced")
+    }
+
+    func testSameLoginTokenRotationDoesNotShareAnOldFlightOrValidator() async throws {
+        let transport = GitHubReadFixture.GatedTransport()
+        defer { Task { await transport.close() } }
+        let client = fixture.client(transport)
+        let seed = Task { try await self.user(client) }
+        try await fixture.eventually { await transport.requests.count == 1 }
+        try await transport.complete(0, with: reply(login: "fixture", etag: "private"))
+        _ = try await seed.value
+
+        let old = Task { try await self.user(client) }
+        try await fixture.eventually { await transport.requests.count == 2 }
+        fixture.credentials.use(token: "rotated-token")
+        let rotated = Task { try await self.user(client) }
+        try await fixture.eventually { await transport.requests.count == 3 }
+
+        let requests = await transport.requests
+        XCTAssertEqual(requests[1].value(forHTTPHeaderField: "If-None-Match"), #""private""#)
+        XCTAssertEqual(requests[2].value(forHTTPHeaderField: "Authorization"), "Bearer rotated-token")
+        XCTAssertNil(requests[2].value(forHTTPHeaderField: "If-None-Match"))
+        do {
+            _ = try await old.value
+            XCTFail("Expected the old credential scope to cancel")
+        } catch is CancellationError {}
+        try await transport.complete(2, with: reply(login: "fixture", etag: "rotated"))
+        try await transport.complete(1, with: .init(statusCode: 304))
+        _ = try await rotated.value
+    }
+
+    func testRepositoryPaginationPinsCredentialsDespiteAnAccountChange() async throws {
+        let transport = GitHubReadFixture.GatedTransport()
+        defer { Task { await transport.close() } }
+        let client = fixture.client(transport)
+        let list = Task { try await client.listRepositories() }
+        try await fixture.eventually { await transport.requests.count == 1 }
+        fixture.credentials.use(token: "second-token", login: "second")
+        let page = (1...100).map { ["full_name": "fixture/repo-\($0)"] }
+        try await transport.complete(0, with: .init(data: JSONEncoder().encode(page)))
+
+        try await fixture.eventually { await transport.requests.count == 2 }
+        let secondPage = await transport.requests[1]
+        XCTAssertEqual(secondPage.value(forHTTPHeaderField: "Authorization"), "Bearer first-token")
+        XCTAssertTrue(secondPage.url?.query?.hasSuffix("page=2") == true)
+        try await transport.complete(1, with: .init(data: Data(#"[{"full_name":"fixture/final"}]"#.utf8)))
+        let repositories = try await list.value
+        XCTAssertEqual(repositories.count, 101)
+
+        let next = Task { try await self.user(client) }
+        try await fixture.eventually { await transport.requests.count == 3 }
+        let nextRequest = await transport.requests[2]
+        XCTAssertEqual(nextRequest.value(forHTTPHeaderField: "Authorization"), "Bearer second-token")
+        try await transport.complete(2, with: reply(login: "second", etag: "second"))
+        let nextUser = try await next.value
+        XCTAssertEqual(nextUser.login, "second")
+    }
+
+    func testCompoundScopePinsIndependentTypedReads() async throws {
+        let body = try GitHubAPIFixture().data("authenticated_user")
+        let transport = GitHubAPIFixture.Transport(replies: Array(repeating: .init(data: body), count: 3))
+        let client = fixture.client(transport)
+        let credentials = fixture.credentials
+
+        try await client.withAuthenticatedReads { scoped in
+            _ = try await scoped.authenticatedUser()
+            credentials.use(token: "second-token", login: "second")
+            _ = try await scoped.authenticatedUser()
+        }
+        _ = try await client.authenticatedUser()
+        let requests = await transport.requests
+        XCTAssertEqual(requests.map { $0.value(forHTTPHeaderField: "Authorization") }, [
+            "Bearer first-token", "Bearer first-token", "Bearer second-token",
+        ])
+    }
+
+    private func user(_ client: GitHubClient) async throws -> GitHubReadFixture.User {
+        try await client.api.get("/user", operation: "authenticatedUser")
+    }
+
+    private func reply(login: String, etag: String) -> GitHubAPIFixture.Transport.Reply {
+        .init(data: Data(#"{"login":"\#(login)"}"#.utf8), headers: ["ETag": "\"\(etag)\""])
+    }
+}
