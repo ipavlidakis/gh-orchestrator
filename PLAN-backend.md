@@ -5,6 +5,7 @@
 - 2026-12-14. Independent dashboard backends can build listing values and issue revision references within their own scope. The Swift client resolves only references carrying its private service and credential stamp.
 - 2026-12-14. For #27, expose the collapsed listing contract in GitHubCore using domain values. The app maps settings into a category and page size, then groups and sorts the returned rows. The Swift backend issues a revision reference carrying an address and head, scoped to the issuing service and authenticated generation. Lazy operations resolve it through the same client and retain their existing head checks. Keep page-local access errors tied to the affected search row or field.
 - 2026-12-14. The milestone 1 decision to keep GitHub work in the app process applied to the 0.6.0 delivery. Milestone 2 first extracts the in-process Swift backend, then targets a bundled Swift XPC service after signed compatibility and cost gates pass. Keep one authenticated runtime per launch and direct GitHub HTTP. Trial Rust only for collapsed dashboard reads inside the Swift service, with Swift as the default. This plan records the target architecture. The pinned app still runs GitHub work in-process.
+- 2026-12-14. For #28, share the existing 100-PR response pages with the macOS workload. Use versioned JSON scenarios, response bodies and independently specified expected results. Compare normalized domain values, HTTP shape and exact decoded body bytes. Report fixture quota and elapsed time separately. Use listed addresses to refer to revisions within a scenario and keep credentials and revision stamps local to each adapter.
 
 ## References and scope
 
@@ -176,6 +177,16 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - verification: Pinned T3 Code source and all 15 native issue dependency lists checked. Three request fixture passes, 278 Swift package tests, and 96 focused app cases executed on the pinned GHOrchestrator base. The six native diff failures reproduced separately. Tuist generation and Debug signature verification passed.
 - evidence: Retained the three sanitized JSONL files, package and app logs, signature log, and five Xcode result bundles in the AI Butler run `other-d497e96e922c61d6`. The per-scenario numbers and verification limits are above.
 - handoff: Documentation candidate ready for milestone lead review. #27 follows #41 approval and integration. Each later issue retains its own gate in the issue map.
+
+### #28 Build a shared dashboard backend parity fixture suite
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- base: `9d55dab8bffc92b7864c5fb524e715d90a30ac6b`
+- verification: [`./script/verify_dashboard_parity.sh`](script/verify_dashboard_parity.sh) replayed 27 steps in 18 scenarios against in-process Swift. The independent comparator rejected changes to a verdict, HTTP count, aggregate and per-call decoded bytes, cursor, selection and synthetic quota. Cold and warm collapse each returned 100 rows over two GraphQL listing requests and 49,863 decoded bytes. Each listing used four synthetic GraphQL points and made zero per-PR detail requests.
+- regression checks: Tuist generation and [`./script/github_request_baseline.sh`](script/github_request_baseline.sh) passed. All 11 macOS phases matched the three retained #41 samples for request counts, operation/status counts and decoded bytes. Strict signature verification passed for the Debug test host. The running app was preserved. Full `swift test --package-path Packages/GitHubCore --scratch-path "$AGENT_SWIFTPM_DIR/github-core"` and `swift test --package-path Packages/GHOrchestratorCore --scratch-path "$AGENT_SWIFTPM_DIR/issue-28-GHOrchestratorCore"` passed with 153 and 130 cases.
+- evidence: AI Butler run `other-c415b2c80f8472d3` retains the sanitized JSONL, fixture digests, comparator checks, package logs and macOS result bundle. The fixture establishes offline semantic and traffic parity. Live quota, native latency, XPC and Rust comparisons remain outside this run.
+- handoff: #49 and #30 can replay the [v1 fixture format](Packages/GitHubCore/Tests/GitHubCoreTests/Fixtures/DashboardParity/README.md) and pass their observations to `./script/verify_dashboard_parity.sh <adapter-output.jsonl>`.
 
 ### #27 Define and wire the in-process Swift dashboard backend boundary
 

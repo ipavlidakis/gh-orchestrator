@@ -1,0 +1,250 @@
+{
+  "observed-100-cold-warm": {
+    "cold": {
+      "result": "bulk",
+      "httpRequestCount": 2,
+      "decodedResponseBytes": 49863,
+      "calls": [
+        {"method": "POST", "target": "/graphql", "status": 200, "decodedResponseBytes": 24929, "quota": {"resource": "graphql", "used": 2, "remaining": 4998, "limit": 5000, "reset": 1791594000}, "query": "listing-50", "variables": {"searchQuery": "is:pr is:open repo:fixture/project archived:false sort:updated-desc"}},
+        {"method": "POST", "target": "/graphql", "status": 200, "decodedResponseBytes": 24934, "quota": {"resource": "graphql", "used": 4, "remaining": 4996, "limit": 5000, "reset": 1791594000}, "query": "listing-50", "variables": {"searchQuery": "is:pr is:open repo:fixture/project archived:false sort:updated-desc", "cursor": "search-next"}}
+      ]
+    },
+    "warm": {
+      "result": "bulk",
+      "httpRequestCount": 2,
+      "decodedResponseBytes": 49863,
+      "calls": [
+        {"method": "POST", "target": "/graphql", "status": 200, "decodedResponseBytes": 24929, "quota": {"resource": "graphql", "used": 6, "remaining": 4994, "limit": 5000, "reset": 1791594000}, "query": "listing-50", "variables": {"searchQuery": "is:pr is:open repo:fixture/project archived:false sort:updated-desc"}},
+        {"method": "POST", "target": "/graphql", "status": 200, "decodedResponseBytes": 24934, "quota": {"resource": "graphql", "used": 8, "remaining": 4992, "limit": 5000, "reset": 1791594000}, "query": "listing-50", "variables": {"searchQuery": "is:pr is:open repo:fixture/project archived:false sort:updated-desc", "cursor": "search-next"}}
+      ]
+    }
+  },
+  "global-authored": {
+    "list": {
+      "result": "authored",
+      "httpRequestCount": 1,
+      "decodedResponseBytes": 1101,
+      "calls": [
+        {"method": "POST", "target": "/graphql", "status": 200, "decodedResponseBytes": 1101, "quota": {"resource": "graphql", "used": 2, "remaining": 4998, "limit": 5000, "reset": 1791594000}, "query": "listing-2", "variables": {"searchQuery": "is:pr is:open author:@me archived:false sort:updated-desc"}}
+      ]
+    }
+  },
+  "global-review-and-lazy-revisions": {
+    "list": {
+      "result": "review",
+      "httpRequestCount": 1,
+      "decodedResponseBytes": 3936,
+      "calls": [
+        {"method": "POST", "target": "/graphql", "status": 200, "decodedResponseBytes": 3936, "quota": {"resource": "graphql", "used": 2, "remaining": 4998, "limit": 5000, "reset": 1791594000}, "query": "listing-8", "variables": {"searchQuery": "is:pr is:open review-requested:@me archived:false sort:updated-desc"}}
+      ]
+    },
+    "external": {
+      "result": "external",
+      "httpRequestCount": 3,
+      "decodedResponseBytes": 312,
+      "calls": [
+        {"method": "GET", "target": "/repos/elsewhere/library/commits/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/check-runs?per_page=9", "status": 200, "decodedResponseBytes": 17, "quota": {"resource": "core", "used": 1, "remaining": 4999, "limit": 5000, "reset": 1791594000}},
+        {"method": "GET", "target": "/repos/elsewhere/library/commits/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/status?per_page=9", "status": 200, "decodedResponseBytes": 198, "quota": {"resource": "core", "used": 2, "remaining": 4998, "limit": 5000, "reset": 1791594000}},
+        {"method": "POST", "target": "/graphql", "status": 200, "decodedResponseBytes": 97, "quota": {"resource": "graphql", "used": 3, "remaining": 4997, "limit": 5000, "reset": 1791594000}, "query": "confirmHead", "variables": {"owner": "elsewhere", "name": "library", "number": 2}}
+      ]
+    },
+    "comments": {
+      "result": "comments",
+      "httpRequestCount": 1,
+      "decodedResponseBytes": 395,
+      "calls": [
+        {"method": "POST", "target": "/graphql", "status": 200, "decodedResponseBytes": 395, "quota": {"resource": "graphql", "used": 4, "remaining": 4996, "limit": 5000, "reset": 1791594000}, "query": "comments", "variables": {"owner": "elsewhere", "name": "library", "number": 2}}
+      ]
+    },
+    "changed-head": {
+      "result": "changed-head",
+      "httpRequestCount": 1,
+      "decodedResponseBytes": 395,
+      "calls": [
+        {"method": "POST", "target": "/graphql", "status": 200, "decodedResponseBytes": 395, "quota": {"resource": "graphql", "used": 5, "remaining": 4995, "limit": 5000, "reset": 1791594000}, "query": "comments", "variables": {"owner": "elsewhere", "name": "library", "number": 2}}
+      ]
+    },
+    "changed-session": {
+      "result": "changed-session",
+      "httpRequestCount": 0,
+      "decodedResponseBytes": 0,
+      "calls": []
+    }
+  },
+  "observed-dedup-and-partial-denial": {
+    "list": {
+      "result": "observed",
+      "httpRequestCount": 2,
+      "decodedResponseBytes": 2381,
+      "calls": [
+        {"method": "POST", "target": "/graphql", "status": 200, "decodedResponseBytes": 1186, "quota": {"resource": "graphql", "used": 2, "remaining": 4998, "limit": 5000, "reset": 1791594000}, "query": "listing-3", "variables": {"searchQuery": "is:pr is:open repo:fixture/project repo:fixture/another archived:false sort:updated-desc"}},
+        {"method": "POST", "target": "/graphql", "status": 200, "decodedResponseBytes": 1195, "quota": {"resource": "graphql", "used": 4, "remaining": 4996, "limit": 5000, "reset": 1791594000}, "query": "listing-3", "variables": {"searchQuery": "is:pr is:open repo:fixture/project repo:fixture/another archived:false sort:updated-desc", "cursor": "observed-next"}}
+      ]
+    },
+    "missing-head": {
+      "result": "missing-head",
+      "httpRequestCount": 0,
+      "decodedResponseBytes": 0,
+      "calls": []
+    }
+  },
+  "observed-empty": {
+    "list": {
+      "result": "empty",
+      "httpRequestCount": 0,
+      "decodedResponseBytes": 0,
+      "calls": []
+    }
+  },
+  "global-empty": {
+    "list": {
+      "result": "empty",
+      "httpRequestCount": 1,
+      "decodedResponseBytes": 80,
+      "calls": [
+        {"method": "POST", "target": "/graphql", "status": 200, "decodedResponseBytes": 80, "quota": {"resource": "graphql", "used": 2, "remaining": 4998, "limit": 5000, "reset": 1791594000}, "query": "listing-2", "variables": {"searchQuery": "is:pr is:open author:@me archived:false sort:updated-desc"}}
+      ]
+    }
+  },
+  "repeated-cursor": {
+    "list": {
+      "result": "bad-cursor",
+      "httpRequestCount": 2,
+      "decodedResponseBytes": 1190,
+      "calls": [
+        {"method": "POST", "target": "/graphql", "status": 200, "decodedResponseBytes": 595, "quota": {"resource": "graphql", "used": 2, "remaining": 4998, "limit": 5000, "reset": 1791594000}, "query": "listing-2", "variables": {"searchQuery": "is:pr is:open author:@me archived:false sort:updated-desc"}},
+        {"method": "POST", "target": "/graphql", "status": 200, "decodedResponseBytes": 595, "quota": {"resource": "graphql", "used": 4, "remaining": 4996, "limit": 5000, "reset": 1791594000}, "query": "listing-2", "variables": {"searchQuery": "is:pr is:open author:@me archived:false sort:updated-desc", "cursor": "repeated"}}
+      ]
+    }
+  },
+  "missing-cursor": {
+    "list": {
+      "result": "bad-cursor",
+      "httpRequestCount": 1,
+      "decodedResponseBytes": 572,
+      "calls": [
+        {"method": "POST", "target": "/graphql", "status": 200, "decodedResponseBytes": 572, "quota": {"resource": "graphql", "used": 2, "remaining": 4998, "limit": 5000, "reset": 1791594000}, "query": "listing-2", "variables": {"searchQuery": "is:pr is:open author:@me archived:false sort:updated-desc"}}
+      ]
+    }
+  },
+  "at-search-cap": {
+    "list": {
+      "result": "pending",
+      "httpRequestCount": 1,
+      "decodedResponseBytes": 576,
+      "calls": [
+        {"method": "POST", "target": "/graphql", "status": 200, "decodedResponseBytes": 576, "quota": {"resource": "graphql", "used": 2, "remaining": 4998, "limit": 5000, "reset": 1791594000}, "query": "listing-100", "variables": {"searchQuery": "is:pr is:open author:@me archived:false sort:updated-desc"}}
+      ]
+    }
+  },
+  "over-search-cap": {
+    "list": {
+      "result": "over-cap",
+      "httpRequestCount": 1,
+      "decodedResponseBytes": 598,
+      "calls": [
+        {"method": "POST", "target": "/graphql", "status": 200, "decodedResponseBytes": 598, "quota": {"resource": "graphql", "used": 2, "remaining": 4998, "limit": 5000, "reset": 1791594000}, "query": "listing-2", "variables": {"searchQuery": "is:pr is:open author:@me archived:false sort:updated-desc"}}
+      ]
+    }
+  },
+  "unscoped-null-row": {
+    "list": {
+      "result": "unscoped-null",
+      "httpRequestCount": 1,
+      "decodedResponseBytes": 84,
+      "calls": [
+        {"method": "POST", "target": "/graphql", "status": 200, "decodedResponseBytes": 84, "quota": {"resource": "graphql", "used": 2, "remaining": 4998, "limit": 5000, "reset": 1791594000}, "query": "listing-2", "variables": {"searchQuery": "is:pr is:open author:@me archived:false sort:updated-desc"}}
+      ]
+    }
+  },
+  "inconsistent-row-denial": {
+    "list": {
+      "result": "inconsistent-denial",
+      "httpRequestCount": 1,
+      "decodedResponseBytes": 660,
+      "calls": [
+        {"method": "POST", "target": "/graphql", "status": 200, "decodedResponseBytes": 660, "quota": {"resource": "graphql", "used": 2, "remaining": 4998, "limit": 5000, "reset": 1791594000}, "query": "listing-2", "variables": {"searchQuery": "is:pr is:open author:@me archived:false sort:updated-desc"}}
+      ]
+    }
+  },
+  "http-permission": {
+    "list": {
+      "result": "permission",
+      "httpRequestCount": 1,
+      "decodedResponseBytes": 52,
+      "calls": [
+        {"method": "POST", "target": "/graphql", "status": 403, "decodedResponseBytes": 52, "quota": {"resource": "graphql", "used": 5000, "remaining": 0, "limit": 5000, "reset": 1791594000}, "query": "listing-2", "variables": {"searchQuery": "is:pr is:open author:@me archived:false sort:updated-desc"}}
+      ]
+    }
+  },
+  "graphql-permission": {
+    "list": {
+      "result": "graphql-permission",
+      "httpRequestCount": 1,
+      "decodedResponseBytes": 75,
+      "calls": [
+        {"method": "POST", "target": "/graphql", "status": 200, "decodedResponseBytes": 75, "quota": {"resource": "graphql", "used": 2, "remaining": 4998, "limit": 5000, "reset": 1791594000}, "query": "listing-2", "variables": {"searchQuery": "is:pr is:open author:@me archived:false sort:updated-desc"}}
+      ]
+    }
+  },
+  "primary-throttle": {
+    "list": {
+      "result": "primary-limit",
+      "httpRequestCount": 1,
+      "decodedResponseBytes": 99,
+      "calls": [
+        {"method": "POST", "target": "/graphql", "status": 200, "decodedResponseBytes": 99, "quota": {"resource": "graphql", "used": 5000, "remaining": 0, "limit": 5000, "reset": 1791594000}, "query": "listing-2", "variables": {"searchQuery": "is:pr is:open author:@me archived:false sort:updated-desc"}}
+      ]
+    },
+    "deferred": {
+      "result": "primary-limit",
+      "httpRequestCount": 0,
+      "decodedResponseBytes": 0,
+      "calls": []
+    }
+  },
+  "secondary-throttle": {
+    "list": {
+      "result": "secondary-limit",
+      "httpRequestCount": 1,
+      "decodedResponseBytes": 55,
+      "calls": [
+        {"method": "POST", "target": "/graphql", "status": 429, "decodedResponseBytes": 55, "quota": {"resource": "graphql", "used": 2, "remaining": 4998, "limit": 5000, "reset": 1791594000}, "query": "listing-2", "variables": {"searchQuery": "is:pr is:open author:@me archived:false sort:updated-desc"}}
+      ]
+    },
+    "deferred": {
+      "result": "secondary-limit",
+      "httpRequestCount": 0,
+      "decodedResponseBytes": 0,
+      "calls": []
+    }
+  },
+  "cancel-in-flight": {
+    "list": {
+      "result": "cancelled",
+      "httpRequestCount": 1,
+      "decodedResponseBytes": 603,
+      "calls": [
+        {"method": "POST", "target": "/graphql", "status": 200, "decodedResponseBytes": 603, "quota": {"resource": "graphql", "used": 2, "remaining": 4998, "limit": 5000, "reset": 1791594000}, "query": "listing-2", "variables": {"searchQuery": "is:pr is:open author:@me archived:false sort:updated-desc"}}
+      ]
+    }
+  },
+  "account-switch-in-flight": {
+    "list": {
+      "result": "cancelled",
+      "httpRequestCount": 1,
+      "decodedResponseBytes": 573,
+      "calls": [
+        {"method": "POST", "target": "/graphql", "status": 200, "decodedResponseBytes": 573, "quota": {"resource": "graphql", "used": 2, "remaining": 4998, "limit": 5000, "reset": 1791594000}, "query": "listing-2", "variables": {"searchQuery": "is:pr is:open author:@me archived:false sort:updated-desc"}}
+      ]
+    },
+    "reload": {
+      "result": "replacement",
+      "httpRequestCount": 1,
+      "decodedResponseBytes": 580,
+      "calls": [
+        {"method": "POST", "target": "/graphql", "status": 200, "decodedResponseBytes": 580, "quota": {"resource": "graphql", "used": 2, "remaining": 4998, "limit": 5000, "reset": 1791594000}, "query": "listing-2", "variables": {"searchQuery": "is:pr is:open author:@me archived:false sort:updated-desc"}}
+      ]
+    }
+  }
+}

@@ -1,0 +1,17 @@
+query PRViewer($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      headRefOid
+      reviewThreads(first: 8) {
+        nodes {
+          isResolved
+          isOutdated
+          path
+          comments(last: 4) {
+            nodes { url bodyText createdAt author { login avatarUrl(size: 56) } }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,365 @@
+{
+  "bulk-first": {
+    "data": {
+      "search": {
+        "nodes": [
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 1, "title": "Fixture PR 1", "url": "https://github.com/fixture/project/pull/1", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "PENDING"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 2, "title": "Fixture PR 2", "url": "https://github.com/fixture/project/pull/2", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 3, "title": "Fixture PR 3", "url": "https://github.com/fixture/project/pull/3", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 4, "title": "Fixture PR 4", "url": "https://github.com/fixture/project/pull/4", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 5, "title": "Fixture PR 5", "url": "https://github.com/fixture/project/pull/5", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 6, "title": "Fixture PR 6", "url": "https://github.com/fixture/project/pull/6", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 7, "title": "Fixture PR 7", "url": "https://github.com/fixture/project/pull/7", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 8, "title": "Fixture PR 8", "url": "https://github.com/fixture/project/pull/8", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 9, "title": "Fixture PR 9", "url": "https://github.com/fixture/project/pull/9", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 10, "title": "Fixture PR 10", "url": "https://github.com/fixture/project/pull/10", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 11, "title": "Fixture PR 11", "url": "https://github.com/fixture/project/pull/11", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 12, "title": "Fixture PR 12", "url": "https://github.com/fixture/project/pull/12", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 13, "title": "Fixture PR 13", "url": "https://github.com/fixture/project/pull/13", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 14, "title": "Fixture PR 14", "url": "https://github.com/fixture/project/pull/14", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 15, "title": "Fixture PR 15", "url": "https://github.com/fixture/project/pull/15", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 16, "title": "Fixture PR 16", "url": "https://github.com/fixture/project/pull/16", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 17, "title": "Fixture PR 17", "url": "https://github.com/fixture/project/pull/17", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 18, "title": "Fixture PR 18", "url": "https://github.com/fixture/project/pull/18", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 19, "title": "Fixture PR 19", "url": "https://github.com/fixture/project/pull/19", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 20, "title": "Fixture PR 20", "url": "https://github.com/fixture/project/pull/20", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 21, "title": "Fixture PR 21", "url": "https://github.com/fixture/project/pull/21", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 22, "title": "Fixture PR 22", "url": "https://github.com/fixture/project/pull/22", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 23, "title": "Fixture PR 23", "url": "https://github.com/fixture/project/pull/23", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 24, "title": "Fixture PR 24", "url": "https://github.com/fixture/project/pull/24", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 25, "title": "Fixture PR 25", "url": "https://github.com/fixture/project/pull/25", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 26, "title": "Fixture PR 26", "url": "https://github.com/fixture/project/pull/26", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 27, "title": "Fixture PR 27", "url": "https://github.com/fixture/project/pull/27", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 28, "title": "Fixture PR 28", "url": "https://github.com/fixture/project/pull/28", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 29, "title": "Fixture PR 29", "url": "https://github.com/fixture/project/pull/29", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 30, "title": "Fixture PR 30", "url": "https://github.com/fixture/project/pull/30", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 31, "title": "Fixture PR 31", "url": "https://github.com/fixture/project/pull/31", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 32, "title": "Fixture PR 32", "url": "https://github.com/fixture/project/pull/32", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 33, "title": "Fixture PR 33", "url": "https://github.com/fixture/project/pull/33", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 34, "title": "Fixture PR 34", "url": "https://github.com/fixture/project/pull/34", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 35, "title": "Fixture PR 35", "url": "https://github.com/fixture/project/pull/35", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 36, "title": "Fixture PR 36", "url": "https://github.com/fixture/project/pull/36", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 37, "title": "Fixture PR 37", "url": "https://github.com/fixture/project/pull/37", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 38, "title": "Fixture PR 38", "url": "https://github.com/fixture/project/pull/38", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 39, "title": "Fixture PR 39", "url": "https://github.com/fixture/project/pull/39", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 40, "title": "Fixture PR 40", "url": "https://github.com/fixture/project/pull/40", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 41, "title": "Fixture PR 41", "url": "https://github.com/fixture/project/pull/41", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 42, "title": "Fixture PR 42", "url": "https://github.com/fixture/project/pull/42", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 43, "title": "Fixture PR 43", "url": "https://github.com/fixture/project/pull/43", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 44, "title": "Fixture PR 44", "url": "https://github.com/fixture/project/pull/44", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 45, "title": "Fixture PR 45", "url": "https://github.com/fixture/project/pull/45", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 46, "title": "Fixture PR 46", "url": "https://github.com/fixture/project/pull/46", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 47, "title": "Fixture PR 47", "url": "https://github.com/fixture/project/pull/47", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 48, "title": "Fixture PR 48", "url": "https://github.com/fixture/project/pull/48", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 49, "title": "Fixture PR 49", "url": "https://github.com/fixture/project/pull/49", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 50, "title": "Fixture PR 50", "url": "https://github.com/fixture/project/pull/50", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}}
+        ],
+        "pageInfo": {"hasNextPage": true, "endCursor": "search-next"},
+        "issueCount": 100
+      }
+    }
+  },
+  "bulk-last": {
+    "data": {
+      "search": {
+        "nodes": [
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 51, "title": "Fixture PR 51", "url": "https://github.com/fixture/project/pull/51", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 52, "title": "Fixture PR 52", "url": "https://github.com/fixture/project/pull/52", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 53, "title": "Fixture PR 53", "url": "https://github.com/fixture/project/pull/53", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 54, "title": "Fixture PR 54", "url": "https://github.com/fixture/project/pull/54", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 55, "title": "Fixture PR 55", "url": "https://github.com/fixture/project/pull/55", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 56, "title": "Fixture PR 56", "url": "https://github.com/fixture/project/pull/56", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 57, "title": "Fixture PR 57", "url": "https://github.com/fixture/project/pull/57", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 58, "title": "Fixture PR 58", "url": "https://github.com/fixture/project/pull/58", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 59, "title": "Fixture PR 59", "url": "https://github.com/fixture/project/pull/59", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 60, "title": "Fixture PR 60", "url": "https://github.com/fixture/project/pull/60", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 61, "title": "Fixture PR 61", "url": "https://github.com/fixture/project/pull/61", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 62, "title": "Fixture PR 62", "url": "https://github.com/fixture/project/pull/62", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 63, "title": "Fixture PR 63", "url": "https://github.com/fixture/project/pull/63", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 64, "title": "Fixture PR 64", "url": "https://github.com/fixture/project/pull/64", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 65, "title": "Fixture PR 65", "url": "https://github.com/fixture/project/pull/65", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 66, "title": "Fixture PR 66", "url": "https://github.com/fixture/project/pull/66", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 67, "title": "Fixture PR 67", "url": "https://github.com/fixture/project/pull/67", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 68, "title": "Fixture PR 68", "url": "https://github.com/fixture/project/pull/68", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 69, "title": "Fixture PR 69", "url": "https://github.com/fixture/project/pull/69", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 70, "title": "Fixture PR 70", "url": "https://github.com/fixture/project/pull/70", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 71, "title": "Fixture PR 71", "url": "https://github.com/fixture/project/pull/71", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 72, "title": "Fixture PR 72", "url": "https://github.com/fixture/project/pull/72", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 73, "title": "Fixture PR 73", "url": "https://github.com/fixture/project/pull/73", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 74, "title": "Fixture PR 74", "url": "https://github.com/fixture/project/pull/74", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 75, "title": "Fixture PR 75", "url": "https://github.com/fixture/project/pull/75", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 76, "title": "Fixture PR 76", "url": "https://github.com/fixture/project/pull/76", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 77, "title": "Fixture PR 77", "url": "https://github.com/fixture/project/pull/77", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 78, "title": "Fixture PR 78", "url": "https://github.com/fixture/project/pull/78", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 79, "title": "Fixture PR 79", "url": "https://github.com/fixture/project/pull/79", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 80, "title": "Fixture PR 80", "url": "https://github.com/fixture/project/pull/80", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 81, "title": "Fixture PR 81", "url": "https://github.com/fixture/project/pull/81", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 82, "title": "Fixture PR 82", "url": "https://github.com/fixture/project/pull/82", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 83, "title": "Fixture PR 83", "url": "https://github.com/fixture/project/pull/83", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 84, "title": "Fixture PR 84", "url": "https://github.com/fixture/project/pull/84", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 85, "title": "Fixture PR 85", "url": "https://github.com/fixture/project/pull/85", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 86, "title": "Fixture PR 86", "url": "https://github.com/fixture/project/pull/86", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 87, "title": "Fixture PR 87", "url": "https://github.com/fixture/project/pull/87", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 88, "title": "Fixture PR 88", "url": "https://github.com/fixture/project/pull/88", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 89, "title": "Fixture PR 89", "url": "https://github.com/fixture/project/pull/89", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 90, "title": "Fixture PR 90", "url": "https://github.com/fixture/project/pull/90", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 91, "title": "Fixture PR 91", "url": "https://github.com/fixture/project/pull/91", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 92, "title": "Fixture PR 92", "url": "https://github.com/fixture/project/pull/92", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 93, "title": "Fixture PR 93", "url": "https://github.com/fixture/project/pull/93", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 94, "title": "Fixture PR 94", "url": "https://github.com/fixture/project/pull/94", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 95, "title": "Fixture PR 95", "url": "https://github.com/fixture/project/pull/95", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 96, "title": "Fixture PR 96", "url": "https://github.com/fixture/project/pull/96", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 97, "title": "Fixture PR 97", "url": "https://github.com/fixture/project/pull/97", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 98, "title": "Fixture PR 98", "url": "https://github.com/fixture/project/pull/98", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 99, "title": "Fixture PR 99", "url": "https://github.com/fixture/project/pull/99", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 100, "title": "Fixture PR 100", "url": "https://github.com/fixture/project/pull/100", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}}
+        ],
+        "pageInfo": {"hasNextPage": false},
+        "issueCount": 100
+      }
+    }
+  },
+  "global-authored": {
+    "data": {
+      "search": {
+        "nodes": [
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 1, "title": "Fixture PR 1", "url": "https://github.com/fixture/project/pull/1", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "commits": {"nodes": [{"commit": {"oid": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "statusCheckRollup": {"state": "PENDING"}}}]}, "author": {"login": "fixture-author"}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "elsewhere/library"}, "number": 1, "title": "Fixture PR 1", "url": "https://github.com/elsewhere/library/pull/1", "isDraft": true, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "CONFLICTING", "reviewDecision": "APPROVED", "headRefOid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "commits": {"nodes": [{"commit": {"oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "statusCheckRollup": {"state": "SUCCESS"}}}]}}
+        ],
+        "pageInfo": {"hasNextPage": false},
+        "issueCount": 2
+      }
+    }
+  },
+  "review-checks": {
+    "data": {
+      "search": {
+        "nodes": [
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "elsewhere/library"}, "number": 2, "title": "Fixture PR 2", "url": "https://github.com/elsewhere/library/pull/2", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "CHANGES_REQUESTED", "headRefOid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "commits": {"nodes": [{"commit": {"oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "statusCheckRollup": {"state": "FAILURE"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "elsewhere/library"}, "number": 3, "title": "Fixture PR 3", "url": "https://github.com/elsewhere/library/pull/3", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": null}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "elsewhere/library"}, "number": 4, "title": "Fixture PR 4", "url": "https://github.com/elsewhere/library/pull/4", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "elsewhere/library"}, "number": 5, "title": "Fixture PR 5", "url": "https://github.com/elsewhere/library/pull/5", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "commits": {"nodes": [{"commit": {"oid": "cccccccccccccccccccccccccccccccccccccccc", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "elsewhere/library"}, "number": 6, "title": "Fixture PR 6", "url": "https://github.com/elsewhere/library/pull/6", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "invalid", "commits": {"nodes": [{"commit": {"oid": "invalid", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "elsewhere/library"}, "number": 7, "title": "Fixture PR 7", "url": "https://github.com/elsewhere/library/pull/7", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "commits": {"nodes": [{"commit": {"oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "elsewhere/library"}, "number": 8, "title": "Fixture PR 8", "url": "https://github.com/elsewhere/library/pull/8", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": null},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "elsewhere/library"}, "number": 9, "title": "Fixture PR 9", "url": "https://github.com/elsewhere/library/pull/9", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": null, "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}}
+        ],
+        "pageInfo": {"hasNextPage": false},
+        "issueCount": 8
+      }
+    },
+    "errors": [
+      {"type": "FORBIDDEN", "message": "Checks restricted", "path": ["search", "nodes", 5, "commits", "nodes", 0, "commit", "statusCheckRollup"]}
+    ]
+  },
+  "observed-first": {
+    "data": {
+      "search": {
+        "nodes": [
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 1, "title": "Fixture PR 1", "url": "https://github.com/fixture/project/pull/1", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "PENDING"}}}]}},
+          null,
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/another"}, "number": 2, "title": "Fixture PR 2", "url": "https://github.com/fixture/another/pull/2", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}}
+        ],
+        "pageInfo": {"hasNextPage": true, "endCursor": "observed-next"},
+        "issueCount": 5
+      }
+    },
+    "errors": [
+      {"type": "FORBIDDEN", "message": "Row restricted", "path": ["search", "nodes", 1]}
+    ]
+  },
+  "observed-last": {
+    "data": {
+      "search": {
+        "nodes": [
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "Fixture/PROJECT"}, "number": 1, "title": "Duplicate row", "url": "https://github.com/Fixture/PROJECT/pull/1", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "cccccccccccccccccccccccccccccccccccccccc", "commits": {"nodes": [{"commit": {"oid": "cccccccccccccccccccccccccccccccccccccccc", "statusCheckRollup": {"state": "FAILURE"}}}]}},
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 10, "title": "Fixture PR 10", "url": "https://github.com/fixture/project/pull/10", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+          {"__typename": "Issue"}
+        ],
+        "pageInfo": {"hasNextPage": false},
+        "issueCount": 5
+      }
+    },
+    "errors": [
+      {"type": "FORBIDDEN", "message": "Head restricted", "path": ["search", "nodes", 1, "headRefOid"]}
+    ]
+  },
+  "empty": {
+    "data": {
+      "search": {
+        "nodes": [],
+        "pageInfo": {"hasNextPage": false},
+        "issueCount": 0
+      }
+    }
+  },
+  "repeated-first": {
+    "data": {
+      "search": {
+        "nodes": [
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 1, "title": "Fixture PR 1", "url": "https://github.com/fixture/project/pull/1", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}}
+        ],
+        "pageInfo": {"hasNextPage": true, "endCursor": "repeated"},
+        "issueCount": 2
+      }
+    }
+  },
+  "repeated-last": {
+    "data": {
+      "search": {
+        "nodes": [
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 2, "title": "Fixture PR 2", "url": "https://github.com/fixture/project/pull/2", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}}
+        ],
+        "pageInfo": {"hasNextPage": true, "endCursor": "repeated"},
+        "issueCount": 2
+      }
+    }
+  },
+  "missing-cursor": {
+    "data": {
+      "search": {
+        "nodes": [
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 1, "title": "Fixture PR 1", "url": "https://github.com/fixture/project/pull/1", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}}
+        ],
+        "pageInfo": {"hasNextPage": true},
+        "issueCount": 2
+      }
+    }
+  },
+  "cap-boundary": {
+    "data": {
+      "search": {
+        "nodes": [
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 1, "title": "Fixture PR 1", "url": "https://github.com/fixture/project/pull/1", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "PENDING"}}}]}}
+        ],
+        "pageInfo": {"hasNextPage": false},
+        "issueCount": 1000
+      }
+    }
+  },
+  "over-cap": {
+    "data": {
+      "search": {
+        "nodes": [
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 1, "title": "Fixture PR 1", "url": "https://github.com/fixture/project/pull/1", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}}
+        ],
+        "pageInfo": {"hasNextPage": true, "endCursor": "too-many"},
+        "issueCount": 1001
+      }
+    }
+  },
+  "unscoped-null": {
+    "data": {
+      "search": {
+        "nodes": [null],
+        "pageInfo": {"hasNextPage": false},
+        "issueCount": 1
+      }
+    }
+  },
+  "inconsistent-denial": {
+    "data": {
+      "search": {
+        "nodes": [
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 1, "title": "Fixture PR 1", "url": "https://github.com/fixture/project/pull/1", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "SUCCESS"}}}]}}
+        ],
+        "pageInfo": {"hasNextPage": false},
+        "issueCount": 1
+      }
+    },
+    "errors": [
+      {"type": "FORBIDDEN", "message": "Row restricted", "path": ["search", "nodes", 0]}
+    ]
+  },
+  "permission": {"message": "Resource not accessible by integration"},
+  "graphql-permission": {
+    "data": null,
+    "errors": [
+      {"type": "FORBIDDEN", "message": "Search restricted"}
+    ]
+  },
+  "primary-limit": {
+    "data": null,
+    "errors": [
+      {"extensions": {"code": "RATE_LIMITED"}, "message": "Fixture quota exhausted"}
+    ]
+  },
+  "secondary-limit": {"message": "You have exceeded a secondary rate limit."},
+  "old-account": {
+    "data": {
+      "search": {
+        "nodes": [
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 1, "title": "Fixture PR 1", "url": "https://github.com/fixture/project/pull/1", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "PENDING"}}}]}}
+        ],
+        "pageInfo": {"hasNextPage": true, "endCursor": "old-account-next"},
+        "issueCount": 2
+      }
+    }
+  },
+  "replacement-account": {
+    "data": {
+      "search": {
+        "nodes": [
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "elsewhere/library"}, "number": 20, "title": "Fixture PR 20", "url": "https://github.com/elsewhere/library/pull/20", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "cccccccccccccccccccccccccccccccccccccccc", "commits": {"nodes": [{"commit": {"oid": "cccccccccccccccccccccccccccccccccccccccc", "statusCheckRollup": {"state": "SUCCESS"}}}]}}
+        ],
+        "pageInfo": {"hasNextPage": false},
+        "issueCount": 1
+      }
+    }
+  },
+  "one-pending": {
+    "data": {
+      "search": {
+        "nodes": [
+          {"__typename": "PullRequest", "repository": {"nameWithOwner": "fixture/project"}, "number": 1, "title": "Fixture PR 1", "url": "https://github.com/fixture/project/pull/1", "isDraft": false, "createdAt": "2026-10-10T00:00:00Z", "updatedAt": "2026-10-10T00:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "commits": {"nodes": [{"commit": {"oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "statusCheckRollup": {"state": "PENDING"}}}]}}
+        ],
+        "pageInfo": {"hasNextPage": false},
+        "issueCount": 1
+      }
+    }
+  },
+  "external-check-runs": {
+    "check_runs": []
+  },
+  "external-status": {
+    "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "statuses": [
+      {"context": "External CI", "state": "failure", "target_url": "https://ci.example.test/build/2", "description": "Fixture external status"}
+    ]
+  },
+  "confirm-external-head": {
+    "data": {
+      "repository": {
+        "pullRequest": {"headRefOid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}
+      }
+    }
+  },
+  "comments-current": {
+    "data": {
+      "repository": {
+        "pullRequest": {
+          "headRefOid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "reviewThreads": {
+            "nodes": [
+              {"isResolved": false, "isOutdated": false, "path": "Sources/File.swift", "comments": {"nodes": [{"url": "https://github.com/elsewhere/library/pull/2#fixture-comment", "bodyText": "Fixture comment", "createdAt": "2026-10-10T00:00:00Z", "author": {"login": "fixture-reviewer"}}]}}
+            ]
+          }
+        }
+      }
+    }
+  },
+  "comments-changed": {
+    "data": {
+      "repository": {
+        "pullRequest": {
+          "headRefOid": "cccccccccccccccccccccccccccccccccccccccc",
+          "reviewThreads": {
+            "nodes": [
+              {"isResolved": false, "isOutdated": false, "path": "Sources/File.swift", "comments": {"nodes": [{"url": "https://github.com/elsewhere/library/pull/2#fixture-comment", "bodyText": "Fixture comment", "createdAt": "2026-10-10T00:00:00Z", "author": {"login": "fixture-reviewer"}}]}}
+            ]
+          }
+        }
+      }
+    }
+  }
+}
