@@ -152,7 +152,8 @@ actor BackendXPCClient {
     private func validate(_ result: BackendXPCResult, for operation: BackendXPCOperation) throws {
         switch (operation, result) {
         case (.subscribe(let scope, _), .subscribed(let subscription)) where subscription.checkpoint.scope == scope: return
-        case (.next, .delivery), (.refresh, .acknowledged), (.unsubscribe, .acknowledged), (.cancel, .acknowledged): return
+        case (.next, .delivery), (.refresh, .acknowledged), (.unsubscribe, .acknowledged), (.cancel, .acknowledged),
+             (.retireAccount, .acknowledged): return
         case (.read(let read, let expected), .read(let value, let generation)):
             guard generation == expected else { throw BackendXPCFailure.staleGeneration }
             guard read.accepts(value) else { throw BackendXPCFailure.invalidMessage }

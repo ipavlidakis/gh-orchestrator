@@ -88,7 +88,10 @@ let project = Project(
                 "XPCSigningTeamIdentifier": "$(DEVELOPMENT_TEAM)",
                 "XPCTransportProof": "$(GH_XPC_PROOF_SWIFT_FLAG)"
             ]),
-            sources: ["App/Sources/**", "XPC/Shared/**", "Tests/XPCTransportProof/**"],
+            sources: [
+                "App/Sources/**", "XPC/Shared/**", "Tests/XPCTransportProof/**",
+                "XPC/Service/BackendXPCEndpoint.swift", "XPC/Service/BackendXPCServiceRuntime.swift"
+            ],
             resources: ["App/Resources/**"],
             dependencies: [
                 .package(product: "GHOrchestratorCore"),
@@ -120,6 +123,7 @@ let project = Project(
                 "XPCService": ["ServiceType": "Application"]
             ]),
             sources: ["XPC/Service/**", "XPC/Shared/**"],
+            dependencies: [.package(product: "GitHubCore")],
             settings: .settings(
                 base: [
                     "CURRENT_PROJECT_VERSION": "1",

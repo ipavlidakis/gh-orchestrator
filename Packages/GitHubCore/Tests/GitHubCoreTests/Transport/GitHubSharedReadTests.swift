@@ -293,11 +293,94 @@ final class GitHubSharedReadTests: XCTestCase {
         ])
     }
 
+    func testCredentialLeaseReconnectReusesValidatorsWithoutJoiningRetiredWork() async throws {
+        let transport = GitHubReadFixture.GatedTransport()
+        let metrics = GitHubAPIFixture.RecordingMetrics()
+        let credentials = LeasedCredentials()
+        let account = UUID()
+        credentials.install(token: "first-token", account: account)
+        defer { Task { await transport.close() } }
+        let client = fixture.client(transport, metrics: metrics, credentialSource: credentials)
+        let oldClient = try await client.authenticatedSessionClient()
+
+        let seed = Task { try await self.user(oldClient) }
+        try await fixture.eventually { await transport.requests.count == 1 }
+        try await transport.complete(0, with: reply(login: "cached", etag: "live"))
+        let seeded = try await seed.value
+        XCTAssertEqual(seeded.login, "cached")
+
+        let retired = Task { try await self.user(oldClient) }
+        try await fixture.eventually { await transport.requests.count == 2 }
+        credentials.install(token: "first-token", account: account)
+        let replacement = Task { try await self.user(client) }
+        try await fixture.eventually { await transport.requests.count == 3 }
+        let revalidation = await transport.requests[2]
+        XCTAssertEqual(revalidation.value(forHTTPHeaderField: "If-None-Match"), #""live""#)
+        try await transport.complete(2, with: .init(statusCode: 304))
+        let restored = try await replacement.value
+        XCTAssertEqual(restored, seeded)
+
+        try await transport.complete(1, with: reply(login: "outdated", etag: "outdated"))
+        do {
+            _ = try await retired.value
+            XCTFail("The retired lease published its response.")
+        } catch is CancellationError {}
+        do {
+            _ = try await user(oldClient)
+            XCTFail("The retired client started a new request.")
+        } catch is CancellationError {}
+        let beforeRetirement = await metrics.records
+        XCTAssertEqual(beforeRetirement.map(\.statusCode), [200, 304])
+        XCTAssertTrue(beforeRetirement.allSatisfy(\.isFromCurrentSession))
+
+        let nextAccount = UUID()
+        credentials.install(token: "second-token", account: nextAccount)
+        await client.retireAuthenticatedSession(cacheIdentity: account)
+        let fresh = Task { try await self.user(client) }
+        try await fixture.eventually { await transport.requests.count == 4 }
+        let accountRequest = await transport.requests[3]
+        XCTAssertNil(accountRequest.value(forHTTPHeaderField: "If-None-Match"))
+        XCTAssertEqual(accountRequest.value(forHTTPHeaderField: "Authorization"), "Bearer second-token")
+        try await transport.complete(3, with: reply(login: "next", etag: "next"))
+        _ = try await fresh.value
+        await client.retireAuthenticatedSession(cacheIdentity: account)
+        let records = await metrics.records
+        XCTAssertEqual(records.map(\.isFromCurrentSession), [false, false, true])
+    }
+
     private func user(_ client: GitHubClient) async throws -> GitHubReadFixture.User {
         try await client.api.get("/user", operation: "authenticatedUser")
     }
 
     private func reply(login: String, etag: String) -> GitHubAPIFixture.Transport.Reply {
         .init(data: Data(#"{"login":"\#(login)"}"#.utf8), headers: ["ETag": "\"\(etag)\""])
+    }
+
+    private final class LeasedCredentials: GitHubCredentialSource, @unchecked Sendable {
+        private let lock = NSLock()
+        private var current: (id: UUID, snapshot: GitHubCredentialSnapshot)?
+
+        func install(token: String, account: UUID) {
+            let id = UUID()
+            let lease = GitHubCredentialSnapshot.Lease { [weak self] in
+                self?.isCurrent(id) == true
+            }
+            let session = GitHubSession(accessToken: token, tokenType: "Bearer")
+            lock.withLock {
+                current = (id, GitHubCredentialSnapshot(session: session, cacheIdentity: account, lease: lease))
+            }
+        }
+
+        func loadSession() throws -> GitHubSession? {
+            lock.withLock { current?.snapshot.session }
+        }
+
+        func loadCredentialSnapshot() throws -> GitHubCredentialSnapshot? {
+            lock.withLock { current?.snapshot }
+        }
+
+        private func isCurrent(_ id: UUID) -> Bool {
+            lock.withLock { current?.id == id }
+        }
     }
 }

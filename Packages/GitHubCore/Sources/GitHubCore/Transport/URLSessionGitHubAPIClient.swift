@@ -90,7 +90,9 @@ struct URLSessionGitHubAPIClient: GitHubAPIClient {
             credentials = try await readCredentials()
         }
         let request = try graphQLRequest(query: query, variables: variables, session: credentials.session)
-        let response = try await executor.send(request, operation: operation, issuingSession: credentials.diagnosticSession)
+        let response = try await executor.send(
+            request, operation: operation, issuingSession: credentials.diagnosticSession, credentialLease: credentials.lease
+        )
         let data = try executor.validatedData(from: response, graphQL: true)
         let result: (data: Response, errors: [GraphQLError]) = try graphQLResult(
             from: data, confirmingWrite: confirmingWrite, accepting: { _ in false }
@@ -151,7 +153,7 @@ struct URLSessionGitHubAPIClient: GitHubAPIClient {
     func rerunWorkflowJob(repository: GitHubRepository, jobID: Int) async throws {
         let credentials: GitHubReadCoordinator.Credentials
         if let pinnedCredentials {
-            try await reads.checkCurrent(pinnedCredentials.scope)
+            try await reads.checkCurrent(pinnedCredentials.scope, lease: pinnedCredentials.lease)
             guard try credentialSource.loadSession() == pinnedCredentials.session else {
                 throw CancellationError()
             }
@@ -167,7 +169,8 @@ struct URLSessionGitHubAPIClient: GitHubAPIClient {
         )
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         _ = try await executor.data(
-            for: request, operation: "rerunWorkflowJob", issuingSession: credentials.diagnosticSession
+            for: request, operation: "rerunWorkflowJob", issuingSession: credentials.diagnosticSession,
+            credentialLease: credentials.lease
         )
     }
 
@@ -192,7 +195,8 @@ struct URLSessionGitHubAPIClient: GitHubAPIClient {
         let credentials = try await readCredentials()
         let request = authenticatedRequest(url: endpointURL(path: path), method: "GET", session: credentials.session)
         return try await executor.response(
-            for: request, operation: "confirmActionsRetryRun", issuingSession: credentials.diagnosticSession
+            for: request, operation: "confirmActionsRetryRun", issuingSession: credentials.diagnosticSession,
+            credentialLease: credentials.lease
         )
     }
 
@@ -204,7 +208,8 @@ struct URLSessionGitHubAPIClient: GitHubAPIClient {
         )
         do {
             let response = try await executor.send(
-                request, operation: "rerunFailedActionsJobs", issuingSession: credentials.diagnosticSession
+                request, operation: "rerunFailedActionsJobs", issuingSession: credentials.diagnosticSession,
+                credentialLease: credentials.lease
             )
             guard response.http.statusCode != 201 else { return }
             _ = try executor.validatedData(from: response)
@@ -254,7 +259,9 @@ struct URLSessionGitHubAPIClient: GitHubAPIClient {
     }
 
     func checkPinnedRead() async throws {
-        if let pinnedCredentials { try await reads.checkCurrent(pinnedCredentials.scope) }
+        if let pinnedCredentials {
+            try await reads.checkCurrent(pinnedCredentials.scope, lease: pinnedCredentials.lease)
+        }
     }
 
     func invalidateAuthenticatedReads(matching matches: @Sendable (GitHubReadCoordinator.Key) -> Bool) async {

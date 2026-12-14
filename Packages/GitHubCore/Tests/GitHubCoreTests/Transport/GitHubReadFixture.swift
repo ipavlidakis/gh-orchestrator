@@ -14,11 +14,12 @@ struct GitHubReadFixture {
         _ transport: any GitHubHTTPTransport,
         policy: GitHubReadPolicy = .standard,
         metrics: (any GitHubRequestMetricsRecording)? = nil,
-        sleep: (@Sendable (Duration) async throws -> Void)? = nil
+        sleep: (@Sendable (Duration) async throws -> Void)? = nil,
+        credentialSource: (any GitHubCredentialSource)? = nil
     ) -> GitHubClient {
         GitHubClient(
             transport: transport,
-            credentialSource: credentials,
+            credentialSource: credentialSource ?? credentials,
             apiBaseURL: URL(string: "https://api.example.test")!,
             graphQLURL: URL(string: "https://api.example.test/graphql")!,
             now: clock.now,

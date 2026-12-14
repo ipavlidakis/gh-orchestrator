@@ -130,6 +130,11 @@ final class XPCServiceSession: Sendable {
         }
     }
 
+    func material(for generation: UUID) throws -> XPCSessionMaterial {
+        try Task.checkCancellation()
+        return try state.withLock { try session(in: $0, generation: generation) }
+    }
+
     private func session(in state: State, generation: UUID) throws -> XPCSessionMaterial {
         guard case .installed(let current) = state.phase, current.generation == generation else {
             throw CancellationError()

@@ -4,14 +4,19 @@ import FoundationNetworking
 #endif
 
 actor GitHubReadCoordinator {
+    private enum SessionIdentity: Equatable {
+        case legacy(GitHubSession)
+        case opaque(UUID)
+    }
+
     private let executor: GitHubRequestExecutor
     private let policy: GitHubReadPolicy
     private let sleep: @Sendable (Duration) async throws -> Void
     private var cache: GitHubConditionalReadCache
-    private var session: GitHubSession?
+    private var sessionIdentity: SessionIdentity?
     private var diagnosticSession = GitHubRequestRecord.Session()
     private var generations: [GitHubReadPolicy.Scope: UInt64] = [:]
-    private var flights: [Key: Flight] = [:]
+    private var flights: [FlightKey: Flight] = [:]
     private var throttles: [ThrottleKey: GitHubRateLimitError] = [:]
 
     var pendingSubscriberCount: Int {
@@ -31,12 +36,19 @@ actor GitHubReadCoordinator {
 
     func pin(_ source: any GitHubCredentialSource) throws -> Credentials {
         try Task.checkCancellation()
-        let current = try source.loadSession()
-        if current != session {
-            _ = activateSession(current)
+        let current = try source.loadCredentialSnapshot()
+        try current?.lease?.checkCurrent()
+        let identity = current.map { snapshot in
+            snapshot.cacheIdentity.map(SessionIdentity.opaque) ?? .legacy(snapshot.session)
+        }
+        if identity != sessionIdentity {
+            _ = activateSession(identity)
         }
         guard let current else { throw GitHubAPIClientError.missingSession }
-        return Credentials(session: current, scope: scope(for: .authenticated), diagnosticSession: diagnosticSession)
+        return Credentials(
+            session: current.session, scope: scope(for: .authenticated),
+            diagnosticSession: diagnosticSession, lease: current.lease
+        )
     }
 
     func replaceSession(
@@ -45,13 +57,18 @@ actor GitHubReadCoordinator {
     ) throws -> UInt64 {
         try Task.checkCancellation()
         try persist(session)
-        return activateSession(session)
+        return activateSession(session.map(SessionIdentity.legacy))
     }
 
-    private func activateSession(_ session: GitHubSession?) -> UInt64 {
+    func retireSession(cacheIdentity: UUID) -> UInt64? {
+        guard sessionIdentity == .opaque(cacheIdentity) else { return nil }
+        return activateSession(nil)
+    }
+
+    private func activateSession(_ identity: SessionIdentity?) -> UInt64 {
         diagnosticSession.retire()
         diagnosticSession = GitHubRequestRecord.Session()
-        self.session = session
+        sessionIdentity = identity
         throttles = throttles.filter { $0.key.partition != .authenticated }
         return invalidate(.authenticated)
     }
@@ -70,7 +87,7 @@ actor GitHubReadCoordinator {
 
     private func invalidateReads(matching matches: (Key) -> Bool) {
         cache.remove(where: matches)
-        for key in flights.keys.filter(matches) {
+        for key in flights.keys.filter({ matches($0.request) }) {
             guard let flight = flights.removeValue(forKey: key) else { continue }
             flight.task.cancel()
             for subscriber in flight.subscribers.values {
@@ -87,23 +104,27 @@ actor GitHubReadCoordinator {
     ) async throws -> Data {
         let scope = credentials?.scope ?? scope(for: .publicAccess)
         let id = UUID()
-        let key = Key(request: request, operation: operation, kind: kind, scope: scope)
-        try checkCurrent(scope)
+        let key = FlightKey(
+            request: Key(request: request, operation: operation, kind: kind, scope: scope),
+            leaseID: credentials?.lease?.id
+        )
+        try checkCurrent(scope, lease: credentials?.lease)
 
         let result = await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
-                subscribe(continuation, id: id, to: key, request: request)
+                subscribe(continuation, id: id, to: key, request: request, lease: credentials?.lease)
             }
         } onCancel: {
             Task { await self.cancel(id, for: key) }
         }
-        try checkCurrent(scope)
+        try checkCurrent(scope, lease: credentials?.lease)
         return try result.get()
     }
 
-    func checkCurrent(_ scope: Scope) throws {
+    func checkCurrent(_ scope: Scope, lease: GitHubCredentialSnapshot.Lease? = nil) throws {
         try Task.checkCancellation()
         guard scope == self.scope(for: scope.partition) else { throw CancellationError() }
+        try lease?.checkCurrent()
     }
 
     private func scope(for partition: GitHubReadPolicy.Scope) -> Scope {
@@ -113,10 +134,11 @@ actor GitHubReadCoordinator {
     private func subscribe(
         _ continuation: CheckedContinuation<Result<Data, any Error>, Never>,
         id: UUID,
-        to key: Key,
-        request: URLRequest
+        to key: FlightKey,
+        request: URLRequest,
+        lease: GitHubCredentialSnapshot.Lease?
     ) {
-        guard !Task.isCancelled, key.scope == scope(for: key.scope.partition) else {
+        guard (try? checkCurrent(key.request.scope, lease: lease)) != nil else {
             continuation.resume(returning: .failure(CancellationError()))
             return
         }
@@ -125,11 +147,11 @@ actor GitHubReadCoordinator {
             return
         }
         let flightID = UUID()
-        let issuingSession = key.scope.partition == .authenticated ? diagnosticSession : nil
+        let issuingSession = key.request.scope.partition == .authenticated ? diagnosticSession : nil
         let task = Task {
             let result: Result<Data, any Error>
             do {
-                result = .success(try await fetch(request, for: key, id: flightID, issuingSession: issuingSession))
+                result = .success(try await fetch(request, for: key, id: flightID, issuingSession: issuingSession, lease: lease))
             } catch {
                 result = .failure(error)
             }
@@ -138,7 +160,7 @@ actor GitHubReadCoordinator {
         flights[key] = Flight(id: flightID, task: task, subscribers: [id: continuation])
     }
 
-    private func cancel(_ id: UUID, for key: Key) {
+    private func cancel(_ id: UUID, for key: FlightKey) {
         guard let subscriber = flights[key]?.subscribers.removeValue(forKey: id) else { return }
         if let flight = flights[key], flight.subscribers.isEmpty {
             flights.removeValue(forKey: key)
@@ -147,15 +169,17 @@ actor GitHubReadCoordinator {
         subscriber.resume(returning: .failure(CancellationError()))
     }
 
-    private func finish(_ key: Key, id: UUID, with result: Result<Data, any Error>) {
+    private func finish(_ key: FlightKey, id: UUID, with result: Result<Data, any Error>) {
         // A transport may return after its last subscriber cancelled and a new flight started.
         guard flights[key]?.id == id, let flight = flights.removeValue(forKey: key) else { return }
         for subscriber in flight.subscribers.values { subscriber.resume(returning: result) }
     }
 
     private func fetch(
-        _ request: URLRequest, for key: Key, id: UUID, issuingSession: GitHubRequestRecord.Session?
+        _ request: URLRequest, for flight: FlightKey, id: UUID, issuingSession: GitHubRequestRecord.Session?,
+        lease: GitHubCredentialSnapshot.Lease?
     ) async throws -> Data {
+        let key = flight.request
         let primary = ThrottleKey(key: key, kind: key.kind)
         let secondary = ThrottleKey(key: key, kind: nil)
         let startedAt = executor.now()
@@ -169,9 +193,12 @@ actor GitHubReadCoordinator {
         var didRetry = false
 
         while true {
-            let response = try await executor.send(request, operation: key.operation, issuingSession: issuingSession)
-            try checkCurrent(key.scope)
-            guard flights[key]?.id == id else { throw CancellationError() }
+            try checkCurrent(key.scope, lease: lease)
+            let response = try await executor.send(
+                request, operation: key.operation, issuingSession: issuingSession, credentialLease: lease
+            )
+            try checkCurrent(key.scope, lease: lease)
+            guard flights[flight]?.id == id else { throw CancellationError() }
             do {
                 return try resolve(response, for: key, previous: previous)
             } catch let GitHubAPIClientError.rateLimited(limit) {
@@ -187,7 +214,7 @@ actor GitHubReadCoordinator {
                 }
                 didRetry = true
                 if delay > 0 { try await sleep(.seconds(delay)) }
-                try checkCurrent(key.scope)
+                try checkCurrent(key.scope, lease: lease)
                 try rejectActiveThrottle(primary, secondary, now: executor.now())
             }
         }
@@ -233,6 +260,12 @@ actor GitHubReadCoordinator {
         let session: GitHubSession
         let scope: Scope
         let diagnosticSession: GitHubRequestRecord.Session
+        let lease: GitHubCredentialSnapshot.Lease?
+    }
+
+    private struct FlightKey: Hashable {
+        let request: Key
+        let leaseID: UUID?
     }
 
     struct Key: Hashable {

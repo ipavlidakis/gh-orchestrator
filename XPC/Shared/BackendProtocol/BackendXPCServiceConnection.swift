@@ -71,7 +71,7 @@ actor BackendXPCServiceConnection {
         } else {
             outcome = await state.dispatch(request, connection: id)
             // A wait can finish after the private session expires or a newer connection supersedes it.
-            if outcome.isSuccessful, let failure = await connectionFailure() {
+            if !request.operation.retiresAccount, outcome.isSuccessful, let failure = await connectionFailure() {
                 outcome = .failed(request.operation.isWrite ? .uncertain(command: request.id) : failure)
             }
         }

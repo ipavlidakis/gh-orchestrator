@@ -26,7 +26,7 @@ actor BackendXPCState {
 
     private struct InstalledConnection {
         let id: UUID
-        let session: XPCServiceSession
+        let credential: BackendXPCSessionContext
     }
 
     nonisolated let incarnation = UUID()
@@ -65,20 +65,24 @@ actor BackendXPCState {
 
     func install(
         _ installation: XPCSessionMaterial.Installation, on session: XPCServiceSession, connection: UUID
-    ) -> Bool {
+    ) async -> Bool {
         guard requiresSessionInstallation, let sequence = connections[connection], sequence > lastInstallation,
               session.install(installation) else { return false }
         if let previous = installedConnection { detach(previous.id) }
         lastInstallation = sequence
-        installedConnection = InstalledConnection(id: connection, session: session)
+        installedConnection = InstalledConnection(
+            id: connection, credential: BackendXPCSessionContext(session: session, account: installation.generation)
+        )
+        let previous = generation.account
         replaceAccountGeneration(account: installation.generation, signedIn: true)
-        return true
+        if previous != installation.generation { await runtime.retireAccount(previous) }
+        return (try? checkConnection(connection)) != nil
     }
 
     func detach(_ connection: UUID) {
         connections.removeValue(forKey: connection)
         if installedConnection?.id == connection {
-            installedConnection?.session.invalidate()
+            installedConnection?.credential.session.invalidate()
             installedConnection = nil
         }
         pendingCancellation.removeValue(forKey: connection)
@@ -232,6 +236,18 @@ actor BackendXPCState {
 
     func dispatch(_ request: BackendXPCRequest, connection: UUID) async -> BackendXPCResult {
         do {
+            if case .retireAccount(let account) = request.operation {
+                // Sign-out has already closed the credential-bearing channel. A verified
+                // cleanup connection can retire only the exact opaque account it names.
+                guard requiresSessionInstallation, let sequence = connections[connection] else { return .failed(.unavailable) }
+                if account == generation.account {
+                    if let installedConnection { detach(installedConnection.id) }
+                    lastInstallation = max(lastInstallation, sequence)
+                    replaceAccountGeneration()
+                    await runtime.retireAccount(account)
+                }
+                return .acknowledged
+            }
             try checkConnection(connection)
             switch request.operation {
             case .subscribe(let scope, let after):
@@ -270,6 +286,8 @@ actor BackendXPCState {
                 guard expected == generation else { return .failed(.staleGeneration) }
                 guard signedIn else { return .failed(.signedOut) }
                 return try await perform(request, connection: connection, generation: expected)
+            case .retireAccount:
+                return .failed(.invalidMessage)
             }
         } catch let failure as BackendXPCFailure {
             return .failed(failure)
@@ -285,7 +303,7 @@ actor BackendXPCState {
             throw BackendXPCFailure.signedOut
         }
         do {
-            try installedConnection.session.checkCurrent(generation: generation.account)
+            try installedConnection.credential.session.checkCurrent(generation: generation.account)
         } catch {
             throw BackendXPCFailure.signedOut
         }
@@ -347,7 +365,19 @@ actor BackendXPCState {
         } else {
             category = nil
         }
-        let task = Task { await run(request, generation: expected) }
+        let credential = installedConnection?.credential
+        let task = Task {
+            guard let credential else { return await run(request, generation: expected) }
+            do {
+                return try await credential.session.withSession(generation: credential.account) { _ in
+                    await BackendXPCSessionContext.$current.withValue(credential) {
+                        await self.run(request, generation: expected)
+                    }
+                }
+            } catch {
+                return .failed(request.operation.isWrite ? .uncertain(command: request.id) : .cancelled)
+            }
+        }
         requests[key] = task
         let result = await task.value
         requests.removeValue(forKey: key)
@@ -371,7 +401,7 @@ actor BackendXPCState {
                 guard read.accepts(value) else { return .failed(.invalidMessage) }
                 return .read(value, generation: expected)
             case .write(let write, _):
-                let value = try await runtime.write(write, generation: expected)
+                let value = try await runtime.write(write, id: request.id, generation: expected)
                 guard write.accepts(value) else { return .failed(.uncertain(command: request.id)) }
                 if expected == generation { try publish(.invalidation, scope: write.invalidation, generation: expected) }
                 return .written(value, generation: expected)
