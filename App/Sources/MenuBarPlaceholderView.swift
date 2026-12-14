@@ -138,6 +138,11 @@ struct MenuBarPlaceholderView: View {
                 }
                 sortMenu
                 moreMenu
+                if showsRefreshWarning, model.refreshWarningMessage == nil, let message = model.accessWarningMessage {
+                    headerIcon("exclamationmark.triangle.fill", tint: .orange)
+                        .accessibilityLabel("Some pull requests are unavailable")
+                        .help(message)
+                }
             }
 
             if showsDashboardFilters, let focused = focusedRepositoryName {
@@ -161,11 +166,11 @@ struct MenuBarPlaceholderView: View {
         return repositoryFocusTitle
     }
 
-    /// Quiet 28 pt icon button shared by the header menus.
-    private func headerIcon(_ systemImage: String, isActive: Bool = false) -> some View {
+    /// Quiet 28 pt icon shared by the header controls and status.
+    private func headerIcon(_ systemImage: String, isActive: Bool = false, tint: Color = .secondary) -> some View {
         Image(systemName: systemImage)
             .font(.system(size: 15))
-            .foregroundStyle(isActive ? Color.accentColor : Color.secondary)
+            .foregroundStyle(isActive ? Color.accentColor : tint)
             .frame(width: 28, height: 28)
             .background(isActive ? Color.accentColor.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .contentShape(Rectangle())
@@ -351,12 +356,8 @@ struct MenuBarPlaceholderView: View {
     @ViewBuilder
     private var content: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if showsRefreshWarning {
-                if let message = model.refreshWarningMessage {
-                    RefreshWarningBanner(title: "Refresh failed", message: "Showing the last loaded dashboard state. \(message)")
-                } else if let message = model.accessWarningMessage {
-                    RefreshWarningBanner(title: "Some pull requests are unavailable", message: message)
-                }
+            if showsRefreshWarning, let message = model.refreshWarningMessage {
+                RefreshWarningBanner(message: "Showing the last loaded dashboard state. \(message)")
             }
             
             contentBody
@@ -474,7 +475,6 @@ struct MenuBarPlaceholderView: View {
 }
 
 private struct RefreshWarningBanner: View {
-    let title: String
     let message: String
     
     var body: some View {
@@ -485,7 +485,7 @@ private struct RefreshWarningBanner: View {
                 .padding(.top, 1)
             
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
+                Text("Refresh failed")
                     .font(.caption.weight(.semibold))
                 
                 Text(message)

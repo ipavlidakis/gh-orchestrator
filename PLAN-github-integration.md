@@ -127,9 +127,17 @@ Each estimate is for one engineer. Land each phase after its acceptance checks p
 - verification: A live refresh returned one accessible PR and five forbidden search rows. The fixed dashboard data source returned the accessible PR and the GitHub access warning.
 - tests: All 83 GitHubCore tests and 143 app tests in the final run passed. The app run excluded the 23 GC05 baseline failures. Tuist generation and signed build and launch passed.
 
+### GC07: Move the dashboard access warning into the header
+
+- status: `done`
+- owner: `codex-migration`
+- scope: Show the access warning at the trailing edge of the dashboard header. Show the full GitHub message on hover.
+- verification: All 143 app tests in the final run passed with the GC05 baseline exclusions. Tuist generation and signed build and launch passed.
+
 ### Decision Log
 
 - The dashboard can display partial results when GitHub marks individual PR search rows as forbidden. It displays the access error. Notification reads require complete results to keep their baselines accurate.
+- The dashboard header shows a warning icon for partial access. The icon exposes the full GitHub message through its tooltip.
 
 ### Roadmap
 
