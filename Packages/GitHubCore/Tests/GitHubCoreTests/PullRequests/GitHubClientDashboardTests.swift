@@ -10,11 +10,14 @@ struct GitHubClientDashboardTests {
     func listingsDistinguishExternalFailureEmptyAndUnavailable() async throws {
         let transport = DashboardTransport()
         let client = makeClient(transport)
-        let first = try await client.listDashboardPullRequests(for: [], scope: .reviewRequested, queryLimits: limits)
-        let rows = first.snapshots.flatMap(\.pullRequests)
+        let request = DashboardListingRequest(category: .reviewRequested, pageSize: 7)
+        let first = try await client.loadDashboard(request)
+        let rows = first.rows
         #expect(rows.map(\.checkRollupState) == [.pending, .failing, .none, .unavailable, .unavailable])
-        #expect(rows.allSatisfy { $0.checkRuns.isEmpty && $0.statusContexts.isEmpty && $0.unresolvedReviewComments.isEmpty })
-        #expect(first.accessMessages == ["Checks restricted"])
+        #expect(first.accessWarnings == [.init(
+            scope: .field(page: 0, index: 4, address: rows[4].revision.address, field: .checkVerdict),
+            message: "Checks restricted"
+        )])
         let records = await transport.records
         #expect(records.count == 1)
         #expect(records.first?.searchTerms?.contains("review-requested:@me") == true)
@@ -23,17 +26,75 @@ struct GitHubClientDashboardTests {
         #expect(records.first?.query?.contains("reviewThreads") == false)
 
         await transport.finishChecks()
-        let updated = try await client.listDashboardPullRequests(for: [], scope: .reviewRequested, queryLimits: limits)
-        let updatedRows = updated.snapshots.flatMap(\.pullRequests)
-        #expect(updatedRows.first?.dashboardRevision == rows.first?.dashboardRevision)
+        let updatedRows = try await client.loadDashboard(request).rows
+        #expect(updatedRows.first?.revision == rows.first?.revision)
         #expect(updatedRows.first?.checkRollupState == .passing)
 
-        let external = try #require(rows[1].dashboardRevision)
+        let external = rows[1].revision
         let checks = try await client.loadDashboardChecks(for: external, verdict: .failing, queryLimits: limits)
         #expect(checks.workflowRuns.isEmpty)
         #expect(checks.externalChecks.map(\.status) == ["failure"])
         #expect(checks.externalChecks.first?.detailsURL?.host == "ci.example")
         #expect(await transport.records.allSatisfy { !$0.path.contains("/actions/") })
+    }
+
+    @Test
+    func observedCategoryShortCircuitsAndRetainsScopedWarningsAcrossPages() async throws {
+        let transport = DashboardTransport(pagedListing: true)
+        let credentials = SwitchingActionsCredentials()
+        let client = makeClient(transport, credentialSource: credentials)
+        let empty = try await client.loadDashboard(.init(category: .observedRepositories([]), pageSize: 2))
+        #expect(empty.rows.isEmpty && empty.accessWarnings.isEmpty)
+        #expect(await transport.records.isEmpty)
+
+        credentials.setToken("fixture")
+        let repository = try #require(GitHubRepository(rawValue: "fixture/project"))
+        let listing = try await client.loadDashboard(.init(category: .observedRepositories([repository]), pageSize: 2))
+        #expect(listing.rows.map(\.id) == ["fixture/project#1", "fixture/project#6"])
+        #expect(listing.rows.map(\.checkRollupState) == [.pending, .unavailable])
+        let withheld = try #require(listing.rows.last?.revision)
+        #expect(withheld.headOID == nil)
+        #expect(listing.accessWarnings == [
+            .init(scope: .searchRow(page: 0, index: 1), message: "Access restricted"),
+            .init(scope: .field(page: 1, index: 1, address: withheld.address, field: .headOID), message: "Access restricted"),
+        ])
+        await #expect(throws: DashboardDetailError.missingHead) {
+            try await client.rerunDashboardWorkflowJob(for: withheld, runID: 99, jobID: 1)
+        }
+        let records = await transport.records
+        #expect(records.count == 2)
+        #expect(records.map(\.cursor) == [nil, "second-page"])
+        #expect(records.allSatisfy { $0.searchTerms == "is:pr is:open repo:fixture/project archived:false sort:updated-desc" })
+        #expect(records.allSatisfy { $0.query?.contains("first: 2") == true })
+    }
+
+    @Test(arguments: [false, true])
+    func blockedListingCannotPublishAfterCancellationOrCredentialChange(cancel: Bool) async throws {
+        let transport = DashboardTransport()
+        let credentials = SwitchingActionsCredentials()
+        credentials.setToken("original")
+        let client = makeClient(transport, credentialSource: credentials)
+        await transport.gateNextListing()
+        let request = DashboardListingRequest(category: .authored, pageSize: 7)
+        let pending = Task { try await client.loadDashboard(request) }
+        defer {
+            pending.cancel()
+            Task { await transport.releaseListing() }
+        }
+        let deadline = ContinuousClock.now + .seconds(5)
+        while await !transport.isListingBlocked {
+            try #require(ContinuousClock.now < deadline, "The listing did not reach the fixture")
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        if cancel {
+            pending.cancel()
+        } else {
+            credentials.setToken("replacement")
+        }
+        await transport.releaseListing()
+        await #expect(throws: CancellationError.self) { _ = try await pending.value }
+        let replacement = try await client.loadDashboard(request)
+        #expect(replacement.rows.count == 5)
     }
 
     @Test(arguments: [31, 100, 101])
@@ -94,6 +155,10 @@ struct GitHubClientDashboardTests {
         let transport = DashboardTransport()
         let client = makeClient(transport)
         let revision = try await firstRevision(client)
+        let otherService = makeClient(transport)
+        await #expect(throws: DashboardDetailError.changedSession) {
+            try await otherService.rerunDashboardWorkflowJob(for: revision, runID: 99, jobID: 1)
+        }
         await client.invalidateReads()
         await #expect(throws: DashboardDetailError.changedSession) {
             _ = try await client.loadDashboardChecks(for: revision, verdict: .pending, queryLimits: limits)
@@ -178,9 +243,9 @@ struct GitHubClientDashboardTests {
         searchResultLimit: 7, reviewThreadLimit: 8, reviewThreadCommentLimit: 4, checkContextLimit: 9
     )
 
-    private func firstRevision(_ client: GitHubClient) async throws -> DashboardPullRequestRevision {
-        let result = try await client.listDashboardPullRequests(for: [], scope: .mine, queryLimits: limits)
-        return try #require(result.snapshots.first?.pullRequests.first?.dashboardRevision)
+    private func firstRevision(_ client: GitHubClient) async throws -> DashboardRevisionReference {
+        let result = try await client.loadDashboard(.init(category: .authored, pageSize: limits.searchResultLimit))
+        return try #require(result.rows.first?.revision)
     }
 
     private func makeClient(
@@ -198,6 +263,7 @@ struct GitHubClientDashboardTests {
     private actor DashboardTransport: GitHubHTTPTransport {
         private let jobCount: Int
         private let restSupported: Bool
+        private let pagedListing: Bool
         private var checksCompleted = false
         private var pushesOnConfirmation = false
         private var version = 0
@@ -207,6 +273,17 @@ struct GitHubClientDashboardTests {
         private var blockedChecks: [CheckedContinuation<Void, Never>] = []
         private var gatesHeadCheck = false
         private var blockedHeadCheck: CheckedContinuation<Void, Never>?
+        private var gatesListing = false
+        private var blockedListing: CheckedContinuation<Void, Never>?
+
+        var isListingBlocked: Bool { blockedListing != nil }
+
+        func gateNextListing() { gatesListing = true }
+
+        func releaseListing() {
+            blockedListing?.resume()
+            blockedListing = nil
+        }
 
         var isHeadCheckBlocked: Bool { blockedHeadCheck != nil }
 
@@ -229,13 +306,15 @@ struct GitHubClientDashboardTests {
             let page: Int
             let query: String?
             let searchTerms: String?
+            let cursor: String?
             let validator: String?
             let status: Int
         }
 
-        init(jobCount: Int = 0, restSupported: Bool = true) {
+        init(jobCount: Int = 0, restSupported: Bool = true, pagedListing: Bool = false) {
             self.jobCount = jobCount
             self.restSupported = restSupported
+            self.pagedListing = pagedListing
         }
 
         func finishChecks() {
@@ -255,6 +334,7 @@ struct GitHubClientDashboardTests {
             let etag = "\"v\(version)\""
             var query: String?
             var terms: String?
+            var cursor: String?
             var status = 200
             var body: [String: Any] = [:]
             var headers: [String: String] = [:]
@@ -266,11 +346,16 @@ struct GitHubClientDashboardTests {
                 query = payload["query"] as? String
                 let vars = payload["variables"] as? [String: Any]
                 terms = vars?["searchQuery"] as? String
+                cursor = vars?["cursor"] as? String
                 if query?.contains("query ViewerChecks") == true {
                     await withCheckedContinuation { blockedChecks.append($0) }
                     body = ["data": ["ok": true]]
                 } else if query?.contains("search(query:") == true {
-                    body = listing()
+                    if gatesListing {
+                        gatesListing = false
+                        await withCheckedContinuation { blockedListing = $0 }
+                    }
+                    body = pagedListing ? observedListing(cursor: cursor) : listing()
                 } else if query?.contains("contexts(") == true {
                     body = detail([
                         "headRefOid": head,
@@ -324,9 +409,31 @@ struct GitHubClientDashboardTests {
                 throw URLError(.unsupportedURL)
             }
 
-            records.append(Record(path: path, page: page, query: query, searchTerms: terms, validator: supplied, status: status))
+            records.append(Record(
+                path: path, page: page, query: query, searchTerms: terms, cursor: cursor, validator: supplied, status: status
+            ))
             let data = status == 304 ? Data() : try JSONSerialization.data(withJSONObject: body)
             return (data, HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers)!)
+        }
+
+        private func observedListing(cursor: String?) -> [String: Any] {
+            let first = row(1, oid: head, rollup: ["state": "PENDING"])
+            let nodes: [Any]
+            let pageInfo: [String: Any]
+            let path: [Any]
+            if cursor == nil {
+                nodes = [first, NSNull()]
+                pageInfo = ["hasNextPage": true, "endCursor": "second-page"]
+                path = ["search", "nodes", 1]
+            } else {
+                nodes = [first, row(6, oid: head, rollup: NSNull())]
+                pageInfo = ["hasNextPage": false]
+                path = ["search", "nodes", 1, "headRefOid"]
+            }
+            return [
+                "data": ["search": ["nodes": nodes, "issueCount": 4, "pageInfo": pageInfo]],
+                "errors": [["type": "FORBIDDEN", "message": "Access restricted", "path": path]],
+            ]
         }
 
         private func listing() -> [String: Any] {

@@ -56,7 +56,7 @@ extension GitHubClient {
         includesDashboardVerdict: Bool = false
     ) async throws -> PullRequestSnapshotResult {
         if scope == .all && repositories.isEmpty {
-            return PullRequestSnapshotResult(snapshots: [], accessMessages: [])
+            return PullRequestSnapshotResult(snapshots: [], accessMessages: [], dashboardAccessWarnings: [])
         }
         let search = PullRequestSearchQuery(
             limits: queryLimits, scope: scope, repositories: repositories,
@@ -67,6 +67,8 @@ extension GitHubClient {
         var seenCursors = Set<String>()
         var accessMessages: [String] = []
         var seenAccessMessages = Set<String>()
+        var dashboardAccessWarnings: [DashboardAccessWarning] = []
+        var pageIndex = 0
         var cursor: String?
 
         let pinned: (client: URLSessionGitHubAPIClient, generation: UInt64)
@@ -88,7 +90,10 @@ extension GitHubClient {
             guard forbiddenRows.allSatisfy({ page.nodes.indices.contains($0) && page.nodes[$0] == nil }) else {
                 throw PullRequestSnapshotServiceError.invalidResponse(message: "GitHub reported access errors for unexpected search rows.")
             }
-            let withheldVerdicts = Set(errors.compactMap(\.unavailableDashboardVerdict))
+            let unavailableFields = errors.compactMap(\.unavailableDashboardField)
+            let withheldVerdicts = Set(unavailableFields.map(\.index))
+            let withheldHeads = Set(unavailableFields.filter { $0.field == .headOID }.map(\.index))
+            var affectedAddresses: [Int: PullRequestAddress] = [:]
             for error in errors where seenAccessMessages.insert(error.message).inserted {
                 accessMessages.append(error.message)
             }
@@ -106,9 +111,12 @@ extension GitHubClient {
                 if includesDashboardVerdict, let number = node.number,
                    let address = PullRequestAddress(repository: repository, number: number) {
                     revision = DashboardPullRequestRevision(
-                        address: address, headOID: node.headRefOid,
+                        address: address, headOID: withheldHeads.contains(index) ? nil : node.headRefOid,
                         readCoordinator: ObjectIdentifier(client.reads), generation: pinned.generation
                     )
+                    if withheldVerdicts.contains(index) {
+                        affectedAddresses[index] = address
+                    }
                 } else {
                     revision = nil
                 }
@@ -118,19 +126,38 @@ extension GitHubClient {
                     items.append(item)
                 }
             }
+            if includesDashboardVerdict {
+                for error in errors {
+                    if let index = error.forbiddenSearchRow {
+                        dashboardAccessWarnings.append(.init(scope: .searchRow(page: pageIndex, index: index), message: error.message))
+                    } else if let (index, field) = error.unavailableDashboardField {
+                        dashboardAccessWarnings.append(.init(
+                            scope: .field(page: pageIndex, index: index, address: affectedAddresses[index], field: field),
+                            message: error.message
+                        ))
+                    }
+                }
+            }
             guard page.pageInfo.hasNextPage else { break }
             guard let nextCursor = page.pageInfo.endCursor, !nextCursor.isEmpty,
                   seenCursors.insert(nextCursor).inserted else {
                 throw PullRequestSnapshotServiceError.invalidResponse(message: "Missing or repeated search pagination cursor")
             }
             cursor = nextCursor
+            pageIndex += 1
         } while true
 
         let snapshots = Dictionary(grouping: items, by: \.repository.normalizedLookupKey).values.map { items in
             RepositoryPullRequestSnapshot(repository: items[0].repository, pullRequests: items)
         }.sorted { $0.repository.normalizedLookupKey < $1.repository.normalizedLookupKey }
-        try await client.checkPinnedRead()
-        return PullRequestSnapshotResult(snapshots: snapshots, accessMessages: accessMessages)
+        if includesDashboardVerdict {
+            try await client.checkCurrentCredentialSession()
+        } else {
+            try await client.checkPinnedRead()
+        }
+        return PullRequestSnapshotResult(
+            snapshots: snapshots, accessMessages: accessMessages, dashboardAccessWarnings: dashboardAccessWarnings
+        )
     }
 
     private func fetchSearchPage(
@@ -146,7 +173,7 @@ extension GitHubClient {
                 variables: search.variables(after: cursor),
                 accepting: {
                     (acceptsForbiddenRows && $0.forbiddenSearchRow != nil)
-                        || (search.includesDashboardVerdict && $0.unavailableDashboardVerdict != nil)
+                        || (search.includesDashboardVerdict && $0.unavailableDashboardField != nil)
                 }
             )
             return (response.data.search, response.errors)
@@ -175,12 +202,15 @@ private extension URLSessionGitHubAPIClient.GraphQLError {
               case .index(let index) = path[2] else { return nil }
         return index
     }
-    var unavailableDashboardVerdict: Int? {
+    var unavailableDashboardField: (index: Int, field: DashboardAccessWarning.Field)? {
         guard let path, path.count >= 4,
               case .field("search") = path[0], case .field("nodes") = path[1],
-              case .index(let index) = path[2], case .field(let field) = path[3],
-              field == "commits" || field == "headRefOid" else { return nil }
-        return index
+              case .index(let index) = path[2], case .field(let field) = path[3] else { return nil }
+        switch field {
+        case "commits": return (index, .checkVerdict)
+        case "headRefOid": return (index, .headOID)
+        default: return nil
+        }
     }
 
 }

@@ -1,6 +1,7 @@
 import GitHubCore
 
 struct GitHubCorePullRequestDetailService: PullRequestDetailLoading, PullRequestDiffLoading, ActionsCheckProviding {
+    typealias Revision = DashboardPullRequestRevision
     let client: GitHubClient
     var actionsCheckClient: GitHubClient { client }
 

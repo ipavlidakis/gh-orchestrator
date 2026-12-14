@@ -175,25 +175,25 @@ struct URLSessionGitHubAPIClient: GitHubAPIClient {
               apiBaseURL.user == nil, apiBaseURL.password == nil, apiBaseURL.query == nil else {
             throw ActionsCheckError.logUnavailable
         }
-        try await checkActionsSession()
+        try await checkCurrentCredentialSession()
         let credentials = try await readCredentials()
         let url = endpointURL(path: "/repos/\(repository.fullName)/actions/jobs/\(jobID)/logs")
         var request = authenticatedRequest(url: url, method: "GET", session: credentials.session)
         request.httpShouldHandleCookies = false
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
-        return try await ActionsJobLogReader().read(request: request, transport: transport, checkSession: checkActionsSession)
+        return try await ActionsJobLogReader().read(request: request, transport: transport, checkSession: checkCurrentCredentialSession)
     }
 
     func readCurrentActionsRun<Response: Decodable>(_ path: String) async throws -> Response {
-        try await checkActionsSession()
+        try await checkCurrentCredentialSession()
         let credentials = try await readCredentials()
         let request = authenticatedRequest(url: endpointURL(path: path), method: "GET", session: credentials.session)
         return try await executor.response(for: request, operation: "confirmActionsRetryRun")
     }
 
     func rerunFailedActionsJobs(_ path: String) async throws {
-        try await checkActionsSession()
+        try await checkCurrentCredentialSession()
         let credentials = try await readCredentials()
         let request = authenticatedRequest(
             url: endpointURL(path: "\(path)/rerun-failed-jobs"), method: "POST", session: credentials.session
@@ -219,7 +219,7 @@ struct URLSessionGitHubAPIClient: GitHubAPIClient {
         }
     }
 
-    func checkActionsSession() async throws {
+    func checkCurrentCredentialSession() async throws {
         try Task.checkCancellation()
         try await checkPinnedRead()
         guard let pinnedCredentials, try credentialSource.loadSession() == pinnedCredentials.session else {

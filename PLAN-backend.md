@@ -2,6 +2,7 @@
 
 ## Decision Log
 
+- 2026-12-14. For #27, expose the collapsed listing contract in GitHubCore using domain values. The app maps settings into a category and page size, then groups and sorts the returned rows. The Swift backend issues a revision reference carrying an address and head, scoped to the issuing service and authenticated generation. Lazy operations resolve it through the same client and retain their existing head checks. Keep page-local access errors tied to the affected search row or field.
 - 2026-12-14. The milestone 1 decision to keep GitHub work in the app process applied to the 0.6.0 delivery. Milestone 2 first extracts the in-process Swift backend, then targets a bundled Swift XPC service after signed compatibility and cost gates pass. Keep one authenticated runtime per launch and direct GitHub HTTP. Trial Rust only for collapsed dashboard reads inside the Swift service, with Swift as the default. This plan records the target architecture. The pinned app still runs GitHub work in-process.
 
 ## References and scope
@@ -174,3 +175,13 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - verification: Pinned T3 Code source and all 15 native issue dependency lists checked. Three request fixture passes, 278 Swift package tests, and 96 focused app cases executed on the pinned GHOrchestrator base. The six native diff failures reproduced separately. Tuist generation and Debug signature verification passed.
 - evidence: Retained the three sanitized JSONL files, package and app logs, signature log, and five Xcode result bundles in the AI Butler run `other-d497e96e922c61d6`. The per-scenario numbers and verification limits are above.
 - handoff: Documentation candidate ready for milestone lead review. #27 follows #41 approval and integration. Each later issue retains its own gate in the issue map.
+
+### #27 Define and wire the in-process Swift dashboard backend boundary
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- base: `e2c106d8808a489f9fab53144a98e50b91680794`
+- verification: Tuist generation, 150 GitHubCore tests and 130 GHOrchestratorCore tests passed. The focused macOS cases exercised the default AppController composition, global discovery, lazy details, refresh and Actions retries. Package fixtures covered scoped warnings across pages, credential changes during a listing or job rerun, cancellation and another service rejecting a revision. The sort-label OCR failure also reproduced on the exact base.
+- workload: All 11 scenarios matched the exact base and the three retained #41 samples for HTTP requests, operation/status counts and decoded bytes. Cold and warm collapse each returned 100 rows over two page requests and 49,863 bytes, with no detail requests. Expanded checks made seven requests and 7,721 bytes, re-expansion made seven and 6,789 bytes, and expanded comments made one and 465 bytes.
+- evidence: AI Butler run `other-cccecf260a362c32` retains signed macOS 27.2.1 launch evidence, request JSONL, package logs and Xcode result bundles. The separate Debug process finished launch with isolated settings, no OAuth configuration and blocked network. The existing app stayed running. Fixture traffic excludes live GitHub quota and latency.
+- handoff: Ready for milestone lead review. #28 owns shared parity fixtures, and #42 owns session and credential lifecycle changes.

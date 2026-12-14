@@ -32,7 +32,7 @@ extension GitHubClient {
             throw ActionsCheckError.unsupportedCheck
         }
         let access = try await actionsCheckAccess(revision, head: head, client: client)
-        try await client.checkActionsSession()
+        try await client.checkCurrentCredentialSession()
 
         return ActionsCheckDetails(
             runID: run.id, runAttempt: run.attempt, runStatus: run.status, runConclusion: run.conclusion,

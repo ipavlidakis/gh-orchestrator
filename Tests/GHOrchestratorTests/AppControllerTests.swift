@@ -9,8 +9,16 @@ import GHOrchestratorCore
 
 @MainActor
 final class AppControllerTests: XCTestCase {
-    func testProductionSettingsAndReleaseReadsUseTheInjectedGitHubClient() async throws {
+    func testProductionDashboardSettingsAndReleaseReadsUseTheInjectedGitHubClient() async throws {
         let transport = AppGitHubFixtureTransport([
+            .init("""
+            {"data":{"search":{"issueCount":1,"pageInfo":{"hasNextPage":false},"nodes":[{
+              "__typename":"PullRequest","repository":{"nameWithOwner":"orbit/nova"},"number":42,
+              "title":"Dashboard fixture","url":"https://github.com/orbit/nova/pull/42","isDraft":false,
+              "updatedAt":"2026-12-01T10:00:00Z","headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "commits":{"nodes":[{"commit":{"oid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","statusCheckRollup":{"state":"PENDING"}}}]}
+            }]}}}
+            """),
             .init(#"[{"full_name":"orbit/nova"}]"#, headers: [
                 "x-ratelimit-limit": "5000", "x-ratelimit-remaining": "4999",
                 "x-ratelimit-used": "1", "x-ratelimit-reset": "1800000000",
@@ -28,7 +36,6 @@ final class AppControllerTests: XCTestCase {
         let now = Date(timeIntervalSince1970: 1_799_999_900)
         let controller = AppController(
             settingsStore: configuredSettingsStore(),
-            dataSource: MutableDashboardDataSource(),
             authController: MutableAuthController(state: .authenticated(username: "octocat")),
             sleeper: CancellingSleeper(),
             dockIconVisibilityController: RecordingDockIconVisibilityController(),
@@ -41,6 +48,15 @@ final class AppControllerTests: XCTestCase {
             gitHubNow: { now }
         )
 
+        await waitUntil("the collapsed dashboard") { controller.dashboardModel.lastRefreshedAt != nil }
+        guard case .loaded(let sections) = controller.dashboardModel.contentState else {
+            return XCTFail("Expected rows through the production dashboard composition.")
+        }
+        let row = try XCTUnwrap(sections.first?.pullRequests.first)
+        XCTAssertEqual(row.id, "orbit/nova#42")
+        XCTAssertEqual(row.checkRollupState, .pending)
+        XCTAssertTrue(controller.dashboardModel.usesOnDemandDetails(for: row.id))
+
         controller.settingsModel.loadRepositoryCatalogIfNeeded()
         await waitUntil("the repository catalog") { controller.settingsModel.repositoryListState == .loaded }
         XCTAssertEqual(controller.settingsModel.discoveredRepositories.map(\.fullName), ["orbit/nova"])
@@ -49,11 +65,16 @@ final class AppControllerTests: XCTestCase {
         XCTAssertEqual(controller.softwareUpdateModel.availableUpdate?.version, "999.0.0")
 
         let requests = await transport.requests
-        XCTAssertEqual(requests.map { $0.url?.path }, ["/user/repos", "/repos/ipavlidakis/gh-orchestrator/releases/latest"])
-        XCTAssertEqual(requests.first?.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-token")
+        XCTAssertEqual(requests.map { $0.url?.path }, [
+            "/graphql", "/user/repos", "/repos/ipavlidakis/gh-orchestrator/releases/latest",
+        ])
+        XCTAssertEqual(requests.dropLast().compactMap { $0.value(forHTTPHeaderField: "Authorization") }, [
+            "Bearer fixture-token", "Bearer fixture-token",
+        ])
+        XCTAssertEqual(controller.requestLogModel.records.first { $0.operation == "listDashboardPullRequests" }?.statusCode, 200)
         XCTAssertNil(requests.last?.value(forHTTPHeaderField: "Authorization"))
         XCTAssertEqual(controller.requestLogModel.records.first?.timestamp, now)
-        XCTAssertEqual(controller.requestLogModel.records.first?.rateLimit?.remaining, 59)
+        XCTAssertEqual(controller.requestLogModel.records.first { $0.rateLimit?.remaining == 59 }?.statusCode, 200)
         XCTAssertEqual(controller.requestLogModel.latestRateLimit?.remaining, 4999)
         XCTAssertEqual(controller.requestLogModel.latestRateLimitsByResource.map(\.remaining), [4999])
     }
@@ -506,15 +527,15 @@ private final class MutableDashboardDataSource: DashboardDataSource, @unchecked 
         self.sections = sections
     }
 
-    func loadSections(
+    func loadDashboard(
         for _: AppSettings,
         filter _: DashboardFilter
-    ) async throws -> [RepositorySection] {
+    ) async throws -> DashboardRefreshResult {
         loadCount.withLock { count in
             count += 1
         }
 
-        return sections
+        return DashboardRefreshResult(sections: sections)
     }
 
     func rerunWorkflowJob(

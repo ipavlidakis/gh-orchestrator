@@ -5,4 +5,6 @@ public struct PullRequestSnapshotResult: Sendable {
 
     /// The distinct GitHub error messages for search rows that the account could not access.
     public let accessMessages: [String]
+
+    let dashboardAccessWarnings: [DashboardAccessWarning]
 }

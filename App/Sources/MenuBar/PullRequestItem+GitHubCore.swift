@@ -11,21 +11,21 @@ import struct GHOrchestratorCore.WorkflowRunItem
 import GitHubCore
 
 extension PullRequestItem {
-    init(_ snapshot: GitHubCore.PullRequestSnapshotItem) {
+    init(_ row: GitHubCore.DashboardListing.Row, repository: ObservedRepository) {
         self.init(
-            repository: ObservedRepository(snapshot.repository),
-            number: snapshot.number,
-            title: snapshot.title,
-            url: snapshot.url,
-            authorLogin: snapshot.authorLogin,
-            isDraft: snapshot.isDraft,
-            createdAt: snapshot.createdAt,
-            updatedAt: snapshot.updatedAt,
-            reviewStatus: ReviewStatus(snapshot.reviewStatus),
-            mergeable: MergeableState(snapshot.mergeable),
+            repository: repository,
+            number: row.revision.address.number,
+            title: row.title,
+            url: row.url,
+            authorLogin: row.authorLogin,
+            isDraft: row.isDraft,
+            createdAt: row.createdAt,
+            updatedAt: row.updatedAt,
+            reviewStatus: ReviewStatus(row.reviewStatus),
+            mergeable: MergeableState(row.mergeable),
             unresolvedReviewThreadCount: 0,
             unresolvedReviewComments: [],
-            checkRollupState: CheckRollupState(snapshot.checkRollupState),
+            checkRollupState: CheckRollupState(row.checkRollupState),
             externalChecks: [],
             workflowRuns: []
         )

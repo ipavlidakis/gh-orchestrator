@@ -76,7 +76,7 @@ final class AppController {
             now: gitHubNow
         )
         self.prDetailService = prDetailService ?? GitHubCorePullRequestDetailService(client: client)
-        let resolvedDataSource = dataSource ?? LiveDashboardDataSource(client: client)
+        let resolvedDataSource = dataSource ?? LiveDashboardDataSource(client: client, backend: client)
         let settingsService = GitHubCoreSettingsService(client: client)
         let resolvedSoftwareUpdateChecker = softwareUpdateChecker ?? ReleaseUpdateChecker(
             client: client,

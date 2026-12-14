@@ -805,11 +805,11 @@ private func pullRequestWithFailedJob(number: Int) -> PullRequestItem {
 struct MockDashboardDataSource: DashboardDataSource {
     let sections: [RepositorySection]
 
-    func loadSections(
+    func loadDashboard(
         for _: AppSettings,
         filter _: DashboardFilter
-    ) async throws -> [RepositorySection] {
-        sections
+    ) async throws -> DashboardRefreshResult {
+        DashboardRefreshResult(sections: sections)
     }
 
     func rerunWorkflowJob(
@@ -826,12 +826,12 @@ private actor CountingDashboardDataSource: DashboardDataSource {
         self.sections = sections
     }
 
-    func loadSections(
+    func loadDashboard(
         for _: AppSettings,
         filter _: DashboardFilter
-    ) async throws -> [RepositorySection] {
+    ) async throws -> DashboardRefreshResult {
         loadCount += 1
-        return sections
+        return DashboardRefreshResult(sections: sections)
     }
 
     func rerunWorkflowJob(
@@ -858,12 +858,12 @@ private actor RecordingFilterDashboardDataSource: DashboardDataSource {
         self.sections = sections
     }
 
-    func loadSections(
+    func loadDashboard(
         for _: AppSettings,
         filter: DashboardFilter
-    ) async throws -> [RepositorySection] {
+    ) async throws -> DashboardRefreshResult {
         filters.append(filter)
-        return sections
+        return DashboardRefreshResult(sections: sections)
     }
 
     func rerunWorkflowJob(
@@ -892,18 +892,18 @@ private actor SequencedDashboardDataSource: DashboardDataSource {
         self.subsequentSections = subsequentSections
     }
 
-    func loadSections(
+    func loadDashboard(
         for _: AppSettings,
         filter _: DashboardFilter
-    ) async throws -> [RepositorySection] {
+    ) async throws -> DashboardRefreshResult {
         loadCount += 1
 
         if loadCount == 1 {
-            return firstSections
+            return DashboardRefreshResult(sections: firstSections)
         }
 
         try await Task.sleep(for: .seconds(10))
-        return subsequentSections
+        return DashboardRefreshResult(sections: subsequentSections)
     }
 
     func rerunWorkflowJob(
@@ -934,14 +934,14 @@ private actor FailingAfterFirstLoadDashboardDataSource: DashboardDataSource {
         self.errorMessage = errorMessage
     }
 
-    func loadSections(
+    func loadDashboard(
         for _: AppSettings,
         filter _: DashboardFilter
-    ) async throws -> [RepositorySection] {
+    ) async throws -> DashboardRefreshResult {
         loadCount += 1
 
         if loadCount == 1 {
-            return firstSections
+            return DashboardRefreshResult(sections: firstSections)
         }
 
         throw SyntheticError(message: errorMessage)
@@ -960,10 +960,10 @@ private actor FailingAfterFirstLoadDashboardDataSource: DashboardDataSource {
 }
 
 private struct FailingDashboardDataSource: DashboardDataSource {
-    func loadSections(
+    func loadDashboard(
         for _: AppSettings,
         filter _: DashboardFilter
-    ) async throws -> [RepositorySection] {
+    ) async throws -> DashboardRefreshResult {
         struct SyntheticError: LocalizedError {
             var errorDescription: String? { "synthetic failure" }
         }
@@ -1014,16 +1014,16 @@ private actor DelayedDashboardDataSource: DashboardDataSource {
         self.sections = sections
     }
 
-    func loadSections(
+    func loadDashboard(
         for _: AppSettings,
         filter _: DashboardFilter
-    ) async throws -> [RepositorySection] {
+    ) async throws -> DashboardRefreshResult {
         loadCount += 1
         didStartLoading = true
         await withCheckedContinuation { continuation in
             self.continuation = continuation
         }
-        return sections
+        return DashboardRefreshResult(sections: sections)
     }
 
     func rerunWorkflowJob(
@@ -1067,12 +1067,12 @@ private actor RetryableDashboardDataSource: DashboardDataSource {
         self.rerunError = rerunError
     }
 
-    func loadSections(
+    func loadDashboard(
         for _: AppSettings,
         filter _: DashboardFilter
-    ) async throws -> [RepositorySection] {
+    ) async throws -> DashboardRefreshResult {
         loadCount += 1
-        return sections
+        return DashboardRefreshResult(sections: sections)
     }
 
     func rerunWorkflowJob(
