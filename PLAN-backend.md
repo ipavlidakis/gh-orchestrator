@@ -1,0 +1,176 @@
+# Swift backend, XPC cutover, and Rust dashboard pilot
+
+## Decision Log
+
+- 2026-12-14. The milestone 1 decision to keep GitHub work in the app process applied to the 0.6.0 delivery. Milestone 2 first extracts the in-process Swift backend, then targets a bundled Swift XPC service after signed compatibility and cost gates pass. Keep one authenticated runtime per launch and direct GitHub HTTP. Trial Rust only for collapsed dashboard reads inside the Swift service, with Swift as the default. This plan records the target architecture. The pinned app still runs GitHub work in-process.
+
+## References and scope
+
+GHOrchestrator's planning and test base is [upstream main `a326d61b1f59219835f94129edecf9e8fe5ed480`](https://github.com/ipavlidakis/gh-orchestrator/commit/a326d61b1f59219835f94129edecf9e8fe5ed480). The released upgrade source is [0.6.0 build 57](https://github.com/ipavlidakis/gh-orchestrator/releases/tag/0.6.0), tagged at `c17f067411ca22b766464d84afebc8c89342b93b`. [Issue #41](https://github.com/ipavlidakis/gh-orchestrator/issues/41) records the design and measurements. The other [milestone 2 issues](https://github.com/ipavlidakis/gh-orchestrator/milestone/2) own implementation.
+
+At [T3 Code `bd13277b0b2dacdddbb87081c23216436e76da55`](https://github.com/pingdotgg/t3code/commit/bd13277b0b2dacdddbb87081c23216436e76da55), the RPC route checks protocol compatibility and authenticates a WebSocket upgrade. GitHub PR reads and commands are separate RPCs. The scoped subscription publishes refresh signals. A sliding buffer of 64 carries a stream UUID, increasing revision, and optional scope and reason. A new subscriber gets the latest signal if one exists. A gap strips the scope so the client can recover missed invalidations. The client's bounded log ignores an identical replay, widens invalidation on a gap, reset or new stream, and advances the queries that match the affected scope. [WebSocket handshake](https://github.com/pingdotgg/t3code/blob/bd13277b0b2dacdddbb87081c23216436e76da55/apps/server/src/ws.ts#L4827-L4868) · [PR RPCs](https://github.com/pingdotgg/t3code/blob/bd13277b0b2dacdddbb87081c23216436e76da55/apps/server/src/ws.ts#L3850-L3943) · [Refresh publisher](https://github.com/pingdotgg/t3code/blob/bd13277b0b2dacdddbb87081c23216436e76da55/apps/server/src/pullRequest/PullRequestService.ts#L830-L867) · [Client reconciliation](https://github.com/pingdotgg/t3code/blob/bd13277b0b2dacdddbb87081c23216436e76da55/packages/client-runtime/src/state/pullRequests.ts#L938-L1024)
+
+GHOrchestrator adopts the state semantics over private native XPC. The app supplies settings and lifecycle signals. Keep direct GitHub REST and GraphQL, OAuth device flow, and existing dashboard and notification triggers and cadence. GitHub remains the authority for remote state. Reconnecting to the service and refreshing from GitHub are distinct operations.
+
+## Compatibility and ownership
+
+[AppController](App/Sources/AppController.swift#L63) currently injects one `GitHubClient` into auth, dashboard, PR viewer, Settings, notifications and public releases. The Swift backend takes over composition and scheduling in-process by #45. After #49, that same authenticated runtime lives in the Swift service. The app chooses XPC or the in-process Swift rollback path once at launch. #31 adds a launch-time development opt-in that selects Rust for dashboard reads inside XPC. During this trial the Swift service remains the authenticated owner and all other feature calls still use Swift.
+
+| Surface and current entry point | Backend responsibility | Frontend compatibility and evidence |
+| --- | --- | --- |
+| Collapsed dashboard via [DashboardDataSource](App/Sources/MenuBar/DashboardDataSource.swift) and [MenuBarDashboardModel](App/Sources/MenuBar/MenuBarDashboardModel.swift) | #27 introduces a transport-independent read with explicit category, relevant repository scope, and query limits. Reuse typed GitHubCore rows and warnings, retaining global authored and review-requested search with zero configured repositories, observed-repository scope and its empty short circuit, bounded pagination, deduplication, and check verdicts including missing or withheld fields. #45 owns the refresh schedule. #30–#31 may replace this read alone. | Keep app settings, local repository focus, sorting, grouping, progress and disclosure state. Verify partially denied rows and fields, stale warnings, pending/success/failure and external checks, cancellation, and changed heads. Opening the menu preserves running work and adds no fetch just for visibility. |
+| Lazy dashboard details and Actions via [DashboardDataSource](App/Sources/MenuBar/DashboardDataSource.swift), [ActionsCheckProviding](App/Sources/ActionsChecks/ActionsCheckProviding.swift) and [GitHubCoreSettingsService](App/Sources/Settings/GitHubCoreSettingsService.swift) | #44 replaces the concrete client exposure with typed checks, unresolved comments, diagnostics, runs/jobs/steps, logs, reruns and Insights. Bind details and reruns to the resolved head, permissions and run attempt. Apply scoped invalidation and retain bounded logs and pagination. | Keep existing disclosure, diagnostics and Settings views, including external links and unavailable or delayed details. Test 31/100/101 jobs, check changes with an unchanged head, stale references and a single permitted rerun. No relist solely to resolve a row reference. |
+| PR viewer via [GitHubCorePullRequestDetailService](App/Sources/PRViewer/GitHubCorePullRequestDetailService.swift), [PRViewerModel](App/Sources/PRViewer/PRViewerModel.swift) and [PRDiffModel](App/Sources/PRViewer/PRDiffModel.swift) | #43 owns summary, Conversation, Checks, Files, patches, permissions, cursor and base/head validity, and typed writes. Cover comment and review create/edit/delete where supported, reviewer requests, thread and reaction changes, ready/draft, close/reopen, merge, and file viewed state. Keep last confirmed content through a failed refresh. | Keep windows, selections, anchors, draft editing and the Pierre/WebKit renderer. Conversation issues zero patch requests on first open or after returning from Files. Preserve the one-click jump to file 2,100 at old line 5,500. Fixtures cover denied and uncertain writes, stale bases/heads, and duplicate prevention. |
+| Repository discovery and Settings via [GitHubCoreSettingsService](App/Sources/Settings/GitHubCoreSettingsService.swift) | #44 shares authenticated repository discovery and Actions catalog reads. #45 applies changes to observed repositories and poll configuration. Cancel or discard work superseded by a new account, selection or setting. | Keep persisted settings and editing, discover repositories independently of observation, and preserve local selection, removal/re-add and retry/error behavior. |
+| Notifications via [RepositoryNotificationMonitor](App/Sources/Notifications/RepositoryNotificationMonitor.swift) and the existing evaluator | #45 owns one poller and in-memory completeness and baselines per repository and trigger. First load is quiet. An incomplete read retains its prior baseline. Same-head changes, permission recovery, wake and settings changes preserve existing triggers, filters and deduplication. | App owns authorization, native delivery and click routing. Recheck account and configuration after authorization suspends and before posting. Test partial failure across two repositories, remove/re-add, sign-out, and no duplicate alerts after reconnect. |
+| OAuth and session via [GitHubAuthController](App/Sources/GitHubAuthController.swift) and [AppGitHubCredentials](App/Sources/AppGitHubCredentials.swift) | #42 owns device code request, polling, expiry/denial, cancellation, account validation, and generation changes in-process. #48 proves app-owned Keychain persistence with a verified ephemeral service session. | Keep browser opening, device-code presentation, account and error UX, and source-build missing-configuration behavior. Exercise restore and delete with injected credential stores, then upgrade and downgrade a signed installed app using an isolated session. |
+| Diagnostics and public software releases via [GitHubRequestLogModel](App/Sources/GitHubRequestLogModel.swift) and [ReleaseUpdateChecker](App/Sources/Updates/ReleaseUpdateChecker.swift) | #42 and #44 retain a single authenticated metrics and read-policy source. Provide sanitized operation, status, quota and throttle information. Keep releases on an independent anonymous path with separate cache and quota so updates survive service or auth failure. | Render diagnostics and quota buckets, keeping anonymous reads from replacing authenticated status. App owns release schedule, checksum and signed installation, and native OS integration. Test conditional public reads and service outage independently. |
+
+### Runtime and commands
+
+- Preserve GitHubCore as a standalone package. Inject credentials, transport, endpoints and time at its boundary. Reuse its credential generation, single-flight policy (including subscriber cancellation), bounded REST revalidation (64 entries, 4 MiB, 10 minutes), invalidation, and at most one rate-limit read retry when the deadline is within two seconds. Keep permission, partial-result and REST/GraphQL throttling errors typed. Keep account identity, host, operation, representation and inputs in read scope. Invalidate old data and cancel work on sign-out, account change or relevant configuration change. [Read policy](Packages/GitHubCore/Sources/GitHubCore/Transport/Reads/GitHubReadPolicy.swift)
+- Return a backend-resolved revision reference bound to account generation, service incarnation, PR address and head, with base or resource revision when required by the operation. `DashboardPullRequestRevision` currently carries a coordinator `ObjectIdentifier` local to its process. Keep that identity private. Issue and resolve stable-in-scope references in the Swift host for both implementations. Return typed expired/stale-reference or missing-head errors and require a current revision before sending a write. [Current revision type](Packages/GitHubCore/Sources/GitHubCore/PullRequests/Dashboard/DashboardPullRequestRevision.swift)
+- Pin each command to the initiating account and resource revision. Correlate by command ID, suppress repeat delivery within the active generation, and preserve existing confirmation and draft behavior. A lost reply leaves the outcome uncertain. Reconcile through an authoritative targeted read where supported and retain the draft or uncertain state until resolved. Across disconnect, service restart, and fallback, never automatically replay or route a write to a second executor. A confirmed mutation invalidates only affected scopes and refreshes the selected dashboard implementation when relevant.
+
+### State protocol and reconnect
+
+#47 negotiates a version range and capabilities before feature exchange. Use typed value messages and allowlisted payload types, independent of process-local Swift identities and Rust ABI. Register the subscription and capture its initial collapsed snapshot atomically. Include service incarnation, account/config generation and a monotonic revision within each scope, or provide an equivalent checkpoint for a filtered stream so unrelated events do not look like gaps. Express empty, partial access, stale with last-good content, loading, throttled and signed-out states explicitly.
+
+A resume cursor identifies the incarnation, generation and revision the client has applied. Ignore duplicate or old-generation messages. Recover a gap, overflow or restart with a fresh snapshot for the affected subscribed scopes, widening within those scopes if the lost scope is unknown. A quiet reconnect makes zero GitHub calls when the verified peer re-establishes the same current account and configuration generation and the service still holds a valid snapshot. Bound per-subscriber backlog and log retention. Coalesce invalidations or signal resync on overflow. Fetch high-cost details on demand via existing pagination or bounded chunks with cancellation and validation. Test late and slow subscribers, two identical subscribers, incompatible versions, forced refresh, quit, connection interruption, service death and completions racing settings or account changes.
+
+### Signed service, saved sessions and rollback
+
+- #46 starts with a synthetic signed round trip using a bundled private Swift XPC service in `Contents/XPCServices`. The candidate is the macOS 13+ `NSXPCConnection.setCodeSigningRequirement` API. Set the requirement on the client connection and on the service-side connection accepted by the `NSXPCListener.service()` delegate, before resuming either connection. The SDK restricts `NSXPCListener.setConnectionCodeSigningRequirement` to anonymous and named Mach-service listeners. Calling it on the bundled-service singleton triggers an assertion. Keep deployment at 15.0. On macOS 15, prove a signed round trip and rejection of differently signed peers before selecting the transport. Verify mutual peer validation before any credential or feature data, using the expected team and distinct app/service signing identifiers for the build channel. Record any alternate transport choice and its validation in #46 if the candidate fails. [Bundled service listener](https://developer.apple.com/documentation/foundation/nsxpclistener/service%28%29) · [Code signing requirements](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/) · [Bundle layout](https://developer.apple.com/documentation/bundleresources/placing-content-in-a-bundle)
+- Verify Tuist generation, embedded archive layout, hardened runtime, entitlements and nested signatures, `arm64` and `x86_64` slices, Developer ID staging DMG, notarization and staple, plus Gatekeeper and first launch from a quarantined download. On macOS 15 and the current supported OS, exercise lazy launch, termination, reconnect, clean install, and replacement from 0.6.0, including an old service invalidating before the new client reconnects. Record actual OS and architecture per run. Slice inspection and Rosetta have separate evidence from native execution. [Distribution procedure](skills/release/references/delivery.md) · [Apple notarization](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution/)
+- #48 starts by retaining app-owned persistence for the legacy generic-password item (`GHOrchestrator.github.com`, `oauth-session`). Its SecItem query sets neither data protection nor an access group. Sharing a signing team is insufficient evidence of compatible item access. Provision minimal session material to the verified service through a dedicated connection-scoped private control path. The service keeps it ephemeral and discards it on disconnect, sign-out, account change or replacement. Keep credential material out of ordinary protocol messages, fixtures, logs and persisted diagnostics. Any persistence redesign requires separate migration, deletion and downgrade proof without broadened access. [Keychain store](Packages/GHOrchestratorCore/Sources/GHOrchestratorCore/Auth/GitHubCredentialStore.swift) · [Apple TN3137](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains)
+- Use isolated signed app profiles for install/upgrade/rollback. Prove saved sign-in without a forced login or unexpected Keychain prompt, expiry/revocation, denied peer, cancellation, account switch, sign-out and deletion, service crash and relaunch, and downgrade reading the same item. Old connection or auth generations cannot resume. Keep a deliberate restart-only switch back to in-process Swift. Quiesce the service, polls and subscriptions before choosing the rollback path, and verify one account and one scheduler after restart. Service failure during a write enters the uncertain-result flow. Public releases remain available.
+
+### Rust interop gate
+
+#29 proves a narrow adapter in the Swift service with pinned toolchain and reproducible two-architecture builds. Record ownership of values, byte lifetimes, async calls, cancellation, typed errors and panic containment. The ordinary Swift-only build remains usable without the Rust toolchain. #30 uses the same offline parity fixtures as Swift and routes requests through injected host transport and the existing Swift read policy, with Swift resolving revisions. Keep credentials, scheduling, persistence, XPC and all writes in Swift. #31 switches dashboard implementations only after restart, sends each live refresh to one implementation, and reserves side-by-side runs for fixtures. #32 decides whether to retain, expand or stop based on measured parity, costs, rollback experience and maintenance burden. A later feature migration requires its own parity and rollback gate.
+
+## Milestone issue map
+
+The prerequisites below match GitHub's native blocked-by edges, read directly for all 15 open milestone issues. #28 can proceed alongside #42–#45 after #27. #47 and #48 can proceed after #46. #49 waits for both and #28. Each implementation issue claims its own files and reports the tested head, executed cases and retained evidence. File ownership here names the current seams and the expected new components. Update `AGENTS.md` and affected feature plans when implementation moves ownership.
+
+| Issue | Phase and prerequisites | File ownership and required evidence |
+| --- | --- | --- |
+| [#41](https://github.com/ipavlidakis/gh-orchestrator/issues/41) | Plan · released 0.6.0 and pinned main | This plan and registry pointer. Pinned source review, native dependency graph, request script, fixture case counts and limits. |
+| [#27](https://github.com/ipavlidakis/gh-orchestrator/issues/27) | In-process Swift · #41 | Dashboard contract and adapter at `DashboardDataSource` / `AppController`. Existing app entry point, focused dashboard and 100-PR app fixtures, signed app smoke. |
+| [#28](https://github.com/ipavlidakis/gh-orchestrator/issues/28) | Shared parity · #27 | Extend synthetic baseline fixture and add reusable input/expected-output format and runner. Record one offline command and in-process Swift output for #49 and #30. Include pagination, duplicate rows/cursors, cap, scopes, verdicts, partial denial, throttles, revision resolution and cancellation. |
+| [#42](https://github.com/ipavlidakis/gh-orchestrator/issues/42) | In-process Swift · #27 | Backend composition, auth controller and credentials adapters, GitHubCore read policy reuse. Package and app auth/read fixtures, signed app smoke. |
+| [#43](https://github.com/ipavlidakis/gh-orchestrator/issues/43) | In-process Swift · #42 | `App/Sources/PRViewer/` feature adapters and GitHubCore operations. Viewer, diff, review and lifecycle fixtures, signed native Conversation/Checks/Files/review smoke. |
+| [#44](https://github.com/ipavlidakis/gh-orchestrator/issues/44) | In-process Swift · #43 | Dashboard detail, `ActionsChecks/`, `Settings/` and diagnostics adapters. Package pagination/retry/quota tests and signed app detail/settings fixtures. |
+| [#45](https://github.com/ipavlidakis/gh-orchestrator/issues/45) | In-process Swift · #44 | Backend scheduling and notification state, app lifecycle and delivery adapter. Notification and lifecycle fixtures, one-poller assertion and full composition audit. |
+| [#46](https://github.com/ipavlidakis/gh-orchestrator/issues/46) | XPC proof · #45 | `Project.swift`, private bundled service target and packaging lane. Signed synthetic round trip and peer rejection, staged universal DMG and OS/upgrade evidence. |
+| [#47](https://github.com/ipavlidakis/gh-orchestrator/issues/47) | XPC state · #46 | Shared versioned DTOs and app/service connection adapters. Fixture transport/protocol, snapshot, cancellation, reconnect and uncertain-write tests. |
+| [#48](https://github.com/ipavlidakis/gh-orchestrator/issues/48) | XPC session · #46 | App Keychain broker and private service session control path. Signed installed upgrade/downgrade with saved test session, denied peer and generation-race evidence. |
+| [#49](https://github.com/ipavlidakis/gh-orchestrator/issues/49) | Swift XPC cutover · #28, #47, #48 | `AppController` composition, backend service and rollback wiring. Entire compatibility matrix in fixtures and signed app/DMG lanes, paired cost measurements and release-path checks. |
+| [#29](https://github.com/ipavlidakis/gh-orchestrator/issues/29) | Rust interop · #27, #49 | Swift service adapter, Rust build integration and fixture library. Both architectures, signed interop and Swift-only build, cancellation/stale/error/lifetime tests. |
+| [#30](https://github.com/ipavlidakis/gh-orchestrator/issues/30) | Rust dashboard parity · #28, #29 | Rust listing and mapping behind injected Swift request policy. Shared offline parity, HTTP shape and byte checks, plus signed adapter integration and revision resolution with Swift details. |
+| [#31](https://github.com/ipavlidakis/gh-orchestrator/issues/31) | Opt-in trial · #30 | Service startup selection and development build wiring. Signed Swift and Rust configurations, one executor per refresh, no write replay, account switch, sign-out and restart rollback. |
+| [#32](https://github.com/ipavlidakis/gh-orchestrator/issues/32) | Decision · #31 | This plan and benchmark report. Matched fixture and authorized live read-only results, startup and resource costs, rollback, maintenance cost and next-slice decision. |
+
+## Baseline and benchmark gates
+
+### Reproduce the pinned fixture
+
+Use an isolated checkout of `a326d61b1f59219835f94129edecf9e8fe5ed480` from its repo root. On this run the host was Mac17,16, arm64, 48 GiB RAM, macOS 27.2.1 (26B131), Xcode 27.2 (27B52), Apple Swift 6.4.2, Tuist 4.158.2 via mise, and xcsift 1.7.5. The script runs only `GitHubRequestBaselineTests/testFixtureWorkload` on native macOS with serial testing, generated Tuist workspace, isolated DerivedData and unique logs/result bundles.
+
+```bash
+set -euo pipefail
+test "$(git rev-parse HEAD)" = a326d61b1f59219835f94129edecf9e8fe5ed480
+artifact_hook="$(/opt/homebrew/bin/ai-butler artifact-hook other --cwd "$PWD" --session "$CODEX_SESSION_ID")"
+source "$(jq -er .env_file <<< "$artifact_hook")"
+for run in 1 2 3; do
+    ./script/github_request_baseline.sh || exit
+done
+for bundle in "$AGENT_RESULTS_DIR"/github-request-baseline-*.xcresult; do
+    xcrun xcresulttool get test-results summary --path "$bundle"
+done
+jq -r '[.scenario, .httpRequestCount, .decodedResponseBytes, (.contentReadyMs // .elapsedMs)] | @tsv' \
+    "$AGENT_RUN_DIR"/github-request-baseline-*.jsonl
+```
+
+[Workload](Tests/GHOrchestratorTests/Performance/GitHubRequestBaselineTests.swift) and [transport](Tests/GHOrchestratorTests/Performance/GitHubRequestBaselineTransport.swift) use synthetic credentials, API clock epoch `1791590400`, one observed fixture repository and two listing pages of 50. Each pass starts a fresh client. Within the pass keep the warm cache, expand/re-expand Actions (31 jobs in the completed run) and open unresolved comments, seed the approval baseline, poll quietly and after a same-head approval, open Conversation, load another Checks page, open Files (101 files and patches), and return to Conversation. Seeding traffic is excluded from poll metrics. The stub supplies a 4 ms delay per request, synthetic status codes and quota. All workloads use local fixtures.
+
+All three passes executed 1/1 test with zero skips and emitted 11 samples each. Per-scenario operation/status/byte multisets matched. Concurrent request ordering may vary. Decoded bytes count delivered HTTP payloads including zero bytes for 304s. Times below are medians and ranges in milliseconds for model readiness where emitted (including first selected Files patch), otherwise phase completion. They are descriptive fixture samples.
+
+| Scenario | HTTP | Decoded bytes | ms median [min–max] |
+| --- | ---: | ---: | ---: |
+| `dashboardCold` | 2 | 49,863 | 85.77 [76.14–86.56] |
+| `dashboardWarm` | 2 | 49,863 | 77.82 [70.97–84.31] |
+| `actionsExpanded` | 7 | 7,721 | 29.18 [27.36–29.71] |
+| `actionsReexpanded` | 7 | 6,789 | 28.83 [28.43–29.05] |
+| `dashboardCommentsExpanded` | 1 | 465 | 5.66 [5.59–6.38] |
+| `notificationsQuiet` | 1 | 13,097 | 5.93 [4.88–6.05] |
+| `notificationsChanged` | 1 | 13,090 | 5.89 [4.89–5.92] |
+| `conversationOpen` | 4 | 1,637 | 10.05 [9.36–10.88] |
+| `viewerChecksNext` | 1 | 439 | 7.43 [6.04–7.48] |
+| `filesAfterConversation` | 6 | 19,195 | 19.05 [16.68–19.78] |
+| `conversationRefreshAfterFiles` | 5 | 2,076 | 12.87 [11.67–14.25] |
+
+Both collapsed dashboard passes were listing-only. Each poll made one GraphQL request. Conversation open and refresh made zero patch reads. Actions re-expansion included four bodyless REST 304s. The JSONL retains per-call transport time and synthetic quota headers, with separate REST `core` request and GraphQL point counters. The fixture's final used counters were 10 REST requests and 28 GraphQL points, including the unmeasured seed in the cumulative sequence.
+
+### Targeted compatibility checks on the same base
+
+Run from the same artifact environment and fresh result paths. The baseline script has already generated the workspace. The initial focused result is authoritative for per-case counts. Use `xcresulttool` to count failed cases because a single failing case can emit multiple assertions.
+
+```bash
+set -o pipefail
+for target in GitHubCore GHOrchestratorCore; do
+    swift test --package-path "Packages/$target" \
+        --scratch-path "$AGENT_SWIFTPM_DIR/issue-41-$target" \
+        2>&1 | tee "$AGENT_LOG_DIR/issue-41-$target.log" | xcsift
+done
+tests=(
+    AppControllerTests GitHubAuthControllerTests LiveDashboardDataSourceTests
+    DashboardDetailIsolationTests PRViewerGitHubCoreTests PRDiffTests
+    PRLifecycleEditingTests PRFormalReviewTests ActionsCheckDiagnosticsTests
+    GitHubCoreSettingsServiceTests RepositoryNotificationMonitorTests
+    ObservedRepositoryRemovalTests ReleaseUpdateCheckerTests GitHubRequestLogModelTests
+)
+selection=()
+for suite in "${tests[@]}"; do
+    selection+=("-only-testing:GHOrchestratorTests/$suite")
+done
+result="$AGENT_RESULTS_DIR/issue-41-focused-macos.xcresult"
+xcodebuild test -workspace GHOrchestrator.xcworkspace -scheme GHOrchestrator \
+    -destination 'platform=macOS' -derivedDataPath "$AGENT_XCODE_DIR/issue-41-focused-macos" \
+    -resultBundlePath "$result" -parallel-testing-enabled NO "${selection[@]}" \
+    2>&1 | tee "$AGENT_LOG_DIR/issue-41-focused-macos.log" | xcsift || printf 'Inspect the test result below.\n'
+xcrun xcresulttool get test-results summary --path "$result"
+codesign --verify --strict --deep \
+    "$AGENT_XCODE_DIR/github-baseline-macos/Build/Products/Debug/GHOrchestrator.app"
+```
+
+GitHubCore passed 148 tests (124 XCTest and 24 Swift Testing), and GHOrchestratorCore passed 130. The app result was 90 passed, 6 failed, and 0 skipped out of 96. All 78 cases outside `PRDiffTests` passed. The 12 passing cases in that suite included the delayed 2,100-file deep link and zero-patch Conversation check. All six failed again when selected together in a fresh test host, serially with `test-without-building`, the same DerivedData and a unique result bundle.
+
+| `PRDiffTests` case | Failure on the pinned base |
+| --- | --- |
+| `testConversationFilenameOpensInlineReviewThread` | Missing WebKit view initially, then a renderer timeout on rerun |
+| `testFilteringRemovesDirectoriesAndKeepsTreeRowsCompact` | Tree filter assertion |
+| `testLargePRPublishesPagesAndAutomaticallyLoadsRemainingDiffs` | Diff readiness timeout |
+| `testNavigationToolbarAndDiffChrome` | Missing toolbar object |
+| `testOwnCommentDeletionFromNativeMenusInBothViews` | Missing native menu object |
+| `testPierreRendersCodeOnlyAndVirtualizesLargeDiff` | Renderer assertion and timeout |
+
+Tuist generation and strict signature verification of the signed Debug app passed. XCTest ran in the app host. The standalone launch helper would stop the user's running app, so standalone launch was deferred. Credential checks used injected stores. Signed Keychain upgrade, macOS 15 execution and XPC tests belong to #46–#49. Live quota, on-screen latency, IPC, startup, CPU/wakeups, memory and signed package costs remain unmeasured. Local fixture timings include normal host and build activity. The older broader capture/accessibility failures are documented separately in [T38](PLAN-menu-bar.md#t38-keep-native-test-windows-out-of-the-dock).
+
+### Follow-on performance gates
+
+- **Correctness and traffic.** Require the same semantic outputs, partial errors and stale-result handling on the shared fixtures, the same operation shape and no increase over the per-scenario request and decoded-byte counts above. Collapsed listing makes zero per-PR job, check-detail and comment-body requests. Two concurrent equivalent callers share one outbound read. Quiet XPC reconnect with a valid snapshot makes zero GitHub requests. For writes, inject an ambiguous reply and verify one attempted mutation and scoped read reconciliation. No extra steady-state pollers or authenticated traffic. Record any deliberate API shape change in the decision log with a remeasured workload before changing a budget.
+- **Matched measurements.** #49 compares Swift in-process with Swift XPC. #32 compares Swift XPC with Rust dashboard over the same XPC path, preserving Swift in-process as a historical comparator. Use the same signed optimization mode, Mac, OS/build, architecture, toolchains, settings, release channel, delays and inputs. Pin commits, fixture digest, launch/config flags and commands alongside raw samples. Use fresh processes and empty in-memory caches for cold runs, the same pre-seeded cache and settings for warm runs, and the same timed quiet poll and reconnect windows. Use at least 30 interleaved pairs per scenario and per comparison, with a recorded run order. Record p50/p95 and range or IQR. Record build time and signed universal app and DMG sizes from the same packaging inputs.
+- **Measure each layer.** Count REST and GraphQL HTTP requests, decoded payload bytes and observed quota deltas independently. Use a marker from user action to first useful view state (100 rows, Conversation content or first selected patch), plus full workload completion. Record cold and warm startup to useful content, reconnect time to valid state, bytes across XPC in both directions including snapshot and replay, combined app/service memory footprint (idle and peak), and CPU time and wakeups for the same idle/poll/expansion windows. Account for the whole process tree and label the measurement tools. Use the same instrumentation in both arms. In-process has no XPC traffic.
+- **Freeze resource thresholds before candidate comparison.** First collect paired same-backend control runs on the target host at each gate. Record baseline p50/p95 and the upper bound of repeated control-to-control variation for each timing and resource metric. Record a numeric per-metric maximum and an evidence-based allowance for introducing one signed service, including its initial snapshot bytes and package overhead, before evaluating #49. #32 uses equivalent controls for Swift XPC and an explicit recorded allowance for the Rust build and adapter. The milestone lead signs off the budgets and any regressions before cutover or expanding Rust. The three fixture passes above establish traffic limits and show local timing spread. Native latency, size and resource budgets require the controlled measurements.
+- **Live lane.** With an authorized isolated account, repeat the read-only scenarios with the same repository set, visibility, PR/head revisions and warm/cold order. Record REST bucket and GraphQL point deltas, throttle or permission events and any changes in inputs. Keep private data out of evidence. Fixture-only mutations remain the write evidence. Report missing live samples, missing macOS or architecture lanes, and any unstable metric as gaps. #49 requires signed compatibility and Swift feature parity before #29. #32 requires the controlled comparisons before changing the Rust scope.
+
+## Task Board
+
+### #41 Plan the Swift backend, XPC cutover, and Rust parity milestones
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- verification: Pinned T3 Code source and all 15 native issue dependency lists checked. Three request fixture passes, 278 Swift package tests, and 96 focused app cases executed on the pinned GHOrchestrator base. The six native diff failures reproduced separately. Tuist generation and Debug signature verification passed.
+- evidence: Retained the three sanitized JSONL files, package and app logs, signature log, and five Xcode result bundles in the AI Butler run `other-d497e96e922c61d6`. The per-scenario numbers and verification limits are above.
+- handoff: Documentation candidate ready for milestone lead review. #27 follows #41 approval and integration. Each later issue retains its own gate in the issue map.

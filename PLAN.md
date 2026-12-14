@@ -41,6 +41,7 @@
 - [PLAN-notifications.md](/Users/ipavlidakis/workspace/gh-orchestrator/PLAN-notifications.md): per-repository local notification triggers for PR and workflow events.
 - [PLAN-actions-insights.md](/Users/ipavlidakis/workspace/gh-orchestrator/PLAN-actions-insights.md): Settings dashboard for GitHub Actions workflow success and duration trends.
 - [PLAN-github-integration.md](PLAN-github-integration.md): GitHubCore app adoption and follow-on work for refresh, PRs, Actions, notifications, diffs, and releases.
+- [PLAN-backend.md](PLAN-backend.md): milestone 2 Swift backend extraction, signed XPC cutover, and opt-in Rust dashboard trial.
 - Add future independent feature tracks as `PLAN-<feature>.md` files and list them here.
 
 ## Task Board
@@ -1629,6 +1630,7 @@
 - Keep failures user-visible and actionable, especially around GitHub login, missing OAuth configuration, and API or auth errors.
 
 ## Decision Log
+- 2026-12-14: The milestone 1 decision to run without a companion service applied through 0.6.0. Milestone 2 targets one bundled Swift XPC backend after signed macOS 15+ upgrade, rollback, and parity checks. Swift stays the default. The Rust trial is limited to collapsed dashboard reads inside that Swift service. The current wiring is still in-process. [Backend decisions and gates](PLAN-backend.md)
 - 2026-12-14: The GitHub rewrite starts with a standalone SwiftPM library product and target named `GitHubCore`. The app and future CLIs supply dependencies and configuration explicitly. Clients use typed GitHub operations through the package's public interface. [Package boundary](PLAN-github-integration.md#package-boundary)
 - 2026-10-12: T75 adds the native PR viewer's Conversation and Files changed to the website, README screenshots and silent video. Use fictional review data and full-width viewer captures; keep the existing menu-bar and Settings scenes.
 - 2026-10-10: The user selected diffs.com for PR code viewing. Permit a pinned, locally bundled @pierre/diffs renderer and build tooling for that resource only; all GitHub transport stays in Swift. Implementation and validation are tracked in PLAN-pr-viewer.md:PV17.
