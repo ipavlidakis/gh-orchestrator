@@ -2,8 +2,21 @@ import GHOrchestratorCore
 import SwiftUI
 
 struct RepositorySearchSettingsGroup: View {
+    enum RemovalAction {
+        case forgetSettings
+        case removeObservation
+
+        var title: String {
+            switch self {
+            case .forgetSettings: "Forget saved repository settings"
+            case .removeObservation: "Remove"
+            }
+        }
+    }
+
     @Bindable var model: SettingsModel
     let selectedRepositoryID: String?
+    var removalAction: RemovalAction = .forgetSettings
     let onSelect: (ObservedRepository) -> Void
     @State private var query = ""
     @State private var repositoryToForget: ObservedRepository?
@@ -39,18 +52,23 @@ struct RepositorySearchSettingsGroup: View {
                             }
                         }
                         .frame(minHeight: 24)
+                        .contentShape(Rectangle())
                         .help(repository.fullName)
                         .tag(repository.id)
                         .contextMenu {
-                            if model.observedRepositories.contains(where: { $0.id == repository.id }) {
-                                Button("Forget saved repository settings", role: .destructive) {
-                                    repositoryToForget = repository
+                            if isObserved(repository) {
+                                Button(removalAction.title, role: .destructive) {
+                                    confirmRemoval(of: repository)
                                 }
                             }
                         }
                     }
                 }
                 .listStyle(.plain)
+                .onDeleteCommand(perform: removalAction == .removeObservation ? {
+                    guard let repository = repositories.first(where: { $0.id == selectedRepositoryID }) else { return }
+                    confirmRemoval(of: repository)
+                } : nil)
                 .frame(height: min(CGFloat(repositories.count) * 36 + 8, 188))
             }
         } footer: {
@@ -79,18 +97,26 @@ struct RepositorySearchSettingsGroup: View {
         }
         .task { model.loadRepositoryCatalogIfNeeded() }
         .onChange(of: model.authenticationState) { _, _ in model.loadRepositoryCatalogIfNeeded() }
-        .confirmationDialog("Forget saved settings for \(repositoryToForget?.fullName ?? "this repository")?", isPresented: Binding(
+        .alert("Forget saved settings for \(repositoryToForget?.fullName ?? "this repository")?", isPresented: Binding(
             get: { repositoryToForget != nil },
             set: { if !$0 { repositoryToForget = nil } }
-        )) {
+        ), presenting: repositoryToForget) { repository in
             Button("Forget settings", role: .destructive) {
-                if let repositoryToForget {
-                    model.removeObservedRepositories(withIDs: [repositoryToForget.id])
-                }
+                model.removeObservedRepositories(withIDs: [repository.id])
                 repositoryToForget = nil
             }
-        } message: {
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
             Text("This removes the repository’s notification rules and Insights preferences from this Mac.")
         }
+    }
+
+    private func isObserved(_ repository: ObservedRepository) -> Bool {
+        model.observedRepositories.contains { $0.normalizedLookupKey == repository.normalizedLookupKey }
+    }
+
+    private func confirmRemoval(of repository: ObservedRepository) {
+        guard repositoryToForget == nil, isObserved(repository) else { return }
+        repositoryToForget = repository
     }
 }

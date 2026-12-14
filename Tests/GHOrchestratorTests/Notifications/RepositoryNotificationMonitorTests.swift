@@ -122,6 +122,36 @@ final class RepositoryNotificationMonitorTests: XCTestCase {
         XCTAssertTrue(delivery.events.isEmpty)
     }
 
+    func testRemovingWatchedRepositoriesDiscardsLateDeliveryAndStopsTheirPolls() async throws {
+        let store = configuredStore()
+        let remaining = try XCTUnwrap(store.settings.observedRepositories.last)
+        store.settings.updateNotificationSettings(.init(repository: remaining, enabled: true, enabledTriggers: [.approval]))
+        let source = SequencedNotificationDataSource([[snapshot(.reviewRequired)], [snapshot(.approved)], []])
+        let sleeper = NotificationPollingSleeper()
+        let delivery = RecordingNotificationDelivery()
+        delivery.blockAuthorization = true
+        let monitor = makeMonitor(store, source, sleeper, delivery)
+        defer { monitor.setAuthenticationState(.signedOut) }
+        let model = SettingsModel(store: store)
+
+        try await waitUntil { source.loadCount == 1 }
+        try await nextPoll(sleeper)
+        try await waitUntil { delivery.authorizationBlocked }
+        model.removeObservedRepositories(withIDs: [repository.id])
+        delivery.releaseAuthorization()
+        try await waitUntil { source.loadCount == 3 && delivery.authorizationReturns == 1 }
+        try await nextPoll(sleeper)
+        try await waitUntil { source.loadCount == 4 }
+        XCTAssertEqual(source.requestedRepositories, [[repository, remaining], [repository, remaining], [remaining], [remaining]])
+        XCTAssertTrue(delivery.events.isEmpty)
+
+        try await waitUntil { await sleeper.hasPendingSleep }
+        model.removeObservedRepositories(withIDs: [remaining.id])
+        try await waitUntil { await !sleeper.hasPendingSleep }
+        XCTAssertEqual(source.loadCount, 4)
+        XCTAssertTrue(delivery.events.isEmpty)
+    }
+
     func testGenerationIsCheckedBeforeEachSend() async throws {
         let source = SequencedNotificationDataSource([[snapshot(.reviewRequired, count: 2)], [snapshot(.approved, count: 2)]])
         let sleeper = NotificationPollingSleeper()
@@ -256,12 +286,13 @@ private final class RecordingNotificationDelivery: LocalNotificationDelivering {
 @MainActor
 private final class SequencedNotificationDataSource: RepositoryNotificationDataSource {
     private let responses: [[RepositoryNotificationSnapshot]]
-    private(set) var loadCount = 0
+    private(set) var requestedRepositories: [[ObservedRepository]] = []
+    var loadCount: Int { requestedRepositories.count }
 
     init(_ responses: [[RepositoryNotificationSnapshot]]) { self.responses = responses }
 
-    func load(_: [RepositoryNotificationSubscription]) async throws -> [RepositoryNotificationSnapshot] {
-        defer { loadCount += 1 }
+    func load(_ subscriptions: [RepositoryNotificationSubscription]) async throws -> [RepositoryNotificationSnapshot] {
+        defer { requestedRepositories.append(subscriptions.map(\.repository)) }
         return responses[min(loadCount, responses.count - 1)]
     }
 }

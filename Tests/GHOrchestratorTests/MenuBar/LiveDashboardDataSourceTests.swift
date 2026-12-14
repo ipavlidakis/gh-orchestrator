@@ -129,6 +129,39 @@ final class LiveDashboardDataSourceTests: XCTestCase {
         XCTAssertNil(model.refreshWarningMessage)
     }
 
+    func testRemovingObservationKeepsMatchingPullRequestsInBothGlobalCategories() async throws {
+        let fixture = dashboardSearchFixture(verdict: "SUCCESS", reviewDecision: "APPROVED")
+        let transport = AppGitHubFixtureTransport([.init(fixture), .init(fixture), .init(fixture)])
+        let store = makeSettingsStore(AppSettings(observedRepositories: [repository], dashboardPullRequestScope: .mine))
+        let model = MenuBarDashboardModel(
+            settingsStore: store,
+            dataSource: makeDataSource(transport: transport),
+            sleeper: DashboardFixturePollingSleeper(delay: nil),
+            authenticationState: .authenticated(username: "octocat")
+        )
+        try await waitUntil { model.lastRefreshedAt != nil }
+        let firstRefresh = model.lastRefreshedAt
+
+        SettingsModel(store: store).removeObservedRepositories(withIDs: [repository.id])
+        try await waitUntil { model.lastRefreshedAt != firstRefresh }
+        guard case .loaded(let authored) = model.contentState else { return XCTFail("Expected global authored results") }
+        XCTAssertEqual(authored.map(\.repository), [repository])
+
+        let authoredRefresh = model.lastRefreshedAt
+        model.setPullRequestScope(.reviewRequested)
+        try await waitUntil { model.lastRefreshedAt != authoredRefresh }
+        guard case .loaded(let requested) = model.contentState else { return XCTFail("Expected global review-requested results") }
+        XCTAssertEqual(requested.map(\.repository), [repository])
+        XCTAssertTrue(store.settings.observedRepositories.isEmpty)
+
+        let requests = await transport.requests
+        XCTAssertEqual(try requests.map { try searchPayload(from: $0).variables.searchQuery }, [
+            "is:pr is:open author:@me archived:false sort:updated-desc",
+            "is:pr is:open author:@me archived:false sort:updated-desc",
+            "is:pr is:open review-requested:@me archived:false sort:updated-desc",
+        ])
+    }
+
     func testRerunPreservesTypedPermissionFailureAndCancellation() async throws {
         let denied = AppGitHubFixtureTransport([
             .init(#"{"message":"Resource not accessible"}"#, status: 403)

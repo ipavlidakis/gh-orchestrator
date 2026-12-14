@@ -93,7 +93,7 @@ final class DesignParityRenderingTests: XCTestCase {
         settingsModel.setRepositoryNotificationsEnabled(true, repositoryID: repository.id)
         settingsModel.workflowListStatesByRepositoryID[repository.id] = .loaded([workflow.name])
         settingsModel.workflowItemsByRepositoryID[repository.id] = [workflow]
-        let jobKey = "\(RepositoryNotificationSettings.normalizedRepositoryID(repository.id))::\(RepositoryNotificationSettings.normalizedWorkflowName(workflow.name))"
+        let jobKey = SettingsModel.WorkflowJobKey(repositoryID: repository.id, workflowName: workflow.name)
         settingsModel.workflowJobListStatesByKey[jobKey] = .loaded(["Analyze (swift)"])
         settingsModel.setNotificationTrigger(.pullRequestCreated, isEnabled: false, repositoryID: repository.id)
         settingsModel.setNotificationTrigger(.approval, isEnabled: false, repositoryID: repository.id)
