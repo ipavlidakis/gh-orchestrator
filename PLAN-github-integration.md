@@ -76,6 +76,14 @@ Each estimate is for one engineer. Land each phase after its acceptance checks p
 - verification: The foundation passed 16 tests. The complete package passed 77 tests. A CLI built against a standalone copy and read `cli/cli#13152` through the public API with a fixture transport. Tuist generation and the existing app build passed. The existing core passed 131 tests.
 - review: The extraction scopes Actions caches to the supplied credentials, preserves typed request errors and cancellation, and reads all pages of workflow jobs. Existing app wiring still uses `GHOrchestratorCore`.
 
+### GC02: Document and organize GitHubCore
+
+- status: `done`
+- owner: `codex-main`
+- scope: Document the public interface with DocC. Group files by feature and give each top-level definition its own file. Prefer focused components and instance methods while preserving package behavior.
+- verification: DocC built with warnings treated as errors. All 77 GitHubCore tests and 131 existing core tests passed. A standalone CLI built against a copy of GitHubCore and read `cli/cli#13152` with a fixture transport. Tuist generation and the macOS app build passed. Swift symbol graphs confirmed the same 645 public declarations.
+- review: The review confirmed public compatibility. The package now documents which Actions reads use the caller's page limits. Pull request models live with the pull request operations. The two public static helpers retain their existing call syntax.
+
 ### Roadmap
 
 1. **Build GitHubCore independently.** Add GitHub behavior and its tests to the new package. Leave the app on its current implementation. Prove the package builds outside this repository. Update the repo contract to document both packages during the transition.
