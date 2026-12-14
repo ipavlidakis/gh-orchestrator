@@ -59,8 +59,9 @@ extension DashboardDataSource {
     }
 }
 
-struct LiveDashboardDataSource: DashboardDataSource {
+struct LiveDashboardDataSource: DashboardDataSource, ActionsCheckProviding {
     private let client: GitHubClient
+    var actionsCheckClient: GitHubClient { client }
     private let aggregationService: any RepositorySectionAggregating
 
     init(

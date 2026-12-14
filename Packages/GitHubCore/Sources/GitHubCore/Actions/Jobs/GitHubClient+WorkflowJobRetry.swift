@@ -1,16 +1,20 @@
 import Foundation
 
-public extension GitHubClient {
+extension GitHubClient {
     /// Requests a rerun of a job identified by its GitHub Actions job ID.
     ///
     /// Returns when GitHub accepts the request. Throws `ActionsJobRetryError` if the request fails.
     /// Task cancellation propagates.
-    func rerunWorkflowJob(
+    public func rerunWorkflowJob(
         repository: GitHubRepository,
         jobID: Int
     ) async throws {
+        try await rerunWorkflowJob(using: api, repository: repository, jobID: jobID)
+    }
+
+    func rerunWorkflowJob(using client: URLSessionGitHubAPIClient, repository: GitHubRepository, jobID: Int) async throws {
         do {
-            try await api.rerunWorkflowJob(
+            try await client.rerunWorkflowJob(
                 repository: repository,
                 jobID: jobID
             )

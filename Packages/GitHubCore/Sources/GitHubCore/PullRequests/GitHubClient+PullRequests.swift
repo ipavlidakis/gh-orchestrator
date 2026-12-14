@@ -38,12 +38,19 @@ extension GitHubClient {
     /// Omit `after` for the first page. Discard a continuation page if its head differs from the
     /// head of the preceding page. Throws if GitHub rejects the request or returns an invalid cursor.
     public func pullRequestChecks(_ address: PullRequestAddress, after: String? = nil) async throws -> PRCheckPage {
-        let result: PRCheckPage = try await fetchPullRequest(address, after: after, operation: "pullRequestChecks", fields: """
-        headRefOid
-        \(pullRequestCheckFields)
-        """)
+        let pinned = try await api.pinCredentials()
+        let query = PullRequestDetailQuery(
+            address: address, after: after, fields: "headRefOid \(pullRequestCheckFields)"
+        )
+        guard let result: PRCheckPage = try await query.fetch(using: pinned.client, operation: "pullRequestChecks") else {
+            throw missingPullRequest()
+        }
+        try await pinned.client.checkPinnedRead()
         _ = try result.checks.pageInfo.nextCursor(after: after)
-        return result
+        return result.stamping(DashboardPullRequestRevision(
+            address: address, headOID: result.headRefOid,
+            readCoordinator: ObjectIdentifier(pinned.client.reads), generation: pinned.generation
+        ))
     }
 
     private var pullRequestSummaryFields: String {
@@ -63,7 +70,7 @@ extension GitHubClient {
           contexts(first: 100, after: $after) {
             pageInfo { hasNextPage endCursor }
             nodes {
-              ... on CheckRun { name status conclusion detailsUrl }
+              ... on CheckRun { id name status conclusion detailsUrl checkSuite { app { slug } } }
               ... on StatusContext { context state targetUrl }
             }
           }

@@ -96,7 +96,7 @@ struct ActionsJobsEnrichmentService: Sendable {
         let jobsByRunID = Dictionary(uniqueKeysWithValues: zip(references.map(\.id), jobs))
         return checkDetails(
             checkRuns: checkRuns, statusContexts: statusContexts, references: references,
-            workflowMetadata: workflowMetadata, includeUnassociatedActionsChecks: true
+            workflowMetadata: workflowMetadata, dashboardRepository: repository
         ) { jobsByRunID[$0.id] ?? [] }
     }
 
@@ -105,7 +105,7 @@ struct ActionsJobsEnrichmentService: Sendable {
         statusContexts: [StatusContextSnapshot],
         references: [WorkflowRunReference],
         workflowMetadata: [Int: ActionsWorkflowRunsResponseDTO.WorkflowRunDTO] = [:],
-        includeUnassociatedActionsChecks: Bool = false,
+        dashboardRepository: GitHubRepository? = nil,
         jobsForRun: (WorkflowRunReference) -> [ActionJobItem]
     ) -> DashboardCheckDetails {
         let runs = references.map { reference in
@@ -128,7 +128,7 @@ struct ActionsJobsEnrichmentService: Sendable {
             workflowRuns: runs,
             externalChecks: externalChecks(
                 checkRuns: checkRuns, statusContexts: statusContexts,
-                includeUnassociatedActionsChecks: includeUnassociatedActionsChecks
+                dashboardRepository: dashboardRepository
             )
         )
     }
@@ -154,19 +154,24 @@ struct ActionsJobsEnrichmentService: Sendable {
     private func externalChecks(
         checkRuns: [CheckRunSnapshot],
         statusContexts: [StatusContextSnapshot],
-        includeUnassociatedActionsChecks: Bool
+        dashboardRepository: GitHubRepository?
     ) -> [ExternalCheckItem] {
         let externalCheckRuns = checkRuns.compactMap { checkRun -> ExternalCheckItem? in
-            guard !isActionsBacked(checkRun) || (includeUnassociatedActionsChecks && checkRun.workflowRun == nil) else {
+            guard !isActionsBacked(checkRun) || (dashboardRepository != nil && checkRun.workflowRun == nil) else {
                 return nil
             }
 
+            let target = dashboardRepository.flatMap { repository -> ActionsCheckTarget? in
+                guard checkRun.appSlug == "github-actions", let url = checkRun.detailsURL else { return nil }
+                return ActionsCheckTarget(actionsJobURL: url, repository: repository)
+            }
             return ExternalCheckItem(
                 name: checkRun.name,
                 status: checkRun.status,
                 conclusion: checkRun.conclusion,
                 detailsURL: checkRun.detailsURL,
-                summary: checkRun.appName
+                summary: checkRun.appName,
+                actionsTarget: target
             )
         }
 

@@ -49,6 +49,9 @@ Your app or CLI opens the browser during sign-in, schedules polls, and stores th
 - ``GitHubClient/listWorkflows(repository:)``
 - ``GitHubClient/listWorkflowJobNames(repository:workflow:runSampleLimit:)``
 - ``GitHubClient/rerunWorkflowJob(repository:jobID:)``
+- ``GitHubClient/loadActionsCheckDetails(for:target:)``
+- ``GitHubClient/loadActionsJobLog(for:)``
+- ``GitHubClient/rerunFailedActionsJobs(for:)``
 - ``GitHubClient/enrichPullRequests(from:)``
 - ``GitHubClient/loadActionsInsights(repository:workflow:jobName:period:maximumWorkflowRunCount:maximumJobPageCount:calendar:asOf:)``
 - ``ActionsInsightsDashboard``

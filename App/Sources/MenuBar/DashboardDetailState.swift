@@ -1,4 +1,5 @@
 import GHOrchestratorCore
+import enum GitHubCore.ActionsCheckTarget
 
 enum DashboardDetailState<Value: Equatable>: Equatable {
     case unloaded
@@ -18,6 +19,16 @@ enum DashboardDetailState<Value: Equatable>: Equatable {
 struct DashboardChecks: Equatable, Sendable {
     let workflowRuns: [WorkflowRunItem]
     let externalChecks: [ExternalCheckItem]
+    let externalActionsTargets: [Int: ActionsCheckTarget]
+
+    init(
+        workflowRuns: [WorkflowRunItem], externalChecks: [ExternalCheckItem],
+        externalActionsTargets: [Int: ActionsCheckTarget] = [:]
+    ) {
+        self.workflowRuns = workflowRuns
+        self.externalChecks = externalChecks
+        self.externalActionsTargets = externalActionsTargets
+    }
 
     var isEmpty: Bool { workflowRuns.isEmpty && externalChecks.isEmpty }
 }

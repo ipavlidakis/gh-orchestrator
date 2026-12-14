@@ -1,5 +1,7 @@
 import AppKit
 import GHOrchestratorCore
+import enum GitHubCore.ActionsCheckTarget
+import struct GitHubCore.DashboardPullRequestRevision
 import struct GitHubCore.GitHubRateLimitStatus
 import SwiftUI
 
@@ -627,6 +629,9 @@ private struct PullRequestRowView: View {
                             isRetryingJob: model.isRetryingJob,
                             retryErrorMessage: model.retryErrorMessage,
                             onRetryWorkflowJob: model.retryWorkflowJob,
+                            actionsRevision: model.actionsCheckRevision(for: pullRequest.id),
+                            actionsProvider: model.actionsCheckProvider,
+                            checksDidChange: model.reloadActionsChecks,
                             onOpenURL: onOpenURL
                         )
                     }
@@ -884,6 +889,9 @@ private struct ExpandedPullRequestDetailsView: View {
     let isRetryingJob: (Int) -> Bool
     let retryErrorMessage: (Int) -> String?
     let onRetryWorkflowJob: (ObservedRepository, Int) -> Void
+    let actionsRevision: DashboardPullRequestRevision?
+    let actionsProvider: (any ActionsCheckProviding)?
+    let checksDidChange: (DashboardPullRequestRevision) -> Void
     let onOpenURL: (URL) -> Void
     
     var body: some View {
@@ -917,6 +925,10 @@ private struct ExpandedPullRequestDetailsView: View {
                                     Circle()
                                         .fill(workflowRunTint(for: workflowRun))
                                         .frame(width: 8, height: 8)
+
+                                    actionsControl(
+                                        for: .run(id: workflowRun.id), title: workflowRun.name, url: workflowRun.detailsURL
+                                    )
                                 }
 
                                 VStack(alignment: .leading, spacing: 4) {
@@ -934,7 +946,12 @@ private struct ExpandedPullRequestDetailsView: View {
                                                 )
                                             },
                                             onOpenURL: onOpenURL
-                                        )
+                                        ) {
+                                            actionsControl(
+                                                for: .job(id: job.id, runID: workflowRun.id),
+                                                title: job.name, url: job.detailsURL
+                                            )
+                                        }
                                     }
                                 }
                                 .padding(.leading, 10)
@@ -956,29 +973,34 @@ private struct ExpandedPullRequestDetailsView: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                     
-                    ForEach(Array(details.externalChecks.enumerated()), id: \.offset) { _, check in
-                        Button {
-                            if let url = check.detailsURL {
-                                onOpenURL(url)
-                            }
-                        } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(check.name)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                
-                                Text("\(check.status.lowercased())\(check.conclusion.map { " · \($0.lowercased())" } ?? "")")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                
-                                if let summary = check.summary, !summary.isEmpty {
-                                    Text(summary)
+                    ForEach(Array(details.externalChecks.enumerated()), id: \.offset) { index, check in
+                        HStack(spacing: 4) {
+                            Button {
+                                if let url = check.detailsURL {
+                                    onOpenURL(url)
+                                }
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(check.name)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                                    Text("\(check.status.lowercased())\(check.conclusion.map { " · \($0.lowercased())" } ?? "")")
                                         .font(.caption2)
                                         .foregroundStyle(.secondary)
+
+                                    if let summary = check.summary, !summary.isEmpty {
+                                        Text(summary)
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
                                 }
                             }
+                            .buttonStyle(.link)
+                            .disabled(check.detailsURL == nil)
+                            if let target = details.externalActionsTargets[index] {
+                                actionsControl(for: target, title: check.name, url: check.detailsURL)
+                            }
                         }
-                        .buttonStyle(.link)
-                        .disabled(check.detailsURL == nil)
                     }
                 }
             }
@@ -986,6 +1008,18 @@ private struct ExpandedPullRequestDetailsView: View {
         .padding(.top, 4)
     }
     
+    @ViewBuilder private func actionsControl(for target: ActionsCheckTarget, title: String, url: URL?) -> some View {
+        if let actionsRevision, let actionsProvider {
+            ActionsCheckControl(
+                title: title, fallbackURL: url, target: target, revision: actionsRevision,
+                provider: actionsProvider, openURL: onOpenURL,
+                checksDidChange: { checksDidChange(actionsRevision) }
+            )
+            .id(target)
+            .id(actionsRevision)
+        }
+    }
+
     private func workflowRunMetadataText(for workflowRun: WorkflowRunItem, now: Date) -> String {
         let duration = ActionsDurationLabelFormatter().workflowDurationText(for: workflowRun, now: now)
         return ActionsStatusText.make(
@@ -1032,7 +1066,7 @@ enum ActionsStatusText {
     }
 }
 
-private struct WorkflowJobView: View {
+private struct WorkflowJobView<ActionsControl: View>: View {
     let job: ActionJobItem
     let now: Date
     let isRetrying: Bool
@@ -1041,6 +1075,7 @@ private struct WorkflowJobView: View {
     let retryErrorMessage: String?
     let onRetryWorkflowJob: () -> Void
     let onOpenURL: (URL) -> Void
+    @ViewBuilder let actionsControl: () -> ActionsControl
     
     @State private var isStepsExpanded = false
     
@@ -1069,6 +1104,8 @@ private struct WorkflowJobView: View {
                         .font(.system(size: 11.5))
                         .foregroundStyle(jobStatusColor == .green ? Color.secondary : jobStatusColor)
                 }
+
+                actionsControl()
             }
 
             if !job.steps.isEmpty {

@@ -349,6 +349,22 @@ final class MenuBarDashboardModel {
         revisions[pullRequestID] != nil
     }
 
+    var actionsCheckProvider: (any ActionsCheckProviding)? { dataSource as? any ActionsCheckProviding }
+
+    func actionsCheckRevision(for pullRequestID: String) -> DashboardPullRequestRevision? {
+        guard detailSelection?.id == pullRequestID, detailSelection?.kind == .checks else { return nil }
+        return detailSelection?.revision
+    }
+
+    func reloadActionsChecks(for revision: DashboardPullRequestRevision) {
+        guard detailSelection?.revision == revision, detailSelection?.kind == .checks,
+              currentDetailSelection() == detailSelection else { return }
+        detailTask?.cancel()
+        detailTask = nil
+        detailGeneration += 1
+        loadExpandedDetail()
+    }
+
     func checkDetails(for pullRequestID: String) -> DashboardDetailState<DashboardChecks> {
         detailSelection?.id == pullRequestID ? checksDetail : .unloaded
     }
