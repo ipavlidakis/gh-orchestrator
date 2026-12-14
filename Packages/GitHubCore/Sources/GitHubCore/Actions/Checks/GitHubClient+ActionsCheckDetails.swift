@@ -1,0 +1,148 @@
+import Foundation
+
+extension GitHubClient {
+    /// Resolves an Actions job or workflow selected on a displayed pull request head.
+    ///
+    /// Supply the stamped revision returned by the dashboard or viewer check read.
+    /// This operation loads metadata and permissions. Call `loadActionsJobLog(for:)` separately.
+    public func loadActionsCheckDetails(
+        for revision: DashboardPullRequestRevision, target: ActionsCheckTarget
+    ) async throws -> ActionsCheckDetails {
+        let (client, head) = try await dashboardDetailClient(for: revision)
+        let path = "/repos/\(revision.address.repository.fullName)/actions"
+        let job: Job?
+        let runID: Int
+        switch target {
+        case .job(let id, let expectedRunID):
+            guard id > 0 else { throw ActionsCheckError.unsupportedCheck }
+            let result: Job = try await client.get("\(path)/jobs/\(id)", operation: "actionsCheckJob")
+            guard result.id == id, result.runID > 0, expectedRunID == nil || result.runID == expectedRunID,
+                  result.headSHA.lowercased() == head else { throw ActionsCheckError.unsupportedCheck }
+            job = result
+            runID = result.runID
+        case .run(let id):
+            job = nil
+            runID = id
+        }
+
+        guard runID > 0 else { throw ActionsCheckError.unsupportedCheck }
+        let run: Run = try await client.get("\(path)/runs/\(runID)", operation: "actionsCheckRun")
+        guard run.id == runID, run.headSHA.lowercased() == head, run.attempt > 0,
+              job?.attempt.map({ (1...run.attempt).contains($0) }) != false else {
+            throw ActionsCheckError.unsupportedCheck
+        }
+        let access = try await actionsCheckAccess(revision, head: head, client: client)
+        try await client.checkActionsSession()
+
+        return ActionsCheckDetails(
+            runID: run.id, runAttempt: run.attempt, runStatus: run.status, runConclusion: run.conclusion,
+            runURL: run.url, jobID: job?.id, jobAttempt: job?.attempt, jobStatus: job?.status,
+            jobConclusion: job?.conclusion, jobURL: job?.url, viewerCanRetry: access.canWrite,
+            retryLimitReached: run.retryLimitReached(asOf: now()), revision: revision
+        )
+    }
+
+    /// Returns an uncached in-memory preview of the verified job's log.
+    ///
+    /// Retains up to 64 KiB of decoded response bytes, stops streaming above that cap,
+    /// and displays up to 400 lines. The job keeps its original job ID across workflow attempts.
+    /// Throws a sanitized `ActionsCheckError` on unavailable logs and propagates cancellation.
+    public func loadActionsJobLog(for details: ActionsCheckDetails) async throws -> ActionsJobLog {
+        guard details.canReadJobLog, let jobID = details.jobID else { throw ActionsCheckError.logUnavailable }
+        let (client, _) = try await dashboardDetailClient(for: details.revision)
+        return try await client.readActionsJobLog(repository: details.revision.address.repository, jobID: jobID)
+    }
+
+    /// Asks GitHub to rerun failed jobs in the displayed workflow attempt.
+    ///
+    /// Rechecks the head, account, permission, and current run immediately before one POST.
+    /// An unconfirmed write is never replayed. A confirmed write evicts only affected check reads.
+    public func rerunFailedActionsJobs(for details: ActionsCheckDetails) async throws {
+        guard details.isFailedRun else { throw ActionsCheckError.runChanged }
+        guard !details.retryLimitReached else { throw ActionsCheckError.retryLimitReached }
+        guard details.viewerCanRetry else { throw ActionsCheckError.retryNotPermitted }
+        let revision = details.revision
+        let repository = revision.address.repository
+        let (client, head) = try await dashboardDetailClient(for: revision)
+        try await actionsRetries.perform(.init(
+            generation: revision.generation, repository: repository.normalizedLookupKey,
+            runID: details.runID, jobID: nil, runAttempt: details.runAttempt
+        )) {
+            let access = try await actionsCheckAccess(revision, head: head, client: client)
+            guard access.canWrite else { throw ActionsCheckError.retryNotPermitted }
+            let path = "/repos/\(repository.fullName)/actions/runs/\(details.runID)"
+            let run: Run = try await client.readCurrentActionsRun(path)
+            guard run.id == details.runID, run.attempt == details.runAttempt,
+                  run.headSHA.lowercased() == head, run.status == "completed", run.conclusion == "failure" else {
+                throw ActionsCheckError.runChanged
+            }
+            guard !run.retryLimitReached(asOf: now()) else { throw ActionsCheckError.retryLimitReached }
+            try await client.rerunFailedActionsJobs(path)
+            await invalidateActionCheckReads(client: client, revision: revision, head: head, runID: run.id)
+        }
+    }
+
+    private func actionsCheckAccess(
+        _ revision: DashboardPullRequestRevision, head: String, client: URLSessionGitHubAPIClient
+    ) async throws -> Access {
+        let query = PullRequestDetailQuery(
+            address: revision.address, after: nil, fields: "headRefOid repository { viewerPermission }"
+        )
+        guard let access: Access = try await query.fetch(using: client, operation: "actionsCheckAccess"),
+              access.headRefOid?.lowercased() == head else { throw DashboardDetailError.changedHead }
+        return access
+    }
+
+    private struct Access: Decodable {
+        let headRefOid: String?
+        let repository: Repository?
+
+        var canWrite: Bool {
+            guard let permission = repository?.viewerPermission else { return false }
+            return ["WRITE", "MAINTAIN", "ADMIN"].contains(permission)
+        }
+
+        struct Repository: Decodable { let viewerPermission: String? }
+    }
+
+    private struct Run: Decodable {
+        let id: Int
+        let attempt: Int
+        let createdAt: Date
+        let headSHA: String
+        let status: String
+        let conclusion: String?
+        let url: URL?
+
+        func retryLimitReached(asOf date: Date) -> Bool {
+            // Attempt 1 is the initial run. GitHub allows up to 50 additional attempts in 30 days.
+            attempt > 50 || date.timeIntervalSince(createdAt) > 30 * 24 * 60 * 60
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case id, status, conclusion
+            case attempt = "run_attempt"
+            case createdAt = "created_at"
+            case headSHA = "head_sha"
+            case url = "html_url"
+        }
+    }
+
+    private struct Job: Decodable {
+        let id: Int
+        let runID: Int
+        let attempt: Int?
+        let headSHA: String
+        let status: String
+        let conclusion: String?
+        let url: URL?
+
+        enum CodingKeys: String, CodingKey {
+            case id, status, conclusion
+            case runID = "run_id"
+            case attempt = "run_attempt"
+            case headSHA = "head_sha"
+            case url = "html_url"
+        }
+    }
+}

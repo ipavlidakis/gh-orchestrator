@@ -172,9 +172,13 @@ extension GitHubCore.CheckRollupState {
 
 extension DashboardChecks {
     init(_ details: GitHubCore.DashboardCheckDetails) {
+        let actions = details.externalChecks.enumerated().compactMap { index, check in
+            check.actionsTarget.map { (index, $0) }
+        }
         self.init(
             workflowRuns: details.workflowRuns.map(WorkflowRunItem.init),
-            externalChecks: details.externalChecks.map(ExternalCheckItem.init)
+            externalChecks: details.externalChecks.map(ExternalCheckItem.init),
+            externalActionsTargets: Dictionary(uniqueKeysWithValues: actions)
         )
     }
 }

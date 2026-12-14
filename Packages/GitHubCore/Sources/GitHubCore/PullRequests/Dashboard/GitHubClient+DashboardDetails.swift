@@ -71,37 +71,47 @@ extension GitHubClient {
         runID: Int,
         jobID: Int
     ) async throws {
-        try await withAuthenticatedReads { scoped in
-            let (client, head) = try await scoped.dashboardDetailClient(for: revision)
-            let confirmation: DashboardHead = try await scoped.dashboardDetail(
+        let (client, head) = try await dashboardDetailClient(for: revision)
+        try await actionsRetries.perform(.init(
+            generation: revision.generation, repository: revision.address.repository.normalizedLookupKey,
+            runID: runID, jobID: jobID, runAttempt: nil
+        )) {
+            let confirmation: DashboardHead = try await dashboardDetail(
                 for: revision.address, client: client, operation: "dashboardConfirmHead", fields: "headRefOid"
             )
-            try scoped.requireDashboardHead(confirmation.headRefOid, matches: head)
-            try await scoped.rerunWorkflowJob(repository: revision.address.repository, jobID: jobID)
+            try requireDashboardHead(confirmation.headRefOid, matches: head)
+            try await rerunWorkflowJob(using: client, repository: revision.address.repository, jobID: jobID)
+            await invalidateActionCheckReads(client: client, revision: revision, head: head, runID: runID)
+        }
+    }
 
-            let repositoryPath = "/repos/\(revision.address.repository.normalizedLookupKey)"
-            let commitPath = "\(repositoryPath)/commits/\(head)"
-            await client.reads.invalidateAuthenticatedReads { key in
-                guard key.scope.generation == revision.generation, let url = key.url else { return false }
-                let path = url.path.lowercased()
-                switch key.operation {
-                case "pullRequestChecks":
-                    guard let body = key.body,
-                          let request = try? JSONDecoder().decode(CheckReadRequest.self, from: body) else { return false }
-                    return request.variables.matches(revision.address)
-                case "dashboardCheckRuns": return path.hasSuffix("\(commitPath)/check-runs")
-                case "dashboardCommitStatuses": return path.hasSuffix("\(commitPath)/status")
-                case "listWorkflowRunJobs": return path.hasSuffix("\(repositoryPath)/actions/runs/\(runID)/jobs")
-                case "dashboardWorkflowRuns":
-                    return path.hasSuffix("\(repositoryPath)/actions/runs")
-                        && url.query()?.split(separator: "&").contains("head_sha=\(head)") == true
-                default: return false
-                }
+    func invalidateActionCheckReads(
+        client: URLSessionGitHubAPIClient, revision: DashboardPullRequestRevision, head: String, runID: Int
+    ) async {
+        let repositoryPath = "/repos/\(revision.address.repository.normalizedLookupKey)"
+        let commitPath = "\(repositoryPath)/commits/\(head)"
+        let runPath = "\(repositoryPath)/actions/runs/\(runID)"
+        await client.reads.invalidateAuthenticatedReads { key in
+            guard key.scope.generation == revision.generation, let url = key.url else { return false }
+            let path = url.path.lowercased()
+            switch key.operation {
+            case "pullRequestChecks", "dashboardChecksFallback":
+                guard let body = key.body,
+                      let request = try? JSONDecoder().decode(CheckReadRequest.self, from: body) else { return false }
+                return request.variables.matches(revision.address)
+            case "dashboardCheckRuns": return path.hasSuffix("\(commitPath)/check-runs")
+            case "dashboardCommitStatuses": return path.hasSuffix("\(commitPath)/status")
+            case "listWorkflowRunJobs": return path.hasSuffix("\(runPath)/jobs")
+            case "actionsCheckRun": return path.hasSuffix(runPath)
+            case "dashboardWorkflowRuns":
+                return path.hasSuffix("\(repositoryPath)/actions/runs")
+                    && url.query()?.split(separator: "&").contains("head_sha=\(head)") == true
+            default: return false
             }
         }
     }
 
-    private func dashboardDetailClient(
+    func dashboardDetailClient(
         for revision: DashboardPullRequestRevision
     ) async throws -> (URLSessionGitHubAPIClient, String) {
         let pinned = try await api.pinCredentials()

@@ -8,6 +8,7 @@ import Foundation
 public struct GitHubClient: Sendable {
     private(set) var api: URLSessionGitHubAPIClient
     let now: @Sendable () -> Date
+    let actionsRetries = ActionsRetryCoordinator()
     let actionsInsightsService: ActionsInsightsService
     let actionsJobsEnrichmentService: ActionsJobsEnrichmentService
 
