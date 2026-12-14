@@ -2,6 +2,8 @@
 
 ## Decision Log
 
+- 2026-12-14. For #47, start each XPC connection with a version and capability offer, a nonce, and an ephemeral public key. Wait for the signing-gated reply before sending sealed feature messages. Scope cursors, references and command receipts to the service incarnation and opaque account and configuration generations. Deliver scoped updates in bounded batches. Reconnect from retained state and use a targeted authoritative read to reconcile an uncertain write.
+
 - 2026-12-14. For #45, the in-process backend owns the dashboard refresh and repository notification schedules. Each has one in-flight read for its current scope. Keep the existing request shapes, menu visibility behavior, continuous-clock cadence across sleep, and quiet in-memory notification baselines. Advance complete notification scopes even when macOS delivery is denied, and check session and subscription generations again after authorization and before each native post.
 - 2026-12-14. For #44, compose typed dashboard detail, Actions and Settings services in the existing Swift backend. Resolve dashboard references from the listing scope and bind viewer Actions to the window's authenticated session. Keep the existing request policy and Settings mappings. Revalidate the displayed job, run attempt, PR head and repository permission before requesting a dashboard job rerun. Keep successful invalidation scoped to the affected Actions and check reads.
 - 2026-12-14. For the #43 review, retain viewed-state confirmations that arrive while a same-revision replacement catalog is staged. Scope mutation and confirmation publication to the displayed base and head that initiated the action.
@@ -268,6 +270,16 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - evidence: AI Butler run `other-cccecf260a362c32` retains signed macOS 27.2.1 launch evidence, request JSONL, package logs and Xcode result bundles. The separate Debug process finished launch with isolated settings, no OAuth configuration and blocked network. The existing app stayed running. Fixture traffic excludes live GitHub quota and latency.
 - PR #51 review: A separate Swift module with a normal `import GitHubCore` type-checks an independent backend that issues references and returns empty and populated results with typed warnings. The package fixtures check that the Swift client rejects independent references before accessing credentials or sending a request, including references with metadata matching a listed PR.
 - handoff: Ready for milestone lead review. #28 owns shared parity fixtures, and #42 owns session and credential lifecycle changes.
+
+### #47 Version the Swift XPC state and feature protocol
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- starting base: `a318af7636037fd43a380ca276d7acfa21ca96bc`
+- implementation: [Backend XPC protocol](XPC/Shared/BackendProtocol) negotiates version 1 and gates the ordinary connection through the signing requirement from #46. Per-connection ephemeral key agreement binds sealed exchanges to the verified peer. The shared state actor registers each subscription with its initial snapshot, retains up to 64 lightweight updates per scope, and coalesces collapsed dashboard changes into the latest snapshot. It validates reference and generation stamps, cancels work, and remembers command IDs across reconnects within a generation.
+- verification: Tuist generation, 159 GitHubCore cases, 130 GHOrchestratorCore cases and 55 signed native cases passed. Seven protocol fixtures cover replay, explicit dashboard states, last-good rows, expired references, incompatibility, helper replacement, overlapping subscriptions, cancellation, generation races, and uncertain-write reconciliation. The XPC fixture loaded 100 collapsed rows in two GitHub requests and 49,863 bytes. Quiet reconnect added zero requests. The selected file at index 2,100 loaded on demand in chunks up to 64 KiB from one REST patch page and returned the content at line 5,500. The lost comment reply required one targeted confirmation read and one total write.
+- traffic and signing: #28 passed 27 steps across 18 scenarios. The unchanged in-process workload matched all 11 request, payload and quota phases against all three retained #41 samples. An isolated signed launch preserved the running app. The Developer ID proof on macOS 27.2.1 arm64 passed lazy launch, helper termination and restart, and four peer rejection cases. The app and helper carry both Mach-O slices and deploy to macOS 15.0. AI Butler run `other-03e681d1f152802e` retains logs, results and signed artifacts.
+- handoff: The app continues to use the in-process backend. #48 owns private session control and app Keychain persistence. #49 composes the production Mach listener, feature adapters, authenticated scheduling and protocol, then runs the integrated compatibility and cost comparison. The signed ordinary-protocol fixture uses an anonymous listener in the signed test host. The separate bundled proof verifies distinct signed app and helper processes. This candidate used the current arm64 host.
 
 ### #49 Prepare the Swift backend comparison
 

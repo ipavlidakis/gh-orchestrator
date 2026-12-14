@@ -1,0 +1,351 @@
+import Foundation
+
+/// Owns the service checkpoints, subscriptions and request fences independently of connection lifetime.
+actor BackendXPCState {
+    private struct ScopeState {
+        var revision: UInt64 = 0
+        var snapshot: BackendXPCSnapshot
+        var events: [BackendXPCEvent] = []
+    }
+
+    private struct Subscriber {
+        let connection: UUID
+        let scope: BackendXPCScope
+    }
+
+    private struct Waiter {
+        let key: RequestKey
+        let after: BackendXPCCursor?
+        let continuation: CheckedContinuation<BackendXPCResult, Never>
+    }
+
+    private struct RequestKey: Hashable {
+        let connection: UUID
+        let request: UUID
+    }
+
+    nonisolated let incarnation = UUID()
+    private(set) var generation = BackendXPCGeneration()
+    private var signedIn = false
+    private let runtime: any BackendXPCFeatureRuntime
+    private let historyLimit: Int
+    private var scopes: [BackendXPCScope: ScopeState] = [:]
+    private var connections: Set<UUID> = []
+    private var subscriptions: [UUID: Subscriber] = [:]
+    private var requests: [RequestKey: Task<BackendXPCResult, Never>] = [:]
+    private var waiters: [UUID: Waiter] = [:]
+    private var pendingCancellation: [UUID: [UUID]] = [:]
+    private var refreshing: [BackendXPCDashboardCategory: RequestKey] = [:]
+    // Receipts persist across connection loss. Saturation fails closed until the generation advances.
+    private var writes: Set<UUID> = []
+    private let writeLimit = 16_384
+
+    init(runtime: any BackendXPCFeatureRuntime, historyLimit: Int = 64) {
+        self.runtime = runtime
+        self.historyLimit = min(max(1, historyLimit), 64)
+    }
+
+    func attach(_ connection: UUID) throws {
+        guard connections.count < 16 else { throw BackendXPCFailure.capacityExceeded }
+        connections.insert(connection)
+    }
+
+    func detach(_ connection: UUID) {
+        connections.remove(connection)
+        pendingCancellation.removeValue(forKey: connection)
+        for id in subscriptions.keys.filter({ subscriptions[$0]?.connection == connection }) {
+            subscriptions.removeValue(forKey: id)
+            finishWaiting(id, failure: .disconnected)
+        }
+        for (key, work) in requests where key.connection == connection {
+            work.cancel()
+        }
+    }
+
+    @discardableResult
+    func replaceAccountGeneration(account: UUID = UUID(), signedIn: Bool = false) -> BackendXPCGeneration {
+        if account == generation.account, signedIn == self.signedIn { return generation }
+        self.signedIn = signedIn
+        generation = BackendXPCGeneration(account: account, epoch: generation.epoch + 1)
+        reset()
+        return generation
+    }
+
+    @discardableResult
+    func replaceConfigurationGeneration() -> BackendXPCGeneration {
+        generation.configuration = UUID()
+        generation.epoch += 1
+        reset()
+        return generation
+    }
+
+    private func reset() {
+        scopes.removeAll()
+        writes.removeAll()
+        refreshing.removeAll()
+        for work in requests.values { work.cancel() }
+        for id in Array(waiters.keys) { finishWaiting(id) }
+    }
+
+    func reference(
+        scope: BackendXPCScope, address: BackendXPCAddress, head: String, base: String? = nil
+    ) throws -> BackendXPCReference {
+        guard !head.isEmpty else { throw BackendXPCFailure.missingHead }
+        guard case .dashboard = scope else { throw BackendXPCFailure.invalidMessage }
+        // Refreshing unchanged rows preserves existing references and open views.
+        if case .dashboard(let snapshot) = scopeState(scope).snapshot,
+           let current = snapshot.rows.first(where: { $0.address == address })?.reference,
+           current.head == head, current.base == base {
+            return current
+        }
+        return BackendXPCReference(
+            incarnation: incarnation, generation: generation, scope: scope,
+            id: UUID(), address: address, head: head, base: base
+        )
+    }
+
+    func publish(_ snapshot: BackendXPCSnapshot, scope: BackendXPCScope, generation expected: BackendXPCGeneration) throws {
+        guard expected == generation else { throw BackendXPCFailure.staleGeneration }
+        let current = scopeState(scope).snapshot
+        switch (scope, snapshot) {
+        case (.dashboard, .dashboard(let dashboard)):
+            for row in dashboard.rows {
+                guard let reference = row.reference else { continue }
+                guard reference.generation == generation, reference.incarnation == incarnation,
+                      reference.scope == scope, reference.address == row.address, !reference.head.isEmpty
+                else { throw BackendXPCFailure.staleReference }
+            }
+        case (.status, .status), (.pullRequest, .invalidation), (.actions, .invalidation), (.repositories, .invalidation): break
+        default: throw BackendXPCFailure.invalidMessage
+        }
+        guard current != snapshot || snapshot == .invalidation else { return }
+        try append(.snapshot(snapshot), scope: scope)
+    }
+
+    func publish(_ occurrence: BackendXPCNotification, generation expected: BackendXPCGeneration) throws {
+        guard expected == generation else { throw BackendXPCFailure.staleGeneration }
+        guard signedIn else { throw BackendXPCFailure.signedOut }
+        try append(.notification(occurrence), scope: .notifications)
+    }
+
+    private func scopeState(_ scope: BackendXPCScope) -> ScopeState {
+        if let state = scopes[scope] { return state }
+        let initial: BackendXPCSnapshot
+        switch scope {
+        case .dashboard: initial = .dashboard(signedIn ? .loading(lastGood: []) : .signedOut)
+        case .notifications: initial = .notifications
+        case .status: initial = .status(signedIn ? .idle : .signedOut)
+        default: initial = .invalidation
+        }
+        return ScopeState(snapshot: initial)
+    }
+
+    private func cursor(_ scope: BackendXPCScope, _ revision: UInt64) -> BackendXPCCursor {
+        BackendXPCCursor(incarnation: incarnation, generation: generation, scope: scope, revision: revision)
+    }
+
+    private func append(_ update: BackendXPCUpdate, scope: BackendXPCScope) throws {
+        var state = scopeState(scope)
+        // Revision exhaustion or an unexpectedly large snapshot leaves the previous checkpoint intact.
+        guard state.revision < .max else { throw BackendXPCFailure.capacityExceeded }
+        state.revision += 1
+        let event = BackendXPCEvent(cursor: cursor(scope, state.revision), update: update)
+        let eventLimit: Int
+        if case .dashboard = scope { eventLimit = BackendXPCCodec.maximumMessageBytes / 2 }
+        else { eventLimit = 8 * 1024 }
+        _ = try BackendXPCCodec.encode(event, limit: eventLimit)
+        if case .snapshot(let snapshot) = update { state.snapshot = snapshot }
+        // Snapshot replay can be satisfied by the latest collapsed snapshot. Retain lightweight events only.
+        switch scope {
+        case .dashboard, .pullRequest, .actions, .repositories:
+            state.events.removeAll()
+        default:
+            state.events.append(event)
+            if state.events.count > historyLimit { state.events.removeFirst() }
+        }
+        scopes[scope] = state
+        for id in waiters.keys.filter({ subscriptions[$0]?.scope == scope }) { finishWaiting(id) }
+    }
+
+    private func subscribe(_ scope: BackendXPCScope, after: BackendXPCCursor?, key: RequestKey) throws -> BackendXPCSubscription {
+        if consumeCancellation(key) { throw BackendXPCFailure.cancelled }
+        guard subscriptions.count < 256 else { throw BackendXPCFailure.capacityExceeded }
+        let id = key.request
+        guard subscriptions[id] == nil else { throw BackendXPCFailure.alreadySubmitted }
+        let state = scopeState(scope)
+        let checkpoint = cursor(scope, state.revision)
+        subscriptions[id] = Subscriber(connection: key.connection, scope: scope)
+        return BackendXPCSubscription(id: id, checkpoint: checkpoint, delivery: delivery(scope, after: after))
+    }
+
+    private func delivery(_ scope: BackendXPCScope, after: BackendXPCCursor?) -> BackendXPCDelivery {
+        let state = scopeState(scope)
+        let current = cursor(scope, state.revision)
+        let snapshot = BackendXPCDelivery.snapshot(BackendXPCEvent(cursor: current, update: .snapshot(state.snapshot)))
+        guard let after, after.incarnation == incarnation, after.generation == generation,
+              after.scope == scope, after.revision <= current.revision else { return snapshot }
+        guard after.revision != current.revision else { return .events([]) }
+        let updates = state.events.filter { $0.cursor.revision > after.revision }
+        guard updates.first?.cursor.revision == after.revision + 1 else { return snapshot }
+        return .events(updates)
+    }
+
+    private func validate(_ reference: BackendXPCReference) throws {
+        guard reference.incarnation == incarnation, reference.generation == generation else {
+            throw BackendXPCFailure.expiredReference
+        }
+        guard !reference.head.isEmpty else { throw BackendXPCFailure.missingHead }
+        guard case .dashboard(let snapshot) = scopeState(reference.scope).snapshot,
+              snapshot.rows.contains(where: { $0.reference == reference }) else {
+            throw BackendXPCFailure.staleReference
+        }
+    }
+
+    func dispatch(_ request: BackendXPCRequest, connection: UUID) async -> BackendXPCResult {
+        guard connections.contains(connection) else { return .failed(.disconnected) }
+        do {
+            switch request.operation {
+            case .subscribe(let scope, let after):
+                return .subscribed(try subscribe(scope, after: after, key: RequestKey(connection: connection, request: request.id)))
+            case .next(let id, let cursor, let wait):
+                guard let subscriber = subscriptions[id], subscriber.connection == connection else {
+                    return .failed(.expiredReference)
+                }
+                let batch = delivery(subscriber.scope, after: cursor)
+                guard wait, batch == .events([]) else { return .delivery(batch) }
+                return await waitForUpdate(id, after: cursor, key: RequestKey(connection: connection, request: request.id))
+            case .unsubscribe(let id):
+                if subscriptions[id]?.connection == connection {
+                    subscriptions.removeValue(forKey: id)
+                    finishWaiting(id, failure: .cancelled)
+                }
+                return .acknowledged
+            case .cancel(let id):
+                let key = RequestKey(connection: connection, request: id)
+                if let work = requests[key] {
+                    work.cancel()
+                } else if subscriptions[id]?.connection == connection {
+                    subscriptions.removeValue(forKey: id)
+                    finishWaiting(id, failure: .cancelled)
+                } else if let subscription = waiters.first(where: { $0.value.key == key })?.key {
+                    finishWaiting(subscription, failure: .cancelled)
+                } else {
+                    // A cancel selector can reach this actor ahead of the task for its request.
+                    var pending = pendingCancellation[connection, default: []]
+                    if pending.count == 128 { pending.removeFirst() }
+                    pending.append(id)
+                    pendingCancellation[connection] = pending
+                }
+                return .acknowledged
+            case .refresh(_, let expected), .read(_, let expected), .write(_, let expected):
+                guard expected == generation else { return .failed(.staleGeneration) }
+                guard signedIn else { return .failed(.signedOut) }
+                return try await perform(request, connection: connection, generation: expected)
+            }
+        } catch let failure as BackendXPCFailure {
+            return .failed(failure)
+        } catch {
+            return .failed(.unavailable)
+        }
+    }
+
+    private func consumeCancellation(_ key: RequestKey) -> Bool {
+        guard let index = pendingCancellation[key.connection]?.firstIndex(of: key.request) else { return false }
+        pendingCancellation[key.connection]?.remove(at: index)
+        return true
+    }
+
+    private func waitForUpdate(_ id: UUID, after: BackendXPCCursor?, key: RequestKey) async -> BackendXPCResult {
+        if consumeCancellation(key) { return .failed(.cancelled) }
+        guard waiters[id] == nil else { return .failed(.alreadySubmitted) }
+        let timer = Task {
+            do { try await Task.sleep(for: .seconds(8)) }
+            catch { return }
+            if waiters[id]?.key == key { finishWaiting(id) }
+        }
+        defer { timer.cancel() }
+        return await withCheckedContinuation { waiters[id] = Waiter(key: key, after: after, continuation: $0) }
+    }
+
+    private func finishWaiting(_ id: UUID, failure: BackendXPCFailure? = nil) {
+        guard let waiter = waiters.removeValue(forKey: id) else { return }
+        if let failure {
+            waiter.continuation.resume(returning: .failed(failure))
+        } else if let subscriber = subscriptions[id] {
+            waiter.continuation.resume(returning: .delivery(delivery(subscriber.scope, after: waiter.after)))
+        } else {
+            waiter.continuation.resume(returning: .failed(.expiredReference))
+        }
+    }
+
+    private func perform(
+        _ request: BackendXPCRequest, connection: UUID, generation expected: BackendXPCGeneration
+    ) async throws -> BackendXPCResult {
+        let key = RequestKey(connection: connection, request: request.id)
+        if consumeCancellation(key) { throw BackendXPCFailure.cancelled }
+        guard requests[key] == nil else { throw BackendXPCFailure.alreadySubmitted }
+        guard requests.count < 128 else { throw BackendXPCFailure.capacityExceeded }
+        let reference: BackendXPCReference?
+        switch request.operation {
+        case .read(let read, _): reference = read.reference
+        case .write(let write, _): reference = write.reference
+        default: reference = nil
+        }
+        if let reference { try validate(reference) }
+        if request.operation.isWrite {
+            guard !writes.contains(request.id) else { throw BackendXPCFailure.alreadySubmitted }
+            guard writes.count < writeLimit else { throw BackendXPCFailure.capacityExceeded }
+            writes.insert(request.id)
+        }
+        let category: BackendXPCDashboardCategory?
+        if case .refresh(let current, _) = request.operation {
+            guard refreshing[current] == nil else { throw BackendXPCFailure.alreadySubmitted }
+            refreshing[current] = key
+            category = current
+        } else {
+            category = nil
+        }
+        let task = Task { await run(request, generation: expected) }
+        requests[key] = task
+        let result = await task.value
+        requests.removeValue(forKey: key)
+        if let category, refreshing[category] == key { refreshing.removeValue(forKey: category) }
+        if request.operation.isWrite, !connections.contains(connection) || expected != generation || task.isCancelled {
+            return .failed(.uncertain(command: request.id))
+        }
+        guard expected == generation else { return .failed(.staleGeneration) }
+        guard !task.isCancelled else { return .failed(.cancelled) }
+        guard connections.contains(connection) else { return .failed(.disconnected) }
+        if !request.operation.isWrite, let reference { try validate(reference) }
+        return result
+    }
+
+    private func run(_ request: BackendXPCRequest, generation expected: BackendXPCGeneration) async -> BackendXPCResult {
+        do {
+            try Task.checkCancellation()
+            switch request.operation {
+            case .read(let read, _):
+                let value = try await runtime.read(read, generation: expected)
+                guard read.accepts(value) else { return .failed(.invalidMessage) }
+                return .read(value, generation: expected)
+            case .write(let write, _):
+                let value = try await runtime.write(write, generation: expected)
+                guard write.accepts(value) else { return .failed(.uncertain(command: request.id)) }
+                if expected == generation { try publish(.invalidation, scope: write.invalidation, generation: expected) }
+                return .written(value, generation: expected)
+            case .refresh(let category, _):
+                let snapshot = try await runtime.refresh(category, generation: expected)
+                try Task.checkCancellation()
+                try publish(.dashboard(snapshot), scope: .dashboard(category), generation: expected)
+                return .acknowledged
+            default:
+                return .failed(.invalidMessage)
+            }
+        } catch let failure as BackendXPCFailure {
+            return .failed(failure)
+        } catch {
+            if request.operation.isWrite { return .failed(.uncertain(command: request.id)) }
+            return .failed(error is CancellationError ? .cancelled : .unavailable)
+        }
+    }
+}
