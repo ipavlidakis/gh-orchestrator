@@ -1,12 +1,12 @@
 import GitHubCore
 import SwiftUI
 
-struct ActionsCheckControl: View {
+struct ActionsCheckControl<Revision: Sendable>: View {
     let title: String
     let fallbackURL: URL?
     let target: ActionsCheckTarget
-    let revision: DashboardPullRequestRevision
-    let provider: any ActionsCheckProviding
+    let revision: Revision
+    let provider: any ActionsCheckProviding<Revision>
     let openURL: (URL) -> Void
     let checksDidChange: () -> Void
     @State private var showsDetails = false

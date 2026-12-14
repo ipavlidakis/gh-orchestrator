@@ -6,8 +6,7 @@ import Observation
 @Observable
 final class ActionsCheckPanelModel {
     private let provider: any ActionsCheckProviding
-    private let revision: DashboardPullRequestRevision
-    private let target: ActionsCheckTarget
+    private let fetchDetails: @Sendable () async throws -> ActionsCheckDetails
 
     private(set) var details: ActionsCheckDetails?
     private(set) var detailError: String?
@@ -22,17 +21,18 @@ final class ActionsCheckPanelModel {
         case failed(String)
     }
 
-    init(provider: any ActionsCheckProviding, revision: DashboardPullRequestRevision, target: ActionsCheckTarget) {
+    init<Revision: Sendable>(
+        provider: any ActionsCheckProviding<Revision>, revision: Revision, target: ActionsCheckTarget
+    ) {
         self.provider = provider
-        self.revision = revision
-        self.target = target
+        self.fetchDetails = { try await provider.actionsDetails(for: revision, target: target) }
     }
 
     func loadDetails() async {
         guard details == nil else { return }
         detailError = nil
         do {
-            let details = try await provider.actionsDetails(for: revision, target: target)
+            let details = try await fetchDetails()
             try Task.checkCancellation()
             self.details = details
         } catch {

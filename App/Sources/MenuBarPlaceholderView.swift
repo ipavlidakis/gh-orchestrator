@@ -1,7 +1,7 @@
 import AppKit
 import GHOrchestratorCore
 import enum GitHubCore.ActionsCheckTarget
-import struct GitHubCore.DashboardPullRequestRevision
+import struct GitHubCore.DashboardRevisionReference
 import struct GitHubCore.GitHubRateLimitStatus
 import SwiftUI
 
@@ -889,9 +889,9 @@ private struct ExpandedPullRequestDetailsView: View {
     let isRetryingJob: (Int) -> Bool
     let retryErrorMessage: (Int) -> String?
     let onRetryWorkflowJob: (ObservedRepository, Int) -> Void
-    let actionsRevision: DashboardPullRequestRevision?
-    let actionsProvider: (any ActionsCheckProviding)?
-    let checksDidChange: (DashboardPullRequestRevision) -> Void
+    let actionsRevision: DashboardRevisionReference?
+    let actionsProvider: (any ActionsCheckProviding<DashboardRevisionReference>)?
+    let checksDidChange: (DashboardRevisionReference) -> Void
     let onOpenURL: (URL) -> Void
     
     var body: some View {

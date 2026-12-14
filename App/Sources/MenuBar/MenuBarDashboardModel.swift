@@ -2,7 +2,7 @@ import Foundation
 import GHOrchestratorCore
 import Observation
 import enum GitHubCore.DashboardDetailError
-import struct GitHubCore.DashboardPullRequestRevision
+import struct GitHubCore.DashboardRevisionReference
 
 @MainActor
 @Observable
@@ -44,7 +44,7 @@ final class MenuBarDashboardModel {
     @ObservationIgnored
     private var detailGeneration = 0
 
-    private var revisions: [String: DashboardPullRequestRevision] = [:]
+    private var revisions: [String: DashboardRevisionReference] = [:]
     private var detailSelection: DetailSelection?
     private var checksDetail = DashboardDetailState<DashboardChecks>.unloaded
     private var commentsDetail = DashboardDetailState<DashboardComments>.unloaded
@@ -55,7 +55,7 @@ final class MenuBarDashboardModel {
 
         let id: String
         let kind: Kind
-        let revision: DashboardPullRequestRevision
+        let revision: DashboardRevisionReference
         let verdict: CheckRollupState
     }
 
@@ -349,14 +349,14 @@ final class MenuBarDashboardModel {
         revisions[pullRequestID] != nil
     }
 
-    var actionsCheckProvider: (any ActionsCheckProviding)? { dataSource as? any ActionsCheckProviding }
+    var actionsCheckProvider: (any ActionsCheckProviding<DashboardRevisionReference>)? { dataSource as? any ActionsCheckProviding<DashboardRevisionReference> }
 
-    func actionsCheckRevision(for pullRequestID: String) -> DashboardPullRequestRevision? {
+    func actionsCheckRevision(for pullRequestID: String) -> DashboardRevisionReference? {
         guard detailSelection?.id == pullRequestID, detailSelection?.kind == .checks else { return nil }
         return detailSelection?.revision
     }
 
-    func reloadActionsChecks(for revision: DashboardPullRequestRevision) {
+    func reloadActionsChecks(for revision: DashboardRevisionReference) {
         guard detailSelection?.revision == revision, detailSelection?.kind == .checks,
               currentDetailSelection() == detailSelection else { return }
         detailTask?.cancel()

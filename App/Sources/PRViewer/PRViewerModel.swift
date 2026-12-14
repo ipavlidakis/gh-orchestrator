@@ -22,7 +22,9 @@ final class PRViewerModel {
     private(set) var threadRevision = 0
     private(set) var checks: [PRCheck] = []
     private(set) var actionsCheckRevision: DashboardPullRequestRevision?
-    var actionsCheckProvider: (any ActionsCheckProviding)? { service as? any ActionsCheckProviding }
+    var actionsCheckProvider: (any ActionsCheckProviding<DashboardPullRequestRevision>)? {
+        service as? any ActionsCheckProviding<DashboardPullRequestRevision>
+    }
     private(set) var rows: [PRViewerRow] = []
     private(set) var revision = 0
     private(set) var loading: Set<String> = []
