@@ -31,16 +31,35 @@ export TEST_RUNNER_GH_ORCHESTRATOR_GITHUB_CLIENT_ID=''
 result="$arm_dir/run.xcresult"
 log="$arm_dir/xcodebuild.log"
 
+stop_test() {
+    trap '' TERM INT
+    # Xcode is the wrapper's only background job. Use its job spec so a
+    # completed process's recycled PID cannot be signaled. Leave time to reap
+    # it before the pairing runner's five-second termination grace expires.
+    local deadline=$((SECONDS + 2))
+    kill -INT %1 2>/dev/null || true
+    while ((SECONDS < deadline)) && kill -0 %1 2>/dev/null; do
+        sleep 0.1
+    done
+    if kill -KILL %1 2>/dev/null; then
+        printf 'Force-stopped the Xcode test command.\n' >&2
+    fi
+    wait "$test_pid" 2>/dev/null || true
+    printf 'Interrupted hosted fixture. Partial Xcode output: %s\n' "$log" >&2
+    exit "$1"
+}
+
 xcodebuild test-without-building -xctestrun "$1" -derivedDataPath "$2" \
     -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO \
     -resultBundlePath "$result" \
     -only-testing:GHOrchestratorTests/GitHubRequestBaselineTests/testFixtureWorkload \
     > "$log" 2>&1 &
 test_pid=$!
-trap 'kill -INT "$test_pid" 2>/dev/null || true; wait "$test_pid" || true; exit 143' TERM
+trap 'stop_test 143' TERM
+trap 'stop_test 130' INT
 status=0
 wait "$test_pid" || status=$?
-trap - TERM
+trap - TERM INT
 xcsift < "$log" > "$arm_dir/xcsift.json"
 if [[ "$status" -ne 0 ]]; then
     exit "$status"

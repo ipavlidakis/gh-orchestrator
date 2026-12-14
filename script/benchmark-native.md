@@ -28,6 +28,8 @@ python3 script/benchmark_backends.py --lane control --format native --pairs 30 \
 
 Record the exact build source, manifest and fixture digests, signing, toolchain, architecture, and host activity in the measurement context. Reserve a quiet run window before collecting controls. The wrapper requires an app with no configured OAuth client ID and seeds fresh settings with automatic updates and login registration disabled. The fixture injects its own transport and credentials. Each arm retains its Xcode result, full log, filtered output and summary, and exports fixture observations only after one test passes. The runner validates HTTP counts, operation, status, decoded bytes and ending synthetic quota per resource. Intermediate quota readings stay in the raw samples.
 
+On timeout, the wrapper interrupts its Xcode job, gives it up to two seconds to exit and reaps it after escalation if needed. The arm log points to the partial Xcode output. Run `python3 script/test_benchmark_native_arm.py` on macOS to check cleanup with a stubborn mock and an unrelated process.
+
 Use the larger arm p95 and the maximum absolute difference across pairs when proposing a repeatability envelope. The maximum is the worst difference observed in this run. Compare only the model and transport timings actually measured here.
 
 ## Product and distribution measurements
