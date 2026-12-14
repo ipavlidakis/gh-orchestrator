@@ -1,0 +1,354 @@
+{
+  "version": 1,
+  "clockEpoch": 1791590400,
+  "detailLimits": {
+    "threads": 8,
+    "comments": 4,
+    "checkContexts": 9
+  },
+  "scenarios": [
+    {
+      "id": "observed-100-cold-warm",
+      "category": "observed",
+      "pageSize": 50,
+      "repositories": [
+        "fixture/project"
+      ],
+      "steps": [
+        {
+          "id": "cold",
+          "action": "list",
+          "replies": [
+            {"body": "bulk-first", "status": 200, "quota": {"resource": "graphql", "used": 2, "remaining": 4998, "limit": 5000, "reset": 1791594000}},
+            {"body": "bulk-last", "status": 200, "quota": {"resource": "graphql", "used": 4, "remaining": 4996, "limit": 5000, "reset": 1791594000}}
+          ]
+        },
+        {
+          "id": "warm",
+          "action": "list",
+          "replies": [
+            {"body": "bulk-first", "status": 200, "quota": {"resource": "graphql", "used": 6, "remaining": 4994, "limit": 5000, "reset": 1791594000}},
+            {"body": "bulk-last", "status": 200, "quota": {"resource": "graphql", "used": 8, "remaining": 4992, "limit": 5000, "reset": 1791594000}}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "global-authored",
+      "category": "authored",
+      "pageSize": 2,
+      "repositories": [],
+      "steps": [
+        {
+          "id": "list",
+          "action": "list",
+          "replies": [
+            {"body": "global-authored", "status": 200, "quota": {"resource": "graphql", "used": 2, "remaining": 4998, "limit": 5000, "reset": 1791594000}}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "global-review-and-lazy-revisions",
+      "category": "reviewRequested",
+      "pageSize": 8,
+      "repositories": [],
+      "steps": [
+        {
+          "id": "list",
+          "action": "list",
+          "replies": [
+            {"body": "review-checks", "status": 200, "quota": {"resource": "graphql", "used": 2, "remaining": 4998, "limit": 5000, "reset": 1791594000}}
+          ]
+        },
+        {
+          "id": "external",
+          "action": "checks",
+          "replies": [
+            {"body": "external-check-runs", "status": 200, "quota": {"resource": "core", "used": 1, "remaining": 4999, "limit": 5000, "reset": 1791594000}, "method": "GET", "target": "/repos/elsewhere/library/commits/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/check-runs?per_page=9"},
+            {"body": "external-status", "status": 200, "quota": {"resource": "core", "used": 2, "remaining": 4998, "limit": 5000, "reset": 1791594000}, "method": "GET", "target": "/repos/elsewhere/library/commits/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/status?per_page=9"},
+            {"body": "confirm-external-head", "status": 200, "quota": {"resource": "graphql", "used": 3, "remaining": 4997, "limit": 5000, "reset": 1791594000}}
+          ],
+          "address": "elsewhere/library#2"
+        },
+        {
+          "id": "comments",
+          "action": "comments",
+          "replies": [
+            {"body": "comments-current", "status": 200, "quota": {"resource": "graphql", "used": 4, "remaining": 4996, "limit": 5000, "reset": 1791594000}}
+          ],
+          "address": "elsewhere/library#2"
+        },
+        {
+          "id": "changed-head",
+          "action": "comments",
+          "replies": [
+            {"body": "comments-changed", "status": 200, "quota": {"resource": "graphql", "used": 5, "remaining": 4995, "limit": 5000, "reset": 1791594000}}
+          ],
+          "address": "elsewhere/library#2"
+        },
+        {
+          "id": "changed-session",
+          "action": "comments",
+          "replies": [],
+          "address": "elsewhere/library#2",
+          "before": "switchAccount"
+        }
+      ]
+    },
+    {
+      "id": "observed-dedup-and-partial-denial",
+      "category": "observed",
+      "pageSize": 3,
+      "repositories": [
+        "fixture/project",
+        "fixture/another"
+      ],
+      "steps": [
+        {
+          "id": "list",
+          "action": "list",
+          "replies": [
+            {"body": "observed-first", "status": 200, "quota": {"resource": "graphql", "used": 2, "remaining": 4998, "limit": 5000, "reset": 1791594000}},
+            {"body": "observed-last", "status": 200, "quota": {"resource": "graphql", "used": 4, "remaining": 4996, "limit": 5000, "reset": 1791594000}}
+          ]
+        },
+        {
+          "id": "missing-head",
+          "action": "comments",
+          "replies": [],
+          "address": "fixture/project#10"
+        }
+      ]
+    },
+    {
+      "id": "observed-empty",
+      "category": "observed",
+      "pageSize": 2,
+      "repositories": [],
+      "startsSignedOut": true,
+      "steps": [
+        {
+          "id": "list",
+          "action": "list",
+          "replies": []
+        }
+      ]
+    },
+    {
+      "id": "global-empty",
+      "category": "authored",
+      "pageSize": 2,
+      "repositories": [],
+      "steps": [
+        {
+          "id": "list",
+          "action": "list",
+          "replies": [
+            {"body": "empty", "status": 200, "quota": {"resource": "graphql", "used": 2, "remaining": 4998, "limit": 5000, "reset": 1791594000}}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "repeated-cursor",
+      "category": "authored",
+      "pageSize": 2,
+      "repositories": [],
+      "steps": [
+        {
+          "id": "list",
+          "action": "list",
+          "replies": [
+            {"body": "repeated-first", "status": 200, "quota": {"resource": "graphql", "used": 2, "remaining": 4998, "limit": 5000, "reset": 1791594000}},
+            {"body": "repeated-last", "status": 200, "quota": {"resource": "graphql", "used": 4, "remaining": 4996, "limit": 5000, "reset": 1791594000}}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "missing-cursor",
+      "category": "authored",
+      "pageSize": 2,
+      "repositories": [],
+      "steps": [
+        {
+          "id": "list",
+          "action": "list",
+          "replies": [
+            {"body": "missing-cursor", "status": 200, "quota": {"resource": "graphql", "used": 2, "remaining": 4998, "limit": 5000, "reset": 1791594000}}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "at-search-cap",
+      "category": "authored",
+      "pageSize": 101,
+      "repositories": [],
+      "steps": [
+        {
+          "id": "list",
+          "action": "list",
+          "replies": [
+            {"body": "cap-boundary", "status": 200, "quota": {"resource": "graphql", "used": 2, "remaining": 4998, "limit": 5000, "reset": 1791594000}}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "over-search-cap",
+      "category": "authored",
+      "pageSize": 2,
+      "repositories": [],
+      "steps": [
+        {
+          "id": "list",
+          "action": "list",
+          "replies": [
+            {"body": "over-cap", "status": 200, "quota": {"resource": "graphql", "used": 2, "remaining": 4998, "limit": 5000, "reset": 1791594000}}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "unscoped-null-row",
+      "category": "authored",
+      "pageSize": 2,
+      "repositories": [],
+      "steps": [
+        {
+          "id": "list",
+          "action": "list",
+          "replies": [
+            {"body": "unscoped-null", "status": 200, "quota": {"resource": "graphql", "used": 2, "remaining": 4998, "limit": 5000, "reset": 1791594000}}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "inconsistent-row-denial",
+      "category": "authored",
+      "pageSize": 2,
+      "repositories": [],
+      "steps": [
+        {
+          "id": "list",
+          "action": "list",
+          "replies": [
+            {"body": "inconsistent-denial", "status": 200, "quota": {"resource": "graphql", "used": 2, "remaining": 4998, "limit": 5000, "reset": 1791594000}}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "http-permission",
+      "category": "authored",
+      "pageSize": 2,
+      "repositories": [],
+      "steps": [
+        {
+          "id": "list",
+          "action": "list",
+          "replies": [
+            {"body": "permission", "status": 403, "quota": {"resource": "graphql", "used": 5000, "remaining": 0, "limit": 5000, "reset": 1791594000}}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "graphql-permission",
+      "category": "authored",
+      "pageSize": 2,
+      "repositories": [],
+      "steps": [
+        {
+          "id": "list",
+          "action": "list",
+          "replies": [
+            {"body": "graphql-permission", "status": 200, "quota": {"resource": "graphql", "used": 2, "remaining": 4998, "limit": 5000, "reset": 1791594000}}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "primary-throttle",
+      "category": "authored",
+      "pageSize": 2,
+      "repositories": [],
+      "steps": [
+        {
+          "id": "list",
+          "action": "list",
+          "replies": [
+            {"body": "primary-limit", "status": 200, "quota": {"resource": "graphql", "used": 5000, "remaining": 0, "limit": 5000, "reset": 1791594000}}
+          ]
+        },
+        {
+          "id": "deferred",
+          "action": "list",
+          "replies": []
+        }
+      ]
+    },
+    {
+      "id": "secondary-throttle",
+      "category": "authored",
+      "pageSize": 2,
+      "repositories": [],
+      "steps": [
+        {
+          "id": "list",
+          "action": "list",
+          "replies": [
+            {"body": "secondary-limit", "status": 429, "quota": {"resource": "graphql", "used": 2, "remaining": 4998, "limit": 5000, "reset": 1791594000}, "retryAfterSeconds": 60}
+          ]
+        },
+        {
+          "id": "deferred",
+          "action": "list",
+          "replies": []
+        }
+      ]
+    },
+    {
+      "id": "cancel-in-flight",
+      "category": "authored",
+      "pageSize": 2,
+      "repositories": [],
+      "steps": [
+        {
+          "id": "list",
+          "action": "list",
+          "replies": [
+            {"body": "old-account", "status": 200, "quota": {"resource": "graphql", "used": 2, "remaining": 4998, "limit": 5000, "reset": 1791594000}}
+          ],
+          "during": "cancel"
+        }
+      ]
+    },
+    {
+      "id": "account-switch-in-flight",
+      "category": "authored",
+      "pageSize": 2,
+      "repositories": [],
+      "steps": [
+        {
+          "id": "list",
+          "action": "list",
+          "replies": [
+            {"body": "one-pending", "status": 200, "quota": {"resource": "graphql", "used": 2, "remaining": 4998, "limit": 5000, "reset": 1791594000}}
+          ],
+          "during": "switchAccount"
+        },
+        {
+          "id": "reload",
+          "action": "list",
+          "replies": [
+            {"body": "replacement-account", "status": 200, "quota": {"resource": "graphql", "used": 2, "remaining": 4998, "limit": 5000, "reset": 1791594000}}
+          ]
+        }
+      ]
+    }
+  ]
+}
