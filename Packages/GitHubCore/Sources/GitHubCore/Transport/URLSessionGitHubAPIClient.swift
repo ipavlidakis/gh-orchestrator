@@ -39,6 +39,17 @@ struct URLSessionGitHubAPIClient: GitHubAPIClient {
         query: String,
         variables: Variables?
     ) async throws -> Response {
+        let response: (data: Response, errors: [GraphQLError]) = try await graphQL(
+            query: query, variables: variables, accepting: { _ in false }
+        )
+        return response.data
+    }
+
+    func graphQL<Response: Decodable, Variables: Encodable>(
+        query: String,
+        variables: Variables?,
+        accepting: (GraphQLError) -> Bool
+    ) async throws -> (data: Response, errors: [GraphQLError]) {
         let requestBody = GraphQLRequestBody(query: query, variables: variables)
         var request = try authenticatedRequest(url: graphQLURL, method: "POST")
 
@@ -50,20 +61,19 @@ struct URLSessionGitHubAPIClient: GitHubAPIClient {
 
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let envelope: GraphQLResponseEnvelope<Response> = try await executor.response(for: request)
-        let messages = envelope.errors?
-            .map(\.message)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty } ?? []
-
-        if !messages.isEmpty {
-            throw GitHubAPIClientError.graphQLRequestFailed(messages: messages)
+        let rejectedErrors = envelope.errors.filter { !accepting($0) }
+        if !rejectedErrors.isEmpty {
+            throw GitHubAPIClientError.graphQLRequestFailed(messages: rejectedErrors.map(\.message))
         }
 
-        guard let response = envelope.data else {
+        guard let response = try envelope.data.get() else {
+            if !envelope.errors.isEmpty {
+                throw GitHubAPIClientError.graphQLRequestFailed(messages: envelope.errors.map(\.message))
+            }
             throw GitHubAPIClientError.invalidResponse(message: "The GraphQL response did not include a data payload.")
         }
 
-        return response
+        return (response, envelope.errors)
     }
 
     func rerunWorkflowJob(repository: GitHubRepository, jobID: Int) async throws {
@@ -154,11 +164,50 @@ struct URLSessionGitHubAPIClient: GitHubAPIClient {
     }
 
     private struct GraphQLResponseEnvelope<Response: Decodable>: Decodable {
-        let data: Response?
-        let errors: [GraphQLError]?
+        let data: Result<Response?, GitHubAPIClientError>
+        let errors: [GraphQLError]
 
-        struct GraphQLError: Decodable {
-            let message: String
+        private enum CodingKeys: String, CodingKey { case data, errors }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            errors = try (container.decodeIfPresent([GraphQLError].self, forKey: .errors) ?? [])
+                .filter { !$0.message.isEmpty }
+            do {
+                data = .success(try container.decodeIfPresent(Response.self, forKey: .data))
+            } catch {
+                data = .failure(.invalidResponse(message: error.localizedDescription))
+            }
+        }
+    }
+
+    struct GraphQLError: Decodable {
+        let message: String
+        let type: String?
+        let path: [PathComponent]?
+
+        private enum CodingKeys: String, CodingKey { case message, type, path }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            message = try container.decode(String.self, forKey: .message)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            type = try? container.decode(String.self, forKey: .type)
+            path = try? container.decode([PathComponent].self, forKey: .path)
+        }
+
+        enum PathComponent: Decodable {
+            case field(String)
+            case index(Int)
+
+            init(from decoder: any Decoder) throws {
+                let container = try decoder.singleValueContainer()
+                if let index = try? container.decode(Int.self) {
+                    self = .index(index)
+                } else {
+                    self = .field(try container.decode(String.self))
+                }
+            }
         }
     }
 }

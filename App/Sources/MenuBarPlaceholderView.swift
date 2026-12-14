@@ -1,5 +1,6 @@
 import AppKit
 import GHOrchestratorCore
+import struct GitHubCore.GitHubRateLimitStatus
 import SwiftUI
 
 @MainActor
@@ -137,6 +138,11 @@ struct MenuBarPlaceholderView: View {
                 }
                 sortMenu
                 moreMenu
+                if showsRefreshWarning, model.refreshWarningMessage == nil, let message = model.accessWarningMessage {
+                    headerIcon("exclamationmark.triangle.fill", tint: .orange)
+                        .accessibilityLabel("Some pull requests are unavailable")
+                        .help(message)
+                }
             }
 
             if showsDashboardFilters, let focused = focusedRepositoryName {
@@ -160,11 +166,11 @@ struct MenuBarPlaceholderView: View {
         return repositoryFocusTitle
     }
 
-    /// Quiet 28 pt icon button shared by the header menus.
-    private func headerIcon(_ systemImage: String, isActive: Bool = false) -> some View {
+    /// Quiet 28 pt icon shared by the header controls and status.
+    private func headerIcon(_ systemImage: String, isActive: Bool = false, tint: Color = .secondary) -> some View {
         Image(systemName: systemImage)
             .font(.system(size: 15))
-            .foregroundStyle(isActive ? Color.accentColor : Color.secondary)
+            .foregroundStyle(isActive ? Color.accentColor : tint)
             .frame(width: 28, height: 28)
             .background(isActive ? Color.accentColor.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .contentShape(Rectangle())
@@ -350,15 +356,15 @@ struct MenuBarPlaceholderView: View {
     @ViewBuilder
     private var content: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if showsStaleContentWarning, let message = model.refreshWarningMessage {
-                RefreshWarningBanner(message: message)
+            if showsRefreshWarning, let message = model.refreshWarningMessage {
+                RefreshWarningBanner(message: "Showing the last loaded dashboard state. \(message)")
             }
             
             contentBody
         }
     }
     
-    private var showsStaleContentWarning: Bool {
+    private var showsRefreshWarning: Bool {
         switch model.contentState {
         case .loaded, .empty:
             return true
@@ -398,10 +404,17 @@ struct MenuBarPlaceholderView: View {
             )
             
         case .empty:
-            StateMessageView(
-                title: "No open pull requests",
-                message: "No open pull requests match this category and repository filter."
-            )
+            if model.accessWarningMessage == nil {
+                StateMessageView(
+                    title: "No open pull requests",
+                    message: "No open pull requests match this category and repository filter."
+                )
+            } else {
+                StateMessageView(
+                    title: "No accessible pull requests",
+                    message: "No accessible pull requests match this category and repository filter."
+                )
+            }
             
         case .authFailure(let message):
             StateMessageView(
@@ -475,7 +488,7 @@ private struct RefreshWarningBanner: View {
                 Text("Refresh failed")
                     .font(.caption.weight(.semibold))
                 
-                Text("Showing the last loaded dashboard state. \(message)")
+                Text(message)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(3)
@@ -484,6 +497,7 @@ private struct RefreshWarningBanner: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .help(message)
     }
 }
 

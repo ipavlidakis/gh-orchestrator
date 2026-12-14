@@ -1,5 +1,5 @@
 import Foundation
-import GHOrchestratorCore
+import GitHubCore
 
 struct PRViewerRow: Encodable, Sendable {
     let id: String

@@ -1,5 +1,5 @@
 import AppKit
-import GHOrchestratorCore
+import GitHubCore
 import WebKit
 import XCTest
 @testable import GHOrchestrator
@@ -11,7 +11,7 @@ final class PRViewerMarketingRenderingTests: XCTestCase {
         let activationPolicy = NSApp.activationPolicy()
         NSApp.setActivationPolicy(.regular)
         defer { NSApp.setActivationPolicy(activationPolicy) }
-        let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/orbit-labs/nova-app/pull/42")!))
+        let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/orbit-labs/nova-app/pull/42")!, host: "github.com"))
         let controller = PRViewerWindowController(address: address, service: MarketingPRService(), openBrowser: { _ in }, onClose: {})
         controller.present(url: address.url)
         defer { controller.close() }
@@ -102,6 +102,10 @@ private struct MarketingPRService: PullRequestDetailLoading, PullRequestDiffLoad
     func diffSnapshot(_ address: PullRequestAddress, after: String?) async throws -> PRDiffSnapshot {
         try decode(["id": "PR-42", "baseRefOid": "base", "headRefOid": "head", "changedFiles": 4,
             "files": ["nodes": Self.files.map { ["path": $0, "additions": $0 == Self.path ? 13 : 1, "deletions": $0 == Self.path ? 2 : 1, "changeType": "MODIFIED", "viewerViewedState": $0 == Self.path ? "UNVIEWED" : "VIEWED"] }, "pageInfo": ["hasNextPage": false]]])
+    }
+
+    func diffRevision(_ address: PullRequestAddress) async throws -> PRDiffRevision {
+        try await diffSnapshot(address, after: nil).revision
     }
 
     func diffPatches(_ address: PullRequestAddress, page: Int) async throws -> [PRDiffPatch] {

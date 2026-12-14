@@ -802,7 +802,7 @@ private func pullRequestWithFailedJob(number: Int) -> PullRequestItem {
     )
 }
 
-private struct MockDashboardDataSource: DashboardDataSource {
+struct MockDashboardDataSource: DashboardDataSource {
     let sections: [RepositorySection]
 
     func loadSections(

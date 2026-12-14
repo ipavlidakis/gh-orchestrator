@@ -1,5 +1,5 @@
 import AppKit
-import GHOrchestratorCore
+import GitHubCore
 import SwiftUI
 import Vision
 import WebKit
@@ -52,7 +52,7 @@ final class PRViewerTests: XCTestCase {
         NSApp.setActivationPolicy(.regular)
         defer { NSApp.setActivationPolicy(previousPolicy) }
         let service = DelayedPRViewerService()
-        let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/orbit/nova/pull/42")!))
+        let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/orbit/nova/pull/42")!, host: "github.com"))
         let controller = PRViewerWindowController(address: address, service: service, openBrowser: { _ in }, onClose: {})
         controller.present(url: address.url)
         defer { controller.close(); Task { if await service.waitingCount > 0 { try? await service.completeFirst(title: "Cleanup") } } }
@@ -83,7 +83,7 @@ final class PRViewerTests: XCTestCase {
 
     func testNativeMergeConfirmationAndExplicitBypass() async throws {
         let recorder = PRViewerMergeRecorder()
-        let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/orbit/nova/pull/42")!))
+        let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/orbit/nova/pull/42")!, host: "github.com"))
         let controller = PRViewerWindowController(address: address, service: PRViewerFixtureService(isDraft: false, mergeBlocked: true, mergeRecorder: recorder), openBrowser: { _ in }, onClose: {})
         controller.present(url: address.url)
         defer { controller.close() }
@@ -168,7 +168,7 @@ final class PRViewerTests: XCTestCase {
     }
 
     func testTeamReviewRequestHasAccessibleGitHubFallback() async throws {
-        let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/orbit/nova/pull/42")!))
+        let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/orbit/nova/pull/42")!, host: "github.com"))
         var openedURL: URL?
         let controller = PRViewerWindowController(address: address, service: PRViewerFixtureService(teamReviewRequest: true), openBrowser: { openedURL = $0 }, onClose: {})
         controller.present(url: address.url)
@@ -184,7 +184,7 @@ final class PRViewerTests: XCTestCase {
 
     func testNativePREditorAndReviewerPickerConfirmWrites() async throws {
         let recorder = PRViewerEditRecorder()
-        let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/orbit/nova/pull/42")!))
+        let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/orbit/nova/pull/42")!, host: "github.com"))
         let controller = PRViewerWindowController(address: address, service: PRViewerFixtureService(descriptionTasks: true, editRecorder: recorder, threadBody: "**Data Integrity & Integration** | **Major** | A long reviewer thread title that must stay on one quiet line", headRefName: "iliaspavlidakis/ios-2116-joincall-reaction-initialization-preserving-the-complete-branch-name"), openBrowser: { _ in }, onClose: {})
         controller.present(url: address.url)
         defer { controller.close() }
@@ -310,7 +310,7 @@ final class PRViewerTests: XCTestCase {
     }
 
     func testCheckboxKeepsItsPositionInLongDescription() async throws {
-        let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/orbit/nova/pull/42")!))
+        let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/orbit/nova/pull/42")!, host: "github.com"))
         let controller = PRViewerWindowController(address: address, service: PRViewerFixtureService(descriptionTasks: true, longDescription: true), openBrowser: { _ in }, onClose: {})
         controller.present(url: address.url)
         defer { controller.close() }
@@ -341,7 +341,7 @@ final class PRViewerTests: XCTestCase {
 
     func testDescriptionTaskCheckboxIsActionable() async throws {
         let recorder = PRViewerDescriptionRecorder()
-        let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/orbit/nova/pull/42")!))
+        let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/orbit/nova/pull/42")!, host: "github.com"))
         let controller = PRViewerWindowController(address: address, service: PRViewerFixtureService(descriptionTasks: true, descriptionRecorder: recorder), openBrowser: { _ in }, onClose: {})
         let model = controller.model
         controller.present(url: address.url)
@@ -427,7 +427,7 @@ final class PRViewerTests: XCTestCase {
         ] {
             let service = PRViewerFixtureService(eventCount: 0, threadCount: 0, mergeable: mergeable, state: state, isDraft: false)
             var browserURLs: [URL] = []
-            let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/orbit/nova/pull/42")!))
+            let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/orbit/nova/pull/42")!, host: "github.com"))
             let controller = PRViewerWindowController(address: address, service: service, openBrowser: { browserURLs.append($0) }, onClose: {})
             controller.present(url: address.url)
             let window = try XCTUnwrap(controller.window)
@@ -493,7 +493,7 @@ final class PRViewerTests: XCTestCase {
     }
 
     func testFileConversationAlignsRepliesAndPlacesActionsAfterLastComment() async throws {
-        let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/orbit/stream-video-swift/pull/1362")!))
+        let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/orbit/stream-video-swift/pull/1362")!, host: "github.com"))
         let controller = PRViewerWindowController(address: address, service: PRViewerFixtureService(isDraft: false), openBrowser: { _ in }, onClose: {})
         controller.present(url: address.url)
         let model = controller.model
@@ -581,7 +581,7 @@ final class PRViewerTests: XCTestCase {
             {"id":"reply","body":"Because","url":"https://github.com/orbit/nova/pull/42#discussion_r2","createdAt":"2026-10-08T02:00:00Z","author":{"login":"alex"},"pullRequestReview":{"id":"other-review"}}],"pageInfo":{"hasNextPage":false}}}]
         """
         let threads = try decoder.decode([PRThread].self, from: Data(threadJSON.utf8))
-        let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/orbit/nova/pull/42")!))
+        let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/orbit/nova/pull/42")!, host: "github.com"))
         let rows = PRViewerRow.prepare(address: address, summary: nil, activity: activity, threads: threads)
         XCTAssertEqual(rows.map(\.id), ["activity-heading", "review-a", "root", "reply", "issue", "review-b"])
         XCTAssertEqual(rows.first { $0.id == "review-a" }?.kind, "review", "Empty review bodies need a review header, not an empty comment card")
@@ -807,7 +807,7 @@ final class PRViewerTests: XCTestCase {
     }
 
     func testOpenConversationsExpandAndCompletionChangesDisclosureDefaults() async throws {
-        let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/orbit/nova/pull/42")!))
+        let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/orbit/nova/pull/42")!, host: "github.com"))
         let controller = PRViewerWindowController(address: address, service: PRViewerFixtureService(eventCount: 2, completedChecksOnly: true), openBrowser: { _ in }, onClose: {})
         let model = controller.model
         controller.present(url: address.url)
@@ -895,7 +895,7 @@ final class PRViewerTests: XCTestCase {
     }
 
     func testGroupedDisclosuresKeepLargeReviewsVirtualizedAndBadgeOnlyCompleteGroups() async throws {
-        let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/orbit/nova/pull/42")!))
+        let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/orbit/nova/pull/42")!, host: "github.com"))
         let controller = PRViewerWindowController(address: address, service: PRViewerFixtureService(eventCount: 2, threadCount: 1000), openBrowser: { _ in }, onClose: {})
         let model = controller.model
         controller.present(url: address.url)
@@ -1049,7 +1049,7 @@ final class PRViewerTests: XCTestCase {
 
     func testEmojiCompositionAndConfirmedReactionsThroughNativeAndWebControls() async throws {
         let recorder = PRViewerReactionRecorder()
-        let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/orbit/nova/pull/42")!))
+        let address = try XCTUnwrap(PullRequestAddress(url: URL(string: "https://github.com/orbit/nova/pull/42")!, host: "github.com"))
         let controller = PRViewerWindowController(address: address, service: PRViewerFixtureService(reactionRecorder: recorder), openBrowser: { _ in }, onClose: {})
         controller.present(url: address.url)
         defer { controller.close() }
@@ -1120,7 +1120,7 @@ final class PRViewerTests: XCTestCase {
     }
 
     private func makeModel(service: any PullRequestDetailLoading) -> PRViewerModel {
-        PRViewerModel(address: PullRequestAddress(url: URL(string: "https://github.com/orbit/nova/pull/42")!)!, service: service)
+        PRViewerModel(address: PullRequestAddress(url: URL(string: "https://github.com/orbit/nova/pull/42")!, host: "github.com")!, service: service)
     }
 
     private func wait(_ message: String = "Viewer did not reach the expected state", _ condition: () async -> Bool) async throws {

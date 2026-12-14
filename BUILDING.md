@@ -9,7 +9,7 @@ This guide covers local source builds for the menu-bar app. For signed DMG relea
 - Tuist installed and available on `PATH`
 - A GitHub OAuth app that has device flow enabled
 
-GHOrchestrator targets macOS 15+ and uses Swift 6 / SwiftPM for the local package.
+GHOrchestrator targets macOS 15+ and uses SwiftPM for its two local packages.
 
 ## 1. Configure GitHub OAuth
 
@@ -93,6 +93,7 @@ The repo baseline verification flow is:
 ```bash
 tuist generate --no-open
 swift test --package-path Packages/GHOrchestratorCore
+swift test --package-path Packages/GitHubCore
 xcodebuild test \
   -workspace GHOrchestrator.xcworkspace \
   -scheme GHOrchestrator \
@@ -101,7 +102,7 @@ xcodebuild test \
 ./script/build_and_run.sh --verify
 ```
 
-Use the package test command when you are changing code under `Packages/GHOrchestratorCore`. Use the `xcodebuild test` command when app-target behavior or shared integration points change.
+Run the tests for each package you change. Run the app tests when app behavior or wiring changes.
 
 ## 6. Troubleshooting
 

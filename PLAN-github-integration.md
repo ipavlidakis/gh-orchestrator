@@ -99,6 +99,46 @@ Each estimate is for one engineer. Land each phase after its acceptance checks p
 - scope: Document how a separate Swift package can import GitHubCore and use the public facade.
 - verification: The README's manifest and CLI source built verbatim against a separate copy of the package. All 80 GitHubCore tests passed.
 
+### GC05: Adopt GitHubCore in the macOS app
+
+- status: `done`
+- owner: `codex-migration`
+- scope: Route the app's GitHub operations through one GitHubClient. Preserve app policy, the existing refresh schedule, and the UI.
+- verification: Tuist generation and `./script/build_and_run.sh --verify` passed with Xcode 27.2. GitHubCore passed 80 tests. GHOrchestratorCore passed 127 tests.
+- app verification: All 142 tests in the final run passed. The run excluded 23 screenshot and accessibility failures that also failed on `main` at `9162ebf` on this Mac.
+- fixtures: Tested OAuth polling and late sign-out, dashboard, notification delivery, job retry, repository discovery, Actions Insights, PR reads and writes, delayed diff navigation, and release lookup. Writes used mock responses. This Mac had no saved app OAuth session for a live authenticated check.
+- review: The review identified public release quota replacing signed-in quota. The app now uses authenticated request metrics for quota summaries. The request log still displays public release requests.
+
+| Production entry point | Previous path | GitHubCore path |
+|---|---|---|
+| Settings sign-in and sign-out | `GitHubAuthController` and legacy device flow | `startDeviceAuthorization` and `pollDeviceAuthorization`. The app stores the session and deletes it on sign-out. |
+| Dashboard refresh, repository alerts, and job reruns | Snapshot, enrichment, and retry services | `listPullRequestSnapshots`, `enrichPullRequests`, and `rerunWorkflowJob`. |
+| Settings repository picker, workflow filters, and Actions Insights | Repository, workflow, job, and Insights services | `listRepositories`, `listWorkflows`, `listWorkflowJobNames`, and `loadActionsInsights`. |
+| PR window summary, checks, activity, review threads, and replies | `PullRequestDetailService` | `pullRequest`, `pullRequestActivity`, `pullRequestReviewThreads`, and `reviewThreadReplies`. |
+| PR edits, task toggles, comments, reactions, thread resolution, reviewers, and merge | `PullRequestDetailService` | The typed text, conversation, reviewer, and merge methods on `GitHubClient`. |
+| File catalog, patch pages, revision reads, line comments, and viewed state | `PullRequestDetailService` | The typed diff, line comment, and viewed-state methods on `GitHubClient`. |
+| Startup and manual release checks | `GitHubReleaseUpdateChecker` | `latestPublicRelease`. The app selects the DMG and checksum. The installer downloads both assets. |
+
+### GC06: Handle inaccessible pull requests in dashboard results
+
+- status: `done`
+- owner: `codex-migration`
+- scope: Show accessible PRs when GitHub denies access to individual search results. Explain the missing results in the dashboard.
+- verification: A live refresh returned one accessible PR and five forbidden search rows. The fixed dashboard data source returned the accessible PR and the GitHub access warning.
+- tests: All 83 GitHubCore tests and 143 app tests in the final run passed. The app run excluded the 23 GC05 baseline failures. Tuist generation and signed build and launch passed.
+
+### GC07: Move the dashboard access warning into the header
+
+- status: `done`
+- owner: `codex-migration`
+- scope: Show the access warning at the trailing edge of the dashboard header. Show the full GitHub message on hover.
+- verification: All 143 app tests in the final run passed with the GC05 baseline exclusions. Tuist generation and signed build and launch passed.
+
+### Decision Log
+
+- The dashboard can display partial results when GitHub marks individual PR search rows as forbidden. It displays the access error. Notification reads require complete results to keep their baselines accurate.
+- The dashboard header shows a warning icon for partial access. The icon exposes the full GitHub message through its tooltip.
+
 ### Roadmap
 
 1. **Build GitHubCore independently.** Add GitHub behavior and its tests to the new package. Leave the app on its current implementation. Prove the package builds outside this repository. Update the repo contract to document both packages during the transition.

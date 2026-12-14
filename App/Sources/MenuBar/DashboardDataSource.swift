@@ -1,5 +1,9 @@
 import Foundation
 import GHOrchestratorCore
+import enum GHOrchestratorCore.ActionsJobRetryError
+import enum GHOrchestratorCore.PullRequestScope
+import struct GHOrchestratorCore.PullRequestItem
+import GitHubCore
 
 struct DashboardFilter: Equatable, Sendable {
     static let `default` = DashboardFilter()
@@ -23,25 +27,29 @@ protocol DashboardDataSource: Sendable {
         for settings: AppSettings,
         filter: DashboardFilter
     ) async throws -> [RepositorySection]
+    func loadDashboard(for settings: AppSettings, filter: DashboardFilter) async throws -> DashboardRefreshResult
     func rerunWorkflowJob(
         repository: ObservedRepository,
         jobID: Int
     ) async throws
 }
 
+extension DashboardDataSource {
+    func loadDashboard(for settings: AppSettings, filter: DashboardFilter) async throws -> DashboardRefreshResult {
+        let sections = try await loadSections(for: settings, filter: filter)
+        return DashboardRefreshResult(sections: sections)
+    }
+}
+
 struct LiveDashboardDataSource: DashboardDataSource {
-    let snapshotService: any PullRequestSnapshotFetching
-    let actionsService: any ActionsJobsEnriching
-    let retryService: any ActionsJobRetrying
-    let aggregationService: any RepositorySectionAggregating
+    private let client: GitHubClient
+    private let aggregationService: any RepositorySectionAggregating
 
     init(
-        client: any GitHubAPIClient = URLSessionGitHubAPIClient(),
+        client: GitHubClient,
         aggregationService: any RepositorySectionAggregating = RepositorySectionAggregationService()
     ) {
-        self.snapshotService = GHPullRequestSnapshotService(client: client)
-        self.actionsService = ActionsJobsEnrichmentService(client: client)
-        self.retryService = ActionsJobRetryService(client: client)
+        self.client = client
         self.aggregationService = aggregationService
     }
 
@@ -49,22 +57,49 @@ struct LiveDashboardDataSource: DashboardDataSource {
         for settings: AppSettings,
         filter: DashboardFilter
     ) async throws -> [RepositorySection] {
-        let snapshots = try await snapshotService.fetchRepositorySnapshots(
-            for: settings.observedRepositories,
-            scope: filter.pullRequestScope,
-            queryLimits: PullRequestSnapshotQueryLimits(
-                searchResultLimit: settings.graphQLSearchResultLimit,
-                reviewThreadLimit: settings.graphQLReviewThreadLimit,
-                reviewThreadCommentLimit: settings.graphQLReviewThreadCommentLimit,
-                checkContextLimit: settings.graphQLCheckContextLimit
-            )
+        let snapshots = try await client.listPullRequestSnapshots(
+            for: settings.observedRepositories.compactMap(\.gitHubRepository),
+            scope: gitHubScope(filter.pullRequestScope),
+            queryLimits: queryLimits(for: settings)
         )
-        let items = try await actionsService.buildPullRequestItems(from: snapshots)
+        return try await sections(from: snapshots, settings: settings)
+    }
+
+    func loadDashboard(for settings: AppSettings, filter: DashboardFilter) async throws -> DashboardRefreshResult {
+        let result = try await client.listAccessiblePullRequestSnapshots(
+            for: settings.observedRepositories.compactMap(\.gitHubRepository),
+            scope: gitHubScope(filter.pullRequestScope),
+            queryLimits: queryLimits(for: settings)
+        )
+        let sections = try await sections(from: result.snapshots, settings: settings)
+        let warning = result.accessMessages.isEmpty ? nil : result.accessMessages.joined(separator: "\n")
+        return DashboardRefreshResult(sections: sections, accessWarning: warning)
+    }
+
+    private func sections(from snapshots: [GitHubCore.RepositoryPullRequestSnapshot], settings: AppSettings) async throws -> [RepositorySection] {
+        let items = try await client.enrichPullRequests(from: snapshots)
         return aggregationService.makeSections(
             observedRepositories: settings.observedRepositories,
-            pullRequests: items,
+            pullRequests: items.map(PullRequestItem.init),
             sortOrder: settings.pullRequestSortOrder,
             repositorySortOrder: settings.repositorySortOrder
+        )
+    }
+
+    private func gitHubScope(_ scope: PullRequestScope) -> GitHubCore.PullRequestScope {
+        switch scope {
+        case .mine: .mine
+        case .reviewRequested: .reviewRequested
+        case .all: .all
+        }
+    }
+
+    private func queryLimits(for settings: AppSettings) -> GitHubCore.PullRequestSnapshotQueryLimits {
+        GitHubCore.PullRequestSnapshotQueryLimits(
+            searchResultLimit: settings.graphQLSearchResultLimit,
+            reviewThreadLimit: settings.graphQLReviewThreadLimit,
+            reviewThreadCommentLimit: settings.graphQLReviewThreadCommentLimit,
+            checkContextLimit: settings.graphQLCheckContextLimit
         )
     }
 
@@ -72,8 +107,15 @@ struct LiveDashboardDataSource: DashboardDataSource {
         repository: ObservedRepository,
         jobID: Int
     ) async throws {
-        try await retryService.rerunJob(
-            repository: repository,
+        guard let address = repository.gitHubRepository else {
+            throw ActionsJobRetryError.rerunFailed(
+                repository: repository,
+                jobID: jobID,
+                message: "Expected a valid GitHub repository owner and name."
+            )
+        }
+        try await client.rerunWorkflowJob(
+            repository: address,
             jobID: jobID
         )
     }

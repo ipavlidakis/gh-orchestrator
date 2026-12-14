@@ -1,5 +1,5 @@
 import AppKit
-import GHOrchestratorCore
+import GitHubCore
 import SwiftUI
 import WebKit
 

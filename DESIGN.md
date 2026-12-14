@@ -7,7 +7,7 @@ Rules and reference values for building UI in `GHOrchestrator`. Read this before
 - **macOS 15+.** Anything that needs macOS 26 (glass button style) goes behind `#available(macOS 26, *)` with a working fallback.
 - **Calm by default.** One row of controls, quiet icon buttons, color only for status. Do not add banners, badges, or chrome that carry no information.
 - **Status is never color alone.** Pair color with an SF Symbol and a text label (for example `checkmark` + "Ready").
-- **UI stays in the app target.** Views, view state, settings binding, window chrome, and URL opening live in `App/Sources`. GitHub transport, models, sorting, and persistence live in `Packages/GHOrchestratorCore`. A view never performs a network call.
+- **UI stays in the app target.** Views, view state, settings binding, window chrome, and URL opening live in `App/Sources`. GitHub requests use `GitHubCore`. App models, sorting, and Keychain storage use `GHOrchestratorCore`. A view never performs a network call.
 
 ## Tokens
 
@@ -72,7 +72,7 @@ Owner: `MenuBarPlaceholderView.swift` and `MenuBar/MenuBarPopoverPresenter.swift
 - **Retry.** Retry job is enabled only when the whole workflow run is `completed`; otherwise it is disabled with an explanatory help string.
 - **Merge conflicts.** Keep a third StatusChip beside draft/review status: danger Conflicts, success No conflicts, or neutral Checking conflicts. Missing status is unknown. The footer counts ready PRs only when non-draft, approved, passing and confirmed conflict-free; no conflicts alone does not mean all merge requirements passed.
 - **Review comments.** GitHub-style compact comments use a 28 pt circular author avatar beside an 8 pt rounded card with a 0.5 pt semantic border. Native `AsyncImage` displays the API-provided public image; initials on the pill/track fill cover missing, loading, or failed images. The card header uses the sidebar rail fill, 12 pt semibold author text and 11.5 pt secondary relative time, with 8 pt padding. File context is an 11.5 pt secondary monospace line (middle truncation, full path in help); the body is 12.5 pt primary text, wraps without a line limit, and uses 8 pt padding. The card is a plain button opening the original GitHub comment, with a visible external-link symbol and an explicit accessibility label. No decorative reaction or membership controls. GitHub API transport remains in the core package.
-- **Empty and error states** use `StateMessageView` and `RefreshWarningBanner`: a title (semibold) and one or two actionable sentences.
+- **Empty and error states** use `StateMessageView` and `RefreshWarningBanner`. When GitHub withholds individual search rows, show the available pull requests. Place an orange warning triangle at the trailing edge of the header and show the full GitHub message on hover.
 
 ### Reusable popover components
 `AppMarkView`, `StatusChip` (+ `StatusTint`), `ChecksProgressBar`, `PullRequestCategoryPicker`, `DashboardFooterBar`, `ActionsStatusText` (compact status wording such as "passed in 32s", "queued 28m"). Reuse them; extend rather than duplicate.

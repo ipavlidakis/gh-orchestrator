@@ -1,5 +1,5 @@
 import Foundation
-import GHOrchestratorCore
+import GitHubCore
 import Observation
 
 @MainActor

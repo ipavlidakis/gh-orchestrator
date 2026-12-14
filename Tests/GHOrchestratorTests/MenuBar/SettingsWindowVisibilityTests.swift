@@ -37,7 +37,7 @@ final class SettingsWindowVisibilityTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: storageURL) }
         let store = SettingsStore(storageURL: storageURL)
         let model = SettingsModel(store: store)
-        let updates = SoftwareUpdateModel(store: store, checker: GitHubReleaseUpdateChecker(), installer: DMGSoftwareUpdateInstaller())
+        let updates = SoftwareUpdateModel(store: store, checker: StubSoftwareUpdateChecker(), installer: DMGSoftwareUpdateInstaller())
         var visibility: [Bool] = []
         func waitForVisibility(_ expected: Bool) async throws {
             let deadline = ContinuousClock.now.advanced(by: .seconds(1))

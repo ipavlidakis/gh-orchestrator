@@ -1,5 +1,5 @@
 import AppKit
-import GHOrchestratorCore
+import GitHubCore
 import SwiftUI
 import Vision
 import WebKit
@@ -872,7 +872,7 @@ final class PRDiffTests: XCTestCase {
         XCTAssertNil(model.errors["Renderer"], "Per-file parsing errors must not become global renderer warnings")
     }
 
-    private var address: PullRequestAddress { PullRequestAddress(url: URL(string: "https://github.com/orbit/nova/pull/42")!)! }
+    private var address: PullRequestAddress { PullRequestAddress(url: URL(string: "https://github.com/orbit/nova/pull/42")!, host: "github.com")! }
     private func wait(file: StaticString = #filePath, line: UInt = #line, _ condition: () async -> Bool) async throws {
         for _ in 0..<1_000 { if await condition() { return }; try await Task.sleep(for: .milliseconds(10)) }
         XCTFail("Diff viewer did not reach the expected state", file: file, line: line); throw CancellationError()
@@ -935,6 +935,10 @@ final class PRDiffTests: XCTestCase {
 }
 
 extension PRViewerFixtureService: PullRequestDiffLoading {
+    func diffRevision(_ address: PullRequestAddress) async throws -> PRDiffRevision {
+        try await diffSnapshot(address, after: nil).revision
+    }
+
     func diffSnapshot(_ address: PullRequestAddress, after: String?) async throws -> PRDiffSnapshot {
         if let pagedDiffs { return try await pagedDiffs.diffSnapshot(address, after: after) }
         if diffEmptyFiles {

@@ -16,6 +16,8 @@ public struct GitHubRequestRecord: Equatable, Identifiable, Sendable {
     public let rateLimit: GitHubRateLimitStatus?
     /// The transport or response error recorded before an HTTP result could be used.
     public let errorMessage: String?
+    /// Indicates whether the request included an authorization header.
+    public let isAuthenticated: Bool
 
     /// Creates a diagnostic record with the supplied request metadata.
     public init(
@@ -25,7 +27,8 @@ public struct GitHubRequestRecord: Equatable, Identifiable, Sendable {
         endpoint: String,
         statusCode: Int?,
         rateLimit: GitHubRateLimitStatus?,
-        errorMessage: String?
+        errorMessage: String?,
+        isAuthenticated: Bool = false
     ) {
         self.id = id
         self.timestamp = timestamp
@@ -34,5 +37,6 @@ public struct GitHubRequestRecord: Equatable, Identifiable, Sendable {
         self.statusCode = statusCode
         self.rateLimit = rateLimit
         self.errorMessage = errorMessage
+        self.isAuthenticated = isAuthenticated
     }
 }

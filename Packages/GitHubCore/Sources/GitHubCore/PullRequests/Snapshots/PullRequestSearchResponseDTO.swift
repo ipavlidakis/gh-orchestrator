@@ -6,7 +6,7 @@ enum PullRequestSearchResponseDTO {
     }
 
     struct SearchResultDTO: Decodable {
-        let nodes: [SearchNodeDTO]
+        let nodes: [SearchNodeDTO?]
         let issueCount: Int
         let pageInfo: SearchPageInfoDTO
     }

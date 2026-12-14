@@ -12,20 +12,61 @@ extension GitHubClient {
         scope: PullRequestScope,
         queryLimits: PullRequestSnapshotQueryLimits
     ) async throws -> [RepositoryPullRequestSnapshot] {
-        if scope == .all && repositories.isEmpty { return [] }
+        try await readPullRequestSnapshots(
+            for: repositories, scope: scope, queryLimits: queryLimits, acceptsForbiddenRows: false
+        ).snapshots
+    }
+
+    /// Lists pull request snapshots for search rows that GitHub allows the account to access.
+    ///
+    /// Inspect `accessMessages` before using the result. GitHub may exclude individual rows for
+    /// reasons such as an organization's IP allowlist. Other request and pagination errors throw
+    /// `PullRequestSnapshotServiceError`. Cancellation propagates.
+    public func listAccessiblePullRequestSnapshots(
+        for repositories: [GitHubRepository],
+        scope: PullRequestScope,
+        queryLimits: PullRequestSnapshotQueryLimits
+    ) async throws -> PullRequestSnapshotResult {
+        try await readPullRequestSnapshots(
+            for: repositories, scope: scope, queryLimits: queryLimits, acceptsForbiddenRows: true
+        )
+    }
+
+    private func readPullRequestSnapshots(
+        for repositories: [GitHubRepository],
+        scope: PullRequestScope,
+        queryLimits: PullRequestSnapshotQueryLimits,
+        acceptsForbiddenRows: Bool
+    ) async throws -> PullRequestSnapshotResult {
+        if scope == .all && repositories.isEmpty {
+            return PullRequestSnapshotResult(snapshots: [], accessMessages: [])
+        }
         let search = PullRequestSearchQuery(limits: queryLimits, scope: scope, repositories: repositories)
         var items: [PullRequestSnapshotItem] = []
         var seenIDs = Set<String>()
         var seenCursors = Set<String>()
+        var accessMessages: [String] = []
+        var seenAccessMessages = Set<String>()
         var cursor: String?
 
         repeat {
             try Task.checkCancellation()
-            let page = try await fetchSearchPage(search, after: cursor)
+            let (page, errors) = try await fetchSearchPage(search, after: cursor, acceptsForbiddenRows: acceptsForbiddenRows)
             guard page.issueCount <= 1_000 else {
                 throw PullRequestSnapshotServiceError.requestFailed(message: "This category exceeds GitHub's 1,000-result search limit (\(page.issueCount) matches).")
             }
-            for node in page.nodes where node.typename == "PullRequest" {
+            let forbiddenRows = Set(errors.compactMap(\.forbiddenSearchRow))
+            guard forbiddenRows.allSatisfy({ page.nodes.indices.contains($0) && page.nodes[$0] == nil }) else {
+                throw PullRequestSnapshotServiceError.invalidResponse(message: "GitHub reported access errors for unexpected search rows.")
+            }
+            for error in errors where seenAccessMessages.insert(error.message).inserted {
+                accessMessages.append(error.message)
+            }
+            for (index, node) in page.nodes.enumerated() where !forbiddenRows.contains(index) {
+                guard let node else {
+                    throw PullRequestSnapshotServiceError.invalidResponse(message: "GitHub returned an empty search row without an access error.")
+                }
+                guard node.typename == "PullRequest" else { continue }
                 guard let fullName = node.repository?.nameWithOwner,
                       let discovered = GitHubRepository(rawValue: fullName) else {
                     throw PullRequestSnapshotServiceError.invalidResponse(message: "Missing or invalid repository in GraphQL pull request response")
@@ -43,21 +84,24 @@ extension GitHubClient {
             cursor = nextCursor
         } while true
 
-        return Dictionary(grouping: items, by: \.repository.normalizedLookupKey).values.map { items in
+        let snapshots = Dictionary(grouping: items, by: \.repository.normalizedLookupKey).values.map { items in
             RepositoryPullRequestSnapshot(repository: items[0].repository, pullRequests: items)
         }.sorted { $0.repository.normalizedLookupKey < $1.repository.normalizedLookupKey }
+        return PullRequestSnapshotResult(snapshots: snapshots, accessMessages: accessMessages)
     }
 
     private func fetchSearchPage(
         _ search: PullRequestSearchQuery,
-        after cursor: String?
-    ) async throws -> PullRequestSearchResponseDTO.SearchResultDTO {
+        after cursor: String?,
+        acceptsForbiddenRows: Bool
+    ) async throws -> (PullRequestSearchResponseDTO.SearchResultDTO, [URLSessionGitHubAPIClient.GraphQLError]) {
         do {
-            let response: PullRequestSearchResponseDTO.SearchDataDTO = try await api.graphQL(
+            let response: (data: PullRequestSearchResponseDTO.SearchDataDTO, errors: [URLSessionGitHubAPIClient.GraphQLError]) = try await api.graphQL(
                 query: search.document,
-                variables: search.variables(after: cursor)
+                variables: search.variables(after: cursor),
+                accepting: { acceptsForbiddenRows && $0.forbiddenSearchRow != nil }
             )
-            return response.search
+            return (response.data.search, response.errors)
         } catch is CancellationError {
             throw CancellationError()
         } catch let error as GitHubAPIClientError {
@@ -77,5 +121,15 @@ extension GitHubClient {
                 message: error.localizedDescription
             )
         }
+    }
+}
+
+private extension URLSessionGitHubAPIClient.GraphQLError {
+    var forbiddenSearchRow: Int? {
+        guard type == "FORBIDDEN", let path, path.count == 3,
+              case .field("search") = path[0],
+              case .field("nodes") = path[1],
+              case .index(let index) = path[2] else { return nil }
+        return index
     }
 }

@@ -1,4 +1,4 @@
-import GHOrchestratorCore
+import GitHubCore
 import SwiftUI
 
 struct PRDiffThreadView: View {

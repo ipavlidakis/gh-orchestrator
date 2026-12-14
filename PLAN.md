@@ -31,10 +31,8 @@
 
 ## Architecture Outline
 - App target: SwiftUI macOS app with `MenuBarExtra` and `Settings` scenes.
-- Local package: core domain models, OAuth device-code request and token polling, Keychain credential storage, GitHub GraphQL/REST transport, mappers, fixtures, and tests.
-- App layer owns UI state, settings binding, polling lifecycle, browser-login launch, device-flow polling lifecycle, and URL opening.
-- Core layer owns auth request building, device-code/token polling, credential storage, GraphQL/REST parsing, PR aggregation, and validation helpers.
-- Target architecture for the GitHub rewrite: the app imports the standalone `GitHubCore` SwiftPM product. The package owns GitHub behavior and exposes typed operations. The app supplies dependencies explicitly and owns UI, settings, scheduling, and operating system integration. [Package boundary](PLAN-github-integration.md#package-boundary)
+- The app owns UI state, settings binding, polling, browser launch, device sign-in, and installation. It supplies Keychain credentials and request metrics to one `GitHubClient`.
+- `GitHubCore` owns GitHub requests and exposes typed operations. `GHOrchestratorCore` supplies Keychain, app models, aggregation, and notification rules. [Package boundary](PLAN-github-integration.md#package-boundary)
 
 ## Active Feature Plans
 - Target-branch conflict badges in the dashboard and conflict details in the viewer's Merge status sidebar are tracked in `PLAN-pr-viewer.md` (PV11); conflict-free status is required for the dashboard's ready count.
@@ -42,7 +40,7 @@
 - [PLAN-menu-bar.md](/Users/ipavlidakis/workspace/gh-orchestrator/PLAN-menu-bar.md): settings-window app menu commands and top-level menu pruning.
 - [PLAN-notifications.md](/Users/ipavlidakis/workspace/gh-orchestrator/PLAN-notifications.md): per-repository local notification triggers for PR and workflow events.
 - [PLAN-actions-insights.md](/Users/ipavlidakis/workspace/gh-orchestrator/PLAN-actions-insights.md): Settings dashboard for GitHub Actions workflow success and duration trends.
-- [PLAN-github-integration.md](PLAN-github-integration.md): proposed Swift changes to GitHub refresh, PRs, Actions, notifications, diffs, and releases. Research is complete under T76.
+- [PLAN-github-integration.md](PLAN-github-integration.md): GitHubCore app adoption and follow-on work for refresh, PRs, Actions, notifications, diffs, and releases.
 - Add future independent feature tracks as `PLAN-<feature>.md` files and list them here.
 
 ## Task Board

@@ -10,6 +10,54 @@ import GHOrchestratorCore
 
 @MainActor
 final class AppControllerTests: XCTestCase {
+    func testProductionSettingsAndReleaseReadsUseTheInjectedGitHubClient() async throws {
+        let transport = AppGitHubFixtureTransport([
+            .init(#"[{"full_name":"orbit/nova"}]"#, headers: [
+                "x-ratelimit-limit": "5000", "x-ratelimit-remaining": "4999",
+                "x-ratelimit-used": "1", "x-ratelimit-reset": "1800000000",
+                "x-ratelimit-resource": "core",
+            ]),
+            .init(#"{"tag_name":"v999.0.0","html_url":"https://github.com/orbit/app/releases/1","assets":[{"name":"App.dmg","browser_download_url":"https://github.com/orbit/app/App.dmg","size":2},{"name":"App.dmg.sha256.txt","browser_download_url":"https://github.com/orbit/app/App.dmg.sha256.txt","size":64}]}"#, headers: [
+                "x-ratelimit-limit": "60", "x-ratelimit-remaining": "59",
+                "x-ratelimit-used": "1", "x-ratelimit-reset": "1800000000",
+                "x-ratelimit-resource": "core",
+            ]),
+        ])
+        let credentials = AppGitHubFixtureCredentialStore(session: GitHubSession(
+            accessToken: "fixture-token", tokenType: "Bearer", username: "octocat"
+        ))
+        let now = Date(timeIntervalSince1970: 1_799_999_900)
+        let controller = AppController(
+            settingsStore: configuredSettingsStore(),
+            dataSource: MutableDashboardDataSource(),
+            authController: MutableAuthController(state: .authenticated(username: "octocat")),
+            sleeper: CancellingSleeper(),
+            startAtLoginController: RecordingStartAtLoginController(),
+            notificationDelivery: AppControllerRecordingNotificationDelivery(),
+            softwareUpdateInstaller: RecordingSoftwareUpdateInstaller(),
+            startsAutomaticUpdateChecks: false,
+            gitHubTransport: transport,
+            credentialStore: credentials,
+            gitHubNow: { now }
+        )
+
+        controller.settingsModel.loadRepositoryCatalogIfNeeded()
+        await waitUntil("the repository catalog") { controller.settingsModel.repositoryListState == .loaded }
+        XCTAssertEqual(controller.settingsModel.discoveredRepositories.map(\.fullName), ["orbit/nova"])
+
+        await controller.softwareUpdateModel.checkForUpdatesNow()
+        XCTAssertEqual(controller.softwareUpdateModel.availableUpdate?.version, "999.0.0")
+
+        let requests = await transport.requests
+        XCTAssertEqual(requests.map { $0.url?.path }, ["/user/repos", "/repos/ipavlidakis/gh-orchestrator/releases/latest"])
+        XCTAssertEqual(requests.first?.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-token")
+        XCTAssertNil(requests.last?.value(forHTTPHeaderField: "Authorization"))
+        XCTAssertEqual(controller.requestLogModel.records.first?.timestamp, now)
+        XCTAssertEqual(controller.requestLogModel.records.first?.rateLimit?.remaining, 59)
+        XCTAssertEqual(controller.requestLogModel.latestRateLimit?.remaining, 4999)
+        XCTAssertEqual(controller.requestLogModel.latestRateLimitsByResource.map(\.remaining), [4999])
+    }
+
     func testPRDestinationRoutesToReusableWindowAndRestoresDockOnClose() async throws {
         let store = configuredSettingsStore(hideDockIcon: true)
         let dock = RecordingDockIconVisibilityController()
