@@ -1,12 +1,13 @@
 public extension GitHubClient {
     /// Lists the repositories available to the authenticated user across all response pages.
     func listRepositories() async throws -> [GitHubRepository] {
+        let client = try await api.pinCredentials().client
         var repositories: [GitHubRepository] = []
         var seenIDs = Set<String>()
         var page = 1
         while true {
             try Task.checkCancellation()
-            let response: [RepositoryPayload] = try await api.get(
+            let response: [RepositoryPayload] = try await client.get(
                 "/user/repos?affiliation=owner,collaborator,organization_member&sort=full_name&per_page=100&page=\(page)",
                 operation: "listRepositories"
             )
@@ -25,6 +26,7 @@ public extension GitHubClient {
             }
             page += 1
         }
+        try await client.checkPinnedRead()
         return repositories.sorted { $0.fullName.localizedStandardCompare($1.fullName) == .orderedAscending }
     }
 

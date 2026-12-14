@@ -3,15 +3,15 @@ import Foundation
 /// The entry point for GitHub operations.
 ///
 /// Create a client with your dependencies, then call operations directly on it.
-/// Reuse the client across requests to reuse its credential-scoped Actions caches.
+/// Reuse the client across requests to share equivalent reads and credential-scoped caches.
 /// Your app or CLI presents sign-in instructions and stores the returned session.
 public struct GitHubClient: Sendable {
-    let api: URLSessionGitHubAPIClient
+    private(set) var api: URLSessionGitHubAPIClient
     let now: @Sendable () -> Date
     let actionsInsightsService: ActionsInsightsService
     let actionsJobsEnrichmentService: ActionsJobsEnrichmentService
 
-    /// Creates a client with caller-supplied endpoints, credentials, transport, and time.
+    /// Creates a client that shares equivalent in-flight reads.
     public init(
         transport: any GitHubHTTPTransport,
         credentialSource: any GitHubCredentialSource,
@@ -20,18 +20,69 @@ public struct GitHubClient: Sendable {
         now: @escaping @Sendable () -> Date,
         metricsRecorder: (any GitHubRequestMetricsRecording)? = nil
     ) {
+        self.init(
+            transport: transport, credentialSource: credentialSource, apiBaseURL: apiBaseURL,
+            graphQLURL: graphQLURL, now: now, metricsRecorder: metricsRecorder, readPolicy: .sharingOnly
+        )
+    }
+
+    /// Creates a client with caller-supplied endpoints, credentials, transport, and read policy.
+    ///
+    /// Supply `readPolicy` to enable conditional REST requests or bounded throttle recovery.
+    /// An injected `sleep` must observe cancellation and use the same time base as `now`.
+    public init(
+        transport: any GitHubHTTPTransport,
+        credentialSource: any GitHubCredentialSource,
+        apiBaseURL: URL,
+        graphQLURL: URL,
+        now: @escaping @Sendable () -> Date,
+        metricsRecorder: (any GitHubRequestMetricsRecording)? = nil,
+        readPolicy: GitHubReadPolicy,
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    ) {
         let api = URLSessionGitHubAPIClient(
             transport: transport,
             credentialSource: credentialSource,
             apiBaseURL: apiBaseURL,
             graphQLURL: graphQLURL,
             now: now,
-            metricsRecorder: metricsRecorder
+            metricsRecorder: metricsRecorder,
+            readPolicy: readPolicy,
+            sleep: sleep
         )
         self.api = api
         self.now = now
-        actionsInsightsService = ActionsInsightsService(client: api)
-        actionsJobsEnrichmentService = ActionsJobsEnrichmentService(client: api)
+        actionsInsightsService = ActionsInsightsService()
+        actionsJobsEnrichmentService = ActionsJobsEnrichmentService()
+    }
+
+    /// Cancels pending reads and discards retained responses in the selected credential partition.
+    ///
+    /// Invalidate authenticated reads after sign-out, or invalidate the relevant partition before
+    /// forcing a refresh. Reads started after this call share fresh work. Active throttle deadlines
+    /// still apply to the same credentials, and pending operations throw `CancellationError`.
+    public func invalidateReads(in scope: GitHubReadPolicy.Scope = .authenticated) async {
+        let generation = await api.invalidateReads(in: scope)
+        if scope == .authenticated {
+            await actionsInsightsService.discardReads(before: generation)
+            await actionsJobsEnrichmentService.discardReads(before: generation)
+        }
+    }
+
+    /// Pins the current credentials for this client's reads inside a compound operation.
+    ///
+    /// Use the supplied client for reads in the closure and its child tasks. Independent
+    /// consumers still share equivalent requests for that session. A new session observed by
+    /// the original client or explicit invalidation cancels the scoped reads. Throws if signed out.
+    public func withAuthenticatedReads<Result: Sendable>(
+        _ operation: @Sendable (GitHubClient) async throws -> Result
+    ) async throws -> Result {
+        var scoped = self
+        scoped.api = try await api.pinCredentials().client
+        try await scoped.api.checkPinnedRead()
+        let result = try await operation(scoped)
+        try await scoped.api.checkPinnedRead()
+        return result
     }
 
     /// Returns the GitHub account for the credentials currently supplied by the caller.

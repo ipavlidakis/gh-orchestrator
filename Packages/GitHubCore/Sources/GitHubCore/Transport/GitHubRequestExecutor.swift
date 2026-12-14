@@ -22,6 +22,12 @@ struct GitHubRequestExecutor: Sendable {
         operation: String,
         failureContext: String = "GitHub API request"
     ) async throws -> Data {
+        let response = try await send(request, operation: operation)
+        return try validatedData(from: response, failureContext: failureContext)
+    }
+
+    func send(_ request: URLRequest, operation: String) async throws -> Response {
+        try Task.checkCancellation()
         let responseData: Data
         let response: URLResponse
         let clock = ContinuousClock()
@@ -59,16 +65,36 @@ struct GitHubRequestExecutor: Sendable {
             response: httpResponse, errorMessage: nil
         )
 
-        guard (200...299).contains(httpResponse.statusCode) else {
-            let message = GitHubAPIErrorMessageFormatter().normalize(data: responseData)
-            let fallback = "\(failureContext) failed with status code \(httpResponse.statusCode)."
+        try Task.checkCancellation()
+        return Response(data: responseData, http: httpResponse)
+    }
+
+    func validatedData(
+        from response: Response,
+        graphQL: Bool = false,
+        failureContext: String = "GitHub API request"
+    ) throws -> Data {
+        if let throttle = GitHubRateLimitClassifier().classify(
+            response.http, data: response.data, graphQL: graphQL, now: now()
+        ) {
+            throw GitHubAPIClientError.rateLimited(throttle)
+        }
+        let status = response.http.statusCode
+        guard (200...299).contains(status) else {
+            let message = GitHubAPIErrorMessageFormatter().normalize(data: response.data)
+            let fallback = "\(failureContext) failed with status code \(status)."
             throw GitHubAPIClientError.requestFailed(
-                statusCode: httpResponse.statusCode,
+                statusCode: status,
                 message: message.isEmpty ? fallback : message
             )
         }
 
-        return responseData
+        return response.data
+    }
+
+    struct Response: Sendable {
+        let data: Data
+        let http: HTTPURLResponse
     }
 
     private func recordRequest(

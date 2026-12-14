@@ -12,17 +12,19 @@ public extension GitHubClient {
         runSampleLimit: Int
     ) async throws -> [String] {
         do {
-            let runsResponse: ActionsWorkflowRunsResponseDTO = try await api.get(
+            let client = try await api.pinCredentials().client
+            let runsResponse: ActionsWorkflowRunsResponseDTO = try await client.get(
                 "/repos/\(repository.fullName)/actions/workflows/\(workflow.id)/runs",
                 operation: "listWorkflowRuns"
             )
 
             let runIDs = runsResponse.workflowRuns.prefix(max(runSampleLimit, 1)).map(\.id)
-            let jobs = WorkflowRunJobs(client: api)
+            let jobs = WorkflowRunJobs(client: client)
             let jobNamesByRun = try await BoundedConcurrency().map(runIDs) { runID in
                 try await jobs.load(repository: repository, runID: runID).map(\.name)
             }
 
+            try await client.checkPinnedRead()
             return normalizedJobNames(jobNamesByRun.flatMap { $0 })
         } catch is CancellationError {
             throw CancellationError()

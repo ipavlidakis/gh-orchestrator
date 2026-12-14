@@ -78,7 +78,7 @@ extension GitHubClient {
         struct Result: Decodable { let addComment: Payload? }
         struct Payload: Decodable { let commentEdge: Edge? }
         struct Edge: Decodable { let node: PRComment? }
-        let result: Result = try await api.graphQL(operation: "addPullRequestComment", query: """
+        let result: Result = try await api.graphQLMutation(operation: "addPullRequestComment", query: """
         mutation PRComment($id: ID!, $body: String!) {
           addComment(input: {subjectId: $id, body: $body}) {
             commentEdge { node { \(PullRequestGraphQLFields.deletableCommentFields) } }
@@ -96,7 +96,7 @@ extension GitHubClient {
         struct Variables: Encodable { let id: String; let body: String }
         struct Result: Decodable { let addPullRequestReviewThreadReply: Payload? }
         struct Payload: Decodable { let comment: PRComment? }
-        let result: Result = try await api.graphQL(operation: "replyToReviewThread", query: """
+        let result: Result = try await api.graphQLMutation(operation: "replyToReviewThread", query: """
         mutation PRReply($id: ID!, $body: String!) {
           addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: $id, body: $body}) {
             comment { \(PullRequestGraphQLFields.reviewCommentFields) }
@@ -146,7 +146,7 @@ extension GitHubClient {
         struct Result: Decodable { let action: Payload? }
         struct Payload: Decodable { let clientMutationId: String? }
         let token = UUID().uuidString
-        let result: Result = try await api.graphQL(operation: "deletePullRequestComment", query: """
+        let result: Result = try await api.graphQLMutation(operation: "deletePullRequestComment", query: """
         mutation PRDeleteComment($id: ID!, $token: String!) {
           action: \(mutation)(input: {id: $id, clientMutationId: $token}) { clientMutationId }
         }
@@ -162,7 +162,7 @@ extension GitHubClient {
         struct Result: Decodable { let action: Payload? }
         struct Payload: Decodable { let thread: PRThreadResolution? }
         let mutation = resolved ? "resolveReviewThread" : "unresolveReviewThread"
-        let result: Result = try await api.graphQL(operation: "setReviewThreadResolved", query: """
+        let result: Result = try await api.graphQLMutation(operation: "setReviewThreadResolved", query: """
         mutation PRResolve($id: ID!) {
           action: \(mutation)(input: {threadId: $id}) {
             thread { id isResolved viewerCanResolve viewerCanUnresolve }
@@ -181,7 +181,7 @@ extension GitHubClient {
         struct Result: Decodable { let action: Payload? }
         struct Payload: Decodable { let subject: PRReactionSubject? }
         let mutation = added ? "addReaction" : "removeReaction"
-        let result: Result = try await api.graphQL(operation: "setPullRequestReaction", query: """
+        let result: Result = try await api.graphQLMutation(operation: "setPullRequestReaction", query: """
         mutation PRReaction($id: ID!, $content: ReactionContent!) {
           action: \(mutation)(input: {subjectId: $id, content: $content}) {
             subject { id \(PullRequestGraphQLFields.reactionFields) }

@@ -43,7 +43,7 @@ extension GitHubClient {
         struct Variables: Encodable { let id: String; let users: [String] }
         struct Result: Decodable { let requestReviews: Payload? }
         struct Payload: Decodable { let pullRequest: PRReviewersUpdate? }
-        let result: Result = try await api.graphQL(operation: "requestPullRequestReviewers", query: """
+        let result: Result = try await api.graphQLMutation(operation: "requestPullRequestReviewers", query: """
         mutation PRRequestReviewers($id: ID!, $users: [ID!]!) {
           requestReviews(input: {pullRequestId: $id, userIds: $users, union: true}) {
             pullRequest { id \(PullRequestGraphQLFields.reviewRequestsFields) }

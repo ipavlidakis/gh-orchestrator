@@ -67,7 +67,8 @@ final class AppController {
             apiBaseURL: URL(string: "https://api.github.com")!,
             graphQLURL: URL(string: "https://api.github.com/graphql")!,
             now: gitHubNow,
-            metricsRecorder: resolvedRequestLogModel
+            metricsRecorder: resolvedRequestLogModel,
+            readPolicy: .standard
         )
         let resolvedAuthController = authController ?? GitHubAuthController(
             client: client,

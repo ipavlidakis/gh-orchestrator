@@ -1,12 +1,10 @@
 import Foundation
 
 struct ActionsInsightsService: Sendable {
-    private let client: URLSessionGitHubAPIClient
-
     private let jobsCaches = CredentialCache<ActionsInsightsJobLoader.Cache>()
 
-    init(client: URLSessionGitHubAPIClient) {
-        self.client = client
+    func discardReads(before generation: UInt64) async {
+        await jobsCaches.discard(before: generation)
     }
 
     func loadInsights(
@@ -17,10 +15,11 @@ struct ActionsInsightsService: Sendable {
         maximumWorkflowRunCount: Int,
         maximumJobPageCount: Int,
         calendar: Calendar,
-        asOf: Date
+        asOf: Date,
+        client: URLSessionGitHubAPIClient
     ) async throws -> ActionsInsightsDashboard {
-        let pinned = try client.pinCredentials()
-        let jobsCache = await jobsCaches.value(for: pinned.session) { ActionsInsightsJobLoader.Cache() }
+        let pinned = try await client.pinCredentials()
+        let jobsCache = await jobsCaches.value(for: pinned.generation) { ActionsInsightsJobLoader.Cache() }
         let dateInterval = period.dateInterval(containing: asOf, calendar: calendar)
         let aggregator = ActionsInsightsAggregator()
 
@@ -41,6 +40,7 @@ struct ActionsInsightsService: Sendable {
                     matchingJobName: trimmedJobName,
                     jobsCache: jobsCache
                 )
+                try await pinned.client.checkPinnedRead()
                 return aggregator.dashboard(
                     dateInterval: dateInterval,
                     calendar: calendar,
@@ -50,6 +50,7 @@ struct ActionsInsightsService: Sendable {
                 )
             }
 
+            try await pinned.client.checkPinnedRead()
             return aggregator.dashboard(
                 dateInterval: dateInterval,
                 calendar: calendar,

@@ -28,20 +28,24 @@ actor GitHubRequestBaselineTransport: GitHubHTTPTransport {
         try await Task.sleep(for: .milliseconds(4))
         let isGraphQL = url.path == "/graphql"
         let bucket = isGraphQL ? "graphql" : "core"
+        let etag = route == .activeJobs ? "\"fixture-active-jobs\"" : nil
+        let validated = etag.map { request.value(forHTTPHeaderField: "If-None-Match") == $0 } ?? false
         // Synthetic shared-window counters. Search costs two fixture points, so points and calls differ.
-        let used = quotaUsed[bucket, default: 0] + (route.isSearch ? 2 : 1)
+        let cost = route.isSearch ? 2 : 1
+        let used = quotaUsed[bucket, default: 0] + (validated ? 0 : cost)
         quotaUsed[bucket] = used
-        let headers = [
+        var headers = [
             "X-RateLimit-Resource": bucket,
             "X-RateLimit-Limit": "5000",
             "X-RateLimit-Remaining": String(5000 - used),
             "X-RateLimit-Used": String(used),
             "X-RateLimit-Reset": "1791594000",
         ]
-        guard let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: headers) else {
+        headers["ETag"] = etag
+        guard let response = HTTPURLResponse(url: url, statusCode: validated ? 304 : 200, httpVersion: nil, headerFields: headers) else {
             throw URLError(.badServerResponse)
         }
-        return (body, response)
+        return (validated ? Data() : body, response)
     }
 
     private func route(for request: URLRequest, url: URL) throws -> Route {
