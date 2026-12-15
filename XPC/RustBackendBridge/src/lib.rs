@@ -2,6 +2,7 @@ mod dashboard;
 mod http;
 mod oauth;
 mod settings;
+mod viewer;
 
 use gh_rust_github_core::reads::*;
 use gh_rust_github_core::dashboard::DashboardCatalog;
@@ -189,7 +190,13 @@ struct Pending {
     subscription: Subscription,
     scope: Scope,
     token: u64,
-    dashboard: Option<dashboard::Work>,
+    work: PendingWork,
+}
+
+enum PendingWork {
+    User,
+    Dashboard(dashboard::Work),
+    Viewer(viewer::Work),
 }
 
 pub struct Bridge {
@@ -201,6 +208,7 @@ pub struct Bridge {
     wire: Rc<RefCell<Wire>>,
     pending: Vec<Pending>,
     dashboard: DashboardCatalog,
+    viewer: Option<viewer::Bound>,
     settings: Option<settings::Runtime>,
     state: State,
     closed: bool,
@@ -215,6 +223,7 @@ impl Bridge {
         Self {
             runtime, port: None, mode: None, timeline, coordinator, wire, pending: Vec::new(),
             dashboard: DashboardCatalog::new(runtime.number()),
+            viewer: None,
             settings: None,
             state: State::default(), closed: false, poisoned: false,
         }
@@ -229,7 +238,7 @@ impl Bridge {
         }
         if match command.tag {
             7 => false,
-            11 | 12 => !headers.is_empty() || body.len() > MAX_DASHBOARD_INPUT,
+            11 | 12 | 14 => !headers.is_empty() || body.len() > MAX_DASHBOARD_INPUT,
             13 => !headers.is_empty() || body.len() > settings::MAX_INPUT,
             _ => !headers.is_empty() || !body.is_empty(),
         } {
@@ -260,6 +269,9 @@ impl Bridge {
                     return INVALID;
                 }
                 let Ok(completions) = self.coordinator.install_credentials(scope.credential()) else { return STALE };
+                if current != Some(scope) {
+                    self.viewer = None;
+                }
                 if let Some(previous) = current.filter(|previous| previous.account != scope.account) {
                     self.dashboard.retire_account(previous.credential().session);
                 }
@@ -274,6 +286,7 @@ impl Bridge {
             }
             2 | 3 if current == Some(scope) => {
                 self.wire.borrow_mut().scope = None;
+                self.viewer = None;
                 if command.tag == 2 {
                     self.coordinator.detach_credentials(scope.credential())
                 } else {
@@ -283,6 +296,9 @@ impl Bridge {
             }
             2 | 3 => return STALE,
             4 => {
+                if self.viewer.as_ref().is_some_and(|viewer| viewer.scope.account == scope.account) {
+                    self.viewer = None;
+                }
                 if current.is_some_and(|active| active.account == scope.account) {
                     self.wire.borrow_mut().scope = None;
                 }
@@ -293,6 +309,7 @@ impl Bridge {
             11 if self.mode == Some(Mode::Dashboard) => return self.submit_dashboard(command, body),
             12 if self.mode == Some(Mode::Dashboard) => return self.resolve_dashboard(command, body),
             13 if self.mode == Some(Mode::Settings) => return self.submit_settings(command, body, callbacks.unwrap()),
+            14 if self.mode == Some(Mode::Dashboard) => return self.submit_viewer(command, body),
             6 if self.mode == Some(Mode::Settings) => return self.cancel_settings(command),
             6 => {
                 let Some(pending) = self.pending.iter().find(|p| p.scope == scope && p.token == command.token) else {
@@ -305,6 +322,7 @@ impl Bridge {
             8 => return STALE,
             9 => {
                 self.closed = true;
+                self.viewer = None;
                 self.wire.borrow_mut().scope = None;
                 current.map_or_else(Vec::new, |active| self.coordinator.detach_credentials(active.credential()))
             }
@@ -330,7 +348,7 @@ impl Bridge {
         );
         self.state.entered += 1;
         match self.coordinator.subscribe(read_scope, request) {
-            Ok(subscription) => self.pending.push(Pending { subscription, scope, token: command.token, dashboard: None }),
+            Ok(subscription) => self.pending.push(Pending { subscription, scope, token: command.token, work: PendingWork::User }),
             Err(error) => self.terminal(scope, command.token, Err(error), command, false),
         }
         OK
@@ -359,6 +377,7 @@ impl Bridge {
         self.finish(completions, command, command.code == 1, callbacks);
         if command.code == 401 {
             self.wire.borrow_mut().scope = None;
+            self.viewer = None;
             self.dashboard.retire_account(scope.credential().session);
             let rejected = self.coordinator.reject_credentials(scope.credential());
             self.synchronize_settings(command);
@@ -375,10 +394,10 @@ impl Bridge {
             }
             if let Some(index) = self.pending.iter().position(|pending| pending.subscription == completion.subscription) {
                 let pending = self.pending.swap_remove(index);
-                if let Some(work) = pending.dashboard {
-                    self.finish_dashboard(pending.scope, pending.token, work, completion, command, overflow);
-                } else {
-                    self.terminal(pending.scope, pending.token, completion.result, command, overflow);
+                match pending.work {
+                    PendingWork::Dashboard(work) => self.finish_dashboard(pending.scope, pending.token, work, completion, command, overflow),
+                    PendingWork::Viewer(work) => self.finish_viewer(pending.scope, pending.token, work, completion, command, overflow),
+                    PendingWork::User => self.terminal(pending.scope, pending.token, completion.result, command, overflow),
                 }
             }
         }

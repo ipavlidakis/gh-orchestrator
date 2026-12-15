@@ -408,3 +408,71 @@ fn unwind_is_fenced_and_poisoned_runtime_never_drains() {
     assert_eq!(unsafe { gh_bridge_next(fixture.handle, &mut event, std::ptr::null_mut(), 0) }, FATAL);
     assert_eq!(fixture.send(6, 1, 0, &[], &[], 0), FATAL);
 }
+
+#[test]
+fn viewer_files_uses_retained_reference_and_cancelled_revision_cannot_publish_staged_patch() {
+    use gh_rust_github_core::dashboard::DashboardCategory;
+
+    let fixture = Fixture::with_mode(1);
+    let send = |tag, token, code, body: &[u8]| fixture.send(tag, token, code, &[], body, 0);
+    let prefix = [1u128.to_be_bytes().as_slice(), 1u64.to_be_bytes().as_slice()].concat();
+    let mut catalog_input = prefix.clone();
+    catalog_input.push(0);
+    assert_eq!(send(14, 1, 1, &catalog_input), STALE);
+    assert_eq!(send(11, 1, 0, &dashboard_listing("fixture/project")), OK);
+    let (listing, _) = fixture.next().unwrap();
+    let response = br#"{"data":{"search":{"issueCount":1,"pageInfo":{"hasNextPage":false},"nodes":[{"__typename":"PullRequest","repository":{"nameWithOwner":"fixture/project"},"number":1,"title":"Fixture","url":"https://github.com/fixture/project/pull/1","isDraft":false,"updatedAt":"2026-10-10T00:00:00Z","headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}}}"#;
+    assert_eq!(send(7, listing.token, 200, response), OK);
+    assert_eq!(fixture.next().unwrap().0.code, 0);
+
+    let bridge = unsafe { &*fixture.handle };
+    let reference = bridge.dashboard.last_good(DashboardCategory::Observed).unwrap().rows[0].reference.clone().unwrap();
+    let append = |output: &mut Vec<u8>, value: &str| {
+        output.extend((value.len() as u16).to_be_bytes());
+        output.extend(value.as_bytes());
+    };
+    let mut bind = prefix.clone();
+    bind.extend(reference.incarnation.to_be_bytes());
+    bind.extend(reference.generation.account.0.to_be_bytes());
+    bind.extend(&prefix);
+    bind.push(2);
+    bind.extend(reference.id.to_be_bytes());
+    append(&mut bind, "fixture");
+    append(&mut bind, "project");
+    bind.extend(1i64.to_be_bytes());
+    append(&mut bind, &reference.head);
+    assert_eq!(send(14, 2, 0, &bind), OK);
+    assert_eq!(fixture.next().unwrap().0.code, 0);
+
+    assert_eq!(send(14, 3, 1, &catalog_input), OK);
+    let (catalog, request) = fixture.next().unwrap();
+    assert_eq!(catalog.code, 3);
+    assert_eq!(&request[..catalog.value as usize], b"/graphql");
+    assert_eq!(&request[catalog.value as usize..], include_bytes!("../../../Packages/RustGitHubCore/tests/fixtures/viewer/catalog-first.request.json"));
+    let files = br#"{"data":{"repository":{"pullRequest":{"id":"fixture-pr","baseRefOid":"fixture-base","headRefOid":"fixture-head","changedFiles":1,"files":{"nodes":[],"pageInfo":{"hasNextPage":false}}}}}}"#;
+    assert_eq!(send(7, catalog.token, 200, files), OK);
+    assert_eq!(fixture.next().unwrap().1, files);
+    let mut patch_input = prefix.clone();
+    patch_input.push(1);
+    for value in ["fixture-pr", "fixture-base", "fixture-head"] {
+        append(&mut patch_input, value);
+    }
+    assert_eq!(send(14, 4, 2, &patch_input), OK);
+    let (patch, target) = fixture.next().unwrap();
+    assert_eq!(target, b"/repos/fixture/project/pulls/1/files?per_page=100&page=1");
+    assert_eq!(send(7, patch.token, 200, br#"[{"filename":"File1.swift","sha":"blob"}]"#), OK);
+    let (revision, query) = fixture.next().unwrap();
+    assert_eq!((revision.tag, revision.code), (1, 3));
+    assert_eq!(&query[revision.value as usize..], include_bytes!("../../../Packages/RustGitHubCore/tests/fixtures/viewer/revision.request.json"));
+    assert!(fixture.next().is_none());
+
+    assert_eq!(send(14, 0, 3, &[]), OK);
+    assert_eq!(fixture.next().unwrap().0.tag, 2);
+    let (cancelled, bytes) = fixture.next().unwrap();
+    assert_eq!((cancelled.tag, cancelled.token, cancelled.code), (3, 4, 1));
+    assert!(bytes.is_empty());
+    assert_eq!(send(7, revision.token, 200, b"stale revision"), STALE);
+    assert_eq!(send(14, 5, 2, &patch_input), STALE);
+    assert!(fixture.next().is_none());
+    assert_eq!((fixture.state().entered, fixture.state().attempts, fixture.state().terminal), (4, 4, 4));
+}

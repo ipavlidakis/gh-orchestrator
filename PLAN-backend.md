@@ -464,6 +464,13 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - verification: Rust 1.91.1 debug and release passed 104 tests each with `--frozen --offline --jobs 1`. The [six new cases](Packages/RustGitHubCore/tests/viewer/http.rs) cover Swift-compatible JSON and request targets, the #43 101-file workload's six requests and 19,195 response bytes, the Swift XPC fixture's patch page 21 and old line 5,500, missing and malformed replies, rejected GraphQL and HTTP responses, bounds, cancellation and lease retirement. The catalog and revision query hashes and two REST query hashes matched the retained Swift native fixture trace. Scoped formatting and `git diff --check` passed. AI Butler run `other-690d8d8a81e6d0bd` retains both profiles and the reference comparison.
 - handoff: Connect the adapter to signed runtime dispatch and its existing transport, then exercise the actual Files view, patch continuation limits, abandonment and traffic. Keep #100 open for the other viewer read projections and permissions, signed request parity and the visible line marker.
 
+### #100 Prove signed scoped Rust Files reads
+
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
+- base: `ba9b9138333e0bb2c2bd498325af55280d11e0f2` (tree `ab67debba9d8b6c8ba6f80f86abc6dc756a2b430`)
+- scope: Add the exclusive signed synthetic Files capability to the existing dashboard fixture checkpoint and reference path. Drive Rust catalog and patch reads through the shared coordinator, validate the revision, and return the existing v2 Files and bounded patch chunk values.
+
 ### #81 Profile the first visible selected patch
 
 - owner: `ipavlidakis-bot`

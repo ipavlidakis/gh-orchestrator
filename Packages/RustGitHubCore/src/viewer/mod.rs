@@ -155,6 +155,11 @@ impl ViewerReads {
             .or_else(|| self.loading.as_ref()?.catalog.as_ref())
     }
 
+    /// The catalog revision against which a new patch page may be requested.
+    pub fn diff_revision(&self) -> Option<&DiffRevision> {
+        self.revision.as_ref().map(|(revision, _)| revision)
+    }
+
     /// Restarts catalog discovery, preserving the last completed catalog and
     /// confirmed patch page until a different revision is observed.
     pub fn refresh_files(&mut self) -> Result<(), ViewerError> {
