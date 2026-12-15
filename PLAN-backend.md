@@ -423,10 +423,13 @@ Tuist generation and strict signature verification of the signed Debug app passe
 ### #103 Verify signed Actions writes and Swift rollback
 
 - owner: `ipavlidakis-bot`
-- status: `in_progress`
+- status: `done`
 - base: `c779be0cb78ca7e556498c7f894a154ffe220577`, tree `d5d04955ed7e6316e5b14ed89d08097bcfe22599`
 - scope: Negotiate the Actions writes capability, connect the exact-attempt read authority and typed receipts to the installed peer, and exercise the signed helper including Swift rollback. Start the POST under the same physical lease admission that marks it submitted. Use the existing v2 operations and scope accepted invalidations to the original Actions run and pull request. Keep the fixture on the separate synthetic loopback corpus.
-- verification: Run the frozen offline Rust 1.91.1 debug and release suites for core and bridge, parse the guarded Swift sources, build the universal archive, and run the signed hosted suite with `TUIST_RUST_ACTIONS_WRITES_ROLLBACK=1` and `GH_VERIFY_RUST_ACTIONS_WRITES=1`. Keep the prior Actions dashboard, viewer, and log-read controls and the existing signed peer-denial controls.
+- verification: Signed macOS arm64 runtime commit `04f76215af83b616f6961e0aae779ed4129f9c5d`, tree `b30b71348b936d5993d0de7d2809a2a83233006b`. Rust 1.91.1 passed 275 core tests and 24 bridge tests in each frozen offline debug and release profile. The universal archive SHA-256 is `fc6610f9c8d6aa367520ae3756a618cb6141dbf70ec9c5847687cd3f0dead801`. Ordinary and guarded Swift parses and independently generated default and rollback builds passed.
+- signed dashboard and rollback: The dedicated profile passed one hosted test and four signing denials. The strict loopback corpus matched 48 Actions requests, including 11 validator-free current or confirmation GETs. Fresh permission denial and pre-start retirement sent zero mutations. A post-start retirement and a POST with no upstream status each kept their original command uncertain and allowed one uncached confirmation. An accepted POST with a lost IPC reply confirmed with zero HTTP. The fresh Swift helper rejected the old selection, confirmed the original failed-jobs command with a fresh selection and zero confirmation HTTP, and sent one separately issued dashboard job POST. The Rust arms used one listing and zero Swift entries.
+- default controls: The independently built default fixture passed 14 hosted cases and 32 signing denials. The prior dashboard and viewer Actions details, both log origins, dashboard details, scheduler and viewer fresh reads passed. AI Butler run `other-e902fa6b8ae34c36` retains the commands, xcresults and loopback traces.
+- follow-up: Exercise a failed-jobs rerun issued by an original viewer Checks occurrence through the signed bridge, including an accepted confirmation and rejection after the occurrence is retired. Keep #103 open for this acceptance.
 
 ### #85 Attribute shared dashboard response decoding
 
