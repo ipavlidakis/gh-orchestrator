@@ -919,6 +919,15 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - verification: Rust 1.91.1 debug and release each passed 300 core cases with `--frozen --offline --jobs 1` on `1311551c9c49453566f00c0aee44ee12afe7389c` / `45edad1d89ad210146a2caf23a597943fec62208`. All [seven new cases](Packages/RustGitHubCore/tests/viewer_writes/conversation.rs) and 51 viewer-write cases passed. The fixtures pin the permission and mutation bodies, original issued subject, action-specific result, exact UUID echo, targeted cancellation, stale viewer, and uncertainty without another request or replay. Scoped formatting and whitespace passed. AI Butler run `other-3100259dc354515f` retains `viewer-conversation-actions-*` logs and request digests. The lane ran 20:27:27–20:28:38 UTC and was released process-clear at 20:28:52 UTC.
 - signed dependency: Exercise the original subject and its existing activity, thread, replies or listing revalidation through both signed engines after the viewer bridge handoff.
 
+### #104 Verify posting and confirming line comments offline
+
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
+- base: `7b005e96ff9fe3b11f81f38c835d94808e0b99b0` / `aac6aedf5519325aef1d74b8937da6dcd9551083`.
+- scope: Require the issued diff path and revision and the same fresh node/base/head preflight as file viewed. Submit one `COMMENT` review on the expected head with the exact single-line or range coordinates. Require a typed `COMMENTED` review and its first typed comment. Preserve the command's uncertainty after a lost response. The separate scoped last-25 thread lookup verifies the original selection before applying the existing single known-draft match rule.
+- verification: Pin the preflight, single/same-side/cross-side requests, required response, explicit read and selection/author/body/age/known-ID matches. Cover wrong revision, stale lease and viewer, targeted invalidation, absent or multiple matches and one POST without replay. Run both Rust 1.91.1 frozen, offline core profiles with one job on the approved slot.
+- signed dependency: Retain the original diff revision in the signed pending attempt and reuse the existing line confirmation wire and draft behavior through both launch engines.
+
 ### #42 Centralize the in-process Swift session and request policy
 
 - owner: `ipavlidakis-bot`

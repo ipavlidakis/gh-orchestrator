@@ -74,7 +74,7 @@ pub struct ViewerReviewThread {
 
 pub type ViewerReviewComment = ViewerComment;
 
-pub(super) fn decode_threads(
+pub(crate) fn decode_threads(
     pr: &Value,
     fields: &impl DetailFields,
 ) -> Result<ViewerConnection<ViewerReviewThread>, ViewerReadError> {

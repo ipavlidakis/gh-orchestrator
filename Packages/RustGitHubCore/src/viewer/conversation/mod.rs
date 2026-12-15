@@ -21,6 +21,7 @@ pub(crate) use summary::{
 pub use summary::{
     ViewerMergeMethod, ViewerMergeRepository, ViewerReviewRequest, ViewerReviewer, ViewerSummary,
 };
+pub(crate) use threads::decode_threads;
 pub use threads::{ViewerReviewComment, ViewerReviewThread, ViewerThreadReference};
 
 use super::http::{field, object, optional, pull_request, string};

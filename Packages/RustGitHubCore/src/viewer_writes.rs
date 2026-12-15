@@ -4,6 +4,7 @@ mod comment;
 mod comment_create;
 mod conversation;
 mod lifecycle;
+mod line_comment;
 mod merge;
 mod reviewers;
 mod summary;
@@ -28,6 +29,10 @@ pub use lifecycle::{
     LifecycleAction, LifecycleAdmission, LifecycleCommand, LifecycleDispatch, LifecycleFailure,
     LifecycleMutation, LifecycleNext, LifecycleOutcome, LifecyclePreflight, LifecycleReadback,
     LifecycleSubmission,
+};
+pub use line_comment::{
+    DiffLineSelection, DiffSide, LineCommentAdmission, LineCommentCommand, LineCommentFailure,
+    LineCommentPreflight, LineCommentSubmission, LineConfirmationAdmission, LineConfirmationRead,
 };
 pub use merge::{
     MergeAction, MergeAdmission, MergeCommand, MergeDispatch, MergeFailure, MergeMutation,
@@ -57,6 +62,13 @@ const MUTATION: &str = "setPullRequestFileViewed";
 const REVISION_FIELDS: &str = "id baseRefOid headRefOid";
 const RESPONSE_LIMIT: usize = 4 * 1024 * 1024;
 const WRITE_LIMIT: usize = 16_384;
+
+fn is_blank(value: &str) -> bool {
+    // Foundation's whitespaceAndNewlineCharacterSet also includes U+200B.
+    value
+        .chars()
+        .all(|character| character.is_whitespace() || character == '\u{200b}')
+}
 
 /// A mark or unmark command carrying the immutable private wire ID and the
 /// revision from which the user selected the file.
@@ -251,17 +263,10 @@ impl ViewerWrites {
             check_file(context.viewer, &command)?;
             let target = Target { command, viewer };
             self.commands.insert(target.command.id);
-            let request = preflight_request(endpoints, &target.viewer.address);
-            invalidated = reads.invalidate_authenticated(target.viewer.scope, |candidate| {
-                candidate.operation == PREFLIGHT
-                    && candidate.kind == ReadKind::GraphQl
-                    && candidate.origin == request.origin
-                    && candidate.target == request.target
-                    && matches_address(candidate.body.as_deref(), &target.viewer.address)
-            });
-            let subscription = reads
-                .subscribe(target.viewer.scope, request)
-                .map_err(FileViewedPreflightError::Read)?;
+            let (subscription, cancelled) =
+                subscribe_write_revision(&target.viewer, endpoints, reads);
+            invalidated = cancelled;
+            let subscription = subscription.map_err(FileViewedPreflightError::Read)?;
             let post = mutation_request(endpoints, &target);
             Ok(FileViewedPreflight {
                 target,
@@ -310,31 +315,12 @@ impl FileViewedPreflight {
         send: impl FnOnce(FileViewedPost),
     ) -> Result<FileViewedSubmission, FileViewedPreflightError> {
         self.target.check(context, reads)?;
-        if completion.scope != self.target.viewer.scope
-            || completion.subscription != self.subscription
-        {
-            return Err(FileViewedPreflightError::UnexpectedCompletion);
-        }
-        let bytes = completion.result.map_err(FileViewedPreflightError::Read)?;
-        let envelope = json::parse(&bytes, RESPONSE_LIMIT)
-            .map_err(|_| FileViewedPreflightError::InvalidResponse)?;
-        match graph_ql_errors(&envelope) {
-            Some(Errors::None) => {}
-            Some(_) => return Err(FileViewedPreflightError::GraphQlRejected),
-            None => return Err(FileViewedPreflightError::InvalidResponse),
-        }
-        let data = envelope
-            .get("data")
-            .and_then(Value::as_object)
-            .ok_or(FileViewedPreflightError::InvalidResponse)?;
-        let revision = data
-            .get("repository")
-            .and_then(|repository| repository.get("pullRequest"));
-        if !revision_matches(revision, &self.target.command.expected)
-            .ok_or(FileViewedPreflightError::InvalidResponse)?
-        {
-            return Err(FileViewedPreflightError::TargetChanged);
-        }
+        complete_write_revision(
+            &self.target.viewer,
+            self.subscription,
+            completion,
+            &self.target.command.expected,
+        )?;
         send(self.post);
         Ok(FileViewedSubmission(self.target))
     }
@@ -380,17 +366,84 @@ fn check_file(
     viewer: &ViewerReads,
     command: &FileViewedCommand,
 ) -> Result<(), FileViewedPreflightError> {
-    let expected = &command.expected;
-    if expected.id.is_empty()
-        || expected.base.is_empty()
-        || expected.head.is_empty()
-        || command.path.is_empty()
-        || viewer.diff_revision() != Some(expected)
-        || !viewer.catalog().is_some_and(|catalog| {
-            &catalog.revision == expected && catalog.file(&command.path).is_some()
-        })
-    {
-        return Err(FileViewedPreflightError::TargetChanged);
+    matches_diff_file(viewer, &command.path, &command.expected)
+        .then_some(())
+        .ok_or(FileViewedPreflightError::TargetChanged)
+}
+
+fn matches_diff_file(viewer: &ViewerReads, path: &str, expected: &DiffRevision) -> bool {
+    !expected.id.is_empty()
+        && !expected.base.is_empty()
+        && !expected.head.is_empty()
+        && !path.is_empty()
+        && viewer.diff_revision() == Some(expected)
+        && viewer
+            .catalog()
+            .is_some_and(|catalog| &catalog.revision == expected && catalog.file(path).is_some())
+}
+
+fn subscribe_write_revision(
+    viewer: &ViewerAuthority,
+    endpoints: &ViewerEndpoints,
+    reads: &mut ReadCoordinator<impl Clock, impl Transport>,
+) -> (Result<Subscription, ReadError>, Vec<Completion>) {
+    let request = preflight_request(endpoints, &viewer.address);
+    let invalidated = reads.invalidate_authenticated(viewer.scope, |candidate| {
+        candidate.operation == PREFLIGHT
+            && candidate.kind == ReadKind::GraphQl
+            && candidate.origin == request.origin
+            && candidate.target == request.target
+            && matches_address(candidate.body.as_deref(), &viewer.address)
+    });
+    (reads.subscribe(viewer.scope, request), invalidated)
+}
+
+enum DiffPreflightFailure {
+    UnexpectedCompletion,
+    Read(ReadError),
+    GraphQlRejected,
+    InvalidResponse,
+    TargetChanged,
+}
+
+impl From<DiffPreflightFailure> for FileViewedPreflightError {
+    fn from(error: DiffPreflightFailure) -> Self {
+        match error {
+            DiffPreflightFailure::UnexpectedCompletion => Self::UnexpectedCompletion,
+            DiffPreflightFailure::Read(error) => Self::Read(error),
+            DiffPreflightFailure::GraphQlRejected => Self::GraphQlRejected,
+            DiffPreflightFailure::InvalidResponse => Self::InvalidResponse,
+            DiffPreflightFailure::TargetChanged => Self::TargetChanged,
+        }
+    }
+}
+
+fn complete_write_revision(
+    viewer: &ViewerAuthority,
+    subscription: Subscription,
+    completion: Completion,
+    expected: &DiffRevision,
+) -> Result<(), DiffPreflightFailure> {
+    if completion.scope != viewer.scope || completion.subscription != subscription {
+        return Err(DiffPreflightFailure::UnexpectedCompletion);
+    }
+    let bytes = completion.result.map_err(DiffPreflightFailure::Read)?;
+    let envelope =
+        json::parse(&bytes, RESPONSE_LIMIT).map_err(|_| DiffPreflightFailure::InvalidResponse)?;
+    match graph_ql_errors(&envelope) {
+        Some(Errors::None) => {}
+        Some(_) => return Err(DiffPreflightFailure::GraphQlRejected),
+        None => return Err(DiffPreflightFailure::InvalidResponse),
+    }
+    let data = envelope
+        .get("data")
+        .and_then(Value::as_object)
+        .ok_or(DiffPreflightFailure::InvalidResponse)?;
+    let revision = data
+        .get("repository")
+        .and_then(|repository| repository.get("pullRequest"));
+    if !revision_matches(revision, expected).ok_or(DiffPreflightFailure::InvalidResponse)? {
+        return Err(DiffPreflightFailure::TargetChanged);
     }
     Ok(())
 }
