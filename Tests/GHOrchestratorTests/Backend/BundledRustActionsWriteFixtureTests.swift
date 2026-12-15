@@ -194,6 +194,17 @@ struct BundledRustActionsWriteFixtureTests {
     private func verifyEndpointAdmission(_ identity: XPCPeerIdentity, fixture: WireFixture) async throws {
         let endpoint = fixture.endpoint
         let port = try #require(endpoint.port)
+        typealias Negotiation = BundledRustViewerFilesFixtureTests.Connection
+        let writes: BackendXPCCapability = .rustActionsWritesFixture
+        await #expect(throws: BackendXPCFailure.unavailable) {
+            try await Negotiation.connect(identity, requiring: [.actions, writes], requesting: [])
+        }
+        await #expect(throws: BackendXPCFailure.unavailable) {
+            try await Negotiation.connect(identity, requiring: [.rustDashboardActionsFixture, writes], requesting: [])
+        }
+        await #expect(throws: BackendXPCFailure.unavailable) {
+            try await Negotiation.connect(identity, requiring: [.rustSchedulerFixture, .actions, writes], requesting: [])
+        }
         let validSwift = XPCSessionMaterial.rollbackMaterial(endpoint: endpoint)
         var rustOnly = XPCSessionMaterial.rollbackMaterial(endpoint: nil)
         rustOnly.rustFixtureEndpoint = endpoint

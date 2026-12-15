@@ -36,6 +36,10 @@ enum RustBackendFixtureApp {
         case "--expect-rust-viewer-conversation-fixture-peer-denial": capabilities = [.rustViewerConversationFixture]
         case "--expect-rust-viewer-fresh-reads-fixture-peer-denial":
             capabilities = [.rustViewerConversationFixture, .rustViewerFreshReadsFixture, .pullRequests]
+#if RUST_ACTIONS_WRITES_ROLLBACK_FIXTURE
+        case "--expect-rust-actions-writes-fixture-peer-denial":
+            capabilities = [.rustDashboardActionsFixture, .rustActionsWritesFixture, .actions]
+#endif
         case "--expect-rust-scheduler-fixture-peer-denial": capabilities = [.rustSchedulerFixture]
         default:
             GHOrchestratorApp.main()
