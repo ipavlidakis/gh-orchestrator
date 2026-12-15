@@ -14,6 +14,18 @@ impl DetailEndpoints {
             Route::Statuses(limit) => {
                 self.commit_read(reference, "status", "dashboardCommitStatuses", limit)
             }
+            Route::Metadata => self.repository_read(
+                reference,
+                format!("/actions/runs?head_sha={}&per_page=100", reference.head),
+                "dashboardWorkflowRuns",
+            ),
+            Route::Jobs { run_id, page, .. } => {
+                let mut path = format!("/actions/runs/{run_id}/jobs");
+                if page > 1 {
+                    write!(path, "?page={page}").unwrap();
+                }
+                self.repository_read(reference, path, "listWorkflowRunJobs")
+            }
             _ => {
                 let (operation, fields) = match route {
                     Route::Comments(threads, comments) => (
@@ -68,11 +80,24 @@ impl DetailEndpoints {
         operation: &str,
         limit: usize,
     ) -> ReadRequest {
+        self.repository_read(
+            reference,
+            format!("/commits/{}/{resource}?per_page={limit}", reference.head),
+            operation,
+        )
+    }
+
+    fn repository_read(
+        &self,
+        reference: &DashboardReference,
+        path: String,
+        operation: &str,
+    ) -> ReadRequest {
         let base = self.rest_base_path.trim_end_matches('/');
         let address = &reference.address;
         let target = format!(
-            "{base}/repos/{}/{}/commits/{}/{resource}?per_page={limit}",
-            address.owner, address.repository, reference.head
+            "{base}/repos/{}/{}{path}",
+            address.owner, address.repository
         );
         ReadRequest::new(
             self.rest_origin.clone(),
