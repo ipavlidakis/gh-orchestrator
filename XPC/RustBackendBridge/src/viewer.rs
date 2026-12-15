@@ -26,6 +26,7 @@ pub(super) struct Bound {
     pub(super) id: u64,
     pub(super) reference: DashboardReference,
     pub(super) reads: ViewerReads,
+    pub(super) line_attempts: super::viewer_writes::LineAttempts,
 }
 
 impl Bound {
@@ -123,7 +124,7 @@ impl Bridge {
             return match ViewerReads::from_dashboard(&self.dashboard, generation, &reference, &self.coordinator) {
                 Ok(mut reads) => {
                     reads.set_files_visible(!viewer_actions && (!viewer_conversation || self.viewer_fresh_reads));
-                    self.viewer = Some(Bound { scope, id: command.token, reference, reads });
+                    self.viewer = Some(Bound { scope, id: command.token, reference, reads, line_attempts: Default::default() });
                     self.emit_terminal(scope, command.token, 0, 0, Arc::from([]));
                     OK
                 }

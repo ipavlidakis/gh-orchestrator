@@ -334,6 +334,15 @@ final class RustBackendFixture {
             return
         }
         do {
+            if lease.viewerWrites, let encoded = try RustBackendViewerWriteCodec.encodeConfirmation(
+                operation.operation, generation: generation, request: request
+            ) {
+                submit(
+                    request: request, connection: connection, tag: GH_BRIDGE_VIEWER_WRITE, code: encoded.code, data: encoded.bytes,
+                    viewerWrite: (binding, encoded.reply, generation), reply: reply
+                )
+                return
+            }
             switch (lease.mode, operation.operation) {
             case (.viewerConversation, .files) where lease.viewerFreshReads:
                 break
@@ -836,6 +845,12 @@ final class RustBackendFixture {
                     return viewerPostsStarted.contains(event.token) ? uncertain : .failed(.cancelled)
                 }
                 do {
+                    if write.reply.isConfirmation {
+                        let result = try RustBackendViewerWriteCodec.decodeConfirmation(
+                            write.reply, bytes: buffer.prefix(Int(event.count))
+                        )
+                        return .read(.viewer(result), generation: write.generation)
+                    }
                     let result = try RustBackendViewerWriteCodec.decode(write.reply, bytes: buffer.prefix(Int(event.count)))
                     return .written(.viewer(result), generation: write.generation)
                 } catch { return viewerPostsStarted.contains(event.token) ? uncertain : .failed(.invalidMessage) }
@@ -847,6 +862,10 @@ final class RustBackendFixture {
             case GH_BRIDGE_VIEWER_WRITE_EMPTY_COMMENT: return .failed(.viewer(.actionRejected(.emptyComment)))
             case GH_BRIDGE_VIEWER_WRITE_STALE_LIFECYCLE: return .failed(.viewer(.actionRejected(.staleLifecycle)))
             case GH_BRIDGE_VIEWER_WRITE_UNAVAILABLE_LIFECYCLE: return .failed(.viewer(.actionRejected(.unavailableLifecycle)))
+            case GH_BRIDGE_VIEWER_REVIEW_REJECTED:
+                let reasons: [PRReviewRejection] = [.invalidContent, .staleRevision, .closed, .archived, .locked, .ownPullRequest]
+                guard event.value < reasons.count else { return .failed(.invalidMessage) }
+                return .failed(.viewer(.reviewRejected(reasons[Int(event.value)])))
             case GH_BRIDGE_VIEWER_REVISION_CHANGED: return .failed(.viewer(.diffRevisionChanged))
             case GH_BRIDGE_VIEWER_GRAPHQL_REJECTED: return .failed(.viewer(.gitHub(.graphQLRejected)))
             case GH_BRIDGE_VIEWER_HTTP_STATUS: return .failed(.viewer(.gitHub(.httpStatus(Int(clamping: event.value)))))
