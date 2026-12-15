@@ -14,7 +14,7 @@ import tempfile
 import time
 
 from fixture_traffic import loopback_url, nonnegative, read_traffic, require
-from process_samples import CLOCK, Collector, Target, uptime_ns
+from process_samples import CLOCK, CPU_TIME_UNIT, Collector, Target, uptime_ns
 from summarize import summarize, verify_guard
 
 
@@ -331,6 +331,7 @@ def run_live(args, profile):
     write_json(args.output / "provenance.json", {
         "pin": pin, "app": str(args.app.resolve()), "server": str(args.server.resolve()),
         "collector": str(args.collector.resolve()), "collectorSHA256": digest(args.collector),
+        "processCpuTimeUnit": CPU_TIME_UNIT,
         "launcherSHA256": digest(LAUNCHER), "command": sys.argv,
     })
     stages = []

@@ -7,7 +7,10 @@ import os
 import time
 
 
-COUNTERS = ("userCpuNs", "systemCpuNs", "packageIdleWakeups", "interruptWakeups")
+CPU_COUNTERS = ("userCpuTimeNs", "systemCpuTimeNs")
+WAKEUP_COUNTERS = ("packageIdleWakeups", "interruptWakeups")
+COUNTERS = (*CPU_COUNTERS, *WAKEUP_COUNTERS)
+CPU_TIME_UNIT = "nanoseconds"
 FIELDS = ("startTicks", "startUptimeNs", "sampleBeginNs", "sampleEndNs", "physicalFootprintBytes", *COUNTERS)
 CLOCK = "CLOCK_UPTIME_RAW"
 
@@ -23,7 +26,10 @@ class Measurement(ctypes.Structure):
 class Collector:
     def __init__(self, library):
         self.library = ctypes.CDLL(str(library.resolve(strict=True)))
-        self.measure = self.library.measure_process
+        try:
+            self.measure = self.library.measure_process_ns
+        except AttributeError as error:
+            raise ValueError(f"collector lacks measure_process_ns: rebuild {library} from proc_rusage.c") from error
         self.measure.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_uint64, ctypes.POINTER(Measurement)]
         self.measure.restype = ctypes.c_int
 
