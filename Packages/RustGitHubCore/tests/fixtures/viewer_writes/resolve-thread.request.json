@@ -1,0 +1,1 @@
+{"query":"mutation PRResolve($id: ID!) {\n  action: resolveReviewThread(input: {threadId: $id}) {\n    thread { id isResolved viewerCanResolve viewerCanUnresolve }\n  }\n}","variables":{"id":"PRRT_fixture_1"}}

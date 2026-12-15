@@ -1,0 +1,1 @@
+{"query":"query PRDeleteCommentPermission($id: ID!) {\n  node(id: $id) {\n    id __typename\n    ... on IssueComment { viewerDidAuthor viewerCanDelete }\n    ... on PullRequestReviewComment { viewerDidAuthor viewerCanDelete }\n  }\n}","variables":{"id":"C1"}}

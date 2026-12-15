@@ -12,6 +12,7 @@ pub(crate) use comment::decode_comment;
 pub use comment::{ViewerComment, ViewerCommentKind, ViewerCommentTarget, ViewerCommentVersion};
 pub(crate) use lifecycle::{FIELDS as LIFECYCLE_FIELDS, decode as decode_lifecycle};
 pub use lifecycle::{ViewerLifecycleState, ViewerLifecycleStatus};
+pub(crate) use reaction::decode_reactions;
 pub use reaction::{ViewerReaction, ViewerReactionContent};
 pub(crate) use summary::{
     FIELDS as SUMMARY_FIELDS, auto_merge_method, decode as decode_summary, decode_review_requests,
@@ -115,10 +116,19 @@ struct Pending {
     after: Option<String>,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum ViewerConversationSubject {
+    PullRequest,
+    Review,
+    IssueComment,
+    ReviewComment(ViewerThreadReference),
+}
+
 #[derive(Default)]
 pub(super) struct Conversation {
     pending: Vec<Pending>,
     threads: BTreeMap<String, ViewerThreadReference>,
+    subjects: BTreeMap<String, ViewerConversationSubject>,
     reviewer_search: Option<reviewers::Search>,
     summary_node: Option<String>,
 }
@@ -147,6 +157,32 @@ impl ViewerReads {
     /// viewer. Admission rechecks the checkpoint and lease with this reference.
     pub fn conversation_thread(&self, id: &str) -> Option<ViewerThreadReference> {
         self.conversation_reads.threads.get(id).cloned()
+    }
+
+    pub(crate) fn conversation_subject(&self, id: &str) -> Option<ViewerConversationSubject> {
+        if self.conversation_reads.summary_node.as_deref() == Some(id) {
+            return Some(ViewerConversationSubject::PullRequest);
+        }
+        self.conversation_reads.subjects.get(id).cloned()
+    }
+
+    pub(crate) fn record_conversation_comment(
+        &mut self,
+        id: &str,
+        thread: Option<&ViewerThreadReference>,
+    ) {
+        if !id.is_empty() {
+            let subject = thread.map_or(ViewerConversationSubject::IssueComment, |thread| {
+                ViewerConversationSubject::ReviewComment(thread.clone())
+            });
+            self.conversation_reads
+                .subjects
+                .insert(id.to_owned(), subject);
+        }
+    }
+
+    pub(crate) fn remove_conversation_comment(&mut self, id: &str) {
+        self.conversation_reads.subjects.remove(id);
     }
 
     /// Admits only the requested Conversation operation on the viewer's pinned lease.
@@ -389,6 +425,17 @@ impl ViewerReads {
             ReadKey::Activity => {
                 let page = pull_request(&bytes, |pr| activity::decode(pr, fields))?;
                 page.page_info.next_cursor(after)?;
+                for node in &page.nodes {
+                    match node.kind.as_str() {
+                        "IssueComment" => self.record_conversation_comment(&node.id, None),
+                        "PullRequestReview" if !node.id.is_empty() => {
+                            self.conversation_reads
+                                .subjects
+                                .insert(node.id.clone(), ViewerConversationSubject::Review);
+                        }
+                        _ => {}
+                    }
+                }
                 Ok(ViewerConversationResult::Activity(page))
             }
             ReadKey::Threads => {
@@ -404,6 +451,9 @@ impl ViewerReads {
                         .entry(thread.reference.id().to_owned())
                         .or_insert_with(|| thread.reference.clone())
                         .clone();
+                    for comment in &thread.comments.nodes {
+                        self.record_conversation_comment(&comment.id, Some(&thread.reference));
+                    }
                 }
                 Ok(ViewerConversationResult::Threads(page))
             }
@@ -413,6 +463,9 @@ impl ViewerReads {
                 // subscriber binds its body to the thread used in the request.
                 let comments = threads::decode_replies(&bytes, fields)?;
                 comments.page_info.next_cursor(after)?;
+                for comment in &comments.nodes {
+                    self.record_conversation_comment(&comment.id, Some(&thread));
+                }
                 Ok(ViewerConversationResult::Replies { thread, comments })
             }
             ReadKey::Reviewers => {
@@ -474,6 +527,9 @@ impl ViewerReads {
         self.conversation_reads
             .threads
             .retain(|id, _| ids.contains(id.as_str()));
+        self.conversation_reads.subjects.retain(|_, subject| {
+            !matches!(subject, ViewerConversationSubject::ReviewComment(thread) if !ids.contains(thread.id()))
+        });
         self.conversation_reads.pending.retain(|pending| {
             if let ReadKey::Replies(thread) = &pending.key
                 && !ids.contains(thread.id())

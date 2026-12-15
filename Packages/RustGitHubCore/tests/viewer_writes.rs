@@ -27,6 +27,8 @@ use std::time::{Duration, SystemTime};
 mod comment;
 #[path = "viewer_writes/comment_create.rs"]
 mod comment_create;
+#[path = "viewer_writes/conversation.rs"]
+mod conversation;
 #[path = "viewer_writes/lifecycle.rs"]
 mod lifecycle;
 #[path = "viewer_writes/merge.rs"]

@@ -154,6 +154,14 @@ impl ViewerWrites {
 }
 
 impl CommentCreateTarget {
+    fn record(&self, viewer: &mut ViewerReads, comment: &ViewerComment) {
+        let thread = match self {
+            Self::PullRequest(_) => None,
+            Self::Thread(thread) => Some(thread),
+        };
+        viewer.record_conversation_comment(&comment.id, thread);
+    }
+
     fn check(&self, viewer: &ViewerReads) -> Result<(), CommentCreateFailure> {
         let matches = match self {
             Self::PullRequest(id) => viewer.loaded_pull_request_node() == Some(id.as_str()),
@@ -255,6 +263,7 @@ impl CommentCreateSubmission {
                 .mutation_comment(&envelope)
                 .and_then(|comment| decode_comment(comment, fields).ok())
                 .map_or(uncertain, |comment| {
+                    self.target.record(context.viewer, &comment);
                     CommentCreateOutcome::Confirmed(Box::new(comment))
                 }),
             Err(MutationFailure::Rejected(error)) => CommentCreateOutcome::Rejected(error),
@@ -292,7 +301,11 @@ impl CommentConfirmationRead {
             .target
             .decode_recent(&bytes, fields)
             .map_err(CommentCreateFailure::Read)?;
-        Ok(self.confirmation.find_match(comments, normalize))
+        let comment = self.confirmation.find_match(comments, normalize);
+        if let Some(comment) = &comment {
+            self.target.record(context.viewer, comment);
+        }
+        Ok(comment)
     }
 }
 
