@@ -198,6 +198,7 @@ enum RustBackendSettingsCodec {
 final class RustBackendSettingsPlatform {
     var calendars: [UInt64: Calendar] = [:]
     var detailFields: Set<UInt64> = []
+    var viewerWriteFields: Set<UInt64> = []
     var schedulerFields = false
     var dashboardDetailFields: Set<UInt64> = []
     private let fractional = ISO8601DateFormatter()
@@ -220,7 +221,9 @@ final class RustBackendSettingsPlatform {
         let isDashboardParts = tag == GH_DASHBOARD_URL_PARTS && host.dashboardDetailFields.contains(token)
         let isSchedulerField = token == 0 && host.schedulerFields
             && [GH_SETTINGS_DATE, GH_SETTINGS_URL, GH_SCHEDULER_CANONICAL_NAME].contains(Int(tag))
-        guard calendar != nil || isDetailField || isDashboardParts || isSchedulerField, let first = copy(first), let second = copy(second) else { return 2 }
+        let isViewerIdentity = tag == GH_SCHEDULER_CANONICAL_NAME && host.viewerWriteFields.contains(token)
+        guard calendar != nil || isDetailField || isDashboardParts || isSchedulerField || isViewerIdentity,
+              let first = copy(first), let second = copy(second) else { return 2 }
         if tag == GH_SETTINGS_DAY_START {
             var input = RustBackendSettingsCodec.Input(first)
             guard let calendar, first.count == 12, second.isEmpty, let date = try? input.date() else { return 2 }

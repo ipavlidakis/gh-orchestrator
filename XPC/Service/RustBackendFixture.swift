@@ -425,6 +425,7 @@ final class RustBackendFixture {
         nextToken += 1
         settingsPlatform.calendars[nextToken] = settings?.2
         if actions != nil || actionsWrite != nil || viewerWrite != nil { settingsPlatform.detailFields.insert(nextToken) }
+        if viewerWrite != nil { settingsPlatform.viewerWriteFields.insert(nextToken) }
         if dashboardDetail != nil {
             settingsPlatform.detailFields.insert(nextToken)
             settingsPlatform.dashboardDetailFields.insert(nextToken)
@@ -435,6 +436,7 @@ final class RustBackendFixture {
         guard result == GH_BRIDGE_OK else {
             settingsPlatform.calendars[nextToken] = nil
             settingsPlatform.detailFields.remove(nextToken)
+            settingsPlatform.viewerWriteFields.remove(nextToken)
             settingsPlatform.dashboardDetailFields.remove(nextToken)
             let failure: BackendXPCFailure
             switch Int(result) {
@@ -636,6 +638,7 @@ final class RustBackendFixture {
                     pending[event.token] = nil
                     settingsPlatform.calendars[event.token] = nil
                     settingsPlatform.detailFields.remove(event.token)
+                    settingsPlatform.viewerWriteFields.remove(event.token)
                     settingsPlatform.dashboardDetailFields.remove(event.token)
                     let result = terminal(event: event, waiter: waiter)
                     viewerPostsStarted.remove(event.token)
@@ -1038,6 +1041,7 @@ final class RustBackendFixture {
         logSelections.removeAll()
         settingsPlatform.calendars.removeAll()
         settingsPlatform.detailFields.removeAll()
+        settingsPlatform.viewerWriteFields.removeAll()
         settingsPlatform.dashboardDetailFields.removeAll()
         let waiters = pending
         pending.removeAll()

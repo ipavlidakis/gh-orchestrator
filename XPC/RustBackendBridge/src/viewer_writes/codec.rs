@@ -3,11 +3,13 @@ use gh_rust_github_core::dashboard::DashboardGeneration;
 use gh_rust_github_core::reads::SessionIdentity;
 use gh_rust_github_core::viewer::{
     DiffRevision, ViewerComment, ViewerCommentKind, ViewerCommentTarget, ViewerCommentVersion,
-    ViewerLifecycleState, ViewerLifecycleStatus, ViewerMergeMethod, ViewerReactionContent,
+    ViewerLifecycleState, ViewerLifecycleStatus, ViewerMergeMethod, ViewerReaction,
+    ViewerReactionContent,
 };
 use gh_rust_github_core::viewer_writes::{
-    CommentEditCommand, FileViewedCommand, LifecycleAction, LifecycleCommand, MergeAction,
-    MergeCommand, MergeUpdate,
+    CommentEditCommand, DeleteCommentCommand, FileViewedCommand, LifecycleAction, LifecycleCommand,
+    MergeAction, MergeCommand, MergeUpdate, ReactionUpdate, ReviewersCommand, ReviewersUpdate,
+    TextChange, TextCommand, TextUpdate, ThreadResolutionUpdate,
 };
 use std::time::SystemTime;
 
@@ -16,6 +18,22 @@ pub(super) enum Operation<'a> {
     Edit(CommentEditCommand<'a>),
     Lifecycle(LifecycleCommand),
     Merge(MergeCommand),
+    Text(TextCommand),
+    Reviewers(ReviewersCommand),
+    Delete(DeleteCommentCommand),
+    Conversation(Conversation),
+}
+
+pub(super) enum Conversation {
+    Resolve {
+        thread_id: String,
+        resolved: bool,
+    },
+    React {
+        subject_id: String,
+        content: ViewerReactionContent,
+        added: bool,
+    },
 }
 
 pub(super) fn decode(
@@ -112,6 +130,47 @@ pub(super) fn decode(
             expected_base_ref_name: text(&mut input)?.into(),
             bypass_rules: flag(&mut input)?,
         }),
+        4 => Operation::Text(TextCommand {
+            id,
+            change: TextChange::Text {
+                title: text(&mut input)?.into(),
+                body: text(&mut input)?.into(),
+                expected_title: text(&mut input)?.into(),
+                expected_body: text(&mut input)?.into(),
+            },
+        }),
+        5 => Operation::Text(TextCommand {
+            id,
+            change: TextChange::DescriptionTask {
+                offset: i64::from_be_bytes(input.read()?),
+                checked: flag(&mut input)?,
+                expected_body: text(&mut input)?.into(),
+            },
+        }),
+        6 => {
+            let count = u32::from_be_bytes(input.read()?) as usize;
+            if count > input.0.len() / 4 {
+                return None;
+            }
+            let user_ids = (0..count)
+                .map(|_| text(&mut input).map(str::to_owned))
+                .collect::<Option<_>>()?;
+            Operation::Reviewers(ReviewersCommand { id, user_ids })
+        }
+        7 => Operation::Delete(DeleteCommentCommand {
+            id,
+            comment_id: text(&mut input)?.into(),
+            mutation_id: u128::from_be_bytes(input.read()?),
+        }),
+        8 => Operation::Conversation(Conversation::Resolve {
+            thread_id: text(&mut input)?.into(),
+            resolved: flag(&mut input)?,
+        }),
+        9 => Operation::Conversation(Conversation::React {
+            subject_id: text(&mut input)?.into(),
+            content: reaction_content(input.byte()?)?,
+            added: flag(&mut input)?,
+        }),
         _ => return None,
     };
     input.0.is_empty().then_some((generation, id, operation))
@@ -151,24 +210,7 @@ pub(super) fn comment(comment: &ViewerComment) -> Option<Vec<u8>> {
     output.optional_flag(comment.viewer_can_update);
     output.optional(comment.last_edited_at, Output::date)?;
     output.optional_flag(comment.viewer_can_react);
-    output.optional(comment.reaction_groups.as_ref(), |output, groups| {
-        output.0.push(u8::try_from(groups.len()).ok()?);
-        for group in groups {
-            output.0.push(match group.content {
-                ViewerReactionContent::ThumbsUp => 0,
-                ViewerReactionContent::ThumbsDown => 1,
-                ViewerReactionContent::Laugh => 2,
-                ViewerReactionContent::Hooray => 3,
-                ViewerReactionContent::Confused => 4,
-                ViewerReactionContent::Heart => 5,
-                ViewerReactionContent::Rocket => 6,
-                ViewerReactionContent::Eyes => 7,
-            });
-            output.0.push(u8::from(group.viewer_has_reacted));
-            output.0.extend_from_slice(&group.total_count.to_be_bytes());
-        }
-        Some(())
-    })?;
+    output.optional(comment.reaction_groups.as_deref(), Output::reaction_groups)?;
     (output.0.len() <= MAX_BODY).then_some(output.0)
 }
 
@@ -206,6 +248,94 @@ pub(super) fn merge(update: &MergeUpdate) -> Option<Vec<u8>> {
     (output.0.len() <= MAX_BODY).then_some(output.0)
 }
 
+pub(super) fn text_update(update: &TextUpdate) -> Option<Vec<u8>> {
+    let mut output = Output::default();
+    match update {
+        TextUpdate::Description {
+            id,
+            body,
+            body_html,
+        } => {
+            output.text(id)?;
+            output.text(body)?;
+            output.text(body_html)?;
+        }
+        TextUpdate::Text {
+            id,
+            title,
+            body,
+            body_html,
+        } => {
+            output.text(id)?;
+            output.text(title)?;
+            output.text(body)?;
+            output.text(body_html)?;
+        }
+    }
+    (output.0.len() <= MAX_BODY).then_some(output.0)
+}
+
+pub(super) fn reviewers(update: &ReviewersUpdate) -> Option<Vec<u8>> {
+    let mut output = Output::default();
+    output.text(&update.id)?;
+    let connection = &update.review_requests;
+    output.0.push(u8::from(connection.page_info.has_next_page));
+    output.optional_text(connection.page_info.end_cursor.as_deref())?;
+    output
+        .0
+        .extend_from_slice(&u32::try_from(connection.nodes.len()).ok()?.to_be_bytes());
+    for request in &connection.nodes {
+        output.text(&request.id)?;
+        if request.is_team {
+            output.0.push(1);
+        } else if let Some(reviewer) = &request.requested_reviewer {
+            output.0.push(2);
+            output.text(&reviewer.id)?;
+            output.text(&reviewer.actor.login)?;
+            output.optional_text(reviewer.name.as_deref())?;
+            output.optional_text(reviewer.actor.avatar_url.as_deref())?;
+            output.optional_text(reviewer.actor.url.as_deref())?;
+        } else {
+            output.0.push(0);
+        }
+    }
+    (output.0.len() <= MAX_BODY).then_some(output.0)
+}
+
+pub(super) fn resolution(update: &ThreadResolutionUpdate) -> Option<Vec<u8>> {
+    let mut output = Output::default();
+    output.text(&update.id)?;
+    output.0.extend_from_slice(&[
+        u8::from(update.is_resolved),
+        u8::from(update.viewer_can_resolve),
+        u8::from(update.viewer_can_unresolve),
+    ]);
+    (output.0.len() <= MAX_BODY).then_some(output.0)
+}
+
+pub(super) fn reaction(update: &ReactionUpdate) -> Option<Vec<u8>> {
+    let mut output = Output::default();
+    output.text(&update.id)?;
+    output.0.push(u8::from(update.viewer_can_react));
+    output.reaction_groups(&update.reaction_groups)?;
+    (output.0.len() <= MAX_BODY).then_some(output.0)
+}
+
+const REACTION_CONTENTS: [ViewerReactionContent; 8] = [
+    ViewerReactionContent::ThumbsUp,
+    ViewerReactionContent::ThumbsDown,
+    ViewerReactionContent::Laugh,
+    ViewerReactionContent::Hooray,
+    ViewerReactionContent::Confused,
+    ViewerReactionContent::Heart,
+    ViewerReactionContent::Rocket,
+    ViewerReactionContent::Eyes,
+];
+
+fn reaction_content(code: u8) -> Option<ViewerReactionContent> {
+    REACTION_CONTENTS.get(usize::from(code)).copied()
+}
+
 fn lifecycle_state(code: u8) -> Option<ViewerLifecycleState> {
     match code {
         0 => Some(ViewerLifecycleState::Open),
@@ -234,6 +364,19 @@ impl Output {
 
     fn optional_text(&mut self, value: Option<&str>) -> Option<()> {
         self.optional(value, Self::text)
+    }
+
+    fn reaction_groups(&mut self, groups: &[ViewerReaction]) -> Option<()> {
+        self.0.push(u8::try_from(groups.len()).ok()?);
+        for group in groups {
+            let content = REACTION_CONTENTS
+                .iter()
+                .position(|content| *content == group.content)?;
+            self.0.push(u8::try_from(content).ok()?);
+            self.0.push(u8::from(group.viewer_has_reacted));
+            self.0.extend_from_slice(&group.total_count.to_be_bytes());
+        }
+        Some(())
     }
 
     fn auto_merge(&mut self, value: Option<ViewerMergeMethod>) {
