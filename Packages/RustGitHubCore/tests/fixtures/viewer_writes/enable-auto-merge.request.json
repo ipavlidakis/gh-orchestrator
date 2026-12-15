@@ -1,0 +1,1 @@
+{"query":"mutation PRMerge($input: EnablePullRequestAutoMergeInput!) {\n  action: enablePullRequestAutoMerge(input: $input) { pullRequest { id state autoMergeRequest { mergeMethod } } }\n}","variables":{"input":{"expectedHeadOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","mergeMethod":"MERGE","pullRequestId":"PR_fixture"}}}

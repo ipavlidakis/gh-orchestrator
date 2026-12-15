@@ -193,7 +193,7 @@ impl ViewerEndpoints {
         )
     }
 
-    pub(super) fn graphql(
+    pub(crate) fn graphql(
         &self,
         address: &DashboardAddress,
         after: Option<&str>,
@@ -313,7 +313,7 @@ fn revision(value: &Value) -> Result<DiffRevision, ViewerFilesError> {
     })
 }
 
-pub(super) fn pull_request<T>(
+pub(crate) fn pull_request<T>(
     bytes: &[u8],
     decode: impl FnOnce(&Value) -> Result<T, ViewerReadError>,
 ) -> Result<T, ViewerReadError> {
@@ -350,7 +350,7 @@ pub(super) fn graphql_data<T>(
     decode(data)
 }
 
-pub(super) fn matches_graphql_variables(
+pub(crate) fn matches_graphql_variables(
     request: &ReadRequest,
     operation: &str,
     matches: impl FnOnce(&Value) -> bool,
@@ -365,7 +365,7 @@ pub(super) fn matches_graphql_variables(
         .is_some_and(|body| body.get("variables").is_some_and(matches))
 }
 
-pub(super) fn matches_pull_request(variables: &Value, address: &DashboardAddress) -> bool {
+pub(crate) fn matches_pull_request(variables: &Value, address: &DashboardAddress) -> bool {
     variables
         .get("owner")
         .and_then(Value::as_str)

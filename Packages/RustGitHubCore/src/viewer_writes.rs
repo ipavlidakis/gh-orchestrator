@@ -2,6 +2,7 @@
 
 mod comment;
 mod lifecycle;
+mod merge;
 
 pub use comment::{
     CommentEditAdmission, CommentEditCommand, CommentEditDispatch, CommentEditFailure,
@@ -12,6 +13,10 @@ pub use lifecycle::{
     LifecycleAction, LifecycleAdmission, LifecycleCommand, LifecycleDispatch, LifecycleFailure,
     LifecycleMutation, LifecycleNext, LifecycleOutcome, LifecyclePreflight, LifecycleReadback,
     LifecycleSubmission,
+};
+pub use merge::{
+    MergeAction, MergeAdmission, MergeCommand, MergeDispatch, MergeFailure, MergeMutation,
+    MergeNext, MergeOutcome, MergePreflight, MergeReadback, MergeSubmission, MergeUpdate,
 };
 
 use crate::dashboard::{DashboardAddress, DashboardGeneration};

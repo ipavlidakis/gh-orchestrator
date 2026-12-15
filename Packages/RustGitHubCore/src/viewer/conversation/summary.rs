@@ -5,7 +5,7 @@ use crate::viewer::ViewerReadError;
 use crate::viewer::http::{field, object, optional, string};
 use std::time::SystemTime;
 
-pub(super) const FIELDS: &str = "id locked isArchived viewerCanUpdate viewerDidAuthor viewerCanClose viewerCanReopen title body bodyHTML state isDraft createdAt author { login avatarUrl(size: 56) url }
+pub(crate) const FIELDS: &str = "id locked isArchived viewerCanUpdate viewerDidAuthor viewerCanClose viewerCanReopen title body bodyHTML state isDraft createdAt author { login avatarUrl(size: 56) url }
 headRefName baseRefName additions deletions changedFiles mergeable reviewDecision
 baseRefOid headRefOid mergeStateStatus isMergeQueueEnabled viewerCanMergeAsAdmin viewerCanEnableAutoMerge viewerCanDisableAutoMerge
 repository { mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed autoMergeAllowed viewerPermission }
@@ -108,7 +108,7 @@ pub struct ViewerReviewer {
     pub actor: ViewerActor,
 }
 
-pub(super) fn decode(
+pub(crate) fn decode(
     pr: &Value,
     fields: &impl DetailFields,
 ) -> Result<ViewerSummary, ViewerReadError> {
@@ -163,7 +163,7 @@ pub(super) fn merge_repository(
         .transpose()
 }
 
-pub(super) fn auto_merge_method(pr: &Value) -> Result<Option<ViewerMergeMethod>, ViewerReadError> {
+pub(crate) fn auto_merge_method(pr: &Value) -> Result<Option<ViewerMergeMethod>, ViewerReadError> {
     optional(pr, "autoMergeRequest", object)?
         .map(|value| field(value, "mergeMethod", ViewerMergeMethod::decode))
         .transpose()

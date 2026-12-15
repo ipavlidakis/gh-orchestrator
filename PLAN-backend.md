@@ -790,6 +790,15 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - verification: Rust 1.91.1 debug and release each passed 269 core cases with `--frozen --offline --jobs 1` on `889a584caf5f6d625692c3af1b907f717d3a3e5a` / `92b19c1093461ad8b63bb07e7491e66f0c1066bb`. All [six lifecycle tests](Packages/RustGitHubCore/tests/viewer_writes/lifecycle.rs) passed, covering the exact lifecycle read and four mutation POSTs, already applied, stale node/state/draft, archive and action permissions, duplicate commands, definite denial, ambiguous reply, same-node readback, targeted cancellation and stale transport results. Scoped formatting and whitespace passed. AI Butler run `other-3100259dc354515f` retains both logs and request digests. The lane ran 19:23:00–19:24:06 UTC and was released process-clear at 19:24:19 UTC.
 - signed dependency: Compose through the original signed viewer and credential lease after the shared bridge handoff. Compare Rust and Swift against the same synthetic transport, including typed invalidation and recovery after a lost response.
 
+### #104 Verify immediate and automatic merge offline
+
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
+- base: `13ab005a4a1011bf2c69b5c571453a3a8aaf8e94` / `d21fd647a71879669dc6045bc432e0c8b24d9c94`.
+- scope: Match Swift's full `pullRequestWritePreflight` summary and invalidate that operation for the exact authenticated PR. Verify a nonempty PR node, the reviewed head OID and base branch, then return an already confirmed result. A new mutation requires the selected action's current permissions, repository settings and merge state. Disable omits method and head. A lost or ambiguous response triggers one fresh summary read on the original peer, verifies the same node, head and branch, and checks the action's resulting state. The write preflight decodes the canonical summary without publishing it as a Conversation read.
+- verification: Pin the full summary POST and exact immediate merge, auto-merge enable and auto-merge disable POSTs. Test no-op precedence, absent or changed head/base, action-specific gates, explicit null auto-merge results, typed upstream denial, uncertain replies, targeted readback and original-lease retirement. Run the core in frozen, offline Rust 1.91.1 debug and release on a short compiler slot.
+- signed dependency: Exercise the original viewer and its selected launch engine with synthetic GitHub responses. Signed Rust and Swift rollback must both retire old authority, keep a lost outcome unresolved without evidence, and submit at most once.
+
 ### #42 Centralize the in-process Swift session and request policy
 
 - owner: `ipavlidakis-bot`
