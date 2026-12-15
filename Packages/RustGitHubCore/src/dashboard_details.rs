@@ -1,6 +1,7 @@
 //! Scoped lazy dashboard reads through the authenticated read coordinator.
 
 mod actions;
+pub mod attempts;
 mod request;
 mod response;
 
