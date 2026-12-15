@@ -1,0 +1,30 @@
+{
+  "data": {
+    "repository": {
+      "pullRequest": {
+        "headRefOid": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "commits": {
+          "totalCount": 13,
+          "nodes": [{
+            "commit": {
+              "statusCheckRollup": {
+                "contexts": {
+                  "pageInfo": {"hasNextPage": true, "endCursor": "checks-next"},
+                  "nodes": [
+                    {"id": "CR_fixture_1", "name": "build", "status": "IN_PROGRESS", "conclusion": null,
+                     "detailsUrl": "https://github.com/fixture/project/actions/runs/99/job/50",
+                     "checkSuite": {"app": {"slug": "github-actions"}}},
+                    null,
+                    {"context": "external/scan", "state": "FAILURE", "targetUrl": "https://ci.example.test/42"},
+                    {"id": "CR_fixture_2", "name": "policy", "status": "COMPLETED", "conclusion": "NEUTRAL",
+                     "detailsUrl": null, "checkSuite": {"app": null}}
+                  ]
+                }
+              }
+            }
+          }]
+        }
+      }
+    }
+  }
+}

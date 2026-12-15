@@ -519,6 +519,13 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - build: Rust 1.91.1 passed 113 core and 18 bridge cases in each profile. Tuist generation, the Developer ID Release arm64 build, six signed hosted fixture suites and 20 signing-denial specimens passed on macOS 27.2.1. Strict deep signature verification passed. Both app and helper report macOS 15.0 deployment targets. The universal Rust archive SHA-256 is `9573c8be672a8517597f979d5ce0ceb49b5127aae705c1665870fe97a27e02c8`. AI Butler run `other-690d8d8a81e6d0bd`, results `rust-bridge.CZGDjIZz`, retains the signed traffic and test results. The Mini lane ran 17:30:44–17:34:50 UTC.
 - handoff: Keep #100 open for the remaining typed viewer reads, permissions and production routing. This slice verified the selected line through signed IPC and patch decoding. The visible renderer marker and macOS 15 runtime remain separate verification gates.
 
+### #100 Read viewer Checks and issue the offline Actions occurrence
+
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
+- base: `1fd8bfbcf5ddb653d9df85e482dc9441744199c2` (tree `b49dcadde6d6021dcca1e89ca566ac9216e98c49`)
+- scope: Read Checks on demand through the viewer's existing authenticated coordinator lease. Match the Swift GraphQL request and page model, and issue the PR-scoped viewer reference consumed by #101. Preserve provider metadata and defer repository permission to the separate Actions access read.
+
 ### #81 Profile the first visible selected patch
 
 - owner: `ipavlidakis-bot`

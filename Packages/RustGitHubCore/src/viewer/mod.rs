@@ -1,11 +1,18 @@
-//! Offline planning for the PR viewer's file catalog and patch reads.
+//! Offline reads for the pull request viewer.
 
+mod checks;
 mod files;
 mod http;
 mod patches;
 
+pub use checks::{
+    ViewerCheck, ViewerCheckApp, ViewerCheckPage, ViewerCheckSuite, ViewerChecksAuthority,
+};
 pub use files::{ChangedFile, FILE_LIMIT, FILE_PAGE_SIZE, FileCatalog, FileCatalogPage};
-pub use http::{ViewerFilesEndpoints, ViewerFilesError, ViewerFilesSubscription};
+pub use http::{
+    ViewerEndpoints, ViewerFilesEndpoints, ViewerFilesError, ViewerFilesSubscription,
+    ViewerReadError,
+};
 pub use patches::{FilePatch, PATCH_BYTE_LIMIT, PATCH_PAGE_LIMIT, PatchPage};
 
 use crate::dashboard::{
@@ -55,6 +62,7 @@ pub enum ViewerError {
     UnexpectedReply,
     InvalidFilePage,
     InvalidCursor,
+    ChecksHeadChanged,
     InvalidPatchPage,
     PatchLimit,
     DiffRevisionChanged,
@@ -66,6 +74,7 @@ pub enum ViewerError {
 pub struct ViewerReads {
     origin: DashboardReference,
     scope: ReadScope,
+    checks: checks::Checks,
     retired: bool,
     files_visible: bool,
     files_pending: Option<ViewerRequest>,
@@ -94,6 +103,7 @@ impl ViewerReads {
         Ok(Self {
             origin: origin.clone(),
             scope,
+            checks: checks::Checks::default(),
             retired: false,
             files_visible: false,
             files_pending: None,
@@ -128,6 +138,7 @@ impl ViewerReads {
     /// Abandons pending reads and removes retained data for this viewer.
     pub fn retire(&mut self) {
         self.retired = true;
+        self.checks = checks::Checks::default();
         self.files_pending = None;
         self.loading = None;
         self.catalog = None;
