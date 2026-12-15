@@ -550,6 +550,15 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - verification: Pinned Rust 1.91.1 passed rustfmt and 155 core plus 18 bridge cases in each frozen, offline profile on source `d90fd01d0a4dbcb6fc402f0e0998ac4e5475f391` (tree `5a0c94999917304548f9fefbf4609ac16fe122f4`). Four [Checks fixtures](Packages/RustGitHubCore/tests/viewer/checks.rs) cover exact first and continuation POST bodies, independent lazy admission, mixed check types, malformed or missing data, cancellation and lease replacement. The actual Actions reader verifies separate permission, followed by rejection of a held result for a retired occurrence with zero follow-on HTTP. AI Butler run `other-690d8d8a81e6d0bd` retains `viewer-checks-*` logs and source pin. The Mini lane ran 17:44:11–17:45:52 UTC.
 - handoff: Signed dispatch selects the issuing viewer under the original physical peer, rechecks generation and read lease, and cancels outstanding subscribers before retiring that viewer. Map a changed continuation head to the first-page restart used by Swift. Signed Checks traffic, remaining typed reads and permissions, the renderer and production routing remain under #100.
 
+### #100 Read viewer Conversation summary and activity offline
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- base: `9e0dc637970e5b318c1419fd64cdad13b59f2be2` (tree `1153bcc7c4c8c58ede1b0c0adf30e7fd4de8ce0f`)
+- scope: Admit the standalone summary and an explicit activity page independently under the viewer's original authenticated lease and full dashboard occurrence. Keep activity in server order and return the Swift cursor metadata for the caller's existing page accumulation. Reject GraphQL partial errors before publication. A failed page leaves earlier delivered pages usable.
+- verification: Pinned Rust 1.91.1 passed scoped formatting and 170 core plus 18 bridge cases in each frozen, offline profile on `bb11fb6fa1413e6b5164b75519a3d5cda0847f98` (tree `4099afb037e55fb605dc137f8e17a2a14335e476`). Five [Conversation fixture cases](Packages/RustGitHubCore/tests/viewer/conversation.rs) verified the three exact Swift POST bodies, typed metadata and optional fields, ordered paging and retry, GraphQL partial errors, same and changed dashboard checkpoints, peer-local coalescing, and lease replacement. The recording transport observed only the explicitly selected summary and activity requests. AI Butler run `other-690d8d8a81e6d0bd` retains `viewer-conversation-*` logs and request digests. The Mini lane ran 17:57:44–17:58:17 UTC.
+- handoff: Signed dispatch selects the original viewer and physical peer, rechecks the checkpoint and lease before deferred publication, and supplies the same Foundation date and URL conversions used by Swift. Retain the app's cross-page deduplication and atomic refresh behavior. Threads, replies, reviewer lookup, the renderer and signed integration remain under #100.
+
 ### #81 Profile the first visible selected patch
 
 - owner: `ipavlidakis-bot`

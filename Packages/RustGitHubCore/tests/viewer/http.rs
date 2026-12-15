@@ -5,6 +5,8 @@ use std::rc::Rc;
 
 #[path = "checks.rs"]
 mod checks;
+#[path = "conversation.rs"]
+mod conversation;
 
 const CATALOG_FIRST: &[u8] = include_bytes!("../fixtures/viewer/catalog-first.request.json");
 const CATALOG_NEXT: &[u8] = include_bytes!("../fixtures/viewer/catalog-next.request.json");
@@ -41,6 +43,7 @@ impl Transport for FixtureTransport {
 
 struct Fixture {
     viewer: ViewerReads,
+    catalog: DashboardCatalog,
     reads: ReadCoordinator<Offline, FixtureTransport>,
     wire: FixtureTransport,
     endpoints: ViewerFilesEndpoints,
@@ -63,6 +66,7 @@ impl Fixture {
         };
         Self {
             viewer,
+            catalog: dashboard,
             reads,
             wire,
             endpoints,

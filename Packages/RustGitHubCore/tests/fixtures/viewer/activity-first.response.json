@@ -1,0 +1,38 @@
+{
+  "data": {"repository": {"pullRequest": {
+    "timelineItems": {
+      "pageInfo": {"hasNextPage": true, "endCursor": "activity/π+\"cursor\""},
+      "nodes": [
+        {
+          "__typename":"IssueComment", "id":"C1", "body":"First", "bodyHTML":"<p>First</p>",
+          "url":"https://github.com/fixture/project/issues/1#issuecomment-1",
+          "createdAt":"2026-10-10T00:00:03Z", "lastEditedAt":"2026-10-10T00:00:04Z",
+          "author":{"login":"writer"}, "viewerDidAuthor":true, "viewerCanUpdate":true,
+          "viewerCanDelete":true, "viewerCanReact":true,
+          "reactionGroups":[{"content":"HEART","viewerHasReacted":true,"reactors":{"totalCount":2}}]
+        },
+        null,
+        {
+          "__typename":"PullRequestReview", "id":"R1", "body":null, "state":"COMMENTED",
+          "createdAt":"2026-10-10T00:00:05Z", "submittedAt":"2026-10-10T00:00:02Z",
+          "comments":{"totalCount":4}
+        },
+        {
+          "__typename":"PullRequestCommit", "commit":{
+            "oid":"OID1","messageHeadline":"Update source","committedDate":"2026-10-10T00:00:01Z",
+            "url":"https://github.com/fixture/project/commit/OID1",
+            "author":{"name":"Commit Author","avatarUrl":"https://example.test/fallback-avatar","user":null}
+          }
+        },
+        {
+          "__typename":"PullRequestCommit", "commit":{
+            "oid":"OID2","messageHeadline":"Update tests","committedDate":"2026-10-10T00:00:02Z",
+            "url":"https://github.com/fixture/project/commit/OID2",
+            "author":{"name":"Fallback","user":{"login":"test-author","url":"https://github.com/test-author"}}
+          }
+        },
+        {"__typename":"ReadyForReviewEvent","id":"E1","createdAt":"2026-10-10T00:00:05Z","actor":{"login":"octo"}}
+      ]
+    }
+  }}}
+}
