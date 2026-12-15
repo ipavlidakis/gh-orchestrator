@@ -12,7 +12,8 @@ pub use checks::{
 pub use conversation::{
     ViewerActivity, ViewerActor, ViewerConnection, ViewerConversationRead,
     ViewerConversationResult, ViewerMergeMethod, ViewerMergeRepository, ViewerPageInfo,
-    ViewerReaction, ViewerReactionContent, ViewerReviewRequest, ViewerReviewer, ViewerSummary,
+    ViewerReaction, ViewerReactionContent, ViewerReviewComment, ViewerReviewRequest,
+    ViewerReviewThread, ViewerReviewer, ViewerSummary, ViewerThreadReference,
 };
 pub use files::{ChangedFile, FILE_LIMIT, FILE_PAGE_SIZE, FileCatalog, FileCatalogPage};
 pub use http::{
@@ -69,6 +70,7 @@ pub enum ViewerError {
     InvalidFilePage,
     InvalidCursor,
     ChecksHeadChanged,
+    UnknownThread,
     InvalidPatchPage,
     PatchLimit,
     DiffRevisionChanged,
@@ -137,8 +139,20 @@ impl ViewerReads {
         generation: DashboardGeneration,
         reads: &ReadCoordinator<impl Clock, impl Transport>,
     ) -> Result<(), ViewerError> {
-        if self.origin.generation != generation || !reads.is_current(self.scope) {
+        let result = self.check_scope(generation, reads);
+        if result.is_err() {
             self.retire();
+        }
+        result
+    }
+
+    fn check_scope(
+        &self,
+        generation: DashboardGeneration,
+        reads: &ReadCoordinator<impl Clock, impl Transport>,
+    ) -> Result<(), ViewerError> {
+        if self.origin.generation != generation || !reads.is_current(self.scope) {
+            return Err(ViewerError::Retired);
         }
         self.check_active()
     }

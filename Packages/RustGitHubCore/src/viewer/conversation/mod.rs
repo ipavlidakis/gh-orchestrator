@@ -1,36 +1,87 @@
 mod activity;
+mod reaction;
 mod summary;
+mod threads;
 
-pub use activity::{ViewerActivity, ViewerReaction, ViewerReactionContent};
+pub use activity::ViewerActivity;
+pub use reaction::{ViewerReaction, ViewerReactionContent};
 pub use summary::{
     ViewerMergeMethod, ViewerMergeRepository, ViewerReviewRequest, ViewerReviewer, ViewerSummary,
 };
+pub use threads::{ViewerReviewComment, ViewerReviewThread, ViewerThreadReference};
 
 use super::http::{field, object, optional, pull_request, string};
 use super::{ViewerEndpoints, ViewerError, ViewerReadError, ViewerReads};
 use crate::dashboard_details::{DashboardScope, DetailFields};
 use crate::json::Value;
 use crate::reads::{Clock, Completion, ReadCoordinator, Subscription, Transport};
+use std::collections::{BTreeMap, BTreeSet};
 
-/// The viewer's explicit Conversation reads. Activity cursors are opaque and
-/// come from the preceding page. A summary request never loads activity.
+/// Explicit Conversation reads. A reply is always bound to a thread admitted
+/// by this viewer, and uses that thread's own comment cursor.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ViewerConversationRead<'a> {
     Summary,
-    Activity { after: Option<&'a str> },
+    Activity {
+        after: Option<&'a str>,
+    },
+    Threads {
+        after: Option<&'a str>,
+    },
+    Replies {
+        thread: &'a ViewerThreadReference,
+        after: Option<&'a str>,
+    },
 }
 
-/// A typed summary or one activity page, routed to its original subscriber.
+/// A typed summary or page, routed to its original subscriber.
 #[derive(Debug, Eq, PartialEq)]
 pub enum ViewerConversationResult {
     Summary(Box<ViewerSummary>),
     Activity(ViewerConnection<ViewerActivity>),
+    Threads(ViewerConnection<ViewerReviewThread>),
+    Replies {
+        thread: ViewerThreadReference,
+        comments: ViewerConnection<ViewerReviewComment>,
+    },
+}
+
+#[derive(Eq, PartialEq)]
+enum ReadKey {
+    Summary,
+    Activity,
+    Threads,
+    Replies(ViewerThreadReference),
+}
+
+struct Pending {
+    key: ReadKey,
+    subscription: Subscription,
+    after: Option<String>,
 }
 
 #[derive(Default)]
 pub(super) struct Conversation {
-    summary: Option<Subscription>,
-    activity: Option<(Subscription, Option<String>)>,
+    pending: Vec<Pending>,
+    threads: BTreeMap<String, ViewerThreadReference>,
+}
+
+impl Conversation {
+    fn check_thread(&self, thread: &ViewerThreadReference) -> Result<(), ViewerError> {
+        if self.threads.get(thread.id()) == Some(thread) {
+            Ok(())
+        } else {
+            Err(ViewerError::UnknownThread)
+        }
+    }
+
+    fn take(&mut self, subscription: Subscription) -> Option<Pending> {
+        let index = self
+            .pending
+            .iter()
+            .position(|pending| pending.subscription == subscription)?;
+        Some(self.pending.swap_remove(index))
+    }
 }
 
 impl ViewerReads {
@@ -43,27 +94,48 @@ impl ViewerReads {
         reads: &mut ReadCoordinator<impl Clock, impl Transport>,
     ) -> Result<Subscription, ViewerReadError> {
         self.synchronize_conversation(dashboard, reads)?;
-        let (after, operation, fields) = match selection {
-            ViewerConversationRead::Summary if self.conversation_reads.summary.is_none() => {
-                (None, "pullRequestSummary", summary::FIELDS)
+        let address = self.address();
+        let (key, after, request) = match selection {
+            ViewerConversationRead::Summary => (
+                ReadKey::Summary,
+                None,
+                endpoints.graphql(address, None, "pullRequestSummary", summary::FIELDS),
+            ),
+            ViewerConversationRead::Activity { after } => (
+                ReadKey::Activity,
+                after,
+                endpoints.graphql(address, after, "pullRequestActivity", activity::FIELDS),
+            ),
+            ViewerConversationRead::Threads { after } => (
+                ReadKey::Threads,
+                after,
+                endpoints.graphql(address, after, "pullRequestReviewThreads", threads::FIELDS),
+            ),
+            ViewerConversationRead::Replies { thread, after } => {
+                self.conversation_reads.check_thread(thread)?;
+                (
+                    ReadKey::Replies(thread.clone()),
+                    after,
+                    threads::replies_request(endpoints, thread, after),
+                )
             }
-            ViewerConversationRead::Activity { after }
-                if self.conversation_reads.activity.is_none() =>
-            {
-                (after, "pullRequestActivity", activity::FIELDS)
-            }
-            _ => return Err(ViewerError::UnexpectedReply.into()),
         };
-        let request = endpoints.graphql(self.address(), after, operation, fields);
+        if self
+            .conversation_reads
+            .pending
+            .iter()
+            .any(|pending| pending.key == key)
+        {
+            return Err(ViewerError::UnexpectedReply.into());
+        }
         let subscription = reads
             .subscribe(self.scope, request)
             .map_err(ViewerReadError::Read)?;
-        match selection {
-            ViewerConversationRead::Summary => self.conversation_reads.summary = Some(subscription),
-            ViewerConversationRead::Activity { after } => {
-                self.conversation_reads.activity = Some((subscription, after.map(str::to_owned)));
-            }
-        }
+        self.conversation_reads.pending.push(Pending {
+            subscription,
+            key,
+            after: after.map(str::to_owned),
+        });
         Ok(subscription)
     }
 
@@ -80,26 +152,46 @@ impl ViewerReads {
         if completion.scope != self.scope {
             return Err(ViewerError::UnexpectedReply.into());
         }
-        let subscription = completion.subscription;
-        if self.conversation_reads.summary == Some(subscription) {
-            self.conversation_reads.summary = None;
-            let bytes = completion.result.map_err(ViewerReadError::Read)?;
-            let summary = pull_request(&bytes, |pr| summary::decode(pr, fields))?;
-            return Ok(ViewerConversationResult::Summary(Box::new(summary)));
-        }
-        match self.conversation_reads.activity.as_ref() {
-            Some((pending, _)) if *pending == subscription => {
-                let (_, after) = self
-                    .conversation_reads
-                    .activity
-                    .take()
-                    .expect("checked subscriber");
-                let bytes = completion.result.map_err(ViewerReadError::Read)?;
+        let pending = self
+            .conversation_reads
+            .take(completion.subscription)
+            .ok_or(ViewerError::UnexpectedReply)?;
+        let after = pending.after.as_deref();
+        let bytes = completion.result.map_err(ViewerReadError::Read)?;
+        match pending.key {
+            ReadKey::Summary => {
+                let summary = pull_request(&bytes, |pr| summary::decode(pr, fields))?;
+                Ok(ViewerConversationResult::Summary(Box::new(summary)))
+            }
+            ReadKey::Activity => {
                 let page = pull_request(&bytes, |pr| activity::decode(pr, fields))?;
-                page.page_info.next_cursor(after.as_deref())?;
+                page.page_info.next_cursor(after)?;
                 Ok(ViewerConversationResult::Activity(page))
             }
-            _ => Err(ViewerError::UnexpectedReply.into()),
+            ReadKey::Threads => {
+                let mut page = pull_request(&bytes, |pr| threads::decode_threads(pr, fields))?;
+                page.page_info.next_cursor(after)?;
+                for thread in &page.nodes {
+                    thread.comments.page_info.next_cursor(None)?;
+                }
+                for thread in &mut page.nodes {
+                    thread.reference = self
+                        .conversation_reads
+                        .threads
+                        .entry(thread.reference.id().to_owned())
+                        .or_insert_with(|| thread.reference.clone())
+                        .clone();
+                }
+                Ok(ViewerConversationResult::Threads(page))
+            }
+            ReadKey::Replies(thread) => {
+                self.conversation_reads.check_thread(&thread)?;
+                // PRReplies does not return the node ID. The exact coordinator
+                // subscriber binds its body to the thread used in the request.
+                let comments = threads::decode_replies(&bytes, fields)?;
+                comments.page_info.next_cursor(after)?;
+                Ok(ViewerConversationResult::Replies { thread, comments })
+            }
         }
     }
 
@@ -110,19 +202,50 @@ impl ViewerReads {
         subscription: Subscription,
         reads: &mut ReadCoordinator<impl Clock, impl Transport>,
     ) {
-        if self.conversation_reads.summary == Some(subscription) {
-            self.conversation_reads.summary = None;
-        } else if self
-            .conversation_reads
-            .activity
-            .as_ref()
-            .is_some_and(|(pending, _)| *pending == subscription)
-        {
-            self.conversation_reads.activity = None;
-        } else {
-            return;
+        if self.conversation_reads.take(subscription).is_some() {
+            let _ = reads.cancel(subscription);
         }
-        let _ = reads.cancel(subscription);
+    }
+
+    /// After applying a complete thread refresh, revoke references omitted from
+    /// the viewer's retained set. A partial or failed refresh leaves old thread
+    /// references and replies usable. References retained across refresh stay valid.
+    pub fn retain_conversation_threads(
+        &mut self,
+        retained: &[ViewerThreadReference],
+        dashboard: DashboardScope<'_>,
+        reads: &mut ReadCoordinator<impl Clock, impl Transport>,
+    ) -> Result<(), ViewerError> {
+        self.synchronize_conversation(dashboard, reads)?;
+        let mut ids = BTreeSet::new();
+        for thread in retained {
+            self.conversation_reads.check_thread(thread)?;
+            ids.insert(thread.id());
+        }
+        self.conversation_reads
+            .threads
+            .retain(|id, _| ids.contains(id.as_str()));
+        self.conversation_reads.pending.retain(|pending| {
+            if let ReadKey::Replies(thread) = &pending.key
+                && !ids.contains(thread.id())
+            {
+                let _ = reads.cancel(pending.subscription);
+                return false;
+            }
+            true
+        });
+        Ok(())
+    }
+
+    /// Verifies an issued thread and its viewer again before deferred publication.
+    pub fn synchronize_conversation_thread(
+        &mut self,
+        thread: &ViewerThreadReference,
+        dashboard: DashboardScope<'_>,
+        reads: &mut ReadCoordinator<impl Clock, impl Transport>,
+    ) -> Result<(), ViewerError> {
+        self.synchronize_conversation(dashboard, reads)?;
+        self.conversation_reads.check_thread(thread)
     }
 
     /// Rechecks the original dashboard checkpoint locally, including after a
@@ -133,14 +256,7 @@ impl ViewerReads {
         dashboard: DashboardScope<'_>,
         reads: &mut ReadCoordinator<impl Clock, impl Transport>,
     ) -> Result<(), ViewerError> {
-        let pending = [
-            self.conversation_reads.summary,
-            self.conversation_reads
-                .activity
-                .as_ref()
-                .map(|(subscription, _)| *subscription),
-        ];
-        let result = self.synchronize(dashboard.generation, reads).and_then(|_| {
+        let result = self.check_scope(dashboard.generation, reads).and_then(|_| {
             dashboard
                 .catalog
                 .resolve(dashboard.generation, &self.origin)
@@ -148,8 +264,8 @@ impl ViewerReads {
                 .map_err(ViewerError::Dashboard)
         });
         if result.is_err() {
-            for subscription in pending.into_iter().flatten() {
-                let _ = reads.cancel(subscription);
+            for pending in &self.conversation_reads.pending {
+                let _ = reads.cancel(pending.subscription);
             }
             self.retire();
         }

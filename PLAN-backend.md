@@ -559,6 +559,13 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - verification: Pinned Rust 1.91.1 passed scoped formatting and 170 core plus 18 bridge cases in each frozen, offline profile on `bb11fb6fa1413e6b5164b75519a3d5cda0847f98` (tree `4099afb037e55fb605dc137f8e17a2a14335e476`). Five [Conversation fixture cases](Packages/RustGitHubCore/tests/viewer/conversation.rs) verified the three exact Swift POST bodies, typed metadata and optional fields, ordered paging and retry, GraphQL partial errors, same and changed dashboard checkpoints, peer-local coalescing, and lease replacement. The recording transport observed only the explicitly selected summary and activity requests. AI Butler run `other-690d8d8a81e6d0bd` retains `viewer-conversation-*` logs and request digests. The Mini lane ran 17:57:44–17:58:17 UTC.
 - handoff: Signed dispatch selects the original viewer and physical peer, rechecks the checkpoint and lease before deferred publication, and supplies the same Foundation date and URL conversions used by Swift. Retain the app's cross-page deduplication and atomic refresh behavior. Threads, replies, reviewer lookup, the renderer and signed integration remain under #100.
 
+### #100 Read viewer review threads and replies offline
+
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
+- base: `7c51582658ec9586a133d50dedc3519e1dac7dac` (tree `679da0061d6b07617df3f114d0db386432afd50c`)
+- scope: Read explicitly selected review-thread and reply pages with the existing viewer coordinator. Issue thread references only from validated pages for that viewer, and retire omitted references when the viewer applies a complete refresh.
+
 ### #81 Profile the first visible selected patch
 
 - owner: `ipavlidakis-bot`

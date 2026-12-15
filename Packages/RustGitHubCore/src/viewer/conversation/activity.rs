@@ -1,4 +1,6 @@
-use super::{ViewerActor, ViewerConnection, actor, connection};
+use super::{
+    ViewerActor, ViewerConnection, ViewerReaction, actor, connection, reaction::decode_reactions,
+};
 use crate::dashboard_details::DetailFields;
 use crate::json::{Value, swift_integer};
 use crate::viewer::ViewerReadError;
@@ -51,41 +53,6 @@ impl ViewerActivity {
     }
 }
 
-#[derive(Debug, Eq, PartialEq)]
-pub struct ViewerReaction {
-    pub content: ViewerReactionContent,
-    pub viewer_has_reacted: bool,
-    pub total_count: i64,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ViewerReactionContent {
-    ThumbsUp,
-    ThumbsDown,
-    Laugh,
-    Hooray,
-    Confused,
-    Heart,
-    Rocket,
-    Eyes,
-}
-
-impl ViewerReactionContent {
-    fn decode(value: &Value) -> Option<Self> {
-        match value.as_str()? {
-            "THUMBS_UP" => Some(Self::ThumbsUp),
-            "THUMBS_DOWN" => Some(Self::ThumbsDown),
-            "LAUGH" => Some(Self::Laugh),
-            "HOORAY" => Some(Self::Hooray),
-            "CONFUSED" => Some(Self::Confused),
-            "HEART" => Some(Self::Heart),
-            "ROCKET" => Some(Self::Rocket),
-            "EYES" => Some(Self::Eyes),
-            _ => None,
-        }
-    }
-}
-
 pub(super) fn decode(
     pr: &Value,
     fields: &impl DetailFields,
@@ -133,9 +100,6 @@ fn entry(node: &Value, fields: &impl DetailFields) -> Result<ViewerActivity, Vie
     let review_comment_count = optional(node, "comments", object)?
         .map(|value| field(value, "totalCount", swift_integer))
         .transpose()?;
-    let reaction_groups = optional(node, "reactionGroups", Value::as_array)?
-        .map(|groups| groups.iter().map(reaction).collect::<Result<_, _>>())
-        .transpose()?;
     Ok(ViewerActivity {
         id,
         kind,
@@ -151,7 +115,7 @@ fn entry(node: &Value, fields: &impl DetailFields) -> Result<ViewerActivity, Vie
         viewer_can_update: optional(node, "viewerCanUpdate", Value::as_bool)?,
         last_edited_at: optional(node, "lastEditedAt", date)?,
         viewer_can_react: optional(node, "viewerCanReact", Value::as_bool)?,
-        reaction_groups,
+        reaction_groups: decode_reactions(node)?,
     })
 }
 
@@ -169,16 +133,4 @@ fn git_actor(
         avatar_url,
         url: None,
     }))
-}
-
-fn reaction(value: &Value) -> Result<ViewerReaction, ViewerReadError> {
-    Ok(ViewerReaction {
-        content: field(value, "content", ViewerReactionContent::decode)?,
-        viewer_has_reacted: field(value, "viewerHasReacted", Value::as_bool)?,
-        total_count: field(
-            field(value, "reactors", object)?,
-            "totalCount",
-            swift_integer,
-        )?,
-    })
 }
