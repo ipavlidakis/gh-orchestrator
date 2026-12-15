@@ -3,7 +3,7 @@ use gh_rust_github_core::dashboard::{
     AccessKind, CatalogError, Check, DashboardAddress, DashboardCategory, DashboardGeneration,
     DashboardReference, DashboardRefresh, DashboardSnapshot, ListingCategory, Mergeable, Review,
 };
-use gh_rust_github_core::reads::{Completion, Origin, Partition, ReadScope, SessionIdentity};
+use gh_rust_github_core::reads::{Completion, Partition, ReadScope, SessionIdentity};
 use gh_rust_github_core::dashboard_details::attempts::ViewerActionsOrigin;
 use std::sync::Arc;
 
@@ -49,7 +49,7 @@ impl Bridge {
         if self.dashboard.install(generation).is_err() {
             return STALE;
         }
-        let origin = Origin::new("http", "127.0.0.1", self.port);
+        let origin = self.origin.clone();
         let Ok(refresh) = self.dashboard.begin(generation, category, origin, "/graphql", i64::from(size)) else {
             return INVALID;
         };

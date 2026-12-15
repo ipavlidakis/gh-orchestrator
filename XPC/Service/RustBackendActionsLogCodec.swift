@@ -2,7 +2,7 @@
 import Foundation
 import GitHubCore
 
-/// Translates the two bounded Rust effects to the installed synthetic endpoint.
+/// Admits the bounded API request and the separate anonymous storage request.
 enum RustBackendActionsLogCodec {
     enum Leg: UInt32 {
         case api = 0, storage = 1
@@ -10,8 +10,33 @@ enum RustBackendActionsLogCodec {
         var limit: Int { self == .api ? 0 : 64 * 1024 }
     }
 
-    static func request(leg: Leg, bytes: Data, port: UInt16) -> URLRequest? {
+    static func request(leg: Leg, bytes: Data, route: RustBackendHTTPRoute) -> URLRequest? {
         guard let target = String(data: bytes, encoding: .utf8) else { return nil }
+        let url: URL?
+        switch route {
+        case .gitHub:
+            url = switch leg {
+            case .api: RustBackendHTTPRoute.gitHubActionsTarget(target, resource: "jobs", suffix: "logs")
+            case .storage: URLSessionGitHubHTTPTransport.actionsLogStorageURL(target)
+            }
+        case .loopback(let port):
+            url = loopbackURL(leg: leg, target: target, port: port)
+        }
+        guard let url else { return nil }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        request.httpMethod = "GET"
+        request.httpShouldHandleCookies = false
+        switch leg {
+        case .api:
+            request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+            request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
+        case .storage:
+            request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        }
+        return request
+    }
+
+    private static func loopbackURL(leg: Leg, target: String, port: UInt16) -> URL? {
         let path: String
         switch leg {
         case .api:
@@ -28,18 +53,7 @@ enum RustBackendActionsLogCodec {
             guard let route = routes.first(where: { target == prefix + $0 + query }) else { return nil }
             path = "/rust-log-storage/" + route + query
         }
-        guard let url = URL(string: "http://127.0.0.1:\(port)\(path)") else { return nil }
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
-        request.httpMethod = "GET"
-        request.httpShouldHandleCookies = false
-        switch leg {
-        case .api:
-            request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-            request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
-        case .storage:
-            request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
-        }
-        return request
+        return URL(string: "http://127.0.0.1:\(port)\(path)")
     }
 
     static func response(_ value: ActionsLogHTTPResponse, leg: Leg) -> RustBackendHTTPFixture.Response {

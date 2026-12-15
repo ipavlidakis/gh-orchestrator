@@ -21,6 +21,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+const GITHUB_API_INSTALL_FLAG: u64 = 65_536;
 const OK: u32 = 0;
 const EMPTY: u32 = 1;
 const INVALID: u32 = 2;
@@ -228,7 +229,7 @@ enum PendingWork {
 
 pub struct Bridge {
     runtime: Id,
-    port: Option<u16>,
+    origin: Origin,
     mode: Option<Mode>,
     timeline: Timeline,
     coordinator: ReadCoordinator<Timeline, WireTransport>,
@@ -255,7 +256,7 @@ impl Bridge {
         let wire = Rc::new(RefCell::new(Wire::default()));
         let coordinator = ReadCoordinator::new(timeline.clone(), WireTransport(wire.clone()), ReadPolicy::STANDARD);
         Self {
-            runtime, port: None, mode: None, timeline, coordinator, wire, pending: Vec::new(),
+            runtime, origin: Origin::new("https", "api.github.com", None), mode: None, timeline, coordinator, wire, pending: Vec::new(),
             dashboard: DashboardCatalog::new(runtime.number()),
             viewer: None,
             viewer_fresh_reads: false,
@@ -311,7 +312,15 @@ impl Bridge {
                 let enable_details = command.token & dashboard_details::INSTALL_FLAG != 0;
                 let enable_viewer_writes = command.token & viewer_writes::INSTALL_FLAG != 0;
                 let enable_viewer_fresh_reads = command.token & viewer::FRESH_READS_INSTALL_FLAG != 0;
-                let mode = match command.token & !(logs::INSTALL_FLAG | dashboard_details::INSTALL_FLAG | viewer::FRESH_READS_INSTALL_FLAG | actions_writes::INSTALL_FLAG | viewer_writes::INSTALL_FLAG) {
+                let github_api = command.token & GITHUB_API_INSTALL_FLAG != 0;
+                let mode = match command.token
+                    & !(logs::INSTALL_FLAG
+                        | dashboard_details::INSTALL_FLAG
+                        | viewer::FRESH_READS_INSTALL_FLAG
+                        | actions_writes::INSTALL_FLAG
+                        | viewer_writes::INSTALL_FLAG
+                        | GITHUB_API_INSTALL_FLAG)
+                {
                     0 => Mode::User,
                     1 => Mode::Dashboard,
                     2 if callbacks.is_some() => Mode::Settings,
@@ -322,8 +331,27 @@ impl Bridge {
                     7 if callbacks.is_some() => Mode::Integrated,
                     _ => return INVALID,
                 };
-                if port == 0 || scope.account.number() == 0 || scope.lease.number() == 0
-                    || self.port.is_some_and(|p| p != port)
+                let origin = if github_api {
+                    if port != 0
+                        || mode != Mode::Integrated
+                        || !enable_actions_writes
+                        || !enable_logs
+                        || !enable_details
+                        || !enable_viewer_fresh_reads
+                        || !enable_viewer_writes
+                    {
+                        return INVALID;
+                    }
+                    Origin::new("https", "api.github.com", None)
+                } else {
+                    if port == 0 {
+                        return INVALID;
+                    }
+                    Origin::new("http", "127.0.0.1", Some(port))
+                };
+                if scope.account.number() == 0
+                    || scope.lease.number() == 0
+                    || self.mode.is_some() && self.origin != origin
                     || self.mode.is_some_and(|selected| selected != mode)
                     || self.mode.is_some() && self.actions_writes.is_some() != enable_actions_writes
                     || self.mode.is_some() && self.logs.is_some() != enable_logs
@@ -354,21 +382,21 @@ impl Bridge {
                 if let Some(previous) = current.filter(|previous| previous.account != scope.account) {
                     self.dashboard.retire_account(previous.credential().session);
                 }
-                self.port = Some(port);
+                self.origin = origin.clone();
                 self.mode = Some(mode);
                 self.viewer_fresh_reads = enable_viewer_fresh_reads;
                 if enable_viewer_writes && self.viewer_writes.is_none() {
                     self.viewer_writes = Some(viewer_writes::Driver::default());
                 }
                 if matches!(mode, Mode::Settings | Mode::Integrated) && self.settings.is_none() {
-                    self.settings = Some(settings::Runtime::new(port));
+                    self.settings = Some(settings::Runtime::new(origin.clone()));
                     self.wire.borrow_mut().settings = true;
                 }
                 if matches!(mode, Mode::DashboardActions | Mode::ViewerActions | Mode::Integrated) && self.actions.is_none() {
-                    self.actions = Some(actions::Runtime::new(port));
+                    self.actions = Some(actions::Runtime::new(origin.clone()));
                 }
                 if enable_actions_writes && self.actions_writes.is_none() {
-                    self.actions_writes = Some(actions_writes::Driver::new(port));
+                    self.actions_writes = Some(actions_writes::Driver::new(origin.clone()));
                     self.wire.borrow_mut().actions_writes = true;
                 }
                 if enable_logs && self.logs.is_none() {
@@ -376,13 +404,13 @@ impl Bridge {
                 }
                 if enable_details && self.details.is_none() {
                     let maximum_job_pages = if mode == Mode::Integrated { 4 } else { 1 };
-                    self.details = Some(dashboard_details::Runtime::new(port, maximum_job_pages));
+                    self.details = Some(dashboard_details::Runtime::new(origin.clone(), maximum_job_pages));
                     self.wire.borrow_mut().dashboard_details = true;
                 }
                 self.wire.borrow_mut().scope = Some(scope);
                 if matches!(mode, Mode::Scheduler | Mode::Integrated) {
                     let runtime = self.scheduler.get_or_insert_with(|| scheduler_fixture::Runtime::new(
-                        self.runtime, self.timeline.clone(), port,
+                        self.runtime, self.timeline.clone(), origin,
                     ));
                     if !runtime.driver.install(scope.credential(), &mut self.coordinator) {
                         return STALE;
@@ -507,7 +535,7 @@ impl Bridge {
         }
         let read_scope = self.coordinator.scope(Partition::Authenticated).expect("active lease");
         let request = ReadRequest::new(
-            Origin::new("http", "127.0.0.1", self.port), "/user", "signedFixtureUser", ReadKind::Rest, None,
+            self.origin.clone(), "/user", "signedFixtureUser", ReadKind::Rest, None,
         );
         self.state.entered += 1;
         match self.coordinator.subscribe(read_scope, request) {

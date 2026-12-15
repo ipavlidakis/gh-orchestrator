@@ -5,7 +5,7 @@ use super::super::{
 };
 use gh_rust_github_core::dashboard::DashboardGeneration;
 use gh_rust_github_core::dashboard_details::DashboardScope;
-use gh_rust_github_core::reads::{Completion, Origin, ReadError};
+use gh_rust_github_core::reads::{Completion, ReadError};
 use gh_rust_github_core::viewer::{
     DiffRevision, ViewerCommentKind, ViewerCommentTarget, ViewerConversationRead,
     ViewerConversationResult, ViewerEndpoints, ViewerError, ViewerFreshRead, ViewerReadError,
@@ -152,7 +152,7 @@ impl Bridge {
             );
         }
 
-        let origin = Origin::new("http", "127.0.0.1", self.port);
+        let origin = self.origin.clone();
         let endpoints = ViewerEndpoints {
             rest_origin: origin.clone(),
             rest_base_path: String::new(),

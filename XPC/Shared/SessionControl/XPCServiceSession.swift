@@ -5,10 +5,14 @@ import os
 /// Owns the ephemeral credential and cancellable authenticated work for one accepted connection.
 /// The listener must call `invalidate()` on interruption, invalidation and shutdown.
 final class XPCServiceSession: Sendable {
+    enum OAuthRoute: Equatable, Sendable {
+        case loopback, gitHub
+    }
+
     private struct PendingOffer {
         let id: UUID
         let key: Curve25519.KeyAgreement.PrivateKey
-        let rustFixture: Bool
+        let transport: XPCSessionMaterial.Transport
     }
 
     private struct Installed {
@@ -19,8 +23,8 @@ final class XPCServiceSession: Sendable {
 
     private enum Phase {
         case awaitingHandshake
-        case verified(rustFixture: Bool)
-        case rustOAuthFixture
+        case verified(transport: XPCSessionMaterial.Transport)
+        case rustOAuth(OAuthRoute)
         case offered(PendingOffer)
         case installed(Installed)
         case closed
@@ -51,17 +55,17 @@ final class XPCServiceSession: Sendable {
     deinit { invalidate() }
 
     /// Call from a signing-gated generic handshake handler after validating the handshake.
-    func authorizeHandshake(rustFixture: Bool = false, rustOAuthFixture: Bool = false) {
+    func authorizeHandshake(transport: XPCSessionMaterial.Transport = .swift, rustOAuth: OAuthRoute? = nil) {
         state.withLock {
             guard case .awaitingHandshake = $0.phase else { return }
-            $0.phase = rustOAuthFixture ? .rustOAuthFixture : .verified(rustFixture: rustFixture)
+            $0.phase = rustOAuth.map(Phase.rustOAuth) ?? .verified(transport: transport)
         }
     }
 
     func prepare() -> XPCSessionMaterial.Offer? {
         state.withLock {
-            guard case .verified(let rustFixture) = $0.phase else { return nil }
-            let offer = PendingOffer(id: UUID(), key: Curve25519.KeyAgreement.PrivateKey(), rustFixture: rustFixture)
+            guard case .verified(let transport) = $0.phase else { return nil }
+            let offer = PendingOffer(id: UUID(), key: Curve25519.KeyAgreement.PrivateKey(), transport: transport)
             $0.phase = .offered(offer)
             return XPCSessionMaterial.Offer(id: offer.id, publicKey: offer.key.publicKey.rawRepresentation)
         }
@@ -74,7 +78,7 @@ final class XPCServiceSession: Sendable {
             guard case .offered(let offer) = $0.phase, offer.id == installation.offer else { return false }
             $0.phase = .closed   // A matching installation consumes the private key even on failure.
             guard let material = try? XPCSessionMaterial(installation: installation, privateKey: offer.key),
-                  (material.rustFixtureEndpoint != nil) == offer.rustFixture,
+                  material.transport == offer.transport,
                   (try? material.validate(at: now())) != nil
             else { return false }
             let generation = installation.generation
@@ -151,20 +155,20 @@ final class XPCServiceSession: Sendable {
     }
 
 #if RUST_BACKEND_BRIDGE || RUST_BACKEND_FIXTURE_APP
-    func checkRustOAuthFixture() throws {
-        try withCurrentRustOAuthFixture {}
+    func checkRustOAuth(_ route: OAuthRoute) throws {
+        try withCurrentRustOAuth(route) {}
     }
 
-    func withCurrentRustOAuthFixture<Value>(_ body: () -> Value) throws -> Value {
+    func withCurrentRustOAuth<Value>(_ route: OAuthRoute, _ body: () -> Value) throws -> Value {
         try state.withLock {
-            guard case .rustOAuthFixture = $0.phase else { throw CancellationError() }
+            guard case .rustOAuth(route) = $0.phase else { throw CancellationError() }
             return body()
         }
     }
 
-    func startRustOAuthFixtureTask(id: UUID, makeTask: () -> URLSessionDataTask) throws {
+    func startRustOAuthTask(route: OAuthRoute, id: UUID, makeTask: () -> URLSessionDataTask) throws {
         try state.withLock {
-            guard case .rustOAuthFixture = $0.phase else { throw CancellationError() }
+            guard case .rustOAuth(route) = $0.phase else { throw CancellationError() }
             let task = makeTask()
             $0.operations[id] = { task.cancel() }
             task.resume()

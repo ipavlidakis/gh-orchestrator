@@ -2,7 +2,7 @@ use super::super::dashboard::Input;
 use super::super::settings::Callbacks;
 use super::super::{Bridge, Command, INVALID, MAX_BODY, OK, Pending, PendingWork, STALE, Scope};
 use gh_rust_github_core::dashboard::DashboardGeneration;
-use gh_rust_github_core::reads::{Completion, Origin};
+use gh_rust_github_core::reads::Completion;
 use gh_rust_github_core::settings_catalog::response::FieldConversions;
 use gh_rust_github_core::viewer::{ViewerEndpoints, ViewerError};
 use std::sync::Arc;
@@ -45,7 +45,7 @@ impl Bridge {
             );
             return OK;
         }
-        let origin = Origin::new("http", "127.0.0.1", self.port);
+        let origin = self.origin.clone();
         let endpoints = ViewerEndpoints {
             rest_origin: origin.clone(),
             rest_base_path: String::new(),

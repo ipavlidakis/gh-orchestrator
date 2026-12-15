@@ -34,8 +34,7 @@ impl ResponseFields for Fields {
 }
 
 impl Runtime {
-    pub(super) fn new(incarnation: Id, clock: Timeline, port: u16) -> Self {
-        let origin = Origin::new("http", "127.0.0.1", Some(port));
+    pub(super) fn new(incarnation: Id, clock: Timeline, origin: Origin) -> Self {
         let endpoints = Endpoints {
             graphql_origin: origin.clone(),
             graphql_target: "/graphql".into(),

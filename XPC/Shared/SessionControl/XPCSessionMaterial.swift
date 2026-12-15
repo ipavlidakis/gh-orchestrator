@@ -3,11 +3,21 @@ import Foundation
 
 /// The private encrypted payload contains only the material needed to make an authenticated request.
 struct XPCSessionMaterial: Sendable {
+    enum Transport: Equatable, Sendable {
+        case swift, rustLoopback, rustGitHub
+    }
+
     let accessToken: String
     let tokenType: String
     let expiresAt: Date?
     var dashboardEngine: BackendXPCDashboardEngine = .swift
     var rustFixtureEndpoint: URL? = nil
+    var usesRustGitHub = false
+
+    var transport: Transport {
+        if usesRustGitHub { return .rustGitHub }
+        return rustFixtureEndpoint == nil ? .swift : .rustLoopback
+    }
 
     static let rustFixtureToken = "fixture-token"
 
@@ -38,6 +48,12 @@ struct XPCSessionMaterial: Sendable {
                 throw XPCSessionControlError.invalidCredential
             }
         }
+        if usesRustGitHub {
+            guard rustFixtureEndpoint == nil, dashboardEngine == .swift,
+                  tokenType == "Bearer", accessToken != Self.rustFixtureToken else {
+                throw XPCSessionControlError.invalidCredential
+            }
+        }
         if let expiresAt, !expiresAt.timeIntervalSinceReferenceDate.isFinite || expiresAt <= now {
             throw XPCSessionControlError.expired
         }
@@ -51,7 +67,7 @@ struct XPCSessionMaterial: Sendable {
 #endif
 #if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_HOSTED_FIXTURE || RUST_ACTIONS_WRITES_ROLLBACK_FIXTURE
         if let fixtureEndpoint {
-            guard BackendNativeProbeHTTPTransport.endpoint(fixtureEndpoint) != nil,
+            guard !usesRustGitHub, BackendNativeProbeHTTPTransport.endpoint(fixtureEndpoint) != nil,
                   "\(tokenType) \(accessToken)" == BackendNativeProbeHTTPTransport.authorization else {
                 throw XPCSessionControlError.invalidCredential
             }
@@ -103,6 +119,7 @@ struct XPCSessionMaterial: Sendable {
         self.init(accessToken: payload.accessToken, tokenType: payload.tokenType, expiresAt: payload.expiresAt)
         dashboardEngine = payload.dashboardEngine ?? .swift
         rustFixtureEndpoint = payload.rustFixtureEndpoint
+        usesRustGitHub = payload.usesRustGitHub == true
 #if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_HOSTED_FIXTURE || RUST_ACTIONS_WRITES_ROLLBACK_FIXTURE
         fixtureEndpoint = payload.fixtureEndpoint
 #endif
@@ -118,6 +135,7 @@ struct XPCSessionMaterial: Sendable {
         let expiresAt: Date?
         let dashboardEngine: BackendXPCDashboardEngine?
         let rustFixtureEndpoint: URL?
+        let usesRustGitHub: Bool?
 #if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_HOSTED_FIXTURE || RUST_ACTIONS_WRITES_ROLLBACK_FIXTURE
         let fixtureEndpoint: URL?
 #endif
@@ -128,6 +146,7 @@ struct XPCSessionMaterial: Sendable {
             expiresAt = material.expiresAt
             dashboardEngine = material.dashboardEngine == .swift ? nil : material.dashboardEngine
             rustFixtureEndpoint = material.rustFixtureEndpoint
+            usesRustGitHub = material.usesRustGitHub ? true : nil
 #if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_HOSTED_FIXTURE || RUST_ACTIONS_WRITES_ROLLBACK_FIXTURE
             fixtureEndpoint = material.fixtureEndpoint
 #endif

@@ -307,7 +307,7 @@ impl Bridge {
             *ledger = Some((generation, ViewerWrites::new(generation)));
         }
         let writes = &mut ledger.as_mut().expect("viewer generation").1;
-        let endpoints = endpoints(self.port);
+        let endpoints = endpoints(self.origin.clone());
         let (preflight, invalidated) = match operation {
             codec::Operation::File(file) => {
                 let result = writes.begin(file, context, &endpoints, &mut self.coordinator);
@@ -728,7 +728,7 @@ impl Bridge {
                 let next = read.finish(
                     completion,
                     context,
-                    &endpoints(self.port),
+                    &endpoints(self.origin.clone()),
                     &mut self.coordinator,
                     &platform,
                     &|id| platform.viewer_identity(id),
@@ -783,7 +783,7 @@ impl Bridge {
     }
 
     fn queue_viewer_post(&mut self, owner: Owner, mutation: Mutation, post: ViewerWritePost) {
-        let endpoints = endpoints(self.port);
+        let endpoints = endpoints(self.origin.clone());
         if post.command_id != owner.command
             || post.origin != endpoints.graphql_origin
             || post.target != endpoints.graphql_target
@@ -942,7 +942,7 @@ impl Bridge {
                 let result = submission.finish(
                     response,
                     context,
-                    &endpoints(self.port),
+                    &endpoints(self.origin.clone()),
                     &mut self.coordinator,
                     &callbacks.operation(owner.token),
                 );
@@ -960,7 +960,7 @@ impl Bridge {
                 let result = submission.finish(
                     response,
                     context,
-                    &endpoints(self.port),
+                    &endpoints(self.origin.clone()),
                     &mut self.coordinator,
                 );
                 self.finish(result.invalidated, command, false, Some(callbacks));
@@ -976,7 +976,7 @@ impl Bridge {
                 let result = submission.finish(
                     response,
                     context,
-                    &endpoints(self.port),
+                    &endpoints(self.origin.clone()),
                     &mut self.coordinator,
                 );
                 self.finish(result.invalidated, command, false, Some(callbacks));
@@ -1251,8 +1251,7 @@ impl Bridge {
     }
 }
 
-fn endpoints(port: Option<u16>) -> ViewerEndpoints {
-    let origin = Origin::new("http", "127.0.0.1", port);
+fn endpoints(origin: Origin) -> ViewerEndpoints {
     ViewerEndpoints {
         rest_origin: origin.clone(),
         rest_base_path: String::new(),

@@ -17,6 +17,9 @@ const READY: u32 = 5;
 const SESSION: u32 = 6;
 const FAILURE: u32 = 7;
 const INACTIVE: u32 = 8;
+const MAX_CLIENT_ID_BYTES: usize = 256;
+const MAX_SCOPE_BYTES: usize = 2_047;
+const MAX_SCOPES: usize = 32;
 
 #[derive(Default)]
 #[repr(C)]
@@ -74,6 +77,38 @@ pub extern "C" fn gh_oauth_fixture_create(version: u32, event_size: u32) -> *mut
     Attempt::new("rust-oauth-fixture", &["repo"])
         .map(|attempt| Box::into_raw(Box::new(attempt)))
         .unwrap_or(std::ptr::null_mut())
+}
+
+/// Copies the configured public OAuth inputs into a new device attempt.
+///
+/// # Safety
+/// Nonempty byte slices must point to readable buffers for this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gh_oauth_create_configured(
+    version: u32, event_size: u32, client_id: Bytes, scopes: Bytes,
+) -> *mut Attempt {
+    if version != VERSION || event_size as usize != size_of::<OAuthEvent>() {
+        return std::ptr::null_mut();
+    }
+    let configuration = unsafe {
+        client_id.view(MAX_CLIENT_ID_BYTES).zip(scopes.view(MAX_SCOPE_BYTES))
+    };
+    configuration.and_then(|(client_id, scopes)| configured_attempt(client_id, scopes))
+        .map_or(std::ptr::null_mut(), |attempt| Box::into_raw(Box::new(attempt)))
+}
+
+fn configured_attempt(client_id: &[u8], scopes: &[u8]) -> Option<Attempt> {
+    if client_id.is_empty() || !client_id.iter().all(u8::is_ascii_alphanumeric) {
+        return None;
+    }
+    let client_id = std::str::from_utf8(client_id).ok()?;
+    let scopes: Vec<_> = std::str::from_utf8(scopes).ok()?.split_ascii_whitespace().collect();
+    if scopes.len() > MAX_SCOPES || scopes.iter().any(|scope| {
+        !scope.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'_' | b'-'))
+    }) {
+        return None;
+    }
+    Attempt::new(client_id, &scopes).ok()
 }
 
 #[unsafe(no_mangle)]
@@ -190,4 +225,40 @@ fn milliseconds(deadline: Option<Duration>) -> u64 {
     deadline.map_or(u64::MAX, |value| {
         u64::try_from(value.as_millis()).unwrap_or(u64::MAX - 1).min(u64::MAX - 1)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn configured_oauth_emits_the_app_client_and_scopes_without_a_bearer() {
+        let version = VERSION;
+        let event_size = size_of::<OAuthEvent>() as u32;
+        fn bytes(value: &[u8]) -> Bytes {
+            Bytes { bytes: value.as_ptr(), count: value.len() as u32 }
+        }
+        for (client_id, scopes) in [
+            (b"".as_slice(), b"repo".as_slice()),
+            (b"client+injected=1".as_slice(), b"repo".as_slice()),
+            (b"fixtureClient".as_slice(), b"repo&client_id=other".as_slice()),
+            (b"fixtureClient".as_slice(), b"\xFF".as_slice()),
+        ] {
+            let handle = unsafe { gh_oauth_create_configured(version, event_size, bytes(client_id), bytes(scopes)) };
+            assert!(handle.is_null());
+        }
+        let handle = unsafe {
+            gh_oauth_create_configured(version, event_size, bytes(b"fixtureClient"), bytes(b"repo read:org repo"))
+        };
+        assert!(!handle.is_null());
+        let mut event = OAuthEvent::default();
+        let mut buffer = vec![0; BUFFER_SIZE];
+        let status = unsafe {
+            gh_oauth_fixture_step(handle, ADVANCE, 0, 0, 0, bytes(b""), &mut event, buffer.as_mut_ptr(), BUFFER_SIZE as u32)
+        };
+        unsafe { gh_oauth_fixture_destroy(handle) };
+        assert_eq!((status, event.tag, event.fourth, event.fifth), (OK, HTTP, 0, 0));
+        let length = (event.first + event.second + event.third) as usize;
+        assert_eq!(&buffer[..length], b"POST/login/device/codeclient_id=fixtureClient&scope=repo%20read%3Aorg");
+    }
 }

@@ -179,8 +179,7 @@ pub(super) struct Driver {
 }
 
 impl Driver {
-    pub fn new(port: u16) -> Self {
-        let origin = Origin::new("http", "127.0.0.1", Some(port));
+    pub fn new(origin: Origin) -> Self {
         Self {
             writes: ActionsWrites::default(),
             selections: VecDeque::new(),

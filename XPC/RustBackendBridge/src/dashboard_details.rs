@@ -29,8 +29,7 @@ struct Work {
 }
 
 impl Runtime {
-    pub(super) fn new(port: u16, maximum_job_pages: usize) -> Self {
-        let origin = Origin::new("http", "127.0.0.1", Some(port));
+    pub(super) fn new(origin: Origin, maximum_job_pages: usize) -> Self {
         Self {
             reads: DashboardDetails::new(DetailEndpoints {
                 rest_origin: origin.clone(),

@@ -2,27 +2,53 @@
 import Foundation
 import GitHubCore
 
-/// One loopback-only pre-auth driver for the negotiated signing-gated peer.
+/// Drives one pre-auth attempt on a dedicated signing-gated peer.
 actor RustOAuthFixture {
+    private enum Endpoint {
+        case loopback(UInt16), gitHub
+
+        func url(path: String) -> URL? {
+            switch self {
+            case .loopback(let port): return URL(string: "http://127.0.0.1:\(port)\(path)")
+            case .gitHub:
+                switch path {
+                case "/user": return RustBackendHTTPRoute.gitHubURL(target: path)
+                case "/login/device/code", "/login/oauth/access_token", "/login/device":
+                    return URL(string: "https://github.com" + path)
+                default: return nil
+                }
+            }
+        }
+
+        var activationURL: URL? {
+            switch self {
+            case .loopback: url(path: "/activate")
+            case .gitHub: url(path: "/login/device")
+            }
+        }
+    }
+
     private struct Active {
         let id: UUID
-        let port: UInt16
+        let endpoint: Endpoint
         let handle: Handle
         var request: UUID?
     }
 
     private let session: XPCServiceSession
+    private let route: XPCServiceSession.OAuthRoute
     private var active: Active?
     private var usedAttempts: Set<UUID> = []
     private var cancelledRequests: Set<UUID> = []
     private var closed = false
 
-    init(session: XPCServiceSession) {
+    init(session: XPCServiceSession, route: XPCServiceSession.OAuthRoute = .loopback) {
         self.session = session
+        self.route = route
     }
 
     func dispatch(_ request: BackendXPCRequest) async -> BackendXPCResult {
-        guard !closed, (try? session.checkRustOAuthFixture()) != nil else { return .failed(.disconnected) }
+        guard !closed, (try? session.checkRustOAuth(route)) != nil else { return .failed(.disconnected) }
         do {
             switch request.operation {
             case .cancel(let id):
@@ -57,12 +83,12 @@ actor RustOAuthFixture {
     private func perform(_ operation: BackendXPCRustOAuthOperation, request: UUID) async throws -> BackendXPCResult {
         switch operation {
         case .begin(let attempt, let port):
-            guard port > 0 else { throw BackendXPCFailure.invalidMessage }
-            guard usedAttempts.count < 16 else { throw BackendXPCFailure.capacityExceeded }
-            guard usedAttempts.insert(attempt).inserted else { throw BackendXPCFailure.alreadySubmitted }
-            guard let handle = Handle() else { throw BackendXPCFailure.unavailable }
-            retireCurrent()
-            active = Active(id: attempt, port: port, handle: handle)
+            guard route == .loopback, port > 0 else { throw BackendXPCFailure.invalidMessage }
+            try begin(attempt, endpoint: .loopback(port), handle: Handle())
+            return try await drive(attempt, request: request, command: GH_OAUTH_ADVANCE)
+        case .beginGitHub(let attempt, let clientID, let scopes):
+            guard route == .gitHub else { throw BackendXPCFailure.denied }
+            try begin(attempt, endpoint: .gitHub, handle: Handle(clientID: clientID, scopes: scopes))
             return try await drive(attempt, request: request, command: GH_OAUTH_ADVANCE)
         case .advance(let attempt):
             return try await drive(attempt, request: request, command: GH_OAUTH_ADVANCE)
@@ -79,33 +105,41 @@ actor RustOAuthFixture {
         }
     }
 
+    private func begin(_ attempt: UUID, endpoint: Endpoint, handle: @autoclosure () -> Handle?) throws {
+        guard usedAttempts.count < 16 else { throw BackendXPCFailure.capacityExceeded }
+        guard usedAttempts.insert(attempt).inserted else { throw BackendXPCFailure.alreadySubmitted }
+        guard let handle = handle() else { throw BackendXPCFailure.invalidMessage }
+        retireCurrent()
+        active = Active(id: attempt, endpoint: endpoint, handle: handle)
+    }
+
     private func drive(_ attempt: UUID, request id: UUID, command: Int) async throws -> BackendXPCResult {
         guard let current = active, current.id == attempt else { throw BackendXPCFailure.cancelled }
         guard current.request == nil else { throw BackendXPCFailure.alreadySubmitted }
         do {
             var event = try current.handle.step(command)
             if event.info.tag == GH_OAUTH_HTTP {
-                let request = try httpRequest(event, port: current.port)
+                let request = try httpRequest(event, endpoint: current.endpoint)
                 active?.request = id
                 let response = try await fetch(request, id: id)
-                try session.checkRustOAuthFixture()
+                try session.checkRustOAuth(route)
                 guard !closed, active?.id == attempt, active?.request == id else { throw CancellationError() }
                 active?.request = nil
                 event = try current.handle.step(GH_OAUTH_COMPLETE, ticket: event.info.ticket, response: response)
             }
-            return try result(event, port: current.port)
+            return try result(event, endpoint: current.endpoint)
         } catch {
             if active?.id == attempt { retireCurrent() }
             throw error
         }
     }
 
-    private func result(_ event: Event, port: UInt16) throws -> BackendXPCResult {
+    private func result(_ event: Event, endpoint: Endpoint) throws -> BackendXPCResult {
         let info = event.info
         let fields = event.fields
         switch Int(info.tag) {
         case GH_OAUTH_PROMPT:
-            guard let url = URL(string: fields[1]), url == endpoint(port: port, path: "/activate") else {
+            guard let url = URL(string: fields[1]), url == endpoint.activationURL else {
                 throw BackendXPCFailure.invalidMessage
             }
             return .rustOAuth(.prompt(code: fields[0], verificationURL: url))
@@ -142,7 +176,7 @@ actor RustOAuthFixture {
         }
     }
 
-    private func httpRequest(_ event: Event, port: UInt16) throws -> URLRequest {
+    private func httpRequest(_ event: Event, endpoint: Endpoint) throws -> URLRequest {
         let method = event.fields[0], path = event.fields[1]
         let form = event.fields[2], authorization = event.fields[3]
         switch (method, path) {
@@ -153,7 +187,9 @@ actor RustOAuthFixture {
         default:
             throw BackendXPCFailure.invalidMessage
         }
-        var request = URLRequest(url: endpoint(port: port, path: path))
+        guard let url = endpoint.url(path: path) else { throw BackendXPCFailure.invalidMessage }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        request.httpShouldHandleCookies = false
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if !form.isEmpty {
@@ -175,7 +211,7 @@ actor RustOAuthFixture {
             }
             let http = delegate.makeSession()
             do {
-                try gate.startRustOAuthFixtureTask(id: id) { http.dataTask(with: request) }
+                try gate.startRustOAuthTask(route: route, id: id) { http.dataTask(with: request) }
             } catch {
                 http.invalidateAndCancel()
                 continuation.resume(throwing: error)
@@ -187,11 +223,6 @@ actor RustOAuthFixture {
         let id = active?.request
         active = nil
         if let id { session.cancelRustOAuthFixtureTask(id) }
-    }
-
-    private func endpoint(port: UInt16, path: String) -> URL {
-        // Port is a UInt16 and path is one of the checked local fixture paths.
-        URL(string: "http://127.0.0.1:\(port)\(path)")!
     }
 
     private func expiration(_ deadline: UInt64, now: UInt64, wallTime: Date) -> Date? {
@@ -213,6 +244,24 @@ actor RustOAuthFixture {
             guard let pointer = gh_oauth_fixture_create(
                 UInt32(GH_OAUTH_FIXTURE_VERSION), UInt32(MemoryLayout<GHOAuthEvent>.size)
             ) else { return nil }
+            self.pointer = pointer
+        }
+
+        init?(clientID: String, scopes: [String]) {
+            guard clientID.utf8.count <= 256, scopes.count <= 32,
+                  scopes.allSatisfy({ !$0.isEmpty && $0.utf8.allSatisfy { $0 > 32 && $0 < 127 } }) else { return nil }
+            let scope = scopes.joined(separator: " ")
+            guard scope.utf8.count <= 2_047 else { return nil }
+            let pointer = Array(clientID.utf8).withUnsafeBufferPointer { client in
+                Array(scope.utf8).withUnsafeBufferPointer { scopes in
+                    gh_oauth_create_configured(
+                        UInt32(GH_OAUTH_FIXTURE_VERSION), UInt32(MemoryLayout<GHOAuthEvent>.size),
+                        GHBridgeBytes(bytes: client.baseAddress, count: UInt32(client.count)),
+                        GHBridgeBytes(bytes: scopes.baseAddress, count: UInt32(scopes.count))
+                    )
+                }
+            }
+            guard let pointer else { return nil }
             self.pointer = pointer
         }
 

@@ -105,9 +105,10 @@ actor BackendXPCServiceConnection {
 #endif
         guard !closed else { return nil }
         if fixtures.isEmpty || !enabled.isEmpty {
+            let loopback = !enabled.isDisjoint(with: BackendXPCCapability.rustFixtures.subtracting([.rustOAuthFixture]))
             session?.authorizeHandshake(
-                rustFixture: !enabled.isDisjoint(with: BackendXPCCapability.rustFixtures.subtracting([.rustOAuthFixture])),
-                rustOAuthFixture: enabled.contains(.rustOAuthFixture)
+                transport: loopback ? .rustLoopback : .swift,
+                rustOAuth: enabled.contains(.rustOAuthFixture) ? .loopback : nil
             )
         }
         negotiated = (chosen, enabled, seal)
@@ -139,7 +140,7 @@ actor BackendXPCServiceConnection {
         )
 #if RUST_BACKEND_BRIDGE
         if negotiated.capabilities.contains(.rustOAuthFixture), let session {
-            return try? session.withCurrentRustOAuthFixture {
+            return try? session.withCurrentRustOAuth(.loopback) {
                 encode(response, seal: negotiated.seal, request: request, capabilities: negotiated.capabilities)
             }
         }

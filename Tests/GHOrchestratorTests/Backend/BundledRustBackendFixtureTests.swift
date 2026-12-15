@@ -160,7 +160,7 @@ struct BundledRustBackendFixtureTests {
     private func verifyInvalidationWinsTaskStart(_ endpoint: URL) throws {
         let session = XPCServiceSession()
         let account = UUID()
-        session.authorizeHandshake(rustFixture: true)
+        session.authorizeHandshake(transport: .rustLoopback)
         let offer = try #require(session.prepare())
         var material = XPCSessionMaterial(accessToken: XPCSessionMaterial.rustFixtureToken, tokenType: "Bearer", expiresAt: nil)
         material.rustFixtureEndpoint = endpoint

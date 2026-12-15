@@ -20,7 +20,8 @@ final class RustBackendFixture {
         let connection: UUID
         let account: UUID
         let session: XPCServiceSession
-        let port: UInt16
+        let route: RustBackendHTTPRoute
+        var port: UInt16 { route.port }
         let scope: GHBridgeScope
         let mode: Mode
         let viewerFiles: Bool
@@ -118,6 +119,21 @@ final class RustBackendFixture {
         actionsWrites: Bool = false, viewerWrites: Bool = false, integrated: Bool = false
     ) -> Bool {
         guard let port = XPCSessionMaterial.rustFixturePort(endpoint) else { return false }
+        return install(connection: connection, account: account, session: session, route: .loopback(port),
+                       dashboard: dashboard, settings: settings, viewerFiles: viewerFiles, dashboardActions: dashboardActions,
+                       viewerActions: viewerActions, actionsLogs: actionsLogs, viewerConversation: viewerConversation,
+                       dashboardDetails: dashboardDetails, viewerFreshReads: viewerFreshReads, scheduler: scheduler,
+                       actionsWrites: actionsWrites, viewerWrites: viewerWrites, integrated: integrated)
+    }
+
+    func install(
+        connection: UUID, account: UUID, session: XPCServiceSession, route: RustBackendHTTPRoute,
+        dashboard: Bool, settings: Bool, viewerFiles: Bool, dashboardActions: Bool, viewerActions: Bool, actionsLogs: Bool,
+        viewerConversation: Bool, dashboardDetails: Bool, viewerFreshReads: Bool, scheduler: Bool,
+        actionsWrites: Bool, viewerWrites: Bool, integrated: Bool
+    ) -> Bool {
+        guard !route.usesGitHub || (integrated && viewerFiles && actionsLogs && dashboardDetails && viewerFreshReads
+                                   && actionsWrites && viewerWrites) else { return false }
         let scope = makeScope(account: account, connection: connection)
         let mode: Mode = if integrated { .integrated }
             else if scheduler { .scheduler }
@@ -136,8 +152,9 @@ final class RustBackendFixture {
         if dashboardDetails { flags |= UInt64(GH_BRIDGE_DASHBOARD_DETAILS_FIXTURE_FLAG) }
         if viewerFreshReads { flags |= UInt64(GH_BRIDGE_VIEWER_FRESH_READS_FIXTURE_FLAG) }
         if viewerWrites { flags |= UInt64(GH_BRIDGE_VIEWER_WRITES_FIXTURE_FLAG) }
+        if route.usesGitHub { flags |= UInt64(GH_BRIDGE_GITHUB_API_FLAG) }
         let instant: UInt64? = mode == .scheduler ? schedulerTime ?? 0 : nil
-        guard apply(GH_BRIDGE_INSTALL, scope: scope, token: mode.rawValue | flags, code: UInt32(port), instant: instant)
+        guard apply(GH_BRIDGE_INSTALL, scope: scope, token: mode.rawValue | flags, code: UInt32(route.port), instant: instant)
                 == GH_BRIDGE_OK else { return false }
         if mode.ownsSchedules {
             schedulerTime = instant
@@ -149,7 +166,7 @@ final class RustBackendFixture {
             clearViewerTransfers()
         }
         lease = Lease(
-            connection: connection, account: account, session: session, port: port, scope: scope, mode: mode,
+            connection: connection, account: account, session: session, route: route, scope: scope, mode: mode,
             viewerFiles: viewerFiles, actionsLogs: actionsLogs, dashboardDetails: dashboardDetails,
             viewerFreshReads: viewerFreshReads, actionsWrites: actionsWrites, viewerWrites: viewerWrites
         )
@@ -706,6 +723,8 @@ final class RustBackendFixture {
             }
             let endpoint: URL?
             switch lease.mode {
+            case .integrated where lease.route.usesGitHub:
+                endpoint = RustBackendHTTPRoute.gitHubReadTarget(target, post: isPost)
             case .integrated:
                 endpoint = target == "/user" && !isPost ? URL(string: "http://127.0.0.1:\(lease.port)/user") :
                     RustBackendSettingsHTTP.url(target: target, post: isPost, port: lease.port)
@@ -726,11 +745,11 @@ final class RustBackendFixture {
             case .dashboard: endpoint = target == "/graphql" ? URL(string: "http://127.0.0.1:\(lease.port)/graphql") : nil
             case .user: endpoint = target == "/user" ? URL(string: "http://127.0.0.1:\(lease.port)/user") : nil
             }
-            guard let url = endpoint ?? (lease.actionsWrites && !isPost
+            guard let url = endpoint ?? (!lease.route.usesGitHub && lease.actionsWrites && !isPost
                 ? RustBackendActionsWriteCodec.coordinatedURL(target: target, port: lease.port) : nil) else { throw BackendXPCFailure.unavailable }
             let payload = data.dropFirst(Int(event.value))
-            var request = URLRequest(url: url)
-            if lease.mode == .settings || lease.mode == .dashboardActions || lease.supportsViewerBinding {
+            var request = lease.route.usesGitHub ? RustBackendHTTPRoute.request(to: url) : URLRequest(url: url)
+            if !lease.route.usesGitHub && (lease.mode == .settings || lease.mode == .dashboardActions || lease.supportsViewerBinding) {
                 request.setValue("application/json", forHTTPHeaderField: "Accept")
             }
             switch Int(event.code) {
@@ -750,10 +769,7 @@ final class RustBackendFixture {
                 throw BackendXPCFailure.invalidMessage
             }
             try lease.session.startFixtureTask(generation: lease.account, id: registration) { material in
-                guard material.accessToken == XPCSessionMaterial.rustFixtureToken, material.tokenType == "Bearer" else {
-                    throw BackendXPCFailure.denied
-                }
-                request.setValue("\(material.tokenType) \(material.accessToken)", forHTTPHeaderField: "Authorization")
+                request.setValue(try lease.route.authorization(material), forHTTPHeaderField: "Authorization")
                 let task = http.dataTask(with: request)
                 if viewerMutation {
                     let status = apply(GH_BRIDGE_VIEWER_POST_STARTED, scope: lease.scope, token: token, closeOnFatal: false)
@@ -787,9 +803,9 @@ final class RustBackendFixture {
             guard effects.count + logEffects.count < lease.maximumEffects, event.value <= data.count,
                   let direct = RustBackendActionsWriteCodec.Direct(rawValue: event.code),
                   let target = String(data: data.prefix(Int(event.value)), encoding: .utf8),
-                  let request = direct.request(target: target, payload: data.dropFirst(Int(event.value)), port: lease.port)
+                  let request = direct.request(target: target, payload: data.dropFirst(Int(event.value)), route: lease.route)
             else { throw BackendXPCFailure.unavailable }
-            try direct.start(request, http: http, session: lease.session, account: lease.account, registration: registration) {
+            try direct.start(request, http: http, session: lease.session, account: lease.account, registration: registration, route: lease.route) {
                 let status = apply(GH_BRIDGE_ACTIONS_POST_STARTED, scope: lease.scope, token: token, closeOnFatal: false)
                 bridgeFatal = status == GH_BRIDGE_FATAL
                 guard status == GH_BRIDGE_OK else { throw BackendXPCFailure.cancelled }
@@ -809,7 +825,7 @@ final class RustBackendFixture {
         let connection = lease.connection
         let registration = UUID()
         guard let leg = RustBackendActionsLogCodec.Leg(rawValue: event.code), event.value == leg.limit else { return close() }
-        guard let request = RustBackendActionsLogCodec.request(leg: leg, bytes: data, port: lease.port) else {
+        guard let request = RustBackendActionsLogCodec.request(leg: leg, bytes: data, route: lease.route) else {
             rejectLogStart(event, scope: lease.scope, code: GH_BRIDGE_ACTIONS_LOG_HTTP_REJECTED_ROUTE)
             return
         }
@@ -817,12 +833,10 @@ final class RustBackendFixture {
             guard effects.count + logEffects.count < lease.maximumEffects else { throw BackendXPCFailure.capacityExceeded }
             let response = try URLSessionGitHubHTTPTransport.startBoundedActionsLogResponse(limit: leg.limit) { http in
                 try lease.session.startFixtureTask(generation: lease.account, id: registration) { material in
-                    guard material.accessToken == XPCSessionMaterial.rustFixtureToken, material.tokenType == "Bearer" else {
-                        throw BackendXPCFailure.denied
-                    }
+                    let authorization = try lease.route.authorization(material)
                     var outgoing = request
                     if leg == .api {
-                        outgoing.setValue("\(material.tokenType) \(material.accessToken)", forHTTPHeaderField: "Authorization")
+                        outgoing.setValue(authorization, forHTTPHeaderField: "Authorization")
                     }
                     return http.dataTask(with: outgoing)
                 }

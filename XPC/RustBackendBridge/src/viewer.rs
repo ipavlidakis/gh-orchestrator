@@ -2,7 +2,7 @@ use super::dashboard::Input;
 use super::settings::Callbacks;
 use super::{Bridge, Command, FULL, INVALID, MAX_PENDING, Mode, OK, Pending, PendingWork, STALE, Scope};
 use gh_rust_github_core::dashboard::{CatalogError, DashboardCatalog, DashboardGeneration, DashboardReference};
-use gh_rust_github_core::reads::{Clock, Completion, LimitKind, Origin, ReadCoordinator, ReadError, Transport};
+use gh_rust_github_core::reads::{Clock, Completion, LimitKind, ReadCoordinator, ReadError, Transport};
 use gh_rust_github_core::viewer::{
     DiffRevision, ViewerChecksAuthority, ViewerError, ViewerFilesEndpoints, ViewerFilesError, ViewerFilesSubscription,
     ViewerRead, ViewerReads, ViewerRequest,
@@ -192,7 +192,7 @@ impl Bridge {
         command: &Command,
     ) {
         let Some(bound) = self.viewer.as_mut() else { return };
-        let origin = Origin::new("http", "127.0.0.1", self.port);
+        let origin = self.origin.clone();
         let endpoints = ViewerFilesEndpoints {
             rest_origin: origin.clone(),
             rest_base_path: String::new(),
