@@ -160,7 +160,7 @@ extension GitHubClient {
         )
     }
 
-    private func fetchSearchPage(
+    func fetchSearchPage(
         _ search: PullRequestSearchQuery,
         client: URLSessionGitHubAPIClient,
         after cursor: String?,
@@ -182,7 +182,7 @@ extension GitHubClient {
         }
     }
 
-    private func snapshotRequestError(_ error: any Error) -> any Error {
+    func snapshotRequestError(_ error: any Error) -> any Error {
         if error is CancellationError { return error }
         if let error = error as? GitHubAPIClientError {
             if case .invalidResponse(let message) = error {
@@ -194,7 +194,7 @@ extension GitHubClient {
     }
 }
 
-private extension URLSessionGitHubAPIClient.GraphQLError {
+extension URLSessionGitHubAPIClient.GraphQLError {
     var forbiddenSearchRow: Int? {
         guard type == "FORBIDDEN", let path, path.count == 3,
               case .field("search") = path[0],

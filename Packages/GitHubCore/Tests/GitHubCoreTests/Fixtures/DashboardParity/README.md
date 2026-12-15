@@ -30,6 +30,8 @@ Each call describes the observed HTTP method and target (path and query), status
 
 Report wall-clock fixture latency separately in milliseconds. There is no latency budget for these scenarios. Quota contains the cumulative synthetic `used`, `remaining`, `limit`, `reset` and `resource` per reply. `graphql` counts fixture points and `core` counts fixture REST requests. Decoded byte counts cover the HTTP bodies supplied by the transport, before decoding into models. The fixture measures neither compressed network traffic nor live GitHub usage.
 
+On macOS, the cold and warm 100-row observations also include `wireDigests`, the per-page SHA-256 digests of the serialized GraphQL request body and decoded HTTP response body. Compare these across adapters to verify byte identity alongside the shared shape and byte-count checks.
+
 ## Coverage
 
 | Case | Expected behavior |

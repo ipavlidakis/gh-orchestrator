@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CryptoKit)
+import CryptoKit
+#endif
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
@@ -52,7 +55,8 @@ actor DashboardParityTransport: GitHubHTTPTransport {
         let payload = try request.httpBody.map { try JSONDecoder().decode(GraphQLRequest.self, from: $0) }
         calls.append(try Call(
             method: method, target: target, status: response.statusCode, decodedResponseBytes: data.count,
-            quota: DashboardParityFixture.Quota(response: response), query: payload?.query, variables: payload?.variables
+            quota: DashboardParityFixture.Quota(response: response), query: payload?.query, variables: payload?.variables,
+            wire: wireDigests(request: request.httpBody, response: data)
         ))
 
         // The adapter explicitly releases this reply even if the caller cancelled.
@@ -71,6 +75,28 @@ actor DashboardParityTransport: GitHubHTTPTransport {
         let quota: DashboardParityFixture.Quota
         let query: String?
         let variables: [String: Variable]?
+        let wire: WireDigests?
+
+        private enum CodingKeys: String, CodingKey {
+            case method, target, status, decodedResponseBytes, quota, query, variables
+        }
+    }
+
+    struct WireDigests: Encodable, Sendable {
+        let requestSHA256: String
+        let responseSHA256: String
+    }
+
+    private func wireDigests(request: Data?, response: Data) -> WireDigests? {
+        #if canImport(CryptoKit)
+        guard let request else { return nil }
+        func digest(_ data: Data) -> String {
+            SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        }
+        return WireDigests(requestSHA256: digest(request), responseSHA256: digest(response))
+        #else
+        return nil
+        #endif
     }
 
     private struct GraphQLRequest: Decodable {

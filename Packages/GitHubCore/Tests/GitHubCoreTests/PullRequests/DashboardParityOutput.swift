@@ -22,10 +22,13 @@ struct DashboardParityOutput: Encodable {
         try container.encode(calls, forKey: .calls)
         try container.encode(httpRequestCount, forKey: .httpRequestCount)
         try container.encode(decodedResponseBytes, forKey: .decodedResponseBytes)
+        if scenario == "observed-100-cold-warm" {
+            try container.encode(calls.compactMap(\.wire), forKey: .wireDigests)
+        }
     }
 
     private enum CodingKeys: String, CodingKey {
-        case version, scenario, step, result, elapsedMs, calls, httpRequestCount, decodedResponseBytes
+        case version, scenario, step, result, elapsedMs, calls, httpRequestCount, decodedResponseBytes, wireDigests
     }
 
     enum Result: Encodable, Sendable {

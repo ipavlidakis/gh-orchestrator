@@ -12,7 +12,12 @@ struct DashboardParityFixture: Decodable, Sendable {
     let scenarios: [Scenario]
 
     static func load() throws -> (Self, [String: Data]) {
+#if RUST_DASHBOARD_FIXTURE
+        let path = try #require(ProcessInfo.processInfo.environment["DASHBOARD_PARITY_FIXTURE_PATH"])
+        let directory = URL(fileURLWithPath: path, isDirectory: true)
+#else
         let directory = try #require(Bundle.module.resourceURL).appendingPathComponent("Fixtures/DashboardParity")
+#endif
         let scenarios = try Data(contentsOf: directory.appendingPathComponent("scenarios.json"))
         let fixture = try JSONDecoder().decode(Self.self, from: scenarios)
         try #require(fixture.version == 1)

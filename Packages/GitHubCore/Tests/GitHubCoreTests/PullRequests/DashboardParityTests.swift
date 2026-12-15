@@ -3,14 +3,27 @@ import GitHubCore
 import Testing
 
 struct DashboardParityTests {
+    private typealias Listing = @Sendable (GitHubClient, DashboardListingRequest) async throws -> DashboardListing
+
+#if RUST_DASHBOARD_FIXTURE
+    @Test
+    func rustBackendReplaysSharedFixture() async throws {
+        try await replaySuite { try await RustDashboardFixture.load($0, $1) }
+    }
+#else
     @Test
     func swiftBackendReplaysSharedFixture() async throws {
+        try await replaySuite { try await $0.loadDashboard($1) }
+    }
+#endif
+
+    private func replaySuite(listing: @escaping Listing) async throws {
         let (fixture, bodies) = try DashboardParityFixture.load()
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         let emitReport = ProcessInfo.processInfo.environment["DASHBOARD_PARITY_REPORT"] == "1"
         for scenario in fixture.scenarios {
-            let samples = try await replay(scenario, fixture: fixture, bodies: bodies)
+            let samples = try await replay(scenario, fixture: fixture, bodies: bodies, listing: listing)
             if emitReport {
                 for sample in samples {
                     print("DASHBOARD_PARITY \(String(decoding: try encoder.encode(sample), as: UTF8.self))")
@@ -20,7 +33,8 @@ struct DashboardParityTests {
     }
 
     private func replay(
-        _ scenario: DashboardParityFixture.Scenario, fixture: DashboardParityFixture, bodies: [String: Data]
+        _ scenario: DashboardParityFixture.Scenario, fixture: DashboardParityFixture, bodies: [String: Data],
+        listing: @escaping Listing
     ) async throws -> [DashboardParityOutput] {
         let transport = DashboardParityTransport(bodies: bodies)
         let credentials = SwitchingActionsCredentials()
@@ -52,7 +66,7 @@ struct DashboardParityTests {
             let start = ContinuousClock.now
             let result = try await perform(
                 step, request: request, limits: limits, rows: rows,
-                client: client, transport: transport, credentials: credentials
+                client: client, transport: transport, credentials: credentials, listing: listing
             )
             let elapsed = start.duration(to: .now).components
             if case .listing(let listing) = result { rows = listing.rows }
@@ -68,13 +82,13 @@ struct DashboardParityTests {
     private func perform(
         _ step: DashboardParityFixture.Step, request: DashboardListingRequest, limits: PullRequestSnapshotQueryLimits,
         rows: [DashboardListing.Row], client: GitHubClient, transport: DashboardParityTransport,
-        credentials: SwitchingActionsCredentials
+        credentials: SwitchingActionsCredentials, listing: @escaping Listing
     ) async throws -> DashboardParityOutput.Result {
         let pending = Task { () throws -> DashboardParityOutput.Result in
             do {
                 switch step.action {
                 case .list:
-                    return .listing(try await client.loadDashboard(request))
+                    return .listing(try await listing(client, request))
                 case .comments:
                     let row = try #require(rows.first { $0.id == step.address })
                     return .comments(try await client.loadDashboardReviewComments(for: row.revision, queryLimits: limits))

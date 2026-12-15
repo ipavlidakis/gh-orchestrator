@@ -96,8 +96,7 @@ struct BackendXPCServiceRuntime: BackendXPCFeatureRuntime {
         case .reviewRequested: .reviewRequested
         case .observed: .observedRepositories([])
         }
-        let listing = try await dashboardListing(client, .init(category: listingCategory, pageSize: 10))
-        return try await catalog.snapshot(listing, category: category, generation: generation)
+        return try await refresh(.init(category: listingCategory, pageSize: 10), category: category, generation: generation)
     }
 
     func retireAccount(_ account: UUID) async {
@@ -119,9 +118,15 @@ struct BackendXPCServiceRuntime: BackendXPCFeatureRuntime {
     func refresh(
         _ configuration: BackendXPCConfiguration, generation: BackendXPCGeneration
     ) async throws -> BackendXPCDashboardSnapshot {
+        try await refresh(configuration.dashboardRequest, category: configuration.category, generation: generation)
+    }
+
+    private func refresh(
+        _ request: DashboardListingRequest, category: BackendXPCDashboardCategory, generation: BackendXPCGeneration
+    ) async throws -> BackendXPCDashboardSnapshot {
         do {
-            let listing = try await dashboardListing(client, configuration.dashboardRequest)
-            return try await catalog.snapshot(listing, category: configuration.category, generation: generation)
+            let listing = try await dashboardListing(client, request)
+            return try await catalog.snapshot(listing, category: category, generation: generation)
         } catch let error as GitHubAPIClientError {
             throw BackendXPCGitHubFailure.shared(error) ?? .unavailable
         }
