@@ -171,8 +171,8 @@ final class BackendNativeProbe {
             try await firstPatch(in: viewer(in: controller))
             fields = ["files": 101]
         case "disconnect":
-            fields = try await disconnect()
-            BackendNativeProbeEvents.emit("useful", scenario: command, fields: fields)
+            try await disconnect(controller)
+            return false
         case "recover":
             fields = try await recover()
             BackendNativeProbeEvents.emit("useful", scenario: command, fields: fields)
@@ -249,20 +249,39 @@ final class BackendNativeProbe {
         }
     }
 
-    private func disconnect() async throws -> [String: any Sendable] {
-        guard let backend = connection else { return ["route": "inProcess"] }
+    private func disconnect(_ controller: AppController) async throws {
+        guard let backend = connection else {
+            BackendNativeProbeEvents.emit("useful", scenario: "disconnect", fields: ["route": "inProcess"])
+            BackendNativeProbeEvents.emit("complete", scenario: "disconnect", fields: ["route": "inProcess"])
+            return
+        }
         let before = try await backend.probePeer()
         let checkpoint = try await backend.status().checkpoint
-        let dashboard = BackendNativeProbeEvents.presentedDashboard
+        guard let dashboard = BackendNativeProbeEvents.presentedDashboard else { throw Failure.recoveryMismatch }
+        let cachedRows = rows(in: controller)
+        BackendNativeProbeEvents.reconnect("reconnectDisconnecting")
         await backend.disconnect()
+        BackendNativeProbeEvents.reconnect("reconnectDisconnected")
         let resumed = try await backend.status(after: checkpoint)
-        let after = try await backend.probePeer()
+        BackendNativeProbeEvents.reconnect("reconnectStatusChecked")
+        let after = try await backend.probePeer(reportReconnectCheck: true)
         guard resumed.delivery == .events([]), resumed.checkpoint == checkpoint,
               before.pid == after.pid, before.peer.incarnation == after.peer.incarnation,
               before.peer.connectionID != after.peer.connectionID, BackendNativeProbeEvents.presentedDashboard == dashboard
         else { throw Failure.recoveryMismatch }
         lastPeer = after.peer
-        return ["servicePID": after.pid, "incarnation": after.peer.incarnation.uuidString, "route": "resumed"]
+        let fields: [String: any Sendable] = [
+            "servicePID": after.pid, "incarnation": after.peer.incarnation.uuidString, "route": "resumed"
+        ]
+        BackendNativeProbeEvents.emit("useful", scenario: "disconnect", fields: fields)
+        BackendNativeProbeEvents.emit("complete", scenario: "disconnect", fields: fields)
+
+        // The historical markers measure the probe's status and peer checks. The dashboard
+        // independently consumes the retained checkpoint and can finish on either side of them.
+        try await wait { BackendNativeProbeEvents.hasResumedDashboard(on: after.peer, at: dashboard) }
+        guard cachedRows.count == 100, rows(in: controller) == cachedRows,
+              BackendNativeProbeEvents.presentedDashboard == dashboard else { throw Failure.recoveryMismatch }
+        BackendNativeProbeEvents.finishReconnect(rows: cachedRows.count)
     }
 
     private func recover() async throws -> [String: any Sendable] {

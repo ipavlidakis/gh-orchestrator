@@ -461,3 +461,10 @@ Run the formal `control` lane first with both arms on the same backend. Alternat
 | Memory | Sample per-PID physical footprint with `proc_pid_rusage` on a fixed cadence across the same windows. Keep per-process readings and report the sum at aligned idle and peak sample times. Label the peak as sampled and retain the interval. Report helper footprints too when the scenario launches them. |
 | IPC | Count messages and encoded envelope bytes by direction and phase at the app/service boundary, including the first snapshot and replay. Record the measurement boundary. NSXPC wire framing or out-of-line transport cost needs its own observation before it can be reported. In-process XPC traffic is zero. |
 | Build and package | Time isolated matching Release builds with `/usr/bin/time -p`. Use matching signed universal archives and packaging inputs. Count logical regular-file bytes in the app, report the embedded service size separately, and use `stat -f %z` for the DMG file. Run this later alongside #49's signed packaging gate. |
+
+### #80 Measure quiet reconnect boundaries
+
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
+- base: `1ddb1d3e4a38db076fc60fc6402a1b9b6ce783b5`
+- verification: Replay the retained #32 quiet-reconnect arms, then validate the acknowledgement, retained dashboard feed, and probe intervals in a short matched run on one hardened loopback bundle. Require zero HTTP, the same verified helper PID and incarnation, a new connection, and the same applied checkpoint and rows.

@@ -116,6 +116,9 @@ final class BackendXPCDashboardDriver: DashboardRefreshDriving {
             guard isCurrent(revision, dashboardScope: dashboardScope) else { return false }
             recoveringConnection = false
             onUpdate?(.serviceConnection(nil))
+#if BACKEND_NATIVE_PROBE
+            if change == .kept { BackendNativeProbeEvents.dashboardConsumerReady(feed: ObjectIdentifier(feed)) }
+#endif
             if case .changed = change,
                let checkpoint = await feed.checkpoint,
                case .dashboard(let snapshot) = await feed.snapshot,

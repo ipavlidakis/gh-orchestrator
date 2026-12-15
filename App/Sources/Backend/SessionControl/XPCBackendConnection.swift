@@ -81,6 +81,9 @@ actor XPCBackendConnection: XPCBackendRequesting {
         }.value
         try await broker.checkCurrent(current.receipt)
         try await client.observe(subscription.checkpoint, from: current.peer)
+#if BACKEND_NATIVE_PROBE
+        if checkpoint != nil { BackendNativeProbeEvents.reconnect("reconnectStatusVerified") }
+#endif
         return subscription
     }
 
@@ -295,12 +298,15 @@ actor XPCBackendConnection: XPCBackendRequesting {
     }
 
 #if BACKEND_NATIVE_PROBE
-    func probePeer() async throws -> (pid: Int32, peer: BackendXPCPeer) {
+    func probePeer(reportReconnectCheck: Bool = false) async throws -> (pid: Int32, peer: BackendXPCPeer) {
         let context = try await requestContext()
         let peer = context.session.peer
         guard let channel = try await client.channel(for: peer) as? BackendXPCMachConnection,
               channel.isCurrent, channel.physicalConnection.processIdentifier > 0 else {
             throw BackendXPCFailure.disconnected
+        }
+        if reportReconnectCheck {
+            BackendNativeProbeEvents.reconnect("reconnectPeerChecked", fields: ["connectionID": peer.connectionID.uuidString])
         }
         return (channel.physicalConnection.processIdentifier, peer)
     }

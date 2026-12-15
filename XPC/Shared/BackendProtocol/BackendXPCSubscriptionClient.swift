@@ -30,6 +30,9 @@ actor BackendXPCSubscriptionClient {
         let peer = try await ready()
         guard !closed else { throw BackendXPCFailure.cancelled }
         let delivery: BackendXPCDelivery
+#if BACKEND_NATIVE_PROBE
+        let previousPeer = active?.peer
+#endif
         if let active, active.peer == peer {
             delivery = try await next(active.id, after: replay.cursor, wait: wait, peer: peer)
         } else {
@@ -51,7 +54,17 @@ actor BackendXPCSubscriptionClient {
         guard outcome != .resyncRequired, let cursor = candidate.cursor else { throw BackendXPCFailure.invalidMessage }
         try await client.observe(cursor, from: peer)
         guard !closed else { throw BackendXPCFailure.cancelled }
+#if BACKEND_NATIVE_PROBE
+        let retainedDashboard = previousPeer?.incarnation == peer.incarnation
+            && previousPeer?.connectionID != peer.connectionID
+            && replay.cursor == cursor && delivery == .events([])
+#endif
         replay = candidate
+#if BACKEND_NATIVE_PROBE
+        if case .dashboard = replay.scope, retainedDashboard {
+            BackendNativeProbeEvents.dashboardResubscribed(feed: ObjectIdentifier(self), peer: peer, checkpoint: cursor)
+        }
+#endif
         return outcome
     }
 
