@@ -62,6 +62,9 @@ struct XPCVerifiedSessionConnection: Sendable {
                 ) { accepted in
 #if BACKEND_NATIVE_PROBE
                     BackendNativeProbeEvents.ipc("serviceToApp", "installSession", 1)
+                    if accepted {
+                        BackendNativeProbeEvents.reconnect("reconnectSessionAcknowledged", fields: ["connectionID": id.uuidString])
+                    }
 #endif
                     if accepted {
                         finish(.success(()))
