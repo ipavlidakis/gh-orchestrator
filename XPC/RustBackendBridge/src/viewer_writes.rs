@@ -9,12 +9,15 @@ use gh_rust_github_core::dashboard_details::DashboardScope;
 use gh_rust_github_core::reads::{
     Completion, Origin, Partition, ReadError, ReadKind, Subscription, TransportFailure,
 };
-use gh_rust_github_core::viewer::{ViewerComment, ViewerEndpoints, ViewerError, ViewerReadError};
+use gh_rust_github_core::viewer::{ViewerEndpoints, ViewerError, ViewerReadError};
 use gh_rust_github_core::viewer_writes::{
     CommentEditDispatch, CommentEditFailure, CommentEditNext, CommentEditOutcome,
     CommentEditPreflight, CommentEditReadback, CommentEditSubmission, FileViewedOutcome,
-    FileViewedPreflight, FileViewedPreflightError, FileViewedSubmission, ViewerWriteAdmissionError,
-    ViewerWritePost, ViewerWriteRejection, ViewerWriteScope, ViewerWrites,
+    FileViewedPreflight, FileViewedPreflightError, FileViewedSubmission, LifecycleDispatch,
+    LifecycleFailure, LifecycleNext, LifecycleOutcome, LifecyclePreflight, LifecycleReadback,
+    LifecycleSubmission, MergeDispatch, MergeFailure, MergeNext, MergeOutcome, MergePreflight,
+    MergeReadback, MergeSubmission, ViewerWriteAdmissionError, ViewerWritePost,
+    ViewerWriteRejection, ViewerWriteScope, ViewerWrites,
 };
 use std::sync::Arc;
 
@@ -32,6 +35,8 @@ const CAPACITY: u32 = 43;
 const UNAVAILABLE_COMMENT: u32 = 44;
 const STALE_COMMENT: u32 = 45;
 const EMPTY_COMMENT: u32 = 46;
+const STALE_LIFECYCLE: u32 = 47;
+const UNAVAILABLE_LIFECYCLE: u32 = 48;
 
 #[derive(Default)]
 pub(super) struct Driver {
@@ -66,6 +71,10 @@ enum Read {
     File(FileViewedPreflight),
     Edit(CommentEditPreflight),
     EditReadback(CommentEditReadback),
+    Lifecycle(LifecyclePreflight),
+    LifecycleReadback(LifecycleReadback),
+    Merge(MergePreflight),
+    MergeReadback(MergeReadback),
 }
 
 impl Read {
@@ -74,17 +83,26 @@ impl Read {
             Self::File(read) => read.subscription(),
             Self::Edit(read) => read.subscription(),
             Self::EditReadback(read) => read.subscription(),
+            Self::Lifecycle(read) => read.subscription(),
+            Self::LifecycleReadback(read) => read.subscription(),
+            Self::Merge(read) => read.subscription(),
+            Self::MergeReadback(read) => read.subscription(),
         }
     }
 
     fn after_start(&self) -> bool {
-        matches!(self, Self::EditReadback(_))
+        matches!(
+            self,
+            Self::EditReadback(_) | Self::LifecycleReadback(_) | Self::MergeReadback(_)
+        )
     }
 }
 
 enum Mutation {
     File(FileViewedSubmission),
     Edit(CommentEditSubmission),
+    Lifecycle(LifecycleSubmission),
+    Merge(MergeSubmission),
 }
 
 enum Failed {
@@ -126,6 +144,30 @@ impl From<CommentEditFailure> for Failed {
             CommentEditFailure::StaleComment => Self::Code(STALE_COMMENT),
             CommentEditFailure::Read(error) => Self::Read(error),
             CommentEditFailure::UnexpectedCompletion => Self::Code(8),
+        }
+    }
+}
+
+impl From<LifecycleFailure> for Failed {
+    fn from(error: LifecycleFailure) -> Self {
+        match error {
+            LifecycleFailure::Admission(error) => error.into(),
+            LifecycleFailure::StaleLifecycle => Self::Code(STALE_LIFECYCLE),
+            LifecycleFailure::UnavailableLifecycle => Self::Code(UNAVAILABLE_LIFECYCLE),
+            LifecycleFailure::Read(error) => Self::Read(error),
+            LifecycleFailure::UnexpectedCompletion => Self::Code(8),
+        }
+    }
+}
+
+impl From<MergeFailure> for Failed {
+    fn from(error: MergeFailure) -> Self {
+        match error {
+            MergeFailure::Admission(error) => error.into(),
+            MergeFailure::Read(error) => Self::Read(error),
+            MergeFailure::ReviewedRevisionChanged
+            | MergeFailure::Unavailable
+            | MergeFailure::UnexpectedCompletion => Self::Code(8),
         }
     }
 }
@@ -200,6 +242,21 @@ impl Bridge {
                     writes.begin_comment_edit(edit, context, &endpoints, &mut self.coordinator);
                 (
                     result.preflight.map(Read::Edit).map_err(Failed::from),
+                    result.invalidated,
+                )
+            }
+            codec::Operation::Lifecycle(lifecycle) => {
+                let result =
+                    writes.begin_lifecycle(lifecycle, context, &endpoints, &mut self.coordinator);
+                (
+                    result.preflight.map(Read::Lifecycle).map_err(Failed::from),
+                    result.invalidated,
+                )
+            }
+            codec::Operation::Merge(merge) => {
+                let result = writes.begin_merge(merge, context, &endpoints, &mut self.coordinator);
+                (
+                    result.preflight.map(Read::Merge).map_err(Failed::from),
                     result.invalidated,
                 )
             }
@@ -281,13 +338,47 @@ impl Bridge {
             ) {
                 Ok(CommentEditDispatch::Submitted(submission)) => Ok(Mutation::Edit(submission)),
                 Ok(CommentEditDispatch::AlreadyApplied(comment)) => {
-                    return self.viewer_write_comment(owner, comment, false);
+                    return self.viewer_write_payload(owner, codec::comment(&comment), false);
                 }
                 Err(error) => Err(error.into()),
             },
             Read::EditReadback(read) => {
                 let outcome = read.finish(completion, context, &mut self.coordinator, &platform);
                 return self.finish_viewer_edit(owner, command, outcome);
+            }
+            Read::Lifecycle(read) => match read.submit(
+                completion,
+                context,
+                &mut self.coordinator,
+                &platform,
+                |outgoing| post = Some(outgoing),
+            ) {
+                Ok(LifecycleDispatch::Submitted(submission)) => Ok(Mutation::Lifecycle(submission)),
+                Ok(LifecycleDispatch::AlreadyApplied(status)) => {
+                    return self.viewer_write_payload(owner, codec::lifecycle(&status), false);
+                }
+                Err(error) => Err(error.into()),
+            },
+            Read::LifecycleReadback(read) => {
+                let outcome = read.finish(completion, context, &mut self.coordinator, &platform);
+                return self.finish_viewer_lifecycle(owner, command, outcome);
+            }
+            Read::Merge(read) => match read.submit(
+                completion,
+                context,
+                &mut self.coordinator,
+                &platform,
+                |outgoing| post = Some(outgoing),
+            ) {
+                Ok(MergeDispatch::Submitted(submission)) => Ok(Mutation::Merge(submission)),
+                Ok(MergeDispatch::AlreadyApplied(update)) => {
+                    return self.viewer_write_payload(owner, codec::merge(&update), false);
+                }
+                Err(error) => Err(error.into()),
+            },
+            Read::MergeReadback(read) => {
+                let outcome = read.finish(completion, context, &mut self.coordinator, &platform);
+                return self.finish_viewer_merge(owner, command, outcome);
             }
         };
         match mutation {
@@ -466,6 +557,39 @@ impl Bridge {
                     }
                 }
             }
+            Mutation::Lifecycle(submission) => {
+                let result = submission.finish(
+                    response,
+                    context,
+                    &endpoints(self.port),
+                    &mut self.coordinator,
+                );
+                self.finish(result.invalidated, command, false, Some(callbacks));
+                match result.next {
+                    LifecycleNext::Finished(outcome) => {
+                        self.finish_viewer_lifecycle(owner, command, outcome)
+                    }
+                    LifecycleNext::Readback(readback) => self
+                        .queue_viewer_write(owner, Stage::Read(Read::LifecycleReadback(readback))),
+                }
+            }
+            Mutation::Merge(submission) => {
+                let result = submission.finish(
+                    response,
+                    context,
+                    &endpoints(self.port),
+                    &mut self.coordinator,
+                );
+                self.finish(result.invalidated, command, false, Some(callbacks));
+                match result.next {
+                    MergeNext::Finished(outcome) => {
+                        self.finish_viewer_merge(owner, command, outcome)
+                    }
+                    MergeNext::Readback(readback) => {
+                        self.queue_viewer_write(owner, Stage::Read(Read::MergeReadback(readback)))
+                    }
+                }
+            }
         }
         OK
     }
@@ -473,7 +597,7 @@ impl Bridge {
     fn finish_viewer_edit(&mut self, owner: Owner, command: &Command, outcome: CommentEditOutcome) {
         match outcome {
             CommentEditOutcome::Confirmed(comment) => {
-                self.viewer_write_comment(owner, comment, true)
+                self.viewer_write_payload(owner, codec::comment(&comment), true)
             }
             CommentEditOutcome::Rejected(error) => {
                 self.viewer_write_failure(owner, command, Failed::Rejected(error), false)
@@ -484,8 +608,41 @@ impl Bridge {
         }
     }
 
-    fn viewer_write_comment(&mut self, owner: Owner, comment: ViewerComment, submitted: bool) {
-        if let Some(bytes) = codec::comment(&comment) {
+    fn finish_viewer_lifecycle(
+        &mut self,
+        owner: Owner,
+        command: &Command,
+        outcome: LifecycleOutcome,
+    ) {
+        match outcome {
+            LifecycleOutcome::Confirmed(status) => {
+                self.viewer_write_payload(owner, codec::lifecycle(&status), true)
+            }
+            LifecycleOutcome::Rejected(error) => {
+                self.viewer_write_failure(owner, command, Failed::Rejected(error), false)
+            }
+            LifecycleOutcome::Uncertain { command_id } => {
+                self.viewer_write_uncertain(owner, command_id)
+            }
+        }
+    }
+
+    fn finish_viewer_merge(&mut self, owner: Owner, command: &Command, outcome: MergeOutcome) {
+        match outcome {
+            MergeOutcome::Confirmed(update) => {
+                self.viewer_write_payload(owner, codec::merge(&update), true)
+            }
+            MergeOutcome::Rejected(error) => {
+                self.viewer_write_failure(owner, command, Failed::Rejected(error), false)
+            }
+            MergeOutcome::Uncertain { command_id } => {
+                self.viewer_write_uncertain(owner, command_id)
+            }
+        }
+    }
+
+    fn viewer_write_payload(&mut self, owner: Owner, bytes: Option<Vec<u8>>, submitted: bool) {
+        if let Some(bytes) = bytes {
             self.emit_terminal(owner.scope, owner.token, 0, 0, bytes.into());
         } else {
             self.viewer_write_code(owner, if submitted { UNCERTAIN } else { 4 });
