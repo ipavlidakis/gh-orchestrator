@@ -52,6 +52,10 @@ struct BundledRustSchedulerFixtureTests {
         let account = status.checkpoint.generation.account
         let first = try await lane.client.ready()
         let initialAudit = try await lane.begin(peer: first, account: account)
+        if scenario == .steady, lane.arm == .rust {
+            try await checkInvalidPageSizes(change, status: status.checkpoint.generation, lane: lane, peer: first)
+            #expect(try await trace(endpoint)[0].isEmpty)
+        }
         try await lane.connection.configure(change)
         changes.acknowledge(change.id)
         let dashboard = await lane.connection.makeSubscription(for: .dashboard(Self.category))
@@ -212,6 +216,25 @@ struct BundledRustSchedulerFixtureTests {
             #expect(audit.swiftTimers == 0 && audit.swiftEntries == 0)
         }
         await dashboard.close()
+    }
+
+    private func checkInvalidPageSizes(
+        _ change: BackendXPCConfigurationChange, status: BackendXPCGeneration, lane: Lane, peer: BackendXPCPeer
+    ) async throws {
+        let configData = try JSONEncoder().encode(change.configuration)
+        var object = try #require(JSONSerialization.jsonObject(with: configData) as? [String: Any])
+        for pageSize in [-1, 0, 101, 256, Int.max] {
+            object["pageSize"] = pageSize
+            let raw = try JSONSerialization.data(withJSONObject: object)
+            let config = try JSONDecoder().decode(BackendXPCConfiguration.self, from: raw)
+            let invalid = BackendXPCConfigurationChange(
+                id: UUID(), dashboardScope: change.dashboardScope, notificationScope: change.notificationScope,
+                configuration: config, retiredNotificationScopes: []
+            )
+            await #expect(throws: BackendXPCFailure.invalidMessage) {
+                try await lane.client.send(.configure(invalid, generation: status), on: peer)
+            }
+        }
     }
 
     private func settings(_ trigger: RepositoryNotificationTrigger) -> AppSettings {

@@ -15,10 +15,13 @@ enum RustBackendSchedulerCodec {
         guard repositories.count <= 16, subscriptions.count <= 16, change.retiredNotificationScopes.count <= 96 else {
             throw BackendXPCFailure.capacityExceeded
         }
+        guard let pageSize = UInt8(exactly: config.pageSize), (1...100).contains(pageSize) else {
+            throw BackendXPCFailure.invalidMessage
+        }
         var bytes = Data()
         append(dashboard, to: &bytes)
         append(notifications, to: &bytes)
-        bytes.append(contentsOf: [RustBackendDashboardCodec.category(config.category), UInt8(config.pageSize)])
+        bytes.append(contentsOf: [RustBackendDashboardCodec.category(config.category), pageSize])
         RustBackendDashboardCodec.append(Int64(config.pollInterval), to: &bytes)
         bytes.append(UInt8(repositories.count))
         for repository in repositories {
@@ -76,11 +79,14 @@ enum RustBackendSchedulerCodec {
             .listing(generation, category), bytes: encodedRows, incarnation: incarnation
         ) else { throw BackendXPCFailure.invalidMessage }
 
-        let snapshot: BackendXPCDashboardSnapshot = switch status {
-        case 0: .loading(lastGood: listing.rows)
-        case 1: listing
-        case 2: .stale(lastGood: listing.rows, reason: failure == 403 ? .denied : .unavailable)
-        case 3: .throttled(lastGood: listing.rows, throttle: throttle!)
+        let snapshot: BackendXPCDashboardSnapshot
+        switch status {
+        case 0: snapshot = .loading(lastGood: listing.rows)
+        case 1: snapshot = listing
+        case 2: snapshot = .stale(lastGood: listing.rows, reason: failure == 403 ? .denied : .unavailable)
+        case 3:
+            guard let throttle else { throw BackendXPCFailure.invalidMessage }
+            snapshot = .throttled(lastGood: listing.rows, throttle: throttle)
         default: throw BackendXPCFailure.invalidMessage
         }
         return .init(
