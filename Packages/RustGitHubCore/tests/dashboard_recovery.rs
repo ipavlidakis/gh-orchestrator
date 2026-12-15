@@ -2,8 +2,8 @@ use gh_rust_github_core::dashboard::recovery::{Configuration, DashboardRecovery,
 use gh_rust_github_core::dashboard::{CatalogError, DashboardCategory, DashboardGeneration};
 use gh_rust_github_core::reads::{
     AttemptId, CacheHeaders, Clock, Completion, CredentialScope, LeaseId, LimitKind, Origin,
-    RateLimit, ReadCoordinator, ReadError, ReadKind, ReadPolicy, ReadRequest, ReadScope, Response,
-    SessionIdentity, Transport, Validator,
+    Partition, RateLimit, ReadCoordinator, ReadError, ReadKind, ReadPolicy, ReadRequest, ReadScope,
+    Response, SessionIdentity, Transport, Validator,
 };
 use gh_rust_github_core::scheduling::{
     Configuration as Cadence, Effect, Operation, Scheduler, Timeline,
@@ -203,6 +203,21 @@ impl Fixture {
         };
         self.start(operation);
         operation
+    }
+
+    fn refresh(
+        &mut self,
+        peer: CredentialScope,
+        generation: DashboardGeneration,
+        after_mutation: bool,
+    ) {
+        self.dashboard.refresh(
+            peer,
+            generation,
+            after_mutation,
+            &mut self.scheduler,
+            &mut self.reads,
+        );
     }
 
     fn wake(&mut self, time: u64) {
@@ -478,6 +493,7 @@ fn changed_scope_or_account_drops_interrupted_work_and_old_references() {
             .clone()
             .unwrap();
         fixture.manual();
+        fixture.refresh(FIRST, INITIAL, true);
         let held = fixture.response(1, 200, &listing("Old", Some("next")), None);
         assert!(fixture.detach().is_empty());
 
@@ -510,6 +526,7 @@ fn changed_scope_or_account_drops_interrupted_work_and_old_references() {
         assert_eq!(fixture.sends(), 3);
         fixture.reply(2, 200, &listing("New scope", None), None);
         assert_eq!(fixture.title(), "New scope");
+        assert_eq!(fixture.sends(), 3);
     }
 }
 
@@ -541,4 +558,209 @@ fn a_new_helper_starts_with_a_fresh_checkpoint_even_with_an_equivalent_account()
         Err(CatalogError::ExpiredReference)
     );
     assert_eq!(fresh.sends(), 1);
+}
+
+#[test]
+fn ordinary_overlap_coalesces_and_an_idle_confirmed_mutation_starts_one_listing() {
+    let mut fixture = Fixture::new();
+    fixture.seed();
+    let deadline = fixture.scheduler.deadline(Timeline::Dashboard);
+    fixture.refresh(FIRST, INITIAL, false);
+    fixture.refresh(FIRST, INITIAL, false);
+    fixture.refresh(FIRST, INITIAL, false);
+    fixture.reply(1, 200, &listing("Ordinary refresh", None), None);
+    assert_eq!(fixture.title(), "Ordinary refresh");
+    assert_eq!(fixture.sends(), 2);
+
+    fixture.refresh(FIRST, INITIAL, true);
+    fixture.refresh(FIRST, INITIAL, false);
+    fixture.reply(2, 200, &listing("After mutation", None), None);
+    assert_eq!(fixture.title(), "After mutation");
+    assert_eq!(fixture.sends(), 3);
+    assert_eq!(fixture.scheduler.deadline(Timeline::Dashboard), deadline);
+}
+
+#[test]
+fn overlapping_confirmed_mutations_queue_one_follow_on_without_publishing_the_older_result() {
+    let mut fixture = Fixture::new();
+    fixture.seed();
+    let original = fixture.dashboard.checkpoint().last_good.unwrap().clone();
+    let deadline = fixture.scheduler.deadline(Timeline::Dashboard);
+    fixture.refresh(FIRST, INITIAL, false);
+    let revision = fixture.dashboard.checkpoint().revision;
+    for _ in 0..3 {
+        fixture.refresh(FIRST, INITIAL, true);
+        fixture.refresh(FIRST, INITIAL, false);
+    }
+    assert_eq!(fixture.sends(), 2);
+    fixture.reply(1, 200, &listing("Old first page", Some("next")), None);
+    fixture.refresh(FIRST, INITIAL, true);
+    let terminal = fixture.response(2, 200, &listing("Old terminal", None), None);
+    assert_eq!(terminal.len(), 1);
+    fixture.apply(&terminal);
+    fixture.apply(&terminal);
+    assert_eq!(fixture.sends(), 4);
+    {
+        let wire = fixture.wire.borrow();
+        assert!(wire.sent[1].2 == wire.sent[3].2);
+        assert_eq!(wire.sent[3].1.lease(), Some(FIRST.lease));
+    }
+    let loading = fixture.dashboard.checkpoint();
+    assert_eq!(loading.revision, revision);
+    assert_eq!(loading.status, &Status::Loading);
+    assert_eq!(loading.last_good, Some(&original));
+    fixture.refresh(FIRST, INITIAL, false);
+    fixture.reply(3, 200, &listing("Confirmed changes", None), None);
+    assert_eq!(fixture.title(), "Confirmed changes");
+    assert_eq!(fixture.sends(), 4);
+    assert_eq!(fixture.dashboard.checkpoint().revision, revision + 1);
+    assert_eq!(fixture.scheduler.deadline(Timeline::Dashboard), deadline);
+}
+
+#[test]
+fn a_current_queued_mutation_survives_cancellation_or_failure_of_the_listing_it_superseded() {
+    for failure in [None, Some(502)] {
+        let mut fixture = Fixture::new();
+        fixture.seed();
+        let current = fixture.manual();
+        let revision = fixture.dashboard.checkpoint().revision;
+        fixture.refresh(FIRST, INITIAL, true);
+
+        if let Some(status) = failure {
+            fixture.reply(1, status, "", None);
+        } else {
+            let held = fixture.response(1, 200, &listing("Canceled page", Some("next")), None);
+            fixture.cancel(current);
+            assert_eq!(fixture.sends(), 2);
+            fixture.apply(&held);
+        }
+        assert_eq!(fixture.sends(), 3);
+        assert_eq!(fixture.dashboard.checkpoint().status, &Status::Loading);
+        assert_eq!(fixture.dashboard.checkpoint().revision, revision);
+        assert_eq!(fixture.title(), "Last good");
+        fixture.reply(2, 200, &listing("After mutation", None), None);
+        assert_eq!(fixture.title(), "After mutation");
+        assert_eq!(fixture.sends(), 3);
+    }
+}
+
+#[test]
+fn a_queued_mutation_still_obeys_coordinator_throttle_eligibility() {
+    let mut fixture = Fixture::new();
+    fixture.seed();
+    fixture.refresh(FIRST, INITIAL, false);
+    fixture.refresh(FIRST, INITIAL, true);
+    let limit = RateLimit {
+        kind: LimitKind::Primary,
+        status: 403,
+        resource: Some("graphql".into()),
+        retry_at: seconds(61),
+    };
+    fixture.reply(1, 403, "", Some(limit.clone()));
+    assert_eq!(fixture.sends(), 2);
+    assert_eq!(
+        fixture.dashboard.checkpoint().status,
+        &Status::Throttled(limit)
+    );
+    assert_eq!(fixture.title(), "Last good");
+    assert_eq!(
+        fixture.scheduler.deadline(Timeline::Dashboard),
+        Some(seconds(60))
+    );
+    fixture.wake(60);
+    assert_eq!(fixture.sends(), 2);
+    fixture.wake(120);
+    assert_eq!(fixture.sends(), 3);
+    fixture.reply(2, 200, &listing("After eligibility", None), None);
+    assert_eq!(fixture.title(), "After eligibility");
+}
+
+#[test]
+fn foreign_peer_generation_and_retired_read_scope_cannot_queue_or_start_extra_reads() {
+    let mut fixture = Fixture::new();
+    fixture.seed();
+    fixture.refresh(SECOND, INITIAL, true);
+    fixture.refresh(FIRST, CHANGED, true);
+    fixture.refresh(OTHER, REPLACED, true);
+    assert_eq!(fixture.sends(), 1);
+    fixture.refresh(FIRST, INITIAL, false);
+    fixture.refresh(SECOND, INITIAL, true);
+    fixture.refresh(FIRST, CHANGED, true);
+    fixture.refresh(
+        FIRST,
+        DashboardGeneration {
+            epoch: 0,
+            ..INITIAL
+        },
+        true,
+    );
+    fixture.reply(1, 200, &listing("Current listing", None), None);
+    assert_eq!(fixture.title(), "Current listing");
+    assert_eq!(fixture.sends(), 2);
+
+    fixture.refresh(FIRST, INITIAL, false);
+    fixture.refresh(FIRST, INITIAL, true);
+    let retired = fixture.reads.invalidate_partition(Partition::Authenticated);
+    assert_eq!(retired.len(), 1);
+    fixture.apply(&retired);
+    assert_eq!(fixture.sends(), 3);
+    assert_eq!(fixture.dashboard.checkpoint().status, &Status::Loading);
+    assert_eq!(fixture.title(), "Current listing");
+    fixture.refresh(FIRST, INITIAL, false);
+    fixture.reply(3, 200, &listing("New read scope", None), None);
+    assert_eq!(fixture.sends(), 4);
+    assert_eq!(fixture.title(), "New read scope");
+}
+
+#[test]
+fn the_interrupted_checkpoint_absorbs_a_mutation_refresh_during_peer_replacement() {
+    let mut fixture = Fixture::new();
+    fixture.seed();
+    fixture.refresh(FIRST, INITIAL, false);
+    fixture.refresh(FIRST, INITIAL, true);
+    let revision = fixture.dashboard.checkpoint().revision;
+    let held = fixture.response(1, 200, &listing("Held", Some("next")), None);
+    assert!(fixture.detach().is_empty());
+    fixture.install(SECOND);
+    fixture.refresh(SECOND, INITIAL, true);
+    fixture.unchanged_settings();
+    fixture.refresh(SECOND, INITIAL, true);
+    fixture.wake(60);
+    assert_eq!(fixture.sends(), 2);
+
+    fixture.apply(&held);
+    fixture.apply(&held);
+    assert_eq!(fixture.sends(), 3);
+    assert_eq!(fixture.dashboard.checkpoint().revision, revision);
+    assert_eq!(fixture.title(), "Last good");
+    assert_eq!(fixture.wire.borrow().sent[2].1.lease(), Some(SECOND.lease));
+    fixture.reply(2, 200, &listing("Resumed", None), None);
+    assert_eq!(fixture.sends(), 3);
+    assert_eq!(fixture.title(), "Resumed");
+    assert_eq!(
+        fixture.scheduler.deadline(Timeline::Dashboard),
+        Some(seconds(120))
+    );
+}
+
+#[test]
+fn a_mutation_confirmed_during_the_resumed_listing_queues_a_new_follow_on() {
+    let mut fixture = Fixture::new();
+    fixture.seed();
+    fixture.refresh(FIRST, INITIAL, false);
+    let retired = fixture.detach();
+    fixture.apply(&retired);
+    fixture.install(SECOND);
+    fixture.unchanged_settings();
+    assert_eq!(fixture.sends(), 3);
+    let revision = fixture.dashboard.checkpoint().revision;
+
+    fixture.refresh(SECOND, INITIAL, true);
+    fixture.reply(2, 200, &listing("Resumed before mutation", None), None);
+    assert_eq!(fixture.sends(), 4);
+    assert_eq!(fixture.dashboard.checkpoint().revision, revision);
+    assert_eq!(fixture.title(), "Last good");
+    fixture.reply(3, 200, &listing("Mutated after resume", None), None);
+    assert_eq!(fixture.title(), "Mutated after resume");
+    assert_eq!(fixture.sends(), 4);
 }

@@ -456,6 +456,16 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - verification: Pinned Rust 1.91.1 debug and release each passed 218 cases with `--frozen --offline --jobs 1` on arm64, including [seven recovery fixtures](Packages/RustGitHubCore/tests/dashboard_recovery.rs). Scoped formatting and whitespace checks passed. Fixtures count actual fake-transport requests and cover last-good rows, throttle eligibility, zero-HTTP healthy reconnect, both configure/drain orderings, repeated disconnect, explicit cancellation, and scope, account and helper replacement. AI Butler run `other-cbe2dfbb12b51d87` retains staged test tree `7393518599f8745c793a1e4a1bc3ae767c6ced6a`, source digests and logs. The offline slot ran 18:30:19–18:31:14 UTC and released at 18:31:22 UTC.
 - remaining #102 gates: Queued post-mutation refresh and signed sole-scheduler integration remain. Verify dashboard and notification recovery through the existing wire, exact Swift traffic during wake and reconnect, and post-authorization suppression with fake delivery.
 
+### #102 Coalesce post-mutation dashboard refreshes offline
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- base: `04306b333e15d8121294b9769beb8978a07c7b0e`, tree `bb0e8be7972c489531ab7101dbcf17353dbb1bb8`
+- scope: [Dashboard refresh](Packages/RustGitHubCore/src/dashboard/recovery.rs#L192) keeps ordinary coalescing and queues a single follow-on for confirmed mutations during the current listing. It suppresses the older terminal, retaining the loading revision and last-good rows. The existing scheduler admits the follow-on without moving its deadline, and the coordinator still controls HTTP eligibility.
+- Swift reference: [BackendXPCState](XPC/Shared/BackendProtocol/BackendXPCState.swift#L1114) sets one `refreshAfterCurrent` marker on overlap, consumes it when the listing drains, and suppresses the superseded terminal. An explicit cancellation of the current listing still drains into an already accepted mutation refresh while the scope and peer remain current. An eligible interrupted listing takes precedence over that follow-on; the [Swift lifecycle fixture](Tests/GHOrchestratorTests/Backend/BackendXPCSettingsLifecycleTests.swift#L799) pins the single resumed read across those triggers. Retired generations, leases and coordinator scopes discard the queued work.
+- verification: Pinned Rust 1.91.1 debug and release each passed 225 cases with `--frozen --offline --jobs 1` on arm64, including all 14 recovery cases and [seven new post-mutation fixtures](Packages/RustGitHubCore/tests/dashboard_recovery.rs). Scoped formatting and whitespace checks passed. AI Butler run `other-cbe2dfbb12b51d87` retains staged test tree `1f31ecd9fb3628ed8485a93368cc7e45fe6f3d80`, source digests and logs. The offline slot ran 18:41:06–18:41:56 UTC and released at 18:42:08 UTC.
+- remaining #102 gates: Signed sole-scheduler runtime and wire integration, exact Swift traffic during wake and reconnect, and fake delivery with post-authorization suppression.
+
 ### #45 Move authenticated refresh scheduling and notification state into the Swift backend
 
 - status: `done`
