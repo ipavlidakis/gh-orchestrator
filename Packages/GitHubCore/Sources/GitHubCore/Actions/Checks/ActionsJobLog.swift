@@ -9,4 +9,10 @@ public struct ActionsJobLog: Codable, Equatable, Sendable {
     public let text: String
     public let truncation: Truncation?
     public var isTruncated: Bool { truncation != nil }
+
+    /// Copies the transient preview produced by an independent backend.
+    public init(text: String, truncation: Truncation?) {
+        self.text = text
+        self.truncation = truncation
+    }
 }

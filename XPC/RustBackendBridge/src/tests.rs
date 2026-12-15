@@ -72,8 +72,12 @@ unsafe extern "C" fn settings_conversion(
     _: *mut std::ffi::c_void, _: u64, tag: u32, first: Bytes, second: Bytes,
     _output: *mut u8, _capacity: u32, result: *mut settings::PlatformResult,
 ) -> u32 {
-    if tag != 3 { return INVALID; }
     let first = unsafe { first.view(MAX_BODY).unwrap() };
+    if tag == 1 && first == b"2026-10-10T00:00:00.123Z" {
+        unsafe { result.write(settings::PlatformResult { value: 1_791_590_400, nanos: 123_000_000, count: 0 }); }
+        return OK;
+    }
+    if tag != 3 { return INVALID; }
     let second = unsafe { second.view(MAX_BODY).unwrap() };
     let order = match first.cmp(second) { std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1 };
     unsafe { result.write(settings::PlatformResult { value: order, nanos: 0, count: 0 }); }
@@ -81,9 +85,15 @@ unsafe extern "C" fn settings_conversion(
 }
 
 fn settings_command(fixture: &Fixture, scope: Scope, tag: u32, token: u64, code: u32, body: &[u8]) -> u32 {
+    settings_command_with_headers(fixture, scope, tag, token, code, &[], body)
+}
+
+fn settings_command_with_headers(
+    fixture: &Fixture, scope: Scope, tag: u32, token: u64, code: u32, headers: &[u8], body: &[u8],
+) -> u32 {
     let command = Command {
         scope, token, instant_ms: 0, unix_ms: 0, tag, code,
-        headers: Bytes { bytes: std::ptr::null(), count: 0 },
+        headers: Bytes { bytes: headers.as_ptr(), count: headers.len() as u32 },
         body: Bytes { bytes: body.as_ptr(), count: body.len() as u32 },
     };
     unsafe { gh_bridge_apply_with_settings(fixture.handle, &command, Some(settings_conversion), std::ptr::null_mut()) }
@@ -477,37 +487,37 @@ fn viewer_files_uses_retained_reference_and_cancelled_revision_cannot_publish_st
     assert_eq!((fixture.state().entered, fixture.state().attempts, fixture.state().terminal), (4, 4, 4));
 }
 
-#[test]
-fn actions_tag_requires_the_exclusive_mode_and_a_live_dashboard_occurrence() {
+fn actions_reference(fixture: &Fixture) -> Vec<u8> {
     use gh_rust_github_core::dashboard::DashboardCategory;
 
-    fn reference(fixture: &Fixture) -> Vec<u8> {
-        let listing = dashboard_listing("fixture/project");
-        let send = |tag, token, code, body: &[u8]| settings_command(fixture, fixture.scope, tag, token, code, body);
-        assert_eq!(send(11, 1, 0, &listing), OK);
-        let (attempt, _) = fixture.next().unwrap();
-        let body = br#"{"data":{"search":{"issueCount":1,"pageInfo":{"hasNextPage":false},"nodes":[{"__typename":"PullRequest","repository":{"nameWithOwner":"fixture/project"},"number":1,"title":"Fixture","url":"https://github.com/fixture/project/pull/1","isDraft":false,"updatedAt":"2026-10-10T00:00:00Z","headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}}}"#;
-        assert_eq!(send(7, attempt.token, 200, body), OK);
-        assert_eq!(fixture.next().unwrap().0.code, 0);
-        let bridge = unsafe { &*fixture.handle };
-        let row = &bridge.dashboard.last_good(DashboardCategory::Observed).unwrap().rows[0];
-        let reference = row.reference.as_ref().unwrap();
-        let mut bytes = listing[..24].to_vec();
-        bytes.extend(reference.incarnation.to_be_bytes());
-        bytes.extend(reference.generation.account.0.to_be_bytes());
-        bytes.extend(&listing[..24]);
-        bytes.push(2);
-        bytes.extend(reference.id.to_be_bytes());
-        dashboard::text(&mut bytes, "fixture").unwrap();
-        dashboard::text(&mut bytes, "project").unwrap();
-        bytes.extend(1i64.to_be_bytes());
-        dashboard::text(&mut bytes, &reference.head).unwrap();
-        bytes.extend(99i64.to_be_bytes());
-        bytes
-    }
+    let listing = dashboard_listing("fixture/project");
+    let send = |tag, token, code, body: &[u8]| settings_command(fixture, fixture.scope, tag, token, code, body);
+    assert_eq!(send(11, 1, 0, &listing), OK);
+    let (attempt, _) = fixture.next().unwrap();
+    let body = br#"{"data":{"search":{"issueCount":1,"pageInfo":{"hasNextPage":false},"nodes":[{"__typename":"PullRequest","repository":{"nameWithOwner":"fixture/project"},"number":1,"title":"Fixture","url":"https://github.com/fixture/project/pull/1","isDraft":false,"updatedAt":"2026-10-10T00:00:00Z","headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}}}"#;
+    assert_eq!(send(7, attempt.token, 200, body), OK);
+    assert_eq!(fixture.next().unwrap().0.code, 0);
+    let bridge = unsafe { &*fixture.handle };
+    let row = &bridge.dashboard.last_good(DashboardCategory::Observed).unwrap().rows[0];
+    let reference = row.reference.as_ref().unwrap();
+    let mut bytes = listing[..24].to_vec();
+    bytes.extend(reference.incarnation.to_be_bytes());
+    bytes.extend(reference.generation.account.0.to_be_bytes());
+    bytes.extend(&listing[..24]);
+    bytes.push(2);
+    bytes.extend(reference.id.to_be_bytes());
+    dashboard::text(&mut bytes, "fixture").unwrap();
+    dashboard::text(&mut bytes, "project").unwrap();
+    bytes.extend(1i64.to_be_bytes());
+    dashboard::text(&mut bytes, &reference.head).unwrap();
+    bytes.extend(99i64.to_be_bytes());
+    bytes
+}
 
+#[test]
+fn actions_tag_requires_the_exclusive_mode_and_a_live_dashboard_occurrence() {
     let dashboard = Fixture::with_mode(1);
-    let valid = reference(&dashboard);
+    let valid = actions_reference(&dashboard);
     assert_eq!(settings_command(&dashboard, dashboard.scope, 15, 2, 0, &valid), INVALID);
     assert_eq!(settings_command(&dashboard, dashboard.scope, 1, 3, 54321, &[]), INVALID);
     assert!(dashboard.next().is_none());
@@ -520,7 +530,7 @@ fn actions_tag_requires_the_exclusive_mode_and_a_live_dashboard_occurrence() {
     assert_eq!(fixture.send(1, 3, 54321, &[], &[], 0), INVALID);
     let send = |tag, token, code, body: &[u8]| settings_command(&fixture, scope, tag, token, code, body);
     assert_eq!(send(1, 3, 54321, &[]), OK);
-    let input = reference(&fixture);
+    let input = actions_reference(&fixture);
     assert_eq!(send(14, 2, 0, &input), INVALID);
     assert_eq!(send(15, 2, 0, &input[..input.len() - 1]), INVALID);
     assert_eq!(send(15, 2, 0, &input), OK);
@@ -573,4 +583,82 @@ fn viewer_actions_mode_rejects_an_unbound_checks_occurrence_without_http() {
     assert_eq!((terminal.tag, terminal.token, terminal.code), (3, 2, 10));
     assert!(bytes.is_empty() && fixture.next().is_none());
     assert_eq!(fixture.state().attempts, 0);
+}
+
+#[test]
+fn actions_log_gate_requires_opt_in_and_the_original_scoped_selection() {
+    fn fixture() -> Fixture {
+        let id = |low| Id { high: 0, low };
+        let scope = Scope { runtime: id(1), account: id(2), lease: id(3) };
+        let handle = gh_bridge_create(2, size_of::<Command>() as u32, size_of::<Event>() as u32, scope.runtime);
+        assert!(!handle.is_null());
+        Fixture { handle, scope }
+    }
+
+    let denied = fixture();
+    let deny = |tag, token, code, body: &[u8]| settings_command(&denied, denied.scope, tag, token, code, body);
+    assert_eq!(deny(1, logs::INSTALL_FLAG | 1, 54321, &[]), INVALID);
+    assert_eq!(deny(1, 3, 54321, &[]), OK);
+    assert_eq!(deny(1, logs::INSTALL_FLAG | 3, 54321, &[]), INVALID);
+    assert_eq!(deny(logs::SUBMIT, 1, 0, &[0; 32]), INVALID);
+    assert_eq!(deny(logs::COMPLETE, 1, 0, &[]), INVALID);
+    assert!(denied.next().is_none());
+
+    let bridge = fixture();
+    let scope = bridge.scope;
+    let send = |tag, token, code, body: &[u8]| settings_command(&bridge, scope, tag, token, code, body);
+    assert_eq!(send(1, logs::INSTALL_FLAG | 3, 54321, &[]), OK);
+    let mut reference = actions_reference(&bridge);
+    reference.truncate(reference.len() - 8);
+    reference.extend(50i64.to_be_bytes());
+    assert_eq!(send(15, 2, 1, &reference), OK);
+    let (job, _) = bridge.next().unwrap();
+    assert_eq!(send(7, job.token, 200, br#"{"id":50,"run_id":99,"run_attempt":2,"head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","status":"completed","conclusion":"failure"}"#), OK);
+    let (run, _) = bridge.next().unwrap();
+    assert_eq!(send(7, run.token, 200, br#"{"id":99,"run_attempt":4,"head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","status":"completed","conclusion":"failure","created_at":"2026-10-10T00:00:00.123Z"}"#), OK);
+    let (permission, _) = bridge.next().unwrap();
+    assert_eq!(send(7, permission.token, 200, br#"{"data":{"repository":{"pullRequest":{"headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","repository":{"viewerPermission":"READ"}}}}}"#), OK);
+    let (details, _) = bridge.next().unwrap();
+    assert_eq!((details.tag, details.code, details.value), (3, 0, 2));
+    assert!(bridge.next().is_none());
+    assert_eq!(bridge.state().attempts, 4);
+
+    let mut ticket = reference[..24].to_vec();
+    ticket.extend(details.value.to_be_bytes());
+    let mut forged = ticket.clone();
+    forged[0] ^= 0xff;
+    assert_eq!(send(logs::SUBMIT, 3, 0, &forged), OK);
+    assert_eq!(bridge.next().unwrap().0.code, 10);
+    assert_eq!(send(logs::SUBMIT, 4, 0, &ticket), OK);
+    let (api, target) = bridge.next().unwrap();
+    assert_eq!((api.tag, api.code, api.value), (logs::START, 0, 0));
+    assert_eq!(&target, b"/repos/fixture/project/actions/jobs/50/logs");
+
+    let location = "https://results-receiver.actions.githubusercontent.com/rust-log/plain?sig=fixture%2Bexact%3D";
+    let mut headers = vec![0, 1];
+    dashboard::text(&mut headers, location).unwrap();
+    headers.push(0);
+    assert_eq!(settings_command_with_headers(&bridge, scope, logs::COMPLETE, api.token, 302, &headers, b"unexpected body"), INVALID);
+    assert_eq!(settings_command_with_headers(&bridge, scope, logs::COMPLETE, api.token, 302, &headers, &[]), OK);
+    let (storage, target) = bridge.next().unwrap();
+    assert_eq!((storage.tag, storage.code, storage.value), (logs::START, 1, 65_536));
+    assert_eq!(target, location.as_bytes());
+    assert_eq!(send(logs::COMPLETE, api.token, 0, &[]), STALE);
+    assert_eq!(settings_command_with_headers(&bridge, scope, logs::COMPLETE, storage.token, 200, &[0, 0, 0], b"job preview\n"), OK);
+    let (end, preview) = bridge.next().unwrap();
+    assert_eq!((end.tag, end.token, end.code), (3, 4, 0));
+    assert_eq!(&preview, b"\x00job preview\n");
+
+    assert_eq!(send(logs::SUBMIT, 5, 0, &ticket), OK);
+    let (held, _) = bridge.next().unwrap();
+    assert_eq!(send(logs::SUBMIT, 0, 1, &[]), OK);
+    let (abort, _) = bridge.next().unwrap();
+    assert_eq!((abort.tag, abort.token), (2, held.token));
+    let (cancelled, _) = bridge.next().unwrap();
+    assert_eq!((cancelled.tag, cancelled.token, cancelled.code), (3, 5, 1));
+    assert_eq!(settings_command_with_headers(&bridge, scope, logs::COMPLETE, held.token, 302, &headers, &[]), STALE);
+    assert_eq!(send(logs::SUBMIT, 6, 0, &ticket), OK);
+    assert_eq!(bridge.next().unwrap().0.code, 10);
+    assert!(bridge.next().is_none());
+    assert_eq!(bridge.state().attempts, 7);
 }

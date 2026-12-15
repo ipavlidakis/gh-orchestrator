@@ -8,6 +8,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import rust_backend_actions_fixture as actions
+import rust_backend_actions_log_fixture as actions_log
 import rust_backend_dashboard_fixture as dashboard
 import rust_backend_settings_fixture as settings
 import rust_backend_viewer_fixture as viewer
@@ -44,12 +45,15 @@ class FixtureServer(ThreadingHTTPServer):
         settings.configure(self)
         viewer.configure(self)
         actions.configure(self)
+        actions_log.configure(self)
         viewer_actions.configure(self)
 
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path == viewer_actions.TRACE:
+        if actions_log.handles(self.path):
+            actions_log.get(self, Gate)
+        elif self.path == viewer_actions.TRACE:
             viewer_actions.trace(self)
         elif actions.handles(self.path):
             actions.get(self, Gate)

@@ -20,7 +20,7 @@ const HTTP_STATUS: u32 = 19;
 const CHANGED_HEAD: u32 = 20;
 
 pub(super) struct Runtime {
-    reads: ActionsReads,
+    pub(super) reads: ActionsReads,
     work: Option<Work>,
 }
 
@@ -187,6 +187,7 @@ impl Bridge {
         };
         let work = actions.work.take().unwrap();
         debug_assert_eq!(terminal.id, work.id);
+        let job_log = terminal.job_log_selection().cloned();
         match terminal.result {
             Ok(result) => {
                 let now = UNIX_EPOCH + Duration::from_millis(command.unix_ms);
@@ -194,13 +195,20 @@ impl Bridge {
                     Some(bytes) => (0, bytes.into()),
                     None => (4, Arc::from([])),
                 };
-                self.emit_terminal(work.scope, work.token, code, 0, payload);
+                let mut selection = 0;
+                if code == 0 {
+                    if let (Some(logs), Some(job)) = (&mut self.logs, job_log) {
+                        logs.issue(work.token, work.scope, work.generation, job);
+                        selection = work.token;
+                    }
+                }
+                self.emit_terminal(work.scope, work.token, code, selection, payload);
             }
             Err(error) => self.actions_error(work.scope, work.token, error, command, overflow),
         }
     }
 
-    fn actions_error(
+    pub(super) fn actions_error(
         &mut self,
         scope: Scope,
         token: u64,

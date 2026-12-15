@@ -1,6 +1,7 @@
 mod actions;
 mod dashboard;
 mod http;
+mod logs;
 mod oauth;
 mod settings;
 mod viewer;
@@ -215,6 +216,7 @@ pub struct Bridge {
     viewer: Option<viewer::Bound>,
     settings: Option<settings::Runtime>,
     actions: Option<actions::Runtime>,
+    logs: Option<logs::Runtime>,
     state: State,
     closed: bool,
     poisoned: bool,
@@ -231,6 +233,7 @@ impl Bridge {
             viewer: None,
             settings: None,
             actions: None,
+            logs: None,
             state: State::default(), closed: false, poisoned: false,
         }
     }
@@ -243,7 +246,8 @@ impl Bridge {
             return INVALID;
         }
         if match command.tag {
-            7 => false,
+            7 | logs::COMPLETE => false,
+            logs::SUBMIT => !headers.is_empty() || body.len() > MAX_DASHBOARD_INPUT,
             11 | 12 | 14 | actions::SUBMIT => !headers.is_empty() || body.len() > MAX_DASHBOARD_INPUT,
             13 => !headers.is_empty() || body.len() > settings::MAX_INPUT,
             _ => !headers.is_empty() || !body.is_empty(),
@@ -262,7 +266,8 @@ impl Bridge {
         let completions = match command.tag {
             1 => {
                 let Ok(port) = u16::try_from(command.code) else { return INVALID };
-                let mode = match command.token {
+                let enable_logs = command.token & logs::INSTALL_FLAG != 0;
+                let mode = match command.token & !logs::INSTALL_FLAG {
                     0 => Mode::User,
                     1 => Mode::Dashboard,
                     2 if callbacks.is_some() => Mode::Settings,
@@ -273,11 +278,14 @@ impl Bridge {
                 if port == 0 || scope.account.number() == 0 || scope.lease.number() == 0
                     || self.port.is_some_and(|p| p != port)
                     || self.mode.is_some_and(|selected| selected != mode)
+                    || self.mode.is_some() && self.logs.is_some() != enable_logs
+                    || enable_logs && !matches!(mode, Mode::DashboardActions | Mode::ViewerActions)
                 {
                     return INVALID;
                 }
                 let Ok(completions) = self.coordinator.install_credentials(scope.credential()) else { return STALE };
                 if current != Some(scope) {
+                    self.retire_logs();
                     self.viewer = None;
                 }
                 if let Some(previous) = current.filter(|previous| previous.account != scope.account) {
@@ -292,10 +300,14 @@ impl Bridge {
                 if matches!(mode, Mode::DashboardActions | Mode::ViewerActions) && self.actions.is_none() {
                     self.actions = Some(actions::Runtime::new(port));
                 }
+                if enable_logs && self.logs.is_none() {
+                    self.logs = Some(logs::Runtime::default());
+                }
                 self.wire.borrow_mut().scope = Some(scope);
                 completions
             }
             2 | 3 if current == Some(scope) => {
+                self.retire_logs();
                 self.wire.borrow_mut().scope = None;
                 self.viewer = None;
                 if command.tag == 2 {
@@ -311,6 +323,7 @@ impl Bridge {
                     self.viewer = None;
                 }
                 if current.is_some_and(|active| active.account == scope.account) {
+                    self.retire_logs();
                     self.wire.borrow_mut().scope = None;
                 }
                 self.dashboard.retire_account(scope.credential().session);
@@ -322,8 +335,11 @@ impl Bridge {
             13 if self.mode == Some(Mode::Settings) => return self.submit_settings(command, body, callbacks.unwrap()),
             14 if matches!(self.mode, Some(Mode::Dashboard | Mode::ViewerActions)) => return self.submit_viewer(command, body, callbacks),
             actions::SUBMIT if matches!(self.mode, Some(Mode::DashboardActions | Mode::ViewerActions)) => return self.submit_actions(command, body),
+            logs::SUBMIT if self.logs.is_some() => return self.submit_log(command, body),
+            logs::COMPLETE if self.logs.is_some() => return self.complete_log(command, headers, body),
             6 if self.mode == Some(Mode::Settings) => return self.cancel_settings(command),
             6 if self.actions.as_ref().is_some_and(|actions| actions.owns(scope, command.token)) => return self.cancel_actions(),
+            6 if self.logs.as_ref().is_some_and(|logs| logs.owns(scope, command.token)) => return self.cancel_log(),
             6 => {
                 let Some(pending) = self.pending.iter().find(|p| p.scope == scope && p.token == command.token) else {
                     return STALE;
@@ -334,6 +350,7 @@ impl Bridge {
             8 if current == Some(scope) => self.coordinator.wake_retries(),
             8 => return STALE,
             9 => {
+                self.retire_logs();
                 self.closed = true;
                 self.viewer = None;
                 self.wire.borrow_mut().scope = None;
@@ -389,6 +406,7 @@ impl Bridge {
         let completions = self.coordinator.complete(attempt.id, response);
         self.finish(completions, command, command.code == 1, callbacks);
         if command.code == 401 {
+            self.retire_logs();
             self.wire.borrow_mut().scope = None;
             self.viewer = None;
             self.dashboard.retire_account(scope.credential().session);
@@ -529,7 +547,7 @@ pub unsafe extern "C" fn gh_bridge_next(handle: *mut Bridge, event: *mut Event, 
         if !bytes.is_empty() {
             std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len());
         }
-        if value.tag == 1 {
+        if matches!(value.tag, 1 | logs::START) {
             bridge.state.attempts += 1;
         }
         event.write(value);

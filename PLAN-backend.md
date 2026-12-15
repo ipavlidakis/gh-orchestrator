@@ -348,6 +348,15 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - verification: Tested source `3e82ac59f7d75c85d9b98c3e9c0664df6e896870`, tree `7f2aaf0c8b129b1bed045f57109b28e9fa77c5d1`. Rust 1.91.1 debug and release passed 182 core and 20 bridge tests each. The Developer ID signed arm64 test reported 19 Rust entries, 16 HTTP attempts, 19 terminals and zero Swift entries. Two initial listing pages used 2,381 decoded bytes, five Checks POSTs used 5,490 bytes, and nine Actions attempts used 1,757 bytes. Changed Checks head and peer retirement each stopped a held Actions GET before permission lookup. Forged and foreign occurrences produced zero HTTP. No relisting or log requests occurred. Four new signing denials, seven existing signed fixtures and 24 existing denials passed. Runtime was macOS 27.2.1 arm64. macOS 15.0 deployment was verified by binary inspection. AI Butler run `other-7a892dc91598f4ac` retains `results/signed-viewer-actions/`.
 - handoff: Integrate separately lazy job logs with two bounded effects and credential isolation. Live rollout remains separate.
 
+### #101 Verify bounded job log previews through the signed Rust helper
+
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
+- base: `2e31e4562b04625f5a01f335343c7edb8e7dc119`, tree `416d7253fed8a5f265a45c3504804a4e563843ad`
+- scope: An opt-in signed Actions fixture opens the opaque selection issued for the original completed job. Admit the authenticated headers GET and the independent anonymous storage GET under the issuing occurrence and physical lease. Run both effects through the existing bounded response reader. Fixed synthetic routes map only to the installed loopback endpoint.
+- verification: Pin both origins, zero eager traffic, two requests on successful open, unchanged original job across attempts, no forwarding of credentials or cookies, 64 KiB and 400-line previews, typed failures, cancellation, retirement, and zero relisting or Swift fallback. Run the prior signed fixtures separately.
+- handoff: Live rollout and remaining dashboard operation ownership require their own gates.
+
 ### #79 Profile the Rust dashboard projection offline
 
 - owner: `ipavlidakis-bot`
