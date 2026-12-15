@@ -645,6 +645,15 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - verification: Pinned Rust 1.91.1 passed scoped formatting and 216 core plus 20 bridge cases in each frozen, offline profile on `0a9884faacad217f3f3e93e5954b672508d4d89e` (tree `eeadec390c1904f678d8b1cab5490451f300239b`). Five [fresh-read fixtures](Packages/RustGitHubCore/tests/viewer/fresh_reads.rs) pinned the opaque catalog and both comment POST bodies and verified file membership, viewed-state semantics, retained Files isolation, comment type and parent, permissions and exact Markdown edit version, and buffered subscriber and lease replacement. AI Butler run `other-690d8d8a81e6d0bd` retains `viewer-file-comment-*` logs and request digests. The Mini lane ran 18:31:33–18:32:11 UTC.
 - handoff: Signed dispatch selects the issuing viewer and peer, verifies the original lease before publication and routes invalidated subscribers to their original callers. The app applies the viewed flag and displayed comment state. Mutation, uncertain-write readbacks, renderer verification and signed integration remain separate.
 
+### #100 Prove signed scoped Rust Conversation reads
+
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
+- prep base: `fc0a6a45926433511c7d64d306a6ebe26414c561` (tree `18f7a679d8e829f80dc8db5fc0a7bb714c6397e1`)
+- scope: A signed fixture selects the Rust Conversation reader through private install mode 5 and viewer command 14 subcommands 5–10. Summary, activity, review threads, replies, reviewer lookup and lifecycle status open only on explicit v2 reads. The original dashboard subscriber, viewer binding and physical lease fence admission and publication. Rust validates results before Swift projects the existing DTOs and routes a superseded lifecycle read's cancellation to its original subscriber.
+- verification: The [hosted fixture](Tests/GHOrchestratorTests/Backend/BundledRustViewerConversationFixtureTests.swift) pins 17 exact GraphQL requests and responses, opaque cursors, nullable rows, server order, typed permissions and reactions, partial responses, fresh lifecycle invalidation, and a response held across same-account peer replacement. Its audit checks zero Swift fallback and the traces check zero dashboard relist and Files or patch traffic. Signed execution awaits integration on the merged Actions base and a separate native slot.
+- handoff: Signed file-viewed and comment reads need the expected diff revision, exact catalog cursor and file membership or verified comment type and parent, with typed edit version and permissions. The visible renderer still needs the signed late file and line marker. Issue #104 owns targeted confirmation and ambiguous-outcome readbacks for writes.
+
 ### #81 Profile the first visible selected patch
 
 - owner: `ipavlidakis-bot`
