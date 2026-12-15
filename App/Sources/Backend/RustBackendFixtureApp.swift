@@ -1,0 +1,38 @@
+#if RUST_BACKEND_FIXTURE_APP
+import Foundation
+
+/// Runs the signing specimens through the real bundled helper before normal app startup.
+@main
+enum RustBackendFixtureApp {
+    @MainActor
+    static func main() async {
+        guard CommandLine.arguments.last == "--expect-rust-fixture-peer-denial" else {
+            GHOrchestratorApp.main()
+            return
+        }
+        guard let identity = XPCPeerIdentity() else { exit(2) }
+        let client = BackendXPCClient(requiredCapabilities: [.rustFixture]) { _, onLoss in
+            BackendXPCMachConnection(
+                connection: NSXPCConnection(serviceName: identity.identifier),
+                requirement: identity.requirement,
+                interface: NSXPCInterface(with: BackendXPCServiceWire.self),
+                onLoss: onLoss
+            )
+        }
+        do {
+            _ = try await client.ready()
+            await client.shutdown()
+            print("Unexpected signing specimen negotiation")
+            exit(1)
+        } catch BackendXPCFailure.unavailable {
+            // A valid hello with missing capability is a different control.
+            await client.shutdown()
+            print("Signing specimen connected without the Rust fixture capability")
+            exit(1)
+        } catch {
+            await client.shutdown()
+            print("Signing specimen rejected before provisioning")
+        }
+    }
+}
+#endif

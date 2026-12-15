@@ -7,7 +7,7 @@ actor BackendXPCServiceConnection {
     private let state: BackendXPCState
     private let versions: BackendXPCVersionRange
     private let capabilities: Set<BackendXPCCapability>
-    private let didNegotiate: @Sendable () async -> Void
+    private let didNegotiate: @Sendable (Bool) async -> Void
     private let didClose: @Sendable () async -> Void
     private var negotiated: (version: UInt16, capabilities: Set<BackendXPCCapability>, seal: BackendXPCSeal)?
     private var receivedHello = false
@@ -17,8 +17,8 @@ actor BackendXPCServiceConnection {
     init(
         state: BackendXPCState,
         versions: BackendXPCVersionRange = .current,
-        capabilities: Set<BackendXPCCapability> = Set(BackendXPCCapability.allCases),
-        didNegotiate: @escaping @Sendable () async -> Void = {},
+        capabilities: Set<BackendXPCCapability> = BackendXPCCapability.ordinary,
+        didNegotiate: @escaping @Sendable (Bool) async -> Void = { _ in },
         didClose: @escaping @Sendable () async -> Void = {}
     ) {
         self.state = state
@@ -51,9 +51,16 @@ actor BackendXPCServiceConnection {
             await state.detach(id)
             return nil
         }
-        await didNegotiate()
+        let requested = Set(hello.capabilities.compactMap(BackendXPCCapability.init(rawValue:)))
+        var enabled = capabilities.intersection(requested)
+#if RUST_BACKEND_BRIDGE
+        if requested.contains(.rustFixture), await state.prepareRustFixture() {
+            enabled = requested.intersection([.rustFixture, .scopedState])
+        }
+#endif
         guard !closed else { return nil }
-        let enabled = capabilities.intersection(hello.capabilities.compactMap(BackendXPCCapability.init(rawValue:)))
+        await didNegotiate(enabled.contains(.rustFixture))
+        guard !closed else { return nil }
         negotiated = (chosen, enabled, seal)
         return try? BackendXPCCodec.encode(BackendXPCHelloReply(
             nonce: hello.nonce, version: chosen, capabilities: enabled.map(\.rawValue).sorted(),
@@ -73,7 +80,15 @@ actor BackendXPCServiceConnection {
             outcome = await transferChunk(transfer, offset: offset)
         } else {
             if case .cancel(let id) = request.operation { transfers.cancel(id) }
+#if RUST_BACKEND_BRIDGE
+            if negotiated.capabilities.contains(.rustFixture) {
+                outcome = await state.dispatchRustFixture(request, connection: id)
+            } else {
+                outcome = await state.dispatch(request, connection: id)
+            }
+#else
             outcome = await state.dispatch(request, connection: id)
+#endif
             // A wait can finish after the private session expires or a newer connection supersedes it.
             if !request.operation.retiresAccount, outcome.isSuccessful, let failure = await connectionFailure() {
                 outcome = .failed(request.operation.isWrite ? .uncertain(command: request.id) : failure)

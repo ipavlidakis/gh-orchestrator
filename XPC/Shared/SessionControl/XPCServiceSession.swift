@@ -8,6 +8,7 @@ final class XPCServiceSession: Sendable {
     private struct PendingOffer {
         let id: UUID
         let key: Curve25519.KeyAgreement.PrivateKey
+        let rustFixture: Bool
     }
 
     private struct Installed {
@@ -18,7 +19,7 @@ final class XPCServiceSession: Sendable {
 
     private enum Phase {
         case awaitingHandshake
-        case verified
+        case verified(rustFixture: Bool)
         case offered(PendingOffer)
         case installed(Installed)
         case closed
@@ -49,17 +50,17 @@ final class XPCServiceSession: Sendable {
     deinit { invalidate() }
 
     /// Call from a signing-gated generic handshake handler after validating the handshake.
-    func authorizeHandshake() {
+    func authorizeHandshake(rustFixture: Bool = false) {
         state.withLock {
             guard case .awaitingHandshake = $0.phase else { return }
-            $0.phase = .verified
+            $0.phase = .verified(rustFixture: rustFixture)
         }
     }
 
     func prepare() -> XPCSessionMaterial.Offer? {
         state.withLock {
-            guard case .verified = $0.phase else { return nil }
-            let offer = PendingOffer(id: UUID(), key: Curve25519.KeyAgreement.PrivateKey())
+            guard case .verified(let rustFixture) = $0.phase else { return nil }
+            let offer = PendingOffer(id: UUID(), key: Curve25519.KeyAgreement.PrivateKey(), rustFixture: rustFixture)
             $0.phase = .offered(offer)
             return XPCSessionMaterial.Offer(id: offer.id, publicKey: offer.key.publicKey.rawRepresentation)
         }
@@ -72,6 +73,7 @@ final class XPCServiceSession: Sendable {
             guard case .offered(let offer) = $0.phase, offer.id == installation.offer else { return false }
             $0.phase = .closed   // A matching installation consumes the private key even on failure.
             guard let material = try? XPCSessionMaterial(installation: installation, privateKey: offer.key),
+                  (material.rustFixtureEndpoint != nil) == offer.rustFixture,
                   (try? material.validate(at: now())) != nil
             else { return false }
             let generation = installation.generation
@@ -146,6 +148,32 @@ final class XPCServiceSession: Sendable {
             throw XPCSessionControlError.expired
         }
     }
+
+#if RUST_BACKEND_BRIDGE || RUST_BACKEND_FIXTURE_APP
+    /// Serializes the actual task start with connection loss and expiry.
+    func startFixtureTask(
+        generation: UUID, id: UUID, makeTask: (XPCSessionMaterial) throws -> URLSessionDataTask
+    ) throws {
+        try state.withLock { state in
+            let material = try session(in: state, generation: generation)
+            let task = try makeTask(material)
+            state.operations[id] = { task.cancel() }
+            task.resume()
+        }
+    }
+
+    func finishFixtureTask(_ id: UUID) {
+        state.withLock { _ = $0.operations.removeValue(forKey: id) }
+    }
+
+    func withCurrentFixtureSession<Value>(
+        generation: UUID, _ action: (XPCSessionMaterial) throws -> Value
+    ) throws -> Value {
+        try state.withLock { state in
+            try action(session(in: state, generation: generation))
+        }
+    }
+#endif
 
     func material(for generation: UUID) throws -> XPCSessionMaterial {
         try Task.checkCancellation()

@@ -7,6 +7,18 @@ struct XPCSessionMaterial: Sendable {
     let tokenType: String
     let expiresAt: Date?
     var dashboardEngine: BackendXPCDashboardEngine = .swift
+    var rustFixtureEndpoint: URL? = nil
+
+    static let rustFixtureToken = "fixture-token"
+
+    static func rustFixturePort(_ endpoint: URL) -> UInt16? {
+        guard let components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false),
+              components.scheme == "http", components.host == "127.0.0.1",
+              components.user == nil, components.password == nil, components.query == nil,
+              components.fragment == nil, ["", "/"].contains(components.percentEncodedPath),
+              let port = components.port.flatMap(UInt16.init(exactly:)), port > 0 else { return nil }
+        return port
+    }
 #if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_HOSTED_FIXTURE
     var fixtureEndpoint: URL? = nil
 #endif
@@ -17,6 +29,12 @@ struct XPCSessionMaterial: Sendable {
               !tokenType.isEmpty, tokenType.utf8.count <= 64,
               tokenType.wholeMatch(of: /[A-Za-z][A-Za-z0-9._~+\/-]*/) != nil
         else { throw XPCSessionControlError.invalidCredential }
+        if let rustFixtureEndpoint {
+            guard Self.rustFixturePort(rustFixtureEndpoint) != nil,
+                  tokenType == "Bearer", accessToken == Self.rustFixtureToken, dashboardEngine == .swift else {
+                throw XPCSessionControlError.invalidCredential
+            }
+        }
         if let expiresAt, !expiresAt.timeIntervalSinceReferenceDate.isFinite || expiresAt <= now {
             throw XPCSessionControlError.expired
         }
@@ -76,6 +94,7 @@ struct XPCSessionMaterial: Sendable {
         let payload = try JSONDecoder().decode(Payload.self, from: recipient.open(installation.ciphertext))
         self.init(accessToken: payload.accessToken, tokenType: payload.tokenType, expiresAt: payload.expiresAt)
         dashboardEngine = payload.dashboardEngine ?? .swift
+        rustFixtureEndpoint = payload.rustFixtureEndpoint
 #if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_HOSTED_FIXTURE
         fixtureEndpoint = payload.fixtureEndpoint
 #endif
@@ -90,6 +109,7 @@ struct XPCSessionMaterial: Sendable {
         let tokenType: String
         let expiresAt: Date?
         let dashboardEngine: BackendXPCDashboardEngine?
+        let rustFixtureEndpoint: URL?
 #if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_HOSTED_FIXTURE
         let fixtureEndpoint: URL?
 #endif
@@ -99,6 +119,7 @@ struct XPCSessionMaterial: Sendable {
             tokenType = material.tokenType
             expiresAt = material.expiresAt
             dashboardEngine = material.dashboardEngine == .swift ? nil : material.dashboardEngine
+            rustFixtureEndpoint = material.rustFixtureEndpoint
 #if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_HOSTED_FIXTURE
             fixtureEndpoint = material.fixtureEndpoint
 #endif

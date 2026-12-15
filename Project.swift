@@ -10,6 +10,11 @@ let environment = ProcessInfo.processInfo.environment
 let rustHostedFixtureDirectory = environment["TUIST_RUST_DASHBOARD_FIXTURE_DIR"]
 let rustDevelopmentDirectory = environment["TUIST_RUST_DASHBOARD_DEV_DIR"]
 let nativeProbe = environment["TUIST_BACKEND_NATIVE_PROBE"] == "1"
+let rustBackendFixtureDirectory = environment["TUIST_RUST_BACKEND_FIXTURE_DIR"]
+precondition(
+    rustBackendFixtureDirectory == nil || (rustHostedFixtureDirectory == nil && rustDevelopmentDirectory == nil && !nativeProbe),
+    "Generate the signed Rust backend fixture separately from the dashboard pilot and native probe."
+)
 precondition(
     rustHostedFixtureDirectory == nil || (rustDevelopmentDirectory == nil && !nativeProbe),
     "Generate the hosted Rust fixture separately from the development app and native probe."
@@ -32,6 +37,22 @@ let rustFixtureLinkSettings: SettingsDictionary = rustFixtureDirectory.map { dir
         "SWIFT_OBJC_BRIDGING_HEADER": "$(SRCROOT)/XPC/RustDashboardFixture/DashboardFixture.h"
     ]
 } ?? [:]
+let rustBackendLinkSettings: SettingsDictionary = rustBackendFixtureDirectory.map { directory in
+    precondition(
+        directory.hasPrefix("/") && FileManager.default.fileExists(
+            atPath: directory + "/libgh_rust_backend_bridge.a"
+        ),
+        "Build the Rust backend fixture archive before generating the fixture project."
+    )
+    return [
+        "LIBRARY_SEARCH_PATHS": .array(["$(inherited)", directory]),
+        "OTHER_LDFLAGS": "$(inherited) -lgh_rust_backend_bridge",
+        "SWIFT_OBJC_BRIDGING_HEADER": "$(SRCROOT)/XPC/RustBackendBridge/BackendBridge.h"
+    ]
+} ?? [:]
+let rustBackendAppFlag = rustBackendFixtureDirectory == nil ? "" : " -DRUST_BACKEND_FIXTURE_APP"
+let rustBackendServiceFlag = rustBackendFixtureDirectory == nil ? "" : " -DRUST_BACKEND_BRIDGE"
+let rustBackendTestFlag = rustBackendFixtureDirectory == nil ? "" : " -DRUST_BACKEND_BRIDGE_TESTS"
 let rustParitySources: [SourceFileGlob] = rustHostedFixtureDirectory == nil ? [] : [
     "XPC/Service/RustDashboardFixture.swift",
     "Packages/GitHubCore/Tests/GitHubCoreTests/PullRequests/DashboardParity*.swift",
@@ -136,7 +157,7 @@ let project = Project(
                     "CURRENT_PROJECT_VERSION": "1",
                     "MARKETING_VERSION": "1.0.0",
                     "GH_XPC_PROOF_SWIFT_FLAG": "",
-                    "OTHER_SWIFT_FLAGS": .string("$(inherited) $(GH_XPC_PROOF_SWIFT_FLAG)" + developmentFlags)
+                    "OTHER_SWIFT_FLAGS": .string("$(inherited) $(GH_XPC_PROOF_SWIFT_FLAG)" + developmentFlags + rustBackendAppFlag)
                 ],
                 configurations: signingConfigurations
             )
@@ -170,9 +191,10 @@ let project = Project(
                     "CURRENT_PROJECT_VERSION": "1",
                     "MARKETING_VERSION": "1.0.0",
                     "GH_XPC_PROOF_SWIFT_FLAG": "",
-                    "OTHER_SWIFT_FLAGS": .string("$(inherited) $(GH_XPC_PROOF_SWIFT_FLAG)" + developmentFlags),
+                    "OTHER_SWIFT_FLAGS": .string("$(inherited) $(GH_XPC_PROOF_SWIFT_FLAG)" + developmentFlags + rustBackendServiceFlag),
                     "SKIP_INSTALL": "YES"
-                ].merging(rustFixtureLinkSettings) { _, fixture in fixture },
+                ].merging(rustFixtureLinkSettings) { _, fixture in fixture }
+                    .merging(rustBackendLinkSettings) { _, bridge in bridge },
                 configurations: signingConfigurations
             )
         ),
@@ -194,6 +216,8 @@ let project = Project(
                 .settings(base: rustFixtureLinkSettings.merging([
                     "OTHER_SWIFT_FLAGS": .string("$(inherited)" + developmentFlags)
                 ]) { _, fixture in fixture })
+            } ?? rustBackendFixtureDirectory.map { _ in
+                .settings(base: ["OTHER_SWIFT_FLAGS": .string("$(inherited)" + rustBackendTestFlag)])
             }
         )
     ]

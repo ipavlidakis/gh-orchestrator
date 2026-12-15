@@ -1,0 +1,437 @@
+mod http;
+
+use gh_rust_github_core::reads::*;
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
+
+const OK: u32 = 0;
+const EMPTY: u32 = 1;
+const INVALID: u32 = 2;
+const FULL: u32 = 3;
+const SMALL: u32 = 4;
+const STALE: u32 = 5;
+const FATAL: u32 = 6;
+const MAX_BODY: usize = 256 * 1024;
+const MAX_HEADERS: usize = 32 * 1024;
+const MAX_PENDING: usize = 16;
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct Id {
+    high: u64,
+    low: u64,
+}
+
+impl Id {
+    fn number(self) -> u128 {
+        (u128::from(self.high) << 64) | u128::from(self.low)
+    }
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct Scope {
+    runtime: Id,
+    account: Id,
+    lease: Id,
+}
+
+impl Scope {
+    fn credential(self) -> CredentialScope {
+        CredentialScope {
+            session: SessionIdentity(self.account.number()),
+            lease: LeaseId(self.lease.number()),
+        }
+    }
+}
+
+#[repr(C)]
+pub struct Bytes {
+    bytes: *const u8,
+    count: u32,
+}
+
+impl Bytes {
+    unsafe fn view(&self, maximum: usize) -> Option<&[u8]> {
+        let count = self.count as usize;
+        if count == 0 {
+            return Some(&[]);
+        }
+        if count > maximum || self.bytes.is_null() {
+            return None;
+        }
+        Some(unsafe { std::slice::from_raw_parts(self.bytes, count) })
+    }
+}
+
+#[repr(C)]
+pub struct Command {
+    scope: Scope,
+    token: u64,
+    instant_ms: u64,
+    unix_ms: u64,
+    tag: u32,
+    code: u32,
+    headers: Bytes,
+    body: Bytes,
+}
+
+#[derive(Default)]
+#[repr(C)]
+pub struct Event {
+    scope: Scope,
+    token: u64,
+    value: u64,
+    tag: u32,
+    code: u32,
+    count: u32,
+}
+
+#[derive(Default)]
+#[repr(C)]
+pub struct State {
+    entered: u64,
+    attempts: u64,
+    terminal: u64,
+    wake_ms: u64,
+}
+
+struct Outgoing(Event, Arc<[u8]>);
+
+struct WireAttempt {
+    id: AttemptId,
+    token: u64,
+    scope: Scope,
+}
+
+#[derive(Default)]
+struct Wire {
+    scope: Option<Scope>,
+    token: u64,
+    attempts: Vec<WireAttempt>,
+    events: VecDeque<Outgoing>,
+}
+
+struct WireTransport(Rc<RefCell<Wire>>);
+
+impl Transport for WireTransport {
+    fn send(&mut self, id: AttemptId, scope: ReadScope, request: &ReadRequest, validator: Option<&Validator>) {
+        let mut wire = self.0.borrow_mut();
+        let physical = wire.scope.expect("installed scope");
+        assert!(scope.lease() == Some(physical.credential().lease));
+        assert!(wire.attempts.len() < 8);
+        assert!(request.kind == ReadKind::Rest);
+        wire.token = wire.token.checked_add(1).expect("attempt identity exhausted");
+        let token = wire.token;
+        let mut payload = request.target.as_bytes().to_vec();
+        let code = match validator {
+            Some(Validator::Etag(value)) => {
+                payload.extend(value.as_bytes());
+                1
+            }
+            Some(Validator::LastModified(value)) => {
+                payload.extend(value.as_bytes());
+                2
+            }
+            None => 0,
+        };
+        wire.attempts.push(WireAttempt { id, token, scope: physical });
+        wire.events.push_back(Outgoing(Event {
+            scope: physical, token, tag: 1, code, value: request.target.len() as u64, count: payload.len() as u32,
+        }, payload.into()));
+    }
+
+    fn cancel(&mut self, id: AttemptId) {
+        let mut wire = self.0.borrow_mut();
+        if let Some(index) = wire.attempts.iter().position(|attempt| attempt.id == id) {
+            let attempt = wire.attempts.swap_remove(index);
+            wire.events.push_back(Outgoing(Event {
+                scope: attempt.scope, token: attempt.token, tag: 2, ..Event::default()
+            }, Arc::from([])));
+        }
+    }
+}
+
+#[derive(Clone)]
+struct Timeline(Rc<Cell<u64>>);
+
+impl Clock for Timeline {
+    fn now(&self) -> Duration {
+        Duration::from_millis(self.0.get())
+    }
+}
+
+struct Pending {
+    subscription: Subscription,
+    scope: Scope,
+    token: u64,
+}
+
+pub struct Bridge {
+    runtime: Id,
+    port: Option<u16>,
+    timeline: Timeline,
+    coordinator: ReadCoordinator<Timeline, WireTransport>,
+    wire: Rc<RefCell<Wire>>,
+    pending: Vec<Pending>,
+    state: State,
+    closed: bool,
+    poisoned: bool,
+}
+
+impl Bridge {
+    fn new(runtime: Id) -> Self {
+        let timeline = Timeline(Rc::new(Cell::new(0)));
+        let wire = Rc::new(RefCell::new(Wire::default()));
+        let coordinator = ReadCoordinator::new(timeline.clone(), WireTransport(wire.clone()), ReadPolicy::STANDARD);
+        Self {
+            runtime, port: None, timeline, coordinator, wire, pending: Vec::new(),
+            state: State::default(), closed: false, poisoned: false,
+        }
+    }
+
+    fn apply(&mut self, command: &Command, headers: &[u8], body: &[u8]) -> u32 {
+        if command.scope.runtime != self.runtime || self.closed {
+            return STALE;
+        }
+        if command.tag != 7 && (!headers.is_empty() || !body.is_empty()) {
+            return INVALID;
+        }
+        // The driver drains after every action. This also reserves enough room
+        // for all terminal and cancellation events before admitting a command.
+        if !self.wire.borrow().events.is_empty() {
+            return FULL;
+        }
+        let now = command.instant_ms.max(self.timeline.0.get());
+        self.timeline.0.set(now);
+        let scope = command.scope;
+        let current = self.wire.borrow().scope;
+        let completions = match command.tag {
+            1 => {
+                let Ok(port) = u16::try_from(command.code) else { return INVALID };
+                if port == 0 || scope.account.number() == 0 || scope.lease.number() == 0
+                    || self.port.is_some_and(|p| p != port)
+                {
+                    return INVALID;
+                }
+                let Ok(completions) = self.coordinator.install_credentials(scope.credential()) else { return STALE };
+                self.port = Some(port);
+                self.wire.borrow_mut().scope = Some(scope);
+                completions
+            }
+            2 | 3 if current == Some(scope) => {
+                self.wire.borrow_mut().scope = None;
+                if command.tag == 2 {
+                    self.coordinator.detach_credentials(scope.credential())
+                } else {
+                    self.coordinator.reject_credentials(scope.credential())
+                }
+            }
+            2 | 3 => return STALE,
+            4 => {
+                if current.is_some_and(|active| active.account == scope.account) {
+                    self.wire.borrow_mut().scope = None;
+                }
+                self.coordinator.retire_credentials(scope.credential().session)
+            }
+            5 => return self.submit(command),
+            6 => {
+                let Some(pending) = self.pending.iter().find(|p| p.scope == scope && p.token == command.token) else {
+                    return STALE;
+                };
+                self.coordinator.cancel(pending.subscription).into_iter().collect()
+            }
+            7 => return self.complete(command, headers, body),
+            8 if current == Some(scope) => self.coordinator.wake_retries(),
+            8 => return STALE,
+            9 => {
+                self.closed = true;
+                self.wire.borrow_mut().scope = None;
+                current.map_or_else(Vec::new, |active| self.coordinator.detach_credentials(active.credential()))
+            }
+            10 => panic!("signed fixture panic control"),
+            _ => return INVALID,
+        };
+        self.finish(completions, command, false);
+        OK
+    }
+
+    fn submit(&mut self, command: &Command) -> u32 {
+        let scope = command.scope;
+        if self.wire.borrow().scope != Some(scope) || command.token == 0 {
+            return STALE;
+        }
+        if self.pending.len() >= MAX_PENDING || self.pending.iter().any(|p| p.token == command.token) {
+            return FULL;
+        }
+        let read_scope = self.coordinator.scope(Partition::Authenticated).expect("active lease");
+        let request = ReadRequest::new(
+            Origin::new("http", "127.0.0.1", self.port), "/user", "signedFixtureUser", ReadKind::Rest, None,
+        );
+        self.state.entered += 1;
+        match self.coordinator.subscribe(read_scope, request) {
+            Ok(subscription) => self.pending.push(Pending { subscription, scope, token: command.token }),
+            Err(error) => self.terminal(scope, command.token, Err(error), command, false),
+        }
+        OK
+    }
+
+    fn complete(&mut self, command: &Command, headers: &[u8], body: &[u8]) -> u32 {
+        let scope = command.scope;
+        let Some(index) = self.wire.borrow().attempts.iter()
+            .position(|attempt| attempt.scope == scope && attempt.token == command.token)
+        else { return STALE };
+        if self.wire.borrow().scope != Some(scope) {
+            return STALE;
+        }
+        let response = match command.code {
+            0 | 1 if headers.is_empty() && body.is_empty() => Err(TransportFailure),
+            200..=599 => {
+                let Some(response) = http::response(command.code as u16, headers, body, self.timeline.0.get(), command.unix_ms)
+                else { return INVALID };
+                Ok(response)
+            }
+            _ => return INVALID,
+        };
+        let attempt = self.wire.borrow_mut().attempts.swap_remove(index);
+        let completions = self.coordinator.complete(attempt.id, response);
+        self.finish(completions, command, command.code == 1);
+        if command.code == 401 {
+            self.wire.borrow_mut().scope = None;
+            let rejected = self.coordinator.reject_credentials(scope.credential());
+            self.finish(rejected, command, false);
+        }
+        OK
+    }
+
+    fn finish(&mut self, completions: Vec<Completion>, command: &Command, overflow: bool) {
+        for completion in completions {
+            if let Some(index) = self.pending.iter().position(|pending| pending.subscription == completion.subscription) {
+                let pending = self.pending.swap_remove(index);
+                self.terminal(pending.scope, pending.token, completion.result, command, overflow);
+            }
+        }
+    }
+
+    fn terminal(&mut self, scope: Scope, token: u64, result: Result<Arc<[u8]>, ReadError>, command: &Command, overflow: bool) {
+        let (code, value, bytes) = match result {
+            Ok(bytes) => (0, 0, bytes),
+            Err(error) => {
+                let (code, value) = match error {
+                    ReadError::Cancelled => (1, 0),
+                    ReadError::HttpStatus(401) => (3, 0),
+                    ReadError::HttpStatus(403) => (7, 0),
+                    ReadError::Transport(_) if overflow => (4, 0),
+                    ReadError::RateLimited(limit) => {
+                        let retry = u64::try_from(limit.retry_at.as_millis()).unwrap_or(u64::MAX);
+                        let remaining = retry.saturating_sub(self.timeline.0.get());
+                        let code = if limit.kind == LimitKind::Primary { 5 } else { 6 };
+                        (code, command.unix_ms.saturating_add(remaining))
+                    }
+                    _ => (2, 0),
+                };
+                (code, value, Arc::from([]))
+            }
+        };
+        self.state.terminal += 1;
+        self.wire.borrow_mut().events.push_back(Outgoing(Event {
+            scope, token, tag: 3, code, value, count: bytes.len() as u32,
+        }, bytes));
+    }
+}
+
+// Buffer validity and exclusive handle ownership are the C caller's contract.
+// Catch unwinds before returning and refuse any further work on a poisoned handle.
+unsafe fn fenced(handle: *mut Bridge, operation: impl FnOnce(&mut Bridge) -> u32) -> u32 {
+    let Some(bridge) = (unsafe { handle.as_mut() }) else { return INVALID };
+    if bridge.poisoned {
+        return FATAL;
+    }
+    match catch_unwind(AssertUnwindSafe(|| operation(bridge))) {
+        Ok(status) => status,
+        Err(payload) => {
+            bridge.poisoned = true;
+            // Drop stays inside the ABI fence, including a panic payload with a destructor.
+            if let Err(nested) = catch_unwind(AssertUnwindSafe(|| drop(payload))) {
+                std::mem::forget(nested);
+            }
+            FATAL
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn gh_bridge_create(version: u32, command_size: u32, event_size: u32, runtime: Id) -> *mut Bridge {
+    if version != 1 || command_size as usize != size_of::<Command>()
+        || event_size as usize != size_of::<Event>() || runtime.number() == 0
+    {
+        return std::ptr::null_mut();
+    }
+    catch_unwind(|| Box::into_raw(Box::new(Bridge::new(runtime)))).unwrap_or(std::ptr::null_mut())
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gh_bridge_apply(handle: *mut Bridge, command: *const Command) -> u32 {
+    if !command.is_aligned() {
+        return INVALID;
+    }
+    unsafe { fenced(handle, |bridge| {
+        let Some(command) = command.as_ref() else { return INVALID };
+        let Some(headers) = command.headers.view(MAX_HEADERS) else { return INVALID };
+        let Some(body) = command.body.view(MAX_BODY) else { return INVALID };
+        bridge.apply(command, headers, body)
+    }) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gh_bridge_next(handle: *mut Bridge, event: *mut Event, out: *mut u8, capacity: u32) -> u32 {
+    if event.is_null() || !event.is_aligned() || (out.is_null() && capacity != 0) {
+        return INVALID;
+    }
+    unsafe { fenced(handle, |bridge| {
+        let mut wire = bridge.wire.borrow_mut();
+        let Some(head) = wire.events.front() else { return EMPTY };
+        if capacity < head.0.count {
+            (*event).count = head.0.count;
+            return SMALL;
+        }
+        let Outgoing(value, bytes) = wire.events.pop_front().unwrap();
+        if !bytes.is_empty() {
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len());
+        }
+        if value.tag == 1 {
+            bridge.state.attempts += 1;
+        }
+        event.write(value);
+        OK
+    }) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gh_bridge_state(handle: *mut Bridge, state: *mut State) -> u32 {
+    if state.is_null() || !state.is_aligned() {
+        return INVALID;
+    }
+    unsafe { fenced(handle, |bridge| {
+        let wake_ms = bridge.coordinator.next_retry_at()
+            .and_then(|time| u64::try_from(time.as_millis()).ok()).unwrap_or(0);
+        state.write(State {
+            entered: bridge.state.entered, attempts: bridge.state.attempts, terminal: bridge.state.terminal, wake_ms,
+        });
+        OK
+    }) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gh_bridge_destroy(handle: *mut Bridge) {
+    if !handle.is_null() && let Err(payload) = catch_unwind(AssertUnwindSafe(|| unsafe { drop(Box::from_raw(handle)) })) {
+        std::mem::forget(payload);
+    }
+}
+
+#[cfg(test)]
+mod tests;

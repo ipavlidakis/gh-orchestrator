@@ -73,3 +73,11 @@ The linked issue dependencies govern work order. Each implementation ticket owns
 - scope: Document the Swift reference, operation/fixture matrix, ownership and delivery gates. Register this plan in the existing backend and program plans. The umbrella remains open for #94–#105.
 - verification: Confirmed the pinned base and tree, compared the matrix with the Swift wire and dispatch, checked 90 local links and anchors and 58 typed wire operation and capability cases, and verified the issue map against #93–#105. `git diff --check` passed. This documentation change used static checks.
 - handoff: #94 and #95 can continue in parallel. #96 specifies the bridge and #97 specifies the pre-auth route. #105 owns integrated signed evidence and the frozen performance budgets.
+
+### #96 Wire the signed Rust backend fixture
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- scope: Helper-only signed loopback `GET /user` through the merged Rust coordinator, with internal C ABI v1, negotiated fixture capability before credentials, exact physical lease checks and bounded host effects. Keep full Rust runtime selection unavailable.
+- verification: Five Rust Release ABI tests and 37 Swift-only hosted tests passed. The signed opt-in fixture proved private negotiation, Rust execution and HTTP attempts, retained conditional validation and throttling across same-account reconnect, old lease and rotation fences, and replacement with Swift XPC. The Swift fallback guard's negative control and four separately resigned client/helper denials passed. Strict signatures, both executable slices and macOS 15.0 deployment were inspected. Native execution was macOS 27.2.1 arm64.
+- handoff: This fixture supports only synthetic loopback `GET /user`. Keep the full-runtime capability unavailable while later tickets add their signed operations and conformance evidence. Lead owns review and merge.
