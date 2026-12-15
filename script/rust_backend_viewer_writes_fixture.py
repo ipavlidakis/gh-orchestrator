@@ -7,6 +7,7 @@ import sys
 import rust_backend_viewer_conversation_fixture as conversation
 import rust_backend_viewer_fresh_reads_fixture as fresh
 import rust_backend_viewer_lifecycle_merge_fixture as lifecycle_merge
+import rust_backend_viewer_metadata_conversation_fixture as detail
 from rust_backend_viewer_fixture import REVISION_FIELDS
 
 
@@ -39,8 +40,8 @@ ROUTES = {
     fresh.CATALOG_NEXT: "file-next",
     SUMMARY: "summary",
 }
-HOLDS = {"hold-preflight": "revision", "hold-post": "mark", "hold-merge": "merge"}
-COMMANDS = {"wrong-revision", "lose-applied", "lose-unapplied", "deny-edit", "reset-comments"} | lifecycle_merge.MODES
+HOLDS = {"hold-preflight": "revision", "hold-post": "mark", "hold-merge": "merge", "hold-resolution": "resolve-thread"}
+COMMANDS = {"wrong-revision", "lose-applied", "lose-unapplied", "deny-edit", "reset-comments"} | lifecycle_merge.MODES | detail.MODES
 
 
 def configure(server):
@@ -50,6 +51,7 @@ def configure(server):
     server.viewer_writes_viewed = False
     server.viewer_writes_edited = set()
     server.viewer_lifecycle_merge = None
+    server.viewer_detail_write = None
 
 
 def control(handler, gate_type):
@@ -66,6 +68,12 @@ def control(handler, gate_type):
             server.viewer_lifecycle_merge = lifecycle_merge.PullRequest()
         elif action in lifecycle_merge.CONTROLS and server.viewer_lifecycle_merge is not None:
             server.viewer_lifecycle_merge.control(action)
+        elif action == "enable-metadata":
+            server.viewer_detail_write = detail.Metadata()
+        elif action == "enable-conversation":
+            server.viewer_detail_write = detail.Conversation()
+        elif action in detail.CONTROLS and isinstance(server.viewer_detail_write, detail.Metadata):
+            server.viewer_detail_write.control(action)
         elif action == "reset-comments":
             server.viewer_writes_edited.clear()
         elif action in COMMANDS:
@@ -74,7 +82,7 @@ def control(handler, gate_type):
             server.viewer_writes_hold = (HOLDS[action], gate_type())
     if action == "trace":
         handler.reply(200, data)
-    elif action in COMMANDS or action in HOLDS or action in lifecycle_merge.CONTROLS or action == "enable-lifecycle-merge":
+    elif action in COMMANDS | HOLDS.keys() | lifecycle_merge.CONTROLS | detail.CONTROLS | detail.ACTIVATIONS | {"enable-lifecycle-merge"}:
         handler.reply(204)
     elif action == "arrived" and gate is not None:
         handler.reply(204 if gate.arrived.wait(10) else 408)
@@ -91,7 +99,9 @@ def respond(handler, request):
         return False
     lifecycle = handler.server.viewer_lifecycle_merge
     policy_route = lifecycle_merge.ROUTES.get(request) if lifecycle is not None else None
-    route = policy_route or ROUTES.get(request)
+    detail_fixture = handler.server.viewer_detail_write
+    detail_route, token = detail_fixture.route(request) if detail_fixture is not None else (None, None)
+    route = detail_route or policy_route or ROUTES.get(request)
     # The dashboard is still issued by the shared dashboard fixture. Any other
     # viewer operation gets a visible rejection in this fixture's own trace.
     if route is None and not any(marker in request for marker in (b"query PRViewer(", b"PREditableComment(", b'"mutation ')):
@@ -110,6 +120,10 @@ def respond(handler, request):
         status, body, applied = 200, b"", False
         if operation == "unexpected-request":
             status = 400
+        elif detail_route is not None:
+            status, body, applied = detail_fixture.respond(detail_route, mode, token)
+            if detail_route in detail.DIRECT + detail.DELETES + detail.METADATA or (detail_route in detail.PERMISSIONS and mode == "deny-delete"):
+                server.viewer_writes_control = None
         elif policy_route is not None:
             status, body, applied = lifecycle.respond(policy_route, mode)
             if policy_route == "merge-summary" and mode in ("moved-head", "moved-base"):
@@ -154,6 +168,8 @@ def respond(handler, request):
             gate.claimed = True
             operation += "-held"
         entry = {**conversation.call(operation, request, body, status), "applied": applied}
+        if token is not None:
+            entry["mutationID"] = token
         server.viewer_writes_trace.append(entry)
     print(json.dumps(entry), file=sys.stderr, flush=True)
     try:

@@ -5,7 +5,7 @@ import GitHubCore
 /// Carries the sealed command to Rust and projects accepted Rust values into v2.
 enum RustBackendViewerWriteCodec {
     enum Reply {
-        case acknowledged, comment, lifecycle, merge
+        case acknowledged, comment, lifecycle, merge, text, description, reviewers, resolution, reaction
     }
 
     static func encode(
@@ -71,6 +71,38 @@ enum RustBackendViewerWriteCodec {
             try text(merge.expectedBaseRefName, to: &bytes)
             bytes.append(merge.bypassRules ? 1 : 0)
             route = (UInt32(GH_BRIDGE_VIEWER_WRITE_MERGE), .merge)
+        case .updateText(let title, let body, let expectedTitle, let expectedBody):
+            try text(title, to: &bytes)
+            try text(body, to: &bytes)
+            try text(expectedTitle, to: &bytes)
+            try text(expectedBody, to: &bytes)
+            route = (UInt32(GH_BRIDGE_VIEWER_WRITE_TEXT), .text)
+        case .setDescriptionTask(let offset, let checked, let expectedBody):
+            RustBackendDashboardCodec.append(Int64(offset), to: &bytes)
+            bytes.append(checked ? 1 : 0)
+            try text(expectedBody, to: &bytes)
+            route = (UInt32(GH_BRIDGE_VIEWER_WRITE_TASK), .description)
+        case .requestReviewers(let ids):
+            guard let count = UInt32(exactly: ids.count) else { throw BackendXPCFailure.capacityExceeded }
+            RustBackendDashboardCodec.append(count, to: &bytes)
+            for id in ids { try text(id, to: &bytes) }
+            route = (UInt32(GH_BRIDGE_VIEWER_WRITE_REVIEWERS), .reviewers)
+        case .deleteComment(let id):
+            try text(id, to: &bytes)
+            RustBackendDashboardCodec.append(UUID(), to: &bytes)
+            route = (UInt32(GH_BRIDGE_VIEWER_WRITE_DELETE), .acknowledged)
+        case .setResolved(let thread, let resolved):
+            try text(thread, to: &bytes)
+            bytes.append(resolved ? 1 : 0)
+            route = (UInt32(GH_BRIDGE_VIEWER_WRITE_RESOLVE), .resolution)
+        case .setReaction(let id, let content, let added):
+            try text(id, to: &bytes)
+            guard let index = PRReactionContent.allCases.firstIndex(of: content), let code = UInt8(exactly: index) else {
+                throw BackendXPCFailure.invalidMessage
+            }
+            bytes.append(code)
+            bytes.append(added ? 1 : 0)
+            route = (UInt32(GH_BRIDGE_VIEWER_WRITE_REACT), .reaction)
         default:
             throw BackendXPCFailure.unavailable
         }
@@ -95,6 +127,26 @@ enum RustBackendViewerWriteCodec {
             if let request = try autoMerge(&input) { fields["autoMergeRequest"] = request }
             else { fields["autoMergeRequest"] = NSNull() }
             return .merge(try project(PRMergeUpdate.self, fields: fields, input: input))
+        case .text:
+            let fields: [String: String] = ["id": try text(&input), "title": try text(&input), "body": try text(&input), "bodyHTML": try text(&input)]
+            return .text(try project(PRTextUpdate.self, fields: fields, input: input))
+        case .description:
+            let fields: [String: String] = ["id": try text(&input), "body": try text(&input), "bodyHTML": try text(&input)]
+            return .description(try project(PRDescriptionUpdate.self, fields: fields, input: input))
+        case .reviewers:
+            let fields = try reviewerFields(&input)
+            return .reviewers(try project(PRReviewersUpdate.self, fields: fields, input: input))
+        case .resolution:
+            let fields: [String: Any] = [
+                "id": try text(&input), "isResolved": try input.flag(),
+                "viewerCanResolve": try input.flag(), "viewerCanUnresolve": try input.flag()
+            ]
+            return .resolution(try project(PRThreadResolution.self, fields: fields, input: input))
+        case .reaction:
+            let fields: [String: Any] = [
+                "id": try text(&input), "viewerCanReact": try input.flag(), "reactionGroups": try reactionGroups(&input)
+            ]
+            return .reaction(try project(PRReactionSubject.self, fields: fields, input: input))
         }
     }
 
@@ -103,6 +155,29 @@ enum RustBackendViewerWriteCodec {
     ) throws -> T {
         guard input.remaining == 0 else { throw BackendXPCFailure.invalidMessage }
         return try JSONDecoder().decode(type, from: JSONSerialization.data(withJSONObject: fields))
+    }
+
+    private static func reviewerFields(_ input: inout RustBackendSettingsCodec.Input) throws -> [String: Any] {
+        let id = try text(&input)
+        var page: [String: Any] = ["hasNextPage": try input.flag()]
+        page["endCursor"] = try optionalText(&input)
+        let count = Int(try input.integer(UInt32.self))
+        let nodes: [[String: Any]] = try input.rows(count, minimum: 5) { input in
+            var request: [String: Any] = ["id": try text(&input)]
+            switch try input.byte() {
+            case 0: break
+            case 1: request["requestedReviewer"] = ["__typename": "Team"]
+            case 2:
+                var reviewer = ["id": try text(&input), "login": try text(&input)]
+                reviewer["name"] = try optionalText(&input)
+                reviewer["avatarUrl"] = try optionalText(&input)
+                reviewer["url"] = try optionalText(&input)
+                request["requestedReviewer"] = reviewer
+            default: throw BackendXPCFailure.invalidMessage
+            }
+            return request
+        }
+        return ["id": id, "reviewRequests": ["nodes": nodes, "pageInfo": page]]
     }
 
     private static func lifecycleFields(_ input: inout RustBackendSettingsCodec.Input) throws -> [String: Any] {
@@ -165,20 +240,22 @@ enum RustBackendViewerWriteCodec {
         fields["viewerCanUpdate"] = try optionalFlag(&input)
         if try input.flag() { fields["lastEditedAt"] = try input.date().timeIntervalSinceReferenceDate }
         fields["viewerCanReact"] = try optionalFlag(&input)
-        if try input.flag() {
-            let count = Int(try input.byte())
-            fields["reactionGroups"] = try input.rows(count, minimum: 10) { input in
-                let index = Int(try input.byte())
-                let content = PRReactionContent.allCases
-                guard content.indices.contains(index) else { throw BackendXPCFailure.invalidMessage }
-                return [
-                    "content": content[index].rawValue,
-                    "viewerHasReacted": try input.flag(),
-                    "reactors": ["totalCount": try input.integer(Int64.self)]
-                ] as [String: Any]
-            }
-        }
+        if try input.flag() { fields["reactionGroups"] = try reactionGroups(&input) }
         return fields
+    }
+
+    private static func reactionGroups(_ input: inout RustBackendSettingsCodec.Input) throws -> [[String: Any]] {
+        let count = Int(try input.byte())
+        let content = PRReactionContent.allCases
+        return try input.rows(count, minimum: 10) { input in
+            let index = Int(try input.byte())
+            guard content.indices.contains(index) else { throw BackendXPCFailure.invalidMessage }
+            return [
+                "content": content[index].rawValue,
+                "viewerHasReacted": try input.flag(),
+                "reactors": ["totalCount": try input.integer(Int64.self)]
+            ]
+        }
     }
 
     private static func text(_ value: String, to bytes: inout Data) throws {

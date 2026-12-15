@@ -27,11 +27,11 @@ viewer_writes="${GH_VERIFY_RUST_VIEWER_WRITES:-0}"
 server_args=()
 case "$viewer_writes" in
     0) ;;
-    rust|swift|rust-lifecycle-merge|swift-lifecycle-merge)
+    rust|swift|rust-lifecycle-merge|swift-lifecycle-merge|rust-metadata-conversation|swift-metadata-conversation)
         [[ "$actions_writes" != 1 ]]
         server_args=(--viewer-writes)
         ;;
-    *) printf 'Use rust, swift, rust-lifecycle-merge or swift-lifecycle-merge for GH_VERIFY_RUST_VIEWER_WRITES.\n' >&2; exit 2 ;;
+    *) printf 'Use rust or swift with an optional -lifecycle-merge or -metadata-conversation suffix.\n' >&2; exit 2 ;;
 esac
 if [[ "$actions_writes" == 1 ]]; then server_args=(--actions-writes); fi
 python3 -B "$root/script/rust_backend_fixture_server.py" ${server_args[@]+"${server_args[@]}"} > "$run/server.url" 2> "$run/traffic.jsonl" &
@@ -49,6 +49,8 @@ if [[ "$viewer_writes" != 0 ]]; then
         swift) viewer_suite=BundledSwiftViewerWriteRollbackFixtureTests ;;
         rust-lifecycle-merge) viewer_suite=BundledRustViewerLifecycleMergeFixtureTests ;;
         swift-lifecycle-merge) viewer_suite=BundledSwiftViewerLifecycleMergeRollbackFixtureTests ;;
+        rust-metadata-conversation) viewer_suite=BundledRustViewerMetadataConversationFixtureTests ;;
+        swift-metadata-conversation) viewer_suite=BundledSwiftViewerMetadataConversationRollbackFixtureTests ;;
     esac
     TEST_RUNNER_CFFIXED_USER_HOME="$run/home" TEST_RUNNER_TMPDIR="$run/tmp" \
         TEST_RUNNER_GH_RUST_VIEWER_WRITES_FIXTURE_URL="$endpoint" \

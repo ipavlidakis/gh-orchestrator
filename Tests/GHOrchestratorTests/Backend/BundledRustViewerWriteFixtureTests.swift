@@ -73,6 +73,7 @@ struct ViewerWriteWireFixture {
         let status: Int
         let requestSHA256: String
         let applied: Bool
+        let mutationID: String?
     }
 
     func trace() async throws -> [Call] {

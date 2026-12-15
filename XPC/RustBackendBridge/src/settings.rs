@@ -227,6 +227,17 @@ pub(super) struct Platform {
 }
 
 impl Platform {
+    pub(super) fn viewer_identity(&self, value: &str) -> String {
+        self.text(9, value).unwrap_or_else(|| {
+            self.failed.set(true);
+            String::new()
+        })
+    }
+
+    pub(super) fn conversion_failed(&self) -> bool {
+        self.failed.get()
+    }
+
     pub(super) fn scheduler_name(&self, value: &str) -> String {
         self.text(9, value).unwrap_or_default()
     }

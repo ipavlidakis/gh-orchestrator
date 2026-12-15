@@ -12,12 +12,16 @@ use gh_rust_github_core::reads::{
 use gh_rust_github_core::viewer::{ViewerEndpoints, ViewerError, ViewerReadError};
 use gh_rust_github_core::viewer_writes::{
     CommentEditDispatch, CommentEditFailure, CommentEditNext, CommentEditOutcome,
-    CommentEditPreflight, CommentEditReadback, CommentEditSubmission, FileViewedOutcome,
-    FileViewedPreflight, FileViewedPreflightError, FileViewedSubmission, LifecycleDispatch,
-    LifecycleFailure, LifecycleNext, LifecycleOutcome, LifecyclePreflight, LifecycleReadback,
-    LifecycleSubmission, MergeDispatch, MergeFailure, MergeNext, MergeOutcome, MergePreflight,
-    MergeReadback, MergeSubmission, ViewerWriteAdmissionError, ViewerWritePost,
-    ViewerWriteRejection, ViewerWriteScope, ViewerWrites,
+    CommentEditPreflight, CommentEditReadback, CommentEditSubmission, ConversationAction,
+    ConversationCommand, ConversationFailure, ConversationOutcome, ConversationSubmission,
+    ConversationUpdate, DeleteCommentPreflight, FileViewedOutcome, FileViewedPreflight,
+    FileViewedPreflightError, FileViewedSubmission, LifecycleDispatch, LifecycleFailure,
+    LifecycleNext, LifecycleOutcome, LifecyclePreflight, LifecycleReadback, LifecycleSubmission,
+    MergeDispatch, MergeFailure, MergeNext, MergeOutcome, MergePreflight, MergeReadback,
+    MergeSubmission, ReviewersDispatch, ReviewersFailure, ReviewersOutcome, ReviewersPreflight,
+    ReviewersSubmission, TextDispatch, TextFailure, TextOutcome, TextPreflight, TextSubmission,
+    ViewerWriteAdmissionError, ViewerWritePost, ViewerWriteRejection, ViewerWriteScope,
+    ViewerWrites,
 };
 use std::sync::Arc;
 
@@ -75,6 +79,9 @@ enum Read {
     LifecycleReadback(LifecycleReadback),
     Merge(MergePreflight),
     MergeReadback(MergeReadback),
+    Text(TextPreflight),
+    Reviewers(ReviewersPreflight),
+    Delete(DeleteCommentPreflight),
 }
 
 impl Read {
@@ -87,6 +94,9 @@ impl Read {
             Self::LifecycleReadback(read) => read.subscription(),
             Self::Merge(read) => read.subscription(),
             Self::MergeReadback(read) => read.subscription(),
+            Self::Text(read) => read.subscription(),
+            Self::Reviewers(read) => read.subscription(),
+            Self::Delete(read) => read.subscription(),
         }
     }
 
@@ -103,6 +113,9 @@ enum Mutation {
     Edit(CommentEditSubmission),
     Lifecycle(LifecycleSubmission),
     Merge(MergeSubmission),
+    Text(TextSubmission),
+    Reviewers(ReviewersSubmission),
+    Conversation(ConversationSubmission),
 }
 
 enum Failed {
@@ -168,6 +181,45 @@ impl From<MergeFailure> for Failed {
             MergeFailure::ReviewedRevisionChanged
             | MergeFailure::Unavailable
             | MergeFailure::UnexpectedCompletion => Self::Code(8),
+        }
+    }
+}
+
+impl From<TextFailure> for Failed {
+    fn from(error: TextFailure) -> Self {
+        match error {
+            TextFailure::Admission(error) => error.into(),
+            TextFailure::Read(error) => Self::Read(error),
+            TextFailure::EmptyTitle
+            | TextFailure::Unavailable
+            | TextFailure::InvalidTaskOffset
+            | TextFailure::StaleText
+            | TextFailure::UnexpectedCompletion => Self::Code(8),
+        }
+    }
+}
+
+impl From<ReviewersFailure> for Failed {
+    fn from(error: ReviewersFailure) -> Self {
+        match error {
+            ReviewersFailure::Admission(error) => error.into(),
+            ReviewersFailure::Read(error) => Self::Read(error),
+            ReviewersFailure::InvalidSelection
+            | ReviewersFailure::Unavailable
+            | ReviewersFailure::UnexpectedCompletion => Self::Code(8),
+        }
+    }
+}
+
+impl From<ConversationFailure> for Failed {
+    fn from(error: ConversationFailure) -> Self {
+        match error {
+            ConversationFailure::Admission(error) => error.into(),
+            ConversationFailure::Read(error) => Self::Read(error),
+            ConversationFailure::TargetChanged => Self::Code(10),
+            ConversationFailure::DeleteUnavailable | ConversationFailure::UnexpectedCompletion => {
+                Self::Code(8)
+            }
         }
     }
 }
@@ -259,6 +311,77 @@ impl Bridge {
                     result.preflight.map(Read::Merge).map_err(Failed::from),
                     result.invalidated,
                 )
+            }
+            codec::Operation::Text(text) => {
+                let result =
+                    writes.begin_text_edit(text, context, &endpoints, &mut self.coordinator);
+                (
+                    result.preflight.map(Read::Text).map_err(Failed::from),
+                    result.invalidated,
+                )
+            }
+            codec::Operation::Reviewers(reviewers) => {
+                let platform = callbacks.operation(owner.token);
+                let result = writes.begin_reviewers(
+                    reviewers,
+                    context,
+                    &endpoints,
+                    &mut self.coordinator,
+                    &|id| platform.viewer_identity(id),
+                );
+                let preflight = if platform.conversion_failed() {
+                    if let Ok(read) = result.preflight {
+                        let _ = self.coordinator.cancel(read.subscription());
+                    }
+                    Err(Failed::Code(8))
+                } else {
+                    result.preflight.map(Read::Reviewers).map_err(Failed::from)
+                };
+                (preflight, result.invalidated)
+            }
+            codec::Operation::Delete(delete) => {
+                let result =
+                    writes.begin_delete_comment(delete, context, &endpoints, &mut self.coordinator);
+                (
+                    result.preflight.map(Read::Delete).map_err(Failed::from),
+                    result.invalidated,
+                )
+            }
+            codec::Operation::Conversation(action) => {
+                let action = match action {
+                    codec::Conversation::Resolve {
+                        thread_id,
+                        resolved,
+                    } => {
+                        let Some(thread) = context.viewer.conversation_thread(&thread_id) else {
+                            self.viewer_write_code(owner, 10);
+                            return OK;
+                        };
+                        ConversationAction::Resolution { thread, resolved }
+                    }
+                    codec::Conversation::React {
+                        subject_id,
+                        content,
+                        added,
+                    } => ConversationAction::Reaction {
+                        subject_id,
+                        content,
+                        added,
+                    },
+                };
+                let mut post = None;
+                let mutation = writes
+                    .submit_conversation_action(
+                        ConversationCommand { id, action },
+                        context,
+                        &endpoints,
+                        &mut self.coordinator,
+                        |outgoing| post = Some(outgoing),
+                    )
+                    .map(Mutation::Conversation)
+                    .map_err(Failed::from);
+                self.route_viewer_write_post(owner, command, mutation, post);
+                return OK;
             }
         };
         self.finish(invalidated, command, false, Some(callbacks));
@@ -380,7 +503,65 @@ impl Bridge {
                 let outcome = read.finish(completion, context, &mut self.coordinator, &platform);
                 return self.finish_viewer_merge(owner, command, outcome);
             }
+            Read::Text(read) => match read.submit(
+                completion,
+                context,
+                &mut self.coordinator,
+                &platform,
+                |outgoing| post = Some(outgoing),
+            ) {
+                Ok(TextDispatch::Submitted(submission)) => Ok(Mutation::Text(submission)),
+                Ok(TextDispatch::AlreadyApplied(update)) => {
+                    return self.viewer_write_payload(owner, codec::text_update(&update), false);
+                }
+                Err(error) => Err(error.into()),
+            },
+            Read::Reviewers(read) => {
+                let result = read.submit(
+                    completion,
+                    context,
+                    &mut self.coordinator,
+                    &platform,
+                    &|id| platform.viewer_identity(id),
+                    |outgoing| post = Some(outgoing),
+                );
+                match result {
+                    Ok(ReviewersDispatch::Submitted(submission)) => {
+                        Ok(Mutation::Reviewers(submission))
+                    }
+                    Ok(ReviewersDispatch::AlreadyApplied(update))
+                        if !platform.conversion_failed() =>
+                    {
+                        return self.viewer_write_payload(owner, codec::reviewers(&update), false);
+                    }
+                    Ok(ReviewersDispatch::AlreadyApplied(_)) => Err(Failed::Code(8)),
+                    Err(error) => Err(error.into()),
+                }
+            }
+            Read::Delete(read) => read
+                .submit(
+                    completion,
+                    context,
+                    &mut self.coordinator,
+                    &|id| platform.viewer_identity(id),
+                    |outgoing| post = Some(outgoing),
+                )
+                .map(Mutation::Conversation)
+                .map_err(Failed::from),
         };
+        if platform.conversion_failed() {
+            return self.viewer_write_code(owner, 8);
+        }
+        self.route_viewer_write_post(owner, command, mutation, post);
+    }
+
+    fn route_viewer_write_post(
+        &mut self,
+        owner: Owner,
+        command: &Command,
+        mutation: Result<Mutation, Failed>,
+        post: Option<ViewerWritePost>,
+    ) {
         match mutation {
             Ok(mutation) => {
                 self.queue_viewer_post(owner, mutation, post.expect("core issued one mutation"))
@@ -587,6 +768,64 @@ impl Bridge {
                     }
                     MergeNext::Readback(readback) => {
                         self.queue_viewer_write(owner, Stage::Read(Read::MergeReadback(readback)))
+                    }
+                }
+            }
+            Mutation::Text(submission) => {
+                match submission.finish(response, context, &mut self.coordinator) {
+                    TextOutcome::Confirmed(update) => {
+                        self.viewer_write_payload(owner, codec::text_update(&update), true)
+                    }
+                    TextOutcome::Rejected(error) => {
+                        self.viewer_write_failure(owner, command, Failed::Rejected(error), false)
+                    }
+                    TextOutcome::Uncertain { command_id } => {
+                        self.viewer_write_uncertain(owner, command_id)
+                    }
+                }
+            }
+            Mutation::Reviewers(submission) => {
+                let platform = callbacks.operation(owner.token);
+                let result =
+                    submission.finish(response, context, &mut self.coordinator, &platform, &|id| {
+                        platform.viewer_identity(id)
+                    });
+                match result {
+                    ReviewersOutcome::Confirmed(update) if !platform.conversion_failed() => {
+                        self.viewer_write_payload(owner, codec::reviewers(&update), true)
+                    }
+                    ReviewersOutcome::Confirmed(_) => self.viewer_write_code(owner, UNCERTAIN),
+                    ReviewersOutcome::Rejected(error) => {
+                        self.viewer_write_failure(owner, command, Failed::Rejected(error), false)
+                    }
+                    ReviewersOutcome::Uncertain { command_id } => {
+                        self.viewer_write_uncertain(owner, command_id)
+                    }
+                }
+            }
+            Mutation::Conversation(submission) => {
+                let platform = callbacks.operation(owner.token);
+                let result = submission.finish(response, context, &mut self.coordinator, &|id| {
+                    platform.viewer_identity(id)
+                });
+                match result {
+                    ConversationOutcome::Confirmed(update) if !platform.conversion_failed() => {
+                        match update {
+                            ConversationUpdate::Deleted => self.viewer_write_code(owner, 0),
+                            ConversationUpdate::Resolution(update) => {
+                                self.viewer_write_payload(owner, codec::resolution(&update), true)
+                            }
+                            ConversationUpdate::Reaction(update) => {
+                                self.viewer_write_payload(owner, codec::reaction(&update), true)
+                            }
+                        }
+                    }
+                    ConversationOutcome::Confirmed(_) => self.viewer_write_code(owner, UNCERTAIN),
+                    ConversationOutcome::Rejected(error) => {
+                        self.viewer_write_failure(owner, command, Failed::Rejected(error), false)
+                    }
+                    ConversationOutcome::Uncertain { command_id } => {
+                        self.viewer_write_uncertain(owner, command_id)
                     }
                 }
             }
