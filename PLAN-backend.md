@@ -273,9 +273,13 @@ Tuist generation and strict signature verification of the signed Debug app passe
 ### #81 Profile the first visible selected patch
 
 - owner: `ipavlidakis-bot`
-- status: `in_progress`
+- status: `done`
 - base: `1ddb1d3e4a38db076fc60fc6402a1b9b6ce783b5`
-- verification: Replay the retained #32 traces, then use the signed loopback probe and existing 101-file PR to time HTTP and IPC, Swift decode and publication, and WebKit through a visible line of the selected file. Check viewer parity and exact phase traffic. Compare matching runs if evidence warrants a viewer change.
+- replay: All 60 accepted #32 arms used six requests and 19,195 decoded bytes for Files. Median action to first patch send was 130.7 ms with Swift and 130.4 ms with Rust. First-page IPC took 16.3 ms in each. The first patch reply to the legacy marker took 155.3 ms and 150.5 ms respectively.
+- verification: On macOS 27.2.1 arm64, one legacy arm and four `firstPatchProfile` arms used the hardened Developer ID Release 67 probe at `94d96114a356d7bc78567dc89824f2c0d608e741`, with fresh processes and the #32 fixture and request profile through the viewer. Traffic matched the #32 reference for every selected phase. Each profiled arm verified old line 1 of `File1.swift` in the viewport and completed with 101 files and patches, the same selection and draft, and no viewer errors. Normal Debug tests passed 23 of 29 cases, including all 11 XPC viewer parity cases. The six failures were the same cases and failure types documented in the #41 baseline above.
+- measurements: Action to visible selected line was 323.0 ms median (261.7–408.2 ms). First patch IPC took 16.1 ms, including 5.7 ms in the fixture HTTP server. App-side decode and publication took 0.14 ms and 0.09 ms, separated by a 34.0 ms median wait for the model task to resume. WebKit navigation took 179.0 ms (146.2–186.2 ms) and overlapped both patch pages. The bridge submission to visible-line message took 48.1 ms (42.1–144.2 ms). Within it, JavaScript application of the full delivery took 4–5 ms and the animation-frame line check followed 36–45 ms later. The slowest bridge sample spent 102.2 ms outside those JavaScript intervals. The clocks and marker contracts are documented in [the native benchmark guide](script/benchmark-native.md#native-product-runner-and-replay).
+- decision: Keep this diagnostic scoped to the signed probe. Both pages were available before WebKit navigation finished in every profiled arm, and configuring the full delivery took at most 5 ms. The runs did not establish an unrelated-file bottleneck worth deferring.
+- evidence: AI Butler run `other-ef711f28c3adf987`, under `results/81-first-patch`, retains the 60-arm replay, profile and traffic references, signed source and binary pins, raw traces, phase timings, XCTest result bundle and process cleanup.
 
 ### #42 Centralize the in-process Swift session and request policy
 
