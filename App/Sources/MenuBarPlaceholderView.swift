@@ -359,19 +359,17 @@ struct MenuBarPlaceholderView: View {
     @ViewBuilder
     private var content: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let connection = model.serviceConnection {
-                if showsRefreshWarning {
+            if let connection = model.serviceConnection, !showsRefreshWarning {
+                StateMessageView(title: connection.title, message: connection.guidance)
+            } else {
+                if let connection = model.serviceConnection {
                     if let guidance = connection.guidance {
                         RefreshWarningBanner(title: connection.title, message: guidance)
                     }
-                    contentBody
-                } else {
-                    StateMessageView(title: connection.title, message: connection.guidance)
-                }
-            } else {
-                if showsRefreshWarning, let message = model.refreshWarningMessage {
+                } else if showsRefreshWarning, let message = model.refreshWarningMessage {
                     RefreshWarningBanner(message: "Showing the last loaded dashboard state. \(message)")
                 }
+                // Keep the loaded ScrollView at the same position while the warning changes.
                 contentBody
             }
         }
