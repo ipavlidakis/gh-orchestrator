@@ -1,5 +1,7 @@
 //! Baselines and events for complete typed repository notification signals.
 
+pub mod reader;
+
 use crate::dashboard::Review;
 use crate::reads::SessionIdentity;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
