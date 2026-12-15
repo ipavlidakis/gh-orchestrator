@@ -619,9 +619,11 @@ Tuist generation and strict signature verification of the signed Debug app passe
 ### #100 Read viewer file-viewed state and editable comments offline
 
 - owner: `ipavlidakis-bot`
-- status: `in_progress`
+- status: `done`
 - base: `b33404b8a8ae60803c2ef69ae0832c7ff2da2557` (tree `5f5ab8be395bc05031dbd7ce956e35758a6192c8`)
-- scope: Read one fresh catalog page to verify an exact file and revision without applying it to Files. Read an individual issue or review comment by its exact node and loaded parent. Route targeted invalidation and cancellation through the existing viewer and read coordinator.
+- scope: Read one fresh catalog page to verify the exact file and expected node, base and head. Invalidate only the matching authenticated address and cursor. The page supplies the viewed flag and leaves retained Files data alone. Read a single issue or review comment by its exact node and loaded parent, reusing the typed thread comment decoder and routing targeted invalidation and cancellation through the viewer coordinator.
+- verification: Pinned Rust 1.91.1 passed scoped formatting and 216 core plus 20 bridge cases in each frozen, offline profile on `0a9884faacad217f3f3e93e5954b672508d4d89e` (tree `eeadec390c1904f678d8b1cab5490451f300239b`). Five [fresh-read fixtures](Packages/RustGitHubCore/tests/viewer/fresh_reads.rs) pinned the opaque catalog and both comment POST bodies and verified file membership, viewed-state semantics, retained Files isolation, comment type and parent, permissions and exact Markdown edit version, and buffered subscriber and lease replacement. AI Butler run `other-690d8d8a81e6d0bd` retains `viewer-file-comment-*` logs and request digests. The Mini lane ran 18:31:33–18:32:11 UTC.
+- handoff: Signed dispatch selects the issuing viewer and peer, verifies the original lease before publication and routes invalidated subscribers to their original callers. The app applies the viewed flag and displayed comment state. Mutation, uncertain-write readbacks, renderer verification and signed integration remain separate.
 
 ### #81 Profile the first visible selected patch
 
