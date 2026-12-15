@@ -35,6 +35,7 @@ class FixtureServer(ThreadingHTTPServer):
         self.oauth_gate = None
         self.dashboard_trace = []
         self.dashboard_mode = "normal"
+        self.dashboard_bulk_pages = 0
         self.dashboard_gate = None
 
 
@@ -75,7 +76,7 @@ class Handler(BaseHTTPRequestHandler):
             gate = self.server.dashboard_gate
             gate.released.set()
             self.reply(204 if gate.finished.wait(10) else 408)
-        elif self.path in ("/dashboard/normal", "/dashboard/limit"):
+        elif self.path in ("/dashboard/normal", "/dashboard/limit", "/dashboard/permission"):
             with self.server.lock:
                 self.server.dashboard_mode = self.path.rsplit("/", 1)[1]
             self.reply(204)
