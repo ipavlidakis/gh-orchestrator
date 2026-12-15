@@ -59,6 +59,7 @@ actor BackendXPCState {
     private let runtime: any BackendXPCFeatureRuntime
 #if RUST_BACKEND_BRIDGE
     private var rustFixture: RustBackendFixture?
+    private var rustOAuthPeer: (id: UUID, session: XPCServiceSession)?
     private var selectedRustFixture: Bool?
     private var swiftFixtureEntries: UInt64 = 0
 #endif
@@ -150,6 +151,8 @@ actor BackendXPCState {
             session.invalidate()
             return false
         }
+        rustOAuthPeer?.session.invalidate()
+        rustOAuthPeer = nil
 #endif
         if let previous = installedConnection { detach(previous.id) }
         lastInstallation = sequence
@@ -166,6 +169,12 @@ actor BackendXPCState {
 
     func detach(_ connection: UUID) {
         connections.removeValue(forKey: connection)
+#if RUST_BACKEND_BRIDGE
+        if rustOAuthPeer?.id == connection {
+            rustOAuthPeer?.session.invalidate()
+            rustOAuthPeer = nil
+        }
+#endif
         if installedConnection?.id == connection {
             recordInterruptedDashboard(on: connection)
             installedConnection?.credential.session.invalidate()
@@ -466,7 +475,7 @@ actor BackendXPCState {
                 guard expected == generation else { return .failed(.staleGeneration) }
                 guard signedIn else { return .failed(.signedOut) }
                 return try await perform(request, connection: connection, generation: expected)
-            case .retireAccount, .readTransferChunk, .rustFixtureRead, .rustFixtureAudit:
+            case .retireAccount, .readTransferChunk, .rustFixtureRead, .rustFixtureAudit, .rustOAuth:
                 return .failed(.invalidMessage)
             }
         } catch let failure as BackendXPCFailure {
@@ -477,6 +486,13 @@ actor BackendXPCState {
     }
 
 #if RUST_BACKEND_BRIDGE
+    func prepareRustOAuthFixture(_ id: UUID, session: XPCServiceSession) -> Bool {
+        guard requiresSessionInstallation, connections[id] != nil,
+              installedConnection == nil, rustOAuthPeer == nil else { return false }
+        rustOAuthPeer = (id, session)
+        return true
+    }
+
     func prepareRustFixture() -> Bool {
         guard selectedRustFixture != false else { return false }
         if rustFixture == nil {

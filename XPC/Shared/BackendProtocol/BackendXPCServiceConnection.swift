@@ -7,24 +7,27 @@ actor BackendXPCServiceConnection {
     private let state: BackendXPCState
     private let versions: BackendXPCVersionRange
     private let capabilities: Set<BackendXPCCapability>
-    private let didNegotiate: @Sendable (Bool) async -> Void
+    private let session: XPCServiceSession?
     private let didClose: @Sendable () async -> Void
     private var negotiated: (version: UInt16, capabilities: Set<BackendXPCCapability>, seal: BackendXPCSeal)?
     private var receivedHello = false
     private var closed = false
     private var transfers = BackendXPCReadTransfers()
+#if RUST_BACKEND_BRIDGE
+    private var oauthFixture: RustOAuthFixture?
+#endif
 
     init(
         state: BackendXPCState,
         versions: BackendXPCVersionRange = .current,
         capabilities: Set<BackendXPCCapability> = BackendXPCCapability.ordinary,
-        didNegotiate: @escaping @Sendable (Bool) async -> Void = { _ in },
+        session: XPCServiceSession? = nil,
         didClose: @escaping @Sendable () async -> Void = {}
     ) {
         self.state = state
         self.versions = versions
         self.capabilities = capabilities
-        self.didNegotiate = didNegotiate
+        self.session = session
         self.didClose = didClose
     }
 
@@ -52,15 +55,22 @@ actor BackendXPCServiceConnection {
             return nil
         }
         let requested = Set(hello.capabilities.compactMap(BackendXPCCapability.init(rawValue:)))
-        var enabled = capabilities.intersection(requested)
+        var enabled = capabilities.intersection(requested).subtracting([.rustOAuthFixture])
 #if RUST_BACKEND_BRIDGE
-        if requested.contains(.rustFixture), await state.prepareRustFixture() {
+        if requested.contains(.rustOAuthFixture) {
+            enabled = []
+            if !requested.contains(.rustFixture), let session, await state.prepareRustOAuthFixture(id, session: session) {
+                oauthFixture = RustOAuthFixture(session: session)
+                enabled = [.rustOAuthFixture]
+            }
+        } else if requested.contains(.rustFixture), await state.prepareRustFixture() {
             enabled = requested.intersection([.rustFixture, .scopedState])
         }
 #endif
         guard !closed else { return nil }
-        await didNegotiate(enabled.contains(.rustFixture))
-        guard !closed else { return nil }
+        session?.authorizeHandshake(
+            rustFixture: enabled.contains(.rustFixture), rustOAuthFixture: enabled.contains(.rustOAuthFixture)
+        )
         negotiated = (chosen, enabled, seal)
         return try? BackendXPCCodec.encode(BackendXPCHelloReply(
             nonce: hello.nonce, version: chosen, capabilities: enabled.map(\.rawValue).sorted(),
@@ -76,50 +86,76 @@ actor BackendXPCServiceConnection {
             outcome = .failed(.incompatibleVersion)
         } else if let capability = request.operation.capability, !negotiated.capabilities.contains(capability) {
             outcome = .failed(.unavailable)
-        } else if case .readTransferChunk(let transfer, let offset) = request.operation {
-            outcome = await transferChunk(transfer, offset: offset)
         } else {
-            if case .cancel(let id) = request.operation { transfers.cancel(id) }
-#if RUST_BACKEND_BRIDGE
-            if negotiated.capabilities.contains(.rustFixture) {
-                outcome = await state.dispatchRustFixture(request, connection: id)
-            } else {
-                outcome = await state.dispatch(request, connection: id)
-            }
-#else
-            outcome = await state.dispatch(request, connection: id)
-#endif
-            // A wait can finish after the private session expires or a newer connection supersedes it.
-            if !request.operation.retiresAccount, outcome.isSuccessful, let failure = await connectionFailure() {
-                outcome = .failed(request.operation.isWrite ? .uncertain(command: request.id) : failure)
-            }
-            switch outcome {
-            case .configured(let cursor): transfers.retain(generation: cursor.generation)
-            case .failed(.signedOut), .failed(.disconnected): transfers = BackendXPCReadTransfers()
-            default: break
-            }
+            outcome = await dispatch(request, capabilities: negotiated.capabilities)
         }
         guard !closed else { return nil }
         let response = BackendXPCResponse(
             id: request.id, version: negotiated.version, incarnation: state.incarnation, result: outcome
         )
+#if RUST_BACKEND_BRIDGE
+        if negotiated.capabilities.contains(.rustOAuthFixture), let session {
+            return try? session.withCurrentRustOAuthFixture {
+                encode(response, seal: negotiated.seal, request: request, capabilities: negotiated.capabilities)
+            }
+        }
+#endif
+        return encode(response, seal: negotiated.seal, request: request, capabilities: negotiated.capabilities)
+    }
+
+    private func dispatch(_ request: BackendXPCRequest, capabilities: Set<BackendXPCCapability>) async -> BackendXPCResult {
+#if RUST_BACKEND_BRIDGE
+        if capabilities.contains(.rustOAuthFixture), let oauthFixture {
+            return await oauthFixture.dispatch(request)
+        }
+#endif
+        if case .readTransferChunk(let transfer, let offset) = request.operation {
+            return await transferChunk(transfer, offset: offset)
+        }
+        if case .cancel(let id) = request.operation { transfers.cancel(id) }
+        var outcome: BackendXPCResult
+#if RUST_BACKEND_BRIDGE
+        if capabilities.contains(.rustFixture) {
+            outcome = await state.dispatchRustFixture(request, connection: id)
+        } else {
+            outcome = await state.dispatch(request, connection: id)
+        }
+#else
+        outcome = await state.dispatch(request, connection: id)
+#endif
+        // A wait can finish after the private session expires or a newer connection supersedes it.
+        if !request.operation.retiresAccount, outcome.isSuccessful, let failure = await connectionFailure() {
+            outcome = .failed(request.operation.isWrite ? .uncertain(command: request.id) : failure)
+        }
+        switch outcome {
+        case .configured(let cursor): transfers.retain(generation: cursor.generation)
+        case .failed(.signedOut), .failed(.disconnected): transfers = BackendXPCReadTransfers()
+        default: break
+        }
+        return outcome
+    }
+
+    private func encode(
+        _ response: BackendXPCResponse, seal: BackendXPCSeal, request: BackendXPCRequest,
+        capabilities: Set<BackendXPCCapability>
+    ) -> Data? {
         do {
-            if case .read(_, let generation) = outcome, negotiated.capabilities.contains(.readTransfers) {
+            if case .read(_, let generation) = response.result, capabilities.contains(.readTransfers) {
                 let data = try BackendXPCCodec.encode(response, limit: BackendXPCReadTransfer.maximumResultBytes)
                 if data.count <= BackendXPCCodec.maximumMessageBytes {
-                    return try negotiated.seal.seal(data, as: .reply)
+                    return try seal.seal(data, as: .reply)
                 }
                 let transfer = try transfers.begin(data, id: request.id, generation: generation)
-                return try negotiated.seal.encode(BackendXPCResponse(
-                    id: request.id, version: negotiated.version, incarnation: state.incarnation, result: .readTransfer(transfer)
+                return try seal.encode(BackendXPCResponse(
+                    id: request.id, version: response.version, incarnation: state.incarnation, result: .readTransfer(transfer)
                 ), as: .reply)
             }
-            return try negotiated.seal.encode(response, as: .reply)
+            return try seal.encode(response, as: .reply)
         } catch {
             let failure: BackendXPCFailure = request.operation.isWrite
                 ? .uncertain(command: request.id) : (error as? BackendXPCFailure ?? .responseTooLarge)
-            return try? negotiated.seal.encode(BackendXPCResponse(
-                id: request.id, version: negotiated.version, incarnation: state.incarnation, result: .failed(failure)
+            return try? seal.encode(BackendXPCResponse(
+                id: request.id, version: response.version, incarnation: state.incarnation, result: .failed(failure)
             ), as: .reply)
         }
     }
@@ -156,6 +192,10 @@ actor BackendXPCServiceConnection {
         closed = true
         negotiated = nil
         transfers = BackendXPCReadTransfers()
+#if RUST_BACKEND_BRIDGE
+        await oauthFixture?.close()
+        oauthFixture = nil
+#endif
         await state.detach(id)
         await didClose()
     }

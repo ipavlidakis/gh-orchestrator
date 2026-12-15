@@ -6,12 +6,16 @@ import Foundation
 enum RustBackendFixtureApp {
     @MainActor
     static func main() async {
-        guard CommandLine.arguments.last == "--expect-rust-fixture-peer-denial" else {
+        let capability: BackendXPCCapability
+        switch CommandLine.arguments.last {
+        case "--expect-rust-fixture-peer-denial": capability = .rustFixture
+        case "--expect-rust-oauth-fixture-peer-denial": capability = .rustOAuthFixture
+        default:
             GHOrchestratorApp.main()
             return
         }
         guard let identity = XPCPeerIdentity() else { exit(2) }
-        let client = BackendXPCClient(requiredCapabilities: [.rustFixture]) { _, onLoss in
+        let client = BackendXPCClient(requiredCapabilities: [capability]) { _, onLoss in
             BackendXPCMachConnection(
                 connection: NSXPCConnection(serviceName: identity.identifier),
                 requirement: identity.requirement,

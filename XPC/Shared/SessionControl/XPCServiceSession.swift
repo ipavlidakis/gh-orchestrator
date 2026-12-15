@@ -20,6 +20,7 @@ final class XPCServiceSession: Sendable {
     private enum Phase {
         case awaitingHandshake
         case verified(rustFixture: Bool)
+        case rustOAuthFixture
         case offered(PendingOffer)
         case installed(Installed)
         case closed
@@ -50,10 +51,10 @@ final class XPCServiceSession: Sendable {
     deinit { invalidate() }
 
     /// Call from a signing-gated generic handshake handler after validating the handshake.
-    func authorizeHandshake(rustFixture: Bool = false) {
+    func authorizeHandshake(rustFixture: Bool = false, rustOAuthFixture: Bool = false) {
         state.withLock {
             guard case .awaitingHandshake = $0.phase else { return }
-            $0.phase = .verified(rustFixture: rustFixture)
+            $0.phase = rustOAuthFixture ? .rustOAuthFixture : .verified(rustFixture: rustFixture)
         }
     }
 
@@ -150,6 +151,31 @@ final class XPCServiceSession: Sendable {
     }
 
 #if RUST_BACKEND_BRIDGE || RUST_BACKEND_FIXTURE_APP
+    func checkRustOAuthFixture() throws {
+        try withCurrentRustOAuthFixture {}
+    }
+
+    func withCurrentRustOAuthFixture<Value>(_ body: () -> Value) throws -> Value {
+        try state.withLock {
+            guard case .rustOAuthFixture = $0.phase else { throw CancellationError() }
+            return body()
+        }
+    }
+
+    func startRustOAuthFixtureTask(id: UUID, makeTask: () -> URLSessionDataTask) throws {
+        try state.withLock {
+            guard case .rustOAuthFixture = $0.phase else { throw CancellationError() }
+            let task = makeTask()
+            $0.operations[id] = { task.cancel() }
+            task.resume()
+        }
+    }
+
+    func cancelRustOAuthFixtureTask(_ id: UUID) {
+        let cancel = state.withLock { $0.operations.removeValue(forKey: id) }
+        cancel?()
+    }
+
     /// Serializes the actual task start with connection loss and expiry.
     func startFixtureTask(
         generation: UUID, id: UUID, makeTask: (XPCSessionMaterial) throws -> URLSessionDataTask

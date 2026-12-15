@@ -1,6 +1,7 @@
 //! Transport-independent GitHub core policy.
 
 pub mod dashboard;
+pub mod json;
 pub mod oauth;
 pub mod reads;
 pub mod settings_catalog;

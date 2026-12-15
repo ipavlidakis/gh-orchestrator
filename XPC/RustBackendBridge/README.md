@@ -5,8 +5,11 @@ must negotiate the `rustFixture` capability before requesting the private offer.
 The offer binds the Swift or Rust choice to that physical peer. Only the first
 current accepted installation can select the helper's runtime. Rust selection
 accepts one synthetic credential and a fixed loopback origin. The runtime
-implements only the signed fixture's `GET /user`. Leave the generation variable
-unset for ordinary builds. Release generation clears it automatically.
+implements the signed fixture's conditional `GET /user`. The same opt-in
+build also offers a separate `rustOAuthFixture` capability to a signed-out
+peer. It permits only the synthetic device-code flow and denies private
+authenticated installation on that peer. Leave the generation variable unset
+for ordinary builds. Release generation clears it automatically.
 
 ## Internal bridge
 
@@ -25,6 +28,16 @@ negotiate through existing code. Keychain material and authorization headers sta
 on the Swift side. Swift supplies bounded status, headers and body. Redirects and
 ambient URLSession credentials and caches are disabled.
 
+The OAuth route uses a separate versioned ABI in the same header. Rust plans
+the two form requests and the provisional account lookup, parses bounded JSON
+and owns the device-code schedule and the credential until one successful
+handoff. Swift starts only fixed loopback requests and cancels outstanding
+work when the peer or attempt retires. The dedicated verified peer receives
+the provisional session in a sealed, once-only reply. The app commits it
+through its existing session broker. Fixture traffic logs contain only
+request phases and status. Device codes and credentials are generated in
+memory for the synthetic exchange.
+
 ## Verify
 
 Use the task's artifact environment and Rust 1.91.1 with both Darwin targets.
@@ -38,7 +51,10 @@ Build for testing with Developer ID signing in Release, `ENABLE_TESTABILITY=YES`
 and `LD_RUNPATH_SEARCH_PATHS='$(inherited) @executable_path/../Frameworks'`, as in
 the hosted dashboard fixture. Run `script/verify_rust_backend_bridge.sh` with the
 generated xctestrun, its DerivedData path and the signing identity. The script
-runs one hosted test and four independently resigned denial specimens. It
+runs both hosted fixtures and four independently resigned denial specimens
+against each capability. It
 creates an isolated home, owns the loopback server and retains HTTP and Xcode
 evidence. The hosted test checks the positive Rust audit, deliberately trips the
 Swift guard once, and replaces only the verified helper in that test bundle.
+The OAuth test checks that a late lookup cannot hand off the retired token
+and that only the replacement receives an app-owned persistence commit.

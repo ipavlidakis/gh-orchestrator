@@ -220,6 +220,15 @@ actor BackendXPCClient {
         switch (operation, result) {
         case (.rustFixtureRead, .rustFixtureRead(let data)) where data.count <= 256 * 1024: break
         case (.rustFixtureAudit, .rustFixtureAudit): break
+        case (.rustOAuth(.takeSession), .rustOAuth(.session)): break
+        case (.rustOAuth(.begin), .rustOAuth(.prompt)),
+             (.rustOAuth(.advance), .rustOAuth(.wait)),
+             (.rustOAuth(.advance), .rustOAuth(.progress)),
+             (.rustOAuth(.advance), .rustOAuth(.ready)),
+             (.rustOAuth(.retire), .acknowledged),
+             (.rustOAuth, .rustOAuth(.expired)),
+             (.rustOAuth, .rustOAuth(.accessDenied)),
+             (.rustOAuth, .rustOAuth(.rejected)): break
         case (.subscribe(let scope, _), .subscribed(let subscription)) where subscription.checkpoint.scope == scope: return
         case (.configure, .configured(let cursor)) where cursor.scope == .status: return
         case (.next, .delivery), (.refresh, .acknowledged), (.unsubscribe, .acknowledged), (.cancel, .acknowledged),

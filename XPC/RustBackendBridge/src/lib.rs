@@ -1,4 +1,5 @@
 mod http;
+mod oauth;
 
 use gh_rust_github_core::reads::*;
 use std::cell::{Cell, RefCell};

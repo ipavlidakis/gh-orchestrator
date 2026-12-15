@@ -10,10 +10,12 @@ final class RustBackendHTTPFixture: NSObject, URLSessionDataDelegate, @unchecked
     }
 
     private let completion: @Sendable (Response) -> Void
+    private let maxBodyBytes: Int
     // Foundation calls these only on this session's serial delegate queue.
     private var response = Response(code: UInt32(GH_BRIDGE_HTTP_FAILURE))
 
-    init(completion: @escaping @Sendable (Response) -> Void) {
+    init(maxBodyBytes: Int = Int(GH_BRIDGE_MAX_BODY), completion: @escaping @Sendable (Response) -> Void) {
+        self.maxBodyBytes = maxBodyBytes
         self.completion = completion
     }
 
@@ -45,7 +47,7 @@ final class RustBackendHTTPFixture: NSObject, URLSessionDataDelegate, @unchecked
             completionHandler(.cancel)
             return
         }
-        guard received.expectedContentLength <= GH_BRIDGE_MAX_BODY,
+        guard received.expectedContentLength <= maxBodyBytes,
               received.allHeaderFields.count <= 64,
               let headers = Self.encodeHeaders(received.allHeaderFields) else {
             response = Response(code: UInt32(GH_BRIDGE_HTTP_OVERFLOW))
@@ -58,7 +60,7 @@ final class RustBackendHTTPFixture: NSObject, URLSessionDataDelegate, @unchecked
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         guard response.code >= 200 else { return }
-        guard data.count <= Int(GH_BRIDGE_MAX_BODY) - response.body.count else {
+        guard data.count <= maxBodyBytes - response.body.count else {
             response = Response(code: UInt32(GH_BRIDGE_HTTP_OVERFLOW))
             dataTask.cancel()
             return
