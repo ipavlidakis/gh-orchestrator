@@ -274,13 +274,15 @@ impl ViewerReads {
 
     pub(crate) fn matches_comment_parent(&self, target: &ViewerCommentTarget) -> bool {
         !target.id.is_empty()
-            && self
-                .conversation_reads
-                .summary_node
-                .as_deref()
-                .or_else(|| self.diff_revision().map(|revision| revision.id.as_str()))
-                .filter(|id| !id.is_empty())
-                == Some(target.pull_request_id.as_str())
+            && self.loaded_pull_request_node() == Some(target.pull_request_id.as_str())
+    }
+
+    pub(crate) fn loaded_pull_request_node(&self) -> Option<&str> {
+        self.conversation_reads
+            .summary_node
+            .as_deref()
+            .or_else(|| self.diff_revision().map(|revision| revision.id.as_str()))
+            .filter(|id| !id.is_empty())
     }
 
     fn register_fresh_read(

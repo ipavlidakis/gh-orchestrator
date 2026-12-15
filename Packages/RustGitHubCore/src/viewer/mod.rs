@@ -28,7 +28,9 @@ pub use http::{
     ViewerEndpoints, ViewerFilesEndpoints, ViewerFilesError, ViewerFilesSubscription,
     ViewerReadError,
 };
-pub(crate) use http::{matches_graphql_variables, matches_pull_request, pull_request};
+pub(crate) use http::{
+    graphql_data, matches_graphql_variables, matches_pull_request, pull_request,
+};
 pub use patches::{FilePatch, PATCH_BYTE_LIMIT, PATCH_PAGE_LIMIT, PatchPage};
 
 use crate::dashboard::{

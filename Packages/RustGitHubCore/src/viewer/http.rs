@@ -219,7 +219,7 @@ impl ViewerEndpoints {
         })
     }
 
-    pub(super) fn graphql_with_cursor(
+    pub(crate) fn graphql_with_cursor(
         &self,
         operation: &'static str,
         query: &str,
@@ -326,7 +326,7 @@ pub(crate) fn pull_request<T>(
     })
 }
 
-pub(super) fn graphql_data<T>(
+pub(crate) fn graphql_data<T>(
     bytes: &[u8],
     decode: impl FnOnce(&Value) -> Result<T, ViewerReadError>,
 ) -> Result<T, ViewerReadError> {
