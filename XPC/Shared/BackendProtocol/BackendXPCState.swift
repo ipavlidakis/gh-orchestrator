@@ -61,13 +61,13 @@ actor BackendXPCState {
     private var signedIn = false
     private let runtime: any BackendXPCFeatureRuntime
 #if RUST_BACKEND_BRIDGE
-    private enum FixtureMode { case swift, user, dashboard, settings, viewerFiles, dashboardActions, viewerActions }
+    private enum FixtureMode { case swift, user, dashboard, settings, viewerFiles, dashboardActions, viewerActions, viewerConversation }
     private var rustFixture: RustBackendFixture?
     private var rustOAuthPeer: (id: UUID, session: XPCServiceSession)?
     private var fixtureMode: FixtureMode?
     private var usesRustFixture: Bool {
         fixtureMode == .user || fixtureMode == .dashboard || fixtureMode == .settings || fixtureMode == .viewerFiles
-            || fixtureMode == .dashboardActions || fixtureMode == .viewerActions
+            || fixtureMode == .dashboardActions || fixtureMode == .viewerActions || fixtureMode == .viewerConversation
     }
     private var swiftFixtureEntries: UInt64 = 0
     private struct RustDashboardWork: Equatable {
@@ -149,7 +149,7 @@ actor BackendXPCState {
     func install(
         _ installation: XPCSessionMaterial.Installation, on session: XPCServiceSession, connection: UUID,
         dashboard: Bool = false, settings: Bool = false, viewerFiles: Bool = false, dashboardActions: Bool = false,
-        viewerActions: Bool = false, actionsLogs: Bool = false
+        viewerActions: Bool = false, actionsLogs: Bool = false, viewerConversation: Bool = false
     ) async -> Bool {
         let account = installation.generation
         let credential = BackendXPCSessionContext(session: session, account: account)
@@ -161,7 +161,8 @@ actor BackendXPCState {
               }) else { return false }
 #if RUST_BACKEND_BRIDGE
         let selected = rustFixtureMode(dashboard: dashboard, settings: settings, viewerFiles: viewerFiles,
-                                       dashboardActions: dashboardActions, viewerActions: viewerActions)
+                                       dashboardActions: dashboardActions, viewerActions: viewerActions,
+                                       viewerConversation: viewerConversation)
         let accepted = try? session.withCurrentFixtureSession(generation: account) { material in
             let mode: FixtureMode = material.rustFixtureEndpoint == nil ? .swift : selected
             guard (selected == .user || mode == selected), fixtureMode == nil || fixtureMode == mode else { return false }
@@ -169,7 +170,8 @@ actor BackendXPCState {
                 guard rustFixture?.install(
                     connection: connection, account: account, session: session, endpoint: endpoint,
                     dashboard: dashboard || viewerFiles, settings: settings, viewerFiles: viewerFiles,
-                    dashboardActions: dashboardActions, viewerActions: viewerActions, actionsLogs: actionsLogs
+                    dashboardActions: dashboardActions, viewerActions: viewerActions, actionsLogs: actionsLogs,
+                    viewerConversation: viewerConversation
                 ) == true
                 else { return false }
             }
@@ -529,8 +531,9 @@ actor BackendXPCState {
     }
 
     private func rustFixtureMode(
-        dashboard: Bool, settings: Bool, viewerFiles: Bool, dashboardActions: Bool, viewerActions: Bool
+        dashboard: Bool, settings: Bool, viewerFiles: Bool, dashboardActions: Bool, viewerActions: Bool, viewerConversation: Bool
     ) -> FixtureMode {
+        if viewerConversation { return .viewerConversation }
         if viewerActions { return .viewerActions }
         if dashboardActions { return .dashboardActions }
         if viewerFiles { return .viewerFiles }
@@ -539,11 +542,13 @@ actor BackendXPCState {
     }
 
     func prepareRustFixture(
-        dashboard: Bool, settings: Bool = false, viewerFiles: Bool = false, dashboardActions: Bool = false, viewerActions: Bool = false
+        dashboard: Bool, settings: Bool = false, viewerFiles: Bool = false, dashboardActions: Bool = false,
+        viewerActions: Bool = false, viewerConversation: Bool = false
     ) -> Bool {
         let selected = rustFixtureMode(dashboard: dashboard, settings: settings, viewerFiles: viewerFiles,
-                                       dashboardActions: dashboardActions, viewerActions: viewerActions)
-        if (dashboardActions || viewerActions) && !requiresSessionInstallation { return false }
+                                       dashboardActions: dashboardActions, viewerActions: viewerActions,
+                                       viewerConversation: viewerConversation)
+        if (dashboardActions || viewerActions || viewerConversation) && !requiresSessionInstallation { return false }
         guard fixtureMode == nil || fixtureMode == selected else { return false }
         if rustFixture == nil {
             rustFixture = RustBackendFixture(
@@ -567,13 +572,15 @@ actor BackendXPCState {
 
     func dispatchRustFixture(
         _ request: BackendXPCRequest, connection: UUID, dashboard: Bool, settings: Bool = false,
-        viewerFiles: Bool = false, dashboardActions: Bool = false, viewerActions: Bool = false, actionsLogs: Bool = false
+        viewerFiles: Bool = false, dashboardActions: Bool = false, viewerActions: Bool = false, actionsLogs: Bool = false,
+        viewerConversation: Bool = false
     ) async -> BackendXPCResult {
         guard let sequence = connections[connection] else { return .failed(.disconnected) }
         let selected = rustFixtureMode(dashboard: dashboard, settings: settings, viewerFiles: viewerFiles,
-                                       dashboardActions: dashboardActions, viewerActions: viewerActions)
+                                       dashboardActions: dashboardActions, viewerActions: viewerActions,
+                                       viewerConversation: viewerConversation)
         guard fixtureMode == selected, let rustFixture else { return .failed(.signedOut) }
-        let viewerFixture = viewerFiles || viewerActions
+        let viewerFixture = viewerFiles || viewerActions || viewerConversation
         let usesDashboardLifecycle = dashboard || dashboardActions || viewerFixture
         if case .retireAccount(let account) = request.operation {
             if account == generation.account {
@@ -792,7 +799,7 @@ actor BackendXPCState {
         guard expected == generation else { return .failed(.staleGeneration) }
         do {
             try checkConnection(connection)
-            if case .failed(.cancelled) = result { return result }
+            if fixtureMode != .viewerConversation, case .failed(.cancelled) = result { return result }
             guard rustViewerBinding == binding else { throw BackendXPCFailure.expiredReference }
             try checkRustViewer(binding)
             return result

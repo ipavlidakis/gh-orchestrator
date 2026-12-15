@@ -13,6 +13,7 @@ import rust_backend_dashboard_fixture as dashboard
 import rust_backend_settings_fixture as settings
 import rust_backend_viewer_fixture as viewer
 import rust_backend_viewer_actions_fixture as viewer_actions
+import rust_backend_viewer_conversation_fixture as viewer_conversation
 
 USER = b'{"login":"signed-rust-fixture"}'
 ETAG = '"signed-fixture-v1"'
@@ -47,6 +48,7 @@ class FixtureServer(ThreadingHTTPServer):
         actions.configure(self)
         actions_log.configure(self)
         viewer_actions.configure(self)
+        viewer_conversation.configure(self)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -55,6 +57,8 @@ class Handler(BaseHTTPRequestHandler):
             actions_log.get(self, Gate)
         elif self.path == viewer_actions.TRACE:
             viewer_actions.trace(self)
+        elif viewer_conversation.handles(self.path):
+            viewer_conversation.get(self, Gate)
         elif actions.handles(self.path):
             actions.get(self, Gate)
         elif viewer.handles(self.path):
@@ -133,6 +137,8 @@ class Handler(BaseHTTPRequestHandler):
                 actions.respond(self, body)
             elif b"headRefOid commits(last: 1) { totalCount nodes { commit { statusCheckRollup {" in body:
                 viewer_actions.post(self, body)
+            elif viewer_conversation.handles_post(body):
+                viewer_conversation.post(self, body)
             elif b"query PRViewer(" in body:
                 viewer.post(self, body)
             elif b"checkRuns(first: 100)" in body:

@@ -34,6 +34,7 @@ enum Mode {
     Settings,
     DashboardActions,
     ViewerActions,
+    ViewerConversation,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -202,6 +203,7 @@ enum PendingWork {
     Dashboard(dashboard::Work),
     Viewer(viewer::Work),
     Checks(viewer::ChecksWork),
+    Conversation(viewer::ConversationWork),
 }
 
 pub struct Bridge {
@@ -242,7 +244,7 @@ impl Bridge {
         if command.scope.runtime != self.runtime || self.closed {
             return STALE;
         }
-        if matches!(self.mode, Some(Mode::Settings | Mode::DashboardActions | Mode::ViewerActions)) && callbacks.is_none() {
+        if matches!(self.mode, Some(Mode::Settings | Mode::DashboardActions | Mode::ViewerActions | Mode::ViewerConversation)) && callbacks.is_none() {
             return INVALID;
         }
         if match command.tag {
@@ -273,6 +275,7 @@ impl Bridge {
                     2 if callbacks.is_some() => Mode::Settings,
                     3 if callbacks.is_some() => Mode::DashboardActions,
                     4 if callbacks.is_some() => Mode::ViewerActions,
+                    5 if callbacks.is_some() => Mode::ViewerConversation,
                     _ => return INVALID,
                 };
                 if port == 0 || scope.account.number() == 0 || scope.lease.number() == 0
@@ -330,10 +333,10 @@ impl Bridge {
                 self.coordinator.retire_credentials(scope.credential().session)
             }
             5 if self.mode == Some(Mode::User) => return self.submit(command),
-            11 if matches!(self.mode, Some(Mode::Dashboard | Mode::DashboardActions | Mode::ViewerActions)) => return self.submit_dashboard(command, body),
+            11 if matches!(self.mode, Some(Mode::Dashboard | Mode::DashboardActions | Mode::ViewerActions | Mode::ViewerConversation)) => return self.submit_dashboard(command, body),
             12 if matches!(self.mode, Some(Mode::Dashboard | Mode::DashboardActions)) => return self.resolve_dashboard(command, body),
             13 if self.mode == Some(Mode::Settings) => return self.submit_settings(command, body, callbacks.unwrap()),
-            14 if matches!(self.mode, Some(Mode::Dashboard | Mode::ViewerActions)) => return self.submit_viewer(command, body, callbacks),
+            14 if matches!(self.mode, Some(Mode::Dashboard | Mode::ViewerActions | Mode::ViewerConversation)) => return self.submit_viewer(command, body, callbacks),
             actions::SUBMIT if matches!(self.mode, Some(Mode::DashboardActions | Mode::ViewerActions)) => return self.submit_actions(command, body),
             logs::SUBMIT if self.logs.is_some() => return self.submit_log(command, body),
             logs::COMPLETE if self.logs.is_some() => return self.complete_log(command, headers, body),
@@ -433,6 +436,8 @@ impl Bridge {
                     PendingWork::Viewer(work) => self.finish_viewer(pending.scope, pending.token, work, completion, command, overflow),
                     PendingWork::Checks(work) => self.finish_checks(pending.scope, pending.token, work, completion, command, overflow,
                                                                callbacks.expect("Checks platform")),
+                    PendingWork::Conversation(work) => self.finish_conversation(pending.scope, pending.token, work, completion, command,
+                                                               overflow, callbacks.expect("Conversation platform")),
                     PendingWork::User => self.terminal(pending.scope, pending.token, completion.result, command, overflow),
                 }
             }

@@ -16,7 +16,9 @@ const CLEAR: u32 = 3;
 const CHECKS: u32 = 4;
 
 mod checks;
+mod conversation;
 pub(super) use checks::ChecksWork;
+pub(super) use conversation::ConversationWork;
 
 pub(super) struct Bound {
     pub scope: Scope,
@@ -51,7 +53,16 @@ impl Bridge {
             return STALE;
         }
         let viewer_actions = self.mode == Some(Mode::ViewerActions);
+        let viewer_conversation = self.mode == Some(Mode::ViewerConversation);
+        if conversation::handles(command.code) {
+            return if viewer_conversation {
+                self.submit_conversation(command, Input(bytes), callbacks.expect("Conversation platform"))
+            } else {
+                INVALID
+            };
+        }
         if viewer_actions && !matches!(command.code, BIND | CLEAR | CHECKS)
+            || viewer_conversation && !matches!(command.code, BIND | CLEAR)
             || !viewer_actions && command.code == CHECKS
         {
             return INVALID;
@@ -72,6 +83,9 @@ impl Bridge {
                 let completions = self.coordinator.cancel(pending).into_iter().collect();
                 self.finish(completions, command, false, callbacks);
             }
+            if viewer_conversation {
+                self.cancel_viewer_conversation(scope, command, callbacks.expect("Conversation platform"));
+            }
             return OK;
         }
         if command.token == 0 {
@@ -90,7 +104,7 @@ impl Bridge {
             return self.submit_checks(command, generation, input);
         }
         if command.code == BIND {
-            if viewer_actions && self.viewer.is_some() { return FULL; }
+            if (viewer_actions || viewer_conversation) && self.viewer.is_some() { return FULL; }
             let Some(reference) = input.reference() else { return INVALID };
             if !input.0.is_empty()
                 || reference.address.owner != "fixture"
@@ -102,7 +116,7 @@ impl Bridge {
             self.state.entered += 1;
             return match ViewerReads::from_dashboard(&self.dashboard, generation, &reference, &self.coordinator) {
                 Ok(mut reads) => {
-                    reads.set_files_visible(!viewer_actions);
+                    reads.set_files_visible(!viewer_actions && !viewer_conversation);
                     self.viewer = Some(Bound { scope, reference, reads });
                     self.emit_terminal(scope, command.token, 0, 0, Arc::from([]));
                     OK

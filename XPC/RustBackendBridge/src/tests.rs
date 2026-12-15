@@ -487,7 +487,7 @@ fn viewer_files_uses_retained_reference_and_cancelled_revision_cannot_publish_st
     assert_eq!((fixture.state().entered, fixture.state().attempts, fixture.state().terminal), (4, 4, 4));
 }
 
-fn actions_reference(fixture: &Fixture) -> Vec<u8> {
+fn fixture_reference(fixture: &Fixture) -> Vec<u8> {
     use gh_rust_github_core::dashboard::DashboardCategory;
 
     let listing = dashboard_listing("fixture/project");
@@ -510,8 +510,66 @@ fn actions_reference(fixture: &Fixture) -> Vec<u8> {
     dashboard::text(&mut bytes, "project").unwrap();
     bytes.extend(1i64.to_be_bytes());
     dashboard::text(&mut bytes, &reference.head).unwrap();
+    bytes
+}
+
+fn actions_reference(fixture: &Fixture) -> Vec<u8> {
+    let mut bytes = fixture_reference(fixture);
     bytes.extend(99i64.to_be_bytes());
     bytes
+}
+
+#[test]
+fn conversation_mode_sends_lifecycle_cancellation_to_the_superseded_token() {
+    let dashboard = Fixture::with_mode(1);
+    let scope = dashboard.scope;
+    let generation = &dashboard_listing("fixture/project")[..24];
+    assert_eq!(settings_command(&dashboard, scope, 14, 2, 10, generation), INVALID);
+    assert_eq!(settings_command(&dashboard, scope, 1, 5, 54321, &[]), INVALID);
+    assert!(dashboard.next().is_none());
+    assert_eq!(dashboard.state().attempts, 0);
+
+    let handle = gh_bridge_create(2, size_of::<Command>() as u32, size_of::<Event>() as u32, scope.runtime);
+    assert!(!handle.is_null());
+    let fixture = Fixture { handle, scope };
+    let send = |tag, token, code, body: &[u8]| settings_command(&fixture, scope, tag, token, code, body);
+    assert_eq!(fixture.send(1, 5, 54321, &[], &[], 0), INVALID);
+    assert_eq!(send(1, 5 | logs::INSTALL_FLAG, 54321, &[]), INVALID);
+    assert_eq!(send(1, 5, 54321, &[]), OK);
+    assert_eq!(send(14, 2, 10, generation), STALE);
+    assert_eq!(send(14, 2, 1, generation), INVALID);
+    assert!(fixture.next().is_none());
+    let reference = fixture_reference(&fixture);
+    assert_eq!(send(14, 2, 0, &reference), OK);
+    assert_eq!(fixture.next().unwrap().0.code, 0);
+
+    assert_eq!(send(14, 3, 10, generation), OK);
+    let (held, request) = fixture.next().unwrap();
+    assert_eq!((held.tag, held.code), (1, 3));
+    assert_eq!(&request[..held.value as usize], b"/graphql");
+    assert_eq!(&request[held.value as usize..], include_bytes!("../../../Packages/RustGitHubCore/tests/fixtures/viewer/lifecycle.request.json"));
+    assert_eq!(send(14, 4, 10, generation), OK);
+    let mut replacement = None;
+    let mut cancelled = None;
+    let mut aborted = None;
+    while let Some((event, _)) = fixture.next() {
+        match event.tag {
+            1 => replacement = Some(event.token),
+            2 => aborted = Some(event.token),
+            3 => cancelled = Some((event.token, event.code)),
+            _ => panic!("unexpected Conversation event"),
+        }
+    }
+    assert_eq!(aborted, Some(held.token));
+    assert_eq!(cancelled, Some((3, 1)));
+    let replacement = replacement.unwrap();
+    assert_eq!(send(7, held.token, 200, b"stale response"), STALE);
+    let partial = br#"{"data":{"repository":{"pullRequest":{"id":"PR_fixture","state":"OPEN","isDraft":true}}},"errors":[{"message":"Synthetic denied lifecycle field"}]}"#;
+    assert_eq!(send(7, replacement, 200, partial), OK);
+    let (terminal, bytes) = fixture.next().unwrap();
+    assert_eq!((terminal.tag, terminal.token, terminal.code), (3, 4, 15));
+    assert!(bytes.is_empty() && fixture.next().is_none());
+    assert_eq!((fixture.state().entered, fixture.state().attempts, fixture.state().terminal), (4, 3, 4));
 }
 
 #[test]

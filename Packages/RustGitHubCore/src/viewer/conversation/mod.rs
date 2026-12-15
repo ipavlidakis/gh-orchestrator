@@ -137,6 +137,12 @@ impl Conversation {
 }
 
 impl ViewerReads {
+    /// Resolves a wire thread ID using the references already issued by this
+    /// viewer. Admission rechecks the checkpoint and lease with this reference.
+    pub fn conversation_thread(&self, id: &str) -> Option<ViewerThreadReference> {
+        self.conversation_reads.threads.get(id).cloned()
+    }
+
     /// Admits only the requested Conversation operation on the viewer's pinned lease.
     pub fn subscribe_conversation(
         &mut self,
