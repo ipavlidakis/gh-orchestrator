@@ -1,12 +1,18 @@
 //! Offline reads for the pull request viewer.
 
 mod checks;
+mod conversation;
 mod files;
 mod http;
 mod patches;
 
 pub use checks::{
     ViewerCheck, ViewerCheckApp, ViewerCheckPage, ViewerCheckSuite, ViewerChecksAuthority,
+};
+pub use conversation::{
+    ViewerActivity, ViewerActor, ViewerConnection, ViewerConversationRead,
+    ViewerConversationResult, ViewerMergeMethod, ViewerMergeRepository, ViewerPageInfo,
+    ViewerReaction, ViewerReactionContent, ViewerReviewRequest, ViewerReviewer, ViewerSummary,
 };
 pub use files::{ChangedFile, FILE_LIMIT, FILE_PAGE_SIZE, FileCatalog, FileCatalogPage};
 pub use http::{
@@ -75,6 +81,7 @@ pub struct ViewerReads {
     origin: DashboardReference,
     scope: ReadScope,
     checks: checks::Checks,
+    conversation_reads: conversation::Conversation,
     retired: bool,
     files_visible: bool,
     files_pending: Option<ViewerRequest>,
@@ -104,6 +111,7 @@ impl ViewerReads {
             origin: origin.clone(),
             scope,
             checks: checks::Checks::default(),
+            conversation_reads: conversation::Conversation::default(),
             retired: false,
             files_visible: false,
             files_pending: None,
@@ -139,6 +147,7 @@ impl ViewerReads {
     pub fn retire(&mut self) {
         self.retired = true;
         self.checks = checks::Checks::default();
+        self.conversation_reads = conversation::Conversation::default();
         self.files_pending = None;
         self.loading = None;
         self.catalog = None;

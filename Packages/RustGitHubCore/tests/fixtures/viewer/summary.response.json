@@ -1,0 +1,30 @@
+{
+  "data": {"repository": {"pullRequest": {
+    "id": "PR_fixture", "locked": false, "isArchived": false, "viewerCanUpdate": true,
+    "viewerDidAuthor": false, "viewerCanClose": true, "viewerCanReopen": false,
+    "title": "Keep Conversation independent", "body": "Summary body", "bodyHTML": "<p>Summary body</p>",
+    "state": "OPEN", "isDraft": false, "createdAt": "2026-10-10T00:00:00.500Z",
+    "author": {"login":"octo", "avatarUrl":"https://example.test/avatar", "url":"https://github.com/octo"},
+    "headRefName": "feature", "baseRefName": "main", "additions": 8, "deletions": 2, "changedFiles": 3,
+    "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED", "baseRefOid": "fixture-base",
+    "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "mergeStateStatus": "CLEAN",
+    "isMergeQueueEnabled": false, "viewerCanMergeAsAdmin": false, "viewerCanEnableAutoMerge": true,
+    "viewerCanDisableAutoMerge": true,
+    "repository": {
+      "mergeCommitAllowed": true, "squashMergeAllowed": true, "rebaseMergeAllowed": false,
+      "autoMergeAllowed": true, "viewerPermission": "MAINTAIN"
+    },
+    "autoMergeRequest": {"mergeMethod": "SQUASH"},
+    "reviewRequests": {
+      "pageInfo": {"hasNextPage": true, "endCursor": "reviewers-next"},
+      "nodes": [
+        {"id":"R1","requestedReviewer":{"__typename":"User","id":"U1","login":"reviewer","name":"Dev", "url":"https://github.com/reviewer"}},
+        null,
+        {"id":"R2","requestedReviewer":{"__typename":"Team"}},
+        {"id":"R3","requestedReviewer":{"__typename":"Bot","id":"B1","login":"review-bot"}},
+        {"id":"R4","requestedReviewer":null}
+      ]
+    },
+    "commits": {"totalCount": 13}
+  }}}
+}
