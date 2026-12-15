@@ -229,6 +229,20 @@ actor XPCBackendConnection: XPCBackendRequesting {
         _ = await pending?.task.result
     }
 
+#if RUST_BACKEND_FIXTURE_APP
+    /// Observe the real private installation and status on the exact verified channel.
+    func oauthFixtureStatus() async throws -> (
+        status: BackendXPCSubscription, receipt: XPCSessionBroker.Receipt, channel: BackendXPCMachConnection
+    ) {
+        let current = try await ready()
+        let status = try await self.status(current, after: nil)
+        guard let channel = try await client.channel(for: current.peer) as? BackendXPCMachConnection,
+              channel.isCurrent else { throw BackendXPCFailure.disconnected }
+        try await broker.checkCurrent(current.receipt)
+        return (status, current.receipt, channel)
+    }
+#endif
+
     private func ready() async throws -> Provisioned {
         try Task.checkCancellation()
         if let provisioned {

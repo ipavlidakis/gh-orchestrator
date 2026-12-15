@@ -1,4 +1,4 @@
-#if OAUTH_KEYCHAIN_PROOF
+#if OAUTH_KEYCHAIN_PROOF || RUST_BACKEND_FIXTURE_APP
 import Darwin
 import Foundation
 import Security
@@ -12,7 +12,7 @@ enum ProofFailure: Error {
 }
 
 /// Held from before the first Security call until the worker has finished.
-final class FixtureOwner {
+final class FixtureOwner: @unchecked Sendable {
     let directory: URL
     private let lock: Int32
 

@@ -1,4 +1,5 @@
 import Foundation
+import struct GHOrchestratorCore.GitHubSession
 import GitHubCore
 
 /// Serializes legacy Keychain changes and private session provisioning for the XPC composition.
@@ -66,7 +67,7 @@ actor XPCSessionBroker {
     }
 
     /// Call with the result of the app's device flow after it resolves the account identity.
-    func commitAuthorization(_ session: GitHubSession, using authorization: UUID) throws {
+    func commitAuthorization(_ session: GitHubCore.GitHubSession, using authorization: UUID) throws {
         try checkRunning()
         guard self.authorization == authorization else { throw CancellationError() }
         self.authorization = nil
@@ -78,12 +79,12 @@ actor XPCSessionBroker {
     /// Commits a session offered by the exact peer that completed provisional authorization.
     /// Only the injected atomic store supports provisional promotion.
     func commitProvisionalAuthorization(
-        _ session: GitHubSession, using authorization: UUID, isCurrent: @Sendable () -> Bool
+        _ session: GitHubCore.GitHubSession, using authorization: UUID, isCurrent: @Sendable () -> Bool
     ) throws {
         try checkRunning()
         guard self.authorization == authorization else { throw CancellationError() }
         self.authorization = nil
-        guard let store = credentials.store as? ProvisionalOAuthCredentialStore else {
+        guard let store = credentials.store as? any AppProvisionalOAuthCredentialStore else {
             throw XPCSessionControlError.unavailable
         }
         guard hasResolvedAccount(session) else { throw XPCSessionControlError.invalidCredential }
@@ -91,10 +92,11 @@ actor XPCSessionBroker {
         try material.validate(at: now())
         guard isCurrent() else { throw CancellationError() }
         let wasPersistenceFailed = persistenceFailed
+        let stored = credentials.storedSession(from: session)
 
         beginPersistence()
         do {
-            try store.stage(credentials.storedSession(from: session), authorization: authorization)
+            try store.stage(stored, authorization: authorization)
         } catch {
             try discardProvisionalStage(in: store, authorization: authorization)
             persistenceFailed = wasPersistenceFailed
@@ -109,7 +111,7 @@ actor XPCSessionBroker {
                 guard isCurrent() else { throw CancellationError() }
             }
         } catch {
-            guard try didCommit(authorization, in: store) else {
+            guard try didCommit(authorization, session: stored, in: store) else {
                 try discardProvisionalStage(in: store, authorization: authorization)
                 persistenceFailed = wasPersistenceFailed
                 throw error
@@ -128,7 +130,7 @@ actor XPCSessionBroker {
     func beginConnection() throws -> ConnectionAttempt {
         try checkRunning()
         guard authorization == nil, !persistenceFailed else { throw XPCSessionControlError.unavailable }
-        if let store = credentials.store as? ProvisionalOAuthCredentialStore {
+        if let store = credentials.store as? any AppProvisionalOAuthCredentialStore {
             try discardProvisionalStage(in: store)
         }
         retireConnection()
@@ -195,7 +197,7 @@ actor XPCSessionBroker {
         retireConnection()
     }
 
-    private func replaceSession(with session: GitHubSession?) throws {
+    private func replaceSession(with session: GitHubCore.GitHubSession?) throws {
         // Retire the runtime before changing persistence. A failed write must never make
         // a previously signed-out or superseded account eligible for new provisioning.
         beginPersistence()
@@ -209,7 +211,7 @@ actor XPCSessionBroker {
         persistenceFailed = true
     }
 
-    private func discardProvisionalStage(in store: ProvisionalOAuthCredentialStore, authorization: UUID? = nil) throws {
+    private func discardProvisionalStage(in store: any AppProvisionalOAuthCredentialStore, authorization: UUID? = nil) throws {
         do {
             try store.discardStage(authorization: authorization)
         } catch {
@@ -219,9 +221,11 @@ actor XPCSessionBroker {
         }
     }
 
-    private func didCommit(_ authorization: UUID, in store: ProvisionalOAuthCredentialStore) throws -> Bool {
+    private func didCommit(
+        _ authorization: UUID, session: GitHubSession, in store: any AppProvisionalOAuthCredentialStore
+    ) throws -> Bool {
         do {
-            return try store.didCommit(authorization)
+            return try store.didCommit(authorization, session: session)
         } catch {
             throw XPCSessionControlError.persistenceRecoveryFailed
         }
@@ -245,7 +249,7 @@ actor XPCSessionBroker {
         guard self.attempt == attempt, connection?.isCurrent() == true else { throw CancellationError() }
     }
 
-    private func material(from session: GitHubSession) -> XPCSessionMaterial {
+    private func material(from session: GitHubCore.GitHubSession) -> XPCSessionMaterial {
         var material = XPCSessionMaterial(
             accessToken: session.accessToken,
             tokenType: session.tokenType.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -258,7 +262,7 @@ actor XPCSessionBroker {
         return material
     }
 
-    private func hasResolvedAccount(_ session: GitHubSession) -> Bool {
+    private func hasResolvedAccount(_ session: GitHubCore.GitHubSession) -> Bool {
         session.username?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
     }
 }

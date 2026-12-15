@@ -27,9 +27,16 @@ protocol OAuthCredentialImageStorage: Sendable {
     ) throws
 }
 
+protocol AppProvisionalOAuthCredentialStore: GitHubCredentialStore {
+    func stage(_ session: GitHubSession, authorization: UUID) throws
+    func promote(_ authorization: UUID, authorizing authorize: () throws -> Void) throws
+    func didCommit(_ authorization: UUID, session: GitHubSession) throws -> Bool
+    func discardStage(authorization: UUID?) throws
+}
+
 /// Used by the signed fixture through injected synthetic storage. The production
 /// app continues to construct its existing GitHubCredentialStore.
-struct ProvisionalOAuthCredentialStore: GitHubCredentialStore {
+struct ProvisionalOAuthCredentialStore: AppProvisionalOAuthCredentialStore {
     let storage: any OAuthCredentialImageStorage
 
     func loadSession() throws -> GitHubSession? {
@@ -57,8 +64,9 @@ struct ProvisionalOAuthCredentialStore: GitHubCredentialStore {
         try storage.replace(current, with: .init(session: stage.session, committedAuthorization: authorization), authorizing: authorize)
     }
 
-    func didCommit(_ authorization: UUID) throws -> Bool {
-        try storage.read().committedAuthorization == authorization
+    func didCommit(_ authorization: UUID, session: GitHubSession) throws -> Bool {
+        let current = try storage.read()
+        return current.committedAuthorization == authorization && current.session == session
     }
 
     func discardStage(authorization: UUID? = nil) throws {

@@ -16,6 +16,7 @@ mkdir -p "$proof_dir"
 xcrun swiftc -swift-version 6 -j 4 -module-cache-path "$proof_dir/module-cache" \
   -target "$(uname -m)-apple-macosx15.0" -D OAUTH_KEYCHAIN_PROOF \
   -o "$proof_dir/oauth-keychain-proof" Tests/OAuthKeychainProof/*.swift \
+  App/Sources/Backend/SessionControl/OAuthFixture{Publication,ScopedKeychain}.swift \
   "$auth"/{GitHubCredentialStore,GitHubTokenExchangeModels,OAuthAppConfiguration,OAuthPKCE}.swift
 /usr/bin/codesign --force --sign - --options runtime \
   --identifier local.ghorchestrator.oauth-keychain-proof "$proof_dir/oauth-keychain-proof"
@@ -39,3 +40,18 @@ GH_OAUTH_KEYCHAIN_PROOF_PHYSICAL=approved \
 The runner restricts read, update and delete to the explicit Keychain using `kSecMatchSearchList` and adds into the explicit Keychain using `kSecUseKeychain`. Both files use the same synthetic service/account. It verifies that the decoy stays intact, including when the primary is empty. A held owner checks that another process rejects before Keychain access. The driver terminates the held empty-stage worker and separately exits the prior-stage worker cleanly. In both cases the next worker waits for exit, obtains the lock and reads the committed value. Legacy resave and delete phases run after the publishing worker exits. The driver checks the user default and search list preferences read-only before setup, after setup, and after the last phase. It prints no preference paths and has no settings setter. It removes its fresh directory after its workers stop. [Apple TN3137](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains) · [Apple's private Keychain creation behavior](https://github.com/apple-oss-distributions/Security/blob/main/OSX/libsecurity_keychain/lib/StorageManager.cpp)
 
 A successful run proves observed behavior for the tested file-based API and cooperating fixture processes. It cannot establish an external-writer fence, power-loss durability, or old-binary ACL compatibility. An uncoordinated old process would bypass the lock. Production routing and rollout remain open under [#97](https://github.com/ipavlidakis/gh-orchestrator/issues/97).
+
+## Signed app acceptance
+
+The opted-in signed app also compiles the scoped byte store and singles out the explicit `--oauth-keychain-fixture` entry before regular startup. Its broker uses the scope-aware adapter and the same promotion transaction as the in-memory fixture. The app closes the verified Rust pre-auth connection after publication. It then uses a new ordinary signed connection for the real private HPKE installation. The app checks that authenticated service status matched the broker's new account generation and uses the exact verified task helper. The prior arm first invalidates the old connection, checks that its receipt is retired, and takes a verified retirement acknowledgement from the helper before negotiating OAuth.
+
+After physical admission, use the signed opt-in bundle in a task-only artifact path. The launcher checks its deep signature and compile-gated entry before executing it:
+
+```bash
+GH_OAUTH_KEYCHAIN_PROOF_PHYSICAL=approved \
+  python3 -B Tests/OAuthKeychainProof/run_app.py "$AGENT_RESULTS_DIR/<task-bundle>/GHOrchestrator.app"
+```
+
+The driver gives each scenario its own profile, lock, Keychain and same-label decoy. It waits for the task helper to exit between processes. It checks normalized loopback traffic for successful authorization with absent and prior state, peer loss before admission, provisional write rejection and a successful write with unreadable outcome. The prior success arm suppresses the successful publication acknowledgement and checks exact receipt and session before install. Both successful arms reconnect on an ordinary verified connection without additional OAuth or feature HTTP. A fresh app process starts the normal in-process Swift backend over the same store. It restores the actual authentication state, verifies the exact saved token with one loopback GET, awaits sign-out and checks durable deletion before the final signed-out reopen. The rollback transport accepts only the configured loopback user endpoint, disables proxies, pins the expected authorization value and rejects redirects.
+
+The signed status checkpoint proves authenticated session installation. The loopback GET uses the Swift rollback transport. The existing authenticated Rust fixture keeps its fixed-token gate.
