@@ -3,4 +3,5 @@
 pub mod dashboard;
 pub mod oauth;
 pub mod reads;
+pub mod settings_catalog;
 pub mod settings_insights;
