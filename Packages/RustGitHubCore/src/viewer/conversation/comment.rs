@@ -8,9 +8,18 @@ use crate::viewer::http::{
 use crate::viewer::{ViewerEndpoints, ViewerError, ViewerReadError};
 use std::time::SystemTime;
 
+macro_rules! comment_fields {
+    () => {
+        "id body bodyHTML url createdAt author { login avatarUrl(size: 56) url } viewerCanReact reactionGroups { content viewerHasReacted reactors { totalCount } }"
+    };
+}
+
 macro_rules! issue_comment_fields {
     () => {
-        "id body bodyHTML url createdAt author { login avatarUrl(size: 56) url } viewerCanReact reactionGroups { content viewerHasReacted reactors { totalCount } } viewerDidAuthor viewerCanDelete viewerCanUpdate lastEditedAt"
+        concat!(
+            $crate::viewer::comment_fields!(),
+            " viewerDidAuthor viewerCanDelete viewerCanUpdate lastEditedAt"
+        )
     };
 }
 
@@ -23,6 +32,7 @@ macro_rules! review_comment_fields {
     };
 }
 
+pub(crate) use comment_fields;
 pub(super) use issue_comment_fields;
 pub(super) use review_comment_fields;
 

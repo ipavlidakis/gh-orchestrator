@@ -1,6 +1,7 @@
 use super::{
     MutationFailure, ViewerAuthority, ViewerWriteAdmissionError, ViewerWritePost,
     ViewerWriteRejection, ViewerWriteScope, ViewerWrites, graphql_body, mutation_envelope,
+    mutation_uuid,
 };
 use crate::json::{Value, append_json_string};
 use crate::reads::{
@@ -435,18 +436,6 @@ fn permission(node: &Value, name: &'static str) -> Result<bool, ViewerReadError>
         None | Some(Value::Null) => Ok(false),
         Some(value) => value.as_bool().ok_or(ViewerReadError::InvalidField(name)),
     }
-}
-
-fn mutation_uuid(value: u128) -> String {
-    let hex = format!("{value:032X}");
-    [
-        &hex[..8],
-        &hex[8..12],
-        &hex[12..16],
-        &hex[16..20],
-        &hex[20..],
-    ]
-    .join("-")
 }
 
 fn delete_request(target: &DeleteTarget) -> String {

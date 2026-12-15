@@ -928,6 +928,15 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - verification: Rust 1.91.1 debug and release each passed 306 core cases with `--frozen --offline --jobs 1` on `35153bcfd39d4358be71708036242505d6c6bbba` / `1236160830089ab188a0a1a0125a7b0d3b368d54`. All [six new cases](Packages/RustGitHubCore/tests/viewer_writes/line_comment.rs) and 57 viewer-write cases passed. The fixtures cover the shared diff preflight, exact single and range POSTs, typed COMMENTED result, targeted last-25 read, path and coordinate filters, repeated and missing matches, and stale viewer, revision and lease. Scoped formatting and whitespace passed. AI Butler run `other-3100259dc354515f` retains `viewer-line-comment-*` logs and request digests. The lane ran 20:36:48–20:37:55 UTC and was released process-clear at 20:38:11 UTC.
 - signed dependency: Retain the original diff revision in the signed pending attempt and reuse the existing line confirmation wire and draft behavior through both launch engines.
 
+### #104 Verify formal review submission and confirmation offline
+
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
+- base: `74b2700ab70006ae3b887b2ac446046f28a94557` / `34bb153322eaf5533bc37d76eca84e18f537f69a`.
+- scope: Match Swift's content rules, exact revision and fresh review restrictions. Capture known review IDs and time before submitting one UUID-bearing GraphQL review. Store a bounded original-command receipt on the original viewer and credential. A confirmed receipt is reusable without HTTP. For uncertainty, explicitly read the latest 20 reviews for one qualifying typed result, then the latest 100 thread starts when annotations require exact multiset confirmation.
+- verification: Pin the preflight, event/body/annotation omissions, acknowledgement, both explicit reads, canonical summary and annotation comparisons, restrictions, receipt count and replacement fencing. Run both Rust 1.91.1 frozen, offline core profiles with one job on the approved slot.
+- signed dependency: Compose the original command and receipt through the shared signed write transport and verify accepted, lost and retired outcomes through Rust and Swift rollback before closing #104.
+
 ### #42 Centralize the in-process Swift session and request policy
 
 - owner: `ipavlidakis-bot`

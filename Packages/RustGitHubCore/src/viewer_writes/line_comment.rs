@@ -18,13 +18,21 @@ use crate::viewer::{
 
 const RECENT_THREADS: &str = "recentPullRequestReviewThreads";
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum DiffSide {
     Left,
     Right,
 }
 
 impl DiffSide {
+    pub(super) fn from_github_name(value: &str) -> Option<Self> {
+        match value {
+            "LEFT" => Some(Self::Left),
+            "RIGHT" => Some(Self::Right),
+            _ => None,
+        }
+    }
+
     pub(super) fn github_name(self) -> &'static str {
         match self {
             Self::Left => "LEFT",
@@ -34,7 +42,7 @@ impl DiffSide {
 }
 
 /// A validated single line or range on one or both sides of the diff.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct DiffLineSelection {
     path: String,
     start: i64,
@@ -44,6 +52,14 @@ pub struct DiffLineSelection {
 }
 
 impl DiffLineSelection {
+    pub(super) fn path(&self) -> &str {
+        &self.path
+    }
+
+    pub(super) fn normalize_path(&mut self, normalize: &impl Fn(&str) -> String) {
+        self.path = normalize(&self.path);
+    }
+
     pub fn new(
         path: String,
         start: i64,

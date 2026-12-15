@@ -58,11 +58,14 @@ pub(super) fn decode(
     fields: &impl DetailFields,
 ) -> Result<ViewerConnection<ViewerActivity>, ViewerReadError> {
     connection(field(pr, "timelineItems", object)?, 50, |node| {
-        entry(node, fields)
+        decode_activity(node, fields)
     })
 }
 
-fn entry(node: &Value, fields: &impl DetailFields) -> Result<ViewerActivity, ViewerReadError> {
+pub(crate) fn decode_activity(
+    node: &Value,
+    fields: &impl DetailFields,
+) -> Result<ViewerActivity, ViewerReadError> {
     let date = |value: &Value| fields.date(value.as_str()?);
     let url = |value: &Value| fields.url(value.as_str()?);
     let kind = field(node, "__typename", string)?;
