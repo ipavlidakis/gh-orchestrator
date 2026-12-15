@@ -159,7 +159,7 @@ actor BackendXPCState {
         _ installation: XPCSessionMaterial.Installation, on session: XPCServiceSession, connection: UUID,
         dashboard: Bool = false, settings: Bool = false, viewerFiles: Bool = false, dashboardActions: Bool = false,
         viewerActions: Bool = false, actionsLogs: Bool = false, viewerConversation: Bool = false, dashboardDetails: Bool = false,
-        viewerFreshReads: Bool = false, scheduler: Bool = false
+        viewerFreshReads: Bool = false, scheduler: Bool = false, actionsWrites: Bool = false
     ) async -> Bool {
         let account = installation.generation
         let credential = BackendXPCSessionContext(session: session, account: account)
@@ -182,7 +182,7 @@ actor BackendXPCState {
                     dashboard: dashboard || viewerFiles, settings: settings, viewerFiles: viewerFiles,
                     dashboardActions: dashboardActions, viewerActions: viewerActions, actionsLogs: actionsLogs,
                     viewerConversation: viewerConversation, dashboardDetails: dashboardDetails,
-                    viewerFreshReads: viewerFreshReads, scheduler: scheduler
+                    viewerFreshReads: viewerFreshReads, scheduler: scheduler, actionsWrites: actionsWrites
                 ) == true
                 else { return false }
             }
@@ -279,6 +279,9 @@ actor BackendXPCState {
 
     private func advanceFeatureGeneration() -> BackendXPCGeneration {
         let previous = generation
+#if RUST_BACKEND_BRIDGE
+        rustFixture?.retireActionsWrites(previous)
+#endif
         let diagnostics = scopeState(.diagnostics).snapshot
         generation.configuration = UUID()
         generation.epoch += 1
@@ -598,7 +601,7 @@ actor BackendXPCState {
         _ request: BackendXPCRequest, connection: UUID, dashboard: Bool, settings: Bool = false,
         viewerFiles: Bool = false, dashboardActions: Bool = false, viewerActions: Bool = false, actionsLogs: Bool = false,
         viewerConversation: Bool = false, dashboardDetails: Bool = false,
-        viewerFreshReads: Bool = false, scheduler: Bool = false
+        viewerFreshReads: Bool = false, scheduler: Bool = false, actionsWrites: Bool = false
     ) async -> BackendXPCResult {
         guard let sequence = connections[connection] else { return .failed(.disconnected) }
         let selected = rustFixtureMode(dashboard: dashboard, settings: settings, viewerFiles: viewerFiles,
@@ -619,6 +622,12 @@ actor BackendXPCState {
         do { try checkConnection(connection) }
         catch { return .failed(.signedOut) }
         switch request.operation {
+        case .write(.dashboard(.rerunJob), let expected), .read(.dashboard(.confirmRetry), let expected):
+            guard actionsWrites, dashboardActions else { return .failed(.unavailable) }
+            return await dispatchRustActionsWrite(request, generation: expected, connection: connection)
+        case .write(.actionsFeature(.rerunFailedJobs), let expected), .read(.actionsFeature(.confirmRetry), let expected):
+            guard actionsWrites, dashboardActions || viewerActions else { return .failed(.unavailable) }
+            return await dispatchRustActionsWrite(request, generation: expected, connection: connection)
         case .read(.dashboard(let read), let expected) where dashboardActions && dashboardDetails:
             return await readRustDashboardDetails(read, expected: expected, request: request.id, connection: connection)
         case .read(.actionsFeature(.jobLog(let selection)), let expected) where actionsLogs && (dashboardActions || viewerActions):
@@ -719,6 +728,43 @@ actor BackendXPCState {
         default:
             return .failed(.unavailable)
         }
+    }
+
+    private func dispatchRustActionsWrite(
+        _ request: BackendXPCRequest, generation expected: BackendXPCGeneration, connection: UUID
+    ) async -> BackendXPCResult {
+        guard let rustFixture, let installedConnection else { return .failed(.signedOut) }
+        guard expected == generation else { return .failed(.staleGeneration) }
+        let key = RequestKey(connection: connection, request: request.id)
+        guard !consumeCancellation(key) else { return .failed(.cancelled) }
+        do {
+            let command = try RustBackendActionsWriteCodec.encode(request.operation, generation: expected)
+            let write: BackendXPCWrite?
+            if case .write(let operation, _) = request.operation {
+                guard command.command == request.id else { throw BackendXPCFailure.invalidMessage }
+                write = operation
+            } else {
+                write = nil
+            }
+            let result = await withCheckedContinuation { reply in
+                rustFixture.submitActionsWrite(command, generation: expected, request: request.id, connection: connection, reply: reply)
+            }
+            if case .failed(.signedOut) = result { await reject(installedConnection.credential) }
+            switch result {
+            case .written(let value, _) where write != nil:
+                guard let write, write.accepts(value), expected == generation,
+                      (try? checkConnection(connection)) != nil else {
+                    return .failed(.uncertain(command: command.command))
+                }
+                try publish(.invalidation, scope: write.invalidation, generation: expected)
+            case .read:
+                guard expected == generation else { return .failed(.staleGeneration) }
+                try checkConnection(connection)
+            default:
+                break
+            }
+            return result
+        } catch { return .failed(error as? BackendXPCFailure ?? .unavailable) }
     }
 
     private func dispatchRustScheduler(_ request: BackendXPCRequest, connection: UUID) async -> BackendXPCResult {

@@ -10,6 +10,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import rust_backend_actions_fixture as actions
 import rust_backend_actions_log_fixture as actions_log
+import rust_backend_actions_writes_fixture as actions_writes
 import rust_backend_dashboard_fixture as dashboard
 import rust_backend_dashboard_details_fixture as dashboard_details
 import rust_backend_scheduler_fixture as scheduler
@@ -32,7 +33,7 @@ class Gate:
 
 
 class FixtureServer(ThreadingHTTPServer):
-    def __init__(self, *, fresh_reads=False):
+    def __init__(self, *, fresh_reads=False, actions_write_tests=False):
         super().__init__(("127.0.0.1", 0), Handler)
         self.lock = threading.Lock()
         self.trace = []
@@ -50,10 +51,12 @@ class FixtureServer(ThreadingHTTPServer):
         self.scheduler = None
         self.scheduler_traces = {}
         self.fresh_reads = fresh_reads
+        self.actions_write_tests = actions_write_tests
         settings.configure(self)
         viewer.configure(self)
         actions.configure(self)
         actions_log.configure(self)
+        actions_writes.configure(self)
         dashboard_details.configure(self)
         viewer_actions.configure(self)
         viewer_conversation.configure(self)
@@ -62,6 +65,8 @@ class FixtureServer(ThreadingHTTPServer):
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.server.actions_write_tests and (actions_writes.control(self, Gate) or actions_writes.respond(self, b"")):
+            return
         if not self.server.fresh_reads and (scheduler.control(self, Gate) or scheduler.respond(self, b"")):
             return
         if dashboard_details.control(self, Gate) or dashboard_details.respond(self, b""):
@@ -141,12 +146,15 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(404)
 
     def do_POST(self):
-        length = self.headers.get("Content-Length", "")
+        empty_mutation = self.server.actions_write_tests and self.path in (actions_writes.JOB_POST, actions_writes.FAILED_POST)
+        length = self.headers.get("Content-Length", "0" if empty_mutation else "")
         maximum = 256 * 1024 if self.path == "/graphql" else 1024
         if not length.isascii() or not length.isdecimal() or int(length) > maximum:
             self.reply(400)
             return
         body = self.rfile.read(int(length))
+        if self.server.actions_write_tests and actions_writes.respond(self, body):
+            return
         if not self.server.fresh_reads and scheduler.respond(self, body):
             return
         if self.path == "/graphql":
@@ -296,7 +304,10 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--viewer-fresh-reads", action="store_true")
+    parser.add_argument("--actions-writes", action="store_true", help="Enable the isolated Actions write corpus")
     args = parser.parse_args()
-    with FixtureServer(fresh_reads=args.viewer_fresh_reads) as server:
+    if args.actions_writes and args.viewer_fresh_reads:
+        parser.error("Select one isolated fixture corpus")
+    with FixtureServer(fresh_reads=args.viewer_fresh_reads, actions_write_tests=args.actions_writes) as server:
         print(f"http://127.0.0.1:{server.server_port}", flush=True)
         server.serve_forever()

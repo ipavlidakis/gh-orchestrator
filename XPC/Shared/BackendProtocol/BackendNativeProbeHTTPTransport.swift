@@ -1,4 +1,4 @@
-#if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_HOSTED_FIXTURE
+#if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_HOSTED_FIXTURE || RUST_ACTIONS_WRITES_ROLLBACK_FIXTURE
 import Foundation
 import GitHubCore
 
@@ -9,18 +9,29 @@ struct BackendNativeProbeHTTPTransport: GitHubHTTPTransport {
     @TaskLocal static var dashboardEngine: BackendXPCDashboardEngine?
 #endif
 
-    private let appEndpoint: URL?
     private let session: URLSession
+
+#if RUST_ACTIONS_WRITES_ROLLBACK_FIXTURE
+    init() {
+        session = Self.makeSession()
+    }
+#else
+    private let appEndpoint: URL?
 
     init(appEndpoint: URL? = nil) {
         self.appEndpoint = appEndpoint
+        session = Self.makeSession()
+    }
+#endif
+
+    private static func makeSession() -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
         configuration.urlCredentialStorage = nil
         configuration.connectionProxyDictionary = [:]
-        session = URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
+        return URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
     }
 
     static func endpoint(_ url: URL) -> URLComponents? {
@@ -29,12 +40,19 @@ struct BackendNativeProbeHTTPTransport: GitHubHTTPTransport {
               let port = value.port, (1...65535).contains(port),
               value.user == nil, value.password == nil, value.path.isEmpty,
               value.query == nil, value.fragment == nil else { return nil }
+#if RUST_ACTIONS_WRITES_ROLLBACK_FIXTURE
+        guard value.percentEncodedHost == "127.0.0.1" else { return nil }
+#endif
         return value
     }
 
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
-        guard let endpoint = try appEndpoint ?? BackendXPCSessionContext.current?.fixtureEndpoint(),
-              var target = Self.endpoint(endpoint),
+#if RUST_ACTIONS_WRITES_ROLLBACK_FIXTURE
+        let endpoint = try BackendXPCSessionContext.current?.fixtureEndpoint()
+#else
+        let endpoint = try appEndpoint ?? BackendXPCSessionContext.current?.fixtureEndpoint()
+#endif
+        guard let endpoint, var target = Self.endpoint(endpoint),
               let original = request.url.flatMap({ URLComponents(url: $0, resolvingAgainstBaseURL: false) }),
               original.scheme == "https", original.host == "api.github.com", original.port == nil,
               original.user == nil, original.password == nil, original.fragment == nil,

@@ -76,7 +76,10 @@ impl Bridge {
                 return INVALID;
             }
             self.viewer = None;
-            if viewer_actions { self.retire_logs(); }
+            if viewer_actions {
+                self.cancel_actions_writes(|physical, _| physical == scope);
+                self.retire_logs();
+            }
             if self.actions.as_ref().is_some_and(|actions| actions.is_active_on(scope)) {
                 self.cancel_actions();
             }

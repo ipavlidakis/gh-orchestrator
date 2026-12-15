@@ -22,7 +22,10 @@ settings="$run/home/Library/Application Support/GHOrchestrator"
 mkdir -p "$settings" "$run/tmp"
 printf '%s\n' '{"automaticallyCheckForUpdates":false,"startAtLogin":false}' > "$settings/settings.json"
 
-python3 -B "$root/script/rust_backend_fixture_server.py" > "$run/server.url" 2> "$run/traffic.jsonl" &
+actions_writes="${GH_VERIFY_RUST_ACTIONS_WRITES:-0}"
+server_args=()
+if [[ "$actions_writes" == 1 ]]; then server_args=(--actions-writes); fi
+python3 -B "$root/script/rust_backend_fixture_server.py" ${server_args[@]+"${server_args[@]}"} > "$run/server.url" 2> "$run/traffic.jsonl" &
 server_pid=$!
 trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true' EXIT
 for (( attempt = 0; attempt < 50; attempt++ )); do
@@ -31,51 +34,63 @@ for (( attempt = 0; attempt < 50; attempt++ )); do
 done
 read -r endpoint < "$run/server.url"
 
-TEST_RUNNER_CFFIXED_USER_HOME="$run/home" TEST_RUNNER_TMPDIR="$run/tmp" \
-    TEST_RUNNER_GH_RUST_BACKEND_FIXTURE_URL="$endpoint" \
-    xcodebuild test-without-building -xctestrun "$test_run" -derivedDataPath "$derived" \
-    -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO -jobs 4 \
-    -only-testing:GHOrchestratorTests/BundledRustOAuthFixtureTests \
-    -resultBundlePath "$run/oauth-round-trip.xcresult" 2>&1 | tee "$run/oauth-xcodebuild.log" | xcsift
-xcrun xcresulttool get test-results summary --path "$run/oauth-round-trip.xcresult" > "$run/oauth-summary.json"
-jq -e '.totalTestCount == 1 and .passedTests == 1' "$run/oauth-summary.json" >/dev/null
+if [[ "$actions_writes" == 1 ]]; then
+    TEST_RUNNER_CFFIXED_USER_HOME="$run/home" TEST_RUNNER_TMPDIR="$run/tmp" \
+        TEST_RUNNER_GH_RUST_ACTIONS_WRITES_FIXTURE_URL="$endpoint" \
+        xcodebuild test-without-building -xctestrun "$test_run" -derivedDataPath "$derived" \
+        -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO -jobs 4 \
+        -only-testing:GHOrchestratorTests/BundledRustActionsWriteFixtureTests \
+        -resultBundlePath "$run/actions-writes-round-trip.xcresult" 2>&1 | tee "$run/actions-writes-xcodebuild.log" | xcsift
+    xcrun xcresulttool get test-results summary --path "$run/actions-writes-round-trip.xcresult" \
+        > "$run/actions-writes-summary.json"
+    jq -e '.totalTestCount == 1 and .passedTests == 1' "$run/actions-writes-summary.json" >/dev/null
+else
+    TEST_RUNNER_CFFIXED_USER_HOME="$run/home" TEST_RUNNER_TMPDIR="$run/tmp" \
+        TEST_RUNNER_GH_RUST_BACKEND_FIXTURE_URL="$endpoint" \
+        xcodebuild test-without-building -xctestrun "$test_run" -derivedDataPath "$derived" \
+        -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO -jobs 4 \
+        -only-testing:GHOrchestratorTests/BundledRustOAuthFixtureTests \
+        -resultBundlePath "$run/oauth-round-trip.xcresult" 2>&1 | tee "$run/oauth-xcodebuild.log" | xcsift
+    xcrun xcresulttool get test-results summary --path "$run/oauth-round-trip.xcresult" > "$run/oauth-summary.json"
+    jq -e '.totalTestCount == 1 and .passedTests == 1' "$run/oauth-summary.json" >/dev/null
 
-TEST_RUNNER_CFFIXED_USER_HOME="$run/home" TEST_RUNNER_TMPDIR="$run/tmp" \
-    TEST_RUNNER_GH_RUST_BACKEND_FIXTURE_URL="$endpoint" \
-    xcodebuild test-without-building -xctestrun "$test_run" -derivedDataPath "$derived" \
-    -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO -jobs 4 \
-    -only-testing:GHOrchestratorTests/BundledRustBackendFixtureTests \
-    -resultBundlePath "$run/round-trip.xcresult" 2>&1 | tee "$run/xcodebuild.log" | xcsift
+    TEST_RUNNER_CFFIXED_USER_HOME="$run/home" TEST_RUNNER_TMPDIR="$run/tmp" \
+        TEST_RUNNER_GH_RUST_BACKEND_FIXTURE_URL="$endpoint" \
+        xcodebuild test-without-building -xctestrun "$test_run" -derivedDataPath "$derived" \
+        -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO -jobs 4 \
+        -only-testing:GHOrchestratorTests/BundledRustBackendFixtureTests \
+        -resultBundlePath "$run/round-trip.xcresult" 2>&1 | tee "$run/xcodebuild.log" | xcsift
 
-xcrun xcresulttool get test-results summary --path "$run/round-trip.xcresult" > "$run/summary.json"
-jq -e '.totalTestCount == 1 and .passedTests == 1' "$run/summary.json" >/dev/null
+    xcrun xcresulttool get test-results summary --path "$run/round-trip.xcresult" > "$run/summary.json"
+    jq -e '.totalTestCount == 1 and .passedTests == 1' "$run/summary.json" >/dev/null
 
-TEST_RUNNER_CFFIXED_USER_HOME="$run/home" TEST_RUNNER_TMPDIR="$run/tmp" \
-    TEST_RUNNER_GH_RUST_BACKEND_FIXTURE_URL="$endpoint" \
-    xcodebuild test-without-building -xctestrun "$test_run" -derivedDataPath "$derived" \
-    -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO -jobs 4 \
-    -only-testing:GHOrchestratorTests/BundledRustDashboardBridgeFixtureTests \
-    -resultBundlePath "$run/dashboard-round-trip.xcresult" 2>&1 | tee "$run/dashboard-xcodebuild.log" | xcsift
-xcrun xcresulttool get test-results summary --path "$run/dashboard-round-trip.xcresult" > "$run/dashboard-summary.json"
-jq -e '.totalTestCount == 1 and .passedTests == 1' "$run/dashboard-summary.json" >/dev/null
+    TEST_RUNNER_CFFIXED_USER_HOME="$run/home" TEST_RUNNER_TMPDIR="$run/tmp" \
+        TEST_RUNNER_GH_RUST_BACKEND_FIXTURE_URL="$endpoint" \
+        xcodebuild test-without-building -xctestrun "$test_run" -derivedDataPath "$derived" \
+        -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO -jobs 4 \
+        -only-testing:GHOrchestratorTests/BundledRustDashboardBridgeFixtureTests \
+        -resultBundlePath "$run/dashboard-round-trip.xcresult" 2>&1 | tee "$run/dashboard-xcodebuild.log" | xcsift
+    xcrun xcresulttool get test-results summary --path "$run/dashboard-round-trip.xcresult" > "$run/dashboard-summary.json"
+    jq -e '.totalTestCount == 1 and .passedTests == 1' "$run/dashboard-summary.json" >/dev/null
 
-TEST_RUNNER_CFFIXED_USER_HOME="$run/home" TEST_RUNNER_TMPDIR="$run/tmp" \
-    TEST_RUNNER_GH_RUST_BACKEND_FIXTURE_URL="$endpoint" \
-    xcodebuild test-without-building -xctestrun "$test_run" -derivedDataPath "$derived" \
-    -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO -jobs 4 \
-    -only-testing:GHOrchestratorTests/BundledRustConfiguredDashboardFixtureTests \
-    -resultBundlePath "$run/configured-dashboard-round-trip.xcresult" 2>&1 | tee "$run/configured-dashboard-xcodebuild.log" | xcsift
-xcrun xcresulttool get test-results summary --path "$run/configured-dashboard-round-trip.xcresult" > "$run/configured-dashboard-summary.json"
-jq -e '.totalTestCount == 1 and .passedTests == 1' "$run/configured-dashboard-summary.json" >/dev/null
+    TEST_RUNNER_CFFIXED_USER_HOME="$run/home" TEST_RUNNER_TMPDIR="$run/tmp" \
+        TEST_RUNNER_GH_RUST_BACKEND_FIXTURE_URL="$endpoint" \
+        xcodebuild test-without-building -xctestrun "$test_run" -derivedDataPath "$derived" \
+        -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO -jobs 4 \
+        -only-testing:GHOrchestratorTests/BundledRustConfiguredDashboardFixtureTests \
+        -resultBundlePath "$run/configured-dashboard-round-trip.xcresult" 2>&1 | tee "$run/configured-dashboard-xcodebuild.log" | xcsift
+    xcrun xcresulttool get test-results summary --path "$run/configured-dashboard-round-trip.xcresult" > "$run/configured-dashboard-summary.json"
+    jq -e '.totalTestCount == 1 and .passedTests == 1' "$run/configured-dashboard-summary.json" >/dev/null
 
-TEST_RUNNER_CFFIXED_USER_HOME="$run/home" TEST_RUNNER_TMPDIR="$run/tmp" \
-    TEST_RUNNER_GH_RUST_BACKEND_FIXTURE_URL="$endpoint" \
-    xcodebuild test-without-building -xctestrun "$test_run" -derivedDataPath "$derived" \
-    -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO -jobs 4 \
-    -only-testing:GHOrchestratorTests/BundledRustSchedulerFixtureTests \
-    -resultBundlePath "$run/scheduler-round-trip.xcresult" 2>&1 | tee "$run/scheduler-xcodebuild.log" | xcsift
-xcrun xcresulttool get test-results summary --path "$run/scheduler-round-trip.xcresult" > "$run/scheduler-summary.json"
-jq -e '.totalTestCount == 1 and .passedTests == 1' "$run/scheduler-summary.json" >/dev/null
+    TEST_RUNNER_CFFIXED_USER_HOME="$run/home" TEST_RUNNER_TMPDIR="$run/tmp" \
+        TEST_RUNNER_GH_RUST_BACKEND_FIXTURE_URL="$endpoint" \
+        xcodebuild test-without-building -xctestrun "$test_run" -derivedDataPath "$derived" \
+        -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO -jobs 4 \
+        -only-testing:GHOrchestratorTests/BundledRustSchedulerFixtureTests \
+        -resultBundlePath "$run/scheduler-round-trip.xcresult" 2>&1 | tee "$run/scheduler-xcodebuild.log" | xcsift
+    xcrun xcresulttool get test-results summary --path "$run/scheduler-round-trip.xcresult" > "$run/scheduler-summary.json"
+    jq -e '.totalTestCount == 1 and .passedTests == 1' "$run/scheduler-summary.json" >/dev/null
+fi
 
 app_binary=Contents/MacOS/GHOrchestrator
 helper=Contents/XPCServices/GHOrchestratorXPC.xpc
@@ -106,6 +121,12 @@ for mode in client-id client-adhoc service-id service-adhoc; do
         codesign --force --sign "$identity" --timestamp=none --options runtime "$copy"
     fi
     codesign --verify --deep --strict "$copy"
+    if [[ "$actions_writes" == 1 ]]; then
+        CFFIXED_USER_HOME="$run/home" TMPDIR="$run/tmp" \
+            "$copy/$app_binary" --expect-rust-actions-writes-fixture-peer-denial | tee "$run/$mode-actions-writes.log"
+        grep -Fxq 'Signing specimen rejected before provisioning' "$run/$mode-actions-writes.log"
+        continue
+    fi
     CFFIXED_USER_HOME="$run/home" TMPDIR="$run/tmp" \
         "$copy/$app_binary" --expect-rust-fixture-peer-denial | tee "$run/$mode.log"
     grep -Fxq 'Signing specimen rejected before provisioning' "$run/$mode.log"
@@ -131,6 +152,8 @@ for mode in client-id client-adhoc service-id service-adhoc; do
         "$copy/$app_binary" --expect-rust-scheduler-fixture-peer-denial | tee "$run/$mode-scheduler.log"
     grep -Fxq 'Signing specimen rejected before provisioning' "$run/$mode-scheduler.log"
 done
+
+if [[ "$actions_writes" == 1 ]]; then exit 0; fi
 
 TEST_RUNNER_CFFIXED_USER_HOME="$run/home" TEST_RUNNER_TMPDIR="$run/tmp" \
     TEST_RUNNER_GH_RUST_BACKEND_FIXTURE_URL="$endpoint" \

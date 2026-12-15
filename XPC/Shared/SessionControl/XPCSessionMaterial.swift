@@ -17,9 +17,12 @@ struct XPCSessionMaterial: Sendable {
               components.user == nil, components.password == nil, components.query == nil,
               components.fragment == nil, ["", "/"].contains(components.percentEncodedPath),
               let port = components.port.flatMap(UInt16.init(exactly:)), port > 0 else { return nil }
+#if RUST_ACTIONS_WRITES_ROLLBACK_FIXTURE
+        guard components.percentEncodedHost == "127.0.0.1" else { return nil }
+#endif
         return port
     }
-#if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_HOSTED_FIXTURE
+#if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_HOSTED_FIXTURE || RUST_ACTIONS_WRITES_ROLLBACK_FIXTURE
     var fixtureEndpoint: URL? = nil
 #endif
 
@@ -41,7 +44,12 @@ struct XPCSessionMaterial: Sendable {
 #if !RUST_DASHBOARD_FIXTURE
         guard dashboardEngine == .swift else { throw XPCSessionControlError.rejected }
 #endif
-#if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_HOSTED_FIXTURE
+#if RUST_ACTIONS_WRITES_ROLLBACK_FIXTURE
+        guard (fixtureEndpoint != nil) != (rustFixtureEndpoint != nil) else {
+            throw XPCSessionControlError.invalidCredential
+        }
+#endif
+#if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_HOSTED_FIXTURE || RUST_ACTIONS_WRITES_ROLLBACK_FIXTURE
         if let fixtureEndpoint {
             guard BackendNativeProbeHTTPTransport.endpoint(fixtureEndpoint) != nil,
                   "\(tokenType) \(accessToken)" == BackendNativeProbeHTTPTransport.authorization else {
@@ -95,7 +103,7 @@ struct XPCSessionMaterial: Sendable {
         self.init(accessToken: payload.accessToken, tokenType: payload.tokenType, expiresAt: payload.expiresAt)
         dashboardEngine = payload.dashboardEngine ?? .swift
         rustFixtureEndpoint = payload.rustFixtureEndpoint
-#if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_HOSTED_FIXTURE
+#if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_HOSTED_FIXTURE || RUST_ACTIONS_WRITES_ROLLBACK_FIXTURE
         fixtureEndpoint = payload.fixtureEndpoint
 #endif
     }
@@ -110,7 +118,7 @@ struct XPCSessionMaterial: Sendable {
         let expiresAt: Date?
         let dashboardEngine: BackendXPCDashboardEngine?
         let rustFixtureEndpoint: URL?
-#if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_HOSTED_FIXTURE
+#if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_HOSTED_FIXTURE || RUST_ACTIONS_WRITES_ROLLBACK_FIXTURE
         let fixtureEndpoint: URL?
 #endif
 
@@ -120,7 +128,7 @@ struct XPCSessionMaterial: Sendable {
             expiresAt = material.expiresAt
             dashboardEngine = material.dashboardEngine == .swift ? nil : material.dashboardEngine
             rustFixtureEndpoint = material.rustFixtureEndpoint
-#if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_HOSTED_FIXTURE
+#if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_HOSTED_FIXTURE || RUST_ACTIONS_WRITES_ROLLBACK_FIXTURE
             fixtureEndpoint = material.fixtureEndpoint
 #endif
         }
