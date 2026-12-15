@@ -361,10 +361,10 @@ Tuist generation and strict signature verification of the signed Debug app passe
 ### #103 Implement Actions rerun commands and receipts offline
 
 - owner: `ipavlidakis-bot`
-- status: `in_progress`
+- status: `done`
 - base: `084b6979765affb407691953823468a55eecc2bf`, tree `d6c52a40da360ab90eee82871d931ab63a7b053d`
 - scope: Model dashboard job and Actions failed-jobs retries, their original occurrences, fresh permission and run preflight, one POST, scoped invalidation and same-incarnation confirmation against synthetic HTTP. Preserve the Swift distinction between a lost IPC reply after upstream acceptance and an unconfirmed upstream POST. The first slice owns only the Rust core and its fixtures.
-- verification: Pending the coordinated Rust 1.91.1 frozen/offline compiler slot. Signed dispatch and fixture acceptance are tracked under #103.
+- verification: Tested `800b42ab31071c3b186ae2706799e68dafb02e6c`, tree `e30c79ecb353aa05b069fbfac2bbd093e0cc6345`. Rust 1.91.1 `cargo test --frozen --offline --jobs 1` passed 14 focused Actions cases and all 245 core cases in both debug and release, with zero failures or skips. Scoped rustfmt and whitespace checks passed. The fixtures cover both origins, changed attempt and head, fresh permission denial, retry limits, lease retirement, late accepted receipts, one uncached readback after uncertainty, and targeted cancellation through the real coordinator. AI Butler run `other-e902fa6b8ae34c36` retains the exact commands and logs. Signed dispatch and acceptance are tracked under #103.
 - handoff: Resolve the complete dashboard reference or issued diagnostics selection with #101's occurrence authority, and reuse only its exact-attempt job pager for dashboard preflight. The installed authenticated adapter must claim each effect and check its physical lease at the actual send, refresh permission on the original PR, and issue the current and confirmation GETs without validators, cache, or automatic retry. Apply the accepted receipt's scoped invalidation through the shared read coordinator. Exercise both lost-reply paths, replacement, retired references, denied permission and no replay in a signed fixture before closing #103.
 
 ### #79 Profile the Rust dashboard projection offline
