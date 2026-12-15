@@ -306,7 +306,7 @@ Tuist generation and strict signature verification of the signed Debug app passe
 ### #49 Connect the app to the bundled Swift backend
 
 - owner: `ipavlidakis-bot`
-- status: `in_progress`
+- status: `done`
 - base: `4cb10a6ba674f8d926727232b2b6c0f1611ff81f`
 - scope: Start with the signed bundled listener and private app-owned session provisioning on the same physical connection. Add authenticated feature mappings, lifecycle, diagnostics, and scheduler ownership before the full native, release compatibility and resource comparison. Swift in-process is the launch default. The milestone lead accepted the verified Swift XPC opt-in path.
 - bundled endpoint: The ordinary protocol and private provisioning selectors share the same mutually signing-gated Mach connection. The helper publishes a scoped status checkpoint after installing a verified session and preserves that checkpoint across same-account reconnects. A newer installation retires earlier authenticated work.
@@ -368,7 +368,7 @@ The same merged source passed a hardened Developer ID build 67 functional smoke 
 | Connection loss and interrupted writes | Signed fixtures with synthetic writes cover lost comment, review, viewed and Actions retry replies with targeted reconciliation or retained uncertainty. They check command identity and no automatic replay, including when a replacement service has no receipt. Verified helper termination on both host OS versions exercised read-side recovery. Same-incarnation reconnect generated zero HTTP. |
 | Recovery sample limits | The fresh-helper controls intentionally terminate a roughly 0.4-second-old service. Median replacement process launch accounts for about 10.0 seconds of the 10.2-second median loss-to-useful interval. A separate 25.452-second-old helper sample recovered in 189.189 ms. That single diagnostic cannot establish a lifecycle distribution. Run `other-77d251c232394471` retains `final-aa-secondary.mx5TB5uA/restart-breakdown.json` and `final-native-preflight/older-helper-restart-breakdown.json`. |
 
-Two combinations remain available for focused verification. Use the existing signed held-hello fixture with the anonymous release fixture to assert update discovery during the outage itself. If physical sleep/wake is needed in the release lane, run the existing scheduled-poll and quiet-reconnect profiles around one suspend/resume on the isolated release candidate host. The fixture evidence covers independent release routing, controlled clock resumption and actual physical helper loss.
+The anonymous release fixture verifies the independent public partition for opt-in acceptance. For the next installed release matrix, pair the signed held-hello fixture with the anonymous release check to exercise update discovery during the outage itself. Run the existing scheduled-poll and quiet-reconnect profiles around one physical sleep/wake on the isolated release candidate host.
 
 ### #49 Prepare the Swift backend comparison
 
