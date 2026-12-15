@@ -731,6 +731,16 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - evidence: AI Butler run `other-690d8d8a81e6d0bd`, results `viewer-signed-07bda854e090-selected-line`. The bridge archive SHA-256 is `71959157a7adfd57064590f9a33965a48e6007b17f6b1348bdb93600843216d2`. The corrected run began 19:06:16 UTC and the Mini was clear at 19:06:57 UTC.
 - handoff: The hosted test serializes requests because signed Files currently admits one viewer request at a time while the normal app schedules catalog continuation and patches concurrently. This fixture covers rendering, selection and signed page traffic. Full runtime conformance still needs overlapping viewer reads, signed file-viewed and comment reads, and #104's write confirmation and readback scenarios.
 
+### #100 Prove signed scoped file-viewed and comment reads
+
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
+- prep base: `036ad191905955fe214c8d1419125e4b0f40cb69` (tree `819731a968737ac56967b4f554a8957fe0cbf1cb`)
+- admission: Propose a private fresh-read adjunct to exclusive Conversation mode 5, install flag 1024, viewer tag 14 subcommands 11 and 12, and explicit catalog subcommand 1 only when the adjunct is negotiated and installed. Reject the missing flag, wrong mode, bad cursor, any patch command and a retired peer locally. Reuse the bound dashboard subscriber, exact address, authenticated lease and generation. Check the requested path and cursor against the retained Files catalog before reading. The edited comment's parent comes from that viewer's validated Summary or Files node.
+- wire: Keep v2 `.fileViewed(path:after:expected:)` and `.comment(PRCommentTarget)`. The private ABI reuses the bound generation prefix, the existing length-prefixed UTF-8 strings and opaque cursor marker. File-viewed carries expected node, base and head. Comment carries the issue or review kind, comment ID and parent ID. Rust uses the existing fresh read keys and returns the validated Boolean or accepted bounded GraphQL node for typed Swift `PRComment` projection. Deliver each invalidated subscriber's terminal through its original request UUID even when the replacement fails. Recheck the bound subscriber, peer and generation before publishing.
+- verification: The [hosted fixture](Tests/GHOrchestratorTests/Backend/BundledRustViewerFreshReadsFixtureTests.swift) and [synthetic route](script/rust_backend_viewer_fresh_reads_fixture.py) pin 16 fresh-read requests and responses plus two explicit summaries and the original dashboard listing. They cover the original catalog cursor, wrong-cursor and forged-parent local denials, an upstream moved base or wrong type and parent, old subscriber cancellation, independent first-page and review-comment reads, exact Markdown edit version, and same-account peer replacement followed by a positive current-peer read. The fixture checks zero list repeats, patches, writes or Swift fallback. Shared integration and scheduled native verification are pending.
+- handoff: Issue #104 shares the Rust editable-comment reader for write preflight and its single fresh read after an ambiguous reply. Its explicit v2 comment and file-viewed checks can use these same read routes. Issue #105 covers full backend selection and normal overlapping reads.
+
 ### #81 Profile the first visible selected patch
 
 - owner: `ipavlidakis-bot`
