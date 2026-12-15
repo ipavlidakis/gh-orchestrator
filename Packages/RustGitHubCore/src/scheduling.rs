@@ -176,6 +176,13 @@ impl Scheduler {
         state.cancel()
     }
 
+    /// Checks whether a ticket may start or continue work without consuming its slot.
+    pub fn is_active(&self, operation: Operation) -> bool {
+        self.state(operation.timeline)
+            .flight
+            .is_some_and(|flight| flight.operation == operation && !flight.cancelled)
+    }
+
     /// Clears a matching terminal operation and returns whether its result may be published.
     /// A duplicate, canceled or superseded completion cannot affect a replacement.
     pub fn finish(&mut self, operation: Operation) -> bool {

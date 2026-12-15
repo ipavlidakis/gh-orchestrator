@@ -184,12 +184,13 @@ impl Feed {
         ))
     }
 
-    /// Starts the notification reader for a scheduler start effect. The configured generation
-    /// must match the effect and the authenticated scope issued by the coordinator.
+    /// Starts the notification reader for an active scheduler ticket. The configured generation
+    /// and the coordinator's current authenticated account and lease must match the ticket.
     /// Report a failed start to the scheduler as a terminal operation.
     pub fn start_poll(
         &self,
         operation: Operation,
+        scheduler: &Scheduler,
         scope: ScopeGeneration,
         endpoints: Endpoints,
         requests: impl IntoIterator<Item = RepositoryRequest>,
@@ -197,7 +198,9 @@ impl Feed {
     ) -> Result<ScheduledPoll, ReadError> {
         if operation.timeline() != Timeline::Notifications
             || operation.scope() != scope.configuration
+            || !scheduler.is_active(operation)
             || !self.is_current(operation.credential(), scope)
+            || reads.retained_authenticated_identity() != Some(operation.credential().session)
         {
             return Err(ReadError::Cancelled);
         }
@@ -256,7 +259,7 @@ impl ScheduledPoll {
         completion: &Completion,
         fields: &impl ResponseFields,
     ) -> Result<(), ReadError> {
-        let result = if self.is_current(feed, reads) {
+        let result = if scheduler.is_active(self.operation) && self.is_current(feed, reads) {
             self.poll.complete(reads, completion, fields)
         } else {
             Err(ReadError::Cancelled)

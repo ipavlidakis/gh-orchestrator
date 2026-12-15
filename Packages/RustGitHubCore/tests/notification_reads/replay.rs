@@ -104,15 +104,18 @@ impl Live {
     }
 
     fn start(&mut self, operation: Operation) -> ScheduledPoll {
-        self.feed
-            .start_poll(
-                operation,
-                self.scope,
-                endpoints(),
-                [selected(REPO, [CREATION])],
-                &mut self.fixture.reads,
-            )
-            .unwrap()
+        self.try_start(operation).unwrap()
+    }
+
+    fn try_start(&mut self, operation: Operation) -> Result<ScheduledPoll, ReadError> {
+        self.feed.start_poll(
+            operation,
+            &self.scheduler,
+            self.scope,
+            endpoints(),
+            [selected(REPO, [CREATION])],
+            &mut self.fixture.reads,
+        )
     }
 
     fn wake(&mut self) -> Operation {
@@ -490,4 +493,92 @@ fn generation_retirement_blocks_continuations_and_canceled_results_do_not_advanc
     let retained = events(live.fresh_or_next(Some(checkpoint(CHANGED, 0))));
     assert_eq!(retained.len(), 1);
     assert_eq!(retained[0].event.pull_request_number, 2);
+}
+
+#[test]
+fn rejected_tickets_and_a_mismatched_coordinator_account_send_no_requests() {
+    let mut live = Live::new(64);
+    let canceled = live.configure(INITIAL);
+    assert_eq!(
+        live.scheduler.cancel(canceled),
+        Some(Effect::Cancel(canceled))
+    );
+    assert!(matches!(
+        live.try_start(canceled),
+        Err(ReadError::Cancelled)
+    ));
+    assert!(!live.scheduler.finish(canceled));
+
+    let active = live.wake();
+    live.fixture
+        .reads
+        .install_credentials(CredentialScope {
+            lease: PEER.lease,
+            ..NEW_ACCOUNT
+        })
+        .unwrap();
+    assert!(matches!(live.try_start(active), Err(ReadError::Cancelled)));
+    assert_eq!(live.fixture.sends(), 0);
+    assert!(live.scheduler.finish(active));
+    assert_eq!(
+        live.fresh_or_next(None),
+        Delivery::Snapshot(checkpoint(INITIAL, 0))
+    );
+}
+
+#[test]
+fn cancellation_and_interval_replacement_block_held_pages_without_clearing_replacement_work() {
+    for retime in [false, true] {
+        let mut live = Live::new(64);
+        let initial = live.configure(INITIAL);
+        live.run(initial, &[1]);
+        let old = live.wake();
+        let mut poll = live.start(old);
+        let held = live
+            .fixture
+            .complete(1, 200, &listing(&row(2, ""), 2, Some(r#""more""#), ""))
+            .pop()
+            .unwrap();
+
+        let replacement = if retime {
+            let effects = live.scheduler.configure(
+                PEER,
+                Configuration {
+                    interval_seconds: 45,
+                    ..configuration(INITIAL, 99)
+                },
+                live.fixture.time.get(),
+            );
+            let [
+                Effect::Start(dashboard),
+                Effect::Cancel(canceled),
+                Effect::Start(replacement),
+            ] = effects.as_slice()
+            else {
+                panic!("expected notification replacement and retimed dashboard, got {effects:?}");
+            };
+            assert_eq!(*canceled, old);
+            assert_eq!(dashboard.timeline(), Timeline::Dashboard);
+            assert_eq!(replacement.timeline(), Timeline::Notifications);
+            assert!(live.scheduler.finish(*dashboard));
+            Some(*replacement)
+        } else {
+            assert_eq!(live.scheduler.cancel(old), Some(Effect::Cancel(old)));
+            None
+        };
+        assert!(matches!(live.try_start(old), Err(ReadError::Cancelled)));
+        assert_eq!(live.complete(&mut poll, &held), Err(ReadError::Cancelled));
+        assert!(!live.finish(&mut poll).unwrap());
+        assert_eq!(live.fixture.sends(), 2);
+        assert_eq!(
+            live.fresh_or_next(None),
+            Delivery::Snapshot(checkpoint(INITIAL, 0))
+        );
+
+        let replacement = replacement.unwrap_or_else(|| live.wake());
+        live.run(replacement, &[1, 2]);
+        let published = events(live.fresh_or_next(Some(checkpoint(INITIAL, 0))));
+        assert_eq!(published.len(), 1);
+        assert_eq!(published[0].event.pull_request_number, 2);
+    }
 }
