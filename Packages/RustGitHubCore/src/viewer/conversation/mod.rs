@@ -16,6 +16,7 @@ pub use reaction::{ViewerReaction, ViewerReactionContent};
 pub use summary::{
     ViewerMergeMethod, ViewerMergeRepository, ViewerReviewRequest, ViewerReviewer, ViewerSummary,
 };
+pub(crate) use summary::{FIELDS as SUMMARY_FIELDS, auto_merge_method, decode as decode_summary};
 pub use threads::{ViewerReviewComment, ViewerReviewThread, ViewerThreadReference};
 
 use super::http::{field, object, optional, pull_request, string};

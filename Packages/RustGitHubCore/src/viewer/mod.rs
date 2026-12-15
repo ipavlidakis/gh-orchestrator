@@ -11,6 +11,7 @@ pub use checks::{
 };
 pub(crate) use conversation::decode_comment;
 pub(crate) use conversation::{LIFECYCLE_FIELDS, decode_lifecycle};
+pub(crate) use conversation::{SUMMARY_FIELDS, auto_merge_method, decode_summary};
 pub use conversation::{
     ViewerActivity, ViewerActor, ViewerComment, ViewerCommentKind, ViewerCommentTarget,
     ViewerCommentVersion, ViewerConnection, ViewerConversationRead, ViewerConversationResult,
@@ -24,6 +25,7 @@ pub use http::{
     ViewerEndpoints, ViewerFilesEndpoints, ViewerFilesError, ViewerFilesSubscription,
     ViewerReadError,
 };
+pub(crate) use http::{matches_graphql_variables, matches_pull_request, pull_request};
 pub use patches::{FilePatch, PATCH_BYTE_LIMIT, PATCH_PAGE_LIMIT, PatchPage};
 
 use crate::dashboard::{

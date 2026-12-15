@@ -27,6 +27,8 @@ use std::time::{Duration, SystemTime};
 mod comment;
 #[path = "viewer_writes/lifecycle.rs"]
 mod lifecycle;
+#[path = "viewer_writes/merge.rs"]
+mod merge;
 
 const HEAD: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const PATH: &str = "Sources/quoted \"é\".swift";
