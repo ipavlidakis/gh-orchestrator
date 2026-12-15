@@ -208,6 +208,14 @@ impl DashboardRefresh {
         Ok(())
     }
 
+    pub(super) fn is_awaiting_page(&self) -> bool {
+        self.staged.is_some() && self.is_paging()
+    }
+
+    pub(super) fn invalidate(&mut self) {
+        self.staged = None;
+    }
+
     fn project_page(
         &mut self,
         page: &SearchPage<'_>,

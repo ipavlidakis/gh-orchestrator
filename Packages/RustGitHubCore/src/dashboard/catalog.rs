@@ -160,15 +160,9 @@ impl DashboardCatalog {
         &mut self,
         refresh: DashboardRefresh,
     ) -> Result<&DashboardSnapshot, CatalogError> {
-        let scope = &refresh.scope;
-        if scope.incarnation != self.incarnation || !self.is_current(scope.generation) {
-            return Err(CatalogError::StaleGeneration);
-        }
-        let category = scope.category;
-        let generation = scope.generation;
-        if self.latest.get(&category) != Some(&scope.operation) {
-            return Err(CatalogError::Superseded);
-        }
+        self.check_refresh(&refresh.scope)?;
+        let category = refresh.scope.category;
+        let generation = refresh.scope.generation;
         let mut snapshot = refresh.finish().ok_or(CatalogError::IncompleteListing)?;
         let previous: BTreeMap<_, _> = self
             .snapshots
@@ -226,6 +220,16 @@ impl DashboardCatalog {
             .filter_map(|row| row.reference.as_ref())
             .find(|current| *current == reference)
             .ok_or(CatalogError::StaleReference)
+    }
+
+    pub(super) fn check_refresh(&self, scope: &RefreshScope) -> Result<(), CatalogError> {
+        if scope.incarnation != self.incarnation || !self.is_current(scope.generation) {
+            return Err(CatalogError::StaleGeneration);
+        }
+        if self.latest.get(&scope.category) != Some(&scope.operation) {
+            return Err(CatalogError::Superseded);
+        }
+        Ok(())
     }
 
     fn is_current(&self, generation: DashboardGeneration) -> bool {
