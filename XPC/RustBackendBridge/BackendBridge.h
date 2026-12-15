@@ -9,6 +9,8 @@ enum {
     GH_BRIDGE_MAX_HEADERS = 32 * 1024,
     GH_BRIDGE_MAX_PENDING = 16,
     GH_BRIDGE_MAX_DASHBOARD_INPUT = 4096,
+    GH_BRIDGE_MAX_SETTINGS_INPUT = 4096,
+    GH_BRIDGE_MAX_SETTINGS_ATTEMPTS = 32,
 
     GH_BRIDGE_OK = 0,
     GH_BRIDGE_EMPTY = 1,
@@ -30,9 +32,11 @@ enum {
     GH_BRIDGE_FAULT = 10,
     GH_BRIDGE_DASHBOARD_LIST = 11,
     GH_BRIDGE_DASHBOARD_RESOLVE = 12,
+    GH_BRIDGE_SETTINGS_READ = 13,
 
     GH_BRIDGE_MODE_USER = 0,
     GH_BRIDGE_MODE_DASHBOARD = 1,
+    GH_BRIDGE_MODE_SETTINGS = 2,
 
     GH_BRIDGE_START = 1,
     GH_BRIDGE_ABORT = 2,
@@ -50,6 +54,8 @@ enum {
     GH_BRIDGE_STALE_REFERENCE = 9,
     GH_BRIDGE_EXPIRED_REFERENCE = 10,
     GH_BRIDGE_GRAPHQL_PRIMARY = 11,
+    GH_BRIDGE_SETTINGS_INVALID_REPOSITORY = 12,
+    GH_BRIDGE_SETTINGS_HTTP_STATUS = 13,
 
     GH_BRIDGE_HTTP_FAILURE = 0,
     GH_BRIDGE_HTTP_OVERFLOW = 1,
@@ -111,6 +117,34 @@ uint32_t gh_bridge_apply(GHBridge *, const GHBridgeCommand *);
 uint32_t gh_bridge_next(GHBridge *, GHBridgeEvent *, uint8_t *, uint32_t);
 uint32_t gh_bridge_state(GHBridge *, GHBridgeState *);
 void gh_bridge_destroy(GHBridge *);
+
+enum {
+    GH_SETTINGS_DATE = 1,
+    GH_SETTINGS_URL = 2,
+    GH_SETTINGS_REPOSITORY_ORDER = 3,
+    GH_SETTINGS_DISPLAY_ORDER = 4,
+    GH_SETTINGS_NAME_KEY = 5,
+    GH_SETTINGS_JOB_EQUALITY = 6,
+    GH_SETTINGS_DAY_START = 7
+};
+
+typedef struct {
+    int64_t value;
+    uint32_t nanos;
+    uint32_t count;
+} GHSettingsPlatformResult;
+
+// Settings callbacks run synchronously inside apply, on the same serial owner.
+// They must not call the bridge again. Rust retains no context or function.
+// Return 0 for a result, 1 for an invalid date or URL, 2 for a callback error.
+// Strings are borrowed UTF-8. DAY_START takes a 12-byte big-endian timestamp.
+// Time results use epoch seconds and nanoseconds. Comparisons use -1/0/1.
+// Text results copy count bytes into the provided output capacity.
+typedef uint32_t (*GHSettingsConversion)(
+    void *context, uint64_t operation, uint32_t tag, GHBridgeBytes first, GHBridgeBytes second,
+    uint8_t *output, uint32_t capacity, GHSettingsPlatformResult *);
+
+uint32_t gh_bridge_apply_with_settings(GHBridge *, const GHBridgeCommand *, GHSettingsConversion, void *context);
 
 enum {
     GH_OAUTH_FIXTURE_VERSION = 1,

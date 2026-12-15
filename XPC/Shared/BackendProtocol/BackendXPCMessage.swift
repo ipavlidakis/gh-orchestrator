@@ -2,9 +2,9 @@ import Foundation
 
 enum BackendXPCCapability: String, Codable, Hashable, Sendable, CaseIterable {
     case scopedState, dashboard, pullRequests, actions, repositories, readTransfers, lifecycle
-    case rustFixture, rustOAuthFixture, rustDashboardFixture
+    case rustFixture, rustOAuthFixture, rustDashboardFixture, rustSettingsFixture
 
-    static let rustFixtures: Set<Self> = [.rustFixture, .rustOAuthFixture, .rustDashboardFixture]
+    static let rustFixtures: Set<Self> = [.rustFixture, .rustOAuthFixture, .rustDashboardFixture, .rustSettingsFixture]
     static let ordinary = Set(allCases).subtracting(rustFixtures)
 }
 
@@ -58,6 +58,7 @@ enum BackendXPCOperation: Codable, Sendable {
     case rustFixtureAudit(account: UUID)
     case rustOAuth(BackendXPCRustOAuthOperation)
     case rustDashboard(BackendXPCRustDashboardOperation)
+    case rustSettingsAudit(account: UUID)
     case readTransferChunk(UUID, offset: Int)
     case refresh(BackendXPCDashboardCategory, generation: BackendXPCGeneration, afterMutation: Bool = false)
     case configure(BackendXPCConfigurationChange, generation: BackendXPCGeneration)
@@ -77,6 +78,7 @@ enum BackendXPCOperation: Codable, Sendable {
         case .rustFixtureRead, .rustFixtureAudit: .rustFixture
         case .rustOAuth: .rustOAuthFixture
         case .rustDashboard: .rustDashboardFixture
+        case .rustSettingsAudit: .rustSettingsFixture
         case .cancel: nil
         }
     }
@@ -104,6 +106,7 @@ enum BackendXPCOperation: Codable, Sendable {
         case .rustFixtureAudit: "rustFixtureAudit"
         case .rustOAuth: "rustOAuthFixture"
         case .rustDashboard: "rustDashboardFixture"
+        case .rustSettingsAudit: "rustSettingsAudit"
         case .refresh: "refresh"
         case .configure: "configure"
         case .read: "read"
