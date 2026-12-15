@@ -1,5 +1,7 @@
 use super::{
-    ViewerActor, ViewerConnection, ViewerReaction, actor, connection, reaction::decode_reactions,
+    ViewerConnection,
+    comment::{ViewerComment, decode_comment, review_comment_fields},
+    connection,
 };
 use crate::dashboard_details::DetailFields;
 use crate::json::{Value, append_json_string, swift_integer};
@@ -7,14 +9,6 @@ use crate::reads::ReadRequest;
 use crate::viewer::http::{field, graphql_data, object, optional, string};
 use crate::viewer::{ViewerEndpoints, ViewerReadError};
 use std::sync::Arc;
-use std::time::SystemTime;
-
-// The same comment selection appears in both Swift requests.
-macro_rules! comment_fields {
-    () => {
-        "id body bodyHTML url createdAt author { login avatarUrl(size: 56) url } viewerCanReact reactionGroups { content viewerHasReacted reactors { totalCount } } viewerDidAuthor viewerCanDelete viewerCanUpdate lastEditedAt pullRequestReview { id }"
-    };
-}
 
 pub(super) const FIELDS: &str = concat!(
     "reviewThreads(first: 25, after: $after) {
@@ -22,7 +16,7 @@ pub(super) const FIELDS: &str = concat!(
   nodes { id path line diffSide startLine startDiffSide originalLine isResolved isOutdated viewerCanReply viewerCanResolve viewerCanUnresolve comments(first: 20) {
     pageInfo { hasNextPage endCursor }
     nodes { ",
-    comment_fields!(),
+    review_comment_fields!(),
     " }
   } }
 }"
@@ -34,7 +28,7 @@ const REPLIES_QUERY: &str = concat!(
     comments(first: 50, after: $after) {
       pageInfo { hasNextPage endCursor }
       nodes { ",
-    comment_fields!(),
+    review_comment_fields!(),
     " }
     }
   } }
@@ -78,30 +72,7 @@ pub struct ViewerReviewThread {
     pub comments: ViewerConnection<ViewerReviewComment>,
 }
 
-/// Review comment and its author, review, edit and reaction metadata.
-#[derive(Debug, Eq, PartialEq)]
-pub struct ViewerReviewComment {
-    pub id: String,
-    pub body: String,
-    pub body_html: Option<String>,
-    pub url: String,
-    pub created_at: SystemTime,
-    pub author: Option<ViewerActor>,
-    pub review_id: Option<String>,
-    pub pull_request_id: Option<String>,
-    pub viewer_did_author: Option<bool>,
-    pub viewer_can_delete: Option<bool>,
-    pub viewer_can_update: Option<bool>,
-    pub last_edited_at: Option<SystemTime>,
-    pub viewer_can_react: Option<bool>,
-    pub reaction_groups: Option<Vec<ViewerReaction>>,
-}
-
-impl ViewerReviewComment {
-    pub fn can_delete(&self) -> bool {
-        self.viewer_did_author == Some(true) && self.viewer_can_delete == Some(true)
-    }
-}
+pub type ViewerReviewComment = ViewerComment;
 
 pub(super) fn decode_threads(
     pr: &Value,
@@ -152,33 +123,5 @@ pub(super) fn decode_replies(
         connection(field(thread, "comments", object)?, 50, |comment| {
             decode_comment(comment, fields)
         })
-    })
-}
-
-fn decode_comment(
-    node: &Value,
-    fields: &impl DetailFields,
-) -> Result<ViewerReviewComment, ViewerReadError> {
-    Ok(ViewerReviewComment {
-        id: field(node, "id", string)?,
-        body: field(node, "body", string)?,
-        body_html: optional(node, "bodyHTML", string)?,
-        url: field(node, "url", |value| fields.url(value.as_str()?))?,
-        created_at: field(node, "createdAt", |value| fields.date(value.as_str()?))?,
-        author: optional(node, "author", object)?
-            .map(|value| actor(value, fields))
-            .transpose()?,
-        review_id: optional(node, "pullRequestReview", object)?
-            .map(|value| field(value, "id", string))
-            .transpose()?,
-        pull_request_id: optional(node, "pullRequest", object)?
-            .map(|value| field(value, "id", string))
-            .transpose()?,
-        viewer_did_author: optional(node, "viewerDidAuthor", Value::as_bool)?,
-        viewer_can_delete: optional(node, "viewerCanDelete", Value::as_bool)?,
-        viewer_can_update: optional(node, "viewerCanUpdate", Value::as_bool)?,
-        last_edited_at: optional(node, "lastEditedAt", |value| fields.date(value.as_str()?))?,
-        viewer_can_react: optional(node, "viewerCanReact", Value::as_bool)?,
-        reaction_groups: decode_reactions(node)?,
     })
 }

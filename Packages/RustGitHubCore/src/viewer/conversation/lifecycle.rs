@@ -2,10 +2,12 @@ use super::summary::{
     ViewerMergeMethod, ViewerMergeRepository, auto_merge_method, merge_repository,
 };
 use crate::dashboard::DashboardAddress;
-use crate::json::{self, Value, swift_integer};
-use crate::reads::{Completion, ReadKind, ReadRequest, Subscription};
+use crate::json::Value;
+use crate::reads::ReadRequest;
 use crate::viewer::ViewerReadError;
-use crate::viewer::http::{GRAPHQL_RESPONSE_BYTES, field, optional, string};
+use crate::viewer::http::{
+    field, matches_graphql_variables, matches_pull_request, optional, string,
+};
 
 pub(super) const OPERATION: &str = "pullRequestLifecycleStatus";
 pub(super) const FIELDS: &str = "id state isDraft isArchived viewerDidAuthor viewerCanClose viewerCanReopen
@@ -34,35 +36,10 @@ pub enum ViewerLifecycleState {
     Merged,
 }
 
-/// Fresh admission and the prior matching subscribers to notify of cancellation.
-/// Route invalidations even when a throttle rejects the new subscription.
-pub struct ViewerLifecycleRefresh {
-    pub subscription: Result<Subscription, ViewerReadError>,
-    pub invalidated: Vec<Completion>,
-}
-
 pub(super) fn matches(request: &ReadRequest, address: &DashboardAddress) -> bool {
-    if request.kind != ReadKind::GraphQl || request.operation != OPERATION {
-        return false;
-    }
-    let Some(body) = request.body.as_deref() else {
-        return false;
-    };
-    let Ok(body) = json::parse(body, GRAPHQL_RESPONSE_BYTES) else {
-        return false;
-    };
-    let Some(variables) = body.get("variables") else {
-        return false;
-    };
-    variables
-        .get("owner")
-        .and_then(Value::as_str)
-        .is_some_and(|owner| owner.eq_ignore_ascii_case(&address.owner))
-        && variables
-            .get("name")
-            .and_then(Value::as_str)
-            .is_some_and(|name| name.eq_ignore_ascii_case(&address.repository))
-        && variables.get("number").and_then(swift_integer) == Some(address.number)
+    matches_graphql_variables(request, OPERATION, |variables| {
+        matches_pull_request(variables, address)
+    })
 }
 
 pub(super) fn decode(pr: &Value) -> Result<ViewerLifecycleStatus, ViewerReadError> {

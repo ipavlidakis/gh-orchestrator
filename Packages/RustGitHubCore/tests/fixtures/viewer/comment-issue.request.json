@@ -1,0 +1,1 @@
+{"query":"query PREditableComment($id: ID!) {\n  node(id: $id) { ... on IssueComment { id body bodyHTML url createdAt author { login avatarUrl(size: 56) url } viewerCanReact reactionGroups { content viewerHasReacted reactors { totalCount } } viewerDidAuthor viewerCanDelete viewerCanUpdate lastEditedAt pullRequest { id } } }\n}","variables":{"id":"IC_fixture_1"}}

@@ -1,0 +1,11 @@
+{
+  "data": {"node": {
+    "id": "IC_fixture_1", "body": "Cafe\u0301\nLatest text", "bodyHTML": "<p>Latest text</p>",
+    "url": "https://github.com/fixture/project/pull/1#issuecomment-1",
+    "createdAt": "2026-10-10T00:00:01Z", "lastEditedAt": "2026-10-10T00:00:04.500Z",
+    "author": {"login": "editor", "avatarUrl": null, "url": "https://github.com/editor"},
+    "pullRequest": {"id": "PR_fixture"}, "viewerDidAuthor": false, "viewerCanDelete": true,
+    "viewerCanUpdate": false, "viewerCanReact": true,
+    "reactionGroups": [{"content": "ROCKET", "viewerHasReacted": false, "reactors": {"totalCount": 2}}]
+  }}
+}

@@ -626,6 +626,15 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - verification: Pinned Rust 1.91.1 passed scoped formatting and 203 core plus 19 bridge cases in each frozen, offline profile on `8e8f0696fc7f47094039249c2ca67df587879a6a` (tree `98656d71350ca6e46ae5bc68e92ffcc42ada6d72`). Five [viewer read fixtures](Packages/RustGitHubCore/tests/viewer/leaf_reads.rs) pinned the four Swift POST bodies and covered blank and opaque reviewer paging, replacement, cancellation, typed lifecycle states and permissions, stale results, targeted invalidation and throttle delivery. The recording transport observed only the requested reads. AI Butler run `other-690d8d8a81e6d0bd` retains `viewer-leaf-*` logs and request digests. The Mini lane ran 18:19:17–18:19:56 UTC.
 - handoff: Signed dispatch selects the issuing viewer and peer, verifies the original lease before publication and routes invalidated lifecycle subscribers to their original callers. The app owns reviewer filtering and debounce. File-viewed state, comment/readback paths, reviewer writes, the renderer and signed integration remain separate.
 
+### #100 Read viewer file-viewed state and editable comments offline
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- base: `b33404b8a8ae60803c2ef69ae0832c7ff2da2557` (tree `5f5ab8be395bc05031dbd7ce956e35758a6192c8`)
+- scope: Read one fresh catalog page to verify the exact file and expected node, base and head. Invalidate only the matching authenticated address and cursor. The page supplies the viewed flag and leaves retained Files data alone. Read a single issue or review comment by its exact node and loaded parent, reusing the typed thread comment decoder and routing targeted invalidation and cancellation through the viewer coordinator.
+- verification: Pinned Rust 1.91.1 passed scoped formatting and 216 core plus 20 bridge cases in each frozen, offline profile on `0a9884faacad217f3f3e93e5954b672508d4d89e` (tree `eeadec390c1904f678d8b1cab5490451f300239b`). Five [fresh-read fixtures](Packages/RustGitHubCore/tests/viewer/fresh_reads.rs) pinned the opaque catalog and both comment POST bodies and verified file membership, viewed-state semantics, retained Files isolation, comment type and parent, permissions and exact Markdown edit version, and buffered subscriber and lease replacement. AI Butler run `other-690d8d8a81e6d0bd` retains `viewer-file-comment-*` logs and request digests. The Mini lane ran 18:31:33–18:32:11 UTC.
+- handoff: Signed dispatch selects the issuing viewer and peer, verifies the original lease before publication and routes invalidated subscribers to their original callers. The app applies the viewed flag and displayed comment state. Mutation, uncertain-write readbacks, renderer verification and signed integration remain separate.
+
 ### #81 Profile the first visible selected patch
 
 - owner: `ipavlidakis-bot`

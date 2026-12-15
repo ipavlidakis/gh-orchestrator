@@ -10,8 +10,9 @@ pub use checks::{
     ViewerCheck, ViewerCheckApp, ViewerCheckPage, ViewerCheckSuite, ViewerChecksAuthority,
 };
 pub use conversation::{
-    ViewerActivity, ViewerActor, ViewerConnection, ViewerConversationRead,
-    ViewerConversationResult, ViewerLifecycleRefresh, ViewerLifecycleState, ViewerLifecycleStatus,
+    ViewerActivity, ViewerActor, ViewerComment, ViewerCommentKind, ViewerCommentTarget,
+    ViewerCommentVersion, ViewerConnection, ViewerConversationRead, ViewerConversationResult,
+    ViewerFreshRead, ViewerLifecycleRefresh, ViewerLifecycleState, ViewerLifecycleStatus,
     ViewerMergeMethod, ViewerMergeRepository, ViewerPageInfo, ViewerReaction,
     ViewerReactionContent, ViewerReviewComment, ViewerReviewRequest, ViewerReviewThread,
     ViewerReviewer, ViewerSummary, ViewerThreadReference,
@@ -72,6 +73,7 @@ pub enum ViewerError {
     InvalidCursor,
     ChecksHeadChanged,
     UnknownThread,
+    UnavailableComment,
     InvalidPatchPage,
     PatchLimit,
     DiffRevisionChanged,
