@@ -12,11 +12,16 @@ from rust_backend_viewer_fixture import REVISION_FIELDS
 PREFIX = "/viewer-writes/"
 FIXTURES = conversation.FIXTURES.parent / "viewer_writes"
 REVISION = conversation.fixture("revision.request.json")
-DRAFT = json.loads((FIXTURES / "issue-edit.request.json").read_bytes())["variables"]["body"]
-MARK = (FIXTURES / "mark.request.json").read_bytes().replace('Sources\\/quoted \\"é\\".swift'.encode(), b"File2.swift")
-UNMARK = (FIXTURES / "unmark.request.json").read_bytes().replace('Sources\\/quoted \\"é\\".swift'.encode(), b"File2.swift")
-ISSUE_EDIT = (FIXTURES / "issue-edit.request.json").read_bytes()
-REVIEW_EDIT = (FIXTURES / "review-edit.request.json").read_bytes()
+
+def write_request(name):
+    return (FIXTURES / name).read_bytes().removesuffix(b"\n")
+
+
+MARK = write_request("mark.request.json").replace('Sources\\/quoted \\"é\\".swift'.encode(), b"File2.swift")
+UNMARK = write_request("unmark.request.json").replace('Sources\\/quoted \\"é\\".swift'.encode(), b"File2.swift")
+ISSUE_EDIT = write_request("issue-edit.request.json")
+REVIEW_EDIT = write_request("review-edit.request.json")
+DRAFT = json.loads(ISSUE_EDIT)["variables"]["body"]
 SUMMARY = conversation.SUMMARY[1]
 SUMMARY_BODY = conversation.SUMMARY[2].replace(b'"PR_fixture"', b'"fixture-pr"')
 ACK = conversation.encode({"data": {"action": {"pullRequest": REVISION_FIELDS}}})
