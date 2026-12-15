@@ -375,6 +375,17 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - review evidence: The same run retains `session-deadline-reviewed.xcresult`, `session-deadline-combined.xcresult`, `session-deadline-trial-tree.txt`, and the build 66 host and denial logs.
 - handoff: Ready for milestone lead review. #49 owns production composition and integrated release gates. The signed proof used synthetic accounts and offline GitHub behavior.
 
+### #97 Implement offline Rust device-code polling policy
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- base: `9c16c98d681372033c4ceed64a3bcf3775eb690d` (tree `9067e7aa9ffc78ca44cdc40767f27ab0a2f0db26`)
+- scope: Port the Swift device-code polling timing and response policy to the standalone Rust core. Use parsed synthetic responses and explicit time. The signed pre-auth route and session lifecycle verification follow #96.
+- verification: All 10 [offline OAuth tests](Packages/RustGitHubCore/tests/oauth_device_polling.rs) passed in debug and release on pinned Rust 1.91.1 with frozen dependencies, offline mode and a four-job cap. The test vectors trace to [GitHubDeviceFlowTests](Packages/GitHubCore/Tests/GitHubCoreTests/Auth/GitHubDeviceFlowTests.swift) and [GitHubAuthControllerTests](Tests/GHOrchestratorTests/GitHubAuthControllerTests.swift). AI Butler run `other-fb6a1f59708e9105` retains `logs/oauth-device-polling-final.log`. Signed integration and the native and Swift reference runs remain pending.
+- bridge inputs: Create a [poll schedule](Packages/RustGitHubCore/src/oauth.rs) from the device-code receipt time and parsed `expires_in` and `interval` in seconds. Use one clock origin for receipt, wake, dispatch and completion. Before dispatch and after suspension, resolve whether the provisional attempt is current, cancelled or superseded for the verified peer. Serialize one poll per attempt and route only the matching completion to its consumed schedule. Pass a parsed OAuth error with code, optional description, optional parsed documentation URL and optional server interval, or `TokenReady` after token fields validate. The transport owns request construction, deadlines, decoding and transport failures.
+- bridge outputs: Wait until the earlier of the next poll and code expiry. Recheck time and identity at dispatch. Pending retains the interval with a one-second minimum. Slow-down uses the greater of the server interval and the previous interval plus five seconds. Schedule from response receipt. Denial and either server expiry spelling stop immediately. Local expiry prevents dispatch at or after the deadline and stops a late pending reply. A matching token from an in-flight poll can still reach provisional account lookup after the device-code deadline, as in Swift.
+- bridge retirement: Stop timers and in-flight work on cancellation, supersession, sign-out or peer loss. Discard stale, mismatched and duplicate results. Recheck the attempt and peer after account lookup and before the private session offer. Swift commits the Keychain change and advances the generation before session activation. Keep [#97](https://github.com/ipavlidakis/gh-orchestrator/issues/97) open for the signed route, account validation and lifecycle evidence after #96.
+
 ### #28 Build a shared dashboard backend parity fixture suite
 
 - owner: `ipavlidakis-bot`
