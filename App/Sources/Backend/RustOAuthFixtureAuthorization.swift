@@ -10,7 +10,8 @@ struct RustOAuthFixtureAuthorization {
 
     @MainActor
     func authorize(
-        at endpoint: URL, showCode: @MainActor (String, URL) -> Void
+        at endpoint: URL, onVerifiedPeer: @MainActor (BackendXPCMachConnection) throws -> Void = { _ in },
+        showCode: @MainActor (String, URL) -> Void
     ) async throws {
         guard let port = XPCSessionMaterial.rustFixturePort(endpoint) else { throw BackendXPCFailure.invalidMessage }
         let authorization = try await broker.beginAuthorization()
@@ -21,6 +22,7 @@ struct RustOAuthFixtureAuthorization {
                   let channel = try await client.channel(for: peer) as? BackendXPCMachConnection else {
                 throw BackendXPCFailure.unavailable
             }
+            try onVerifiedPeer(channel)
             let initial = try await send(.begin(attempt: attempt, port: port), to: peer)
             guard case .prompt(let code, let verificationURL) = initial else { throw BackendXPCFailure.invalidMessage }
             try Task.checkCancellation()

@@ -60,13 +60,13 @@ struct OAuthKeychainProof {
         let create = phase == .setup
         let primary = try ScopedKeychain(in: owner, slot: .primary, password: password, create: create)
         let decoy = try ScopedKeychain(in: owner, slot: .decoy, password: password, create: create)
-        if create { try FixtureSlot.legacyStore(in: decoy).saveSession(session("decoy")) }
+        if create { try legacyStore(in: decoy).saveSession(session("decoy")) }
         let decoyImage = try FixtureSlot.read(in: decoy)
         try verifyLegacy(session("decoy"), in: decoy)
 
         let first = session("first")
         let second = session("second")
-        let legacy = FixtureSlot.legacyStore(in: primary)
+        let legacy = legacyStore(in: primary)
         switch phase {
         case .setup, .inspectEmpty:
             try verifyLegacy(nil, in: primary)
@@ -104,7 +104,7 @@ struct OAuthKeychainProof {
         let first = session("first")
         let second = session("second")
         try publish(first, after: nil, in: store)
-        let legacy = FixtureSlot.legacyStore(in: store)
+        let legacy = legacyStore(in: store)
         try legacy.saveSession(first)
         try verifyPlain(first, in: store)
 
@@ -113,7 +113,7 @@ struct OAuthKeychainProof {
         try old.stage(second, using: abandoned)
         var restarted = FixturePublication(store: store)
         do {
-            try restarted.commit(using: abandoned, admitting: {})
+            try restarted.commit(using: abandoned.id, admitting: {})
             throw ProofFailure.unexpectedResult("restarted stage")
         } catch PublicationFailure.retired {}
 
@@ -122,36 +122,46 @@ struct OAuthKeychainProof {
         try verifyLegacy(nil, in: store)
     }
 
-    private static func publish(_ next: GitHubSession, after prior: GitHubSession?, in store: any FixturePublicationStore) throws {
+    private static func publish(
+        _ next: GitHubSession, after prior: GitHubSession?, in store: any FixturePublicationStore & KeychainDataStore
+    ) throws {
         var publication = FixturePublication(store: store)
         let rejected = try publication.begin()
         try publication.stage(next, using: rejected)
         try verifyLegacy(prior, in: store)
         do {
-            try publication.commit(using: rejected, admitting: { throw CancellationError() })
+            try publication.commit(using: rejected.id, admitting: { throw CancellationError() })
             throw ProofFailure.unexpectedResult("loss before admission")
         } catch is CancellationError {}
         try expect(try FixtureSlot.read(in: store) == rejected.baseline, "baseline after rejected admission")
 
         let accepted = try publication.begin()
         try publication.stage(next, using: accepted)
-        var acknowledgementReached = false
-        try publication.commit(using: accepted, admitting: {}) {
-            acknowledgementReached = true
-            throw PublicationFailure.lostAcknowledgement
+        do {
+            try publication.commit(using: accepted.id, admitting: {}) {
+                throw PublicationFailure.lostAcknowledgement
+            }
+            throw ProofFailure.unexpectedResult("lost acknowledgement after write")
+        } catch PublicationFailure.lostAcknowledgement {
+            try expect(try publication.proves(next, receipt: accepted.id), "exact committed receipt and session")
         }
-        try expect(acknowledgementReached, "lost acknowledgement after write")
-        try expect(try publication.proves(next, receipt: accepted.id), "exact committed receipt and session")
         try expect(try !publication.proves(next, receipt: rejected.id), "different receipt")
         try expect(try !publication.proves(session("other"), receipt: accepted.id), "different session")
         try verifyLegacy(next, in: store)
     }
 
-    private static func verifyLegacy(_ expected: GitHubSession?, in store: any KeychainDataStore) throws {
-        try expect(try FixtureSlot.legacyStore(in: store).loadSession() == expected, "legacy session")
+    private static func legacyStore(in store: any FixturePublicationStore & KeychainDataStore) -> KeychainGitHubCredentialStore {
+        KeychainGitHubCredentialStore(
+            keychain: store, service: FixtureSlot.service, account: FixtureSlot.account,
+            encoder: JSONEncoder(), decoder: JSONDecoder()
+        )
     }
 
-    private static func verifyPlain(_ expected: GitHubSession, in store: any FixturePublicationStore) throws {
+    private static func verifyLegacy(_ expected: GitHubSession?, in store: any FixturePublicationStore & KeychainDataStore) throws {
+        try expect(try legacyStore(in: store).loadSession() == expected, "legacy session")
+    }
+
+    private static func verifyPlain(_ expected: GitHubSession, in store: any FixturePublicationStore & KeychainDataStore) throws {
         try verifyLegacy(expected, in: store)
         try expect(try FixturePublication(store: store).currentReceipt() == nil, "legacy receipt removed")
     }
@@ -175,7 +185,9 @@ struct OAuthKeychainProof {
     }
 }
 
-private final class ModelStore: FixturePublicationStore, @unchecked Sendable {
+extension ScopedKeychain: KeychainDataStore {}
+
+private final class ModelStore: FixturePublicationStore, KeychainDataStore, @unchecked Sendable {
     // The standalone model runs all phases on one thread.
     private var data: Data?
 

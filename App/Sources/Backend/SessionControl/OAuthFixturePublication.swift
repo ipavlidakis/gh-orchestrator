@@ -1,26 +1,31 @@
-#if OAUTH_KEYCHAIN_PROOF
+#if OAUTH_KEYCHAIN_PROOF || RUST_BACKEND_FIXTURE_APP
 import Foundation
+#if RUST_BACKEND_FIXTURE_APP
+import struct GHOrchestratorCore.GitHubSession
+#endif
 
-protocol FixturePublicationStore: KeychainDataStore {
+protocol FixturePublicationStore: Sendable {
+    func readData(service: String, account: String) throws -> Data?
+    func writeData(_ data: Data, service: String, account: String) throws
+    func deleteData(service: String, account: String) throws
     func publish(_ data: Data, replacingExisting: Bool) throws
 }
 
 enum PublicationFailure: Error {
     case retired
     case changedBaseline
-    case unprovenCommit
     case invalidSessionObject
     case lostAcknowledgement
 }
 
 /// This fixture has a single synchronous process owner. Staging never writes.
-struct FixturePublication {
-    struct Attempt: Equatable {
-        let id = UUID()
+struct FixturePublication: Sendable {
+    struct Attempt: Equatable, Sendable {
+        let id: UUID
         let baseline: Data?
     }
 
-    private struct Stage {
+    private struct Stage: Sendable {
         let attempt: Attempt
         let session: GitHubSession
     }
@@ -37,14 +42,15 @@ struct FixturePublication {
         self.store = store
     }
 
-    mutating func begin() throws -> Attempt {
+    mutating func begin(id: UUID = UUID()) throws -> Attempt {
         retire()
-        let attempt = try Attempt(baseline: FixtureSlot.read(in: store))
+        let attempt = try Attempt(id: id, baseline: FixtureSlot.read(in: store))
         current = attempt
         return attempt
     }
 
-    mutating func retire() {
+    mutating func retire(_ id: UUID? = nil) {
+        guard id == nil || current?.id == id else { return }
         current = nil
         staged = nil
     }
@@ -55,26 +61,19 @@ struct FixturePublication {
     }
 
     mutating func commit(
-        using attempt: Attempt,
+        using id: UUID,
         admitting admit: () throws -> Void,
         acknowledge: () throws -> Void = {}
     ) throws {
-        guard let staged, staged.attempt == attempt else { throw PublicationFailure.retired }
+        guard let staged, staged.attempt.id == id else { throw PublicationFailure.retired }
         retire()
-        let data = try encode(staged.session, receipt: attempt.id)
-        guard try FixtureSlot.read(in: store) == attempt.baseline else {
+        let data = try encode(staged.session, receipt: id)
+        guard try FixtureSlot.read(in: store) == staged.attempt.baseline else {
             throw PublicationFailure.changedBaseline
         }
         try admit()
-        do {
-            try store.publish(data, replacingExisting: attempt.baseline != nil)
-            try acknowledge()
-        } catch {
-            // A thrown write or acknowledgement does not authorize a retry.
-            guard try proves(staged.session, receipt: attempt.id) else {
-                throw PublicationFailure.unprovenCommit
-            }
-        }
+        try store.publish(data, replacingExisting: staged.attempt.baseline != nil)
+        try acknowledge()
     }
 
     func proves(_ session: GitHubSession, receipt: UUID) throws -> Bool {
@@ -103,15 +102,8 @@ enum FixtureSlot {
     static let service = "GHOrchestrator.synthetic-oauth-publication"
     static let account = "synthetic-session"
 
-    static func read(in store: any KeychainDataStore) throws -> Data? {
+    static func read(in store: any FixturePublicationStore) throws -> Data? {
         try store.readData(service: service, account: account)
-    }
-
-    static func legacyStore(in store: any KeychainDataStore) -> KeychainGitHubCredentialStore {
-        KeychainGitHubCredentialStore(
-            keychain: store, service: service, account: account,
-            encoder: JSONEncoder(), decoder: JSONDecoder()
-        )
     }
 }
 #endif
