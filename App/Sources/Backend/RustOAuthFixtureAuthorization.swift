@@ -26,7 +26,7 @@ struct RustOAuthFixtureAuthorization {
             try Task.checkCancellation()
             showCode(code, verificationURL)
             let credentials = try await resolve(attempt, peer: peer)
-            try await broker.commitAuthorization(credentials, using: authorization, isCurrent: { channel.isCurrent })
+            try await broker.commitProvisionalAuthorization(credentials, using: authorization, isCurrent: { channel.isCurrent })
         } catch {
             await client.shutdown()
             await broker.cancelAuthorization(authorization)

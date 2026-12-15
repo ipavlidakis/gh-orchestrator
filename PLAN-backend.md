@@ -445,6 +445,17 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - evidence: Tested opt-in tree `da5ff1898df488ab7c096683d2c31a7bd16fe3d4`. AI Butler run `other-fb6a1f59708e9105` retains `logs/97-offline-release.log`, `results/97-ordinary-summary.json`, `results/rust-bridge.bsqqbUqG/`, and `results/97-native-evidence.txt`. The initial opt-in build exposed an optional status comparison. The first signed run exposed that the ordinary private-session test client closes its peer on a rejected offer. The final fixture reads the service's rejection directly. Both final signed round trips passed, and the Mini lane was released after task processes exited.
 - handoff: Peer validity is checked at fixture commit admission. Invalidation that wins the check prevents the store write. Once admission wins, the synchronous write may complete after peer loss. The fixture proves commit to an isolated store without authenticated installation. Keep production routing, detach or failure during persistence, durable rollback, and subsequent authenticated install fencing open in [#97](https://github.com/ipavlidakis/gh-orchestrator/issues/97).
 
+### #97 Fence provisional OAuth persistence and later installation
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- base: `733739abae500a273abf494d060f6a509aba4522` (tree `ad5871a506bad1af63478b2ffbcc15d57a9a3c4b`)
+- scope: Extend the compile-gated OAuth handoff with broker-owned durable commit and recovery ordering. Exercise peer loss, partial store failures, account replacement, sign-out and private provisioning with gated synthetic storage.
+- ordering: Snapshot the prior session before touching storage. Retire the install generation and block provisioning during the synchronous write. Publish at the post-write peer check while broker commands remain serialized. Restore the prior value if the write or final check fails. Failed recovery leaves provisioning closed until an explicit successful session transition.
+- verification: The final ordinary signed build passed 52 hosted tests, including seven gated persistence cases. A failed restoration returned a typed error, retired the old receipt, and prevented subsequent provisioning from reading the uncertain value. A successful sign-out cleared that block with a fresh generation. Both signed loopback fixtures, all eight signing denials and five pinned offline Rust bridge tests passed. Strict signatures and the opt-in helper's macOS 15.0 deployment on arm64 and x86_64 passed inspection. Runtime coverage was macOS 27.2.1 arm64.
+- evidence: AI Butler run `other-fb6a1f59708e9105` retains `results/97-persistence-native-evidence.txt`, `results/97-persistence-ordinary-final-summary.json`, `results/rust-bridge.Of7hWOCV/`, and `logs/97-persistence-native-cleanup.log`. The final ordinary tree is `bea388a862262aaf7d7a44a822120bf67fe35cbf`. The signed tree is `3fb83f46353e998e95b7fe065c0d2128845fb56f`. Only the synthetic tests' Sendable closure syntax changed between the two runs.
+- handoff: Recovery and fail-closed provisioning are proven within one broker lifetime with synthetic storage. Keep [#97](https://github.com/ipavlidakis/gh-orchestrator/issues/97) open for production routing and durable recovery across app shutdown or restart.
+
 ### #28 Build a shared dashboard backend parity fixture suite
 
 - owner: `ipavlidakis-bot`

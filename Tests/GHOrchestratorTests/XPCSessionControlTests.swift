@@ -329,6 +329,196 @@ struct XPCSessionControlTests {
         #expect(try store.loadSession()?.username == candidate.username)
     }
 
+    @Test func provisionalPeerLostBeforeCommitLeavesPriorSessionEligible() async throws {
+        let saved = legacyFixture()
+        let store = GatedProvisionalStore(saved: saved)
+        let broker = XPCSessionBroker(credentials: AppGitHubCredentials(store: store))
+        let authorization = try await broker.beginAuthorization()
+        let peer = ProvisionalPeer()
+        peer.invalidate()
+
+        await #expect(throws: CancellationError.self) {
+            try await broker.commitProvisionalAuthorization(provisionalFixture(), using: authorization, isCurrent: { peer.isCurrent() })
+        }
+        #expect(store.readCount == 0)
+        #expect(store.writeCount == 0)
+        try await expectInstalled(saved.accessToken, by: broker)
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func provisionalPeerLostDuringWriteRestoresPriorDurableValue(hasPriorSession: Bool) async throws {
+        let saved = hasPriorSession ? legacyFixture() : nil
+        let store = GatedProvisionalStore(saved: saved)
+        let broker = XPCSessionBroker(credentials: AppGitHubCredentials(store: store))
+        let oldGeneration = await broker.accountGeneration
+        let authorization = try await broker.beginAuthorization()
+        let candidate = provisionalFixture()
+        let peer = ProvisionalPeer()
+        let commit = Task {
+            try await broker.commitProvisionalAuthorization(candidate, using: authorization, isCurrent: { peer.isCurrent() })
+        }
+        defer { store.releaseWrite() }
+        try await store.waitForWrite()
+        let provisionalWasWritten = try store.loadSession()?.accessToken == candidate.accessToken
+        #expect(provisionalWasWritten)
+        peer.invalidate()
+        store.releaseWrite()
+
+        await #expect(throws: CancellationError.self) { try await commit.value }
+        let restored = try store.loadSession() == saved
+        #expect(restored)
+        #expect(await broker.accountGeneration != oldGeneration)
+        try await expectInstalled(saved?.accessToken, by: broker)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func partialWriteFailureRestoresPriorAccountUnderFreshGeneration() async throws {
+        let saved = legacyFixture()
+        let store = GatedProvisionalStore(saved: saved, failure: .partialWrite)
+        let broker = XPCSessionBroker(credentials: AppGitHubCredentials(store: store))
+        let oldAttempt = try await broker.beginConnection()
+        let oldService = XPCServiceSession()
+        let oldReceipt = try #require(await broker.provision(on: channel(for: oldService), for: oldAttempt))
+        let authorization = try await broker.beginAuthorization()
+        let commit = Task {
+            try await broker.commitProvisionalAuthorization(provisionalFixture(), using: authorization, isCurrent: { true })
+        }
+        defer { store.releaseWrite() }
+        try await store.waitForWrite()
+        store.releaseWrite()
+
+        await #expect(throws: GatedProvisionalStore.WriteError.partialWrite) { try await commit.value }
+        await #expect(throws: CancellationError.self) { try await broker.checkCurrent(oldReceipt) }
+        #expect(throws: CancellationError.self) { try oldService.checkCurrent(generation: oldReceipt.accountGeneration) }
+        let restored = try store.loadSession() == saved
+        #expect(restored)
+        #expect(await broker.accountGeneration != oldReceipt.accountGeneration)
+        try await expectInstalled(saved.accessToken, by: broker)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func rejectedRecoveryBlocksProvisioningUntilSuccessfulSignOut() async throws {
+        let store = GatedProvisionalStore(saved: legacyFixture(), failure: .partialWriteAndRejectedRestore)
+        let broker = XPCSessionBroker(credentials: AppGitHubCredentials(store: store))
+        let previousService = XPCServiceSession()
+        let previousAttempt = try await broker.beginConnection()
+        let previousReceipt = try #require(await broker.provision(on: channel(for: previousService), for: previousAttempt))
+        let authorization = try await broker.beginAuthorization()
+        let candidate = provisionalFixture()
+        let commit = Task {
+            try await broker.commitProvisionalAuthorization(candidate, using: authorization, isCurrent: { true })
+        }
+        defer { store.releaseWrite() }
+        try await store.waitForWrite()
+        store.releaseWrite()
+
+        await #expect(throws: XPCSessionControlError.persistenceRecoveryFailed) { try await commit.value }
+        let provisionalRemains = try store.loadSession()?.accessToken == candidate.accessToken
+        #expect(provisionalRemains)
+        let reads = store.readCount
+        await #expect(throws: CancellationError.self) { try await broker.checkCurrent(previousReceipt) }
+        #expect(throws: CancellationError.self) { try previousService.checkCurrent(generation: previousReceipt.accountGeneration) }
+        await #expect(throws: XPCSessionControlError.unavailable) { try await broker.beginConnection() }
+        let staleService = XPCServiceSession()
+        await #expect(throws: CancellationError.self) {
+            try await broker.provision(on: channel(for: staleService), for: previousAttempt)
+        }
+        #expect(staleService.prepare() == nil)
+        #expect(store.readCount == reads)
+
+        let blockedGeneration = await broker.accountGeneration
+        try await broker.signOut()
+        #expect(await broker.accountGeneration != blockedGeneration)
+        #expect(try store.loadSession() == nil)
+        try await expectInstalled(nil, by: broker)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func signOutQueuedDuringLostWriteRunsAfterRestoration() async throws {
+        let store = GatedProvisionalStore(saved: legacyFixture())
+        let broker = XPCSessionBroker(credentials: AppGitHubCredentials(store: store))
+        let authorization = try await broker.beginAuthorization()
+        let peer = ProvisionalPeer()
+        let commit = Task {
+            try await broker.commitProvisionalAuthorization(provisionalFixture(), using: authorization, isCurrent: { peer.isCurrent() })
+        }
+        defer { store.releaseWrite() }
+        try await store.waitForWrite()
+
+        let queued = AsyncStream<Void>.makeStream()
+        let signOut = Task {
+            queued.continuation.yield(())
+            try await broker.signOut()
+        }
+        for await _ in queued.stream { break }
+        peer.invalidate()
+        store.releaseWrite()
+
+        await #expect(throws: CancellationError.self) { try await commit.value }
+        try await signOut.value
+        #expect(store.writeCount == 3)
+        #expect(try store.loadSession() == nil)
+        try await expectInstalled(nil, by: broker)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func successfulCommitCanInstallOnlyAfterWriteAndAllowsAccountReplacement() async throws {
+        let store = GatedProvisionalStore(saved: legacyFixture())
+        let broker = XPCSessionBroker(credentials: AppGitHubCredentials(store: store))
+        let authorization = try await broker.beginAuthorization()
+        let candidate = provisionalFixture()
+        let peer = ProvisionalPeer()
+        let commit = Task {
+            try await broker.commitProvisionalAuthorization(candidate, using: authorization, isCurrent: { peer.isCurrent() })
+        }
+        defer { store.releaseWrite() }
+        try await store.waitForWrite()
+
+        let reads = store.readCount
+        let queued = AsyncStream<Void>.makeStream()
+        let service = XPCServiceSession()
+        let provision = Task {
+            queued.continuation.yield(())
+            let attempt = try await broker.beginConnection()
+            return try await broker.provision(on: channel(for: service), for: attempt)
+        }
+        for await _ in queued.stream { break }
+        #expect(store.readCount == reads)
+        store.releaseWrite()
+        try await commit.value
+        peer.invalidate()
+        let receipt = try #require(await provision.value)
+        let installed = try service.material(for: receipt.accountGeneration).accessToken == candidate.accessToken
+        #expect(installed)
+
+        let replacement = provisionalFixture()
+        let replacementAuthorization = try await broker.beginAuthorization()
+        try await broker.commitAuthorization(replacement, using: replacementAuthorization)
+        await #expect(throws: CancellationError.self) { try await broker.checkCurrent(receipt) }
+        await #expect(throws: CancellationError.self) {
+            try await broker.commitProvisionalAuthorization(candidate, using: authorization, isCurrent: { true })
+        }
+        try await expectInstalled(replacement.accessToken, by: broker)
+    }
+
+    private func provisionalFixture() -> GitHubCore.GitHubSession {
+        GitHubCore.GitHubSession(accessToken: UUID().uuidString, tokenType: "Bearer", username: "provisional-fixture")
+    }
+
+    private func expectInstalled(_ token: String?, by broker: XPCSessionBroker) async throws {
+        let attempt = try await broker.beginConnection()
+        let service = XPCServiceSession()
+        let receipt = try await broker.provision(on: channel(for: service), for: attempt)
+        if let token {
+            let installed = try service.material(for: attempt.accountGeneration).accessToken == token
+            #expect(receipt?.accountGeneration == attempt.accountGeneration)
+            #expect(installed)
+        } else {
+            #expect(receipt == nil)
+            #expect(service.prepare() != nil)
+        }
+    }
+
     private func channel(for service: XPCServiceSession) -> XPCVerifiedSessionConnection {
         service.authorizeHandshake()
         return XPCVerifiedSessionConnection(
@@ -356,6 +546,75 @@ struct XPCSessionControlTests {
         func loadSession() throws -> GitHubSession? { saved }
         func saveSession(_ session: GitHubSession) throws { throw Denied() }
         func deleteSession() throws { throw Denied() }
+    }
+}
+
+private final class ProvisionalPeer: Sendable {
+    private let current = Mutex(true)
+
+    func isCurrent() -> Bool { current.withLock { $0 } }
+    func invalidate() { current.withLock { $0 = false } }
+}
+
+/// Models a synchronous save that has changed the durable value before reporting its result.
+private final class GatedProvisionalStore: GitHubCredentialStore {
+    enum Failure {
+        case none, partialWrite, partialWriteAndRejectedRestore
+    }
+
+    enum WriteError: Error, Equatable {
+        case partialWrite, rejectedRestore, gateTimedOut
+    }
+
+    private struct State {
+        var saved: GitHubSession?
+        var readCount = 0
+        var writeCount = 0
+    }
+
+    private let state: Mutex<State>
+    private let failure: Failure
+    private let started = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    private let gate = DispatchSemaphore(value: 0)
+
+    init(saved: GitHubSession?, failure: Failure = .none) {
+        state = Mutex(State(saved: saved))
+        self.failure = failure
+    }
+
+    var readCount: Int { state.withLock { $0.readCount } }
+    var writeCount: Int { state.withLock { $0.writeCount } }
+
+    func loadSession() throws -> GitHubSession? {
+        state.withLock {
+            $0.readCount += 1
+            return $0.saved
+        }
+    }
+
+    func saveSession(_ session: GitHubSession) throws { try write(session) }
+    func deleteSession() throws { try write(nil) }
+
+    func waitForWrite() async throws {
+        var iterator = started.stream.makeAsyncIterator()
+        try #require(await iterator.next() != nil)
+    }
+
+    func releaseWrite() { gate.signal() }
+
+    private func write(_ value: GitHubSession?) throws {
+        let first = try state.withLock { state in
+            state.writeCount += 1
+            if state.writeCount == 2, failure == .partialWriteAndRejectedRestore {
+                throw WriteError.rejectedRestore
+            }
+            state.saved = value
+            return state.writeCount == 1
+        }
+        guard first else { return }
+        started.continuation.yield(())
+        guard gate.wait(timeout: .now() + 10) == .success else { throw WriteError.gateTimedOut }
+        if failure != .none { throw WriteError.partialWrite }
     }
 }
 
