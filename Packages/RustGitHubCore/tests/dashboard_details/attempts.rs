@@ -1,3 +1,6 @@
+#[path = "attempts/logs.rs"]
+mod logs;
+
 use super::*;
 use gh_rust_github_core::dashboard::DashboardAddress;
 use gh_rust_github_core::dashboard_details::attempts::*;
