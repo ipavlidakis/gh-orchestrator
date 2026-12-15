@@ -56,9 +56,11 @@ for Foundation conversion. The bridge caps command input at 4 KiB, at most
 
 HTTP-200 GraphQL limits recognize the Swift classifier's type, extension
 and message markers, with secondary markers taking priority. The coordinator
-retains the GraphQL bucket and deadline. HTTP-date Retry-After and the
-message-based 403/429 classification and permission precedence remain outside
-the fixture.
+retains the GraphQL bucket and deadline. For 403 and 429, the adapter uses the
+bounded error envelope's messages and applies the Swift classifier's message
+and permission precedence. The dashboard fixture verifies a permission 403
+against exhausted quota with a future reset. HTTP-date Retry-After remains
+outside the fixture.
 
 The OAuth route uses a separate versioned ABI in the same header. Rust plans
 the two form requests and the provisional account lookup, parses bounded JSON
@@ -93,3 +95,5 @@ and that only the replacement receives an app-owned persistence commit.
 The dashboard test checks the two pinned #28 request and response digest
 pairs, local reference occurrence checks, zero eager detail and empty-scope
 HTTP, partial warnings, lease loss, bounded admission and GraphQL eligibility.
+Both bulk runs verify the four-point quota delta. An authored listing verifies
+that a permission 403 leaves the same request immediately eligible.

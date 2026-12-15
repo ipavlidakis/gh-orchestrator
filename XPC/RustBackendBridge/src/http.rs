@@ -20,16 +20,12 @@ pub(super) fn response(
     }
     let field = |name| fields.get(name).copied();
     let seconds = |name| field(name).and_then(|value| value.parse::<u64>().ok());
-    let exhausted = seconds("x-ratelimit-remaining") == Some(0);
+    let exhausted = field("x-ratelimit-remaining") == Some("0");
     let retry = seconds("retry-after").map(|delay| delay.saturating_mul(1000));
-    let kind = if status == 200 && request == ReadKind::GraphQl {
-        graphql_limit(body)
-    } else if matches!(status, 403 | 429) && exhausted {
-        Some(LimitKind::Primary)
-    } else if status == 429 || (status == 403 && retry.is_some()) {
-        Some(LimitKind::Secondary)
-    } else {
-        None
+    let kind = match status {
+        200 if request == ReadKind::GraphQl => graphql_limit(body),
+        403 | 429 => http_limit(status, body, exhausted, retry.is_some()),
+        _ => None,
     };
     let rate_limit = kind.map(|kind| {
         let reset = seconds("x-ratelimit-reset")
@@ -56,13 +52,79 @@ pub(super) fn response(
     })
 }
 
-// Match the Swift GraphQL envelope branch. The fixture still leaves HTTP-date
-// Retry-After and non-200 response message classification to later integration.
+// Match GitHubRateLimitClassifier's precedence before using quota headers.
+fn http_limit(status: u16, body: &[u8], exhausted: bool, has_retry: bool) -> Option<LimitKind> {
+    let text = api_error_text(body);
+    if let Some(kind) = message_limit(&text) {
+        return Some(kind);
+    }
+    if status == 403 && ["permission", "resource not accessible", "forbidden", "allow list", "allowlist"]
+        .iter().any(|marker| text.contains(marker))
+    {
+        return None;
+    }
+    if exhausted {
+        Some(LimitKind::Primary)
+    } else if status == 429 || has_retry {
+        Some(LimitKind::Secondary)
+    } else {
+        None
+    }
+}
+
+fn message_limit(text: &str) -> Option<LimitKind> {
+    if text.contains("secondary rate limit") || text.contains("abuse detection") {
+        Some(LimitKind::Secondary)
+    } else if text.contains("rate limit exceeded") {
+        Some(LimitKind::Primary)
+    } else {
+        None
+    }
+}
+
+// Swift prefers decoded envelope messages to the raw UTF-8 body. Keys and
+// unrelated fields in a well-formed envelope must not affect classification.
+fn api_error_text(body: &[u8]) -> String {
+    let envelope = || {
+        let json = parse(body, super::MAX_BODY).ok()?;
+        json.as_object()?;
+        let mut errors = Vec::new();
+        if let Some(items) = json.get("errors").filter(|value| !value.is_null()) {
+            for item in items.as_array()? {
+                item.as_object()?;
+                errors.extend(optional_message(item.get("message"))?);
+            }
+        }
+        let errors = errors.join(" ");
+        let mut messages = Vec::new();
+        for value in [
+            optional_message(json.get("message"))?,
+            optional_message(json.get("error_description"))?,
+            Some(errors.as_str()),
+        ].into_iter().flatten() {
+            let value = value.trim().to_lowercase();
+            if !value.is_empty() && !messages.contains(&value) {
+                messages.push(value);
+            }
+        }
+        (!messages.is_empty()).then(|| messages.join(" "))
+    };
+    envelope().unwrap_or_else(|| String::from_utf8_lossy(body).to_lowercase())
+}
+
+fn optional_message(value: Option<&Value>) -> Option<Option<&str>> {
+    match value {
+        Some(value) if !value.is_null() => value.as_str().map(Some),
+        _ => Some(None),
+    }
+}
+
 fn graphql_limit(body: &[u8]) -> Option<LimitKind> {
     let json = parse(body, super::MAX_BODY).ok()?;
     let errors = json.get("errors")?.as_array()?;
     let mut primary = false;
     let mut secondary = false;
+    let mut messages = Vec::new();
     for error in errors {
         error.as_object()?;
         let extensions = error.get("extensions").filter(|value| !value.is_null());
@@ -80,11 +142,12 @@ fn graphql_limit(body: &[u8]) -> Option<LimitKind> {
             primary |= code.eq_ignore_ascii_case("RATE_LIMITED")
                 || code.eq_ignore_ascii_case("RATE_LIMIT_EXCEEDED");
         }
-        if let Some(message) = error.get("message").filter(|value| !value.is_null()) {
-            let message = Value::as_str(message)?.to_ascii_lowercase();
-            secondary |= message.contains("secondary rate limit") || message.contains("abuse detection");
-            primary |= message.contains("rate limit exceeded");
-        }
+        messages.extend(optional_message(error.get("message"))?);
+    }
+    match message_limit(&messages.join(" ").to_lowercase()) {
+        Some(LimitKind::Secondary) => secondary = true,
+        Some(LimitKind::Primary) => primary = true,
+        None => {}
     }
     if secondary {
         Some(LimitKind::Secondary)

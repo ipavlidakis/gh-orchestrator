@@ -124,6 +124,45 @@ fn graphql_explicit_secondary_markers_win_and_row_permission_passes_through() {
     );
 }
 
+#[test]
+fn dashboard_permission_403_does_not_retry_or_install_a_throttle() {
+    let fixture = Fixture::with_mode(1);
+    let listing = dashboard_listing("fixture/project");
+    assert_eq!(fixture.send(11, 1, 0, &[], &listing, 0), OK);
+    let (attempt, request) = fixture.next().unwrap();
+    let exhausted = b"x-ratelimit-resource:graphql\nx-ratelimit-remaining:0\nx-ratelimit-reset:10060\nretry-after:1\n";
+    let permission = br#"{"message":"Resource not accessible by integration"}"#;
+    assert_eq!(fixture.send(7, attempt.token, 403, exhausted, permission, 0), OK);
+    let (denied, _) = fixture.next().unwrap();
+    assert_eq!((denied.tag, denied.token, denied.code), (3, 1, 7));
+    assert!(fixture.next().is_none());
+    assert_eq!(fixture.state().wake_ms, 0);
+    assert_eq!(fixture.state().attempts, 1);
+    assert_eq!(fixture.send(11, 2, 0, &[], &listing, 1), OK);
+    let (next, new_request) = fixture.next().unwrap();
+    assert_eq!(next.tag, 1);
+    assert_eq!(request, new_request);
+    assert_eq!(fixture.state().attempts, 2);
+}
+
+#[test]
+fn http_rate_markers_and_explicit_429_take_priority_over_permission() {
+    let headers = b"x-ratelimit-remaining:0\n";
+    let classify = |status, data: &[u8]| http::response(status, ReadKind::GraphQl, headers, data, 0, 0)
+        .unwrap().rate_limit.map(|limit| limit.kind);
+    assert_eq!(classify(403, br#"{"message":"Forbidden","error_description":"RATE LIMIT EXCEEDED"}"#), Some(LimitKind::Primary));
+    assert_eq!(
+        classify(403, br#"{"message":"permission","errors":[{"message":"Abuse detection"}]}"#),
+        Some(LimitKind::Secondary)
+    );
+    assert_eq!(
+        classify(403, br#"{"message":"Forbidden","documentation_url":"https://example.invalid/rate limit exceeded"}"#),
+        None
+    );
+    assert_eq!(classify(403, b"not on the allow list"), None);
+    assert_eq!(classify(429, br#"{"message":"Forbidden"}"#), Some(LimitKind::Primary));
+}
+
 impl Drop for Fixture {
     fn drop(&mut self) {
         unsafe { gh_bridge_destroy(self.handle) };

@@ -21,7 +21,7 @@ struct BundledRustDashboardBridgeFixtureTests {
 
         let original = try await first.list(bulk, account: account)
         let initial = try await trace(endpoint)
-        verifyPinnedPages(initial)
+        verifyPinnedPages(initial, startingUsed: 0)
         #expect(try await first.audit(account) == .init(entered: 1, attempts: 2, terminal: 1, swiftEntries: 0))
         #expect(original.rows.map(\.address.number) == Array(1...100))
         let row = try #require(original.rows.first)
@@ -90,7 +90,7 @@ struct BundledRustDashboardBridgeFixtureTests {
         #expect(try await second.list(bulk, account: account) == original)
         let resumed = try await trace(endpoint)
         try #require(resumed.count == 6)
-        verifyPinnedPages(Array(resumed.suffix(2)))
+        verifyPinnedPages(Array(resumed.suffix(2)), startingUsed: 4)
 
         let partial = BackendXPCRustDashboardListing(
             category: .observed, pageSize: 3, repositories: ["fixture/project", "fixture/another"]
@@ -106,24 +106,54 @@ struct BundledRustDashboardBridgeFixtureTests {
             .init(page: 1, index: 1, address: rows[2].address, field: .head, message: "Head restricted"),
         ])
         await #expect(throws: BackendXPCFailure.staleReference) { try await second.resolve(neighbor) }
-        let afterPartial = try await trace(endpoint)
-        #expect(afterPartial.count == 8)
+        try #require(try await trace(endpoint).count == 8)
+        let afterRecovery = try await verifyPermission(second, account: account, endpoint: endpoint)
 
         let empty = BackendXPCRustDashboardListing(category: .observed, pageSize: 50, repositories: [])
         #expect(try await second.list(empty, account: account) == .empty)
         await #expect(throws: BackendXPCFailure.staleReference) { try await second.resolve(reference) }
-        #expect(try await trace(endpoint) == afterPartial)
+        #expect(try await trace(endpoint) == afterRecovery)
         let audit = try await second.audit(account)
-        #expect(audit == .init(entered: 14, attempts: 8, terminal: 14, swiftEntries: 0))
+        #expect(audit == .init(entered: 16, attempts: 10, terminal: 16, swiftEntries: 0))
         print("RUST_DASHBOARD_SIGNED appPID=\(ProcessInfo.processInfo.processIdentifier) helperPID=\(pid) audit=\(audit)")
 
         #expect(try await second.client.send(.retireAccount(account), on: second.peer) == .acknowledged)
         let replacement = try await Connection.connect(identity)
         try await replacement.install(UUID(), endpoint: endpoint)
         await #expect(throws: BackendXPCFailure.expiredReference) { try await replacement.resolve(reference) }
-        #expect(try await trace(endpoint) == afterPartial)
+        #expect(try await trace(endpoint) == afterRecovery)
         await second.client.shutdown()
         await replacement.client.shutdown()
+    }
+
+    private func verifyPermission(_ connection: Connection, account: UUID, endpoint: URL) async throws -> [Call] {
+        let authored = BackendXPCRustDashboardListing(category: .authored, pageSize: 2, repositories: [])
+        try await control("permission", endpoint)
+        await #expect(throws: BackendXPCFailure.denied) { try await connection.list(authored, account: account) }
+        let denied = try await trace(endpoint)
+        try #require(denied.count == 9)
+        let call = try #require(denied.last)
+        #expect(call.status == 403)
+        #expect(call.method == "POST" && call.target == "/graphql")
+        #expect(call.bytes == 52)
+        #expect(call.responseSHA256 == "dbd2648a8b38caac0472f43bcced1701e42f7203978df2b4d17740e551ca3f4a")
+        let reset = try #require(call.reset)
+        #expect(Double(reset) > Date().timeIntervalSince1970)
+        #expect(call.quota == .init(resource: "graphql", used: 5_000, remaining: 0, limit: 5_000, reset: reset))
+
+        try await control("normal", endpoint)
+        let recovery = try await connection.list(authored, account: account)
+        guard case .ready(let rows) = recovery else { throw BackendXPCFailure.invalidMessage }
+        #expect(rows.map(\.address.repository) == ["library", "project"])
+        let trace = try await trace(endpoint)
+        try #require(trace.count == 10)
+        #expect(Array(trace.dropLast()) == denied)
+        let recovered = try #require(trace.last)
+        #expect(recovered.status == 200 && recovered.method == "POST" && recovered.target == "/graphql")
+        #expect(recovered.requestSHA256 == call.requestSHA256)
+        #expect(recovered.responseSHA256 == "f5b298f51749cef9ef48e1515ed035e4cc6004ba7a1d6004d5eed05e4d714ede")
+        #expect(Double(reset) > Date().timeIntervalSince1970)
+        return trace
     }
 
     private func throttle(_ work: () async throws -> BackendXPCDashboardSnapshot) async throws -> BackendXPCThrottle {
@@ -145,9 +175,18 @@ struct BundledRustDashboardBridgeFixtureTests {
         let requestSHA256: String
         let responseSHA256: String
         let reset: Int?
+        let quota: Quota?
     }
 
-    private func verifyPinnedPages(_ calls: [Call]) {
+    private struct Quota: Decodable, Equatable {
+        let resource: String
+        let used: Int
+        let remaining: Int
+        let limit: Int
+        let reset: Int
+    }
+
+    private func verifyPinnedPages(_ calls: [Call], startingUsed: Int) {
         #expect(calls.allSatisfy { $0.method == "POST" && $0.target == "/graphql" && $0.status == 200 })
         #expect(calls.map(\.requestSHA256) == [
             "1142032708cdb98e67333470f551c21d4225ce798f10b4abe6137a8599caf40f",
@@ -158,6 +197,10 @@ struct BundledRustDashboardBridgeFixtureTests {
             "a70f38224dd86cd585b86602e784245ad47972a9528af000992923630d227663",
         ])
         #expect(calls.map(\.bytes).reduce(0, +) == 49_863)
+        let expectedQuota: [Quota] = [startingUsed + 2, startingUsed + 4].map { used in
+            .init(resource: "graphql", used: used, remaining: 5_000 - used, limit: 5_000, reset: 1_791_594_000)
+        }
+        #expect(calls.map(\.quota) == expectedQuota.map(Optional.some))
     }
 
     private func control(_ action: String, _ endpoint: URL) async throws {

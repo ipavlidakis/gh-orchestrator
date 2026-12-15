@@ -265,6 +265,16 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - evidence: Tested source `35f3c9834de47df665ff8ecbb2065ced50629a02`, tree `2e6b6cb11ce3006f9bb5a2d5efb7deec29627b55`. AI Butler run `other-b9cc445cd5201a75` retains `results/rust-bridge.iNF8DtxO/` with the signed result bundles and loopback trace, plus `logs/98-dashboard-*` with build and Rust test logs. The Rust archive contains both Darwin slices. The signed runtime exercised macOS 27.2.1 arm64.
 - handoff: Keep #98 open. The signed evidence covers body and byte parity. Normal-page quota progression and exhausted-header HTTP 403 permission precedence still need signed conformance. The fixture also leaves HTTP-date Retry-After and non-200 message classification for later integration.
 
+### #98 Match signed listing quota and permission controls
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- base: `ee8fe21d3504b3424f5c87221bf6727e2a800a53`, tree `edecef67407be67b8678039fde19f6c29bca1490`
+- scope: Serve and verify the pinned normal-page quota headers alongside exact body digests. Match Swift's exhausted-header HTTP 403 permission precedence and verify that the denial leaves no pending retry or GraphQL throttle. Keep the existing HTTP-200 throttle and reference controls in one combined signed run with OAuth, conditional user and peer denials.
+- verification: The first and resumed two-page signed listings used synthetic GraphQL quota 2→4 and 6→8. Each matched both pinned #28 request and response digest pairs and 49,863 bytes. An authored listing returned one typed denial at remaining 0, and a fresh submission of the identical request succeeded before the exhausted reset. The existing HTTP-200 primary throttle still deferred work with zero HTTP until eligibility. Rust recorded 16 operations, ten attempts and 16 terminals with zero Swift entries.
+- evidence: Tested source `a98bf51ed6020eb01dc55305e91056f0d359d404`, tree `6bc6220de63e6a1e8f02bba23ab725cdf2fd0943`. One Developer ID signed arm64 run passed dashboard, #121 OAuth, conditional user and twelve peer denials. Rust 1.91.1 Release passed 85 core and nine bridge tests. AI Butler run `other-b9cc445cd5201a75` retains `results/rust-bridge.RXOb9EYM/` and `logs/98-dashboard-quota-*`. The Mini was released after the task processes exited.
+- handoff: This fixture covers signed observed and authored listing and local revision resolution. Review-requested listing has offline Rust coverage. The ordinary app `refresh` route and configured lifecycle still need signed Rust integration, and the fixture does not parse HTTP-date Retry-After. Detail and Actions consumers of issued revisions are #101. Keep #98 open for integration.
+
 ### #79 Profile the Rust dashboard projection offline
 
 - owner: `ipavlidakis-bot`
