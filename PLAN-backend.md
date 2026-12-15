@@ -275,6 +275,18 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - evidence: Tested source `a98bf51ed6020eb01dc55305e91056f0d359d404`, tree `6bc6220de63e6a1e8f02bba23ab725cdf2fd0943`. One Developer ID signed arm64 run passed dashboard, #121 OAuth, conditional user and twelve peer denials. Rust 1.91.1 Release passed 85 core and nine bridge tests. AI Butler run `other-b9cc445cd5201a75` retains `results/rust-bridge.RXOb9EYM/` and `logs/98-dashboard-quota-*`. The Mini was released after the task processes exited.
 - handoff: This fixture covers signed observed and authored listing and local revision resolution. Review-requested listing has offline Rust coverage. The ordinary app `refresh` route and configured lifecycle still need signed Rust integration, and the fixture does not parse HTTP-date Retry-After. Detail and Actions consumers of issued revisions are #101. Keep #98 open for integration.
 
+### #98 Verify the configured signed Rust dashboard lifecycle
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- base: `1cdee2349ae87b4846fa598799098e9ccf3fdfd3`, tree `e3bbc98bd36caf9c47e6cb7d45b7aa40b0821498`
+- scope: Verify configured dashboard admission, refresh and snapshot replay with the existing signed v2 wire and one Rust listing/catalog owner. Exercise review-requested and reconcile each #28 scenario against the signed and offline evidence.
+- boundaries: The signed hosted app uses a synthetic loopback install and dashboard-only capabilities. Ordinary app selection, interval and notification scheduling, and downstream detail traffic remain with their corresponding integration work.
+- verification: The [scenario map](script/backend-parity/dashboard-rust-coverage.md) covers all 18 #28 scenarios. The raw replay passed 16 exact listing steps. Rust 1.91.1 Release passed 92 core and 12 bridge tests, including secondary deferral, explicit cancel and account replacement while a page is held.
+- signed verification: The [configured fixture](Tests/GHOrchestratorTests/Backend/BundledRustConfiguredDashboardFixtureTests.swift) exercised the app connection's status bootstrap, configure, refresh and existing subscription feed. The signed review-requested call matched exact request and response bytes, 3,936 body bytes and two synthetic GraphQL points. Its typed partial snapshot and local revision matched the corpus. A GraphQL permission failure retained last good. Equivalent reconnect preserved the checkpoint with zero HTTP. Changing to empty observed cancelled the held old refresh, kept its old scope unpublished, made no HTTP for the replacement and rejected the old reference. The audit recorded seven Rust entries, four HTTP attempts and seven terminal results with zero Swift entries.
+- evidence: Tested source `75ba509e8c6ec923e2d375835b489166291978bb`, tree `79d9eb93f88325879c90a072fea236a5207dff74`. One signed macOS 27.2.1 arm64 run passed the configured and direct dashboard fixtures, OAuth, conditional user and 12 peer-denial controls. AI Butler run `other-b9cc445cd5201a75` retains `results/rust-bridge.HsKePU1c/` and `logs/98-dashboard-configured-*`. The first test build exposed a module/type name collision, resolved with the existing explicit session type import. The Mini was released after cleanup.
+- handoff: Close #98's measured listing scope on merge. Signed observed, authored and review-requested listing, scoped revision issuance and existing app-side lifecycle messages meet its signed fixture gate. #101 owns the five lazy-detail steps and #102 owns scheduled lifecycle. #105 owns full selectable composition and shared HTTP acceptance, including HTTP-date Retry-After under the full-runtime HTTP adapter owner.
+
 ### #79 Profile the Rust dashboard projection offline
 
 - owner: `ipavlidakis-bot`

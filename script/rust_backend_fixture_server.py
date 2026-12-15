@@ -76,7 +76,7 @@ class Handler(BaseHTTPRequestHandler):
             gate = self.server.dashboard_gate
             gate.released.set()
             self.reply(204 if gate.finished.wait(10) else 408)
-        elif self.path in ("/dashboard/normal", "/dashboard/limit", "/dashboard/permission"):
+        elif self.path in ("/dashboard/normal", "/dashboard/limit", "/dashboard/permission", "/dashboard/graphql-permission"):
             with self.server.lock:
                 self.server.dashboard_mode = self.path.rsplit("/", 1)[1]
             self.reply(204)

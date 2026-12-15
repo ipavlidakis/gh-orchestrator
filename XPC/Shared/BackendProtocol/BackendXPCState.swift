@@ -64,6 +64,12 @@ actor BackendXPCState {
     private var fixtureMode: FixtureMode?
     private var usesRustFixture: Bool { fixtureMode == .user || fixtureMode == .dashboard }
     private var swiftFixtureEntries: UInt64 = 0
+    private struct RustDashboardWork: Equatable {
+        let key: RequestKey
+        let generation: BackendXPCGeneration
+        let listing: BackendXPCRustDashboardListing
+    }
+    private var rustDashboardWork: RustDashboardWork?
 #endif
     private let historyLimit: Int
     private var scopes: [BackendXPCScope: ScopeState] = [:]
@@ -185,6 +191,7 @@ actor BackendXPCState {
             installedConnection?.credential.session.invalidate()
 #if RUST_BACKEND_BRIDGE
             rustFixture?.detach(connection: connection)
+            if rustDashboardWork?.key.connection == connection { rustDashboardWork = nil }
 #endif
             installedConnection = nil
             notificationRefresh?.cancel()
@@ -553,6 +560,7 @@ actor BackendXPCState {
                 guard account == generation.account else { return .failed(.staleGeneration) }
                 return rustFixture.audit(swiftEntries: swiftFixtureEntries, dashboard: true)
             }
+            if case .list = operation, configured != nil { return .failed(.unavailable) }
             let key = RequestKey(connection: connection, request: request.id)
             guard !consumeCancellation(key) else { return .failed(.cancelled) }
             let current = generation
@@ -563,12 +571,145 @@ actor BackendXPCState {
             return result
         case .cancel(let request):
             if !rustFixture.cancel(request: request, connection: connection) {
-                recordPendingCancellation(request, connection: connection)
+                if dashboard, subscriptions[request]?.connection == connection {
+                    subscriptions.removeValue(forKey: request)
+                    finishWaiting(request, failure: .cancelled)
+                } else if dashboard, let subscription = waiters.first(where: {
+                    $0.value.key == RequestKey(connection: connection, request: request)
+                })?.key {
+                    finishWaiting(subscription, failure: .cancelled)
+                } else {
+                    recordPendingCancellation(request, connection: connection)
+                }
             }
             return .acknowledged
+        case .configure, .refresh, .subscribe, .next, .unsubscribe:
+            guard dashboard else { return .failed(.unavailable) }
+            return await dispatchRustDashboardLifecycle(request, connection: connection)
         default:
             return .failed(.unavailable)
         }
+    }
+
+    private func dispatchRustDashboardLifecycle(_ request: BackendXPCRequest, connection: UUID) async -> BackendXPCResult {
+        let key = RequestKey(connection: connection, request: request.id)
+        do {
+            switch request.operation {
+            case .configure(let change, let expected):
+                guard expected == generation else { throw BackendXPCFailure.staleGeneration }
+                return try configureRustDashboard(change, connection: connection)
+            case .refresh(let category, let expected, let afterMutation):
+                guard expected == generation else { throw BackendXPCFailure.staleGeneration }
+                guard !afterMutation, let configuration, configuration.category == category else {
+                    throw BackendXPCFailure.unavailable
+                }
+                guard !consumeCancellation(key) else { throw BackendXPCFailure.cancelled }
+                guard rustDashboardWork == nil else { return .acknowledged }
+                let work = RustDashboardWork(key: key, generation: generation, listing: rustDashboardListing(configuration))
+                rustDashboardWork = work
+                return try await runRustDashboard(work)
+            case .subscribe(let scope, let after):
+                switch scope {
+                case .dashboard, .status:
+                    return .subscribed(try subscribe(scope, after: after, key: key))
+                default: throw BackendXPCFailure.unavailable
+                }
+            case .next(let id, let cursor, let wait):
+                guard let subscriber = subscriptions[id], subscriber.connection == connection else {
+                    throw BackendXPCFailure.expiredReference
+                }
+                let batch = delivery(subscriber.scope, after: cursor)
+                guard wait, batch == .events([]) else { return .delivery(batch) }
+                return await waitForUpdate(id, after: cursor, key: key)
+            case .unsubscribe(let id):
+                if subscriptions[id]?.connection == connection {
+                    subscriptions.removeValue(forKey: id)
+                    finishWaiting(id, failure: .cancelled)
+                }
+                return .acknowledged
+            default:
+                throw BackendXPCFailure.unavailable
+            }
+        } catch let failure as BackendXPCFailure {
+            return .failed(failure)
+        } catch {
+            return .failed(.unavailable)
+        }
+    }
+
+    private func rustDashboardListing(_ configuration: BackendXPCConfiguration) -> BackendXPCRustDashboardListing {
+        .init(
+            category: configuration.category, pageSize: configuration.pageSize,
+            repositories: configuration.category == .observed ? configuration.repositories.compactMap {
+                $0.gitHubRepository?.fullName
+            } : []
+        )
+    }
+
+    private func configureRustDashboard(_ change: BackendXPCConfigurationChange, connection: UUID) throws -> BackendXPCResult {
+        let listing = rustDashboardListing(change.configuration)
+        _ = try RustBackendDashboardCodec.encode(.list(account: generation.account, listing), generation: generation)
+        let previous = configured
+        guard previous?.id != change.id || previous == change else { throw BackendXPCFailure.invalidMessage }
+        if previous?.dashboardScope != change.dashboardScope
+            || previous.map({ change.configuration.changesDashboardListing(from: $0.configuration) }) == true {
+            // Cancel before changing the generation so no old page can advance or enter the catalog.
+            if let work = rustDashboardWork {
+                rustDashboardWork = nil
+                _ = rustFixture?.cancel(request: work.key.request, connection: work.key.connection)
+            }
+            _ = advanceFeatureGeneration()
+        }
+        configured = change
+        // A new configuration or an interrupted refresh starts once. A healthy
+        // replacement peer replays the committed checkpoint without an HTTP read.
+        if rustDashboardWork == nil,
+           case .dashboard(.loading) = scopeState(.dashboard(listing.category)).snapshot {
+            let work = RustDashboardWork(
+                key: RequestKey(connection: connection, request: UUID()), generation: generation, listing: listing
+            )
+            rustDashboardWork = work
+            Task { _ = try? await runRustDashboard(work) }
+        }
+        return .configured(cursor(.status, scopeState(.status).revision))
+    }
+
+    private func runRustDashboard(_ work: RustDashboardWork) async throws -> BackendXPCResult {
+        defer { if rustDashboardWork == work { rustDashboardWork = nil } }
+        let connection = work.key.connection
+        try checkConnection(connection)
+        guard work.generation == generation else { throw BackendXPCFailure.staleGeneration }
+        guard rustDashboardWork == work, !consumeCancellation(work.key) else { throw BackendXPCFailure.cancelled }
+        guard let rustFixture, let credential = installedConnection?.credential else { throw BackendXPCFailure.signedOut }
+        let scope = BackendXPCScope.dashboard(work.listing.category)
+        guard case .dashboard(let previous) = scopeState(scope).snapshot else { throw BackendXPCFailure.invalidMessage }
+        try publish(.dashboard(.loading(lastGood: previous.rows)), scope: scope, generation: work.generation)
+        let result = await withCheckedContinuation { reply in
+            rustFixture.submitDashboard(
+                .list(account: work.generation.account, work.listing), generation: work.generation,
+                request: work.key.request, connection: connection, reply: reply
+            )
+        }
+        // The reply encoder fences responses separately. State publication must
+        // also belong to the same installed physical peer and dashboard scope.
+        try checkConnection(connection)
+        guard generation == work.generation else { throw BackendXPCFailure.staleGeneration }
+        guard rustDashboardWork == work else { throw BackendXPCFailure.cancelled }
+        let snapshot: BackendXPCDashboardSnapshot
+        switch result {
+        case .rustDashboard(.listing(let listing)): snapshot = listing
+        case .failed(.signedOut):
+            await reject(credential)
+            throw BackendXPCFailure.signedOut
+        case .failed(.cancelled):
+            try publish(.dashboard(previous), scope: scope, generation: work.generation)
+            throw BackendXPCFailure.cancelled
+        case .failed(.throttled(let limit)): snapshot = .throttled(lastGood: previous.rows, throttle: limit)
+        case .failed(let reason): snapshot = .stale(lastGood: previous.rows, reason: reason)
+        default: throw BackendXPCFailure.invalidMessage
+        }
+        try publish(.dashboard(snapshot), scope: scope, generation: work.generation)
+        return .acknowledged
     }
 #endif
 

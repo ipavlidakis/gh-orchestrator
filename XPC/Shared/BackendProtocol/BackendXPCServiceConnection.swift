@@ -65,6 +65,9 @@ actor BackendXPCServiceConnection {
                   session != nil, await state.prepareRustFixture(dashboard: fixture == .rustDashboardFixture) {
             enabled = requested.intersection([fixture, .scopedState])
         }
+        if enabled.contains(.rustDashboardFixture) {
+            enabled.formUnion(requested.intersection([.dashboard, .lifecycle]))
+        }
 #endif
         guard !closed else { return nil }
         if fixtures.isEmpty || !enabled.isEmpty {

@@ -62,6 +62,14 @@ actor XPCBackendConnection: XPCBackendRequesting {
         client = BackendXPCClient(factory: makeChannel)
     }
 
+#if RUST_BACKEND_FIXTURE_APP
+    init(broker: XPCSessionBroker, dashboardFixtureClient: BackendXPCClient, makeChannel: @escaping BackendXPCClient.Factory) {
+        self.broker = broker
+        self.makeChannel = makeChannel
+        client = dashboardFixtureClient
+    }
+#endif
+
     deinit {
         setup?.task.cancel()
         contextSetup?.task.cancel()

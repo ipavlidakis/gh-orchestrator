@@ -17,6 +17,7 @@ BULK_PAGES = [
     for call in TRAFFIC["observed-100-cold-warm"][run]["calls"]
 ]
 AUTHORED = TRAFFIC["global-authored"]["list"]["calls"][0]
+REVIEW = TRAFFIC["global-review-and-lazy-revisions"]["list"]["calls"][0]
 PERMISSION = TRAFFIC["http-permission"]["list"]["calls"][0]
 QUOTA_FIELDS = ("resource", "used", "remaining", "limit", "reset")
 
@@ -79,6 +80,11 @@ def select_page(server, gate, mode, size, variables):
         return 200, "empty", {}
     if mode == "limit":
         return 200, "primary-limit", {"remaining": 0, "reset": int(time.time()) + 6}
+    if size == 8 and variables == REVIEW["variables"]:
+        if mode == "graphql-permission":
+            return 200, "graphql-permission", REVIEW["quota"]
+        if mode == "normal":
+            return REVIEW["status"], "review-checks", REVIEW["quota"]
     if size == 2 and variables == AUTHORED["variables"]:
         if mode == "permission":
             # Keep exhaustion active on today's clock so a misclassified denial

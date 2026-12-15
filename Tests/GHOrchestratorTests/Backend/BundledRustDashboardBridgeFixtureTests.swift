@@ -220,7 +220,7 @@ struct BundledRustDashboardBridgeFixtureTests {
         let channel: BackendXPCMachConnection
 
         static func connect(_ identity: XPCPeerIdentity) async throws -> Self {
-            let client = BackendXPCClient(requiredCapabilities: [.rustDashboardFixture]) { _, onLoss in
+            let client = BackendXPCClient(capabilities: [.scopedState], requiredCapabilities: [.rustDashboardFixture]) { _, onLoss in
                 BackendXPCMachConnection(
                     connection: NSXPCConnection(serviceName: identity.identifier),
                     requirement: identity.requirement,
