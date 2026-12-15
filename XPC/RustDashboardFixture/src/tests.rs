@@ -81,13 +81,11 @@ fn projects_verdicts_against_the_current_head() {
     assert_eq!(
         rows.iter().map(|row| row.checks).collect::<Vec<_>>(),
         [
-            Check::Passing, Check::Pending, Check::Failing, Check::None,
-            Check::Unavailable, Check::Unavailable, Check::Unavailable,
-            Check::Unavailable, Check::Unavailable,
+            3, 2, 4, 0, 1, 1, 1, 1, 1,
         ]
     );
-    assert_eq!(rows[0].review, Review::Approved);
-    assert_eq!(rows[0].mergeable, Mergeable::Conflicting);
+    assert_eq!(rows[0].review, 2);
+    assert_eq!(rows[0].mergeable, 2);
     assert_eq!(rows[7].retain_head, 1);
     assert_eq!(rows[8].retain_head, 0);
 }
