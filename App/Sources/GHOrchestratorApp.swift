@@ -17,7 +17,8 @@ struct GHOrchestratorApp: App {
         let controller = probe.makeController(applicationIconController: applicationIconController)
 #else
         let controller = AppController(
-            backendSelection: BackendLaunchSelection.forLaunch(), applicationIconController: applicationIconController
+            backendSelection: BackendLaunchSelection.forLaunch(), dashboardEngine: .forLaunch(),
+            applicationIconController: applicationIconController
         )
 #endif
 

@@ -8,11 +8,18 @@ import Testing
 
 struct BundledRustDashboardFixtureTests {
     @Test(.timeLimit(.minutes(1)))
-    func rustListingAndSwiftRevisionPathsThroughTheSignedBundledService() async throws {
+    func bothDashboardEnginesAndSwiftRevisionPathsThroughTheSignedBundledService() async throws {
         let endpoint = try #require(
             ProcessInfo.processInfo.environment["GH_RUST_DASHBOARD_FIXTURE_URL"].flatMap(URL.init(string:))
         )
         try #require(BackendNativeProbeHTTPTransport.endpoint(endpoint) != nil)
+        for engine: BackendXPCDashboardEngine in [.swift, .rust] {
+            try await command("reset", at: endpoint)
+            try await exercise(engine, endpoint: endpoint)
+        }
+    }
+
+    private func exercise(_ engine: BackendXPCDashboardEngine, endpoint: URL) async throws {
         let identity = try #require(XPCPeerIdentity())
         let client = BackendXPCClient { _, onLoss in
             BackendXPCMachConnection(
@@ -23,7 +30,7 @@ struct BundledRustDashboardFixtureTests {
             )
         }
         do {
-            try await exercise(client: client, endpoint: endpoint)
+            try await exercise(engine, client: client, endpoint: endpoint)
         } catch {
             await client.shutdown()
             throw error
@@ -31,14 +38,16 @@ struct BundledRustDashboardFixtureTests {
         await client.shutdown()
     }
 
-    private func exercise(client: BackendXPCClient, endpoint: URL) async throws {
+    private func exercise(
+        _ engine: BackendXPCDashboardEngine, client: BackendXPCClient, endpoint: URL
+    ) async throws {
         let peer = try await client.ready()
         let channel = try await client.channel(for: peer)
         let mach = try #require(channel as? BackendXPCMachConnection)
         let servicePID = mach.physicalConnection.processIdentifier
         try #require(servicePID > 0 && servicePID != ProcessInfo.processInfo.processIdentifier)
         let account = UUID()
-        try await install(account, client: client, peer: peer, endpoint: endpoint)
+        try await install(account, engine: engine, client: client, peer: peer, endpoint: endpoint)
         let scope = BackendXPCScope.dashboard(.authored)
         let initial = try await subscribe(scope, client: client, peer: peer)
         let generation = initial.checkpoint.generation
@@ -93,7 +102,7 @@ struct BundledRustDashboardFixtureTests {
         let beforeDetails = try await trace(endpoint).count
         guard case .read(.dashboard(.reviewComments(let comments)), _) =
             try await client.send(.read(read, generation: generation), on: peer) else {
-            Issue.record("Swift did not resolve the Rust-backed row's review comments")
+            Issue.record("Swift did not resolve the selected listing's review comments")
             return
         }
         #expect(comments.threadCount == 1)
@@ -108,16 +117,31 @@ struct BundledRustDashboardFixtureTests {
         #expect(detailCalls.filter { $0.fixture == "comments-current" }.count == 1)
         #expect(detailCalls.filter { $0.method == "POST" && $0.target.hasSuffix("/rerun") }.count == 1)
 
+        try await command("hold-rerun", at: endpoint)
+        let lostCommand = UUID()
+        let sent = Task {
+            try await client.send(.write(.dashboard(.rerunJob(reference, runID: 10, jobID: 1, command: lostCommand)),
+                                         generation: generation), id: lostCommand, on: peer)
+        }
         try await command("hold", at: endpoint)
         let interrupted = Task { try await client.send(request, on: peer) }
         try await command("arrived", at: endpoint)
+        try await command("rerun-arrived", at: endpoint)
         mach.physicalConnection.invalidate()
         await #expect(throws: BackendXPCFailure.disconnected) { try await interrupted.value }
+        await #expect(throws: BackendXPCFailure.uncertain(command: lostCommand)) { try await sent.value }
         try await command("release", at: endpoint)
+        try await command("rerun-release", at: endpoint)
         let reconnected = try await client.ready()
         #expect(reconnected.connectionID != peer.connectionID)
-        try await install(account, client: client, peer: reconnected, endpoint: endpoint)
+        try await install(account, engine: engine, client: client, peer: reconnected, endpoint: endpoint)
+        let beforeResume = try await trace(endpoint).count
         #expect(try await subscribe(scope, client: client, peer: reconnected).checkpoint == published.checkpoint)
+        #expect(try await trace(endpoint).count == beforeResume)
+        let confirm = BackendXPCRead.dashboard(.confirmRetry(reference, runID: 10, jobID: 1, command: lostCommand))
+        #expect(try await client.send(.read(confirm, generation: generation), on: reconnected)
+                == .read(.dashboard(.retryConfirmed(false)), generation: generation))
+        #expect(try await trace(endpoint).filter { $0.method == "POST" && $0.target.hasSuffix("/rerun") }.count == 2)
 
         try await command("hold", at: endpoint)
         let superseded = Task { try await client.send(request, on: reconnected) }
@@ -159,7 +183,7 @@ struct BundledRustDashboardFixtureTests {
         }
         let replacement = UUID()
         try await command("replacement-account", at: endpoint)
-        try await install(replacement, client: client, peer: replacementPeer, endpoint: endpoint)
+        try await install(replacement, engine: engine, client: client, peer: replacementPeer, endpoint: endpoint)
         let newGeneration = try await subscribe(scope, client: client, peer: replacementPeer).checkpoint.generation
         #expect(newGeneration.account == replacement)
         await #expect(throws: BackendXPCFailure.expiredReference) {
@@ -172,6 +196,7 @@ struct BundledRustDashboardFixtureTests {
         #expect(newRows.first?.reference?.head == String(repeating: "c", count: 40))
 
         let bulkGeneration = try await exerciseBulk(client: client, peer: replacementPeer, generation: newGeneration, endpoint: endpoint)
+        guard engine == .rust else { return }
         try await command("primary-limit", at: endpoint)
         let configured = try await configureAuthored(client: client, peer: replacementPeer, generation: bulkGeneration)
         let limited = try await settledDashboard(.authored, after: 0, client: client, peer: replacementPeer)
@@ -228,7 +253,7 @@ struct BundledRustDashboardFixtureTests {
             )
         }
         let peer = try await client.ready()
-        try await install(UUID(), client: client, peer: peer, endpoint: nil)
+        try await install(UUID(), engine: .swift, client: client, peer: peer, endpoint: nil)
         let original = try await subscribe(.dashboard(.authored), client: client, peer: peer)
         await transport.begin(initial)
         let configured = try await configureAuthored(client: client, peer: peer, generation: original.checkpoint.generation)
@@ -341,7 +366,7 @@ struct BundledRustDashboardFixtureTests {
     }
 
     private func install(
-        _ account: UUID, client: BackendXPCClient, peer: BackendXPCPeer, endpoint: URL?
+        _ account: UUID, engine: BackendXPCDashboardEngine, client: BackendXPCClient, peer: BackendXPCPeer, endpoint: URL?
     ) async throws {
         let channel = try #require(try await client.channel(for: peer) as? BackendXPCMachConnection)
         let control = XPCVerifiedSessionConnection(
@@ -349,6 +374,7 @@ struct BundledRustDashboardFixtureTests {
         )
         var fixture = XPCSessionMaterial(accessToken: "fixture-token", tokenType: "Bearer", expiresAt: nil)
         fixture.fixtureEndpoint = endpoint
+        fixture.dashboardEngine = engine
         let offer = try await control.prepare()
         try await control.install(fixture.seal(for: offer, generation: account))
     }

@@ -16,6 +16,7 @@ actor XPCSessionBroker {
     }
 
     private let credentials: AppGitHubCredentials
+    private let dashboardEngine: BackendXPCDashboardEngine
     private let now: @Sendable () -> Date
     private var authorization: UUID?
     private var attempt: ConnectionAttempt?
@@ -25,8 +26,12 @@ actor XPCSessionBroker {
     private var stopped = false
     private(set) var accountGeneration = UUID()
 
-    init(credentials: AppGitHubCredentials, now: @escaping @Sendable () -> Date = { Date() }) {
+    init(
+        credentials: AppGitHubCredentials, dashboardEngine: BackendXPCDashboardEngine = .swift,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
         self.credentials = credentials
+        self.dashboardEngine = dashboardEngine
         self.now = now
     }
 
@@ -153,18 +158,16 @@ actor XPCSessionBroker {
     }
 
     private func material(from session: GitHubSession) -> XPCSessionMaterial {
-        let material = XPCSessionMaterial(
+        var material = XPCSessionMaterial(
             accessToken: session.accessToken,
             tokenType: session.tokenType.trimmingCharacters(in: .whitespacesAndNewlines),
             expiresAt: session.accessTokenExpirationDate
         )
+        material.dashboardEngine = dashboardEngine
 #if BACKEND_NATIVE_PROBE
-        var fixture = material
-        fixture.fixtureEndpoint = BackendNativeProbeEvents.fixtureEndpoint
-        return fixture
-#else
-        return material
+        material.fixtureEndpoint = BackendNativeProbeEvents.fixtureEndpoint
 #endif
+        return material
     }
 
     private func hasResolvedAccount(_ session: GitHubSession) -> Bool {

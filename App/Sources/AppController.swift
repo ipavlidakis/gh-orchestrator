@@ -28,6 +28,7 @@ final class AppController {
     init(
         settingsStore: SettingsStore = SettingsStore(),
         backendSelection: BackendLaunchSelection = .inProcess,
+        dashboardEngine: BackendXPCDashboardEngine = .swift,
         xpcConnectionFactory: (@MainActor (XPCSessionBroker) -> XPCBackendConnection)? = nil,
         dataSource: (any DashboardDataSource)? = nil,
         authController: (any GitHubAuthControlling)? = nil,
@@ -67,7 +68,9 @@ final class AppController {
 
         let xpcSession: (broker: XPCSessionBroker, connection: XPCBackendConnection)?
         if backendSelection == .xpc {
-            let broker = XPCSessionBroker(credentials: AppGitHubCredentials(store: credentialStore), now: gitHubNow)
+            let broker = XPCSessionBroker(
+                credentials: AppGitHubCredentials(store: credentialStore), dashboardEngine: dashboardEngine, now: gitHubNow
+            )
             let connection = xpcConnectionFactory?(broker) ?? XPCBackendConnection(peer: XPCPeerIdentity(), broker: broker)
             xpcSession = (broker, connection)
         } else {

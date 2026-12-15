@@ -82,6 +82,11 @@ struct LoopbackFixtureServer {
             send(.noContent, trace: trace, on: connection)
             return
         }
+        if request.httpMethod == "POST", request.url?.path == "/repos/fixture/project/actions/jobs/1/rerun",
+           request.url?.query == nil, request.httpBody == nil {
+            send(.created, trace: trace, on: connection)
+            return
+        }
         do {
             let (body, response) = try await transport.data(for: request)
             guard let response = response as? HTTPURLResponse else {
@@ -147,13 +152,24 @@ struct LoopbackFixtureServer {
         } else {
             peerIsLoopback = false
         }
-        diagnostic(["kind": "start", "id": id, "method": request?.httpMethod ?? "unclassified",
-                    "operation": operation, "page": page, "shapeSHA256": shape, "peerIsLoopback": peerIsLoopback], at: began)
+        var fields: [String: Any] = ["kind": "start", "id": id, "method": request?.httpMethod ?? "unclassified",
+                                     "operation": operation, "page": page, "shapeSHA256": shape, "peerIsLoopback": peerIsLoopback]
+        if let request, path == "/graphql", let body = request.httpBody,
+           let engine = request.value(forHTTPHeaderField: "X-GHOrchestrator-Fixture-Dashboard-Engine"),
+           engine == "swift" || engine == "rust" {
+            fields["dashboardEngine"] = engine
+            fields["requestSHA256"] = Self.digest(body)
+        }
+        diagnostic(fields, at: began)
         return id
     }
 
     private static func digest(_ value: String) -> String {
-        SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
+        digest(Data(value.utf8))
+    }
+
+    private static func digest(_ value: Data) -> String {
+        SHA256.hash(data: value).map { String(format: "%02x", $0) }.joined()
     }
 
     private static func response(_ id: String, status: Int, bytes: Int, http: HTTPURLResponse? = nil) {
@@ -235,6 +251,7 @@ struct LoopbackFixtureServer {
     private struct InvalidRequest: Error {}
 
     private enum Status: String {
+        case created = "201 Created"
         case noContent = "204 No Content"
         case badRequest = "400 Bad Request"
         case unauthorized = "401 Unauthorized"
@@ -242,6 +259,7 @@ struct LoopbackFixtureServer {
 
         var code: Int {
             switch self {
+            case .created: 201
             case .noContent: 204
             case .badRequest: 400
             case .unauthorized: 401

@@ -212,11 +212,8 @@ ensure_clean_worktree() {
 }
 
 ensure_workspace() {
-  if [[ ! -d "$WORKSPACE_PATH" ]]; then
-    run tuist generate --no-open
-  else
-    run tuist generate --no-open
-  fi
+  run env -u TUIST_RUST_DASHBOARD_DEV_DIR -u TUIST_RUST_DASHBOARD_FIXTURE_DIR \
+    -u TUIST_BACKEND_NATIVE_PROBE tuist generate --no-open
 }
 
 load_config() {
