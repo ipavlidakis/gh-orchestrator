@@ -2,6 +2,8 @@
 import Foundation
 import GHOrchestratorCore
 import GitHubCore
+import struct GitHubCore.PRDiffPatch
+import struct GitHubCore.PRDiffRevision
 import struct GitHubCore.PRDiffSnapshot
 import Testing
 @testable import GHOrchestrator
@@ -57,8 +59,10 @@ struct BundledRustViewerFilesFixtureTests {
         let firstChunk = try await first.patch(firstPage, reference: reference)
         let secondChunk = try await first.patch(secondPage, reference: reference)
         #expect(firstChunk.nextOffset == nil && secondChunk.nextOffset == nil)
-        #expect(try JSONDecoder().decode([PRDiffPatch].self, from: firstChunk.bytes).count == 100)
-        #expect(try JSONDecoder().decode([PRDiffPatch].self, from: secondChunk.bytes).map(\.filename) == ["File101.swift"])
+        let firstPatches = try JSONDecoder().decode([PRDiffPatch].self, from: firstChunk.bytes)
+        let secondPatches = try JSONDecoder().decode([PRDiffPatch].self, from: secondChunk.bytes)
+        #expect(firstPatches.count == 100)
+        #expect(secondPatches.map(\.filename) == ["File101.swift"])
         verifyBaseline(try await trace(endpoint))
         let audit = try await first.audit(account)
         #expect(audit.entered == auditBefore.entered + 4)
@@ -113,7 +117,8 @@ struct BundledRustViewerFilesFixtureTests {
             try await first.patch(markerPage, offset: markerOffset, reference: reference)
         }
         #expect(try await trace(endpoint) == beforeChunks)
-        let patch = try #require(try JSONDecoder().decode([PRDiffPatch].self, from: joined).first)
+        let decoded = try JSONDecoder().decode([PRDiffPatch].self, from: joined)
+        let patch = try #require(decoded.first)
         #expect(patch.filename == "File2100.swift")
         let text = try #require(patch.patch)
         let lines = text.split(separator: "\n")
