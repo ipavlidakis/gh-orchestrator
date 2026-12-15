@@ -169,9 +169,7 @@ impl ViewerWrites {
                 .check_command(command.id, &mut context, reads)
                 .map_err(TextFailure::Admission)?;
             if let TextChange::Text { title, .. } = &command.change
-                && title.chars().all(|character| {
-                    character.is_whitespace() || description::is_whitespace(character)
-                })
+                && super::is_blank(title)
             {
                 return Err(TextFailure::EmptyTitle);
             }

@@ -31,6 +31,8 @@ mod comment_create;
 mod conversation;
 #[path = "viewer_writes/lifecycle.rs"]
 mod lifecycle;
+#[path = "viewer_writes/line_comment.rs"]
+mod line_comment;
 #[path = "viewer_writes/merge.rs"]
 mod merge;
 #[path = "viewer_writes/reviewers.rs"]

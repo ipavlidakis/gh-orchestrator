@@ -310,7 +310,7 @@ impl CommentConfirmationRead {
 }
 
 impl CommentConfirmation {
-    fn find_match(
+    pub(super) fn find_match(
         &self,
         comments: Vec<ViewerComment>,
         normalize: &impl Fn(&str) -> String,
