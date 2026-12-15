@@ -4,10 +4,11 @@
 #include <stdint.h>
 
 enum {
-    GH_BRIDGE_VERSION = 1,
+    GH_BRIDGE_VERSION = 2,
     GH_BRIDGE_MAX_BODY = 256 * 1024,
     GH_BRIDGE_MAX_HEADERS = 32 * 1024,
     GH_BRIDGE_MAX_PENDING = 16,
+    GH_BRIDGE_MAX_DASHBOARD_INPUT = 4096,
 
     GH_BRIDGE_OK = 0,
     GH_BRIDGE_EMPTY = 1,
@@ -27,6 +28,11 @@ enum {
     GH_BRIDGE_WAKE = 8,
     GH_BRIDGE_CLOSE = 9,
     GH_BRIDGE_FAULT = 10,
+    GH_BRIDGE_DASHBOARD_LIST = 11,
+    GH_BRIDGE_DASHBOARD_RESOLVE = 12,
+
+    GH_BRIDGE_MODE_USER = 0,
+    GH_BRIDGE_MODE_DASHBOARD = 1,
 
     GH_BRIDGE_START = 1,
     GH_BRIDGE_ABORT = 2,
@@ -40,11 +46,17 @@ enum {
     GH_BRIDGE_PRIMARY = 5,
     GH_BRIDGE_SECONDARY = 6,
     GH_BRIDGE_DENIED = 7,
+    GH_BRIDGE_INVALID_RESPONSE = 8,
+    GH_BRIDGE_STALE_REFERENCE = 9,
+    GH_BRIDGE_EXPIRED_REFERENCE = 10,
+    GH_BRIDGE_GRAPHQL_PRIMARY = 11,
 
     GH_BRIDGE_HTTP_FAILURE = 0,
     GH_BRIDGE_HTTP_OVERFLOW = 1,
+    GH_BRIDGE_NO_VALIDATOR = 0,
     GH_BRIDGE_ETAG = 1,
-    GH_BRIDGE_MODIFIED = 2
+    GH_BRIDGE_MODIFIED = 2,
+    GH_BRIDGE_GRAPHQL_POST = 3
 };
 
 typedef struct { uint64_t high, low; } GHBridgeID;
@@ -86,7 +98,9 @@ typedef struct GHBridge GHBridge;
 // Exclusive calls on one serial owner. Input and output pointers must be valid
 // for their declared lengths for the call. Rust retains no caller memory.
 // Command and event tokens are separate namespaces. START payload is the
-// Rust-planned target followed by the validator value. 'value' is target length.
+// Rust-planned target followed by the validator value (GET) or the exact
+// request body (GraphQL POST). 'value' is target length. INSTALL's token is
+// the launch mode. Dashboard command and snapshot framing is in README.md.
 // TERMINAL 'value' is the Unix-millisecond throttle deadline when applicable.
 // A SMALL read leaves the head event available and reports the required count.
 // OK from SUBMIT reserves exactly one terminal event. Fatal status poisons the

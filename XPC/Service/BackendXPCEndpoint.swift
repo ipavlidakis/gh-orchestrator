@@ -55,7 +55,10 @@ final class BackendXPCEndpoint: NSObject, BackendXPCServiceWire, Sendable {
         )
         // The reply block belongs to the NSXPC export and may be called asynchronously.
         let reply = InstallationReply(send: reply)
-        Task { reply.send(await state.install(installation, on: session, connection: ordinary.id)) }
+        Task {
+            let dashboard = await ordinary.usesRustDashboardFixture
+            reply.send(await state.install(installation, on: session, connection: ordinary.id, dashboard: dashboard))
+        }
     }
 
     private struct InstallationReply: @unchecked Sendable {

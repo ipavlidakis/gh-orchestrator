@@ -1,8 +1,11 @@
-use gh_rust_github_core::reads::{CacheHeaders, LimitKind, RateLimit, Response};
+use gh_rust_github_core::json::{Value, parse};
+use gh_rust_github_core::reads::{CacheHeaders, LimitKind, RateLimit, ReadKind, Response};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-pub(super) fn response(status: u16, headers: &[u8], body: &[u8], now: u64, wall: u64) -> Option<Response> {
+pub(super) fn response(
+    status: u16, request: ReadKind, headers: &[u8], body: &[u8], now: u64, wall: u64,
+) -> Option<Response> {
     let mut fields = BTreeMap::new();
     for field in std::str::from_utf8(headers).ok()?.lines() {
         let (name, value) = field.split_once(':')?;
@@ -17,29 +20,29 @@ pub(super) fn response(status: u16, headers: &[u8], body: &[u8], now: u64, wall:
     }
     let field = |name| fields.get(name).copied();
     let seconds = |name| field(name).and_then(|value| value.parse::<u64>().ok());
-    // The signed fixture exercises REST counters and integer Retry-After.
-    // The broader GitHub classifier belongs to subsequent feature ports.
-    let rate_limit = if matches!(status, 403 | 429) {
-        let primary = seconds("x-ratelimit-remaining") == Some(0);
-        let reset = seconds("x-ratelimit-reset")
-            .filter(|_| primary)
-            .map(|epoch| epoch.saturating_mul(1000).saturating_sub(wall));
-        let retry = seconds("retry-after").map(|delay| delay.saturating_mul(1000));
-        match (reset, retry, primary || status == 429) {
-            (None, None, false) => None,
-            (reset, retry, _) => Some(RateLimit {
-                kind: if primary { LimitKind::Primary } else { LimitKind::Secondary },
-                status,
-                resource: field("x-ratelimit-resource").map(str::to_owned),
-                retry_at: Duration::from_millis(now.saturating_add(match (reset, retry) {
-                    (None, None) => 60_000,
-                    (reset, retry) => reset.unwrap_or(0).max(retry.unwrap_or(0)),
-                })),
-            }),
-        }
+    let exhausted = seconds("x-ratelimit-remaining") == Some(0);
+    let retry = seconds("retry-after").map(|delay| delay.saturating_mul(1000));
+    let kind = if status == 200 && request == ReadKind::GraphQl {
+        graphql_limit(body)
+    } else if matches!(status, 403 | 429) && exhausted {
+        Some(LimitKind::Primary)
+    } else if status == 429 || (status == 403 && retry.is_some()) {
+        Some(LimitKind::Secondary)
     } else {
         None
     };
+    let rate_limit = kind.map(|kind| {
+        let reset = seconds("x-ratelimit-reset")
+            .filter(|_| exhausted || kind == LimitKind::Primary)
+            .map(|epoch| epoch.saturating_mul(1000).saturating_sub(wall));
+        let delay = reset.into_iter().chain(retry).max().unwrap_or(60_000);
+        RateLimit {
+            kind,
+            status,
+            resource: field("x-ratelimit-resource").map(str::to_owned),
+            retry_at: Duration::from_millis(now.saturating_add(delay)),
+        }
+    });
     Some(Response {
         status,
         body: body.to_vec(),
@@ -51,4 +54,43 @@ pub(super) fn response(status: u16, headers: &[u8], body: &[u8], now: u64, wall:
         },
         rate_limit,
     })
+}
+
+// Match the Swift GraphQL envelope branch. The fixture still leaves HTTP-date
+// Retry-After and non-200 response message classification to later integration.
+fn graphql_limit(body: &[u8]) -> Option<LimitKind> {
+    let json = parse(body, super::MAX_BODY).ok()?;
+    let errors = json.get("errors")?.as_array()?;
+    let mut primary = false;
+    let mut secondary = false;
+    for error in errors {
+        error.as_object()?;
+        let extensions = error.get("extensions").filter(|value| !value.is_null());
+        if let Some(extensions) = extensions {
+            extensions.as_object()?;
+        }
+        let codes = [
+            error.get("type"),
+            extensions.and_then(|value| value.get("type")),
+            extensions.and_then(|value| value.get("code")),
+        ];
+        for code in codes.into_iter().flatten().filter(|value| !value.is_null()) {
+            let code = code.as_str()?;
+            secondary |= code.eq_ignore_ascii_case("SECONDARY_RATE_LIMITED");
+            primary |= code.eq_ignore_ascii_case("RATE_LIMITED")
+                || code.eq_ignore_ascii_case("RATE_LIMIT_EXCEEDED");
+        }
+        if let Some(message) = error.get("message").filter(|value| !value.is_null()) {
+            let message = Value::as_str(message)?.to_ascii_lowercase();
+            secondary |= message.contains("secondary rate limit") || message.contains("abuse detection");
+            primary |= message.contains("rate limit exceeded");
+        }
+    }
+    if secondary {
+        Some(LimitKind::Secondary)
+    } else if primary {
+        Some(LimitKind::Primary)
+    } else {
+        None
+    }
 }

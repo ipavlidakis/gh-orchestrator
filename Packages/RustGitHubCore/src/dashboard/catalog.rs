@@ -160,6 +160,16 @@ impl DashboardCatalog {
         &mut self,
         refresh: DashboardRefresh,
     ) -> Result<&DashboardSnapshot, CatalogError> {
+        self.publish_checked(refresh, |_| Ok(()))
+    }
+
+    /// Commits only after the caller has accepted the staged result. A bounded
+    /// bridge can encode the snapshot here and preserve last good on overflow.
+    pub fn publish_checked(
+        &mut self,
+        refresh: DashboardRefresh,
+        check: impl FnOnce(&DashboardSnapshot) -> Result<(), CatalogError>,
+    ) -> Result<&DashboardSnapshot, CatalogError> {
         self.check_refresh(&refresh.scope)?;
         let category = refresh.scope.category;
         let generation = refresh.scope.generation;
@@ -190,6 +200,7 @@ impl DashboardCatalog {
                 head: head.clone(),
             });
         }
+        check(&snapshot)?;
         self.last_id = last_id;
         self.snapshots.insert(category, snapshot);
         Ok(&self.snapshots[&category])

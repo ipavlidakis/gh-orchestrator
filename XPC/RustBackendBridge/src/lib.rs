@@ -1,7 +1,9 @@
+mod dashboard;
 mod http;
 mod oauth;
 
 use gh_rust_github_core::reads::*;
+use gh_rust_github_core::dashboard::DashboardCatalog;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -19,6 +21,13 @@ const FATAL: u32 = 6;
 const MAX_BODY: usize = 256 * 1024;
 const MAX_HEADERS: usize = 32 * 1024;
 const MAX_PENDING: usize = 16;
+const MAX_DASHBOARD_INPUT: usize = 4096;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    User,
+    Dashboard,
+}
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 #[repr(C)]
@@ -107,6 +116,7 @@ struct WireAttempt {
     id: AttemptId,
     token: u64,
     scope: Scope,
+    kind: ReadKind,
 }
 
 #[derive(Default)]
@@ -125,22 +135,28 @@ impl Transport for WireTransport {
         let physical = wire.scope.expect("installed scope");
         assert!(scope.lease() == Some(physical.credential().lease));
         assert!(wire.attempts.len() < 8);
-        assert!(request.kind == ReadKind::Rest);
         wire.token = wire.token.checked_add(1).expect("attempt identity exhausted");
         let token = wire.token;
         let mut payload = request.target.as_bytes().to_vec();
-        let code = match validator {
-            Some(Validator::Etag(value)) => {
+        let code = match (request.kind, validator) {
+            (ReadKind::GraphQl, None) => {
+                assert_eq!(request.target, "/graphql");
+                payload.extend(request.body.as_deref().expect("listing body"));
+                assert!(payload.len() <= MAX_BODY);
+                3
+            }
+            (ReadKind::Rest, Some(Validator::Etag(value))) => {
                 payload.extend(value.as_bytes());
                 1
             }
-            Some(Validator::LastModified(value)) => {
+            (ReadKind::Rest, Some(Validator::LastModified(value))) => {
                 payload.extend(value.as_bytes());
                 2
             }
-            None => 0,
+            (ReadKind::Rest, None) => 0,
+            (ReadKind::GraphQl, Some(_)) => panic!("listing has no conditional validator"),
         };
-        wire.attempts.push(WireAttempt { id, token, scope: physical });
+        wire.attempts.push(WireAttempt { id, token, scope: physical, kind: request.kind });
         wire.events.push_back(Outgoing(Event {
             scope: physical, token, tag: 1, code, value: request.target.len() as u64, count: payload.len() as u32,
         }, payload.into()));
@@ -170,15 +186,18 @@ struct Pending {
     subscription: Subscription,
     scope: Scope,
     token: u64,
+    dashboard: Option<dashboard::Work>,
 }
 
 pub struct Bridge {
     runtime: Id,
     port: Option<u16>,
+    mode: Option<Mode>,
     timeline: Timeline,
     coordinator: ReadCoordinator<Timeline, WireTransport>,
     wire: Rc<RefCell<Wire>>,
     pending: Vec<Pending>,
+    dashboard: DashboardCatalog,
     state: State,
     closed: bool,
     poisoned: bool,
@@ -190,7 +209,8 @@ impl Bridge {
         let wire = Rc::new(RefCell::new(Wire::default()));
         let coordinator = ReadCoordinator::new(timeline.clone(), WireTransport(wire.clone()), ReadPolicy::STANDARD);
         Self {
-            runtime, port: None, timeline, coordinator, wire, pending: Vec::new(),
+            runtime, port: None, mode: None, timeline, coordinator, wire, pending: Vec::new(),
+            dashboard: DashboardCatalog::new(runtime.number()),
             state: State::default(), closed: false, poisoned: false,
         }
     }
@@ -199,7 +219,11 @@ impl Bridge {
         if command.scope.runtime != self.runtime || self.closed {
             return STALE;
         }
-        if command.tag != 7 && (!headers.is_empty() || !body.is_empty()) {
+        if match command.tag {
+            7 => false,
+            11 | 12 => !headers.is_empty() || body.len() > MAX_DASHBOARD_INPUT,
+            _ => !headers.is_empty() || !body.is_empty(),
+        } {
             return INVALID;
         }
         // The driver drains after every action. This also reserves enough room
@@ -214,13 +238,23 @@ impl Bridge {
         let completions = match command.tag {
             1 => {
                 let Ok(port) = u16::try_from(command.code) else { return INVALID };
+                let mode = match command.token {
+                    0 => Mode::User,
+                    1 => Mode::Dashboard,
+                    _ => return INVALID,
+                };
                 if port == 0 || scope.account.number() == 0 || scope.lease.number() == 0
                     || self.port.is_some_and(|p| p != port)
+                    || self.mode.is_some_and(|selected| selected != mode)
                 {
                     return INVALID;
                 }
                 let Ok(completions) = self.coordinator.install_credentials(scope.credential()) else { return STALE };
+                if let Some(previous) = current.filter(|previous| previous.account != scope.account) {
+                    self.dashboard.retire_account(previous.credential().session);
+                }
                 self.port = Some(port);
+                self.mode = Some(mode);
                 self.wire.borrow_mut().scope = Some(scope);
                 completions
             }
@@ -229,6 +263,7 @@ impl Bridge {
                 if command.tag == 2 {
                     self.coordinator.detach_credentials(scope.credential())
                 } else {
+                    self.dashboard.retire_account(scope.credential().session);
                     self.coordinator.reject_credentials(scope.credential())
                 }
             }
@@ -237,9 +272,12 @@ impl Bridge {
                 if current.is_some_and(|active| active.account == scope.account) {
                     self.wire.borrow_mut().scope = None;
                 }
+                self.dashboard.retire_account(scope.credential().session);
                 self.coordinator.retire_credentials(scope.credential().session)
             }
-            5 => return self.submit(command),
+            5 if self.mode == Some(Mode::User) => return self.submit(command),
+            11 if self.mode == Some(Mode::Dashboard) => return self.submit_dashboard(command, body),
+            12 if self.mode == Some(Mode::Dashboard) => return self.resolve_dashboard(command, body),
             6 => {
                 let Some(pending) = self.pending.iter().find(|p| p.scope == scope && p.token == command.token) else {
                     return STALE;
@@ -275,7 +313,7 @@ impl Bridge {
         );
         self.state.entered += 1;
         match self.coordinator.subscribe(read_scope, request) {
-            Ok(subscription) => self.pending.push(Pending { subscription, scope, token: command.token }),
+            Ok(subscription) => self.pending.push(Pending { subscription, scope, token: command.token, dashboard: None }),
             Err(error) => self.terminal(scope, command.token, Err(error), command, false),
         }
         OK
@@ -289,10 +327,11 @@ impl Bridge {
         if self.wire.borrow().scope != Some(scope) {
             return STALE;
         }
+        let kind = self.wire.borrow().attempts[index].kind;
         let response = match command.code {
             0 | 1 if headers.is_empty() && body.is_empty() => Err(TransportFailure),
             200..=599 => {
-                let Some(response) = http::response(command.code as u16, headers, body, self.timeline.0.get(), command.unix_ms)
+                let Some(response) = http::response(command.code as u16, kind, headers, body, self.timeline.0.get(), command.unix_ms)
                 else { return INVALID };
                 Ok(response)
             }
@@ -303,6 +342,7 @@ impl Bridge {
         self.finish(completions, command, command.code == 1);
         if command.code == 401 {
             self.wire.borrow_mut().scope = None;
+            self.dashboard.retire_account(scope.credential().session);
             let rejected = self.coordinator.reject_credentials(scope.credential());
             self.finish(rejected, command, false);
         }
@@ -313,7 +353,11 @@ impl Bridge {
         for completion in completions {
             if let Some(index) = self.pending.iter().position(|pending| pending.subscription == completion.subscription) {
                 let pending = self.pending.swap_remove(index);
-                self.terminal(pending.scope, pending.token, completion.result, command, overflow);
+                if let Some(work) = pending.dashboard {
+                    self.finish_dashboard(pending.scope, pending.token, work, completion, command, overflow);
+                } else {
+                    self.terminal(pending.scope, pending.token, completion.result, command, overflow);
+                }
             }
         }
     }
@@ -330,7 +374,11 @@ impl Bridge {
                     ReadError::RateLimited(limit) => {
                         let retry = u64::try_from(limit.retry_at.as_millis()).unwrap_or(u64::MAX);
                         let remaining = retry.saturating_sub(self.timeline.0.get());
-                        let code = if limit.kind == LimitKind::Primary { 5 } else { 6 };
+                        let code = match limit.kind {
+                            LimitKind::Secondary => 6,
+                            LimitKind::Primary if self.mode == Some(Mode::Dashboard) => 11,
+                            LimitKind::Primary => 5,
+                        };
                         (code, command.unix_ms.saturating_add(remaining))
                     }
                     _ => (2, 0),
@@ -338,6 +386,10 @@ impl Bridge {
                 (code, value, Arc::from([]))
             }
         };
+        self.emit_terminal(scope, token, code, value, bytes);
+    }
+
+    fn emit_terminal(&mut self, scope: Scope, token: u64, code: u32, value: u64, bytes: Arc<[u8]>) {
         self.state.terminal += 1;
         self.wire.borrow_mut().events.push_back(Outgoing(Event {
             scope, token, tag: 3, code, value, count: bytes.len() as u32,
@@ -367,7 +419,7 @@ unsafe fn fenced(handle: *mut Bridge, operation: impl FnOnce(&mut Bridge) -> u32
 
 #[unsafe(no_mangle)]
 pub extern "C" fn gh_bridge_create(version: u32, command_size: u32, event_size: u32, runtime: Id) -> *mut Bridge {
-    if version != 1 || command_size as usize != size_of::<Command>()
+    if version != 2 || command_size as usize != size_of::<Command>()
         || event_size as usize != size_of::<Event>() || runtime.number() == 0
     {
         return std::ptr::null_mut();

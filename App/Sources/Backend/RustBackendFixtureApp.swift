@@ -10,6 +10,7 @@ enum RustBackendFixtureApp {
         switch CommandLine.arguments.last {
         case "--expect-rust-fixture-peer-denial": capability = .rustFixture
         case "--expect-rust-oauth-fixture-peer-denial": capability = .rustOAuthFixture
+        case "--expect-rust-dashboard-fixture-peer-denial": capability = .rustDashboardFixture
         default:
             GHOrchestratorApp.main()
             return

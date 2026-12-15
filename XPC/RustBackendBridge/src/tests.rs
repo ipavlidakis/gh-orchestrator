@@ -7,12 +7,16 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_mode(0)
+    }
+
+    fn with_mode(mode: u64) -> Self {
         let id = |low| Id { high: 0, low };
         let scope = Scope { runtime: id(1), account: id(2), lease: id(3) };
-        let handle = gh_bridge_create(1, size_of::<Command>() as u32, size_of::<Event>() as u32, scope.runtime);
+        let handle = gh_bridge_create(2, size_of::<Command>() as u32, size_of::<Event>() as u32, scope.runtime);
         assert!(!handle.is_null());
         let fixture = Self { handle, scope };
-        assert_eq!(fixture.send(1, 0, 54321, &[], &[], 0), OK);
+        assert_eq!(fixture.send(1, mode, 54321, &[], &[], 0), OK);
         fixture
     }
 
@@ -62,6 +66,62 @@ impl Fixture {
         assert!(self.next().is_none());
         event
     }
+}
+
+fn dashboard_listing(repository: &str) -> Vec<u8> {
+    let mut body = Vec::new();
+    body.extend(1u128.to_be_bytes());
+    body.extend(1u64.to_be_bytes());
+    body.extend([2, 50, u8::from(!repository.is_empty())]);
+    if !repository.is_empty() {
+        body.extend((repository.len() as u16).to_be_bytes());
+        body.extend(repository.as_bytes());
+    }
+    body
+}
+
+#[test]
+fn dashboard_http_200_limit_keeps_graphql_deadline_and_resumes_at_eligibility() {
+    let fixture = Fixture::with_mode(1);
+    let body = dashboard_listing("fixture/project");
+    assert_eq!(fixture.send(1, 0, 54321, &[], &[], 0), INVALID);
+    assert_eq!(fixture.send(5, 1, 0, &[], &[], 0), INVALID);
+    assert_eq!(fixture.send(11, 1, 0, &[], &body, 0), OK);
+    let (attempt, payload) = fixture.next().unwrap();
+    assert_eq!((attempt.tag, attempt.code), (1, 3));
+    assert_eq!(&payload[..attempt.value as usize], b"/graphql");
+    assert_eq!(fixture.send(11, 2, 0, &[], &body, 0), FULL);
+    let limit = br#"{"errors":[{"extensions":{"code":"rate_limited"}}]}"#;
+    let headers = b"x-ratelimit-resource:graphql\nx-ratelimit-reset:10006\n";
+    assert_eq!(fixture.send(7, attempt.token, 200, headers, limit, 0), OK);
+    let result = fixture.next().unwrap().0;
+    assert_eq!((result.tag, result.code, result.value), (3, 11, 10_006_000));
+    assert_eq!(fixture.send(11, 2, 0, &[], &body, 5_999), OK);
+    let result = fixture.next().unwrap().0;
+    assert_eq!((result.tag, result.code, result.value), (3, 11, 10_006_000));
+    assert_eq!(fixture.state().attempts, 1);
+    assert_eq!(fixture.send(11, 3, 0, &[], &dashboard_listing(""), 5_999), OK);
+    let (empty, payload) = fixture.next().unwrap();
+    assert_eq!((empty.tag, empty.code), (3, 0));
+    assert_eq!(payload, [0; 4]);
+    assert_eq!(fixture.send(11, 4, 0, &[], &body, 6_000), OK);
+    assert_eq!(fixture.next().unwrap().0.tag, 1);
+    assert_eq!(fixture.state().attempts, 2);
+}
+
+#[test]
+fn graphql_explicit_secondary_markers_win_and_row_permission_passes_through() {
+    let classify = |data: &[u8]| http::response(200, ReadKind::GraphQl, &[], data, 0, 0)
+        .unwrap().rate_limit.map(|limit| limit.kind);
+    assert_eq!(classify(br#"{"errors":[{"type":"RaTe_LiMiTeD"}]}"#), Some(LimitKind::Primary));
+    assert_eq!(
+        classify(br#"{"errors":[{"type":"RATE_LIMITED"},{"extensions":{"type":"secondary_rate_limited"}}]}"#),
+        Some(LimitKind::Secondary)
+    );
+    assert_eq!(
+        classify(br#"{"errors":[{"type":"FORBIDDEN","message":"Row restricted","path":["search","nodes",1]}]}"#),
+        None
+    );
 }
 
 impl Drop for Fixture {

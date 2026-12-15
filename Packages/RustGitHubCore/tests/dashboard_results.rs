@@ -167,6 +167,22 @@ fn resolves_only_the_entire_current_reference_and_keeps_same_head_ids() {
 }
 
 #[test]
+fn a_rejected_snapshot_preserves_the_previous_revision_and_identifier_sequence() {
+    let mut catalog = catalog();
+    let previous = issue(&mut catalog, INITIAL, ListingCategory::Authored, HEAD);
+    let mut replacement = start(&mut catalog, INITIAL, ListingCategory::Authored);
+    replacement.accept_page(page(&[row("fixture/project", 1, OTHER_HEAD)], &[])).unwrap();
+    assert_eq!(
+        catalog.publish_checked(replacement, |_| Err(CatalogError::Capacity)),
+        Err(CatalogError::Capacity)
+    );
+    assert_eq!(catalog.resolve(INITIAL, &previous), Ok(&previous));
+    let next = issue(&mut catalog, INITIAL, ListingCategory::Authored, OTHER_HEAD);
+    assert_eq!(next.id, previous.id + 1);
+    assert_eq!(catalog.resolve(INITIAL, &previous), Err(CatalogError::StaleReference));
+}
+
+#[test]
 fn account_configuration_and_replacement_helper_fence_references_and_publication() {
     let mut catalog = catalog();
     let old = issue(&mut catalog, INITIAL, ListingCategory::Authored, HEAD);

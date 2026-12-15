@@ -58,9 +58,11 @@ actor BackendXPCState {
     private var signedIn = false
     private let runtime: any BackendXPCFeatureRuntime
 #if RUST_BACKEND_BRIDGE
+    private enum FixtureMode { case swift, user, dashboard }
     private var rustFixture: RustBackendFixture?
     private var rustOAuthPeer: (id: UUID, session: XPCServiceSession)?
-    private var selectedRustFixture: Bool?
+    private var fixtureMode: FixtureMode?
+    private var usesRustFixture: Bool { fixtureMode == .user || fixtureMode == .dashboard }
     private var swiftFixtureEntries: UInt64 = 0
 #endif
     private let historyLimit: Int
@@ -126,7 +128,8 @@ actor BackendXPCState {
     }
 
     func install(
-        _ installation: XPCSessionMaterial.Installation, on session: XPCServiceSession, connection: UUID
+        _ installation: XPCSessionMaterial.Installation, on session: XPCServiceSession, connection: UUID,
+        dashboard: Bool = false
     ) async -> Bool {
         let account = installation.generation
         let credential = BackendXPCSessionContext(session: session, account: account)
@@ -138,13 +141,15 @@ actor BackendXPCState {
               }) else { return false }
 #if RUST_BACKEND_BRIDGE
         let accepted = try? session.withCurrentFixtureSession(generation: account) { material in
-            let wantsRust = material.rustFixtureEndpoint != nil
-            guard selectedRustFixture == nil || selectedRustFixture == wantsRust else { return false }
+            let mode: FixtureMode = material.rustFixtureEndpoint == nil ? .swift : dashboard ? .dashboard : .user
+            guard (!dashboard || mode == .dashboard), fixtureMode == nil || fixtureMode == mode else { return false }
             if let endpoint = material.rustFixtureEndpoint {
-                guard rustFixture?.install(connection: connection, account: account, session: session, endpoint: endpoint) == true
+                guard rustFixture?.install(
+                    connection: connection, account: account, session: session, endpoint: endpoint, dashboard: dashboard
+                ) == true
                 else { return false }
             }
-            selectedRustFixture = wantsRust
+            fixtureMode = mode
             return true
         }
         guard accepted == true else {
@@ -161,7 +166,7 @@ actor BackendXPCState {
         let previous = generation.account
         replaceAccountGeneration(account: account, signedIn: true)
 #if RUST_BACKEND_BRIDGE
-        if selectedRustFixture == true { return (try? checkConnection(connection)) != nil }
+        if usesRustFixture { return (try? checkConnection(connection)) != nil }
 #endif
         if previous != account { await runtime.retireAccount(previous) }
         return (try? checkConnection(connection)) != nil
@@ -319,7 +324,7 @@ actor BackendXPCState {
               generation.account == credential.account else { return }
         rejectedAccount = credential.account
 #if RUST_BACKEND_BRIDGE
-        if selectedRustFixture == true {
+        if usesRustFixture {
             rustFixture?.detach(connection: installedConnection.id, rejected: true)
             detach(installedConnection.id)
             replaceAccountGeneration(account: credential.account)
@@ -419,7 +424,7 @@ actor BackendXPCState {
 
     func dispatch(_ request: BackendXPCRequest, connection: UUID) async -> BackendXPCResult {
 #if RUST_BACKEND_BRIDGE
-        if selectedRustFixture == true {
+        if usesRustFixture {
             swiftFixtureEntries += 1
             return .failed(.unavailable)
         }
@@ -475,7 +480,7 @@ actor BackendXPCState {
                 guard expected == generation else { return .failed(.staleGeneration) }
                 guard signedIn else { return .failed(.signedOut) }
                 return try await perform(request, connection: connection, generation: expected)
-            case .retireAccount, .readTransferChunk, .rustFixtureRead, .rustFixtureAudit, .rustOAuth:
+            case .retireAccount, .readTransferChunk, .rustFixtureRead, .rustFixtureAudit, .rustOAuth, .rustDashboard:
                 return .failed(.invalidMessage)
             }
         } catch let failure as BackendXPCFailure {
@@ -488,13 +493,13 @@ actor BackendXPCState {
 #if RUST_BACKEND_BRIDGE
     func prepareRustOAuthFixture(_ id: UUID, session: XPCServiceSession) -> Bool {
         guard requiresSessionInstallation, connections[id] != nil,
-              installedConnection == nil, rustOAuthPeer == nil else { return false }
+              installedConnection == nil, rustOAuthPeer == nil, !usesRustFixture else { return false }
         rustOAuthPeer = (id, session)
         return true
     }
 
-    func prepareRustFixture() -> Bool {
-        guard selectedRustFixture != false else { return false }
+    func prepareRustFixture(dashboard: Bool) -> Bool {
+        guard fixtureMode == nil || fixtureMode == (dashboard ? .dashboard : .user) else { return false }
         if rustFixture == nil {
             rustFixture = RustBackendFixture(
                 incarnation: incarnation,
@@ -515,9 +520,9 @@ actor BackendXPCState {
         rustFixture?.wake(id)
     }
 
-    func dispatchRustFixture(_ request: BackendXPCRequest, connection: UUID) async -> BackendXPCResult {
+    func dispatchRustFixture(_ request: BackendXPCRequest, connection: UUID, dashboard: Bool) async -> BackendXPCResult {
         guard let sequence = connections[connection] else { return .failed(.disconnected) }
-        guard selectedRustFixture == true, let rustFixture else { return .failed(.signedOut) }
+        guard fixtureMode == (dashboard ? .dashboard : .user), let rustFixture else { return .failed(.signedOut) }
         if case .retireAccount(let account) = request.operation {
             if account == generation.account {
                 if let installedConnection { detach(installedConnection.id) }
@@ -542,6 +547,20 @@ actor BackendXPCState {
         case .rustFixtureAudit(let account):
             guard account == generation.account else { return .failed(.staleGeneration) }
             return rustFixture.audit(swiftEntries: swiftFixtureEntries)
+        case .rustDashboard(let operation):
+            guard let installedConnection else { return .failed(.signedOut) }
+            if case .audit(let account) = operation {
+                guard account == generation.account else { return .failed(.staleGeneration) }
+                return rustFixture.audit(swiftEntries: swiftFixtureEntries, dashboard: true)
+            }
+            let key = RequestKey(connection: connection, request: request.id)
+            guard !consumeCancellation(key) else { return .failed(.cancelled) }
+            let current = generation
+            let result = await withCheckedContinuation { reply in
+                rustFixture.submitDashboard(operation, generation: current, request: request.id, connection: connection, reply: reply)
+            }
+            if case .failed(.signedOut) = result { await reject(installedConnection.credential) }
+            return result
         case .cancel(let request):
             if !rustFixture.cancel(request: request, connection: connection) {
                 recordPendingCancellation(request, connection: connection)
