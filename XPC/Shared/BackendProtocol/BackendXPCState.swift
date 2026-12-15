@@ -157,9 +157,7 @@ actor BackendXPCState {
 
     func install(
         _ installation: XPCSessionMaterial.Installation, on session: XPCServiceSession, connection: UUID,
-        dashboard: Bool = false, settings: Bool = false, viewerFiles: Bool = false, dashboardActions: Bool = false,
-        viewerActions: Bool = false, actionsLogs: Bool = false, viewerConversation: Bool = false, dashboardDetails: Bool = false,
-        viewerFreshReads: Bool = false, scheduler: Bool = false, actionsWrites: Bool = false, viewerWrites: Bool = false
+        capabilities: Set<BackendXPCCapability> = []
     ) async -> Bool {
         let account = installation.generation
         let credential = BackendXPCSessionContext(session: session, account: account)
@@ -170,19 +168,19 @@ actor BackendXPCState {
                   await self?.reject(BackendXPCSessionContext(session: session, account: account))
               }) else { return false }
 #if RUST_BACKEND_BRIDGE
-        let selected = rustFixtureMode(dashboard: dashboard, settings: settings, viewerFiles: viewerFiles,
-                                       dashboardActions: dashboardActions, viewerActions: viewerActions,
-                                       viewerConversation: viewerConversation, scheduler: scheduler)
+        let selected = rustFixtureMode(capabilities)
         let accepted = try? session.withCurrentFixtureSession(generation: account) { material in
             let mode: FixtureMode = material.rustFixtureEndpoint == nil ? .swift : selected
             guard (selected == .user || mode == selected), fixtureMode == nil || fixtureMode == mode else { return false }
             if let endpoint = material.rustFixtureEndpoint {
                 guard rustFixture?.install(
                     connection: connection, account: account, session: session, endpoint: endpoint,
-                    dashboard: dashboard || viewerFiles, settings: settings, viewerFiles: viewerFiles,
-                    dashboardActions: dashboardActions, viewerActions: viewerActions, actionsLogs: actionsLogs,
-                    viewerConversation: viewerConversation, dashboardDetails: dashboardDetails,
-                    viewerFreshReads: viewerFreshReads, scheduler: scheduler, actionsWrites: actionsWrites, viewerWrites: viewerWrites
+                    dashboard: selected == .dashboard || selected == .viewerFiles, settings: selected == .settings,
+                    viewerFiles: selected == .viewerFiles, dashboardActions: selected == .dashboardActions,
+                    viewerActions: selected == .viewerActions, actionsLogs: capabilities.contains(.rustActionsLogPreviewFixture),
+                    viewerConversation: selected == .viewerConversation, dashboardDetails: capabilities.contains(.rustDashboardDetailsFixture),
+                    viewerFreshReads: capabilities.contains(.rustViewerFreshReadsFixture), scheduler: selected == .scheduler,
+                    actionsWrites: capabilities.contains(.rustActionsWritesFixture), viewerWrites: capabilities.contains(.rustViewerWritesFixture)
                 ) == true
                 else { return false }
             }
@@ -554,27 +552,21 @@ actor BackendXPCState {
         return true
     }
 
-    private func rustFixtureMode(
-        dashboard: Bool, settings: Bool, viewerFiles: Bool, dashboardActions: Bool, viewerActions: Bool, viewerConversation: Bool,
-        scheduler: Bool
-    ) -> FixtureMode {
-        if scheduler { return .scheduler }
-        if viewerConversation { return .viewerConversation }
-        if viewerActions { return .viewerActions }
-        if dashboardActions { return .dashboardActions }
-        if viewerFiles { return .viewerFiles }
-        if settings { return .settings }
-        return dashboard ? .dashboard : .user
+    private func rustFixtureMode(_ capabilities: Set<BackendXPCCapability>) -> FixtureMode {
+        if capabilities.contains(.rustSchedulerFixture) { return .scheduler }
+        if capabilities.contains(.rustViewerConversationFixture) { return .viewerConversation }
+        if capabilities.contains(.rustViewerActionsFixture) { return .viewerActions }
+        if capabilities.contains(.rustDashboardActionsFixture) { return .dashboardActions }
+        if capabilities.contains(.rustViewerFilesFixture) { return .viewerFiles }
+        if capabilities.contains(.rustSettingsFixture) { return .settings }
+        return capabilities.contains(.rustDashboardFixture) ? .dashboard : .user
     }
 
-    func prepareRustFixture(
-        dashboard: Bool, settings: Bool = false, viewerFiles: Bool = false, dashboardActions: Bool = false,
-        viewerActions: Bool = false, viewerConversation: Bool = false, scheduler: Bool = false
-    ) -> Bool {
-        let selected = rustFixtureMode(dashboard: dashboard, settings: settings, viewerFiles: viewerFiles,
-                                       dashboardActions: dashboardActions, viewerActions: viewerActions,
-                                       viewerConversation: viewerConversation, scheduler: scheduler)
-        if (dashboardActions || viewerActions || viewerConversation || scheduler) && !requiresSessionInstallation { return false }
+    func prepareRustFixture(_ capability: BackendXPCCapability) -> Bool {
+        let selected = rustFixtureMode([capability])
+        if !requiresSessionInstallation, [.dashboardActions, .viewerActions, .viewerConversation, .scheduler].contains(selected) {
+            return false
+        }
         guard fixtureMode == nil || fixtureMode == selected else { return false }
         if rustFixture == nil {
             rustFixture = RustBackendFixture(
@@ -598,18 +590,20 @@ actor BackendXPCState {
     }
 
     func dispatchRustFixture(
-        _ request: BackendXPCRequest, connection: UUID, dashboard: Bool, settings: Bool = false,
-        viewerFiles: Bool = false, dashboardActions: Bool = false, viewerActions: Bool = false, actionsLogs: Bool = false,
-        viewerConversation: Bool = false, dashboardDetails: Bool = false,
-        viewerFreshReads: Bool = false, scheduler: Bool = false, actionsWrites: Bool = false, viewerWrites: Bool = false
+        _ request: BackendXPCRequest, connection: UUID, capabilities: Set<BackendXPCCapability>
     ) async -> BackendXPCResult {
         guard let sequence = connections[connection] else { return .failed(.disconnected) }
-        let selected = rustFixtureMode(dashboard: dashboard, settings: settings, viewerFiles: viewerFiles,
-                                       dashboardActions: dashboardActions, viewerActions: viewerActions,
-                                       viewerConversation: viewerConversation, scheduler: scheduler)
+        let selected = rustFixtureMode(capabilities)
         guard fixtureMode == selected, let rustFixture else { return .failed(.signedOut) }
-        let viewerFixture = viewerFiles || viewerActions || viewerConversation
-        let usesDashboardLifecycle = dashboard || dashboardActions || viewerFixture || scheduler
+        let settings = selected == .settings
+        let dashboardActions = selected == .dashboardActions
+        let viewerActions = selected == .viewerActions
+        let viewerConversation = selected == .viewerConversation
+        let scheduler = selected == .scheduler
+        let viewerFixture = selected == .viewerFiles || viewerActions || viewerConversation
+        let usesDashboardLifecycle = selected == .dashboard || dashboardActions || viewerFixture || scheduler
+        let actionsWrites = capabilities.contains(.rustActionsWritesFixture)
+        let viewerWrites = capabilities.contains(.rustViewerWritesFixture)
         if case .retireAccount(let account) = request.operation {
             if account == generation.account {
                 if let installedConnection { detach(installedConnection.id) }
@@ -628,9 +622,10 @@ actor BackendXPCState {
         case .write(.actionsFeature(.rerunFailedJobs), let expected), .read(.actionsFeature(.confirmRetry), let expected):
             guard actionsWrites, dashboardActions || viewerActions else { return .failed(.unavailable) }
             return await dispatchRustActionsWrite(request, generation: expected, connection: connection)
-        case .read(.dashboard(let read), let expected) where dashboardActions && dashboardDetails:
+        case .read(.dashboard(let read), let expected) where dashboardActions && capabilities.contains(.rustDashboardDetailsFixture):
             return await readRustDashboardDetails(read, expected: expected, request: request.id, connection: connection)
-        case .read(.actionsFeature(.jobLog(let selection)), let expected) where actionsLogs && (dashboardActions || viewerActions):
+        case .read(.actionsFeature(.jobLog(let selection)), let expected)
+            where capabilities.contains(.rustActionsLogPreviewFixture) && (dashboardActions || viewerActions):
             return await readRustActionsLog(
                 selection, expected: expected, request: request.id, connection: connection, viewer: viewerActions
             )
@@ -654,6 +649,7 @@ actor BackendXPCState {
                 return .subscribed(try subscribe(.pullRequest(address), after: after, key: key))
             } catch { return .failed(error as? BackendXPCFailure ?? .unavailable) }
         case .read(.viewer(let operation), let expected) where viewerFixture:
+            let viewerFreshReads = capabilities.contains(.rustViewerFreshReadsFixture)
             switch operation.operation {
             case .fileViewed, .comment:
                 guard viewerConversation, viewerFreshReads else { return .failed(.unavailable) }

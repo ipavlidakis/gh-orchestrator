@@ -4,6 +4,7 @@
 
 - 2026-12-15. The owner authorized development toward full parity under [#93](https://github.com/ipavlidakis/gh-orchestrator/issues/93). Keep the Rust backend restart-selectable in opted-in development builds during migration. Swift XPC is the primary behavioral and performance reference. Swift in-process is the secondary reference and the existing default and rollback path. A default change and release publication each require an owner decision. [Swift backend history](PLAN-backend.md)
 - 2026-12-15. Rust owns authenticated backend behavior and the OAuth network flow. Swift retains the signed Mach endpoint, versioned app wire, Keychain, browser/UI, settings persistence, native notification delivery and Apple framework adapters such as URLSession. One selected backend owns authenticated requests, cache and throttle policy, schedules and mutations. Keep the existing app-side anonymous updater, including public release and asset fetches, update scheduling, verification and installation. Its transport and rate state stay independent of the authenticated backend.
+- 2026-12-16. Use the same negotiated capability set for sealed session installation and request dispatch. Keep the isolated fixture modes available as controls. Introduce full runtime selection separately after its authenticated and signed-out routes have a single owner.
 
 ## Reference and scope
 
@@ -81,3 +82,12 @@ The linked issue dependencies govern work order. Each implementation ticket owns
 - scope: Helper-only signed loopback `GET /user` through the merged Rust coordinator, with internal C ABI v1, negotiated fixture capability before credentials, exact physical lease checks and bounded host effects. Keep full Rust runtime selection unavailable.
 - verification: Five Rust Release ABI tests and 37 Swift-only hosted tests passed. The signed opt-in fixture proved private negotiation, Rust execution and HTTP attempts, retained conditional validation and throttling across same-account reconnect, old lease and rotation fences, and replacement with Swift XPC. The Swift fallback guard's negative control and four separately resigned client/helper denials passed. Strict signatures, both executable slices and macOS 15.0 deployment were inspected. Native execution was macOS 27.2.1 arm64.
 - handoff: This fixture supports only synthetic loopback `GET /user`. Keep the full-runtime capability unavailable while later tickets add their signed operations and conformance evidence. Lead owns review and merge.
+
+### #105 Integrate and verify the full signed Rust backend
+
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
+- base: `e6d0026601069d54e2cf1f44c029bc55d9fdfcc7` / `48c086c285855f11570ee3ed7b1d93ab729a7cf4`.
+- first slice: Carry the signed peer's negotiated capabilities through installation and dispatch so they share the same mode selection. Use the existing Swift and exclusive Rust fixtures to verify admission and rejection before composing the integrated route.
+- first slice verification: Both Swift compilation configurations parsed, and the isolated Developer ID build passed the nine signed bridge tests and four signing denial variants on macOS arm64. The build used the verified #104 Rust archive with byte-identical Rust source trees and excluded the local OAuth configuration. AI Butler run `other-9931177f2311e1ba` holds the candidate patch, build log, result bundle and `rust-bridge.rKfBxnPa` traces. No timed comparison has started.
+- remaining acceptance: Compose the authenticated and pre-auth Rust routes behind explicit restart selection, verify the traced matrix and independent updater, and run signed restart rollback. Time the first integrated run before setting the formal benchmark window.
