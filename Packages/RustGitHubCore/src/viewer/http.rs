@@ -377,7 +377,7 @@ pub(crate) fn matches_pull_request(variables: &Value, address: &DashboardAddress
         && variables.get("number").and_then(swift_integer) == Some(address.number)
 }
 
-pub(super) fn field<'a, T>(
+pub(crate) fn field<'a, T>(
     object: &'a Value,
     name: &'static str,
     decode: impl FnOnce(&'a Value) -> Option<T>,
@@ -388,7 +388,7 @@ pub(super) fn field<'a, T>(
         .ok_or(ViewerFilesError::InvalidField(name))
 }
 
-pub(super) fn optional<'a, T>(
+pub(crate) fn optional<'a, T>(
     object: &'a Value,
     name: &'static str,
     decode: impl FnOnce(&'a Value) -> Option<T>,
@@ -401,10 +401,10 @@ pub(super) fn optional<'a, T>(
     }
 }
 
-pub(super) fn object(value: &Value) -> Option<&Value> {
+pub(crate) fn object(value: &Value) -> Option<&Value> {
     value.as_object().map(|_| value)
 }
 
-pub(super) fn string(value: &Value) -> Option<String> {
+pub(crate) fn string(value: &Value) -> Option<String> {
     value.as_str().map(str::to_owned)
 }

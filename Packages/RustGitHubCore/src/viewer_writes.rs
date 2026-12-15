@@ -6,6 +6,7 @@ mod conversation;
 mod lifecycle;
 mod line_comment;
 mod merge;
+mod review;
 mod reviewers;
 mod summary;
 mod text;
@@ -38,6 +39,11 @@ pub use merge::{
     MergeAction, MergeAdmission, MergeCommand, MergeDispatch, MergeFailure, MergeMutation,
     MergeNext, MergeOutcome, MergePreflight, MergeReadback, MergeSubmission, MergeUpdate,
 };
+pub use review::{
+    ReviewAdmission, ReviewAnnotation, ReviewAnnotationsRead, ReviewCommand, ReviewConfirmation,
+    ReviewConfirmationNext, ReviewEvent, ReviewFailure, ReviewOutcome, ReviewPreflight,
+    ReviewRecentRead, ReviewRequest, ReviewSubmission,
+};
 pub use reviewers::{
     ReviewersAdmission, ReviewersCommand, ReviewersDispatch, ReviewersFailure, ReviewersOutcome,
     ReviewersPreflight, ReviewersSubmission, ReviewersUpdate,
@@ -55,7 +61,7 @@ use crate::reads::{
     ReadScope, Response, Subscription, Transport, TransportFailure,
 };
 use crate::viewer::{DiffRevision, ViewerEndpoints, ViewerError, ViewerReads};
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 
 const PREFLIGHT: &str = "pullRequestDiffWritePreflight";
 const MUTATION: &str = "setPullRequestFileViewed";
@@ -64,10 +70,24 @@ const RESPONSE_LIMIT: usize = 4 * 1024 * 1024;
 const WRITE_LIMIT: usize = 16_384;
 
 fn is_blank(value: &str) -> bool {
+    value.chars().all(is_swift_whitespace)
+}
+
+fn is_swift_whitespace(character: char) -> bool {
     // Foundation's whitespaceAndNewlineCharacterSet also includes U+200B.
-    value
-        .chars()
-        .all(|character| character.is_whitespace() || character == '\u{200b}')
+    character.is_whitespace() || character == '\u{200b}'
+}
+
+fn mutation_uuid(value: u128) -> String {
+    let hex = format!("{value:032X}");
+    [
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..],
+    ]
+    .join("-")
 }
 
 /// A mark or unmark command carrying the immutable private wire ID and the
@@ -95,6 +115,7 @@ pub type FileViewedScope<'a> = ViewerWriteScope<'a>;
 pub struct ViewerWrites {
     generation: DashboardGeneration,
     commands: HashSet<u128>,
+    review_receipts: VecDeque<review::Receipt>,
 }
 
 pub type FileViewedWrites = ViewerWrites;
@@ -244,6 +265,7 @@ impl ViewerWrites {
         Self {
             generation,
             commands: HashSet::new(),
+            review_receipts: VecDeque::new(),
         }
     }
 

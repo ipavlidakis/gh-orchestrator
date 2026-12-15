@@ -9,7 +9,7 @@ mod patches;
 pub use checks::{
     ViewerCheck, ViewerCheckApp, ViewerCheckPage, ViewerCheckSuite, ViewerChecksAuthority,
 };
-pub(crate) use conversation::decode_comment;
+pub(crate) use conversation::decode_activity;
 pub(crate) use conversation::{LIFECYCLE_FIELDS, decode_lifecycle};
 pub(crate) use conversation::{
     SUMMARY_FIELDS, auto_merge_method, decode_review_requests, decode_summary,
@@ -24,13 +24,15 @@ pub use conversation::{
     ViewerReviewer, ViewerSummary, ViewerThreadReference,
 };
 pub(crate) use conversation::{ViewerConversationSubject, decode_reactions, decode_threads};
+pub(crate) use conversation::{comment_fields, decode_comment};
 pub use files::{ChangedFile, FILE_LIMIT, FILE_PAGE_SIZE, FileCatalog, FileCatalogPage};
 pub use http::{
     ViewerEndpoints, ViewerFilesEndpoints, ViewerFilesError, ViewerFilesSubscription,
     ViewerReadError,
 };
 pub(crate) use http::{
-    graphql_data, matches_graphql_variables, matches_pull_request, pull_request,
+    field, graphql_data, matches_graphql_variables, matches_pull_request, object, optional,
+    pull_request, string,
 };
 pub use patches::{FilePatch, PATCH_BYTE_LIMIT, PATCH_PAGE_LIMIT, PatchPage};
 

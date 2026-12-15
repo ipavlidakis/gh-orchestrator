@@ -8,8 +8,9 @@ mod threads;
 mod viewed;
 
 pub use activity::ViewerActivity;
-pub(crate) use comment::decode_comment;
+pub(crate) use activity::decode_activity;
 pub use comment::{ViewerComment, ViewerCommentKind, ViewerCommentTarget, ViewerCommentVersion};
+pub(crate) use comment::{comment_fields, decode_comment};
 pub(crate) use lifecycle::{FIELDS as LIFECYCLE_FIELDS, decode as decode_lifecycle};
 pub use lifecycle::{ViewerLifecycleState, ViewerLifecycleStatus};
 pub(crate) use reaction::decode_reactions;
@@ -132,6 +133,7 @@ pub(super) struct Conversation {
     subjects: BTreeMap<String, ViewerConversationSubject>,
     reviewer_search: Option<reviewers::Search>,
     summary_node: Option<String>,
+    summary_revision: Option<DiffRevision>,
 }
 
 impl Conversation {
@@ -184,6 +186,14 @@ impl ViewerReads {
 
     pub(crate) fn remove_conversation_comment(&mut self, id: &str) {
         self.conversation_reads.subjects.remove(id);
+    }
+
+    pub(crate) fn record_conversation_review(&mut self, id: &str) {
+        if !id.is_empty() {
+            self.conversation_reads
+                .subjects
+                .insert(id.to_owned(), ViewerConversationSubject::Review);
+        }
     }
 
     /// Admits only the requested Conversation operation on the viewer's pinned lease.
@@ -322,6 +332,10 @@ impl ViewerReads {
             .filter(|id| !id.is_empty())
     }
 
+    pub(crate) fn loaded_summary_revision(&self) -> Option<&DiffRevision> {
+        self.conversation_reads.summary_revision.as_ref()
+    }
+
     fn register_fresh_read(
         &mut self,
         key: ReadKey,
@@ -421,6 +435,16 @@ impl ViewerReads {
                 let summary = pull_request(&bytes, |pr| summary::decode(pr, fields))?;
                 self.conversation_reads.summary_node =
                     summary.id.clone().filter(|id| !id.is_empty());
+                self.conversation_reads.summary_revision = summary
+                    .id
+                    .as_ref()
+                    .zip(summary.base_ref_oid.as_ref())
+                    .zip(summary.head_ref_oid.as_ref())
+                    .map(|((id, base), head)| DiffRevision {
+                        id: id.clone(),
+                        base: base.clone(),
+                        head: head.clone(),
+                    });
                 Ok(ViewerConversationResult::Summary(Box::new(summary)))
             }
             ReadKey::Activity => {
@@ -429,11 +453,7 @@ impl ViewerReads {
                 for node in &page.nodes {
                     match node.kind.as_str() {
                         "IssueComment" => self.record_conversation_comment(&node.id, None),
-                        "PullRequestReview" if !node.id.is_empty() => {
-                            self.conversation_reads
-                                .subjects
-                                .insert(node.id.clone(), ViewerConversationSubject::Review);
-                        }
+                        "PullRequestReview" => self.record_conversation_review(&node.id),
                         _ => {}
                     }
                 }

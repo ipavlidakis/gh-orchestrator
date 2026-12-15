@@ -35,6 +35,8 @@ mod lifecycle;
 mod line_comment;
 #[path = "viewer_writes/merge.rs"]
 mod merge;
+#[path = "viewer_writes/review.rs"]
+mod review;
 #[path = "viewer_writes/reviewers.rs"]
 mod reviewers;
 #[path = "viewer_writes/text.rs"]
