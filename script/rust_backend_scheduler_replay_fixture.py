@@ -85,6 +85,13 @@ SCENARIOS = {
         ("dashboard", "notifications"),
         (),
     ),
+    "restart": (
+        ("dashboard", "notifications"),
+        ("dashboard", "notifications"),
+        ("dashboard", "notifications"),
+        ("dashboard", "notifications"),
+        (),
+    ),
 }
 
 
@@ -94,6 +101,7 @@ def representation(scenario, phase, kind):
             "overflow": (ROSTER_LIMIT, (0, 1, ROSTER_LIMIT)),
             "epoch": (4, (0, 1, 2, 3, 4)),
             "isolation": (4, (0, 1, 0, 1, 2)),
+            "restart": (4, (0, 1, 2, 3)),
         }[scenario]
         return roster(size, approvals[phase])
     return fixture_bytes({"authored": "global-authored", "dashboard": "review-checks"}.get(kind, kind))

@@ -117,7 +117,7 @@ struct BundledRustBackendFixtureTests {
         }
 
         // Stop only the verified helper embedded in this hosted test's isolated app.
-        try stopFixtureHelper(pid)
+        try Self.stopFixtureHelper(pid)
         await #expect(throws: (any Error).self) { try await rejectedAccount.channel.hello(Data()) }
         let fresh = try await Connection.connect(identity: identity, rust: false)
         #expect(fresh.peer.incarnation != replacement.peer.incarnation)
@@ -142,7 +142,9 @@ struct BundledRustBackendFixtureTests {
         await rejectedAccount.client.shutdown()
     }
 
-    private func stopFixtureHelper(_ pid: Int32) throws {
+    /// Call with the PID of a peer verified by the signed fixture handshake.
+    static func stopFixtureHelper(_ pid: Int32) throws {
+        try #require(pid > 0 && pid != ProcessInfo.processInfo.processIdentifier)
         let expected = Bundle.main.bundleURL
             .appending(path: "Contents/XPCServices/GHOrchestratorXPC.xpc/Contents/MacOS/GHOrchestratorXPC")
             .resolvingSymlinksInPath()

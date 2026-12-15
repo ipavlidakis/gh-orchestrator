@@ -1,6 +1,7 @@
 #if RUST_BACKEND_BRIDGE_TESTS
 import Foundation
 import GHOrchestratorCore
+import struct GHOrchestratorCore.GitHubSession
 import Testing
 @testable import GHOrchestrator
 
@@ -29,6 +30,7 @@ struct BundledRustSchedulerReplayFixtureTests {
                     case .overflow: try await notificationOverflow(fixture)
                     case .epoch: try await notificationEpoch(fixture)
                     case .isolation: try await notificationIsolation(fixture)
+                    case .restart: try await notificationRestart(fixture)
                     }
                     try await fixture.control("finish")
                 } catch {
@@ -223,6 +225,137 @@ struct BundledRustSchedulerReplayFixtureTests {
         #expect(try await other.clock().attempts == settled.attempts)
     }
 
+    private func notificationRestart(_ fixture: Fixture) async throws {
+        let saved = GitHubSession(
+            accessToken: XPCSessionMaterial.rustFixtureToken, tokenType: "Bearer", username: "scheduler-restart-fixture"
+        )
+        let store = AppGitHubFixtureCredentialStore(session: saved)
+        let broker = try XPCSessionBroker(
+            credentials: AppGitHubCredentials(store: store), dashboardFixtureEndpoint: fixture.endpoint
+        )
+        let identity = fixture.identity
+        let factory: BackendXPCClient.Factory = { id, onLoss in
+            BackendXPCMachConnection(
+                connection: NSXPCConnection(serviceName: identity.identifier),
+                requirement: identity.requirement,
+                interface: NSXPCInterface(with: BackendXPCServiceWire.self)
+            ) {
+                onLoss()
+                Task { await broker.connectionEnded(id) }
+            }
+        }
+        let client = BackendXPCClient(capabilities: [], requiredCapabilities: Self.capabilities, factory: factory)
+        let app = XPCBackendConnection(broker: broker, dashboardFixtureClient: client, makeChannel: factory)
+        let result: Result<Void, any Error>
+        do {
+            try await exerciseRestart(fixture, app: app, client: client)
+            #expect(try store.loadSession()?.username == saved.username)
+            result = .success(())
+        } catch {
+            result = .failure(error)
+        }
+        await app.disconnect()
+        await broker.shutdown()
+        await client.shutdown()
+        try result.get()
+    }
+
+    private func exerciseRestart(_ fixture: Fixture, app: XPCBackendConnection, client: BackendXPCClient) async throws {
+        let opening = try await app.oauthFixtureStatus()
+        let first = try await installedLease(client, status: opening.status, channel: opening.channel)
+        _ = try await first.clock(at: fixture.offset)
+        let changes = BackendXPCSettingsChanges()
+        let configuration = try change(changes, settings([.approval]))
+        try await app.configure(configuration)
+        changes.acknowledge(configuration.id)
+        _ = try await fixture.settle(first, phase: 0, requests: 2)
+        let oldSubscriber = try await first.subscribe(.notifications)
+        #expect(oldSubscriber.checkpoint.revision == 0)
+        let originalListing = try await first.subscribe(.dashboard(.reviewRequested))
+        _ = try snapshot(originalListing.delivery, at: originalListing.checkpoint)
+
+        try await fixture.phase(1)
+        _ = try await first.clock(at: fixture.offset + 60_000)
+        _ = try await fixture.settle(first, phase: 1, requests: 2)
+        _ = try onlyNotification(try await first.next(oldSubscriber.id, after: oldSubscriber.checkpoint), number: 1)
+
+        let sink = SchedulerFixtureNotificationDelivery()
+        let driver = BackendXPCNotificationDriver(
+            connection: app, settingsChanges: changes, authenticationState: .authenticated(username: "fixture")
+        ) { events, isCurrent in
+            await sink.deliver(events, while: isCurrent)
+        }
+        defer {
+            sink.releaseAuthorization()
+            driver.setAuthenticationState(.signedOut)
+        }
+
+        // The real app subscriber has taken its baseline from the old helper
+        // and is waiting with a live checkpoint when the process loses its history.
+        try await eventually { try await first.clock().notificationWaiting }
+        #expect(sink.posted.isEmpty && sink.authorizationReturns == 0)
+        try await fixture.phase(2)
+        let retiredPID = first.helperPID
+        try #require(opening.channel.isCurrent && opening.channel.physicalConnection.processIdentifier == retiredPID)
+        try BundledRustBackendFixtureTests.stopFixtureHelper(retiredPID)
+        try await eventually { !opening.channel.isCurrent }
+
+        // The same app connection uses its saved synthetic credentials to
+        // provision the replacement and reapply the desired configuration.
+        _ = try await app.requestContext()
+        let restored = try await app.oauthFixtureStatus()
+        let fresh = try await installedLease(client, status: restored.status, channel: restored.channel)
+        try #require(fresh.peer.incarnation != first.peer.incarnation && fresh.helperPID != retiredPID)
+        #expect(restored.receipt.accountGeneration == opening.receipt.accountGeneration)
+        #expect(fresh.account == first.account)
+        let seeded = try await fixture.settle(fresh, phase: 2, requests: 2)
+        #expect(seeded.attempts == 2)
+
+        await #expect(throws: BackendXPCFailure.expiredReference) {
+            try await fresh.next(oldSubscriber.id, after: oldSubscriber.checkpoint)
+        }
+        let quiet = try await fresh.subscribe(.notifications, after: oldSubscriber.checkpoint)
+        #expect(quiet.checkpoint.incarnation == fresh.peer.incarnation && quiet.checkpoint.revision == 0)
+        #expect(try snapshot(quiet.delivery, at: quiet.checkpoint) == .notifications)
+        let reloaded = try await fresh.subscribe(.dashboard(.reviewRequested), after: originalListing.checkpoint)
+        #expect(reloaded.checkpoint.incarnation == fresh.peer.incarnation)
+        guard case .dashboard(let listing) = try snapshot(reloaded.delivery, at: reloaded.checkpoint) else {
+            throw BackendXPCFailure.invalidMessage
+        }
+        #expect(listing.rows.count == 8)
+        try await eventually { try await fresh.clock().notificationWaiting }
+        #expect(sink.posted.isEmpty && sink.authorizationReturns == 0)
+
+        // A current event verifies that the app subscriber and fake delivery
+        // survived the restart. The two approvals in the new seed stay quiet.
+        try await fixture.phase(3)
+        _ = try await fresh.clock(at: 60_000)
+        let current = try await fixture.settle(fresh, phase: 3, requests: 2)
+        try await eventually { sink.posted.count >= 1 }
+        try await fixture.phase(4)
+        #expect(sink.posted.map(\.pullRequestNumber) == [3])
+        #expect(try await fresh.clock().attempts == current.attempts)
+    }
+
+    private func installedLease(
+        _ client: BackendXPCClient, status: BackendXPCSubscription, channel: BackendXPCMachConnection
+    ) async throws -> Lease {
+        let peer = try await client.ready()
+        let actualChannel = try await client.channel(for: peer) as? BackendXPCMachConnection
+        try #require(actualChannel === channel && channel.isCurrent && peer.incarnation == status.checkpoint.incarnation)
+        try #require(peer.capabilities == Self.capabilities)
+        let connection = Connection(client: client, peer: peer, channel: channel)
+        return Lease(connection: connection, account: status.checkpoint.generation.account)
+    }
+
+    private func eventually(_ condition: () async throws -> Bool) async throws {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while try await !condition() {
+            guard ContinuousClock.now < deadline else { throw BackendXPCFailure.unavailable }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
     private func snapshot(_ delivery: BackendXPCDelivery, at checkpoint: BackendXPCCursor) throws -> BackendXPCSnapshot {
         guard case .snapshot(let event) = delivery, event.cursor == checkpoint,
               case .snapshot(let snapshot) = event.update else { throw BackendXPCFailure.invalidMessage }
@@ -263,7 +396,7 @@ struct BundledRustSchedulerReplayFixtureTests {
         changes.acknowledge(configuration.id)
     }
 
-    private enum Scenario: String, CaseIterable { case authored, observed, overflow, epoch, isolation }
+    private enum Scenario: String, CaseIterable { case authored, observed, overflow, epoch, isolation, restart }
     private typealias Connection = BundledRustViewerFilesFixtureTests.Connection
 
     @MainActor
