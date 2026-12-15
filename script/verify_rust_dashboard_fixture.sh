@@ -46,6 +46,6 @@ TEST_RUNNER_CFFIXED_USER_HOME="$run/home" TEST_RUNNER_TMPDIR="$run/tmp" \
 
 # Fail if the fixture configuration was omitted and the suite compiled out.
 xcrun xcresulttool get test-results summary --path "$run/round-trip.xcresult" > "$run/summary.json"
-jq -e '.totalTestCount == 2 and .passedTests == 2' "$run/summary.json" > /dev/null
+jq -e '.totalTestCount == 3 and .passedTests == 3' "$run/summary.json" > /dev/null
 sed -n 's/^DASHBOARD_PARITY //p' "$run/xcodebuild.log" > "$run/rust-dashboard-parity.jsonl"
 "$(dirname "${BASH_SOURCE[0]}")/verify_dashboard_parity.sh" "$run/rust-dashboard-parity.jsonl"

@@ -129,8 +129,6 @@ struct BackendXPCServiceRuntime: BackendXPCFeatureRuntime {
             return try await catalog.snapshot(listing, category: category, generation: generation)
         } catch let error as GitHubAPIClientError {
             throw BackendXPCGitHubFailure.shared(error) ?? .unavailable
-        } catch PullRequestSnapshotServiceError.requestFailed(_, .some(let underlying)) {
-            throw BackendXPCGitHubFailure.shared(underlying) ?? .unavailable
         }
     }
 

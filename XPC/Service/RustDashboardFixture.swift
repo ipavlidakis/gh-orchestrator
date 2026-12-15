@@ -8,9 +8,13 @@ enum RustDashboardFixture {
         try Task.checkCancellation()
         guard let state = gh_rust_dashboard_listing_create() else { throw Failure.unavailable }
         defer { gh_rust_dashboard_listing_destroy(state) }
-        return try await client.loadDashboard(request) { page in
-            try Task.checkCancellation()
-            return try project(page, state: state)
+        do {
+            return try await client.loadDashboard(request) { page in
+                try Task.checkCancellation()
+                return try project(page, state: state)
+            }
+        } catch PullRequestSnapshotServiceError.requestFailed(_, .some(.rateLimited(let limit))) {
+            throw GitHubAPIClientError.rateLimited(limit)
         }
     }
 

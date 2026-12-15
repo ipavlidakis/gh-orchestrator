@@ -77,7 +77,6 @@ actor BackendXPCState {
     private var notificationTimer: Task<Void, Never>?
     private var rejectedAccount: UUID?
     private var notificationRefresh: Task<Void, Never>?
-    private var dashboardSchedulingSuspended = false
     private let sleep: @Sendable (Schedule, Duration) async throws -> Void
 #if DEBUG
     private var dashboardReadGate: (@Sendable () async -> Void)?
@@ -463,7 +462,6 @@ actor BackendXPCState {
             if listingChanged || previous?.configuration.pollInterval != next.pollInterval {
                 dashboardTimer?.cancel()
                 dashboardTimer = nil
-                dashboardSchedulingSuspended = false
                 let retired = listingChanged ? advanceFeatureGeneration() : nil
                 dashboard = (retired, generation)
             } else {
@@ -539,7 +537,7 @@ actor BackendXPCState {
     private func tick(_ schedule: Schedule, generation expected: BackendXPCGeneration) {
         switch schedule {
         case .dashboard:
-            guard !Task.isCancelled, expected == generation, !dashboardSchedulingSuspended,
+            guard !Task.isCancelled, expected == generation,
                   let configuration, refreshing[configuration.category] == nil else { return }
             if interruptedDashboard == nil {
                 Task { await refreshConfiguredDashboard(generation: expected) }
@@ -573,8 +571,7 @@ actor BackendXPCState {
     private func scheduleInterruptedDashboard() {
         guard let interrupted = interruptedDashboard, interrupted.generation == generation,
               let connection = interrupted.configuredConnection, connection == installedConnection?.id,
-              requests[interrupted.owner] == nil, refreshing[interrupted.category] == nil,
-              !dashboardSchedulingSuspended else { return }
+              requests[interrupted.owner] == nil, refreshing[interrupted.category] == nil else { return }
         Task { await refreshConfiguredDashboard(generation: interrupted.generation, interrupted: interrupted.owner) }
     }
 
@@ -754,7 +751,7 @@ actor BackendXPCState {
         } catch is CancellationError {
             throw CancellationError()
         } catch BackendXPCFailure.throttled(let throttle) {
-            if generation == self.generation { dashboardSchedulingSuspended = true }
+            // The read coordinator owns HTTP eligibility. Keep the existing polling cadence.
             return .throttled(lastGood: rows, throttle: throttle)
         } catch let failure as BackendXPCFailure {
             return .stale(lastGood: rows, reason: failure)
