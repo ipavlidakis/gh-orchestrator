@@ -31,13 +31,15 @@ struct BundledRustViewerConversationFixtureTests {
         let account = UUID()
         try await first.install(account, endpoint: endpoint)
 
+        let earlierListings = try await trace(endpoint, at: "dashboard/trace")
+        let files = try await trace(endpoint, at: "viewer/trace")
         let subscription = try await first.configureAndSubscribe(refresh: false)
         let reference = try await first.reference(subscription)
         #expect(reference.address == .init(owner: "fixture", repository: "project", number: 1))
         #expect(reference.generation == subscription.checkpoint.generation && reference.incarnation == first.peer.incarnation)
         let listings = try await trace(endpoint, at: "dashboard/trace")
         let baseline = try await first.audit(account)
-        #expect(listings.count == 2 && baseline.attempts == 2)
+        #expect(listings.count == earlierListings.count + 2 && baseline.attempts == 2)
         await #expect(throws: BackendXPCFailure.expiredReference) {
             try await first.bind(reference, subscription: UUID())
         }
@@ -57,7 +59,7 @@ struct BundledRustViewerConversationFixtureTests {
         try await verifyReviewers(first, reference: reference)
         try await verifyLifecycle(first, reference: reference)
         let steady = try await trace(endpoint)
-        #expect(steady.compactMap(\.operation) == proof.prefix(11).map(\.operation))
+        #expect(steady.compactMap(\.operation) == proof.prefix(12).map(\.operation))
 
         try await control("hold-lifecycle", endpoint)
         let lifecycle = Task { try await first.read(.lifecycleStatus, reference: reference) }
@@ -99,7 +101,7 @@ struct BundledRustViewerConversationFixtureTests {
 
         verifyPinnedTrace(try await trace(endpoint))
         #expect(try await trace(endpoint, at: "dashboard/trace") == listings)
-        #expect(try await trace(endpoint, at: "viewer/trace").isEmpty)
+        #expect(try await trace(endpoint, at: "viewer/trace") == files)
         let audit = try await replacement.audit(account)
         #expect(audit.attempts == baseline.attempts + UInt64(proof.count))
         #expect(audit.entered == audit.terminal && audit.swiftEntries == 0)

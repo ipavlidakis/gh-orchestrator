@@ -9,6 +9,7 @@ enum RustBackendViewerFilesCodec {
         case files
         case checks(BackendXPCAddress)
         case patch(BackendXPCViewerPatchTransfers.Key)
+        case conversation(RustBackendViewerConversationCodec.Reply)
     }
 
     private struct ChecksEnvelope: Decodable {
