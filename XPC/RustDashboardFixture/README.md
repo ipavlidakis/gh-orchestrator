@@ -54,3 +54,23 @@ The verifier creates a private test home, runs the signed bundled Mach fixture, 
 For the native UI, generate with `TUIST_RUST_DASHBOARD_DEV_DIR` and `TUIST_BACKEND_NATIVE_PROBE=1` and use the [existing signed product launcher](../../script/benchmark-native.md#loopback-fixture-for-the-signed-product-probe). The probe uses an in-memory synthetic session and private settings and accepts only the configured loopback fixture. Run both arms from the same signed bundle with `--mode xpc`, setting `GH_ORCHESTRATOR_DASHBOARD_ENGINE=swift` or `rust` before invoking the launcher. Each selected listing request's fixture start record includes `dashboardEngine` and `requestSHA256`. These identify the executed adapter and exact request body digest. The existing peer, dashboard, window, and traffic markers remain available.
 
 Keep the native probe, hosted fixture, and Swift-only builds in separate DerivedData directories. The archive stays outside the bundle. Inspect the signed app and nested helper architectures and minimum macOS versions separately from recording the machine, OS and architecture on which they executed.
+
+## Replay the decoded 100-row fixture
+
+Use the pinned toolchain and source the checkout's artifact environment before running these commands from the repository root.
+
+```bash
+set -euo pipefail
+export DASHBOARD_PARITY_FIXTURE_PATH="$PWD/Packages/GitHubCore/Tests/GitHubCoreTests/Fixtures/DashboardParity"
+replay="$AGENT_RESULTS_DIR/dashboard-replay"
+XPC/RustDashboardFixture/Replay/build.sh "$replay" 2>&1 | tee "${replay}-build.log"
+"$replay/dashboard-replay" > "$replay/timing.csv"
+"$replay/dashboard-replay" heap > "$replay/live-heap.csv"
+DASHBOARD_PARITY_REPORT=1 "$replay/dashboard-replay" | tee "$replay/parity.log"
+sed -n 's/^DASHBOARD_PARITY //p' "$replay/parity.log" > "$replay/parity.jsonl"
+./script/verify_dashboard_parity.sh "$replay/parity.jsonl"
+```
+
+The command-line replay builds with Swift `-O` and Cargo `--release` on the host architecture. Both arms process the same two decoded 50-row pages. Each iteration creates fresh request-local projection state and checks or consumes the selections from both pages. The Swift reference uses the production snapshot mapper, including its intermediate snapshot values. The shared decode sample covers JSON, DTO and replay input construction. It excludes transport and authentication. The benchmark excludes XPC, host-side listing assembly, revision publication and UI. The signed verifier above covers the bundled path.
+
+The CSV records batch totals in nanoseconds. Divide by the iteration count to compare 100-row listings. The unsplit Swift and Rust samples include a shared result checksum and request cleanup, with paired batch order alternating after warmup. The instrumented Rust pass times state creation and destruction, packing including output allocation, the C call including pointer setup, and selection conversion. The unsplit total also accounts for deallocation and harness costs outside the split intervals. `consume_only` and `clock_pair` bound measurement overhead. CPU totals come from process user and system time. The separate heap pass measures net live blocks and bytes. Short-lived allocations and allocator overhead outside that occupancy are outside its scope.
