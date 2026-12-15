@@ -1,6 +1,7 @@
 import Foundation
 import GHOrchestratorCore
 import GitHubCore
+import Synchronization
 import XCTest
 @testable import GHOrchestrator
 
@@ -32,7 +33,7 @@ final class BackendXPCSettingsLifecycleTests: XCTestCase {
         }
     }
 
-    private func makeFixture() throws -> Fixture {
+    private func makeFixture(helloGate: HelloGate? = nil) throws -> Fixture {
         let transport = ScopedHTTP()
         let diagnostics = BackendXPCDiagnosticRecorder()
         let incarnation = UUID()
@@ -43,10 +44,12 @@ final class BackendXPCSettingsLifecycleTests: XCTestCase {
             sleep: { schedule, duration in try await clocks.sleep(schedule, duration: duration) }
         )
         diagnostics.bind(service)
-        let identifier = try XCTUnwrap(Bundle.main.bundleIdentifier)
-        let team = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "XPCSigningTeamIdentifier") as? String)
-        let requirement = "anchor apple generic and identifier \"\(identifier)\" and certificate leaf[subject.OU] = \"\(team)\""
-        let listener = BackendXPCFixtureListener(state: service, requirement: requirement, installsSession: true)
+        let requirement = try fixtureRequirement()
+        let listener = BackendXPCFixtureListener(state: service, requirement: requirement, installsSession: true, accept: { connection in
+            if let helloGate { return helloGate.accept(connection) }
+            connection()
+            return true
+        })
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let store = SettingsStore(storageURL: directory.appendingPathComponent("settings.json"))
         store.settings = AppSettings(
@@ -265,6 +268,242 @@ final class BackendXPCSettingsLifecycleTests: XCTestCase {
 
         await clocks.dashboard.wake()
         try await waitUntil { await transport.listings == 5 }
+    }
+
+    private func makeProvisioningFixture(
+        hello: HelloGate
+    ) throws -> (connection: XPCBackendConnection, broker: XPCSessionBroker, listener: BackendXPCFixtureListener) {
+        let service = BackendXPCState(
+            runtime: BackendXPCServiceRuntime(transport: ScopedHTTP(), metricsRecorder: BackendXPCDiagnosticRecorder()),
+            requiresSessionInstallation: true
+        )
+        let requirement = try fixtureRequirement()
+        let listener = BackendXPCFixtureListener(
+            state: service, requirement: requirement, installsSession: true, accept: hello.accept
+        )
+        let credentials = AppGitHubFixtureCredentialStore(session: .init(
+            accessToken: "fixture-token", tokenType: "Bearer", username: "fixture"
+        ))
+        let broker = XPCSessionBroker(credentials: AppGitHubCredentials(store: credentials))
+        let connection = XPCBackendConnection(broker: broker, requirement: requirement) {
+            NSXPCConnection(listenerEndpoint: listener.endpoint)
+        }
+        return (connection, broker, listener)
+    }
+
+    private func fixtureRequirement() throws -> String {
+        let identifier = try XCTUnwrap(Bundle.main.bundleIdentifier)
+        let team = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "XPCSigningTeamIdentifier") as? String)
+        return "anchor apple generic and identifier \"\(identifier)\" and certificate leaf[subject.OU] = \"\(team)\""
+    }
+
+    func testCancellingTheCallerHoldingHelloKeepsTheProvisionedPeerForOtherWaiters() async throws {
+        let hello = HelloGate()
+        let (connection, _, listener) = try makeProvisioningFixture(hello: hello)
+        defer {
+            hello.release()
+            listener.invalidate()
+        }
+
+        hello.holdNext()
+        let creator = Task { try await connection.status() }
+        try await waitUntil { hello.isHeld }
+        var started = 0
+        let first = Task {
+            started += 1
+            return try await connection.status()
+        }
+        let second = Task {
+            started += 1
+            return try await connection.status()
+        }
+        try await waitUntil { started == 2 }
+        creator.cancel()
+        hello.release()
+
+        do {
+            _ = try await creator.value
+            XCTFail("The cancelled caller received a status")
+        } catch is CancellationError {}
+        let firstStatus = try await first.value
+        let secondStatus = try await second.value
+        let subsequent = try await connection.status()
+        XCTAssertEqual(firstStatus.checkpoint, secondStatus.checkpoint)
+        XCTAssertEqual(firstStatus.checkpoint, subsequent.checkpoint)
+        XCTAssertEqual(hello.acceptedConnections, 1, "All callers should reuse the verified installed peer.")
+    }
+
+    func testDisconnectRetiresAHeldSetupWithoutInvalidatingTheReplacement() async throws {
+        let hello = HelloGate()
+        let (connection, _, listener) = try makeProvisioningFixture(hello: hello)
+        defer {
+            hello.release()
+            listener.invalidate()
+        }
+
+        hello.holdNext()
+        let retired = Task { try await connection.status() }
+        try await waitUntil { hello.isHeld }
+        await connection.disconnect()
+        do {
+            _ = try await retired.value
+            XCTFail("The disconnected setup returned a status")
+        } catch is CancellationError {
+        } catch BackendXPCFailure.disconnected {}
+        let replacement = try await connection.status()
+        hello.release()
+        let verified = try await connection.status()
+        XCTAssertEqual(verified.checkpoint, replacement.checkpoint)
+        XCTAssertEqual(hello.acceptedConnections, 2)
+    }
+
+    func testReplacingTheAccountDuringHeldHelloRetiresTheOldProvisioningAttempt() async throws {
+        let hello = HelloGate()
+        let (connection, broker, listener) = try makeProvisioningFixture(hello: hello)
+        defer {
+            hello.release()
+            listener.invalidate()
+        }
+
+        hello.holdNext()
+        let retired = Task { try await connection.status() }
+        try await waitUntil { hello.isHeld }
+        let oldAccount = await broker.accountGeneration
+        let authorization = try await broker.beginAuthorization()
+        try await broker.commitAuthorization(.init(
+            accessToken: "replacement-fixture-token", tokenType: "Bearer", username: "replacement"
+        ), using: authorization)
+        let activeAccount = await broker.accountGeneration
+        hello.release()
+        do {
+            _ = try await retired.value
+            XCTFail("A setup from the old account returned a status")
+        } catch is CancellationError {
+        } catch BackendXPCFailure.disconnected {}
+        let replacement = try await connection.status()
+        XCTAssertNotEqual(activeAccount, oldAccount)
+        XCTAssertEqual(replacement.checkpoint.generation.account, activeAccount)
+        XCTAssertEqual(hello.acceptedConnections, 2)
+    }
+
+    func testCategoryRefreshSurvivesHeldReconnect() async throws {
+        let hello = HelloGate()
+        hello.holdNext()
+        let fixture = try makeFixture(helloGate: hello)
+        defer {
+            hello.release()
+            fixture.close()
+        }
+        let model = fixture.controller.dashboardModel
+        try await waitUntil { hello.isHeld }
+        hello.release()
+        try await waitUntil {
+            let notifications = await fixture.transport.notificationReads
+            return self.title(in: fixture.controller) == "Initial listing" && notifications == 2
+        }
+        model.refresh()
+        try await waitUntil { self.title(in: fixture.controller) == "Current listing" && !model.isRefreshing }
+        let initialContext = try await fixture.connection.requestContext()
+
+        let quietBase = hello.acceptedConnections
+        hello.holdNext(afterRejecting: 2)
+        await fixture.connection.disconnect()
+        try await waitUntil { hello.isHeld }
+        hello.release()
+        let quietFeed = await fixture.connection.makeSubscription(for: .dashboard(.observed))
+        _ = try await quietFeed.synchronize()
+        await quietFeed.close()
+        let quietListingReads = await fixture.transport.listings
+        let quietNotificationReads = await fixture.transport.notificationReads
+        XCTAssertEqual(hello.acceptedConnections, quietBase + 1)
+        XCTAssertEqual(quietListingReads, 2)
+        XCTAssertEqual(quietNotificationReads, 2)
+
+        hello.holdNext()
+        await fixture.connection.disconnect()
+        try await waitUntil { hello.isHeld }
+        fixture.store.settings.dashboardPullRequestScope = .reviewRequested
+        try await waitUntil { model.state == .idle }
+        let acceptedBeforeRelease = hello.acceptedConnections
+        let lastGood = model.lastRefreshedAt
+        hello.release()
+        do {
+            try await waitUntil { model.contentState != .idle && model.lastRefreshedAt != lastGood }
+        } catch {
+            let listings = await fixture.transport.listings
+            let feed = await fixture.connection.makeSubscription(for: .dashboard(.reviewRequested))
+            _ = try? await feed.synchronize()
+            let snapshot = await feed.snapshot
+            await feed.close()
+            return XCTFail("""
+                The service did not publish the replacement category.
+                Extra connections: \(hello.acceptedConnections - acceptedBeforeRelease); listing reads: \(listings).
+                App state: \(model.state); service state: \(String(describing: snapshot)).
+                """)
+        }
+        XCTAssertEqual(self.title(in: fixture.controller), "Current listing")
+        XCTAssertEqual(hello.acceptedConnections, acceptedBeforeRelease)
+        let replacementContext = try await fixture.connection.requestContext()
+        let replacementListingReads = await fixture.transport.listings
+        let replacementNotificationReads = await fixture.transport.notificationReads
+        XCTAssertEqual(replacementListingReads, 3)
+        XCTAssertEqual(replacementNotificationReads, 2)
+        XCTAssertEqual(replacementContext.generation.account, initialContext.generation.account)
+        XCTAssertNotEqual(replacementContext.configurationID, initialContext.configurationID)
+    }
+
+    private final class HelloGate: Sendable {
+        private struct State {
+            var reject = 0
+            var accepted = 0
+            var hold = false
+            var resume: (@Sendable () -> Void)?
+        }
+
+        private enum Admission { case reject, hold, resume }
+        private let state = Mutex(State())
+
+        var acceptedConnections: Int { state.withLock { $0.accepted } }
+        var isHeld: Bool { state.withLock { $0.resume != nil } }
+
+        func holdNext(afterRejecting reject: Int = 0) {
+            state.withLock {
+                $0.reject = reject
+                $0.hold = true
+            }
+        }
+
+        func accept(_ resume: @escaping @Sendable () -> Void) -> Bool {
+            let admission = state.withLock { state -> Admission in
+                if state.reject > 0 {
+                    state.reject -= 1
+                    return .reject
+                }
+                state.accepted += 1
+                if state.hold {
+                    state.hold = false
+                    state.resume = resume
+                    return .hold
+                }
+                return .resume
+            }
+            switch admission {
+            case .reject: return false
+            case .hold: return true
+            case .resume:
+                resume()
+                return true
+            }
+        }
+
+        func release() {
+            let resume = state.withLock {
+                let resume = $0.resume
+                $0.resume = nil
+                return resume
+            }
+            resume?()
+        }
     }
 
     private struct PollClocks: Sendable {
