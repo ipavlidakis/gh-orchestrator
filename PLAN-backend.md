@@ -424,6 +424,16 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - PR #54 review: Both new gated fixtures failed on `fab7d51cf9c75c132264a65eda7b9d7739243d03` and passed with the correction. A completed viewed write survives staged catalog publication with one mutation and one targeted confirmation read. A reply for a retired base/head clears pending state without changing the replacement catalog or requesting its file page. All 29 focused macOS cases passed, and the 11 traffic scenarios matched the prior PR head and exact base. The same AI Butler run retains the `43-viewed-race-*` evidence.
 - handoff: Ready for milestone lead review. #44 owns the remaining concrete Actions client interfaces and the Actions and Settings migration.
 
+### #100 Plan viewer catalog and patch reads offline
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- base: `c980b806509d8e02b7e7bede46b151758ac2ebcc` (tree `a1194ab1198409b24fa5825f32f22a54e78581a0`)
+- scope: [ViewerReads](Packages/RustGitHubCore/src/viewer/mod.rs) resolves the full dashboard-issued reference and pins the authenticated read lease. Conversation and Files admission run independently. The planner follows the GraphQL catalog cursors, preserves the originating cursor for each file, and stages one REST patch page until the separate GitHub query confirms the PR node, base and head. A same-revision refresh keeps the last completed catalog while it stages replacements. Abandoned and retired operations reject held replies.
+- bounds: Catalog and REST pages accept up to 100 rows. The catalog stops at 3,000 unique files or after 3,000 pages to bound duplicate-only progress. REST stops at page 30. The planner retains one verified patch page with at most 16 MiB of text and preserves GitHub's unified diff for rendering.
+- verification: Rust 1.91.1 debug and release passed 98 cases each with `--frozen --offline --jobs 1`. Six [viewer cases](Packages/RustGitHubCore/tests/viewer_reads.rs) cover zero Files or patch plans on Conversation entry, pause after Files, overlapping catalog and patch reads, 21 catalog and 21 REST pages, the selected file at old line 5,500 and new lines 5,500–5,501, cursor and patch limits, refresh failure, cancellation, stale node/base/head and lease replacement. Scoped formatting and `git diff --check` passed. AI Butler run `other-690d8d8a81e6d0bd` retains both logs.
+- handoff: Keep #100 open for the real GitHub request and response adapters, typed viewer summary, Conversation, Checks, permission and readiness reads, and signed app dispatch. Verify actual traffic, patch continuation limits and retirement, partial failures, and the one-click visible line marker in the signed app. The offline fixture checks the patch text and its coordinates through the planner.
+
 ### #81 Profile the first visible selected patch
 
 - owner: `ipavlidakis-bot`

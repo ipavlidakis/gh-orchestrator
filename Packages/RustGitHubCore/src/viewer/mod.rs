@@ -1,0 +1,286 @@
+//! Offline planning for the PR viewer's file catalog and patch reads.
+
+mod files;
+mod patches;
+
+pub use files::{ChangedFile, FILE_LIMIT, FILE_PAGE_SIZE, FileCatalog, FileCatalogPage};
+pub use patches::{FilePatch, PATCH_BYTE_LIMIT, PATCH_PAGE_LIMIT, PatchPage};
+
+use crate::dashboard::{
+    CatalogError, DashboardAddress, DashboardCatalog, DashboardGeneration, DashboardReference,
+};
+use crate::reads::{Clock, Partition, ReadCoordinator, ReadScope, Transport};
+use std::sync::Arc;
+
+/// GitHub's PR node and both commits, as returned by the file catalog and
+/// the revision query. The REST file endpoint supplies none of these fields.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DiffRevision {
+    pub id: String,
+    pub base: String,
+    pub head: String,
+}
+
+/// A read to be mapped to the existing GitHub operation by the runtime.
+#[derive(Debug, Eq, PartialEq)]
+pub enum ViewerRead {
+    Conversation,
+    Files { after: Option<String> },
+    PatchPage { number: usize },
+    DiffRevision,
+}
+
+/// Correlates a reply with the exact planned read, including across retries.
+/// The runtime sends it under the address and authenticated scope of its viewer.
+#[derive(Clone, Debug)]
+pub struct ViewerRequest(Arc<ViewerRead>);
+
+impl ViewerRequest {
+    pub fn read(&self) -> &ViewerRead {
+        &self.0
+    }
+
+    fn matches(&self, pending: Option<&Self>) -> bool {
+        pending.is_some_and(|pending| Arc::ptr_eq(&self.0, &pending.0))
+    }
+}
+
+/// A viewer admission or reply that cannot be used.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ViewerError {
+    Dashboard(CatalogError),
+    Retired,
+    UnexpectedReply,
+    InvalidFilePage,
+    InvalidCursor,
+    InvalidPatchPage,
+    PatchLimit,
+    DiffRevisionChanged,
+}
+
+/// Planner for a dashboard-opened viewer. The runtime serializes access, calls
+/// `synchronize` before dispatching or applying replies, and owns transport
+/// failures, cancellation, activity data and presentation.
+pub struct ViewerReads {
+    origin: DashboardReference,
+    scope: ReadScope,
+    retired: bool,
+    files_visible: bool,
+    files_pending: Option<ViewerRequest>,
+    loading: Option<files::CatalogLoad>,
+    catalog: Option<FileCatalog>,
+    revision: Option<(DiffRevision, usize)>,
+    patches: patches::Patches,
+}
+
+impl ViewerReads {
+    /// Resolves the full reference locally against the signed dashboard
+    /// catalog and binds this viewer to the currently installed read lease.
+    pub fn from_dashboard(
+        catalog: &DashboardCatalog,
+        generation: DashboardGeneration,
+        reference: &DashboardReference,
+        reads: &ReadCoordinator<impl Clock, impl Transport>,
+    ) -> Result<Self, ViewerError> {
+        let origin = catalog
+            .resolve(generation, reference)
+            .map_err(ViewerError::Dashboard)?;
+        let scope = reads
+            .scope(Partition::Authenticated)
+            .filter(|_| reads.retained_authenticated_identity() == Some(generation.account))
+            .ok_or(ViewerError::Retired)?;
+        Ok(Self {
+            origin: origin.clone(),
+            scope,
+            retired: false,
+            files_visible: false,
+            files_pending: None,
+            loading: Some(files::CatalogLoad::default()),
+            catalog: None,
+            revision: None,
+            patches: patches::Patches::default(),
+        })
+    }
+
+    pub fn address(&self) -> &DashboardAddress {
+        &self.origin.address
+    }
+
+    pub fn scope(&self) -> ReadScope {
+        self.scope
+    }
+
+    /// Permanently retires the viewer when its configuration or physical read
+    /// lease is replaced. A later installation cannot revive held replies.
+    pub fn synchronize(
+        &mut self,
+        generation: DashboardGeneration,
+        reads: &ReadCoordinator<impl Clock, impl Transport>,
+    ) -> Result<(), ViewerError> {
+        if self.origin.generation != generation || !reads.is_current(self.scope) {
+            self.retire();
+        }
+        self.check_active()
+    }
+
+    /// Abandons pending reads and removes retained data for this viewer.
+    pub fn retire(&mut self) {
+        self.retired = true;
+        self.files_pending = None;
+        self.loading = None;
+        self.catalog = None;
+        self.revision = None;
+        self.patches = patches::Patches::default();
+    }
+
+    /// Plans a Conversation entry read independently of the Files planner.
+    pub fn conversation(&self) -> Result<ViewerRequest, ViewerError> {
+        self.check_active()?;
+        Ok(ViewerRequest(Arc::new(ViewerRead::Conversation)))
+    }
+
+    /// Hides or shows Files. Switching tabs stops new file and REST patch
+    /// reads while allowing already admitted work to finish.
+    pub fn set_files_visible(&mut self, visible: bool) {
+        self.files_visible = visible;
+    }
+
+    /// Returns the last completed catalog, or the initial validated prefix
+    /// until the first catalog completes.
+    pub fn catalog(&self) -> Option<&FileCatalog> {
+        self.catalog
+            .as_ref()
+            .or_else(|| self.loading.as_ref()?.catalog.as_ref())
+    }
+
+    /// Restarts catalog discovery, preserving the last completed catalog and
+    /// confirmed patch page until a different revision is observed.
+    pub fn refresh_files(&mut self) -> Result<(), ViewerError> {
+        self.check_active()?;
+        self.files_pending = None;
+        self.loading = Some(files::CatalogLoad::default());
+        self.patches.abandon();
+        Ok(())
+    }
+
+    /// Plans the next file catalog page while Files is visible.
+    pub fn request_files(&mut self) -> Result<Option<ViewerRequest>, ViewerError> {
+        self.check_active()?;
+        let Some(load) = self.loading.as_ref() else {
+            return Ok(None);
+        };
+        if !self.files_visible || self.files_pending.is_some() {
+            return Ok(None);
+        }
+        let request = ViewerRequest(Arc::new(ViewerRead::Files {
+            after: load.after.clone(),
+        }));
+        self.files_pending = Some(request.clone());
+        Ok(Some(request))
+    }
+
+    /// Accepts one GraphQL catalog page, following the cursor supplied by GitHub.
+    pub fn accept_files(
+        &mut self,
+        request: &ViewerRequest,
+        page: FileCatalogPage,
+    ) -> Result<(), ViewerError> {
+        self.check_active()?;
+        if !request.matches(self.files_pending.as_ref()) {
+            return Err(ViewerError::UnexpectedReply);
+        }
+        self.files_pending = None;
+        let load = self.loading.as_mut().expect("pending catalog has a load");
+        if load
+            .catalog
+            .as_ref()
+            .is_some_and(|catalog| catalog.revision != page.revision)
+        {
+            return self.reject_revision();
+        }
+        let revision = page.revision.clone();
+        let finished = load.accept(page)?;
+        if self.revision.as_ref().map(|(current, _)| current) != Some(&revision) {
+            self.patches = patches::Patches::default();
+            if self
+                .catalog
+                .as_ref()
+                .is_some_and(|catalog| catalog.revision != revision)
+            {
+                self.catalog = None;
+            }
+        }
+        let changed_files = load
+            .catalog
+            .as_ref()
+            .expect("accepted catalog page")
+            .changed_files;
+        self.revision = Some((revision, changed_files));
+        if finished {
+            self.catalog = self.loading.take().and_then(|load| load.catalog);
+        }
+        Ok(())
+    }
+
+    /// Plans an explicit REST page against the current catalog revision. File
+    /// paths are matched by name in REST data because the two APIs can order
+    /// their results differently.
+    pub fn request_patch(&mut self, number: usize) -> Result<Option<ViewerRequest>, ViewerError> {
+        self.check_active()?;
+        self.patches
+            .request(self.files_visible, self.revision.as_ref(), number)
+    }
+
+    /// Stages a bounded REST page and plans the authoritative revision read.
+    pub fn accept_patches(
+        &mut self,
+        request: &ViewerRequest,
+        entries: Vec<FilePatch>,
+    ) -> Result<ViewerRequest, ViewerError> {
+        self.check_active()?;
+        self.patches.accept(request, entries)
+    }
+
+    /// Publishes a staged REST page only when the node, base and head match.
+    pub fn confirm_patches(
+        &mut self,
+        request: &ViewerRequest,
+        revision: &DiffRevision,
+    ) -> Result<(), ViewerError> {
+        self.check_active()?;
+        match self.patches.confirm(request, revision) {
+            Err(ViewerError::DiffRevisionChanged) => self.reject_revision(),
+            result => result,
+        }
+    }
+
+    /// The last verified REST page retained by this planner.
+    pub fn patch_page(&self) -> Option<&PatchPage> {
+        self.patches.confirmed.as_ref()
+    }
+
+    /// Releases the matching pending read after failure or cancellation.
+    /// The same catalog cursor or patch page can be retried.
+    pub fn abandon(&mut self, request: &ViewerRequest) {
+        if request.matches(self.files_pending.as_ref()) {
+            self.files_pending = None;
+        }
+        self.patches.abandon_request(request);
+    }
+
+    fn check_active(&self) -> Result<(), ViewerError> {
+        if self.retired {
+            Err(ViewerError::Retired)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn reject_revision(&mut self) -> Result<(), ViewerError> {
+        self.revision = None;
+        self.files_pending = None;
+        self.loading = None;
+        self.patches = patches::Patches::default();
+        Err(ViewerError::DiffRevisionChanged)
+    }
+}
