@@ -170,8 +170,8 @@ final class BackendNativeProbe {
         case "firstPatch":
             try await firstPatch(in: viewer(in: controller))
             fields = ["files": 101]
-        case "firstPatchProfile":
-            try await firstPatchProfile(in: viewer(in: controller))
+        case "firstPatchProfile", "cachedPatchProfile":
+            try await firstPatchProfile(command, in: viewer(in: controller))
             fields = ["files": 101]
         case "disconnect":
             try await disconnect(controller)
@@ -236,14 +236,24 @@ final class BackendNativeProbe {
         try await wait { !diff.loading && diff.files.count == 101 && diff.patches.count == 101 && diff.errors.isEmpty }
     }
 
-    private func firstPatchProfile(in viewer: PRViewerWindowController) async throws {
+    private func firstPatchProfile(_ command: String, in viewer: PRViewerWindowController) async throws {
         let model = viewer.model
-        guard let diff = model.diffs, !model.showsDiffs, diff.patches.isEmpty else { throw Failure.missingView }
-        let probe = BackendFirstPatchProbe()
+        guard let diff = model.diffs else { throw Failure.missingView }
+        if command == "cachedPatchProfile" {
+            guard model.showsDiffs, diff.patches.count == 101 else { throw Failure.missingView }
+            weak var previousWeb = webView(in: viewer.window?.contentView)
+            guard previousWeb != nil else { throw Failure.missingView }
+            model.showsDiffs = false
+            try await wait { previousWeb?.window == nil }
+        } else {
+            guard !model.showsDiffs, diff.patches.isEmpty else { throw Failure.missingView }
+        }
+        let probe = BackendFirstPatchProbe(scenario: command)
         diff.firstPatchProbe = probe
         defer { diff.firstPatchProbe = nil }
         let selection = diff.selection
         let draft = diff.commentDraft
+        probe.record("patchRendererOpen")
         model.showsDiffs = true
         try await wait { probe.visiblePath != nil }
         try await wait {

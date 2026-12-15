@@ -2,6 +2,8 @@
 
 The app ships the generated `App/Resources/PRDiff.js` and licenses. Ordinary Tuist/Xcode builds need no Node.js or network dependency installation.
 
+The renderer build escapes HTML script end markers in the final JavaScript, including the embedded worker source. Tuist copies the generated JavaScript as a resource. The viewer reads it on demand and inserts it into the HTML template with a fresh CSP nonce.
+
 The diff order comes from the same cached directory tree as the sidebar, including files inside collapsed folders. Native headers toggle from their entire non-button area; action buttons handle their own clicks. Glass surfaces rebuild on appearance changes so detached native hosts do not retain stale materials.
 
 The build makes one guarded change to pinned Pierre 1.5.2: `CodeView.handleResize` uses its existing render queue instead of rendering synchronously during ResizeObserver delivery. This prevents WebKit resize-loop errors on large scroll jumps. An upstream upgrade must recheck the patch; the build fails if its expected source changes.

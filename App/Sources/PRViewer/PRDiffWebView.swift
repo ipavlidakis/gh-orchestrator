@@ -68,12 +68,23 @@ struct PRDiffWebView: NSViewRepresentable {
         func load() {
             container?.resetThreadLayout()
             documentID = UUID(); ready = false; failed = false; dataRevision = -1; loadRevision = -1; sentFiles = 0; sentPatches = 0; configurationKey = ""; threadRevision = -1
+#if BACKEND_NATIVE_PROBE
+            model.firstPatchProbe?.record("patchWebSourceBegin")
+#endif
             guard let htmlURL = Bundle.main.url(forResource: "PRDiff", withExtension: "html"),
                   let scriptURL = Bundle.main.url(forResource: "PRDiff", withExtension: "js"),
                   let html = try? String(contentsOf: htmlURL, encoding: .utf8),
                   let script = try? String(contentsOf: scriptURL, encoding: .utf8) else { failure("The bundled diff renderer is missing."); return }
+#if BACKEND_NATIVE_PROBE
+            model.firstPatchProbe?.record("patchWebSourceRead")
+#endif
             let nonce = UUID().uuidString
-            web?.loadHTMLString(html.replacingOccurrences(of: "__NONCE__", with: nonce).replacingOccurrences(of: "__SCRIPT__", with: script.replacingOccurrences(of: "</script", with: "<\\/script", options: .caseInsensitive)), baseURL: nil)
+            let document = html.replacingOccurrences(of: "__NONCE__", with: nonce)
+                .replacingOccurrences(of: "__SCRIPT__", with: script)
+#if BACKEND_NATIVE_PROBE
+            model.firstPatchProbe?.record("patchWebSourcePrepared")
+#endif
+            web?.loadHTMLString(document, baseURL: nil)
 #if BACKEND_NATIVE_PROBE
             model.firstPatchProbe?.record("patchWebLoadSubmitted")
 #endif
@@ -135,7 +146,14 @@ struct PRDiffWebView: NSViewRepresentable {
             } catch { failure(error.localizedDescription) }
         }
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-            guard message.frameInfo.isMainFrame, ready, let body = message.body as? [String: Any], let kind = body["kind"] as? String else { return }
+            guard message.frameInfo.isMainFrame, let body = message.body as? [String: Any], let kind = body["kind"] as? String else { return }
+#if BACKEND_NATIVE_PROBE
+            if kind == "firstPatchDocumentReady" {
+                model.firstPatchProbe?.record("patchWebDocumentReady")
+                return
+            }
+#endif
+            guard ready else { return }
 #if BACKEND_NATIVE_PROBE
             if kind == "firstPatchLine" {
                 if let web { model.firstPatchProbe?.receivedLine(body, model: model, web: web) }
@@ -162,6 +180,11 @@ struct PRDiffWebView: NSViewRepresentable {
             default: break
             }
         }
+#if BACKEND_NATIVE_PROBE
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+            model.firstPatchProbe?.record("patchWebNavigationCommitted")
+        }
+#endif
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
 #if BACKEND_NATIVE_PROBE
             model.firstPatchProbe?.record("patchWebNavigationFinished")
