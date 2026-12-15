@@ -114,15 +114,15 @@ enum RustBackendDashboardCodec {
         }
     }
 
-    private static func append<T: FixedWidthInteger>(_ value: T, to bytes: inout Data) {
+    static func append<T: FixedWidthInteger>(_ value: T, to bytes: inout Data) {
         withUnsafeBytes(of: value.bigEndian) { bytes.append(contentsOf: $0) }
     }
 
-    private static func append(_ value: UUID, to bytes: inout Data) {
+    static func append(_ value: UUID, to bytes: inout Data) {
         withUnsafeBytes(of: value.uuid) { bytes.append(contentsOf: $0) }
     }
 
-    private static func append(_ value: String, to bytes: inout Data) throws {
+    static func append(_ value: String, to bytes: inout Data) throws {
         guard let count = UInt16(exactly: value.utf8.count), bytes.count + 2 + Int(count) <= GH_BRIDGE_MAX_DASHBOARD_INPUT
         else { throw BackendXPCFailure.capacityExceeded }
         append(count, to: &bytes)

@@ -536,3 +536,41 @@ fn actions_tag_requires_the_exclusive_mode_and_a_live_dashboard_occurrence() {
     assert!(fixture.next().is_none());
     assert_eq!((fixture.state().entered, fixture.state().attempts, fixture.state().terminal), (2, 2, 2));
 }
+
+#[test]
+fn viewer_actions_mode_rejects_an_unbound_checks_occurrence_without_http() {
+    let dashboard = Fixture::with_mode(1);
+    let generation = [1u128.to_be_bytes().as_slice(), 1u64.to_be_bytes().as_slice()].concat();
+    let mut checks = generation.clone();
+    checks.push(0);
+    assert_eq!(dashboard.send(14, 1, 4, &[], &checks, 0), INVALID);
+    assert!(dashboard.next().is_none());
+
+    let scope = dashboard.scope;
+    let handle = gh_bridge_create(2, size_of::<Command>() as u32, size_of::<Event>() as u32, scope.runtime);
+    assert!(!handle.is_null());
+    let fixture = Fixture { handle, scope };
+    assert_eq!(fixture.send(1, 4, 54321, &[], &[], 0), INVALID);
+    let send = |tag, token, code, body: &[u8]| settings_command(&fixture, scope, tag, token, code, body);
+    assert_eq!(send(1, 4, 54321, &[]), OK);
+    assert_eq!(send(14, 1, 1, &checks), INVALID);
+    assert_eq!(send(14, 1, 4, &checks), STALE);
+    assert!(fixture.next().is_none());
+
+    let mut origin = generation.clone();
+    origin.extend(scope.runtime.number().to_be_bytes());
+    origin.extend(scope.account.number().to_be_bytes());
+    origin.extend(generation);
+    origin.extend(17u128.to_be_bytes());
+    dashboard::text(&mut origin, "fixture").unwrap();
+    dashboard::text(&mut origin, "project").unwrap();
+    origin.extend(1i64.to_be_bytes());
+    dashboard::text(&mut origin, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").unwrap();
+    origin.push(0);
+    origin.extend(99i64.to_be_bytes());
+    assert_eq!(send(15, 2, 0, &origin), OK);
+    let (terminal, bytes) = fixture.next().unwrap();
+    assert_eq!((terminal.tag, terminal.token, terminal.code), (3, 2, 10));
+    assert!(bytes.is_empty() && fixture.next().is_none());
+    assert_eq!(fixture.state().attempts, 0);
+}

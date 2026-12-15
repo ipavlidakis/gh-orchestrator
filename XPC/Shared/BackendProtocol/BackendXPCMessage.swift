@@ -3,10 +3,11 @@ import Foundation
 enum BackendXPCCapability: String, Codable, Hashable, Sendable, CaseIterable {
     case scopedState, dashboard, pullRequests, actions, repositories, readTransfers, lifecycle
     case rustFixture, rustOAuthFixture, rustDashboardFixture, rustSettingsFixture, rustViewerFilesFixture, rustDashboardActionsFixture
+    case rustViewerActionsFixture
 
     static let rustFixtures: Set<Self> = [
         .rustFixture, .rustOAuthFixture, .rustDashboardFixture, .rustSettingsFixture, .rustViewerFilesFixture,
-        .rustDashboardActionsFixture
+        .rustDashboardActionsFixture, .rustViewerActionsFixture
     ]
     static let ordinary = Set(allCases).subtracting(rustFixtures)
 }
@@ -101,6 +102,7 @@ enum BackendXPCOperation: Codable, Sendable {
 
     func isAvailable(to capabilities: Set<BackendXPCCapability>) -> Bool {
         if case .rustDashboard = self, capabilities.contains(.rustDashboardActionsFixture) { return true }
+        if case .rustViewerFiles = self, capabilities.contains(.rustViewerActionsFixture) { return true }
         return capability.map(capabilities.contains) ?? true
     }
 

@@ -217,13 +217,15 @@ struct BundledRustViewerFilesFixtureTests {
         return try JSONDecoder().decode([Call].self, from: data)
     }
 
-    private struct Connection {
+    struct Connection {
         static let required: Set<BackendXPCCapability> = [.rustViewerFilesFixture, .dashboard, .lifecycle, .scopedState, .pullRequests]
         let client: BackendXPCClient
         let peer: BackendXPCPeer
         let channel: BackendXPCMachConnection
 
-        static func connect(_ identity: XPCPeerIdentity) async throws -> Self {
+        static func connect(
+            _ identity: XPCPeerIdentity, requiring required: Set<BackendXPCCapability> = Connection.required
+        ) async throws -> Self {
             let client = BackendXPCClient(requiredCapabilities: required) { _, onLoss in
                 BackendXPCMachConnection(
                     connection: NSXPCConnection(serviceName: identity.identifier),
@@ -246,7 +248,7 @@ struct BundledRustViewerFilesFixtureTests {
             try await control.install(material.seal(for: offer, generation: account))
         }
 
-        func configureAndSubscribe() async throws -> BackendXPCSubscription {
+        func configureAndSubscribe(refresh: Bool = true) async throws -> BackendXPCSubscription {
             let status = try await subscribe(.status)
             let settings = AppSettings(
                 observedRepositories: [.init(owner: "fixture", name: "project"), .init(owner: "fixture", name: "another")],
@@ -258,7 +260,9 @@ struct BundledRustViewerFilesFixtureTests {
             )
             _ = try await client.send(.configure(change, generation: status.checkpoint.generation), on: peer)
             let dashboard = try await subscribe(.dashboard(.observed))
-            _ = try await client.send(.refresh(.observed, generation: dashboard.checkpoint.generation), on: peer)
+            if refresh {
+                _ = try await client.send(.refresh(.observed, generation: dashboard.checkpoint.generation), on: peer)
+            }
             return dashboard
         }
 

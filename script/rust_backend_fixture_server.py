@@ -11,6 +11,7 @@ import rust_backend_actions_fixture as actions
 import rust_backend_dashboard_fixture as dashboard
 import rust_backend_settings_fixture as settings
 import rust_backend_viewer_fixture as viewer
+import rust_backend_viewer_actions_fixture as viewer_actions
 
 USER = b'{"login":"signed-rust-fixture"}'
 ETAG = '"signed-fixture-v1"'
@@ -43,11 +44,14 @@ class FixtureServer(ThreadingHTTPServer):
         settings.configure(self)
         viewer.configure(self)
         actions.configure(self)
+        viewer_actions.configure(self)
 
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        if actions.handles(self.path):
+        if self.path == viewer_actions.TRACE:
+            viewer_actions.trace(self)
+        elif actions.handles(self.path):
             actions.get(self, Gate)
         elif viewer.handles(self.path):
             viewer.get(self, Gate)
@@ -123,6 +127,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/graphql":
             if b"headRefOid repository { viewerPermission }" in body:
                 actions.respond(self, body)
+            elif b"headRefOid commits(last: 1) { totalCount nodes { commit { statusCheckRollup {" in body:
+                viewer_actions.post(self, body)
             elif b"query PRViewer(" in body:
                 viewer.post(self, body)
             elif b"checkRuns(first: 100)" in body:
