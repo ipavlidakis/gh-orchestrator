@@ -842,6 +842,8 @@ final class RustBackendFixture {
             case GH_BRIDGE_VIEWER_WRITE_UNAVAILABLE_COMMENT: return .failed(.viewer(.actionRejected(.unavailableComment)))
             case GH_BRIDGE_VIEWER_WRITE_STALE_COMMENT: return .failed(.viewer(.actionRejected(.staleComment)))
             case GH_BRIDGE_VIEWER_WRITE_EMPTY_COMMENT: return .failed(.viewer(.actionRejected(.emptyComment)))
+            case GH_BRIDGE_VIEWER_WRITE_STALE_LIFECYCLE: return .failed(.viewer(.actionRejected(.staleLifecycle)))
+            case GH_BRIDGE_VIEWER_WRITE_UNAVAILABLE_LIFECYCLE: return .failed(.viewer(.actionRejected(.unavailableLifecycle)))
             case GH_BRIDGE_VIEWER_REVISION_CHANGED: return .failed(.viewer(.diffRevisionChanged))
             case GH_BRIDGE_VIEWER_GRAPHQL_REJECTED: return .failed(.viewer(.gitHub(.graphQLRejected)))
             case GH_BRIDGE_VIEWER_HTTP_STATUS: return .failed(.viewer(.gitHub(.httpStatus(Int(clamping: event.value)))))

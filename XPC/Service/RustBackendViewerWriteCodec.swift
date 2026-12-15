@@ -5,7 +5,7 @@ import GitHubCore
 /// Carries the sealed command to Rust and projects accepted Rust values into v2.
 enum RustBackendViewerWriteCodec {
     enum Reply {
-        case acknowledged, comment
+        case acknowledged, comment, lifecycle, merge
     }
 
     static func encode(
@@ -15,6 +15,7 @@ enum RustBackendViewerWriteCodec {
         RustBackendDashboardCodec.append(generation.configuration, to: &bytes)
         RustBackendDashboardCodec.append(generation.epoch, to: &bytes)
         RustBackendDashboardCodec.append(command, to: &bytes)
+        let target: (UInt32, Reply)
         switch operation {
         case .setFileViewed(let path, let viewed, let revision):
             try text(path, to: &bytes)
@@ -22,7 +23,7 @@ enum RustBackendViewerWriteCodec {
             try text(revision.id, to: &bytes)
             try text(revision.baseRefOid, to: &bytes)
             try text(revision.headRefOid, to: &bytes)
-            return (UInt32(GH_BRIDGE_VIEWER_WRITE_FILE), bytes, .acknowledged)
+            target = (UInt32(GH_BRIDGE_VIEWER_WRITE_FILE), .acknowledged)
         case .updateComment(let target, let body, let version):
             bytes.append(target.kind == .issue ? 0 : 1)
             try text(target.id, to: &bytes)
@@ -39,25 +40,108 @@ enum RustBackendViewerWriteCodec {
             } else {
                 bytes.append(0)
             }
-            guard bytes.count <= GH_BRIDGE_MAX_BODY else { throw BackendXPCFailure.capacityExceeded }
-            return (UInt32(GH_BRIDGE_VIEWER_WRITE_EDIT), bytes, .comment)
+            target = (UInt32(GH_BRIDGE_VIEWER_WRITE_EDIT), .comment)
+        case .updateLifecycle(let action, let expected):
+            switch action {
+            case .readyForReview: bytes.append(0)
+            case .convertToDraft: bytes.append(1)
+            case .close: bytes.append(2)
+            case .reopen: bytes.append(3)
+            }
+            try text(expected.id, to: &bytes)
+            switch expected.state {
+            case .open: bytes.append(0)
+            case .closed: bytes.append(1)
+            case .merged: bytes.append(2)
+            }
+            bytes.append(expected.isDraft ? 1 : 0)
+            target = (UInt32(GH_BRIDGE_VIEWER_WRITE_LIFECYCLE), .lifecycle)
+        case .merge(let merge):
+            switch merge.action {
+            case .merge: bytes.append(0)
+            case .enableAutoMerge: bytes.append(1)
+            case .disableAutoMerge: bytes.append(2)
+            }
+            switch merge.method {
+            case .merge: bytes.append(0)
+            case .squash: bytes.append(1)
+            case .rebase: bytes.append(2)
+            }
+            try text(merge.expectedHeadOID, to: &bytes)
+            try text(merge.expectedBaseRefName, to: &bytes)
+            bytes.append(merge.bypassRules ? 1 : 0)
+            target = (UInt32(GH_BRIDGE_VIEWER_WRITE_MERGE), .merge)
         default:
             throw BackendXPCFailure.unavailable
         }
+        guard bytes.count <= GH_BRIDGE_MAX_BODY else { throw BackendXPCFailure.capacityExceeded }
+        return (target.0, bytes, target.1)
     }
 
     static func decode(_ reply: Reply, bytes: Data) throws -> BackendXPCViewerWriteResult {
+        var input = RustBackendSettingsCodec.Input(bytes)
         switch reply {
         case .acknowledged:
             guard bytes.isEmpty else { throw BackendXPCFailure.invalidMessage }
             return .acknowledged
         case .comment:
-            var input = RustBackendSettingsCodec.Input(bytes)
-            let fields: [String: Any] = try commentFields(&input)
-            guard input.remaining == 0 else { throw BackendXPCFailure.invalidMessage }
-            let decoder = JSONDecoder()
-            return .comment(try decoder.decode(PRComment.self, from: JSONSerialization.data(withJSONObject: fields)))
+            let fields = try commentFields(&input)
+            return .comment(try project(PRComment.self, fields: fields, input: input))
+        case .lifecycle:
+            let fields = try lifecycleFields(&input)
+            return .lifecycle(try project(PRLifecycleStatus.self, fields: fields, input: input))
+        case .merge:
+            var fields: [String: Any] = ["id": try text(&input), "state": try text(&input)]
+            if let request = try autoMerge(&input) { fields["autoMergeRequest"] = request }
+            else { fields["autoMergeRequest"] = NSNull() }
+            return .merge(try project(PRMergeUpdate.self, fields: fields, input: input))
         }
+    }
+
+    private static func project<T: Decodable>(
+        _ type: T.Type, fields: [String: Any], input: RustBackendSettingsCodec.Input
+    ) throws -> T {
+        guard input.remaining == 0 else { throw BackendXPCFailure.invalidMessage }
+        return try JSONDecoder().decode(type, from: JSONSerialization.data(withJSONObject: fields))
+    }
+
+    private static func lifecycleFields(_ input: inout RustBackendSettingsCodec.Input) throws -> [String: Any] {
+        var status: [String: Any] = ["id": try text(&input)]
+        switch try input.byte() {
+        case 0: status["state"] = PRLifecycleStatus.State.open.rawValue
+        case 1: status["state"] = PRLifecycleStatus.State.closed.rawValue
+        case 2: status["state"] = PRLifecycleStatus.State.merged.rawValue
+        default: throw BackendXPCFailure.invalidMessage
+        }
+        status["isDraft"] = try input.flag()
+        status["isArchived"] = try optionalFlag(&input)
+        status["viewerDidAuthor"] = try optionalFlag(&input)
+        status["viewerCanClose"] = try optionalFlag(&input)
+        status["viewerCanReopen"] = try optionalFlag(&input)
+        if try input.flag() {
+            var repository: [String: Any] = [
+                "mergeCommitAllowed": try input.flag(),
+                "squashMergeAllowed": try input.flag(),
+                "rebaseMergeAllowed": try input.flag(),
+                "autoMergeAllowed": try input.flag()
+            ]
+            repository["viewerPermission"] = try optionalText(&input)
+            status["repository"] = repository
+        }
+        status["autoMergeRequest"] = try autoMerge(&input)
+        return status
+    }
+
+    private static func autoMerge(_ input: inout RustBackendSettingsCodec.Input) throws -> [String: String]? {
+        let method: PRMergeMethod
+        switch try input.byte() {
+        case 0: return nil
+        case 1: method = .merge
+        case 2: method = .squash
+        case 3: method = .rebase
+        default: throw BackendXPCFailure.invalidMessage
+        }
+        return ["mergeMethod": method.rawValue]
     }
 
     private static func commentFields(_ input: inout RustBackendSettingsCodec.Input) throws -> [String: Any] {

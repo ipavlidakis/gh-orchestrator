@@ -4,7 +4,7 @@ import GitHubCore
 import Testing
 @testable import GHOrchestrator
 
-private struct ViewerWriteWireFixture {
+struct ViewerWriteWireFixture {
     typealias Connection = BundledRustViewerFilesFixtureTests.Connection
 
     static let capabilities: Set<BackendXPCCapability> = [

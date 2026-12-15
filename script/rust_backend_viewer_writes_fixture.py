@@ -6,6 +6,7 @@ import sys
 
 import rust_backend_viewer_conversation_fixture as conversation
 import rust_backend_viewer_fresh_reads_fixture as fresh
+import rust_backend_viewer_lifecycle_merge_fixture as lifecycle_merge
 from rust_backend_viewer_fixture import REVISION_FIELDS
 
 
@@ -38,8 +39,8 @@ ROUTES = {
     fresh.CATALOG_NEXT: "file-next",
     SUMMARY: "summary",
 }
-HOLDS = {"hold-preflight": "revision", "hold-post": "mark"}
-COMMANDS = {"wrong-revision", "lose-applied", "lose-unapplied", "deny-edit", "reset-comments"}
+HOLDS = {"hold-preflight": "revision", "hold-post": "mark", "hold-merge": "merge"}
+COMMANDS = {"wrong-revision", "lose-applied", "lose-unapplied", "deny-edit", "reset-comments"} | lifecycle_merge.MODES
 
 
 def configure(server):
@@ -48,6 +49,7 @@ def configure(server):
     server.viewer_writes_hold = None
     server.viewer_writes_viewed = False
     server.viewer_writes_edited = set()
+    server.viewer_lifecycle_merge = None
 
 
 def control(handler, gate_type):
@@ -60,6 +62,10 @@ def control(handler, gate_type):
         gate = held[1] if held else None
         if action == "trace":
             data = conversation.encode(server.viewer_writes_trace)
+        elif action == "enable-lifecycle-merge":
+            server.viewer_lifecycle_merge = lifecycle_merge.PullRequest()
+        elif action in lifecycle_merge.CONTROLS and server.viewer_lifecycle_merge is not None:
+            server.viewer_lifecycle_merge.control(action)
         elif action == "reset-comments":
             server.viewer_writes_edited.clear()
         elif action in COMMANDS:
@@ -68,7 +74,7 @@ def control(handler, gate_type):
             server.viewer_writes_hold = (HOLDS[action], gate_type())
     if action == "trace":
         handler.reply(200, data)
-    elif action in COMMANDS or action in HOLDS:
+    elif action in COMMANDS or action in HOLDS or action in lifecycle_merge.CONTROLS or action == "enable-lifecycle-merge":
         handler.reply(204)
     elif action == "arrived" and gate is not None:
         handler.reply(204 if gate.arrived.wait(10) else 408)
@@ -83,7 +89,9 @@ def control(handler, gate_type):
 def respond(handler, request):
     if handler.path != "/graphql":
         return False
-    route = ROUTES.get(request)
+    lifecycle = handler.server.viewer_lifecycle_merge
+    policy_route = lifecycle_merge.ROUTES.get(request) if lifecycle is not None else None
+    route = policy_route or ROUTES.get(request)
     # The dashboard is still issued by the shared dashboard fixture. Any other
     # viewer operation gets a visible rejection in this fixture's own trace.
     if route is None and not any(marker in request for marker in (b"query PRViewer(", b"PREditableComment(", b'"mutation ')):
@@ -102,6 +110,13 @@ def respond(handler, request):
         status, body, applied = 200, b"", False
         if operation == "unexpected-request":
             status = 400
+        elif policy_route is not None:
+            status, body, applied = lifecycle.respond(policy_route, mode)
+            if policy_route == "merge-summary" and mode in ("moved-head", "moved-base"):
+                operation = "merge-summary-" + mode
+                server.viewer_writes_control = None
+            elif policy_route in lifecycle_merge.ACTIONS:
+                server.viewer_writes_control = None
         elif route == "revision":
             fields = REVISION_FIELDS
             if mode == "wrong-revision":
