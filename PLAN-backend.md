@@ -431,6 +431,16 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - default controls: The independently built default fixture passed 14 hosted cases and 32 signing denials. The prior dashboard and viewer Actions details, both log origins, dashboard details, scheduler and viewer fresh reads passed. AI Butler run `other-e902fa6b8ae34c36` retains the commands, xcresults and loopback traces.
 - follow-up: Exercise a failed-jobs rerun issued by an original viewer Checks occurrence through the signed bridge, including an accepted confirmation and rejection after the occurrence is retired. Keep #103 open for this acceptance.
 
+### #103 Verify signed viewer-origin Actions writes
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- base: `bba518881d4437fb20e00244b09ad94d53db44dd`, tree `559a8d61f400caca9a00924c6c359f434a5a4a11`
+- scope: Add the viewer-origin acceptance to the shipped fixture. Use an original viewer Checks occurrence and its returned diagnostics selection for one failed-jobs POST. Confirm the accepted receipt without HTTP. Unbind the original occurrence and verify both a new write and confirmation are rejected without HTTP.
+- verification: Signed macOS arm64 runtime commit `4f6325bae162f21b370e61527e8cdc2d9ca20a9d`, tree `b0bdd7945fd849c7148b257c900eed9c62d751ff`. Rust 1.91.1 built the frozen offline universal archive with SHA-256 `1bbcf67ddf42d6ff97b6c8aaf6a166f5058c64c334acf0a8c67d34a8beca96a4`. Swift parses and fixture generation passed. The two origin arms each passed one hosted test and four signing denials. The isolated Python corpus replayed 10 scenarios and 54 observations.
+- viewer acceptance: One original viewer Checks occurrence yielded one accepted failed-jobs POST. Its original command confirmed with zero HTTP. After unbinding, both confirmation and a new write using the retired selection returned expired reference with zero HTTP. The viewer arm recorded five Rust entries, six Actions requests, five terminal results, zero Swift entries and zero relisting.
+- dashboard control: All 48 ordered Actions records match the earlier signed dashboard and Swift rollback acceptance. The original job and failed-jobs commands retain separate evidence for accepted-upstream/lost IPC and lost upstream without status. The confirmation GET remains validator-free for uncertainty and an unrelated newer attempt does not establish acceptance. A fresh Swift helper confirmed the same failed-jobs command with zero HTTP and sent one separately issued dashboard job POST. AI Butler run `other-e902fa6b8ae34c36` retains both xcresults and traces.
+
 ### #85 Attribute shared dashboard response decoding
 
 - owner: `ipavlidakis-bot`

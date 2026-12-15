@@ -37,6 +37,7 @@ read -r endpoint < "$run/server.url"
 if [[ "$actions_writes" == 1 ]]; then
     TEST_RUNNER_CFFIXED_USER_HOME="$run/home" TEST_RUNNER_TMPDIR="$run/tmp" \
         TEST_RUNNER_GH_RUST_ACTIONS_WRITES_FIXTURE_URL="$endpoint" \
+        TEST_RUNNER_GH_RUST_ACTIONS_WRITES_ORIGIN="${GH_VERIFY_RUST_ACTIONS_WRITES_ORIGIN:-dashboard}" \
         xcodebuild test-without-building -xctestrun "$test_run" -derivedDataPath "$derived" \
         -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO -jobs 4 \
         -only-testing:GHOrchestratorTests/BundledRustActionsWriteFixtureTests \

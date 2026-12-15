@@ -20,6 +20,10 @@ struct BundledRustActionsWriteFixtureTests {
         try #require(XPCSessionMaterial.rustFixturePort(endpoint) != nil)
         let identity = try #require(XPCPeerIdentity())
         let fixture = WireFixture(endpoint: endpoint)
+        if ProcessInfo.processInfo.environment["GH_RUST_ACTIONS_WRITES_ORIGIN"] == "viewer" {
+            try await verifyViewerOrigin(identity, fixture: fixture)
+            return
+        }
         let account = UUID()
         try await verifyEndpointAdmission(identity, fixture: fixture)
         try await verifyRollbackTransport(fixture)
@@ -192,6 +196,70 @@ struct BundledRustActionsWriteFixtureTests {
         await reconnect.client.shutdown()
     }
 
+    private func verifyViewerOrigin(_ identity: XPCPeerIdentity, fixture: WireFixture) async throws {
+        typealias ViewerConnection = BundledRustViewerFilesFixtureTests.Connection
+        let capabilities: Set<BackendXPCCapability> = [
+            .rustViewerActionsFixture, .rustActionsWritesFixture, .dashboard, .lifecycle, .scopedState, .pullRequests, .actions
+        ]
+        let connection = try await ViewerConnection.connect(identity, requiring: capabilities, requesting: [])
+        #expect(connection.peer.capabilities == capabilities)
+        let account = UUID()
+        try await connection.install(account, endpoint: fixture.endpoint)
+        let subscription = try await connection.configureAndSubscribe(refresh: false)
+        let dashboard = try await connection.reference(subscription)
+        try await connection.bind(dashboard, subscription: subscription.id)
+        guard case .checks(let page) = try await connection.read(.checks(after: nil), reference: dashboard)
+        else { throw BackendXPCFailure.invalidMessage }
+        let reference = try #require(page.actionsReference)
+        #expect(reference.scope == .pullRequest(dashboard.address) && reference.address == dashboard.address)
+        #expect(reference.incarnation == connection.peer.incarnation && reference.generation == dashboard.generation)
+        let repository = try #require(reference.address.viewerAddress?.repository)
+        let target = try #require(page.checks.nodes.first?.actionsTarget(in: repository))
+        try #require(target == .job(id: 50, runID: 99))
+        let listings = try await fixture.listings()
+        let before = try await connection.audit(account)
+
+        try await fixture.begin("viewer-origin")
+        let details = BackendXPCOperation.read(.actionsFeature(.details(.viewer(reference), target: target)),
+                                               generation: reference.generation)
+        guard case .read(.actionsFeature(.details(let selection, let presentation)), let generation) =
+            try await connection.client.send(details, on: connection.peer)
+        else { throw BackendXPCFailure.invalidMessage }
+        #expect(generation == reference.generation && selection.address == reference.address)
+        #expect(presentation.runID == 99 && presentation.runAttempt == 3 && presentation.jobID == 50 && presentation.viewerCanRetry)
+        let command = UUID()
+        let write = failedWrite(selection, generation: generation, command: command)
+        let confirm = failedConfirm(selection, generation: generation, command: command)
+        #expect(try await connection.client.send(write, id: command, on: connection.peer)
+                == .written(.actionsFeature(.rerunAccepted), generation: generation))
+        let accepted = try await fixture.trace()
+        try await fixture.check([
+            "display-job", "display-run", "display-permission", "fresh-permission", "current-run", "rerun-failed-jobs"
+        ], mutations: [Self.failed])
+        #expect(accepted.last?.status == 201 && accepted.last?.mutationApplied == true)
+        #expect(try await connection.client.send(confirm, on: connection.peer)
+                == .read(.actionsFeature(.retryConfirmed(true)), generation: generation))
+        #expect(try await fixture.trace() == accepted)
+
+        try await connection.unbind()
+        await #expect(throws: BackendXPCFailure.expiredReference) {
+            try await connection.client.send(confirm, on: connection.peer)
+        }
+        let retiredCommand = UUID()
+        await #expect(throws: BackendXPCFailure.expiredReference) {
+            try await connection.client.send(
+                failedWrite(selection, generation: generation, command: retiredCommand), id: retiredCommand, on: connection.peer
+            )
+        }
+        #expect(try await fixture.trace() == accepted)
+        #expect(try await fixture.listings() == listings)
+        let audit = try await connection.audit(account)
+        #expect(audit.entered - before.entered == 5 && audit.terminal - before.terminal == 5)
+        #expect(audit.attempts - before.attempts == 6 && audit.swiftEntries == 0)
+        print("RUST_VIEWER_ACTIONS_WRITE_SIGNED entered=5 effects=6 terminals=5 swiftEntries=0")
+        await connection.client.shutdown()
+    }
+
     private func verifyEndpointAdmission(_ identity: XPCPeerIdentity, fixture: WireFixture) async throws {
         let endpoint = fixture.endpoint
         let port = try #require(endpoint.port)
@@ -338,7 +406,7 @@ struct BundledRustActionsWriteFixtureTests {
 
         struct UserCall: Decodable { let status: Int }
 
-        struct Call: Decodable {
+        struct Call: Decodable, Equatable {
             let operation: String
             let method: String
             let target: String
