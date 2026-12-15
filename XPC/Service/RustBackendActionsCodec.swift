@@ -5,9 +5,11 @@ import GitHubCore
 /// Copies the bridge's verified read values into the existing Actions presentation.
 enum RustBackendActionsCodec {
     static func encode(
-        _ reference: BackendXPCReference, target: ActionsCheckTarget, generation: BackendXPCGeneration
+        _ reference: BackendXPCReference, target: ActionsCheckTarget, generation: BackendXPCGeneration, viewer: Bool
     ) throws -> (code: UInt32, bytes: Data) {
-        var bytes = try RustBackendDashboardCodec.encode(.resolve(reference), generation: generation).bytes
+        var bytes = try viewer
+            ? viewerReference(reference, generation: generation)
+            : RustBackendDashboardCodec.encode(.resolve(reference), generation: generation).bytes
         let code: Int
         switch target {
         case .run(let id):
@@ -20,6 +22,25 @@ enum RustBackendActionsCodec {
         }
         guard bytes.count <= GH_BRIDGE_MAX_DASHBOARD_INPUT else { throw BackendXPCFailure.capacityExceeded }
         return (UInt32(code), bytes)
+    }
+
+    private static func viewerReference(_ reference: BackendXPCReference, generation: BackendXPCGeneration) throws -> Data {
+        guard reference.scope == .pullRequest(reference.address) else { throw BackendXPCFailure.expiredReference }
+        var bytes = Data()
+        RustBackendDashboardCodec.append(generation.configuration, to: &bytes)
+        RustBackendDashboardCodec.append(generation.epoch, to: &bytes)
+        RustBackendDashboardCodec.append(reference.incarnation, to: &bytes)
+        RustBackendDashboardCodec.append(reference.generation.account, to: &bytes)
+        RustBackendDashboardCodec.append(reference.generation.configuration, to: &bytes)
+        RustBackendDashboardCodec.append(reference.generation.epoch, to: &bytes)
+        RustBackendDashboardCodec.append(reference.id, to: &bytes)
+        try RustBackendDashboardCodec.append(reference.address.owner, to: &bytes)
+        try RustBackendDashboardCodec.append(reference.address.repository, to: &bytes)
+        append(reference.address.number, to: &bytes)
+        try RustBackendDashboardCodec.append(reference.head, to: &bytes)
+        bytes.append(reference.base == nil ? 0 : 1)
+        if let base = reference.base { try RustBackendDashboardCodec.append(base, to: &bytes) }
+        return bytes
     }
 
     static func decode(_ bytes: Data, reference: BackendXPCReference) throws -> BackendXPCActionsReadResult {

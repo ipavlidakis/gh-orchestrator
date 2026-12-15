@@ -1,10 +1,10 @@
 use super::dashboard::{Input, optional_text, text};
 use super::settings::{Callbacks, Platform};
-use super::{Bridge, Command, FULL, INVALID, MAX_PENDING, OK, STALE, Scope};
+use super::{Bridge, Command, FULL, INVALID, MAX_PENDING, Mode, OK, STALE, Scope};
 use gh_rust_github_core::dashboard::DashboardGeneration;
 use gh_rust_github_core::dashboard_details::attempts::{
     ActionsOrigin, ActionsRead, ActionsReadError, ActionsReadId, ActionsReadResult, ActionsReads,
-    ActionsScopes, ActionsTarget,
+    ActionsScopes, ActionsTarget, ViewerActionsAuthority,
 };
 use gh_rust_github_core::dashboard_details::{
     DashboardScope, DetailEndpoints, DetailError, DetailFields, DetailUrlParts,
@@ -52,6 +52,14 @@ impl Runtime {
             .as_ref()
             .is_some_and(|work| work.scope == scope && work.token == token)
     }
+
+    pub(super) fn is_active_on(&self, scope: Scope) -> bool {
+        self.work.as_ref().is_some_and(|work| work.scope == scope)
+    }
+
+    pub(super) fn owns_token(&self, token: u64) -> bool {
+        self.work.as_ref().is_some_and(|work| work.token == token)
+    }
 }
 
 impl Bridge {
@@ -73,9 +81,12 @@ impl Bridge {
         let Some(generation) = input.generation(scope.credential().session) else {
             return INVALID;
         };
-        let Some(reference) = input.reference() else {
-            return INVALID;
+        let origin = if self.mode == Some(Mode::ViewerActions) {
+            input.viewer_reference().map(ActionsOrigin::Viewer)
+        } else {
+            input.reference().map(ActionsOrigin::Dashboard)
         };
+        let Some(origin) = origin else { return INVALID };
         let target = match command.code {
             0 => input.id().map(ActionsTarget::Run),
             1 => input.id().map(|id| ActionsTarget::Job { id, run_id: None }),
@@ -91,24 +102,31 @@ impl Bridge {
         let Some(target) = target.filter(|_| input.0.is_empty()) else {
             return INVALID;
         };
-        if reference.address.owner != "fixture"
-            || reference.address.repository != "project"
-            || reference.address.number != 1
-        {
+        let address = origin.address();
+        if address.owner != "fixture" || address.repository != "project" || address.number != 1 {
             return INVALID;
         }
+        let viewer = self
+            .viewer
+            .as_mut()
+            .filter(|bound| bound.scope == scope)
+            .and_then(|bound| {
+                bound.checks_authority(generation, &self.dashboard, &self.coordinator)
+            });
         let authorities = ActionsScopes {
             dashboard: DashboardScope {
                 catalog: &self.dashboard,
                 generation,
             },
-            viewer: None,
+            viewer: viewer
+                .as_ref()
+                .map(|viewer| viewer as &dyn ViewerActionsAuthority),
         };
         self.state.entered += 1;
         match actions.reads.start(
             &mut self.coordinator,
             authorities,
-            ActionsOrigin::Dashboard(reference),
+            origin,
             ActionsRead::Details(target),
         ) {
             Ok(id) => {
@@ -143,12 +161,21 @@ impl Bridge {
             return;
         };
         let Some(work) = &actions.work else { return };
+        let viewer = self
+            .viewer
+            .as_mut()
+            .filter(|bound| bound.scope == work.scope)
+            .and_then(|bound| {
+                bound.checks_authority(work.generation, &self.dashboard, &self.coordinator)
+            });
         let authorities = ActionsScopes {
             dashboard: DashboardScope {
                 catalog: &self.dashboard,
                 generation: work.generation,
             },
-            viewer: None,
+            viewer: viewer
+                .as_ref()
+                .map(|viewer| viewer as &dyn ViewerActionsAuthority),
         };
         let platform = callbacks.operation(work.token);
         let Some(terminal) =

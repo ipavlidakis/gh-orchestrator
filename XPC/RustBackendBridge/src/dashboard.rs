@@ -4,6 +4,7 @@ use gh_rust_github_core::dashboard::{
     DashboardReference, DashboardRefresh, DashboardSnapshot, ListingCategory, Mergeable, Review,
 };
 use gh_rust_github_core::reads::{Completion, Origin, Partition, ReadScope, SessionIdentity};
+use gh_rust_github_core::dashboard_details::attempts::ViewerActionsOrigin;
 use std::sync::Arc;
 
 pub(super) struct Work {
@@ -175,6 +176,25 @@ impl<'a> Input<'a> {
         };
         let head = self.text()?.into();
         Some(DashboardReference { incarnation, generation, category, id, address, head })
+    }
+
+    pub(super) fn viewer_reference(&mut self) -> Option<ViewerActionsOrigin> {
+        let incarnation = u128::from_be_bytes(self.read()?);
+        let account = SessionIdentity(u128::from_be_bytes(self.read()?));
+        let generation = self.generation(account)?;
+        let id = u128::from_be_bytes(self.read()?);
+        let address = DashboardAddress {
+            owner: self.text()?.into(),
+            repository: self.text()?.into(),
+            number: self.id()?,
+        };
+        let head = self.text()?.into();
+        let base = match self.byte()? {
+            0 => None,
+            1 => Some(self.text()?.into()),
+            _ => return None,
+        };
+        Some(ViewerActionsOrigin { incarnation, generation, id, address, head, base })
     }
 }
 

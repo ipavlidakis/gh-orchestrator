@@ -1,9 +1,10 @@
 use super::dashboard::Input;
-use super::{Bridge, Command, FULL, INVALID, MAX_PENDING, OK, Pending, PendingWork, STALE, Scope};
-use gh_rust_github_core::dashboard::{CatalogError, DashboardReference};
-use gh_rust_github_core::reads::{Completion, LimitKind, Origin, ReadError};
+use super::settings::Callbacks;
+use super::{Bridge, Command, FULL, INVALID, MAX_PENDING, Mode, OK, Pending, PendingWork, STALE, Scope};
+use gh_rust_github_core::dashboard::{CatalogError, DashboardCatalog, DashboardGeneration, DashboardReference};
+use gh_rust_github_core::reads::{Clock, Completion, LimitKind, Origin, ReadCoordinator, ReadError, Transport};
 use gh_rust_github_core::viewer::{
-    DiffRevision, ViewerError, ViewerFilesEndpoints, ViewerFilesError, ViewerFilesSubscription,
+    DiffRevision, ViewerChecksAuthority, ViewerError, ViewerFilesEndpoints, ViewerFilesError, ViewerFilesSubscription,
     ViewerRead, ViewerReads, ViewerRequest,
 };
 use std::sync::Arc;
@@ -12,11 +13,27 @@ const BIND: u32 = 0;
 const CATALOG: u32 = 1;
 const PATCH: u32 = 2;
 const CLEAR: u32 = 3;
+const CHECKS: u32 = 4;
+
+mod checks;
+pub(super) use checks::ChecksWork;
 
 pub(super) struct Bound {
     pub scope: Scope,
     reference: DashboardReference,
     reads: ViewerReads,
+}
+
+impl Bound {
+    pub(super) fn checks_authority(
+        &mut self,
+        generation: DashboardGeneration,
+        catalog: &DashboardCatalog,
+        reads: &ReadCoordinator<impl Clock, impl Transport>,
+    ) -> Option<ViewerChecksAuthority<'_>> {
+        catalog.resolve(generation, &self.reference).ok()?;
+        self.reads.checks_authority(generation, reads).ok()
+    }
 }
 
 pub(super) struct Work {
@@ -28,20 +45,31 @@ pub(super) struct Work {
 }
 
 impl Bridge {
-    pub(super) fn submit_viewer(&mut self, command: &Command, bytes: &[u8]) -> u32 {
+    pub(super) fn submit_viewer(&mut self, command: &Command, bytes: &[u8], callbacks: Option<Callbacks>) -> u32 {
         let scope = command.scope;
         if self.wire.borrow().scope != Some(scope) {
             return STALE;
         }
-        let pending = self.pending.iter().find(|work| matches!(work.work, PendingWork::Viewer(_)));
+        let viewer_actions = self.mode == Some(Mode::ViewerActions);
+        if viewer_actions && !matches!(command.code, BIND | CLEAR | CHECKS)
+            || !viewer_actions && command.code == CHECKS
+        {
+            return INVALID;
+        }
+        let pending = self.pending.iter()
+            .find(|work| matches!(work.work, PendingWork::Viewer(_) | PendingWork::Checks(_)))
+            .map(|work| work.subscription);
         if command.code == CLEAR {
             if command.token != 0 || !bytes.is_empty() {
                 return INVALID;
             }
             self.viewer = None;
+            if self.actions.as_ref().is_some_and(|actions| actions.is_active_on(scope)) {
+                self.cancel_actions();
+            }
             if let Some(pending) = pending {
-                let completions = self.coordinator.cancel(pending.subscription).into_iter().collect();
-                self.finish(completions, command, false, None);
+                let completions = self.coordinator.cancel(pending).into_iter().collect();
+                self.finish(completions, command, false, callbacks);
             }
             return OK;
         }
@@ -50,13 +78,18 @@ impl Bridge {
         }
         if pending.is_some() || self.pending.len() >= MAX_PENDING
             || self.pending.iter().any(|work| work.token == command.token)
+            || self.actions.as_ref().is_some_and(|actions| actions.owns_token(command.token))
         {
             return FULL;
         }
 
         let mut input = Input(bytes);
         let Some(generation) = input.generation(scope.credential().session) else { return INVALID };
+        if command.code == CHECKS {
+            return self.submit_checks(command, generation, input);
+        }
         if command.code == BIND {
+            if viewer_actions && self.viewer.is_some() { return FULL; }
             let Some(reference) = input.reference() else { return INVALID };
             if !input.0.is_empty()
                 || reference.address.owner != "fixture"
@@ -68,7 +101,7 @@ impl Bridge {
             self.state.entered += 1;
             return match ViewerReads::from_dashboard(&self.dashboard, generation, &reference, &self.coordinator) {
                 Ok(mut reads) => {
-                    reads.set_files_visible(true);
+                    reads.set_files_visible(!viewer_actions);
                     self.viewer = Some(Bound { scope, reference, reads });
                     self.emit_terminal(scope, command.token, 0, 0, Arc::from([]));
                     OK
@@ -190,6 +223,7 @@ impl Bridge {
             ViewerFilesError::Viewer(ViewerError::Dashboard(CatalogError::ExpiredReference)) => (10, 0),
             ViewerFilesError::Viewer(ViewerError::Dashboard(_)) => (9, 0),
             ViewerFilesError::Viewer(ViewerError::DiffRevisionChanged) => (14, 0),
+            ViewerFilesError::Viewer(ViewerError::ChecksHeadChanged) => (21, 0),
             ViewerFilesError::Viewer(ViewerError::Retired) | ViewerFilesError::Read(ReadError::Cancelled) => (1, 0),
             ViewerFilesError::Read(ReadError::HttpStatus(401)) => (3, 0),
             ViewerFilesError::Read(ReadError::HttpStatus(status)) => (16, u64::from(status)),

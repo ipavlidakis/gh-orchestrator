@@ -197,7 +197,7 @@ enum RustBackendSettingsCodec {
 /// bytes for one apply call. The formatter and pinned calendars stay in Swift.
 final class RustBackendSettingsPlatform {
     var calendars: [UInt64: Calendar] = [:]
-    var actions: Set<UInt64> = []
+    var detailFields: Set<UInt64> = []
     private let fractional = ISO8601DateFormatter()
     private let wholeSeconds = ISO8601DateFormatter()
 
@@ -214,8 +214,8 @@ final class RustBackendSettingsPlatform {
         guard let context, let result, capacity <= GH_BRIDGE_MAX_BODY else { return 2 }
         let host = Unmanaged<RustBackendSettingsPlatform>.fromOpaque(context).takeUnretainedValue()
         let calendar = host.calendars[token]
-        let isActionField = host.actions.contains(token) && [GH_SETTINGS_DATE, GH_SETTINGS_URL].contains(Int(tag))
-        guard calendar != nil || isActionField, let first = copy(first), let second = copy(second) else { return 2 }
+        let isDetailField = host.detailFields.contains(token) && [GH_SETTINGS_DATE, GH_SETTINGS_URL].contains(Int(tag))
+        guard calendar != nil || isDetailField, let first = copy(first), let second = copy(second) else { return 2 }
         if tag == GH_SETTINGS_DAY_START {
             var input = RustBackendSettingsCodec.Input(first)
             guard let calendar, first.count == 12, second.isEmpty, let date = try? input.date() else { return 2 }

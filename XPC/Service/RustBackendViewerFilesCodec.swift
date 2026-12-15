@@ -7,7 +7,16 @@ enum RustBackendViewerFilesCodec {
     enum Reply {
         case bind
         case files
+        case checks(BackendXPCAddress)
         case patch(BackendXPCViewerPatchTransfers.Key)
+    }
+
+    private struct ChecksEnvelope: Decodable {
+        struct Content: Decodable {
+            struct Repository: Decodable { let pullRequest: PRCheckPage }
+            let repository: Repository
+        }
+        let data: Content
     }
 
     private struct FilesEnvelope: Decodable {
@@ -25,12 +34,15 @@ enum RustBackendViewerFilesCodec {
         withUnsafeBytes(of: generation.configuration.uuid) { bytes.append(contentsOf: $0) }
         withUnsafeBytes(of: generation.epoch.bigEndian) { bytes.append(contentsOf: $0) }
         switch operation.operation {
-        case .files(let after):
+        case .files(let after), .checks(let after):
             if let after {
                 bytes.append(1)
                 try append(after, to: &bytes)
             } else {
                 bytes.append(0)
+            }
+            if case .checks = operation.operation {
+                return (UInt32(GH_BRIDGE_VIEWER_CHECKS), bytes, .checks(operation.address))
             }
             return (UInt32(GH_BRIDGE_VIEWER_CATALOG), bytes, .files)
         case .patchPage(let page, offset: 0):
@@ -49,6 +61,37 @@ enum RustBackendViewerFilesCodec {
 
     static func files(_ bytes: Data) throws -> PRDiffSnapshot {
         try BackendXPCCodec.decode(FilesEnvelope.self, from: bytes, limit: Int(GH_BRIDGE_MAX_BODY)).data.repository.pullRequest
+    }
+
+    static func checks(
+        _ bytes: Data, address: BackendXPCAddress, generation: BackendXPCGeneration, incarnation: UUID
+    ) throws -> BackendXPCViewerCheckPage {
+        let id: UUID?
+        let prefix: Int
+        switch bytes.first {
+        case 0:
+            id = nil
+            prefix = 1
+        case 1 where bytes.count >= 17:
+            id = bytes.dropFirst().prefix(16).withUnsafeBytes { UUID(uuid: $0.loadUnaligned(as: uuid_t.self)) }
+            prefix = 17
+        default:
+            throw BackendXPCFailure.invalidMessage
+        }
+        let page = try BackendXPCCodec.decode(
+            ChecksEnvelope.self, from: Data(bytes.dropFirst(prefix)), limit: Int(GH_BRIDGE_MAX_BODY)
+        ).data.repository.pullRequest
+        let reference: BackendXPCReference?
+        if let id {
+            guard let head = page.headRefOid?.lowercased() else { throw BackendXPCFailure.invalidMessage }
+            reference = BackendXPCReference(
+                incarnation: incarnation, generation: generation, scope: .pullRequest(address),
+                id: id, address: address, head: head, base: nil
+            )
+        } else {
+            reference = nil
+        }
+        return BackendXPCViewerCheckPage(headRefOid: page.headRefOid, checks: page.checks, actionsReference: reference)
     }
 
     static func patch(_ bytes: Data) throws -> Data {

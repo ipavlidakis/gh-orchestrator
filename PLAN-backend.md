@@ -339,6 +339,15 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - verification: Tested source `612142c4e78ccc061a9daa45999983ec39bcb49a`, tree `3513f37b652ac15a04922ece24864242b6ced739`. Rust 1.91.1 debug and release passed 161 core and 19 bridge tests each, including independent denial of ABI tag 15 without install mode 3. The Developer ID signed arm64 test passed with 8 Rust entries, 11 wire attempts, 8 terminals and zero Swift entries. The original listing used 1,101 decoded bytes. Ten Actions requests used 1,605 decoded bytes with the pinned Swift permissions query, no relisting or eager logs, and no follow-on after lease retirement. Four new signing denials, all six existing signed fixtures and twenty existing signing denials passed. Runtime was macOS 27.2.1 arm64. macOS 15.0 deployment was verified by binary inspection. AI Butler run `other-7a892dc91598f4ac` retains `results/signed-dashboard-actions/`.
 - handoff: Wire a caller's scoped viewer Checks authority, then integrate the two separately lazy bounded log legs with credential isolation. Current-attempt job paging retains the offline fixtures. Mutation authorization remains in #103.
 
+### #101 Verify viewer-origin Actions diagnostics through the signed Rust helper
+
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
+- base: `561765d1149096e9e6005d709b9805a707009343`, tree `5a6200d3a2f111f2db10180b1a6dfca068e9a093`
+- scope: An exclusive loopback fixture binds the original dashboard subscriber and verified peer. The actual Rust viewer Checks issuer supplies the PR-scoped reference used by v2 Actions details. Validate the full occurrence, generation and physical read lease throughout each read. Retain the existing v2 presentation and independently query repository permission.
+- verification: Pin the Swift Checks and Actions request sequence through the shared coordinator. Cover zero eager effects, forged and foreign occurrences, changed Checks head with a held response, close and peer retirement, zero relisting or logs and Rust-only audit. Use the isolated signed fixture lane.
+- handoff: Integrate separately lazy job logs with two bounded effects and credential isolation. Live rollout remains separate.
+
 ### #79 Profile the Rust dashboard projection offline
 
 - owner: `ipavlidakis-bot`
