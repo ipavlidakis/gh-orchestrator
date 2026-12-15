@@ -112,7 +112,7 @@ struct BundledRustViewerFreshReadsFixtureTests {
         #expect(first.files.nodes.map(\.path) == ["File1.swift"] && first.changedFiles == 2)
         let tail = try await connection.files(reference, after: cursor)
         #expect(tail.revision == first.revision && tail.files.nodes.map(\.path) == ["File2.swift"])
-        #expect(!tail.files.nodes.contains(where: \.isViewed))
+        #expect(tail.files.nodes.map(\.isViewed) == [false])
 
         let page = BackendXPCViewerPatchPage(id: UUID(), number: 1, revision: first.revision)
         await #expect(throws: BackendXPCFailure.unavailable) { try await connection.patch(page, reference: reference) }
@@ -142,7 +142,7 @@ struct BundledRustViewerFreshReadsFixtureTests {
         try await control("release", endpoint)
 
         #expect(first.files.nodes.map(\.path) == ["File1.swift"])
-        #expect(tail.files.nodes.map(\.path) == ["File2.swift"] && !tail.files.nodes.contains(where: \.isViewed))
+        #expect(tail.files.nodes.map(\.path) == ["File2.swift"] && tail.files.nodes.map(\.isViewed) == [false])
     }
 
     private func loadSummary(_ connection: Connection, reference: BackendXPCReference) async throws {

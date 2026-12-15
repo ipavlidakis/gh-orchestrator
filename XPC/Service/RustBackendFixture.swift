@@ -24,6 +24,7 @@ final class RustBackendFixture {
         let viewerFiles: Bool
         let actionsLogs: Bool
         let dashboardDetails: Bool
+        let viewerFreshReads: Bool
 
         var supportsViewerBinding: Bool { viewerFiles || mode == .viewerActions || mode == .viewerConversation }
         var maximumEffects: Int { dashboardDetails ? GH_BRIDGE_MAX_DASHBOARD_DETAILS_ATTEMPTS : mode.maximumEffects }
@@ -103,7 +104,7 @@ final class RustBackendFixture {
     func install(
         connection: UUID, account: UUID, session: XPCServiceSession, endpoint: URL,
         dashboard: Bool, settings: Bool, viewerFiles: Bool, dashboardActions: Bool, viewerActions: Bool, actionsLogs: Bool,
-        viewerConversation: Bool, dashboardDetails: Bool, scheduler: Bool = false
+        viewerConversation: Bool, dashboardDetails: Bool, viewerFreshReads: Bool = false, scheduler: Bool = false
     ) -> Bool {
         guard let port = XPCSessionMaterial.rustFixturePort(endpoint) else { return false }
         let scope = makeScope(account: account, connection: connection)
@@ -115,9 +116,11 @@ final class RustBackendFixture {
             else { dashboard ? .dashboard : .user }
         guard !actionsLogs || (mode == .dashboardActions || mode == .viewerActions) else { return false }
         guard !dashboardDetails || mode == .dashboardActions else { return false }
+        guard !viewerFreshReads || mode == .viewerConversation else { return false }
         var flags: UInt64 = 0
         if actionsLogs { flags |= UInt64(GH_BRIDGE_ACTIONS_LOG_FIXTURE_FLAG) }
         if dashboardDetails { flags |= UInt64(GH_BRIDGE_DASHBOARD_DETAILS_FIXTURE_FLAG) }
+        if viewerFreshReads { flags |= UInt64(GH_BRIDGE_VIEWER_FRESH_READS_FIXTURE_FLAG) }
         let instant: UInt64? = scheduler ? schedulerTime ?? 0 : nil
         guard apply(GH_BRIDGE_INSTALL, scope: scope, token: mode.rawValue | flags, code: UInt32(port), instant: instant)
                 == GH_BRIDGE_OK else { return false }
@@ -132,7 +135,8 @@ final class RustBackendFixture {
         }
         lease = Lease(
             connection: connection, account: account, session: session, port: port, scope: scope, mode: mode,
-            viewerFiles: viewerFiles, actionsLogs: actionsLogs, dashboardDetails: dashboardDetails
+            viewerFiles: viewerFiles, actionsLogs: actionsLogs, dashboardDetails: dashboardDetails,
+            viewerFreshReads: viewerFreshReads
         )
         drain()
         return isAvailable
@@ -284,15 +288,18 @@ final class RustBackendFixture {
             return
         }
         do {
-            if lease.mode == .viewerConversation {
-                let encoded = try RustBackendViewerConversationCodec.encode(operation.operation, generation: generation)
+            switch (lease.mode, operation.operation) {
+            case (.viewerConversation, .files) where lease.viewerFreshReads:
+                break
+            case (.viewerConversation, _):
+                let encoded = try RustBackendViewerConversationCodec.encode(
+                    operation.operation, generation: generation, freshReads: lease.viewerFreshReads
+                )
                 submit(
                     request: request, connection: connection, tag: GH_BRIDGE_VIEWER_FILES, code: encoded.code, data: encoded.bytes,
                     viewer: (binding, .conversation(encoded.reply), generation), reply: reply
                 )
                 return
-            }
-            switch (lease.mode, operation.operation) {
             case (.viewerActions, .checks), (.dashboard, .files), (.dashboard, .patchPage): break
             default: throw BackendXPCFailure.unavailable
             }

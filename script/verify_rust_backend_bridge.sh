@@ -125,6 +125,9 @@ for mode in client-id client-adhoc service-id service-adhoc; do
         "$copy/$app_binary" --expect-rust-viewer-conversation-fixture-peer-denial | tee "$run/$mode-viewer-conversation.log"
     grep -Fxq 'Signing specimen rejected before provisioning' "$run/$mode-viewer-conversation.log"
     CFFIXED_USER_HOME="$run/home" TMPDIR="$run/tmp" \
+        "$copy/$app_binary" --expect-rust-viewer-fresh-reads-fixture-peer-denial | tee "$run/$mode-viewer-fresh-reads.log"
+    grep -Fxq 'Signing specimen rejected before provisioning' "$run/$mode-viewer-fresh-reads.log"
+    CFFIXED_USER_HOME="$run/home" TMPDIR="$run/tmp" \
         "$copy/$app_binary" --expect-rust-scheduler-fixture-peer-denial | tee "$run/$mode-scheduler.log"
     grep -Fxq 'Signing specimen rejected before provisioning' "$run/$mode-scheduler.log"
 done
@@ -155,3 +158,25 @@ TEST_RUNNER_CFFIXED_USER_HOME="$run/home" TEST_RUNNER_TMPDIR="$run/tmp" \
     -resultBundlePath "$run/viewer-conversation-round-trip.xcresult" 2>&1 | tee "$run/viewer-conversation-xcodebuild.log" | xcsift
 xcrun xcresulttool get test-results summary --path "$run/viewer-conversation-round-trip.xcresult" > "$run/viewer-conversation-summary.json"
 jq -e '.totalTestCount == 1 and .passedTests == 1' "$run/viewer-conversation-summary.json" >/dev/null
+
+(
+    python3 -B "$root/script/rust_backend_fixture_server.py" --viewer-fresh-reads \
+        > "$run/viewer-fresh-reads.url" 2> "$run/viewer-fresh-reads-traffic.jsonl" &
+    fresh_reads_pid=$!
+    trap 'kill "$fresh_reads_pid" 2>/dev/null || true; wait "$fresh_reads_pid" 2>/dev/null || true' EXIT
+    for (( attempt = 0; attempt < 50; attempt++ )); do
+        [[ -s "$run/viewer-fresh-reads.url" ]] && break
+        sleep 0.1
+    done
+    read -r fresh_reads_endpoint < "$run/viewer-fresh-reads.url"
+
+    TEST_RUNNER_CFFIXED_USER_HOME="$run/home" TEST_RUNNER_TMPDIR="$run/tmp" \
+        TEST_RUNNER_GH_RUST_BACKEND_FIXTURE_URL="$fresh_reads_endpoint" \
+        xcodebuild test-without-building -xctestrun "$test_run" -derivedDataPath "$derived" \
+        -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO -jobs 4 \
+        -only-testing:GHOrchestratorTests/BundledRustViewerFreshReadsFixtureTests \
+        -resultBundlePath "$run/viewer-fresh-reads-round-trip.xcresult" 2>&1 | tee "$run/viewer-fresh-reads-xcodebuild.log" | xcsift
+    xcrun xcresulttool get test-results summary --path "$run/viewer-fresh-reads-round-trip.xcresult" \
+        > "$run/viewer-fresh-reads-summary.json"
+    jq -e '.totalTestCount == 1 and .passedTests == 1' "$run/viewer-fresh-reads-summary.json" >/dev/null
+)

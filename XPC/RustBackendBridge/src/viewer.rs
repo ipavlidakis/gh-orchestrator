@@ -14,6 +14,7 @@ const CATALOG: u32 = 1;
 const PATCH: u32 = 2;
 const CLEAR: u32 = 3;
 const CHECKS: u32 = 4;
+pub(super) const FRESH_READS_INSTALL_FLAG: u64 = 1024;
 
 mod checks;
 mod conversation;
@@ -55,14 +56,14 @@ impl Bridge {
         let viewer_actions = self.mode == Some(Mode::ViewerActions);
         let viewer_conversation = self.mode == Some(Mode::ViewerConversation);
         if conversation::handles(command.code) {
-            return if viewer_conversation {
+            return if viewer_conversation && (self.viewer_fresh_reads || !conversation::requires_fresh_reads(command.code)) {
                 self.submit_conversation(command, Input(bytes), callbacks.expect("Conversation platform"))
             } else {
                 INVALID
             };
         }
         if viewer_actions && !matches!(command.code, BIND | CLEAR | CHECKS)
-            || viewer_conversation && !matches!(command.code, BIND | CLEAR)
+            || viewer_conversation && !(matches!(command.code, BIND | CLEAR) || self.viewer_fresh_reads && command.code == CATALOG)
             || !viewer_actions && command.code == CHECKS
         {
             return INVALID;
@@ -116,7 +117,7 @@ impl Bridge {
             self.state.entered += 1;
             return match ViewerReads::from_dashboard(&self.dashboard, generation, &reference, &self.coordinator) {
                 Ok(mut reads) => {
-                    reads.set_files_visible(!viewer_actions && !viewer_conversation);
+                    reads.set_files_visible(!viewer_actions && (!viewer_conversation || self.viewer_fresh_reads));
                     self.viewer = Some(Bound { scope, reference, reads });
                     self.emit_terminal(scope, command.token, 0, 0, Arc::from([]));
                     OK
