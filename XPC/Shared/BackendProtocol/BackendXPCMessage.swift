@@ -4,11 +4,11 @@ enum BackendXPCCapability: String, Codable, Hashable, Sendable, CaseIterable {
     case scopedState, dashboard, pullRequests, actions, repositories, readTransfers, lifecycle
     case rustFixture, rustOAuthFixture, rustDashboardFixture, rustSettingsFixture, rustViewerFilesFixture, rustDashboardActionsFixture
     case rustViewerActionsFixture, rustActionsLogPreviewFixture, rustViewerConversationFixture
-    case rustDashboardDetailsFixture
+    case rustDashboardDetailsFixture, rustSchedulerFixture
 
     static let rustFixtures: Set<Self> = [
         .rustFixture, .rustOAuthFixture, .rustDashboardFixture, .rustSettingsFixture, .rustViewerFilesFixture,
-        .rustDashboardActionsFixture, .rustViewerActionsFixture, .rustViewerConversationFixture
+        .rustDashboardActionsFixture, .rustViewerActionsFixture, .rustViewerConversationFixture, .rustSchedulerFixture
     ]
     static let ordinary = Set(allCases).subtracting(rustFixtures).subtracting([
         .rustActionsLogPreviewFixture, .rustDashboardDetailsFixture
@@ -72,6 +72,7 @@ enum BackendXPCOperation: Codable, Sendable {
     case rustOAuth(BackendXPCRustOAuthOperation)
     case rustDashboard(BackendXPCRustDashboardOperation)
     case rustSettingsAudit(account: UUID)
+    case rustSchedulerClock(account: UUID, milliseconds: UInt64?)
     case rustViewerFiles(BackendXPCRustViewerFilesOperation)
     case readTransferChunk(UUID, offset: Int)
     case refresh(BackendXPCDashboardCategory, generation: BackendXPCGeneration, afterMutation: Bool = false)
@@ -93,6 +94,7 @@ enum BackendXPCOperation: Codable, Sendable {
         case .rustOAuth: .rustOAuthFixture
         case .rustDashboard: .rustDashboardFixture
         case .rustSettingsAudit: .rustSettingsFixture
+        case .rustSchedulerClock: .rustSchedulerFixture
         case .rustViewerFiles: .rustViewerFilesFixture
         case .cancel: nil
         }
@@ -129,6 +131,7 @@ enum BackendXPCOperation: Codable, Sendable {
         case .rustOAuth: "rustOAuthFixture"
         case .rustDashboard: "rustDashboardFixture"
         case .rustSettingsAudit: "rustSettingsAudit"
+        case .rustSchedulerClock: "rustSchedulerClock"
         case .rustViewerFiles: "rustViewerFilesFixture"
         case .refresh: "refresh"
         case .configure: "configure"
@@ -170,6 +173,7 @@ enum BackendXPCResult: Codable, Equatable, Sendable {
     case acknowledged
     case rustFixtureRead(Data)
     case rustFixtureAudit(BackendXPCRustFixtureAudit)
+    case rustSchedulerAudit(BackendXPCRustSchedulerAudit)
     case rustOAuth(BackendXPCRustOAuthResult)
     case rustDashboard(BackendXPCRustDashboardResult)
     case failed(BackendXPCFailure)
@@ -183,6 +187,14 @@ struct BackendXPCRustFixtureAudit: Codable, Equatable, Sendable {
     let attempts: UInt64
     let terminal: UInt64
     let swiftEntries: UInt64
+}
+
+struct BackendXPCRustSchedulerAudit: Codable, Equatable, Sendable {
+    let attempts: UInt64
+    let swiftEntries: UInt64
+    let swiftTimers: UInt64
+    let pendingHTTP: Int
+    let notificationWaiting: Bool
 }
 
 enum BackendXPCCodec {

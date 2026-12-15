@@ -254,9 +254,21 @@ impl<C: Clock> Driver<C> {
         generation: DashboardGeneration,
         after_mutation: bool,
         reads: &mut ReadCoordinator<C, impl Transport>,
-    ) {
+    ) -> Option<Operation> {
         self.dashboard
-            .refresh(peer, generation, after_mutation, &mut self.scheduler, reads);
+            .refresh(peer, generation, after_mutation, &mut self.scheduler, reads)
+    }
+
+    pub(super) fn pending(&self, operation: Operation) -> bool {
+        self.scheduler.is_pending(operation)
+    }
+
+    pub(super) fn cancel_dashboard(
+        &mut self,
+        operation: Operation,
+        reads: &mut ReadCoordinator<C, impl Transport>,
+    ) {
+        self.dashboard.cancel(operation, &mut self.scheduler, reads);
     }
 
     /// Route every coordinator outcome once. Each core feature accepts only its own subscriber.
@@ -290,6 +302,14 @@ impl<C: Clock> Driver<C> {
     }
 
     /// The adapter owns peer-verified subscriptions and waiters, and maps this delivery to v2.
+    pub(super) fn notification_cursor(&self) -> Option<Cursor> {
+        let peer = self.peer?;
+        match self.notification_delivery(peer, None)? {
+            Delivery::Snapshot(cursor) => Some(cursor),
+            Delivery::Events(_) => None,
+        }
+    }
+
     pub(super) fn notification_delivery(
         &self,
         credential: CredentialScope,

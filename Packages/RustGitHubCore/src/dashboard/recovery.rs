@@ -196,25 +196,25 @@ impl DashboardRecovery {
         after_mutation: bool,
         scheduler: &mut Scheduler,
         reads: &mut ReadCoordinator<impl Clock, impl Transport>,
-    ) {
+    ) -> Option<Operation> {
         if self.peer != Some(peer)
             || !self
                 .configuration
                 .as_ref()
                 .is_some_and(|settings| settings.generation == generation)
         {
-            return;
+            return None;
         }
         let Some(scope) = current_scope(reads, peer) else {
-            return;
+            return None;
         };
         if let Some(work) = &self.work {
             if after_mutation && work.scope == scope && scheduler.is_pending(work.operation) {
                 self.refresh_after_current = Some(work.operation);
             }
-            return;
+            return None;
         }
-        self.start_if_idle(peer, generation.configuration, scheduler, reads);
+        self.start_if_idle(peer, generation.configuration, scheduler, reads)
     }
 
     /// Drives a dashboard start effect from the existing scheduler.
@@ -384,10 +384,12 @@ impl DashboardRecovery {
         configuration: u128,
         scheduler: &mut Scheduler,
         reads: &mut ReadCoordinator<impl Clock, impl Transport>,
-    ) {
+    ) -> Option<Operation> {
         if let Some(Effect::Start(operation)) = scheduler.refresh_dashboard(peer, configuration) {
             self.start(operation, scheduler, reads);
+            return Some(operation);
         }
+        None
     }
 
     fn finish(

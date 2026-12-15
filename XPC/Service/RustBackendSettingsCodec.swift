@@ -135,7 +135,7 @@ enum RustBackendSettingsCodec {
 
         var remaining: Int { bytes.count - position }
 
-        private mutating func take(_ count: Int) throws -> Data.SubSequence {
+        mutating func take(_ count: Int) throws -> Data.SubSequence {
             guard count <= remaining else { throw BackendXPCFailure.invalidMessage }
             let start = bytes.startIndex + position
             position += count
@@ -198,6 +198,7 @@ enum RustBackendSettingsCodec {
 final class RustBackendSettingsPlatform {
     var calendars: [UInt64: Calendar] = [:]
     var detailFields: Set<UInt64> = []
+    var schedulerFields = false
     var dashboardDetailFields: Set<UInt64> = []
     private let fractional = ISO8601DateFormatter()
     private let wholeSeconds = ISO8601DateFormatter()
@@ -217,7 +218,9 @@ final class RustBackendSettingsPlatform {
         let calendar = host.calendars[token]
         let isDetailField = host.detailFields.contains(token) && [GH_SETTINGS_DATE, GH_SETTINGS_URL].contains(Int(tag))
         let isDashboardParts = tag == GH_DASHBOARD_URL_PARTS && host.dashboardDetailFields.contains(token)
-        guard calendar != nil || isDetailField || isDashboardParts, let first = copy(first), let second = copy(second) else { return 2 }
+        let isSchedulerField = token == 0 && host.schedulerFields
+            && [GH_SETTINGS_DATE, GH_SETTINGS_URL, GH_SCHEDULER_CANONICAL_NAME].contains(Int(tag))
+        guard calendar != nil || isDetailField || isDashboardParts || isSchedulerField, let first = copy(first), let second = copy(second) else { return 2 }
         if tag == GH_SETTINGS_DAY_START {
             var input = RustBackendSettingsCodec.Input(first)
             guard let calendar, first.count == 12, second.isEmpty, let date = try? input.date() else { return 2 }
@@ -234,6 +237,8 @@ final class RustBackendSettingsPlatform {
         case GH_DASHBOARD_URL_PARTS where isDashboardParts:
             guard let parts = RustBackendDashboardDetailsCodec.urlParts(text) else { return 1 }
             return write(parts, to: output, capacity: capacity, result: result)
+        case GH_SCHEDULER_CANONICAL_NAME:
+            return write(text.precomposedStringWithCanonicalMapping, to: output, capacity: capacity, result: result)
         case GH_SETTINGS_NAME_KEY:
             return write(text.lowercased().precomposedStringWithCanonicalMapping, to: output, capacity: capacity, result: result)
         case GH_SETTINGS_REPOSITORY_ORDER, GH_SETTINGS_DISPLAY_ORDER, GH_SETTINGS_JOB_EQUALITY:

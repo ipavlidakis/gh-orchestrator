@@ -149,3 +149,142 @@ if __name__ == "__main__":
     assert quota_headers(1)["X-RateLimit-Used"] == str(REVIEW["quota"]["used"])
     for phases in TRAFFIC["scenarios"].values():
         assert set(kind for phase in phases for kind in phase["requests"]) <= set(REQUESTS)
+
+
+class Scenario:
+    """A phase can advance only across the caller's observed synchronization barriers."""
+
+    def __init__(self, scenario, gate_type):
+        self.scenario = scenario
+        self.index = 0
+        self.phases = [[] for _ in TRAFFIC["scenarios"][scenario]]
+        self.gate_type = gate_type
+        self.gate = None
+        self.recovery_gate = None
+        self.requests = 0
+
+    def phase(self, index):
+        if index != self.index + 1 or index >= len(self.phases):
+            raise ValueError("unexpected scheduler phase transition")
+        self.index = index
+
+    def response(self, kind):
+        if kind == "dashboard":
+            if self.scenario == "interruption" and self.index == 1:
+                return dashboard_response("Retired scheduler listing", held_page=True)
+            if self.scenario == "interruption" and self.index == 4:
+                return dashboard_response("Recovered scheduler listing")
+            if self.scenario == "postMutation" and self.index == 1:
+                return dashboard_response("Superseded scheduler listing")
+            if self.scenario == "postMutation" and self.index == 3:
+                return dashboard_response("Current scheduler listing")
+            return dashboard_response()
+        decisions = ("REVIEW_REQUIRED",) * 4
+        if self.scenario == "authorization" and self.index == 1:
+            decisions = ("APPROVED", *decisions[1:])
+        if self.scenario == "authorization" and self.index == 4:
+            decisions = ("APPROVED", "CHANGES_REQUESTED", *decisions[2:])
+        if self.scenario == "notificationReplay" and self.index == 1:
+            decisions = ("APPROVED",) * 4
+        return notification_response(decisions)
+
+    def serve(self, method, target, request_headers, body):
+        self.requests += 1
+        gate = None
+        try:
+            kind = route(method, target, request_headers, body)
+            response = self.response(kind)
+            status = 200
+            if (self.index == 1 and kind == "dashboard" and self.scenario in ("interruption", "postMutation")
+                    and self.gate is None):
+                gate = self.gate = self.gate_type()
+            if self.scenario == "interruption" and self.index == 4 and kind == "dashboard":
+                if self.recovery_gate is None:
+                    gate = self.recovery_gate = self.gate_type()
+        except ValueError:
+            response = b"{}"
+            status = 400
+        headers = quota_headers(self.requests)
+        limits = TRAFFIC["quota"]
+        self.phases[self.index].append({
+            "method": method,
+            "target": target,
+            "status": status,
+            "bytes": len(response),
+            "requestSHA256": hashlib.sha256(body).hexdigest(),
+            "responseSHA256": hashlib.sha256(response).hexdigest(),
+            "quota": {
+                "resource": limits["resource"], "used": int(headers["X-RateLimit-Used"]),
+                "remaining": int(headers["X-RateLimit-Remaining"]), "limit": limits["limit"],
+                "reset": limits["reset"],
+            },
+        })
+        return status, response, headers, gate
+
+
+def control(handler, gate_type):
+    parts = handler.path.split("/")
+    if len(parts) < 3 or parts[1] != "scheduler":
+        return False
+    command = parts[2]
+    server = handler.server
+    try:
+        if command in ("arrived", "release", "recovered-arrived", "recovered-release") and len(parts) == 3:
+            with server.lock:
+                script = server.scheduler
+                gate = (script.recovery_gate if command.startswith("recovered-") else script.gate) if script else None
+            if gate is None:
+                raise ValueError("scheduler gate is missing")
+            if command.endswith("arrived"):
+                handler.reply(204 if gate.arrived.wait(10) else 408)
+            else:
+                gate.released.set()
+                handler.reply(204 if gate.finished.wait(10) else 408)
+            return True
+        with server.lock:
+            if command == "reset" and len(parts) == 5:
+                _, _, _, arm, scenario = parts
+                if arm not in ("swift", "rust") or scenario not in TRAFFIC["scenarios"]:
+                    raise ValueError("unexpected scheduler fixture scenario")
+                server.scheduler = Scenario(scenario, gate_type)
+                server.scheduler_traces[scenario, arm] = server.scheduler.phases
+            elif command == "phase" and len(parts) == 4 and server.scheduler:
+                server.scheduler.phase(int(parts[3]))
+            elif command == "trace" and len(parts) == 3 and server.scheduler:
+                handler.reply(200, encode(server.scheduler.phases))
+                return True
+            elif command == "compare" and len(parts) == 4:
+                scenario = parts[3]
+                compare_traces(scenario, server.scheduler_traces[scenario, "swift"], server.scheduler_traces[scenario, "rust"])
+            elif command == "stop" and len(parts) == 3:
+                if server.scheduler:
+                    for gate in (server.scheduler.gate, server.scheduler.recovery_gate):
+                        if gate:
+                            gate.released.set()
+                server.scheduler = None
+            else:
+                raise ValueError("unknown scheduler fixture control")
+        handler.reply(204)
+    except (KeyError, ValueError) as error:
+        handler.reply(400, encode({"error": str(error)}))
+    return True
+
+
+def respond(handler, body):
+    with handler.server.lock:
+        if handler.server.scheduler is None:
+            return False
+        status, response, headers, gate = handler.server.scheduler.serve(
+            handler.command, handler.path, handler.headers, body
+        )
+    if gate is not None:
+        gate.arrived.set()
+    try:
+        if gate is not None and not gate.released.wait(15):
+            handler.reply(408)
+        else:
+            handler.reply(status, response, headers)
+    finally:
+        if gate is not None:
+            gate.finished.set()
+    return True

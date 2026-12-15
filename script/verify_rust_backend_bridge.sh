@@ -68,6 +68,15 @@ TEST_RUNNER_CFFIXED_USER_HOME="$run/home" TEST_RUNNER_TMPDIR="$run/tmp" \
 xcrun xcresulttool get test-results summary --path "$run/configured-dashboard-round-trip.xcresult" > "$run/configured-dashboard-summary.json"
 jq -e '.totalTestCount == 1 and .passedTests == 1' "$run/configured-dashboard-summary.json" >/dev/null
 
+TEST_RUNNER_CFFIXED_USER_HOME="$run/home" TEST_RUNNER_TMPDIR="$run/tmp" \
+    TEST_RUNNER_GH_RUST_BACKEND_FIXTURE_URL="$endpoint" \
+    xcodebuild test-without-building -xctestrun "$test_run" -derivedDataPath "$derived" \
+    -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO -jobs 4 \
+    -only-testing:GHOrchestratorTests/BundledRustSchedulerFixtureTests \
+    -resultBundlePath "$run/scheduler-round-trip.xcresult" 2>&1 | tee "$run/scheduler-xcodebuild.log" | xcsift
+xcrun xcresulttool get test-results summary --path "$run/scheduler-round-trip.xcresult" > "$run/scheduler-summary.json"
+jq -e '.totalTestCount == 1 and .passedTests == 1' "$run/scheduler-summary.json" >/dev/null
+
 app_binary=Contents/MacOS/GHOrchestrator
 helper=Contents/XPCServices/GHOrchestratorXPC.xpc
 app_id="$(plutil -extract CFBundleIdentifier raw "$host/Contents/Info.plist")"
@@ -115,6 +124,9 @@ for mode in client-id client-adhoc service-id service-adhoc; do
     CFFIXED_USER_HOME="$run/home" TMPDIR="$run/tmp" \
         "$copy/$app_binary" --expect-rust-viewer-conversation-fixture-peer-denial | tee "$run/$mode-viewer-conversation.log"
     grep -Fxq 'Signing specimen rejected before provisioning' "$run/$mode-viewer-conversation.log"
+    CFFIXED_USER_HOME="$run/home" TMPDIR="$run/tmp" \
+        "$copy/$app_binary" --expect-rust-scheduler-fixture-peer-denial | tee "$run/$mode-scheduler.log"
+    grep -Fxq 'Signing specimen rejected before provisioning' "$run/$mode-scheduler.log"
 done
 
 TEST_RUNNER_CFFIXED_USER_HOME="$run/home" TEST_RUNNER_TMPDIR="$run/tmp" \

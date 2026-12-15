@@ -5,6 +5,9 @@ mod http;
 mod logs;
 mod oauth;
 mod settings;
+mod scheduler;
+mod scheduler_codec;
+mod scheduler_fixture;
 mod viewer;
 
 use gh_rust_github_core::reads::*;
@@ -36,6 +39,7 @@ enum Mode {
     DashboardActions,
     ViewerActions,
     ViewerConversation,
+    Scheduler,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -225,6 +229,7 @@ pub struct Bridge {
     actions: Option<actions::Runtime>,
     logs: Option<logs::Runtime>,
     details: Option<dashboard_details::Runtime>,
+    scheduler: Option<scheduler_fixture::Runtime>,
     state: State,
     closed: bool,
     poisoned: bool,
@@ -242,7 +247,7 @@ impl Bridge {
             settings: None,
             actions: None,
             logs: None,
-            details: None,
+            details: None, scheduler: None,
             state: State::default(), closed: false, poisoned: false,
         }
     }
@@ -251,7 +256,7 @@ impl Bridge {
         if command.scope.runtime != self.runtime || self.closed {
             return STALE;
         }
-        if matches!(self.mode, Some(Mode::Settings | Mode::DashboardActions | Mode::ViewerActions | Mode::ViewerConversation)) && callbacks.is_none() {
+        if matches!(self.mode, Some(Mode::Settings | Mode::DashboardActions | Mode::ViewerActions | Mode::ViewerConversation | Mode::Scheduler)) && callbacks.is_none() {
             return INVALID;
         }
         if match command.tag {
@@ -259,6 +264,7 @@ impl Bridge {
             logs::SUBMIT => !headers.is_empty() || body.len() > MAX_DASHBOARD_INPUT,
             11 | 12 | 14 | actions::SUBMIT | dashboard_details::SUBMIT => !headers.is_empty() || body.len() > MAX_DASHBOARD_INPUT,
             13 => !headers.is_empty() || body.len() > settings::MAX_INPUT,
+            scheduler_codec::COMMAND => !headers.is_empty() || body.len() > scheduler_codec::MAX_INPUT,
             _ => !headers.is_empty() || !body.is_empty(),
         } {
             return INVALID;
@@ -284,6 +290,7 @@ impl Bridge {
                     3 if callbacks.is_some() => Mode::DashboardActions,
                     4 if callbacks.is_some() => Mode::ViewerActions,
                     5 if callbacks.is_some() => Mode::ViewerConversation,
+                    6 if callbacks.is_some() => Mode::Scheduler,
                     _ => return INVALID,
                 };
                 if port == 0 || scope.account.number() == 0 || scope.lease.number() == 0
@@ -295,6 +302,11 @@ impl Bridge {
                     || enable_details && mode != Mode::DashboardActions
                 {
                     return INVALID;
+                }
+                if let Some(previous) = current.filter(|previous| *previous != scope) {
+                    if let Some(runtime) = &mut self.scheduler {
+                        runtime.driver.detach(previous.credential(), &mut self.coordinator);
+                    }
                 }
                 let Ok(completions) = self.coordinator.install_credentials(scope.credential()) else { return STALE };
                 if current != Some(scope) {
@@ -321,9 +333,24 @@ impl Bridge {
                     self.wire.borrow_mut().dashboard_details = true;
                 }
                 self.wire.borrow_mut().scope = Some(scope);
+                if mode == Mode::Scheduler {
+                    let runtime = self.scheduler.get_or_insert_with(|| scheduler_fixture::Runtime::new(
+                        self.runtime, self.timeline.clone(), port,
+                    ));
+                    if !runtime.driver.install(scope.credential(), &mut self.coordinator) {
+                        return STALE;
+                    }
+                }
                 completions
             }
             2 | 3 if current == Some(scope) => {
+                if let Some(runtime) = &mut self.scheduler {
+                    if command.tag == 2 {
+                        runtime.driver.detach(scope.credential(), &mut self.coordinator);
+                    } else {
+                        runtime.driver.retire(scope.credential().session, &mut self.coordinator);
+                    }
+                }
                 self.retire_logs();
                 self.wire.borrow_mut().scope = None;
                 self.viewer = None;
@@ -336,6 +363,9 @@ impl Bridge {
             }
             2 | 3 => return STALE,
             4 => {
+                if let Some(runtime) = &mut self.scheduler {
+                    runtime.driver.retire(scope.credential().session, &mut self.coordinator);
+                }
                 if self.viewer.as_ref().is_some_and(|viewer| viewer.scope.account == scope.account) {
                     self.viewer = None;
                 }
@@ -346,6 +376,9 @@ impl Bridge {
                 self.dashboard.retire_account(scope.credential().session);
                 self.coordinator.retire_credentials(scope.credential().session)
             }
+            scheduler_codec::COMMAND if self.mode == Some(Mode::Scheduler) => {
+                return self.scheduler_command(command, body, callbacks.expect("Scheduler platform"));
+            }
             5 if self.mode == Some(Mode::User) => return self.submit(command),
             11 if matches!(self.mode, Some(Mode::Dashboard | Mode::DashboardActions | Mode::ViewerActions | Mode::ViewerConversation)) => return self.submit_dashboard(command, body),
             12 if matches!(self.mode, Some(Mode::Dashboard | Mode::DashboardActions)) => return self.resolve_dashboard(command, body),
@@ -355,6 +388,7 @@ impl Bridge {
             logs::SUBMIT if self.logs.is_some() => return self.submit_log(command, body),
             logs::COMPLETE if self.logs.is_some() => return self.complete_log(command, headers, body),
             dashboard_details::SUBMIT if self.details.is_some() => return self.submit_dashboard_detail(command, body),
+            6 if self.mode == Some(Mode::Scheduler) => return self.cancel_scheduler_manual(command),
             6 if self.mode == Some(Mode::Settings) => return self.cancel_settings(command),
             6 if self.actions.as_ref().is_some_and(|actions| actions.owns(scope, command.token)) => return self.cancel_actions(),
             6 if self.logs.as_ref().is_some_and(|logs| logs.owns(scope, command.token)) => return self.cancel_log(),
@@ -371,6 +405,9 @@ impl Bridge {
             8 if current == Some(scope) => self.coordinator.wake_retries(),
             8 => return STALE,
             9 => {
+                if let (Some(runtime), Some(active)) = (&mut self.scheduler, current) {
+                    runtime.driver.retire(active.credential().session, &mut self.coordinator);
+                }
                 self.retire_logs();
                 self.closed = true;
                 self.viewer = None;
@@ -425,6 +462,11 @@ impl Bridge {
         };
         let attempt = self.wire.borrow_mut().attempts.swap_remove(index);
         let completions = self.coordinator.complete(attempt.id, response);
+        if command.code == 401 {
+            if let Some(runtime) = &mut self.scheduler {
+                runtime.driver.retire(scope.credential().session, &mut self.coordinator);
+            }
+        }
         self.finish(completions, command, command.code == 1, callbacks);
         if command.code == 401 {
             self.retire_logs();
@@ -440,6 +482,10 @@ impl Bridge {
 
     fn finish(&mut self, completions: Vec<Completion>, command: &Command, overflow: bool, callbacks: Option<settings::Callbacks>) {
         for completion in completions {
+            if let Some(runtime) = &mut self.scheduler {
+                runtime.complete(&completion, callbacks.expect("Scheduler platform"), command.unix_ms, &mut self.coordinator);
+                continue;
+            }
             if self.mode == Some(Mode::Settings) {
                 self.finish_settings(&completion, command, overflow, callbacks.expect("Settings platform"));
                 continue;
@@ -463,6 +509,7 @@ impl Bridge {
                 }
             }
         }
+        self.finish_scheduler_manual();
     }
 
     fn terminal(&mut self, scope: Scope, token: u64, result: Result<Arc<[u8]>, ReadError>, command: &Command, overflow: bool) {

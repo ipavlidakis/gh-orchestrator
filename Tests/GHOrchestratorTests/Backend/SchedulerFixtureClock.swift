@@ -18,6 +18,10 @@ actor SchedulerFixtureClock {
         sleepers.values.filter { $0.schedule == schedule }.map(\.deadline).min()
     }
 
+    func bothDeadlinesAre(_ instant: Duration) -> Bool {
+        deadline(for: .dashboard) == instant && deadline(for: .notifications) == instant
+    }
+
     func sleep(_ schedule: BackendXPCState.Schedule, for duration: Duration) async throws {
         try Task.checkCancellation()
         guard duration > .zero else { return }
