@@ -244,6 +244,17 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - integration: Use #97's bounded `gh_rust_github_core::json` decoder and map a validated GraphQL search envelope into `SearchPage`, distinguishing explicit null rollups, forbidden null rows, and permitted head and checks error paths. Carry decoded URL and date values validated to the Swift reference rules. Create `DashboardCatalog` with the helper incarnation and install only the current logical generation. Recheck the admitted read scope before accepting each completion and before publishing a listing that sent requests. Empty observed results publish without credential admission. The catalog issues opaque IDs, keeps the last committed result on interrupted or failed work, and rejects invalid or retired references before detail dispatch. The signed adapter maps the reference fields into the existing v2 reference and still checks live credentials before lazy requests or writes.
 - gate: #97 owns shared JSON and signed bridge changes in this wave. Signed dashboard dispatch and v2 parity remain follow-on #98 work.
 
+### #98 Decode and replay raw Rust dashboard listing pages
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- foundation: `ad3d6eee89ff93ca4e626b0d0f9d07bc987d91ab`, tree `63d5506a0d4f3bec15447ca2f57085ecc957585a`
+- base: `733739abae500a273abf494d060f6a509aba4522`, tree `ad5871a506bad1af63478b2ffbcc15d57a9a3c4b`. The #97 decoder blob is `63f84d70658f4d9f203c1b1b93614b2cf6ace0e1`.
+- scope: Use #97's merged bounded JSON decoder to map successful GraphQL replies into the Rust pager, projector and revision catalog. Replay the in-scope #28 cases against the checked-in request and result expectations.
+- verification: Seven raw adapter cases and 16 raw #28 listing steps passed in debug and release on Rust 1.91.1. Cold and warm both match the two pinned 50-row request and response digest pairs and 49,863 bytes. Typed results match field-for-field, including the malformed cursors, search cap, access warnings, GraphQL rejection and a held response after account retirement. The metadata-only replay still passes its six steps per profile. All 109 offline Foundation date, URL and integral JSON number vectors matched. The raw adapter retains accepted date and URL spellings for conversion to `Date` and `URL` at the v2 boundary. Run `other-b9cc445cd5201a75` retains the evidence.
+- replay: Build the `dashboard_graphql_replay` example offline and run [the listing verifier](script/backend-parity/replay_dashboard_listing.py) with `--raw` and the executable path. The verifier packs the unchanged #28 response fixtures and compares Rust snapshots to the independent typed expectations. Six HTTP, throttle and caller cancellation steps are outside the successful-body mapper.
+- handoff: After correlating a successful read completion to the current pinned lease and request, call `DashboardCatalog::accept_graphql_page` with the admitted response bytes and transport limit. The catalog checks incarnation, generation and refresh before decoding and invalidates staging on a rejected page. Recheck the read scope at publication. Signed dispatch and its v2 parity remain follow-on #98 work.
+
 ### #79 Profile the Rust dashboard projection offline
 
 - owner: `ipavlidakis-bot`
