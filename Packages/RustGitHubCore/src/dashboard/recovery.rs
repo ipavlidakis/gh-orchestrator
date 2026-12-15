@@ -72,6 +72,7 @@ pub struct DashboardRecovery {
     revision: u64,
     work: Option<Work>,
     interrupted: Option<Interrupted>,
+    refresh_after_current: Option<Operation>,
 }
 
 impl DashboardRecovery {
@@ -93,6 +94,7 @@ impl DashboardRecovery {
             revision: 0,
             work: None,
             interrupted: None,
+            refresh_after_current: None,
         }
     }
 
@@ -184,6 +186,37 @@ impl DashboardRecovery {
         }
     }
 
+    /// Requests a refresh for the current peer and listing generation. Overlapping ordinary
+    /// requests coalesce. A confirmed mutation during a read requests one fresh listing when
+    /// that ticket drains. The caller reports the mutation after confirmation.
+    pub fn refresh(
+        &mut self,
+        peer: CredentialScope,
+        generation: DashboardGeneration,
+        after_mutation: bool,
+        scheduler: &mut Scheduler,
+        reads: &mut ReadCoordinator<impl Clock, impl Transport>,
+    ) {
+        if self.peer != Some(peer)
+            || !self
+                .configuration
+                .as_ref()
+                .is_some_and(|settings| settings.generation == generation)
+        {
+            return;
+        }
+        let Some(scope) = current_scope(reads, peer) else {
+            return;
+        };
+        if let Some(work) = &self.work {
+            if after_mutation && work.scope == scope && scheduler.is_pending(work.operation) {
+                self.refresh_after_current = Some(work.operation);
+            }
+            return;
+        }
+        self.start_if_idle(peer, generation.configuration, scheduler, reads);
+    }
+
     /// Drives a dashboard start effect from the existing scheduler.
     pub fn start(
         &mut self,
@@ -226,7 +259,7 @@ impl DashboardRecovery {
         self.set_status(Status::Loading);
         match refresh {
             Ok(refresh) => self.next(operation, refresh, scope, scheduler, reads),
-            Err(error) => self.fail(operation, Failure::Catalog(error), scheduler),
+            Err(error) => self.fail(operation, scope, Failure::Catalog(error), scheduler, reads),
         }
     }
 
@@ -254,8 +287,7 @@ impl DashboardRecovery {
             || !reads.is_current(scope)
             || completion.result.as_ref().err() == Some(&ReadError::Cancelled)
         {
-            scheduler.finish(operation);
-            self.resume(scheduler, reads);
+            self.finish(operation, scope, scheduler, reads);
             return;
         }
         match &completion.result {
@@ -266,10 +298,18 @@ impl DashboardRecovery {
                     self.maximum_response_bytes,
                 ) {
                     Ok(()) => self.next(operation, refresh, scope, scheduler, reads),
-                    Err(error) => self.fail(operation, Failure::GraphQl(error), scheduler),
+                    Err(error) => {
+                        self.fail(operation, scope, Failure::GraphQl(error), scheduler, reads)
+                    }
                 }
             }
-            Err(error) => self.fail(operation, Failure::Read(error.clone()), scheduler),
+            Err(error) => self.fail(
+                operation,
+                scope,
+                Failure::Read(error.clone()),
+                scheduler,
+                reads,
+            ),
         }
     }
 
@@ -333,13 +373,52 @@ impl DashboardRecovery {
         else {
             return;
         };
-        if self.work.is_none()
-            && interrupted.revision == self.revision
-            && let Some(Effect::Start(operation)) =
-                scheduler.refresh_dashboard(peer, settings.generation.configuration)
-        {
+        if self.work.is_none() && interrupted.revision == self.revision {
+            self.start_if_idle(peer, settings.generation.configuration, scheduler, reads);
+        }
+    }
+
+    fn start_if_idle(
+        &mut self,
+        peer: CredentialScope,
+        configuration: u128,
+        scheduler: &mut Scheduler,
+        reads: &mut ReadCoordinator<impl Clock, impl Transport>,
+    ) {
+        if let Some(Effect::Start(operation)) = scheduler.refresh_dashboard(peer, configuration) {
             self.start(operation, scheduler, reads);
         }
+    }
+
+    fn finish(
+        &mut self,
+        operation: Operation,
+        scope: ReadScope,
+        scheduler: &mut Scheduler,
+        reads: &mut ReadCoordinator<impl Clock, impl Transport>,
+    ) -> bool {
+        let publish = scheduler.finish(operation);
+        let queued = self
+            .refresh_after_current
+            .take_if(|owner| *owner == operation)
+            .is_some();
+        if self
+            .interrupted
+            .as_ref()
+            .is_some_and(|interrupted| interrupted.owner == operation)
+        {
+            // Restarting the interrupted checkpoint also satisfies the pending refresh.
+            self.resume(scheduler, reads);
+            return false;
+        }
+        if queued {
+            let peer = operation.credential();
+            if self.peer == Some(peer) && reads.is_current(scope) {
+                self.start_if_idle(peer, operation.scope(), scheduler, reads);
+            }
+            return false;
+        }
+        publish
     }
 
     fn next(
@@ -360,9 +439,9 @@ impl DashboardRecovery {
                         subscription,
                     })
                 }
-                Err(error) => self.fail(operation, Failure::Read(error), scheduler),
+                Err(error) => self.fail(operation, scope, Failure::Read(error), scheduler, reads),
             }
-        } else if scheduler.finish(operation) {
+        } else if self.finish(operation, scope, scheduler, reads) {
             match self.catalog.publish(refresh) {
                 Ok(_) => self.set_status(Status::Ready),
                 Err(error) => self.set_status(Status::Stale(Failure::Catalog(error))),
@@ -370,8 +449,15 @@ impl DashboardRecovery {
         }
     }
 
-    fn fail(&mut self, operation: Operation, failure: Failure, scheduler: &mut Scheduler) {
-        if scheduler.finish(operation) {
+    fn fail(
+        &mut self,
+        operation: Operation,
+        scope: ReadScope,
+        failure: Failure,
+        scheduler: &mut Scheduler,
+        reads: &mut ReadCoordinator<impl Clock, impl Transport>,
+    ) {
+        if self.finish(operation, scope, scheduler, reads) {
             match failure {
                 Failure::Read(ReadError::Cancelled) => {}
                 Failure::Read(ReadError::RateLimited(limit)) => {
@@ -399,6 +485,7 @@ impl DashboardRecovery {
             scheduler.finish(work.operation);
         }
         self.interrupted = None;
+        self.refresh_after_current = None;
         self.status = Status::Loading;
         self.revision = 0;
     }
