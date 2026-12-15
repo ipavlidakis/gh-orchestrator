@@ -2,6 +2,7 @@
 
 ## Decision Log
 
+- 2026-12-15. For #30, extend the pinned Rust 1.91.1 static C ABI with bounded, typed inputs from Swift's existing GraphQL envelope and response decoder. This reuses the query and wire decoder and keeps Cargo dependency-free. Raw JSON in Rust would require a new dependency or a second maintained JSON parser. Generated bindings would add build tooling to a fixture-only ABI. Rust owns the listing decisions and domain projection. Swift owns the request loop, accepted GraphQL error paths, credential lease and issuance of revisions from that lease. Rust's listing state is request-local and destroyed on every exit. Each synchronous call borrows caller-owned input and output storage. The existing offline fixture build is the only consumer through #30.
 - 2026-12-15. For #29, import one C ABI operation from a dependency-free Rust 1.91.1 static archive into the signed Swift helper's fixture build. With Xcode 27.2 (27B52), a minimal C import linked at macOS 15.0 on arm64 and x86_64, and the arm64 static and dynamic variants both ran. The dynamic variant added an `@rpath` image and a separate signing and embedding surface. UniFFI still uses a C layer and adds generated Swift and Rust tooling to express a single synchronous call. [Rust linkage](https://doc.rust-lang.org/reference/linkage.html) · [Rust unwind rules](https://doc.rust-lang.org/nomicon/ffi.html) · [UniFFI build steps](https://mozilla.github.io/uniffi-rs/next/swift/xcode.html).
 - The fixture returns typed scalars and UTF-8 views of immutable Rust fixture bytes. Swift copies and validates the views before any suspension and maps status codes to existing typed failures. Rust catches unwinding panics inside the C entry point. The ABI has no retained inputs, allocator exchange, callbacks, or executors. Swift owns the async task and checks cancellation before the call and after the host await. It uses the existing loopback transport through `GitHubClient` to obtain the matching synthetic row's authenticated revision stamp and the catalog publishes and resolves it. For #30, keep asynchronous transport, authentication, coalescing, rate limits and generation checks in Swift, and pass scoped response bytes to bounded Rust processing steps. Disconnect, account replacement, sign-out and generation changes retire the existing Swift request or reference scope. Restart creates a new service incarnation.
 
@@ -185,6 +186,17 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - **Live lane.** With an authorized isolated account, repeat the read-only scenarios with the same repository set, visibility, PR/head revisions and warm/cold order. Record REST bucket and GraphQL point deltas, throttle or permission events and any changes in inputs. Keep private data out of evidence. Fixture-only mutations remain the write evidence. Report missing live samples, missing macOS or architecture lanes, and any unstable metric as gaps. #49 requires signed compatibility and Swift feature parity before #29. #32 requires the controlled comparisons before changing the Rust scope.
 
 ## Task Board
+
+### #30 Implement the dashboard read contract in Rust
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- base: `2aeafd15dd65c2550878d449cc063d165ca78c62`, tree `f22c547a33c3685de73b0f078e644cf65679532e`
+- verification: Four Cargo tests, 160 GitHubCore tests, 130 GHOrchestratorCore tests and 33 Swift-only signed native cases passed. Swift-only Debug and universal hardened Release builds ran without Cargo, rustc or rustup. The ordinary app passed an isolated offline launch and all 11 #41 traffic phases matched the three retained references.
+- parity: Swift and hosted Rust each passed all 27 steps across 18 #28 scenarios, including scoped access warnings and both rate limits. Cold and warm collapsed reads each returned 100 rows over two GraphQL listing requests and 49,863 decoded bytes. The serialized request and decoded response SHA-256 digests also matched the signed bundled Mach runs, page for page.
+- signed fixture: The hardened Developer ID Mach test exercised a separate helper process, empty scope, partial access, explicit cancellation, interruption, scope replacement and account retirement while reads were held. Swift resolved a Rust-backed row for lazy comments and one fixture job rerun without another listing. The deferred read after a typed throttle made zero HTTP requests. Runtime coverage is macOS 27.2.1 arm64. Both signed builds have arm64 and x86_64 slices at macOS 15.0 deployment. Intel coverage is build and inspection.
+- evidence: AI Butler run `other-a5673d4ffccdb6e9` retains the tested diff, both parity outputs, signed Mach trace and results, wire and #41 comparisons, signatures, and resident process check. See the [fixture procedure](XPC/RustDashboardFixture/README.md).
+- handoff: #31 owns deployment and restart-time selection. This implementation runs only in the offline fixture lane. The fixture imposes explicit ABI bounds on pages, text and retained keys.
 
 ### #29 Prove the Rust build and Swift adapter inside the XPC service
 

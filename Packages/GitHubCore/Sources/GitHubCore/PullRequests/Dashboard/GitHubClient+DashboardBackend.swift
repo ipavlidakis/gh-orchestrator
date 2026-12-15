@@ -2,25 +2,9 @@ extension GitHubClient: DashboardBackend {
     /// Loads collapsed rows using the client's shared credentials and search policy.
     public func loadDashboard(_ request: DashboardListingRequest) async throws -> DashboardListing {
         try Task.checkCancellation()
-        let scope: PullRequestScope
-        let repositories: [GitHubRepository]
-        switch request.category {
-        case .authored:
-            scope = .mine
-            repositories = []
-        case .reviewRequested:
-            scope = .reviewRequested
-            repositories = []
-        case .observedRepositories(let observed):
-            scope = .all
-            repositories = observed
-        }
+        let search = request.searchQuery
         let result = try await listDashboardPullRequests(
-            for: repositories, scope: scope,
-            queryLimits: PullRequestSnapshotQueryLimits(
-                searchResultLimit: request.pageSize, reviewThreadLimit: 1,
-                reviewThreadCommentLimit: 1, checkContextLimit: 1
-            )
+            for: search.repositories, scope: search.scope, queryLimits: search.limits
         )
         let rows = try result.snapshots.flatMap(\.pullRequests).map { snapshot in
             guard let revision = snapshot.dashboardRevision else {

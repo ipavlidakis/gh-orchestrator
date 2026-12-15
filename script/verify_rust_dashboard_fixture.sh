@@ -29,15 +29,23 @@ for (( attempt = 0; attempt < 50; attempt++ )); do
     [[ -s "$run/server.url" ]] && break
     sleep 0.1
 done
-read -r endpoint < "$run/server.url"
+if ! read -r endpoint < "$run/server.url"; then
+    cat "$run/server.log" >&2
+    exit 1
+fi
+fixture_path="$(cd "$(dirname "${BASH_SOURCE[0]}")/../Packages/GitHubCore/Tests/GitHubCoreTests/Fixtures/DashboardParity" && pwd)"
 
 TEST_RUNNER_CFFIXED_USER_HOME="$run/home" TEST_RUNNER_TMPDIR="$run/tmp" \
     TEST_RUNNER_GH_RUST_DASHBOARD_FIXTURE_URL="$endpoint" \
+    TEST_RUNNER_DASHBOARD_PARITY_FIXTURE_PATH="$fixture_path" TEST_RUNNER_DASHBOARD_PARITY_REPORT=1 \
     xcodebuild test-without-building -xctestrun "$1" -derivedDataPath "$2" \
     -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO \
     -only-testing:GHOrchestratorTests/BundledRustDashboardFixtureTests \
+    -only-testing:GHOrchestratorTests/DashboardParityTests \
     -resultBundlePath "$run/round-trip.xcresult" 2>&1 | tee "$run/xcodebuild.log" | xcsift
 
 # Fail if the fixture configuration was omitted and the suite compiled out.
 xcrun xcresulttool get test-results summary --path "$run/round-trip.xcresult" > "$run/summary.json"
-jq -e '.totalTestCount == 1 and .passedTests == 1' "$run/summary.json" > /dev/null
+jq -e '.totalTestCount == 2 and .passedTests == 2' "$run/summary.json" > /dev/null
+sed -n 's/^DASHBOARD_PARITY //p' "$run/xcodebuild.log" > "$run/rust-dashboard-parity.jsonl"
+"$(dirname "${BASH_SOURCE[0]}")/verify_dashboard_parity.sh" "$run/rust-dashboard-parity.jsonl"

@@ -21,6 +21,11 @@ let rustFixtureLinkSettings: SettingsDictionary = rustFixtureDirectory.map { dir
         "SWIFT_OBJC_BRIDGING_HEADER": "$(SRCROOT)/XPC/RustDashboardFixture/DashboardFixture.h"
     ]
 } ?? [:]
+let rustParitySources: [SourceFileGlob] = rustFixtureDirectory == nil ? [] : [
+    "XPC/Service/RustDashboardFixture.swift",
+    "Packages/GitHubCore/Tests/GitHubCoreTests/PullRequests/DashboardParity*.swift",
+    "Packages/GitHubCore/Tests/GitHubCoreTests/Actions/SwitchingActionsCredentials.swift"
+]
 let signingConfigurations: [Configuration] = [
     .debug(
         name: "Debug",
@@ -166,7 +171,7 @@ let project = Project(
             bundleId: "com.ipavlidakis.GHOrchestratorTests",
             deploymentTargets: deploymentTargets,
             infoPlist: .default,
-            sources: ["Tests/GHOrchestratorTests/**"],
+            sources: .sourceFilesList(globs: ["Tests/GHOrchestratorTests/**"] + rustParitySources),
             resources: [],
             dependencies: [
                 .target(name: "GHOrchestrator"),
@@ -174,7 +179,9 @@ let project = Project(
                 .package(product: "GitHubCore")
             ],
             settings: rustFixtureDirectory.map { _ in
-                .settings(base: ["OTHER_SWIFT_FLAGS": .string("$(inherited)" + rustFixtureFlag)])
+                .settings(base: rustFixtureLinkSettings.merging([
+                    "OTHER_SWIFT_FLAGS": .string("$(inherited)" + rustFixtureFlag)
+                ]) { _, fixture in fixture })
             }
         )
     ]
