@@ -10,6 +10,7 @@ pub use checks::{
     ViewerCheck, ViewerCheckApp, ViewerCheckPage, ViewerCheckSuite, ViewerChecksAuthority,
 };
 pub(crate) use conversation::decode_comment;
+pub(crate) use conversation::{LIFECYCLE_FIELDS, decode_lifecycle};
 pub use conversation::{
     ViewerActivity, ViewerActor, ViewerComment, ViewerCommentKind, ViewerCommentTarget,
     ViewerCommentVersion, ViewerConnection, ViewerConversationRead, ViewerConversationResult,

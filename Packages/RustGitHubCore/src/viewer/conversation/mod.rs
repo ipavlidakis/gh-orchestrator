@@ -11,6 +11,7 @@ pub use activity::ViewerActivity;
 pub use comment::{ViewerComment, ViewerCommentKind, ViewerCommentTarget, ViewerCommentVersion};
 pub(crate) use comment::decode_comment;
 pub use lifecycle::{ViewerLifecycleState, ViewerLifecycleStatus};
+pub(crate) use lifecycle::{FIELDS as LIFECYCLE_FIELDS, decode as decode_lifecycle};
 pub use reaction::{ViewerReaction, ViewerReactionContent};
 pub use summary::{
     ViewerMergeMethod, ViewerMergeRepository, ViewerReviewRequest, ViewerReviewer, ViewerSummary,
