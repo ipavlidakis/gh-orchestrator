@@ -340,6 +340,17 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - shared replay: The standalone Rust executable passed all 32 read-policy steps across eight #95 scenarios. The ownership audit verified actual Rust operation entry and completion plus every HTTP attempt. Two negative controls changed ownership on a wire attempt and on a deferred zero-HTTP step. The verifier rejected both. [Replay instructions](script/backend-parity/RustReplay.md).
 - handoff: The verified replay completes the offline scope of [#94](https://github.com/ipavlidakis/gh-orchestrator/issues/94). The future Rust transport owns raw HTTP and GraphQL classification in full Rust mode. See the [driver contract](Packages/RustGitHubCore/README.md) and [full Rust backend plan](PLAN-rust-backend.md).
 
+### #102 Plan dashboard and notification polling offline
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- base: `5ca280d01d73ab29e86ebdb70e1c7d4183f2bab1`, tree `50e30b25413bfc782b7d982bf7915df38debeab6`
+- scope: The [Rust planner](Packages/RustGitHubCore/src/scheduling.rs) owns separate dashboard and notification deadlines, cancellation, and one coalesced operation per timeline. It accepts effective scope identities and a monotonic time sample. The shared read coordinator decides HTTP eligibility and issues all wire attempts.
+- Swift reference: [BackendXPCState](XPC/Shared/BackendProtocol/BackendXPCState.swift#L756-L872) ticks each active schedule on activation and sleeps from each subsequent tick. An interval-only change keeps a held listing and restarts the notification poll. Scope edits retire the affected timeline. [Settings lifecycle fixtures](Tests/GHOrchestratorTests/Backend/BackendXPCSettingsLifecycleTests.swift#L140-L279) pin idle refresh, interval changes, and unchanged traffic after a healthy reconnect. [Refresh admission](XPC/Shared/BackendProtocol/BackendXPCState.swift#L947-L989) pins the ordinary coalesced refresh. [Throttle handling](XPC/Shared/BackendProtocol/BackendXPCState.swift#L1059-L1065) preserves cadence.
+- offline coverage: The [deterministic cases](Packages/RustGitHubCore/tests/scheduling.rs) exercise early and late wakes, isolated scope changes, disable and re-add at the scheduling layer, explicit and lifecycle cancellation, stale completion, equivalent settings and healthy reconnect. A shared-coordinator fixture counts one initial wire attempt, zero for idle, no-op settings, healthy reconnect and both pre-eligibility ticks, and two at the next eligible cadence.
+- verification: Pinned Rust 1.91.1 passed all 117 core tests in each of debug and release, including 10 scheduling cases, with `--frozen --offline --jobs 1` on arm64. Scoped formatting and `git diff --check` passed. AI Butler run `other-cbe2dfbb12b51d87` retains the source digests and both test logs. The signed and native verification gates remain pending.
+- remaining #102 gates: Add notification baseline evaluation and remove/re-add history, scoped revision and event replay, stale delivery suppression after native authorization, retained dashboard snapshots, and one valid interrupted listing after physical loss. That recovery slice also covers the queued post-mutation refresh. Wire the planner as the sole schedule owner for the Rust runtime and verify exact Swift-matched traffic, sleep/wake, and reconnect under signed loopback without posting native notifications.
+
 ### #45 Move authenticated refresh scheduling and notification state into the Swift backend
 
 - status: `done`
