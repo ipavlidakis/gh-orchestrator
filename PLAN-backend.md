@@ -333,10 +333,10 @@ Tuist generation and strict signature verification of the signed Debug app passe
 ### #101 Verify dashboard Actions diagnostics through the signed Rust helper
 
 - owner: `ipavlidakis-bot`
-- status: `in_progress`
+- status: `done`
 - base: `9ab6eff39390c57976bfdf369b0bac6c7b95b56d`, tree `76fa45a13cae5cd31c61613fb4a30ec3158c1383`
 - scope: An exclusive loopback fixture capability routes v2 dashboard Actions details to the shared Rust read coordinator. Resolve the original listed reference against the Rust dashboard catalog, then verify the job, current run attempt, PR head and viewer permission. Preserve the Swift request shapes and typed failures. Retire held reads on generation or physical lease replacement.
-- verification: Use one signed fixture to compare ordered synthetic request and response traces, no relisting, local stale and forged reference denial, lease retirement, and Rust operation and terminal counts. Build with the pinned Rust toolchain and the project's isolated signed fixture lane.
+- verification: Tested source `612142c4e78ccc061a9daa45999983ec39bcb49a`, tree `3513f37b652ac15a04922ece24864242b6ced739`. Rust 1.91.1 debug and release passed 161 core and 19 bridge tests each, including independent denial of ABI tag 15 without install mode 3. The Developer ID signed arm64 test passed with 8 Rust entries, 11 wire attempts, 8 terminals and zero Swift entries. The original listing used 1,101 decoded bytes. Ten Actions requests used 1,605 decoded bytes with the pinned Swift permissions query, no relisting or eager logs, and no follow-on after lease retirement. Four new signing denials, all six existing signed fixtures and twenty existing signing denials passed. Runtime was macOS 27.2.1 arm64. macOS 15.0 deployment was verified by binary inspection. AI Butler run `other-7a892dc91598f4ac` retains `results/signed-dashboard-actions/`.
 - handoff: Wire a caller's scoped viewer Checks authority, then integrate the two separately lazy bounded log legs with credential isolation. Current-attempt job paging retains the offline fixtures. Mutation authorization remains in #103.
 
 ### #79 Profile the Rust dashboard projection offline

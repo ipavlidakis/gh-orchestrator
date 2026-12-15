@@ -116,6 +116,23 @@ the existing wire DTOs and seals each continuation chunk on the original peer.
 Unbind, cancellation, generation changes and peer replacement discard the
 fixture's continuation state.
 
+The exclusive `rustDashboardActionsFixture` capability enables dashboard
+listing and v2 Actions details using install mode 3. ABI v2 tag 15 takes the
+dashboard resolve payload followed by the positive 64-bit target ID. Codes
+0 and 1 select a run or job. Code 2 selects a job and appends the expected
+64-bit run ID. The Rust dashboard catalog resolves the complete occurrence
+before the shared coordinator sends the bounded loopback reads. The
+existing platform callback supplies date and URL conversions for the
+accepted operation token.
+
+A successful terminal starts with the permission and retry-limit flags,
+followed by run ID, attempt, status, optional conclusion and optional URL.
+A job-presence flag precedes the optional job's ID, optional attempt,
+status, optional conclusion and optional URL. Optional fields start with a
+presence flag. Integer and UTF-8 fields follow the dashboard framing.
+Generation, physical lease and cancellation fence completion. Viewer
+origins and log opens require their own signed fixtures.
+
 ## Verify
 
 Use the task's artifact environment and Rust 1.91.1 with both Darwin targets.
