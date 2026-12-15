@@ -85,7 +85,7 @@ Build for testing with Developer ID signing in Release, `ENABLE_TESTABILITY=YES`
 and `LD_RUNPATH_SEARCH_PATHS='$(inherited) @executable_path/../Frameworks'`, as in
 the hosted dashboard fixture. Run `script/verify_rust_backend_bridge.sh` with the
 generated xctestrun, its DerivedData path and the signing identity. The script
-runs the three hosted fixtures and four independently resigned denial specimens
+runs the four hosted fixtures and four independently resigned denial specimens
 against each capability. It
 creates an isolated home, owns the loopback server and retains HTTP and Xcode
 evidence. The hosted test checks the positive Rust audit, deliberately trips the
@@ -97,3 +97,8 @@ pairs, local reference occurrence checks, zero eager detail and empty-scope
 HTTP, partial warnings, lease loss, bounded admission and GraphQL eligibility.
 Both bulk runs verify the four-point quota delta. An authored listing verifies
 that a permission 403 leaves the same request immediately eligible.
+The configured fixture uses the existing app connection, including its status
+bootstrap, configure, refresh and subscription feed. It tests the review-requested
+listing, last-good snapshots, equivalent reconnect and cancellation on a scope
+change. Configure starts one Rust refresh, and later explicit refreshes use the
+same owner. Periodic dashboard and notification scheduling belong to #102.

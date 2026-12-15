@@ -18,6 +18,9 @@ actor XPCSessionBroker {
     private let credentials: AppGitHubCredentials
     private let dashboardEngine: BackendXPCDashboardEngine
     private let now: @Sendable () -> Date
+#if RUST_BACKEND_FIXTURE_APP
+    private var dashboardFixtureEndpoint: URL?
+#endif
     private var authorization: UUID?
     private var attempt: ConnectionAttempt?
     private var connection: XPCVerifiedSessionConnection?
@@ -34,6 +37,18 @@ actor XPCSessionBroker {
         self.dashboardEngine = dashboardEngine
         self.now = now
     }
+
+#if RUST_BACKEND_FIXTURE_APP
+    init(credentials: AppGitHubCredentials, dashboardFixtureEndpoint: URL) throws {
+        guard XPCSessionMaterial.rustFixturePort(dashboardFixtureEndpoint) != nil else {
+            throw XPCSessionControlError.invalidCredential
+        }
+        self.credentials = credentials
+        dashboardEngine = .swift
+        now = { Date() }
+        self.dashboardFixtureEndpoint = dashboardFixtureEndpoint
+    }
+#endif
 
     deinit { connection?.invalidate() }
 
@@ -135,7 +150,12 @@ actor XPCSessionBroker {
         do {
             try check(attempt: attempt)
             guard let saved = try credentials.loadSession(), hasResolvedAccount(saved) else { return nil }
+#if RUST_BACKEND_FIXTURE_APP
+            var material = material(from: saved)
+            material.rustFixtureEndpoint = dashboardFixtureEndpoint
+#else
             let material = material(from: saved)
+#endif
             try material.validate(at: now())
             let offer = try await candidate.prepare()
             try check(attempt: attempt)

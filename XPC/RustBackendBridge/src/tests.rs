@@ -81,6 +81,70 @@ fn dashboard_listing(repository: &str) -> Vec<u8> {
 }
 
 #[test]
+fn dashboard_secondary_429_defers_without_another_http_attempt() {
+    let fixture = Fixture::with_mode(1);
+    let listing = dashboard_listing("fixture/project");
+    assert_eq!(fixture.send(11, 1, 0, &[], &listing, 0), OK);
+    let (attempt, _) = fixture.next().unwrap();
+    let headers = b"x-ratelimit-resource:graphql\nx-ratelimit-remaining:4998\nretry-after:30\n";
+    let body = br#"{"message":"You have exceeded a secondary rate limit."}"#;
+    assert_eq!(fixture.send(7, attempt.token, 429, headers, body, 0), OK);
+    let terminal = fixture.next().unwrap().0;
+    assert_eq!((terminal.tag, terminal.code, terminal.value), (3, 6, 10_030_000));
+    assert_eq!(fixture.send(11, 2, 0, &[], &listing, 29_999), OK);
+    let deferred = fixture.next().unwrap().0;
+    assert_eq!((deferred.tag, deferred.code, deferred.value), (3, 6, 10_030_000));
+    assert_eq!(fixture.state().attempts, 1);
+    assert_eq!(fixture.send(11, 3, 0, &[], &listing, 30_000), OK);
+    assert_eq!(fixture.next().unwrap().0.tag, 1);
+}
+
+#[test]
+fn dashboard_cancelled_page_cannot_publish_or_plan_another_page() {
+    let fixture = Fixture::with_mode(1);
+    let listing = dashboard_listing("fixture/project");
+    assert_eq!(fixture.send(11, 1, 0, &[], &listing, 0), OK);
+    let (attempt, _) = fixture.next().unwrap();
+    assert_eq!(fixture.send(6, 1, 0, &[], &[], 1), OK);
+    let (abort, _) = fixture.next().unwrap();
+    assert_eq!((abort.tag, abort.token), (2, attempt.token));
+    let (cancelled, _) = fixture.next().unwrap();
+    assert_eq!((cancelled.tag, cancelled.token, cancelled.code), (3, 1, 1));
+    let page = br#"{"data":{"search":{"issueCount":2,"pageInfo":{"hasNextPage":true,"endCursor":"next"},"nodes":[]}}}"#;
+    assert_eq!(fixture.send(7, attempt.token, 200, &[], page, 2), STALE);
+    assert!(fixture.next().is_none());
+    assert_eq!((fixture.state().attempts, fixture.state().terminal), (1, 1));
+}
+
+#[test]
+fn dashboard_held_page_is_retired_at_account_replacement() {
+    let mut fixture = Fixture::with_mode(1);
+    let mut listing = dashboard_listing("fixture/project");
+    assert_eq!(fixture.send(11, 1, 0, &[], &listing, 0), OK);
+    let (attempt, _) = fixture.next().unwrap();
+    let old = fixture.scope;
+    fixture.scope.account.low += 1;
+    fixture.scope.lease.low += 1;
+    assert_eq!(fixture.send(1, 1, 54321, &[], &[], 1), OK);
+    let (abort, _) = fixture.next().unwrap();
+    assert_eq!((abort.tag, abort.token, abort.scope.account.low), (2, attempt.token, old.account.low));
+    let (cancelled, _) = fixture.next().unwrap();
+    assert_eq!((cancelled.tag, cancelled.code, cancelled.scope.account.low), (3, 1, old.account.low));
+    let page = br#"{"data":{"search":{"issueCount":0,"pageInfo":{"hasNextPage":false},"nodes":[]}}}"#;
+    assert_eq!(fixture.send_scoped(old, 7, attempt.token, 200, &[], page, 2), STALE);
+    assert!(fixture.next().is_none());
+
+    listing[16..24].copy_from_slice(&2u64.to_be_bytes());
+    assert_eq!(fixture.send(11, 2, 0, &[], &listing, 3), OK);
+    let fresh = fixture.next().unwrap().0;
+    assert_eq!(fixture.send(7, fresh.token, 200, &[], page, 4), OK);
+    let (published, bytes) = fixture.next().unwrap();
+    assert_eq!((published.tag, published.code, published.scope.account.low), (3, 0, fixture.scope.account.low));
+    assert_eq!(bytes, [0; 4]);
+    assert_eq!((fixture.state().attempts, fixture.state().terminal), (2, 2));
+}
+
+#[test]
 fn dashboard_http_200_limit_keeps_graphql_deadline_and_resumes_at_eligibility() {
     let fixture = Fixture::with_mode(1);
     let body = dashboard_listing("fixture/project");
