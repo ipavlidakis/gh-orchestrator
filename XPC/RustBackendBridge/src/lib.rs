@@ -467,7 +467,14 @@ impl Bridge {
                 self.coordinator.cancel(pending.subscription).into_iter().collect()
             }
             7 => return self.complete(command, headers, body, callbacks),
-            8 if current == Some(scope) => self.coordinator.wake_retries(),
+            8 if current == Some(scope) => {
+                if self.mode == Some(Mode::Integrated) {
+                    if let Some(runtime) = &mut self.scheduler {
+                        runtime.driver.wake(&mut self.coordinator);
+                    }
+                }
+                self.coordinator.wake_retries()
+            }
             8 => return STALE,
             9 => {
                 if let (Some(runtime), Some(active)) = (&mut self.scheduler, current) {
@@ -709,7 +716,10 @@ pub unsafe extern "C" fn gh_bridge_state(handle: *mut Bridge, state: *mut State)
         return INVALID;
     }
     unsafe { fenced(handle, |bridge| {
-        let wake_ms = bridge.coordinator.next_retry_at()
+        let scheduler_wake = bridge.scheduler.as_ref()
+            .filter(|_| bridge.mode == Some(Mode::Integrated))
+            .and_then(|runtime| runtime.driver.next_wake());
+        let wake_ms = bridge.coordinator.next_retry_at().into_iter().chain(scheduler_wake).min()
             .and_then(|time| u64::try_from(time.as_millis()).ok()).unwrap_or(0);
         state.write(State {
             entered: bridge.state.entered, attempts: bridge.state.attempts, terminal: bridge.state.terminal, wake_ms,

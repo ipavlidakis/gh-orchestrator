@@ -14,12 +14,14 @@ import time
 from urllib.parse import urlsplit
 
 
-def probe_executable(app):
+def probe_executable(app, runtime="swift"):
     contents = app.resolve(strict=True) / "Contents"
     with (contents / "Info.plist").open("rb") as stream:
         info = plistlib.load(stream)
     if info.get("BackendNativeProbe") is not True:
         raise ValueError("The app must carry the signed BackendNativeProbe marker")
+    if runtime == "rust" and info.get("BackendRustNativeProbe") is not True:
+        raise ValueError("The app must carry the signed BackendRustNativeProbe marker")
     executable_dir = contents / "MacOS"
     executable = (executable_dir / info["CFBundleExecutable"]).resolve(strict=True)
     if executable.parent != executable_dir or not executable.is_file():
@@ -82,7 +84,7 @@ def stop(children):
 
 
 def run(args):
-    executable = probe_executable(args.app)
+    executable = probe_executable(args.app, args.runtime)
     output = args.output.resolve()
     output.mkdir(mode=0o700)
     home = output / "home"
@@ -97,13 +99,13 @@ def run(args):
             url = fixture_url(fixture)
             environment = dict(os.environ, GH_ORCHESTRATOR_BACKEND=args.mode,
                                GH_BACKEND_FIXTURE_URL=url, GH_BACKEND_FIXTURE_EVENTS=str(events),
-                               CFFIXED_USER_HOME=str(home))
+                               GH_BACKEND_PROBE_RUNTIME=args.runtime, CFFIXED_USER_HOME=str(home))
             environment.pop("GH_ORCHESTRATOR_GITHUB_CLIENT_ID", None)
             # Use Darwin uptime to match the probe's DispatchTime across processes.
             started = time.clock_gettime_ns(time.CLOCK_UPTIME_RAW)
             application = launch(children, [str(executable)], env=environment,
                                  stdin=sys.stdin, stdout=app_log, stderr=subprocess.STDOUT)
-            ready = {"mode": args.mode, "appPID": application.pid, "fixturePID": fixture.pid,
+            ready = {"mode": args.mode, "runtime": args.runtime, "appPID": application.pid, "fixturePID": fixture.pid,
                      "fixtureURL": url, "events": str(events), "launchMonotonicNs": started,
                      "clock": "CLOCK_UPTIME_RAW"}
             (output / "launch.json").write_text(json.dumps(ready, indent=2) + "\n", encoding="utf-8")
@@ -120,8 +122,11 @@ def main():
     parser.add_argument("--server", type=Path, required=True, help="prebuilt BackendFixtureServer")
     parser.add_argument("--app", type=Path, required=True, help="signed app with the BackendNativeProbe marker")
     parser.add_argument("--mode", choices=("in-process", "xpc"), required=True)
+    parser.add_argument("--runtime", choices=("swift", "rust"), default="swift")
     parser.add_argument("--output", type=Path, required=True, help="new directory inside the artifact run")
     args = parser.parse_args()
+    if args.runtime == "rust" and args.mode != "xpc":
+        parser.error("The Rust runtime requires XPC mode")
 
     def interrupt(*_):
         raise KeyboardInterrupt

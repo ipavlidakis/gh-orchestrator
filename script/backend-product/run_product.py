@@ -237,8 +237,9 @@ class Arm:
         try:
             with (self.directory / "launcher.log").open("w", encoding="utf-8") as output:
                 launcher_started = uptime_ns()
+                runtime = self.args.runtime
                 self.process = launch_owned(self.children, [sys.executable, str(LAUNCHER), "--server", str(self.args.server),
-                    "--app", str(self.args.app), "--mode", self.args.mode, "--output", str(self.raw)],
+                    "--app", str(self.args.app), "--mode", self.args.mode, "--runtime", runtime, "--output", str(self.raw)],
                     stdin=subprocess.PIPE, stdout=output, stderr=subprocess.STDOUT, text=True)
                 deadline = uptime_ns() + max(self.timeout, 20_000_000_000)
                 while self.receipt is None:
@@ -248,8 +249,8 @@ class Arm:
                     except (FileNotFoundError, json.JSONDecodeError):
                         time.sleep(0.01)
                 started = self.receipt["launchMonotonicNs"]
-                require(self.receipt["mode"] == self.args.mode and self.receipt["clock"] == CLOCK,
-                        "unexpected launch mode or clock")
+                require(self.receipt["mode"] == self.args.mode and self.receipt.get("runtime", "swift") == runtime
+                        and self.receipt["clock"] == CLOCK, "unexpected launch mode, runtime or clock")
                 loopback_url(self.receipt["fixtureURL"])
                 self.targets["app"] = Target(self.receipt["appPID"], self.executable, started)
                 fixture = Target(self.receipt["fixturePID"], self.args.server.resolve(), launcher_started)
@@ -362,6 +363,7 @@ def main():
     sub = parser.add_subparsers(dest="verb", required=True)
     live = sub.add_parser("run")
     live.add_argument("--mode", choices=("in-process", "xpc"), required=True)
+    live.add_argument("--runtime", choices=("swift", "rust"), default="swift")
     for name in ("app", "server", "collector", "pin"):
         live.add_argument(f"--{name}", type=Path, required=True)
     replay = sub.add_parser("replay")
@@ -374,6 +376,8 @@ def main():
         command.add_argument("--profile", type=Path, required=True)
         command.add_argument("--traffic-reference", type=Path)
     args = parser.parse_args()
+    if args.verb == "run" and args.runtime == "rust" and args.mode != "xpc":
+        parser.error("The Rust runtime requires XPC mode")
 
     def interrupt(*_):
         raise KeyboardInterrupt

@@ -8,6 +8,7 @@ import WebKit
 @MainActor
 final class BackendNativeProbe {
     private let mode: BackendLaunchSelection
+    private let rustRuntime: Bool
     private let dashboardEngine: BackendXPCDashboardEngine
     private let endpoint: URL
     private let settingsURL: URL
@@ -36,15 +37,29 @@ final class BackendNativeProbe {
         guard environment["CFFIXED_USER_HOME"] == profile.path,
               FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath() == profile.resolvingSymlinksInPath()
         else { throw Failure.invalidInputs }
+        let engine = environment["GH_BACKEND_PROBE_RUNTIME"] ?? "swift"
+        guard engine == "swift" || engine == "rust" else { throw Failure.invalidInputs }
+        let rustRuntime = engine == "rust"
+        if rustRuntime {
+#if RUST_BACKEND_NATIVE_PROBE
+            guard mode == .xpc, Bundle.main.object(forInfoDictionaryKey: "BackendRustNativeProbe") as? Bool == true,
+                  BackendXPCDashboardEngine.forLaunch(environment: environment) == .swift else {
+                throw Failure.invalidInputs
+            }
+#else
+            throw Failure.invalidInputs
+#endif
+        }
         self.mode = mode
+        self.rustRuntime = rustRuntime
         dashboardEngine = .forLaunch(environment: environment)
         self.endpoint = endpoint
         settingsURL = directory.appendingPathComponent("settings.json")
-        try BackendNativeProbeEvents.open(events, mode: mode.rawValue, endpoint: endpoint)
+        try BackendNativeProbeEvents.open(events, mode: mode.rawValue, endpoint: endpoint, rustRuntime: rustRuntime)
         BackendNativeProbeEvents.emit("actionStart", scenario: "startup")
         BackendNativeProbeEvents.emit("fixtureGuard", fields: [
             "details": [
-                "endpoint": endpoint.absoluteString, "redirects": false, "profilePath": profile.path,
+                "endpoint": endpoint.absoluteString, "redirects": false, "profilePath": profile.path, "runtime": engine,
                 "pollIntervalSeconds": AppSettings.allowedPollingIntervalRange.lowerBound
             ] as [String: any Sendable]
         ])
@@ -62,7 +77,9 @@ final class BackendNativeProbe {
         return AppController(
             settingsStore: store, backendSelection: mode, dashboardEngine: dashboardEngine,
             xpcConnectionFactory: { [weak self] broker in
-                let backend = XPCBackendConnection(peer: XPCPeerIdentity(), broker: broker)
+                let required: Set<BackendXPCCapability> = self?.rustRuntime == true
+                    ? BackendXPCCapability.ordinary.union([.rustIntegratedFixture]) : []
+                let backend = XPCBackendConnection(peer: XPCPeerIdentity(), broker: broker, requiring: required)
                 self?.connection = backend
                 return backend
             },

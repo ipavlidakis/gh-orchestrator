@@ -99,6 +99,48 @@ fn settings_command_with_headers(
     unsafe { gh_bridge_apply_with_settings(fixture.handle, &command, Some(settings_conversion), std::ptr::null_mut()) }
 }
 
+#[test]
+fn integrated_runtime_wakes_at_the_scheduler_deadline_and_disarms_on_detach() {
+    let scope = Scope { runtime: Id { high: 0, low: 1 }, account: Id { high: 0, low: 2 }, lease: Id { high: 0, low: 3 } };
+    let fixture = Fixture {
+        handle: gh_bridge_create(2, size_of::<Command>() as u32, size_of::<Event>() as u32, scope.runtime),
+        scope,
+    };
+    let send = |tag, token, code, body: &[u8], instant_ms| {
+        let command = Command {
+            scope, tag, token, code, instant_ms, unix_ms: 10_000_000 + instant_ms,
+            headers: Bytes { bytes: std::ptr::null(), count: 0 },
+            body: Bytes { bytes: body.as_ptr(), count: body.len() as u32 },
+        };
+        unsafe { gh_bridge_apply_with_settings(fixture.handle, &command, Some(settings_conversion), std::ptr::null_mut()) }
+    };
+    assert_eq!(send(1, 7, 54321, &[], 100), OK);
+    let mut configuration = Vec::new();
+    for id in [1u128, 2] {
+        configuration.extend(id.to_be_bytes());
+        configuration.extend(1u64.to_be_bytes());
+    }
+    configuration.extend([2, 50]);
+    configuration.extend(15u64.to_be_bytes());
+    configuration.push(1);
+    dashboard::text(&mut configuration, "fixture/project").unwrap();
+    configuration.extend([0, 0]);
+    assert_eq!(send(19, 1, 0, &configuration, 100), OK);
+    let initial = fixture.next().unwrap().0;
+    assert_eq!(initial.tag, 1);
+    assert_eq!(fixture.next().unwrap().0.tag, 3);
+    let page = br#"{"data":{"search":{"issueCount":0,"pageInfo":{"hasNextPage":false},"nodes":[]}}}"#;
+    assert_eq!(send(7, initial.token, 200, page, 101), OK);
+    assert_eq!(fixture.state().wake_ms, 15_100);
+    assert_eq!(send(8, 0, 0, &[], 15_099), OK);
+    assert!(fixture.next().is_none());
+    assert_eq!(send(8, 0, 0, &[], 15_100), OK);
+    assert_eq!(fixture.next().unwrap().0.tag, 1);
+    assert_eq!(fixture.state().wake_ms, 30_100);
+    assert_eq!(send(2, 0, 0, &[], 15_101), OK);
+    assert_eq!(fixture.state().wake_ms, 0);
+}
+
 fn settings_fixture() -> Fixture {
     let id = |low| Id { high: 0, low };
     let scope = Scope { runtime: id(1), account: id(2), lease: id(3) };

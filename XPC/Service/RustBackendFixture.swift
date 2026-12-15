@@ -136,7 +136,7 @@ final class RustBackendFixture {
         if dashboardDetails { flags |= UInt64(GH_BRIDGE_DASHBOARD_DETAILS_FIXTURE_FLAG) }
         if viewerFreshReads { flags |= UInt64(GH_BRIDGE_VIEWER_FRESH_READS_FIXTURE_FLAG) }
         if viewerWrites { flags |= UInt64(GH_BRIDGE_VIEWER_WRITES_FIXTURE_FLAG) }
-        let instant: UInt64? = mode.ownsSchedules ? schedulerTime ?? 0 : nil
+        let instant: UInt64? = mode == .scheduler ? schedulerTime ?? 0 : nil
         guard apply(GH_BRIDGE_INSTALL, scope: scope, token: mode.rawValue | flags, code: UInt32(port), instant: instant)
                 == GH_BRIDGE_OK else { return false }
         if mode.ownsSchedules {
@@ -481,7 +481,7 @@ final class RustBackendFixture {
         drain()
     }
 
-    var schedulerMilliseconds: UInt64 { schedulerTime ?? 0 }
+    var schedulerMilliseconds: UInt64 { schedulerTime ?? Self.now }
     var schedulerPendingHTTP: Int { effects.count }
 
     func schedulerRequest(_ code: Int, connection: UUID, body: Data = Data()) throws -> Data {

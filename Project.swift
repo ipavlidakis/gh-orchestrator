@@ -11,10 +11,16 @@ let rustHostedFixtureDirectory = environment["TUIST_RUST_DASHBOARD_FIXTURE_DIR"]
 let rustDevelopmentDirectory = environment["TUIST_RUST_DASHBOARD_DEV_DIR"]
 let nativeProbe = environment["TUIST_BACKEND_NATIVE_PROBE"] == "1"
 let rustBackendFixtureDirectory = environment["TUIST_RUST_BACKEND_FIXTURE_DIR"]
+let rustNativeProbe = environment["TUIST_RUST_BACKEND_NATIVE_PROBE"] == "1"
 let rustActionsWritesRollback = environment["TUIST_RUST_ACTIONS_WRITES_ROLLBACK"] == "1"
 precondition(
-    rustBackendFixtureDirectory == nil || (rustHostedFixtureDirectory == nil && rustDevelopmentDirectory == nil && !nativeProbe),
-    "Generate the signed Rust backend fixture separately from the dashboard pilot and native probe."
+    rustBackendFixtureDirectory == nil || (rustHostedFixtureDirectory == nil && rustDevelopmentDirectory == nil
+        && (!nativeProbe || rustNativeProbe)),
+    "The signed Rust backend fixture requires explicit combined native-probe generation."
+)
+precondition(
+    !rustNativeProbe || (nativeProbe && rustBackendFixtureDirectory != nil && !rustActionsWritesRollback),
+    "The combined native probe requires both fixture inputs and excludes the Actions rollback profile."
 )
 precondition(
     rustHostedFixtureDirectory == nil || (rustDevelopmentDirectory == nil && !nativeProbe),
@@ -29,6 +35,7 @@ let developmentFlags =
     (rustFixtureDirectory == nil ? "" : " -DRUST_DASHBOARD_FIXTURE")
     + (rustHostedFixtureDirectory == nil ? "" : " -DRUST_DASHBOARD_HOSTED_FIXTURE")
     + (nativeProbe ? " -DBACKEND_NATIVE_PROBE" : "")
+    + (rustNativeProbe ? " -DRUST_BACKEND_NATIVE_PROBE" : "")
 let rustFixtureLinkSettings: SettingsDictionary = rustFixtureDirectory.map { directory in
     precondition(
         directory.hasPrefix("/") && FileManager.default.fileExists(
@@ -141,6 +148,7 @@ let project = Project(
                 "LSMinimumSystemVersion": "$(MACOSX_DEPLOYMENT_TARGET)",
                 "LSUIElement": true,
                 "BackendNativeProbe": .boolean(nativeProbe),
+                "BackendRustNativeProbe": .boolean(rustNativeProbe),
                 "NSHumanReadableCopyright": "Copyright ©. All rights reserved.",
                 "NSPrincipalClass": "NSApplication",
                 "XPCPeerBundleIdentifier": .string(xpcServiceBundleID),

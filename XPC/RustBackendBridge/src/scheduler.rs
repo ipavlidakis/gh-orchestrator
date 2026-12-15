@@ -92,6 +92,14 @@ impl<C: Clock> Driver<C> {
         self.dashboard.catalog()
     }
 
+    pub(super) fn next_wake(&self) -> Option<std::time::Duration> {
+        self.peer?;
+        [Timeline::Dashboard, Timeline::Notifications]
+            .into_iter()
+            .filter_map(|timeline| self.scheduler.deadline(timeline))
+            .min()
+    }
+
     pub(super) fn new(incarnation: u128, clock: C, endpoints: Endpoints) -> Self {
         let dashboard = DashboardRecovery::new(
             incarnation,

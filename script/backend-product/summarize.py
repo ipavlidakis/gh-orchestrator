@@ -22,6 +22,7 @@ EXCLUDED_PROCESSES = {
 def verify_guard(event, launch):
     details = event["details"]
     require(event["mode"] == launch["mode"] and event["appPID"] == launch["appPID"]
+            and details.get("runtime", "swift") == launch.get("runtime", "swift")
             and details["endpoint"] == launch["fixtureURL"] and details["redirects"] is False
             and Path(details["profilePath"]) == Path(launch["events"]).parent / "home"
             and details["pollIntervalSeconds"] == 15, "signed probe did not attest isolated loopback settings")

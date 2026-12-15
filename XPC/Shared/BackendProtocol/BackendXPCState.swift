@@ -603,6 +603,7 @@ actor BackendXPCState {
 
     private func rustFixtureWake(_ id: UUID) {
         rustFixture?.wake(id)
+        if fixtureMode == .integrated, let installedConnection { finishSchedulerWaiters(installedConnection.id) }
     }
 
     func dispatchRustFixture(

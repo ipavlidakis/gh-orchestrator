@@ -18,7 +18,7 @@ cp "$repo/$performance/GitHubRequestBaselineTransport.swift" "$stage/$performanc
 cp "$repo/$responses" "$stage/$responses"
 ln -s "$repo/Packages/GitHubCore" "$stage/Dependencies/GitHubCore"
 
-swift build --package-path "$stage" --scratch-path "$scratch" -c release >&2
+swift build --package-path "$stage" --scratch-path "$scratch" --jobs 4 -c release >&2
 binary_dir="$(swift build --package-path "$stage" --scratch-path "$scratch" -c release --show-bin-path)"
 cp "$binary_dir/BackendFixtureServer" "$output_dir/BackendFixtureServer"
 git -C "$repo" rev-parse HEAD > "$output_dir/source-revision.txt"

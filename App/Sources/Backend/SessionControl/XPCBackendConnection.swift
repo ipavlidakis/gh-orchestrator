@@ -27,24 +27,28 @@ actor XPCBackendConnection: XPCBackendRequesting {
     private let client: BackendXPCClient
     private let broker: XPCSessionBroker
     private let makeChannel: BackendXPCClient.Factory
+    private let requiredCapabilities: Set<BackendXPCCapability>
     private var provisioned: Provisioned?
     private var setup: SessionSetup?
     private var context: Context?
     private var contextSetup: ContextSetup?
     private var configuration: BackendXPCConfigurationChange?
 
-    init(peer: XPCPeerIdentity?, broker: XPCSessionBroker) {
+    init(peer: XPCPeerIdentity?, broker: XPCSessionBroker, requiring capabilities: Set<BackendXPCCapability> = []) {
         if let peer {
-            self.init(broker: broker, requirement: peer.requirement) {
+            self.init(broker: broker, requirement: peer.requirement, requiring: capabilities) {
                 NSXPCConnection(serviceName: peer.identifier)
             }
         } else {
-            self.init(broker: broker) { _, _ in throw BackendXPCFailure.unavailable }
+            self.init(broker: broker, requiring: capabilities) { _, _ in throw BackendXPCFailure.unavailable }
         }
     }
 
-    init(broker: XPCSessionBroker, requirement: String, makeConnection: @escaping @Sendable () -> NSXPCConnection) {
-        self.init(broker: broker) { [weak broker] id, onLoss in
+    init(
+        broker: XPCSessionBroker, requirement: String, requiring capabilities: Set<BackendXPCCapability> = [],
+        makeConnection: @escaping @Sendable () -> NSXPCConnection
+    ) {
+        self.init(broker: broker, requiring: capabilities) { [weak broker] id, onLoss in
             BackendXPCMachConnection(
                 connection: makeConnection(),
                 requirement: requirement,
@@ -56,16 +60,21 @@ actor XPCBackendConnection: XPCBackendRequesting {
         }
     }
 
-    private init(broker: XPCSessionBroker, makeChannel: @escaping BackendXPCClient.Factory) {
+    private init(
+        broker: XPCSessionBroker, requiring capabilities: Set<BackendXPCCapability>,
+        makeChannel: @escaping BackendXPCClient.Factory
+    ) {
         self.broker = broker
         self.makeChannel = makeChannel
-        client = BackendXPCClient(factory: makeChannel)
+        requiredCapabilities = capabilities
+        client = BackendXPCClient(requiredCapabilities: capabilities, factory: makeChannel)
     }
 
 #if RUST_BACKEND_FIXTURE_APP
     init(broker: XPCSessionBroker, dashboardFixtureClient: BackendXPCClient, makeChannel: @escaping BackendXPCClient.Factory) {
         self.broker = broker
         self.makeChannel = makeChannel
+        requiredCapabilities = []
         client = dashboardFixtureClient
     }
 #endif
@@ -210,7 +219,7 @@ actor XPCBackendConnection: XPCBackendRequesting {
             result = .failure(error)
         }
         if couldHaveInstalled {
-            let cleanup = BackendXPCClient(factory: makeChannel)
+            let cleanup = BackendXPCClient(requiredCapabilities: requiredCapabilities, factory: makeChannel)
             _ = try? await cleanup.send(.retireAccount(account))
             await cleanup.shutdown()
         }

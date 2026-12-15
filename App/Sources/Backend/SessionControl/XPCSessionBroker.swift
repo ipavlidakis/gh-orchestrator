@@ -152,12 +152,7 @@ actor XPCSessionBroker {
         do {
             try check(attempt: attempt)
             guard let saved = try credentials.loadSession(), hasResolvedAccount(saved) else { return nil }
-#if RUST_BACKEND_FIXTURE_APP
-            var material = material(from: saved)
-            material.rustFixtureEndpoint = dashboardFixtureEndpoint
-#else
             let material = material(from: saved)
-#endif
             try material.validate(at: now())
             let offer = try await candidate.prepare()
             try check(attempt: attempt)
@@ -256,8 +251,15 @@ actor XPCSessionBroker {
             expiresAt: session.accessTokenExpirationDate
         )
         material.dashboardEngine = dashboardEngine
+#if RUST_BACKEND_FIXTURE_APP
+        material.rustFixtureEndpoint = dashboardFixtureEndpoint
+#endif
 #if BACKEND_NATIVE_PROBE
-        material.fixtureEndpoint = BackendNativeProbeEvents.fixtureEndpoint
+        if BackendNativeProbeEvents.usesRustRuntime {
+            material.rustFixtureEndpoint = BackendNativeProbeEvents.fixtureEndpoint
+        } else {
+            material.fixtureEndpoint = BackendNativeProbeEvents.fixtureEndpoint
+        }
 #endif
         return material
     }
