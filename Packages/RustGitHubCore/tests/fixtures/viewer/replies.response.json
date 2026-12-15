@@ -1,0 +1,19 @@
+{
+  "data": {"node": {"comments": {
+    "pageInfo": {"hasNextPage": false, "endCursor": "terminal"},
+    "nodes": [
+      {
+        "id": "C3", "body": "Later in server order", "bodyHTML": null,
+        "url": "https://github.com/fixture/project/pull/1#discussion_r3",
+        "createdAt": "2026-10-10T00:00:05Z",
+        "author": null, "pullRequestReview": null, "viewerCanDelete": true, "viewerDidAuthor": false,
+        "viewerCanReact": false, "reactionGroups": []
+      },
+      null,
+      {
+        "id": "C2", "body": "Reply", "url": "https://github.com/fixture/project/pull/1#discussion_r2",
+        "createdAt": "2026-10-10T00:00:04Z", "pullRequestReview": {"id": "PRR_second"}
+      }
+    ]
+  }}}
+}

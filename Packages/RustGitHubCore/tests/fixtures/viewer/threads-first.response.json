@@ -1,0 +1,35 @@
+{
+  "data": {"repository": {"pullRequest": {"reviewThreads": {
+    "pageInfo": {"hasNextPage": true, "endCursor": "thread-next"},
+    "nodes": [
+      {
+        "id": "PRRT_fixture_1", "path": "Sources/renamed.swift",
+        "line": 15, "diffSide": "RIGHT", "startLine": 12, "startDiffSide": "RIGHT", "originalLine": 9,
+        "isResolved": false, "isOutdated": false, "viewerCanReply": true,
+        "viewerCanResolve": true, "viewerCanUnresolve": false,
+        "comments": {
+          "pageInfo": {"hasNextPage": true, "endCursor": "reply/π+\"cursor\""},
+          "nodes": [
+            {
+              "id": "C1", "body": "Inline", "bodyHTML": "<p>Inline</p>",
+              "url": "https://github.com/fixture/project/pull/1#discussion_r1",
+              "createdAt": "2026-10-10T00:00:01Z", "lastEditedAt": "2026-10-10T00:00:02Z",
+              "author": {"login": "reviewer", "url": "https://github.com/reviewer"},
+              "pullRequestReview": {"id": "PRR_fixture"}, "viewerDidAuthor": true,
+              "viewerCanDelete": true, "viewerCanUpdate": true, "viewerCanReact": true,
+              "reactionGroups": [{"content": "EYES", "viewerHasReacted": true, "reactors": {"totalCount": 2}}]
+            },
+            null
+          ]
+        }
+      },
+      null,
+      {
+        "id": "PRRT_fixture_2", "path": "Docs/old.md", "line": null, "diffSide": "LEFT",
+        "originalLine": 30, "isResolved": true, "isOutdated": true, "viewerCanReply": false,
+        "viewerCanUnresolve": true,
+        "comments": {"pageInfo": {"hasNextPage": false}, "nodes": []}
+      }
+    ]
+  }}}}
+}

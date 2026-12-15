@@ -579,6 +579,15 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - verification: Pinned Rust 1.91.1 passed scoped formatting and 170 core plus 18 bridge cases in each frozen, offline profile on `bb11fb6fa1413e6b5164b75519a3d5cda0847f98` (tree `4099afb037e55fb605dc137f8e17a2a14335e476`). Five [Conversation fixture cases](Packages/RustGitHubCore/tests/viewer/conversation.rs) verified the three exact Swift POST bodies, typed metadata and optional fields, ordered paging and retry, GraphQL partial errors, same and changed dashboard checkpoints, peer-local coalescing, and lease replacement. The recording transport observed only the explicitly selected summary and activity requests. AI Butler run `other-690d8d8a81e6d0bd` retains `viewer-conversation-*` logs and request digests. The Mini lane ran 17:57:44–17:58:17 UTC.
 - handoff: Signed dispatch selects the original viewer and physical peer, rechecks the checkpoint and lease before deferred publication, and supplies the same Foundation date and URL conversions used by Swift. Retain the app's cross-page deduplication and atomic refresh behavior. Threads, replies, reviewer lookup, the renderer and signed integration remain under #100.
 
+### #100 Read viewer review threads and replies offline
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- base: `7c51582658ec9586a133d50dedc3519e1dac7dac` (tree `679da0061d6b07617df3f114d0db386432afd50c`)
+- scope: Read explicitly selected review-thread and reply pages with the existing viewer coordinator. Issue thread references only from validated pages for that viewer. Swift's replies query omits a returned node ID, so the exact subscriber binds the reply to its issued thread. An applied thread refresh retires omitted references. Failed or unapplied refreshes preserve prior references.
+- verification: Pinned Rust 1.91.1 passed scoped formatting and 187 core plus 18 bridge cases in each frozen, offline profile on `86c8611ff936fabdc405002805209c6b75150722` (tree `b91b13f0bf4fcbf1ccf7fcb1a00d9982107d75fa`). Five [thread and reply fixtures](Packages/RustGitHubCore/tests/viewer/threads.rs) pinned the four Swift first and continuation POST bodies and verified nullable nodes, typed reactions, cursor and partial errors, peer-local coalescing, exact-thread refresh and cancellation, and stale checkpoint and lease rejection. The recording transport observed only the requested thread and reply reads. AI Butler run `other-690d8d8a81e6d0bd` retains `viewer-threads-*` logs and request digests. The Mini lane ran 18:07:40–18:08:19 UTC.
+- handoff: Signed dispatch resolves threads inside the original peer's viewer, preserves the app's atomic refresh and newer comment edits, and retains only the thread references from the applied refresh. Recheck the thread reference, checkpoint and lease before deferred publication. Reviewer lookup, renderer verification and signed integration remain under #100.
+
 ### #81 Profile the first visible selected patch
 
 - owner: `ipavlidakis-bot`

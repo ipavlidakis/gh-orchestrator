@@ -200,21 +200,32 @@ impl ViewerEndpoints {
             "query PRViewer($owner: String!, $name: String!, $number: Int!{cursor}) {{\n  \
              repository(owner: $owner, name: $name) {{ pullRequest(number: $number) {{ {fields} }} }}\n}}"
         );
+        self.graphql_with_cursor(operation, &query, after, |body| {
+            body.push_str("\"name\":");
+            append_json_string(body, &address.repository);
+            body.push_str(",\"number\":");
+            body.push_str(&address.number.to_string());
+            body.push_str(",\"owner\":");
+            append_json_string(body, &address.owner);
+        })
+    }
 
+    pub(super) fn graphql_with_cursor(
+        &self,
+        operation: &'static str,
+        query: &str,
+        after: Option<&str>,
+        append_variables: impl FnOnce(&mut String),
+    ) -> ReadRequest {
         let mut body = String::from("{\"query\":");
-        append_json_string(&mut body, &query);
+        append_json_string(&mut body, query);
         body.push_str(",\"variables\":{");
         if let Some(after) = after {
             body.push_str("\"after\":");
             append_json_string(&mut body, after);
             body.push(',');
         }
-        body.push_str("\"name\":");
-        append_json_string(&mut body, &address.repository);
-        body.push_str(",\"number\":");
-        body.push_str(&address.number.to_string());
-        body.push_str(",\"owner\":");
-        append_json_string(&mut body, &address.owner);
+        append_variables(&mut body);
         body.push_str("}}");
 
         ReadRequest::new(
@@ -295,8 +306,21 @@ fn revision(value: &Value) -> Result<DiffRevision, ViewerFilesError> {
 
 pub(super) fn pull_request<T>(
     bytes: &[u8],
-    decode: impl FnOnce(&Value) -> Result<T, ViewerFilesError>,
-) -> Result<T, ViewerFilesError> {
+    decode: impl FnOnce(&Value) -> Result<T, ViewerReadError>,
+) -> Result<T, ViewerReadError> {
+    graphql_data(bytes, |data| {
+        let repository =
+            optional(data, "repository", object)?.ok_or(ViewerReadError::MissingPullRequest)?;
+        let pr = optional(repository, "pullRequest", object)?
+            .ok_or(ViewerReadError::MissingPullRequest)?;
+        decode(pr)
+    })
+}
+
+pub(super) fn graphql_data<T>(
+    bytes: &[u8],
+    decode: impl FnOnce(&Value) -> Result<T, ViewerReadError>,
+) -> Result<T, ViewerReadError> {
     let envelope = json::parse(bytes, GRAPHQL_RESPONSE_BYTES).map_err(ViewerFilesError::Json)?;
     if object(&envelope).is_none() {
         return Err(ViewerFilesError::InvalidField("response"));
@@ -314,11 +338,7 @@ pub(super) fn pull_request<T>(
         }
     }
     let data = optional(&envelope, "data", object)?.ok_or(ViewerFilesError::MissingData)?;
-    let repository =
-        optional(data, "repository", object)?.ok_or(ViewerFilesError::MissingPullRequest)?;
-    let pr =
-        optional(repository, "pullRequest", object)?.ok_or(ViewerFilesError::MissingPullRequest)?;
-    decode(pr)
+    decode(data)
 }
 
 pub(super) fn field<'a, T>(

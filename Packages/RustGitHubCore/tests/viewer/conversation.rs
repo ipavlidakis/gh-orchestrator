@@ -2,6 +2,9 @@ use super::*;
 use gh_rust_github_core::dashboard_details::{DashboardScope, DetailFields, DetailUrlParts};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[path = "threads.rs"]
+mod threads;
+
 const SUMMARY_REQUEST: &[u8] = include_bytes!("../fixtures/viewer/summary.request.json");
 const ACTIVITY_FIRST_REQUEST: &[u8] =
     include_bytes!("../fixtures/viewer/activity-first.request.json");
