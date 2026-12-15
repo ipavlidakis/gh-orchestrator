@@ -151,6 +151,7 @@ struct BundledRustActionsWriteFixtureTests {
         try await fixture.check([
             "display-run", "display-permission", "fresh-permission", "current-run", "rerun-failed-jobs", "confirmation-throttled"
         ], mutations: [Self.failed])
+        #expect(try await fixture.trace().first?.validator == "\"retry-fixture-v1\"")
         #expect(try await fixture.listings() == initialListing)
         let audit = try await reconnect.audit(account)
         #expect(audit.swiftEntries == 0)

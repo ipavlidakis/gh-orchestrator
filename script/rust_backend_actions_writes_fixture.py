@@ -73,8 +73,8 @@ class Step:
         )
 
 
-def run_read(operation, *, attempt=3, etag=None, hold=False):
-    return Step(operation, "GET", RUN, run(attempt), etag=etag, hold=hold)
+def run_read(operation, *, attempt=3, validator=None, etag=None, hold=False):
+    return Step(operation, "GET", RUN, run(attempt), validator=validator, etag=etag, hold=hold)
 
 
 def permission(operation="fresh-permission", value="WRITE"):
@@ -105,8 +105,9 @@ SCENARIOS = {
         Step("rerun-failed-jobs", "POST", FAILED_POST, status=201, drop_response=True),
         run_read("confirmation-run", attempt=4),
     ),
-    "uncertain-throttled-confirmation": DISPLAY + (
-        permission(), CURRENT,
+    "uncertain-throttled-confirmation": (
+        # The previous uncertainty left this stale validator in the coordinated display cache.
+        run_read("display-run", validator=ETAG), permission("display-permission"), permission(), CURRENT,
         Step("rerun-failed-jobs", "POST", FAILED_POST, status=503, response=packed({"message": "fixture"})),
         Step("confirmation-throttled", "GET", RUN, status=429, response=packed({"message": "secondary rate limit"})),
     ),
@@ -233,6 +234,8 @@ def self_test():
                 assert respond(handler, step.request)
                 assert server.actions_writes_trace.pop()["status"] == 400
                 handler.headers["Authorization"] = AUTH
+                if step.validator is not None:
+                    handler.headers["If-None-Match"] = step.validator
                 if step.request:
                     assert respond(handler, step.request + b" ")
                     assert server.actions_writes_trace.pop()["status"] == 400
