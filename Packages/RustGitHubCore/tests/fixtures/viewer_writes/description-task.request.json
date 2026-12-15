@@ -1,0 +1,1 @@
+{"query":"mutation PRDescriptionTask($id: ID!, $body: String!) {\n  updatePullRequest(input: {pullRequestId: $id, body: $body}) {\n    pullRequest { id body bodyHTML }\n  }\n}","variables":{"body":"👩‍💻 Intro\r\n- [x] Ship **safely**\r\n- [X] Keep `code`\r\n","id":"PR_fixture"}}

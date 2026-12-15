@@ -1,3 +1,4 @@
+use super::summary::SummaryFailure;
 use super::{
     MutationFailure, ViewerAuthority, ViewerWriteAdmissionError, ViewerWritePost,
     ViewerWriteRejection, ViewerWriteScope, ViewerWrites, graphql_body, mutation_envelope,
@@ -8,12 +9,8 @@ use crate::reads::{
     Clock, Completion, Origin, ReadCoordinator, Response, Subscription, Transport, TransportFailure,
 };
 use crate::viewer::{
-    SUMMARY_FIELDS, ViewerEndpoints, ViewerFreshRead, ViewerMergeMethod, ViewerReadError,
-    ViewerSummary, auto_merge_method, decode_summary, matches_graphql_variables,
-    matches_pull_request, pull_request,
+    ViewerEndpoints, ViewerMergeMethod, ViewerReadError, ViewerSummary, auto_merge_method,
 };
-
-const PREFLIGHT: &str = "pullRequestWritePreflight";
 
 /// An immediate merge or a change to the pull request's auto-merge settings.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -187,45 +184,6 @@ struct Target {
 }
 
 impl Target {
-    fn subscribe(
-        &self,
-        endpoints: &ViewerEndpoints,
-        reads: &mut ReadCoordinator<impl Clock, impl Transport>,
-    ) -> ViewerFreshRead {
-        let address = &self.viewer.address;
-        let scope = self.viewer.scope;
-        let invalidated = reads.invalidate_authenticated(scope, |request| {
-            request.origin == self.origin
-                && request.target == self.graphql_target
-                && matches_graphql_variables(request, PREFLIGHT, |variables| {
-                    matches_pull_request(variables, address)
-                })
-        });
-        let request = endpoints.graphql(address, None, PREFLIGHT, SUMMARY_FIELDS);
-        let subscription = reads
-            .subscribe(scope, request)
-            .map_err(ViewerReadError::Read);
-        ViewerFreshRead {
-            subscription,
-            invalidated,
-        }
-    }
-
-    fn complete_summary(
-        &self,
-        subscription: Subscription,
-        completion: Completion,
-        fields: &impl DetailFields,
-    ) -> Result<ViewerSummary, MergeFailure> {
-        if completion.scope != self.viewer.scope || completion.subscription != subscription {
-            return Err(MergeFailure::UnexpectedCompletion);
-        }
-        let bytes = completion
-            .result
-            .map_err(|error| MergeFailure::Read(ViewerReadError::Read(error)))?;
-        pull_request(&bytes, |pr| decode_summary(pr, fields)).map_err(MergeFailure::Read)
-    }
-
     fn uncertain(&self) -> MergeOutcome {
         MergeOutcome::Uncertain {
             command_id: self.command.id,
@@ -259,7 +217,7 @@ impl ViewerWrites {
             origin: endpoints.graphql_origin.clone(),
             graphql_target: endpoints.graphql_target.clone(),
         };
-        let fresh = target.subscribe(endpoints, reads);
+        let fresh = target.viewer.subscribe_write_summary(endpoints, reads);
         let preflight = fresh
             .subscription
             .map(|subscription| MergePreflight {
@@ -295,7 +253,12 @@ impl MergePreflight {
             .map_err(MergeFailure::Admission)?;
         let summary = self
             .target
-            .complete_summary(self.subscription, completion, fields)?;
+            .viewer
+            .complete_write_summary(self.subscription, completion, fields)
+            .map_err(|error| match error {
+                SummaryFailure::UnexpectedCompletion => MergeFailure::UnexpectedCompletion,
+                SummaryFailure::Read(error) => MergeFailure::Read(error),
+            })?;
         let command = &self.target.command;
         let node_id = command
             .reviewed_node(&summary)
@@ -351,7 +314,7 @@ impl MergeSubmission {
             }
             Err(MutationFailure::Uncertain) => {}
         }
-        let fresh = self.target.subscribe(endpoints, reads);
+        let fresh = self.target.viewer.subscribe_write_summary(endpoints, reads);
         let next = match fresh.subscription {
             Ok(subscription) => MergeNext::Readback(MergeReadback {
                 target: self.target,
@@ -391,9 +354,10 @@ impl MergeReadback {
         fields: &impl DetailFields,
     ) -> MergeOutcome {
         if self.target.viewer.check(&mut context, reads).is_ok()
-            && let Ok(summary) = self
-                .target
-                .complete_summary(self.subscription, completion, fields)
+            && let Ok(summary) =
+                self.target
+                    .viewer
+                    .complete_write_summary(self.subscription, completion, fields)
             && self.target.command.reviewed_node(&summary) == Some(self.node_id.as_str())
             && self
                 .target
