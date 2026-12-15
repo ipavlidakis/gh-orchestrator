@@ -1,6 +1,7 @@
 //! Signed fixture composition of the viewer-write core with the shared reads and
 //! a single-use physical mutation task. The bridge never retries mutation effects.
 mod codec;
+mod creation;
 
 use super::settings::Callbacks;
 use super::{Bridge, Command, Event, FULL, INVALID, MAX_BODY, OK, Outgoing, STALE, Scope};
@@ -24,6 +25,16 @@ use gh_rust_github_core::viewer_writes::{
     ViewerWrites,
 };
 use std::sync::Arc;
+use std::time::{Duration, UNIX_EPOCH};
+
+use creation::LineAttempt;
+pub(super) use creation::LineAttempts;
+use gh_rust_github_core::viewer_writes::{
+    CommentConfirmationRead, CommentCreateCommand, CommentCreateOutcome, CommentCreateSubmission,
+    CommentCreateTarget, LineCommentPreflight, LineCommentSubmission, LineConfirmationRead,
+    ReviewAnnotationsRead, ReviewConfirmation, ReviewConfirmationNext, ReviewOutcome,
+    ReviewPreflight, ReviewRecentRead, ReviewSubmission,
+};
 
 pub(super) const INSTALL_FLAG: u64 = 32_768;
 pub(super) const SUBMIT: u32 = 35;
@@ -82,6 +93,12 @@ enum Read {
     Text(TextPreflight),
     Reviewers(ReviewersPreflight),
     Delete(DeleteCommentPreflight),
+    Line(LineCommentPreflight, LineAttempt),
+    Review(ReviewPreflight),
+    ConfirmComment(CommentConfirmationRead),
+    ConfirmLine(LineConfirmationRead),
+    ConfirmReview(ReviewRecentRead),
+    ConfirmAnnotations(ReviewAnnotationsRead),
 }
 
 impl Read {
@@ -97,6 +114,12 @@ impl Read {
             Self::Text(read) => read.subscription(),
             Self::Reviewers(read) => read.subscription(),
             Self::Delete(read) => read.subscription(),
+            Self::Line(read, _) => read.subscription(),
+            Self::Review(read) => read.subscription(),
+            Self::ConfirmComment(read) => read.subscription(),
+            Self::ConfirmLine(read) => read.subscription(),
+            Self::ConfirmReview(read) => read.subscription(),
+            Self::ConfirmAnnotations(read) => read.subscription(),
         }
     }
 
@@ -116,12 +139,16 @@ enum Mutation {
     Text(TextSubmission),
     Reviewers(ReviewersSubmission),
     Conversation(ConversationSubmission),
+    Create(CommentCreateSubmission),
+    Line(LineCommentSubmission, Option<LineAttempt>),
+    Review(ReviewSubmission),
 }
 
 enum Failed {
     Code(u32),
     Read(ViewerReadError),
     Rejected(ViewerWriteRejection),
+    ReviewRejected(u64),
 }
 
 impl From<ViewerWriteAdmissionError> for Failed {
@@ -347,6 +374,109 @@ impl Bridge {
                     result.invalidated,
                 )
             }
+            codec::Operation::Create {
+                target,
+                reply,
+                body,
+            } => {
+                let target = if reply {
+                    let Some(thread) = context.viewer.conversation_thread(&target) else {
+                        self.viewer_write_code(owner, 10);
+                        return OK;
+                    };
+                    CommentCreateTarget::Thread(thread)
+                } else {
+                    CommentCreateTarget::PullRequest(target)
+                };
+                let mut post = None;
+                let mutation = writes
+                    .submit_new_comment(
+                        CommentCreateCommand { id, target, body },
+                        context,
+                        &endpoints,
+                        &mut self.coordinator,
+                        |outgoing| post = Some(outgoing),
+                    )
+                    .map(Mutation::Create)
+                    .map_err(Failed::from);
+                self.route_viewer_write_post(owner, command, mutation, post);
+                return OK;
+            }
+            codec::Operation::Line(line) => {
+                let attempt = LineAttempt::new(&line);
+                let result =
+                    writes.begin_line_comment(line, context, &endpoints, &mut self.coordinator);
+                (
+                    result
+                        .preflight
+                        .map(|read| Read::Line(read, attempt))
+                        .map_err(Failed::from),
+                    result.invalidated,
+                )
+            }
+            codec::Operation::Review(review) => {
+                let result =
+                    writes.begin_review(review, context, &endpoints, &mut self.coordinator);
+                (
+                    result.preflight.map(Read::Review).map_err(Failed::from),
+                    result.invalidated,
+                )
+            }
+            codec::Operation::ConfirmComment(thread, confirmation) => {
+                let thread = match thread {
+                    Some(id) => {
+                        let Some(thread) = context.viewer.conversation_thread(&id) else {
+                            self.viewer_write_code(owner, 10);
+                            return OK;
+                        };
+                        Some(thread)
+                    }
+                    None => None,
+                };
+                let result = writes.begin_comment_confirmation(
+                    thread,
+                    confirmation,
+                    context,
+                    &endpoints,
+                    &mut self.coordinator,
+                );
+                (
+                    result.read.map(Read::ConfirmComment).map_err(Failed::from),
+                    result.invalidated,
+                )
+            }
+            codec::Operation::ConfirmLine(selection, confirmation) => {
+                let Some(expected) = bound.line_attempts.revision(
+                    &selection,
+                    &confirmation.body,
+                    confirmation.started,
+                ) else {
+                    self.viewer_write_code(owner, 0);
+                    return OK;
+                };
+                let result = writes.begin_line_confirmation(
+                    selection,
+                    expected,
+                    confirmation,
+                    context,
+                    &endpoints,
+                    &mut self.coordinator,
+                );
+                (
+                    result.read.map(Read::ConfirmLine).map_err(Failed::from),
+                    result.invalidated,
+                )
+            }
+            codec::Operation::ConfirmReview(attempt) => {
+                let next = writes.begin_review_confirmation(
+                    attempt,
+                    context,
+                    &endpoints,
+                    &mut self.coordinator,
+                );
+                self.finish_review_confirmation(owner, command, next, callbacks);
+                return OK;
+            }
             codec::Operation::Conversation(action) => {
                 let action = match action {
                     codec::Conversation::Resolve {
@@ -548,6 +678,80 @@ impl Bridge {
                 )
                 .map(Mutation::Conversation)
                 .map_err(Failed::from),
+            Read::Line(read, attempt) => read
+                .submit(completion, context, &mut self.coordinator, |outgoing| {
+                    post = Some(outgoing)
+                })
+                .map(|submission| Mutation::Line(submission, Some(attempt)))
+                .map_err(Failed::from),
+            Read::Review(read) => {
+                let started = UNIX_EPOCH + Duration::from_millis(command.unix_ms);
+                read.submit(
+                    completion,
+                    context,
+                    &mut self.coordinator,
+                    started,
+                    |outgoing| post = Some(outgoing),
+                )
+                .map(Mutation::Review)
+                .map_err(Failed::from)
+            }
+            Read::ConfirmComment(read) => {
+                let result = read
+                    .finish(
+                        completion,
+                        context,
+                        &mut self.coordinator,
+                        &platform,
+                        &|id| platform.viewer_identity(id),
+                    )
+                    .map_err(Failed::from);
+                return self.finish_optional_viewer(owner, command, &platform, result, |value| {
+                    codec::comment(&value)
+                });
+            }
+            Read::ConfirmLine(read) => {
+                let result = read
+                    .finish(
+                        completion,
+                        context,
+                        &mut self.coordinator,
+                        &platform,
+                        &|id| platform.viewer_identity(id),
+                    )
+                    .map_err(Failed::from);
+                return self.finish_optional_viewer(owner, command, &platform, result, |value| {
+                    codec::comment(&value)
+                });
+            }
+            Read::ConfirmReview(read) => {
+                let next = read.finish(
+                    completion,
+                    context,
+                    &endpoints(self.port),
+                    &mut self.coordinator,
+                    &platform,
+                    &|id| platform.viewer_identity(id),
+                );
+                if platform.conversion_failed() {
+                    if let Ok(ReviewConfirmationNext::Annotations(read)) = next.next {
+                        let _ = self.coordinator.cancel(read.subscription());
+                    }
+                    self.finish(next.invalidated, command, false, Some(callbacks));
+                    return self.viewer_write_code(owner, 8);
+                }
+                return self.finish_review_confirmation(owner, command, next, callbacks);
+            }
+            Read::ConfirmAnnotations(read) => {
+                let result = read
+                    .finish(completion, context, &mut self.coordinator, &|id| {
+                        platform.viewer_identity(id)
+                    })
+                    .map_err(Failed::from);
+                return self.finish_optional_viewer(owner, command, &platform, result, |value| {
+                    codec::activity(&value)
+                });
+            }
         };
         if platform.conversion_failed() {
             return self.viewer_write_code(owner, 8);
@@ -625,7 +829,7 @@ impl Bridge {
         let owner = job.owner;
         let Some(bound) = self
             .viewer
-            .as_ref()
+            .as_mut()
             .filter(|bound| bound.id == owner.binding && bound.scope == owner.scope)
         else {
             return STALE;
@@ -639,9 +843,24 @@ impl Bridge {
         {
             return STALE;
         }
-        let Stage::Post { started, .. } = &mut job.stage else {
+        let Stage::Post {
+            started, mutation, ..
+        } = &mut job.stage
+        else {
             unreachable!()
         };
+        if let Mutation::Line(_, attempt) = mutation {
+            if attempt
+                .as_ref()
+                .is_none_or(|attempt| bound.reads.diff_revision() != Some(&attempt.revision))
+            {
+                return STALE;
+            }
+            bound.line_attempts.record(
+                attempt.take().expect("pending line attempt"),
+                UNIX_EPOCH + Duration::from_millis(command.unix_ms),
+            );
+        }
         *started = true;
         self.state.attempts += 1;
         OK
@@ -829,6 +1048,48 @@ impl Bridge {
                     }
                 }
             }
+            Mutation::Create(submission) => {
+                let result = submission.finish(
+                    response,
+                    context,
+                    &mut self.coordinator,
+                    &callbacks.operation(owner.token),
+                );
+                self.finish_viewer_creation(owner, command, result);
+            }
+            Mutation::Line(submission, _) => {
+                let result = submission.finish(
+                    response,
+                    context,
+                    &mut self.coordinator,
+                    &callbacks.operation(owner.token),
+                );
+                self.finish_viewer_creation(owner, command, result);
+            }
+            Mutation::Review(submission) => {
+                let platform = callbacks.operation(owner.token);
+                let writes = &mut driver.ledger.as_mut().expect("viewer generation").1;
+                let result = writes.finish_review(
+                    submission,
+                    response,
+                    context,
+                    &mut self.coordinator,
+                    &platform,
+                    &|id| platform.viewer_identity(id),
+                );
+                match result {
+                    ReviewOutcome::Confirmed(review) if !platform.conversion_failed() => {
+                        self.viewer_write_payload(owner, codec::activity(&review), true)
+                    }
+                    ReviewOutcome::Confirmed(_) => self.viewer_write_code(owner, UNCERTAIN),
+                    ReviewOutcome::Rejected(error) => {
+                        self.viewer_write_failure(owner, command, Failed::Rejected(error), false)
+                    }
+                    ReviewOutcome::Uncertain { command_id } => {
+                        self.viewer_write_uncertain(owner, command_id)
+                    }
+                }
+            }
         }
         OK
     }
@@ -906,6 +1167,9 @@ impl Bridge {
     ) {
         let error = match failure {
             Failed::Code(code) => return self.viewer_write_code(owner, code),
+            Failed::ReviewRejected(reason) => {
+                return self.emit_terminal(owner.scope, owner.token, 49, reason, Arc::from([]));
+            }
             Failed::Read(error) => error,
             Failed::Rejected(ViewerWriteRejection::GraphQlRejected) => {
                 return self.viewer_write_code(owner, 15);

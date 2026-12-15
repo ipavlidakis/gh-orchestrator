@@ -2,14 +2,16 @@ use super::super::{MAX_BODY, dashboard::Input, settings};
 use gh_rust_github_core::dashboard::DashboardGeneration;
 use gh_rust_github_core::reads::SessionIdentity;
 use gh_rust_github_core::viewer::{
-    DiffRevision, ViewerComment, ViewerCommentKind, ViewerCommentTarget, ViewerCommentVersion,
-    ViewerLifecycleState, ViewerLifecycleStatus, ViewerMergeMethod, ViewerReaction,
-    ViewerReactionContent,
+    DiffRevision, ViewerActivity, ViewerActor, ViewerComment, ViewerCommentKind,
+    ViewerCommentTarget, ViewerCommentVersion, ViewerLifecycleState, ViewerLifecycleStatus,
+    ViewerMergeMethod, ViewerReaction, ViewerReactionContent,
 };
 use gh_rust_github_core::viewer_writes::{
-    CommentEditCommand, DeleteCommentCommand, FileViewedCommand, LifecycleAction, LifecycleCommand,
-    MergeAction, MergeCommand, MergeUpdate, ReactionUpdate, ReviewersCommand, ReviewersUpdate,
-    TextChange, TextCommand, TextUpdate, ThreadResolutionUpdate,
+    CommentConfirmation, CommentEditCommand, DeleteCommentCommand, DiffLineSelection, DiffSide,
+    FileViewedCommand, LifecycleAction, LifecycleCommand, LineCommentCommand, MergeAction,
+    MergeCommand, MergeUpdate, ReactionUpdate, ReviewAnnotation, ReviewCommand, ReviewEvent,
+    ReviewRequest, ReviewersCommand, ReviewersUpdate, TextChange, TextCommand, TextUpdate,
+    ThreadResolutionUpdate,
 };
 use std::time::SystemTime;
 
@@ -22,6 +24,16 @@ pub(super) enum Operation<'a> {
     Reviewers(ReviewersCommand),
     Delete(DeleteCommentCommand),
     Conversation(Conversation),
+    Create {
+        target: String,
+        reply: bool,
+        body: String,
+    },
+    Line(LineCommentCommand),
+    Review(ReviewCommand),
+    ConfirmComment(Option<String>, CommentConfirmation),
+    ConfirmLine(DiffLineSelection, CommentConfirmation),
+    ConfirmReview(u128),
 }
 
 pub(super) enum Conversation {
@@ -52,11 +64,7 @@ pub(super) fn decode(
             id,
             path: text(&mut input)?.into(),
             viewed: flag(&mut input)?,
-            expected: DiffRevision {
-                id: text(&mut input)?.into(),
-                base: text(&mut input)?.into(),
-                head: text(&mut input)?.into(),
-            },
+            expected: revision(&mut input)?,
         }),
         1 => {
             let kind = match input.byte()? {
@@ -171,9 +179,107 @@ pub(super) fn decode(
             content: reaction_content(input.byte()?)?,
             added: flag(&mut input)?,
         }),
+        10 | 11 => Operation::Create {
+            target: text(&mut input)?.into(),
+            reply: code == 11,
+            body: text(&mut input)?.into(),
+        },
+        12 => Operation::Line(LineCommentCommand {
+            id,
+            selection: selection(&mut input)?,
+            body: text(&mut input)?.into(),
+            expected: revision(&mut input)?,
+        }),
+        13 => {
+            let mutation_id = u128::from_be_bytes(input.read()?);
+            if mutation_id == 0 || mutation_id == id {
+                return None;
+            }
+            let revision = revision(&mut input)?;
+            let event = match input.byte()? {
+                0 => ReviewEvent::Comment,
+                1 => ReviewEvent::Approve,
+                2 => ReviewEvent::RequestChanges,
+                _ => return None,
+            };
+            let body = text(&mut input)?.into();
+            let count = u32::from_be_bytes(input.read()?) as usize;
+            if count > input.0.len() / 26 {
+                return None;
+            }
+            let annotations = (0..count)
+                .map(|_| {
+                    Some(ReviewAnnotation {
+                        selection: selection(&mut input)?,
+                        body: text(&mut input)?.into(),
+                    })
+                })
+                .collect::<Option<_>>()?;
+            Operation::Review(ReviewCommand {
+                id,
+                mutation_id,
+                request: ReviewRequest {
+                    revision,
+                    event,
+                    body,
+                    annotations,
+                },
+            })
+        }
+        14 => Operation::ConfirmComment(
+            if flag(&mut input)? {
+                Some(text(&mut input)?.into())
+            } else {
+                None
+            },
+            confirmation(&mut input)?,
+        ),
+        15 => Operation::ConfirmLine(selection(&mut input)?, confirmation(&mut input)?),
+        16 => Operation::ConfirmReview(u128::from_be_bytes(input.read()?)),
         _ => return None,
     };
     input.0.is_empty().then_some((generation, id, operation))
+}
+
+fn revision(input: &mut Input<'_>) -> Option<DiffRevision> {
+    Some(DiffRevision {
+        id: text(input)?.into(),
+        base: text(input)?.into(),
+        head: text(input)?.into(),
+    })
+}
+
+fn selection(input: &mut Input<'_>) -> Option<DiffLineSelection> {
+    let path = text(input)?.into();
+    let start = i64::from_be_bytes(input.read()?);
+    let end = i64::from_be_bytes(input.read()?);
+    let side = |right| {
+        if right {
+            DiffSide::Right
+        } else {
+            DiffSide::Left
+        }
+    };
+    DiffLineSelection::new(path, start, end, side(flag(input)?), side(flag(input)?))
+}
+
+fn confirmation(input: &mut Input<'_>) -> Option<CommentConfirmation> {
+    let body = text(input)?.into();
+    let seconds = i64::from_be_bytes(input.read()?);
+    let nanos = u32::from_be_bytes(input.read()?);
+    let started = settings::dashboard_instant(seconds, nanos)?;
+    let count = u32::from_be_bytes(input.read()?) as usize;
+    if count > input.0.len() / 4 {
+        return None;
+    }
+    let known_ids = (0..count)
+        .map(|_| text(input).map(str::to_owned))
+        .collect::<Option<_>>()?;
+    Some(CommentConfirmation {
+        body,
+        started,
+        known_ids,
+    })
 }
 
 fn flag(input: &mut Input<'_>) -> Option<bool> {
@@ -198,11 +304,7 @@ pub(super) fn comment(comment: &ViewerComment) -> Option<Vec<u8>> {
     output.optional_text(comment.body_html.as_deref())?;
     output.text(&comment.url)?;
     output.date(comment.created_at)?;
-    output.optional(comment.author.as_ref(), |output, author| {
-        output.text(&author.login)?;
-        output.optional_text(author.avatar_url.as_deref())?;
-        output.optional_text(author.url.as_deref())
-    })?;
+    output.optional(comment.author.as_ref(), Output::actor)?;
     output.optional_text(comment.review_id.as_deref())?;
     output.optional_text(comment.pull_request_id.as_deref())?;
     output.optional_flag(comment.viewer_did_author);
@@ -211,6 +313,29 @@ pub(super) fn comment(comment: &ViewerComment) -> Option<Vec<u8>> {
     output.optional(comment.last_edited_at, Output::date)?;
     output.optional_flag(comment.viewer_can_react);
     output.optional(comment.reaction_groups.as_deref(), Output::reaction_groups)?;
+    (output.0.len() <= MAX_BODY).then_some(output.0)
+}
+
+pub(super) fn activity(activity: &ViewerActivity) -> Option<Vec<u8>> {
+    let mut output = Output::default();
+    output.text(&activity.id)?;
+    output.text(&activity.kind)?;
+    output.text(&activity.body)?;
+    output.optional_text(activity.body_html.as_deref())?;
+    output.optional_text(activity.url.as_deref())?;
+    output.date(activity.created_at)?;
+    output.optional(activity.author.as_ref(), Output::actor)?;
+    output.optional_text(activity.state.as_deref())?;
+    output.optional(activity.review_comment_count, |output, count| {
+        output.0.extend_from_slice(&count.to_be_bytes());
+        Some(())
+    })?;
+    output.optional_flag(activity.viewer_did_author);
+    output.optional_flag(activity.viewer_can_delete);
+    output.optional_flag(activity.viewer_can_update);
+    output.optional(activity.last_edited_at, Output::date)?;
+    output.optional_flag(activity.viewer_can_react);
+    output.optional(activity.reaction_groups.as_deref(), Output::reaction_groups)?;
     (output.0.len() <= MAX_BODY).then_some(output.0)
 }
 
@@ -364,6 +489,12 @@ impl Output {
 
     fn optional_text(&mut self, value: Option<&str>) -> Option<()> {
         self.optional(value, Self::text)
+    }
+
+    fn actor(&mut self, actor: &ViewerActor) -> Option<()> {
+        self.text(&actor.login)?;
+        self.optional_text(actor.avatar_url.as_deref())?;
+        self.optional_text(actor.url.as_deref())
     }
 
     fn reaction_groups(&mut self, groups: &[ViewerReaction]) -> Option<()> {

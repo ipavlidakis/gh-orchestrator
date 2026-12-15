@@ -4,25 +4,23 @@ import GitHubCore
 
 /// Carries the sealed command to Rust and projects accepted Rust values into v2.
 enum RustBackendViewerWriteCodec {
-    enum Reply {
-        case acknowledged, comment, lifecycle, merge, text, description, reviewers, resolution, reaction
+    enum Reply: Equatable {
+        case acknowledged, comment, lifecycle, merge, text, description, reviewers, resolution, reaction, review
+        case confirmedComment, confirmedReview
+
+        var isConfirmation: Bool { self == .confirmedComment || self == .confirmedReview }
     }
 
     static func encode(
         _ operation: BackendXPCViewerWrite.Operation, generation: BackendXPCGeneration, command: UUID
     ) throws -> (code: UInt32, bytes: Data, reply: Reply) {
-        var bytes = Data()
-        RustBackendDashboardCodec.append(generation.configuration, to: &bytes)
-        RustBackendDashboardCodec.append(generation.epoch, to: &bytes)
-        RustBackendDashboardCodec.append(command, to: &bytes)
+        var bytes = envelope(generation, command)
         let route: (code: UInt32, reply: Reply)
         switch operation {
         case .setFileViewed(let path, let viewed, let revision):
             try text(path, to: &bytes)
             bytes.append(viewed ? 1 : 0)
-            try text(revision.id, to: &bytes)
-            try text(revision.baseRefOid, to: &bytes)
-            try text(revision.headRefOid, to: &bytes)
+            try encode(revision, to: &bytes)
             route = (UInt32(GH_BRIDGE_VIEWER_WRITE_FILE), .acknowledged)
         case .updateComment(let target, let body, let version):
             bytes.append(target.kind == .issue ? 0 : 1)
@@ -31,12 +29,8 @@ enum RustBackendViewerWriteCodec {
             try text(body, to: &bytes)
             try text(version.body, to: &bytes)
             if let date = version.lastEditedAt {
-                guard let (seconds, nanos) = RustBackendSettingsCodec.timeParts(date) else {
-                    throw BackendXPCFailure.invalidMessage
-                }
                 bytes.append(1)
-                withUnsafeBytes(of: seconds.bigEndian) { bytes.append(contentsOf: $0) }
-                withUnsafeBytes(of: nanos.bigEndian) { bytes.append(contentsOf: $0) }
+                try encode(date, to: &bytes)
             } else {
                 bytes.append(0)
             }
@@ -103,11 +97,62 @@ enum RustBackendViewerWriteCodec {
             bytes.append(code)
             bytes.append(added ? 1 : 0)
             route = (UInt32(GH_BRIDGE_VIEWER_WRITE_REACT), .reaction)
-        default:
-            throw BackendXPCFailure.unavailable
+        case .addComment(let id, let body):
+            try text(id, to: &bytes)
+            try text(body, to: &bytes)
+            route = (UInt32(GH_BRIDGE_VIEWER_WRITE_ADD_COMMENT), .comment)
+        case .reply(let thread, let body):
+            try text(thread, to: &bytes)
+            try text(body, to: &bytes)
+            route = (UInt32(GH_BRIDGE_VIEWER_WRITE_REPLY), .comment)
+        case .addLineComment(let selection, let body, let revision):
+            try encode(selection, to: &bytes)
+            try text(body, to: &bytes)
+            try encode(revision, to: &bytes)
+            route = (UInt32(GH_BRIDGE_VIEWER_WRITE_LINE_COMMENT), .comment)
+        case .submitReview(let review):
+            RustBackendDashboardCodec.append(UUID(), to: &bytes)
+            try encode(review.revision, to: &bytes)
+            switch review.event {
+            case .comment: bytes.append(0)
+            case .approve: bytes.append(1)
+            case .requestChanges: bytes.append(2)
+            }
+            try text(review.body, to: &bytes)
+            guard let count = UInt32(exactly: review.annotations.count) else { throw BackendXPCFailure.capacityExceeded }
+            RustBackendDashboardCodec.append(count, to: &bytes)
+            for annotation in review.annotations {
+                try encode(annotation.selection, to: &bytes)
+                try text(annotation.body, to: &bytes)
+            }
+            route = (UInt32(GH_BRIDGE_VIEWER_WRITE_REVIEW), .review)
         }
         guard bytes.count <= GH_BRIDGE_MAX_BODY else { throw BackendXPCFailure.capacityExceeded }
         return (route.code, bytes, route.reply)
+    }
+
+    static func encodeConfirmation(
+        _ operation: BackendXPCViewerRead.Operation, generation: BackendXPCGeneration, request: UUID
+    ) throws -> (code: UInt32, bytes: Data, reply: Reply)? {
+        var bytes = envelope(generation, request)
+        let route: (UInt32, Reply)
+        switch operation {
+        case .confirmComment(let thread, let confirmation):
+            bytes.append(thread == nil ? 0 : 1)
+            if let thread { try text(thread, to: &bytes) }
+            try encode(confirmation, to: &bytes)
+            route = (UInt32(GH_BRIDGE_VIEWER_CONFIRM_COMMENT), .confirmedComment)
+        case .confirmLineComment(let selection, let confirmation):
+            try encode(selection, to: &bytes)
+            try encode(confirmation, to: &bytes)
+            route = (UInt32(GH_BRIDGE_VIEWER_CONFIRM_LINE), .confirmedComment)
+        case .confirmReview(let attempt):
+            RustBackendDashboardCodec.append(attempt, to: &bytes)
+            route = (UInt32(GH_BRIDGE_VIEWER_CONFIRM_REVIEW), .confirmedReview)
+        default: return nil
+        }
+        guard bytes.count <= GH_BRIDGE_MAX_BODY else { throw BackendXPCFailure.capacityExceeded }
+        return (route.0, bytes, route.1)
     }
 
     static func decode(_ reply: Reply, bytes: Data) throws -> BackendXPCViewerWriteResult {
@@ -147,7 +192,64 @@ enum RustBackendViewerWriteCodec {
                 "id": try text(&input), "viewerCanReact": try input.flag(), "reactionGroups": try reactionGroups(&input)
             ]
             return .reaction(try project(PRReactionSubject.self, fields: fields, input: input))
+        case .review:
+            let fields = try activityFields(&input)
+            return .review(try project(PRActivity.self, fields: fields, input: input))
+        case .confirmedComment, .confirmedReview:
+            throw BackendXPCFailure.invalidMessage
         }
+    }
+
+    static func decodeConfirmation(_ reply: Reply, bytes: Data) throws -> BackendXPCViewerReadResult {
+        var input = RustBackendSettingsCodec.Input(bytes)
+        switch reply {
+        case .confirmedComment:
+            guard !bytes.isEmpty else { return .confirmedComment(nil) }
+            let fields = try commentFields(&input)
+            return .confirmedComment(try project(PRComment.self, fields: fields, input: input))
+        case .confirmedReview:
+            guard !bytes.isEmpty else { return .confirmedReview(nil) }
+            let fields = try activityFields(&input)
+            return .confirmedReview(try project(PRActivity.self, fields: fields, input: input))
+        default:
+            throw BackendXPCFailure.invalidMessage
+        }
+    }
+
+    private static func envelope(_ generation: BackendXPCGeneration, _ id: UUID) -> Data {
+        var bytes = Data()
+        RustBackendDashboardCodec.append(generation.configuration, to: &bytes)
+        RustBackendDashboardCodec.append(generation.epoch, to: &bytes)
+        RustBackendDashboardCodec.append(id, to: &bytes)
+        return bytes
+    }
+
+    private static func encode(_ revision: PRDiffRevision, to bytes: inout Data) throws {
+        try text(revision.id, to: &bytes)
+        try text(revision.baseRefOid, to: &bytes)
+        try text(revision.headRefOid, to: &bytes)
+    }
+
+    private static func encode(_ selection: PRDiffLineSelection, to bytes: inout Data) throws {
+        try text(selection.path, to: &bytes)
+        RustBackendDashboardCodec.append(Int64(selection.start), to: &bytes)
+        RustBackendDashboardCodec.append(Int64(selection.end), to: &bytes)
+        bytes.append(selection.startSide == .right ? 1 : 0)
+        bytes.append(selection.endSide == .right ? 1 : 0)
+    }
+
+    private static func encode(_ confirmation: PRCommentConfirmation, to bytes: inout Data) throws {
+        try text(confirmation.body, to: &bytes)
+        try encode(confirmation.started, to: &bytes)
+        guard let count = UInt32(exactly: confirmation.knownIDs.count) else { throw BackendXPCFailure.capacityExceeded }
+        RustBackendDashboardCodec.append(count, to: &bytes)
+        for id in confirmation.knownIDs { try text(id, to: &bytes) }
+    }
+
+    private static func encode(_ date: Date, to bytes: inout Data) throws {
+        guard let (seconds, nanos) = RustBackendSettingsCodec.timeParts(date) else { throw BackendXPCFailure.invalidMessage }
+        RustBackendDashboardCodec.append(seconds, to: &bytes)
+        RustBackendDashboardCodec.append(nanos, to: &bytes)
     }
 
     private static func project<T: Decodable>(
@@ -226,13 +328,7 @@ enum RustBackendViewerWriteCodec {
         fields["bodyHTML"] = try optionalText(&input)
         fields["url"] = try text(&input)
         fields["createdAt"] = try input.date().timeIntervalSinceReferenceDate
-        if try input.flag() {
-            var author: [String: String] = [:]
-            author["login"] = try text(&input)
-            author["avatarUrl"] = try optionalText(&input)
-            author["url"] = try optionalText(&input)
-            fields["author"] = author
-        }
+        fields["author"] = try authorFields(&input)
         if let review = try optionalText(&input) { fields["pullRequestReview"] = ["id": review] }
         if let parent = try optionalText(&input) { fields["pullRequest"] = ["id": parent] }
         fields["viewerDidAuthor"] = try optionalFlag(&input)
@@ -244,6 +340,32 @@ enum RustBackendViewerWriteCodec {
         return fields
     }
 
+    private static func activityFields(_ input: inout RustBackendSettingsCodec.Input) throws -> [String: Any] {
+        var fields: [String: Any] = [
+            "id": try text(&input), "__typename": try text(&input), "body": try text(&input)
+        ]
+        fields["bodyHTML"] = try optionalText(&input)
+        fields["url"] = try optionalText(&input)
+        fields["createdAt"] = try input.date().timeIntervalSinceReferenceDate
+        fields["author"] = try authorFields(&input)
+        fields["state"] = try optionalText(&input)
+        if try input.flag() { fields["comments"] = ["totalCount": try input.integer(Int64.self)] }
+        fields["viewerDidAuthor"] = try optionalFlag(&input)
+        fields["viewerCanDelete"] = try optionalFlag(&input)
+        fields["viewerCanUpdate"] = try optionalFlag(&input)
+        if try input.flag() { fields["lastEditedAt"] = try input.date().timeIntervalSinceReferenceDate }
+        fields["viewerCanReact"] = try optionalFlag(&input)
+        if try input.flag() { fields["reactionGroups"] = try reactionGroups(&input) }
+        return fields
+    }
+
+    private static func authorFields(_ input: inout RustBackendSettingsCodec.Input) throws -> [String: String]? {
+        guard try input.flag() else { return nil }
+        var author = ["login": try text(&input)]
+        author["avatarUrl"] = try optionalText(&input)
+        author["url"] = try optionalText(&input)
+        return author
+    }
     private static func reactionGroups(_ input: inout RustBackendSettingsCodec.Input) throws -> [[String: Any]] {
         let count = Int(try input.byte())
         let content = PRReactionContent.allCases
