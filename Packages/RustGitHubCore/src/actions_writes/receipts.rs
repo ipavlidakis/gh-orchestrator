@@ -1,4 +1,6 @@
-use super::{Binding, Phase, RetryAuthority, RetryEffectId, RetryError, RetryTarget};
+use super::{
+    Binding, Phase, RetryAuthority, RetryEffectId, RetryError, RetryProgress, RetryTarget,
+};
 use crate::dashboard::DashboardGeneration;
 use crate::reads::ReadScope;
 use std::collections::{BTreeMap, VecDeque};
@@ -70,10 +72,27 @@ impl Receipts {
         self.entries.get_mut(&command)
     }
 
-    pub fn retire(&mut self, matches: impl Fn(DashboardGeneration) -> bool) {
+    pub fn retire(
+        &mut self,
+        matches: impl Fn(DashboardGeneration) -> bool,
+    ) -> Vec<(RetryEffectId, RetryProgress)> {
         self.commands.retain(|_, generation| !matches(*generation));
-        self.entries.retain(|id, _| self.commands.contains_key(id));
+        let mut terminals = Vec::new();
+        self.entries.retain(|id, entry| {
+            if self.commands.contains_key(id) {
+                return true;
+            }
+            let write = entry.write.as_ref().map(|(ticket, _)| ticket.id);
+            let observation = entry.observation.as_ref().map(|(ticket, _)| ticket.id);
+            for id in [write, observation].into_iter().flatten() {
+                if let Some(terminal) = entry.abandon(id) {
+                    terminals.push((id, terminal));
+                }
+            }
+            false
+        });
         self.order.retain(|id| self.entries.contains_key(id));
+        terminals
     }
 }
 
@@ -135,28 +154,41 @@ impl Receipt {
     }
 
     pub fn take_observation(&mut self, id: RetryEffectId) -> Option<ReadScope> {
-        take_admitted(&mut self.observation, id)
+        take_admitted(&mut self.observation, id).map(|(_, scope)| scope)
     }
 
-    pub fn take_phase(&mut self, id: RetryEffectId) -> Option<Phase> {
+    pub fn take_phase(&mut self, id: RetryEffectId) -> Option<(Ticket, Phase)> {
         take_admitted(&mut self.write, id)
     }
 
-    pub fn abandon(&mut self, id: RetryEffectId) {
-        if self
-            .write
-            .as_ref()
-            .is_some_and(|(ticket, _)| ticket.id == id)
-        {
-            self.write = None;
+    pub fn mark_post_started(&mut self, id: RetryEffectId) -> Result<(), RetryError> {
+        match &mut self.write {
+            Some((ticket, Phase::Post(_))) if ticket.id == id => ticket.mark_post_started(),
+            _ => Err(RetryError::Cancelled),
         }
-        if self
-            .observation
-            .as_ref()
-            .is_some_and(|(ticket, _)| ticket.id == id)
+    }
+
+    pub fn abandon(&mut self, id: RetryEffectId) -> Option<RetryProgress> {
+        if let Some((ticket, _)) = &self.write
+            && ticket.id == id
+        {
+            let error = if ticket.post_started() {
+                RetryError::Uncertain {
+                    command: id.command,
+                }
+            } else {
+                RetryError::Cancelled
+            };
+            self.write = None;
+            return Some(RetryProgress::Write(Err(error)));
+        }
+        if let Some((ticket, _)) = &self.observation
+            && ticket.id == id
         {
             self.observation = None;
+            return Some(RetryProgress::Confirmation(Err(RetryError::Cancelled)));
         }
+        None
     }
 
     fn overlaps(&self, other: &Self) -> bool {
@@ -192,32 +224,54 @@ impl Receipt {
 
 pub(super) struct Ticket {
     id: RetryEffectId,
-    admitted: bool,
+    state: TicketState,
+}
+
+#[derive(PartialEq, Eq)]
+enum TicketState {
+    Offered,
+    Admitted,
+    PostStarted,
 }
 
 impl Ticket {
     pub fn new(id: RetryEffectId) -> Self {
         Self {
             id,
-            admitted: false,
+            state: TicketState::Offered,
         }
     }
 
     pub fn claim(&mut self) -> Result<(), RetryError> {
-        if self.admitted {
+        if self.state != TicketState::Offered {
             return Err(RetryError::AlreadySubmitted);
         }
-        self.admitted = true;
+        self.state = TicketState::Admitted;
         Ok(())
+    }
+
+    fn mark_post_started(&mut self) -> Result<(), RetryError> {
+        match self.state {
+            TicketState::Offered => Err(RetryError::Cancelled),
+            TicketState::Admitted => {
+                self.state = TicketState::PostStarted;
+                Ok(())
+            }
+            TicketState::PostStarted => Err(RetryError::AlreadySubmitted),
+        }
+    }
+
+    pub fn post_started(&self) -> bool {
+        self.state == TicketState::PostStarted
     }
 }
 
-fn take_admitted<T>(slot: &mut Option<(Ticket, T)>, id: RetryEffectId) -> Option<T> {
+fn take_admitted<T>(slot: &mut Option<(Ticket, T)>, id: RetryEffectId) -> Option<(Ticket, T)> {
     if slot
         .as_ref()
-        .is_some_and(|(ticket, _)| ticket.id == id && ticket.admitted)
+        .is_some_and(|(ticket, _)| ticket.id == id && ticket.state != TicketState::Offered)
     {
-        return slot.take().map(|(_, value)| value);
+        return slot.take();
     }
     None
 }

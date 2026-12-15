@@ -159,12 +159,11 @@ impl RetryEffectResponse {
 
     pub(super) fn post(self, post: RetryPost, command: u128) -> Result<(), RetryError> {
         let Self::Post(response) = self else {
-            return Err(RetryError::UnexpectedEffectResponse);
+            return Err(RetryError::Uncertain { command });
         };
         let status = match response {
             Ok(status) | Err(ReadError::HttpStatus(status)) => status,
             Err(ReadError::RateLimited(limit)) => return Err(RetryError::RateLimited(limit)),
-            Err(ReadError::Cancelled) => return Err(RetryError::Cancelled),
             Err(_) => return Err(RetryError::Uncertain { command }),
         };
         match post {

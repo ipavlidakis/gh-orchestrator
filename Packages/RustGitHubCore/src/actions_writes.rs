@@ -152,8 +152,8 @@ impl ActionsWrites {
         )))
     }
 
-    /// Claim one effect for dispatch. The host must start it under the same
-    /// admission as the platform's physical lease gate and never retry a POST.
+    /// Claim one effect for dispatch. For a POST, call `mark_post_started`
+    /// under the platform's physical lease gate when the task actually starts.
     pub fn admit(
         &mut self,
         authority: &impl RetryAuthority,
@@ -165,6 +165,22 @@ impl ActionsWrites {
             .ok_or(RetryError::Cancelled)?;
         entry.check_effect(authority, id)?;
         entry.ticket(id).ok_or(RetryError::Cancelled)?.claim()
+    }
+
+    /// Record the one actual POST start. Call this in the same admission as
+    /// the task's physical lease check and send. A cancelled task that never
+    /// started must leave this marker unset. Never reissue a marked POST.
+    pub fn mark_post_started(
+        &mut self,
+        authority: &impl RetryAuthority,
+        id: RetryEffectId,
+    ) -> Result<(), RetryError> {
+        let entry = self
+            .receipts
+            .get_mut(id.command)
+            .ok_or(RetryError::Cancelled)?;
+        entry.check_effect(authority, id)?;
+        entry.mark_post_started(id)
     }
 
     /// Revalidate a live effect after a suspension. The exact-attempt job
@@ -180,12 +196,11 @@ impl ActionsWrites {
             .check_effect(authority, id)
     }
 
-    /// Drop pending work whose adapter will no longer return a completion. A
-    /// later confirmation still follows the receipt's normal observation rule.
-    pub fn abandon(&mut self, id: RetryEffectId) {
-        if let Some(entry) = self.receipts.get_mut(id.command) {
-            entry.abandon(id);
-        }
+    /// End pending work whose adapter will no longer return a completion.
+    /// A started POST yields uncertainty. A later confirmation still follows
+    /// the receipt's normal observation rule if its scope remains valid.
+    pub fn abandon(&mut self, id: RetryEffectId) -> Option<RetryProgress> {
+        self.receipts.get_mut(id.command)?.abandon(id)
     }
 
     /// Apply one completion from the admitted adapter effect. The adapter may
@@ -207,15 +222,25 @@ impl ActionsWrites {
             });
             return Some(RetryProgress::Confirmation(result));
         }
-        let phase = entry.take_phase(id)?;
+        let (ticket, phase) = entry.take_phase(id)?;
+        if let Phase::Post(post) = phase {
+            let result = if !ticket.post_started() {
+                Err(RetryError::Cancelled)
+            } else if entry.revalidate(authority, entry.binding.scope).is_err() {
+                Err(RetryError::Uncertain {
+                    command: id.command,
+                })
+            } else {
+                response.post(post, id.command).map(|()| {
+                    entry.accepted = true;
+                    RetryAccepted::new(entry)
+                })
+            };
+            return Some(RetryProgress::Write(result));
+        }
         let result = entry
             .revalidate(authority, entry.binding.scope)
             .and_then(|()| {
-                if let Phase::Post(post) = phase {
-                    response.post(post, id.command)?;
-                    entry.accepted = true;
-                    return Ok(RetryProgress::Write(Ok(RetryAccepted::new(entry))));
-                }
                 let next = entry.advance(phase, response, now)?;
                 Ok(RetryProgress::Effect(issue(
                     &mut self.next_effect,
@@ -227,9 +252,14 @@ impl ActionsWrites {
         Some(result.unwrap_or_else(|error| RetryProgress::Write(Err(error))))
     }
 
-    /// Forget the original references and receipts when this logical scope retires.
-    pub fn retire(&mut self, matches: impl Fn(DashboardGeneration) -> bool) {
-        self.receipts.retire(matches);
+    /// End pending effects and discard receipts when the logical scope retires.
+    /// Settle their original callers with the returned terminals; late replies
+    /// for the retired effects are ignored.
+    pub fn retire(
+        &mut self,
+        matches: impl Fn(DashboardGeneration) -> bool,
+    ) -> Vec<(RetryEffectId, RetryProgress)> {
+        self.receipts.retire(matches)
     }
 }
 

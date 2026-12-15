@@ -222,6 +222,113 @@ fn observation_can_race_with_the_real_post_receipt() {
 }
 
 #[test]
+fn a_submitted_post_on_a_replaced_lease_cannot_accept_a_late_success() {
+    let mut fixture = Fixture::new();
+    let target = fixture.job();
+    let post = fixture.ready_to_post(COMMAND, target.clone());
+    fixture.admit(&post);
+    assert_eq!(
+        fixture
+            .writes
+            .mark_post_started(&fixture.authority, post.id()),
+        Err(RetryError::AlreadySubmitted)
+    );
+    fixture.reconnect();
+    assert_eq!(
+        fixture.complete(&post, accepted(201)).write().unwrap_err(),
+        RetryError::Uncertain { command: COMMAND }
+    );
+    fixture.assert_one_unconfirmed_observation(&target);
+}
+
+#[test]
+fn transport_cancellation_after_post_start_preserves_command_uncertainty() {
+    let mut fixture = Fixture::new();
+    let target = fixture.failed(12);
+    let post = fixture.ready_to_post(COMMAND, target.clone());
+    assert_eq!(
+        fixture
+            .send(&post, RetryEffectResponse::Post(Err(ReadError::Cancelled)))
+            .write()
+            .unwrap_err(),
+        RetryError::Uncertain { command: COMMAND }
+    );
+    fixture.assert_one_unconfirmed_observation(&target);
+}
+
+#[test]
+fn cancelled_admission_without_an_actual_post_start_is_definite() {
+    let mut fixture = Fixture::new();
+    let target = fixture.failed(11);
+    let post = fixture.ready_to_post(COMMAND, target.clone());
+    assert_eq!(
+        fixture
+            .writes
+            .mark_post_started(&fixture.authority, post.id()),
+        Err(RetryError::Cancelled)
+    );
+    fixture.writes.admit(&fixture.authority, post.id()).unwrap();
+    fixture.reconnect();
+    assert_eq!(
+        fixture
+            .writes
+            .mark_post_started(&fixture.authority, post.id()),
+        Err(RetryError::ChangedSession)
+    );
+    assert_eq!(
+        fixture
+            .writes
+            .abandon(post.id())
+            .unwrap()
+            .write()
+            .unwrap_err(),
+        RetryError::Cancelled
+    );
+    assert!(
+        fixture
+            .writes
+            .complete(&fixture.authority, post.id(), accepted(201), now())
+            .is_none()
+    );
+    assert_eq!(fixture.posts(), 0);
+    assert_eq!(
+        fixture
+            .writes
+            .start(&fixture.authority, COMMAND, target)
+            .unwrap_err(),
+        RetryError::AlreadySubmitted
+    );
+}
+
+#[test]
+fn retiring_a_sent_post_returns_uncertainty_and_drops_its_late_reply() {
+    let mut fixture = Fixture::new();
+    let target = fixture.failed(12);
+    let post = fixture.ready_to_post(COMMAND, target.clone());
+    fixture.admit(&post);
+    let mut retired = fixture.writes.retire(|generation| generation == GENERATION);
+    assert_eq!(retired.len(), 1);
+    let (id, terminal) = retired.pop().unwrap();
+    assert_eq!(id, post.id());
+    assert_eq!(
+        terminal.write().unwrap_err(),
+        RetryError::Uncertain { command: COMMAND }
+    );
+    assert!(
+        fixture
+            .writes
+            .complete(&fixture.authority, post.id(), accepted(201), now())
+            .is_none()
+    );
+    fixture.authority.active = false;
+    assert!(matches!(
+        fixture.writes.confirm(&fixture.authority, COMMAND, &target),
+        Err(RetryError::ExpiredReference)
+    ));
+    assert_eq!(fixture.posts(), 1);
+}
+
+#[test]
 fn stale_job_attempt_and_current_run_stop_before_mutation() {
     let mut fixture = Fixture::new();
     let job = fixture.job();
@@ -357,7 +464,15 @@ fn retired_or_replaced_lease_cannot_admit_or_continue() {
         fixture.writes.admit(&fixture.authority, post.id()),
         Err(RetryError::ChangedSession)
     );
-    fixture.writes.abandon(post.id());
+    assert_eq!(
+        fixture
+            .writes
+            .abandon(post.id())
+            .unwrap()
+            .write()
+            .unwrap_err(),
+        RetryError::Cancelled
+    );
 
     let permission = fixture.begin(COMMAND + 1, target.clone());
     fixture.admit(&permission);
@@ -372,7 +487,11 @@ fn retired_or_replaced_lease_cannot_admit_or_continue() {
 
     let permission = fixture.begin(COMMAND + 2, target.clone());
     fixture.admit(&permission);
-    fixture.writes.retire(|generation| generation == GENERATION);
+    let mut retired = fixture.writes.retire(|generation| generation == GENERATION);
+    assert_eq!(retired.len(), 1);
+    let (id, terminal) = retired.pop().unwrap();
+    assert_eq!(id, permission.id());
+    assert_eq!(terminal.write().unwrap_err(), RetryError::Cancelled);
     assert!(
         fixture
             .writes
@@ -660,6 +779,37 @@ impl Fixture {
         }
     }
 
+    fn assert_one_unconfirmed_observation(&mut self, target: &RetryTarget) {
+        let observation = self.observe(COMMAND, target);
+        assert_eq!(
+            observation.request(),
+            RetryEffectRequest::GetRun {
+                id: RUN,
+                mode: RunRead::Confirmation
+            }
+        );
+        assert_eq!(
+            self.send(&observation, run_at(ATTEMPT + 1, HEAD))
+                .confirmation(),
+            Ok(false)
+        );
+        assert!(matches!(
+            self.confirm(COMMAND, target),
+            Confirmation::Confirmed(false)
+        ));
+        assert_eq!(
+            self.writes
+                .start(&self.authority, COMMAND, target.clone())
+                .unwrap_err(),
+            RetryError::AlreadySubmitted
+        );
+        assert_eq!(
+            self.trace.last().unwrap(),
+            "GET /repos/Fixture/Project/actions/runs/99 uncached"
+        );
+        assert_eq!(self.posts(), 1);
+    }
+
     fn ready_to_post(&mut self, command: u128, target: RetryTarget) -> RetryEffect {
         let dashboard = matches!(&target, RetryTarget::DashboardJob { .. });
         let initial = self.begin(command, target);
@@ -708,7 +858,12 @@ impl Fixture {
                 "QUERY {}/{}#{} confirmActionsRetryAccess",
                 address.owner, address.repository, address.number
             ),
-            RetryEffectRequest::Post(_) => format!("POST {}", effect.rest_path().unwrap()),
+            RetryEffectRequest::Post(_) => {
+                self.writes
+                    .mark_post_started(&self.authority, effect.id())
+                    .unwrap();
+                format!("POST {}", effect.rest_path().unwrap())
+            }
         };
         self.trace.push(wire);
     }
