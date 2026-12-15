@@ -4,6 +4,7 @@ mod catalog;
 mod graphql;
 mod listing;
 mod projection;
+pub mod recovery;
 mod results;
 
 pub use catalog::{
