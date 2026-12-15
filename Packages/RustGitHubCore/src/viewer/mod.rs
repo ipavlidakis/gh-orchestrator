@@ -1,9 +1,11 @@
 //! Offline planning for the PR viewer's file catalog and patch reads.
 
 mod files;
+mod http;
 mod patches;
 
 pub use files::{ChangedFile, FILE_LIMIT, FILE_PAGE_SIZE, FileCatalog, FileCatalogPage};
+pub use http::{ViewerFilesEndpoints, ViewerFilesError, ViewerFilesSubscription};
 pub use patches::{FilePatch, PATCH_BYTE_LIMIT, PATCH_PAGE_LIMIT, PatchPage};
 
 use crate::dashboard::{

@@ -1,6 +1,9 @@
 use gh_rust_github_core::{dashboard::*, reads::*, viewer::*};
 use std::time::Duration;
 
+#[path = "viewer/http.rs"]
+mod http;
+
 const GENERATION: DashboardGeneration = DashboardGeneration {
     account: SessionIdentity(7),
     configuration: 8,
@@ -38,6 +41,11 @@ fn setup() -> (
 ) {
     let mut reads = ReadCoordinator::new(Offline, Offline, ReadPolicy::STANDARD);
     reads.install_credentials(CREDENTIALS).unwrap();
+    let (dashboard, reference) = dashboard();
+    (dashboard, reference, reads)
+}
+
+fn dashboard() -> (DashboardCatalog, DashboardReference) {
     let mut dashboard = DashboardCatalog::new(1);
     dashboard.install(GENERATION).unwrap();
     let mut listing = dashboard
@@ -72,7 +80,7 @@ fn setup() -> (
         .reference
         .clone()
         .unwrap();
-    (dashboard, reference, reads)
+    (dashboard, reference)
 }
 
 fn viewer() -> ViewerReads {

@@ -1,0 +1,341 @@
+use super::{
+    ChangedFile, DiffRevision, FILE_PAGE_SIZE, FileCatalogPage, FilePatch, ViewerError, ViewerRead,
+    ViewerReads, ViewerRequest,
+};
+use crate::dashboard::{DashboardAddress, DashboardGeneration};
+use crate::json::{self, Value, append_json_string, swift_integer};
+use crate::reads::{
+    Clock, Completion, Origin, ReadCoordinator, ReadError, ReadKind, ReadRequest, Subscription,
+    Transport,
+};
+
+const GRAPHQL_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+const PATCH_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
+
+/// Configured endpoints split into the representation used by the read coordinator.
+pub struct ViewerFilesEndpoints {
+    pub rest_origin: Origin,
+    /// The encoded base path, starting with a slash when nonempty.
+    pub rest_base_path: String,
+    pub graphql_origin: Origin,
+    /// The complete encoded GraphQL path and query for the configured endpoint.
+    pub graphql_target: String,
+}
+
+/// A subscriber paired with its original viewer request for reply correlation.
+#[derive(Debug)]
+pub struct ViewerFilesSubscription {
+    subscription: Subscription,
+    request: ViewerRequest,
+}
+
+impl ViewerFilesSubscription {
+    /// Identifies this subscriber for completion routing or coordinator cancellation.
+    pub fn subscription(&self) -> Subscription {
+        self.subscription
+    }
+}
+
+/// A Files read that could not publish a result.
+#[derive(Debug, Eq, PartialEq)]
+pub enum ViewerFilesError {
+    Viewer(ViewerError),
+    Read(ReadError),
+    Json(json::Error),
+    InvalidField(&'static str),
+    GraphQl(Vec<String>),
+    MissingData,
+    MissingPullRequest,
+}
+
+impl From<ViewerError> for ViewerFilesError {
+    fn from(error: ViewerError) -> Self {
+        Self::Viewer(error)
+    }
+}
+
+impl ViewerReads {
+    /// Admits a pending catalog, patch, or revision read through the shared
+    /// coordinator. The runtime keeps the subscriber for completion routing.
+    pub fn subscribe_files_read(
+        &mut self,
+        request: &ViewerRequest,
+        generation: DashboardGeneration,
+        endpoints: &ViewerFilesEndpoints,
+        reads: &mut ReadCoordinator<impl Clock, impl Transport>,
+    ) -> Result<ViewerFilesSubscription, ViewerFilesError> {
+        self.synchronize(generation, reads)?;
+        self.check_pending_files_read(request)?;
+        let read = endpoints.request(self.address(), request.read())?;
+        match reads.subscribe(self.scope(), read) {
+            Ok(subscription) => Ok(ViewerFilesSubscription {
+                subscription,
+                request: request.clone(),
+            }),
+            Err(error) => {
+                self.abandon(request);
+                Err(ViewerFilesError::Read(error))
+            }
+        }
+    }
+
+    /// Consumes the matching result from the shared coordinator. A successful
+    /// REST reply returns the revision request needed before patch publication.
+    /// The request and lease are checked before decoding any body.
+    pub fn complete_files_read(
+        &mut self,
+        subscribed: &ViewerFilesSubscription,
+        completion: Completion,
+        generation: DashboardGeneration,
+        reads: &ReadCoordinator<impl Clock, impl Transport>,
+    ) -> Result<Option<ViewerRequest>, ViewerFilesError> {
+        self.synchronize(generation, reads)?;
+        if completion.scope != self.scope() || completion.subscription != subscribed.subscription {
+            return Err(ViewerError::UnexpectedReply.into());
+        }
+        let request = &subscribed.request;
+        self.check_pending_files_read(request)?;
+
+        let result = completion
+            .result
+            .map_err(ViewerFilesError::Read)
+            .and_then(|bytes| self.apply_files_body(request, &bytes));
+        if result.is_err() {
+            self.abandon(request);
+        }
+        result
+    }
+
+    fn check_pending_files_read(&self, request: &ViewerRequest) -> Result<(), ViewerError> {
+        if request.matches(self.files_pending.as_ref()) || self.patches.awaits(request) {
+            Ok(())
+        } else {
+            Err(ViewerError::UnexpectedReply)
+        }
+    }
+
+    fn apply_files_body(
+        &mut self,
+        request: &ViewerRequest,
+        bytes: &[u8],
+    ) -> Result<Option<ViewerRequest>, ViewerFilesError> {
+        match request.read() {
+            ViewerRead::Files { .. } => self.accept_files(request, catalog_page(bytes)?)?,
+            ViewerRead::PatchPage { .. } => {
+                return Ok(Some(self.accept_patches(request, patch_rows(bytes)?)?));
+            }
+            ViewerRead::DiffRevision => {
+                self.confirm_patches(request, &pull_request(bytes, revision)?)?
+            }
+            ViewerRead::Conversation => return Err(ViewerError::UnexpectedReply.into()),
+        }
+        Ok(None)
+    }
+}
+
+impl ViewerFilesEndpoints {
+    fn request(
+        &self,
+        address: &DashboardAddress,
+        read: &ViewerRead,
+    ) -> Result<ReadRequest, ViewerError> {
+        let request = match read {
+            ViewerRead::Files { after } => self.graphql(address, after.as_deref(), true),
+            ViewerRead::DiffRevision => self.graphql(address, None, false),
+            ViewerRead::PatchPage { number } => ReadRequest::new(
+                self.rest_origin.clone(),
+                format!(
+                    "{}/repos/{}/{}/pulls/{}/files?per_page={FILE_PAGE_SIZE}&page={number}",
+                    self.rest_base_path.trim_end_matches('/'),
+                    address.owner,
+                    address.repository,
+                    address.number,
+                ),
+                "pullRequestDiffPatches",
+                ReadKind::Rest,
+                None,
+            ),
+            ViewerRead::Conversation => return Err(ViewerError::UnexpectedReply),
+        };
+        Ok(request.with_header("accept", "application/json"))
+    }
+
+    fn graphql(
+        &self,
+        address: &DashboardAddress,
+        after: Option<&str>,
+        catalog: bool,
+    ) -> ReadRequest {
+        let (operation, cursor, fields) = if catalog {
+            (
+                "pullRequestDiffCatalog",
+                ", $after: String",
+                format!(
+                    "id baseRefOid headRefOid changedFiles\n\
+                 files(first: {FILE_PAGE_SIZE}, after: $after) {{\n  \
+                 pageInfo {{ hasNextPage endCursor }}\n  \
+                 nodes {{ path additions deletions changeType viewerViewedState }}\n}}"
+                ),
+            )
+        } else {
+            (
+                "pullRequestDiffRevision",
+                "",
+                "id baseRefOid headRefOid".into(),
+            )
+        };
+        let query = format!(
+            "query PRViewer($owner: String!, $name: String!, $number: Int!{cursor}) {{\n  \
+             repository(owner: $owner, name: $name) {{ pullRequest(number: $number) {{ {fields} }} }}\n}}"
+        );
+
+        let mut body = String::from("{\"query\":");
+        append_json_string(&mut body, &query);
+        body.push_str(",\"variables\":{");
+        if let Some(after) = after {
+            body.push_str("\"after\":");
+            append_json_string(&mut body, after);
+            body.push(',');
+        }
+        body.push_str("\"name\":");
+        append_json_string(&mut body, &address.repository);
+        body.push_str(",\"number\":");
+        body.push_str(&address.number.to_string());
+        body.push_str(",\"owner\":");
+        append_json_string(&mut body, &address.owner);
+        body.push_str("}}");
+
+        ReadRequest::new(
+            self.graphql_origin.clone(),
+            self.graphql_target.clone(),
+            operation,
+            ReadKind::GraphQl,
+            Some(body.into_bytes()),
+        )
+        .with_header("content-type", "application/json")
+    }
+}
+
+fn catalog_page(bytes: &[u8]) -> Result<FileCatalogPage, ViewerFilesError> {
+    pull_request(bytes, decode_catalog)
+}
+
+fn decode_catalog(pr: &Value) -> Result<FileCatalogPage, ViewerFilesError> {
+    let connection = field(pr, "files", object)?;
+    let info = field(connection, "pageInfo", object)?;
+    let nodes = field(connection, "nodes", Value::as_array)?;
+    if nodes.len() > FILE_PAGE_SIZE {
+        return Err(ViewerError::InvalidFilePage.into());
+    }
+    Ok(FileCatalogPage {
+        revision: revision(pr)?,
+        changed_files: field(pr, "changedFiles", |value| {
+            usize::try_from(swift_integer(value)?).ok()
+        })?,
+        files: nodes
+            .iter()
+            .filter(|node| !node.is_null())
+            .map(changed_file)
+            .collect::<Result<_, _>>()?,
+        has_next_page: field(info, "hasNextPage", Value::as_bool)?,
+        end_cursor: optional(info, "endCursor", string)?,
+    })
+}
+
+fn changed_file(value: &Value) -> Result<ChangedFile, ViewerFilesError> {
+    Ok(ChangedFile {
+        path: field(value, "path", string)?,
+        additions: field(value, "additions", swift_integer)?,
+        deletions: field(value, "deletions", swift_integer)?,
+        change_type: field(value, "changeType", string)?,
+        viewer_viewed_state: field(value, "viewerViewedState", string)?,
+    })
+}
+
+fn patch_rows(bytes: &[u8]) -> Result<Vec<FilePatch>, ViewerFilesError> {
+    let value = json::parse(bytes, PATCH_RESPONSE_BYTES).map_err(ViewerFilesError::Json)?;
+    let rows = value
+        .as_array()
+        .ok_or(ViewerFilesError::InvalidField("patches"))?;
+    if rows.len() > FILE_PAGE_SIZE {
+        return Err(ViewerError::InvalidPatchPage.into());
+    }
+    rows.iter()
+        .map(|row| {
+            Ok(FilePatch {
+                filename: field(row, "filename", string)?,
+                previous_filename: optional(row, "previous_filename", string)?,
+                sha: field(row, "sha", string)?,
+                patch: optional(row, "patch", string)?,
+            })
+        })
+        .collect()
+}
+
+fn revision(value: &Value) -> Result<DiffRevision, ViewerFilesError> {
+    Ok(DiffRevision {
+        id: field(value, "id", string)?,
+        base: field(value, "baseRefOid", string)?,
+        head: field(value, "headRefOid", string)?,
+    })
+}
+
+fn pull_request<T>(
+    bytes: &[u8],
+    decode: impl FnOnce(&Value) -> Result<T, ViewerFilesError>,
+) -> Result<T, ViewerFilesError> {
+    let envelope = json::parse(bytes, GRAPHQL_RESPONSE_BYTES).map_err(ViewerFilesError::Json)?;
+    if object(&envelope).is_none() {
+        return Err(ViewerFilesError::InvalidField("response"));
+    }
+    if let Some(errors) = optional(&envelope, "errors", Value::as_array)? {
+        let mut messages = Vec::new();
+        for error in errors {
+            let message = field(error, "message", Value::as_str)?.trim();
+            if !message.is_empty() {
+                messages.push(message.into());
+            }
+        }
+        if !messages.is_empty() {
+            return Err(ViewerFilesError::GraphQl(messages));
+        }
+    }
+    let data = optional(&envelope, "data", object)?.ok_or(ViewerFilesError::MissingData)?;
+    let repository =
+        optional(data, "repository", object)?.ok_or(ViewerFilesError::MissingPullRequest)?;
+    let pr =
+        optional(repository, "pullRequest", object)?.ok_or(ViewerFilesError::MissingPullRequest)?;
+    decode(pr)
+}
+
+fn field<'a, T>(
+    object: &'a Value,
+    name: &'static str,
+    decode: impl FnOnce(&'a Value) -> Option<T>,
+) -> Result<T, ViewerFilesError> {
+    object
+        .get(name)
+        .and_then(decode)
+        .ok_or(ViewerFilesError::InvalidField(name))
+}
+
+fn optional<'a, T>(
+    object: &'a Value,
+    name: &'static str,
+    decode: impl FnOnce(&'a Value) -> Option<T>,
+) -> Result<Option<T>, ViewerFilesError> {
+    match object.get(name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => decode(value)
+            .map(Some)
+            .ok_or(ViewerFilesError::InvalidField(name)),
+    }
+}
+
+fn object(value: &Value) -> Option<&Value> {
+    value.as_object().map(|_| value)
+}
+
+fn string(value: &Value) -> Option<String> {
+    value.as_str().map(str::to_owned)
+}
