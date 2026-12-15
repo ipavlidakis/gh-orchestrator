@@ -74,6 +74,169 @@ final class GitHubCredentialStoreTests: XCTestCase {
             XCTAssertFalse(message.isEmpty)
         }
     }
+
+    func testLegacyReaderSeesOnlyPublishedSessionBeforeAndAfterRestart() throws {
+        let prior = publicationSession("prior")
+        let candidate = publicationSession("candidate")
+
+        for saved in [nil, prior] {
+            let keychain = MockKeychainDataStore()
+            let legacy = publicationTestStore(keychain)
+            if let saved { try legacy.saveSession(saved) }
+
+            let baseline = keychain.storedData
+            let staged = ProposedPublication(baseline: baseline, session: candidate)
+            XCTAssertEqual(try legacy.loadSession(), saved)
+            XCTAssertEqual(keychain.storedData, baseline)
+            XCTAssertEqual(try reopenedPublicationTestStore(keychain).loadSession(), saved)
+
+            keychain.storedData = try staged.committedBytes()
+            XCTAssertEqual(try reopenedPublicationTestStore(keychain).loadSession(), candidate)
+        }
+    }
+
+    func testLostAcknowledgementRequiresExactSessionAndReceipt() throws {
+        let keychain = MockKeychainDataStore()
+        let candidate = publicationSession("candidate")
+        let staged = ProposedPublication(baseline: nil, session: candidate)
+        XCTAssertFalse(try staged.isCurrentCommit(in: keychain))
+        XCTAssertThrowsError(try staged.publishLosingAcknowledgement(to: keychain)) { error in
+            XCTAssertEqual(error as? ProposedPublication.FixtureError, .lostAcknowledgement)
+        }
+        XCTAssertTrue(try staged.isCurrentCommit(in: keychain))
+
+        keychain.storedData = try ProposedPublication(baseline: nil, session: candidate).committedBytes()
+        let legacy = publicationTestStore(keychain)
+        XCTAssertEqual(try legacy.loadSession(), candidate)
+        XCTAssertFalse(try staged.isCurrentCommit(in: keychain))
+
+        keychain.storedData = try ProposedPublication(
+            baseline: nil, session: publicationSession("replacement"), receipt: staged.receipt
+        ).committedBytes()
+        XCTAssertFalse(try staged.isCurrentCommit(in: keychain))
+
+        try legacy.saveSession(candidate)
+        XCTAssertEqual(try legacy.loadSession(), candidate)
+        XCTAssertFalse(try staged.isCurrentCommit(in: keychain))
+    }
+
+    func testOldSaveAndDeleteBeforeAdmissionRetireChangedBaseline() throws {
+        let keychain = MockKeychainDataStore()
+        let oldApp = publicationTestStore(keychain)
+        let candidate = publicationSession("candidate")
+        let signedOut = ProposedPublication(baseline: nil, session: candidate)
+        XCTAssertTrue(try signedOut.matchesBaseline(in: keychain))
+
+        let prior = publicationSession("prior")
+        try oldApp.saveSession(prior)
+        XCTAssertFalse(try signedOut.matchesBaseline(in: keychain))
+        let update = ProposedPublication(baseline: keychain.storedData, session: candidate)
+        XCTAssertTrue(try update.matchesBaseline(in: keychain))
+
+        try oldApp.saveSession(publicationSession("replacement"))
+        XCTAssertFalse(try update.matchesBaseline(in: keychain))
+        let afterReplacement = ProposedPublication(baseline: keychain.storedData, session: candidate)
+        try oldApp.deleteSession()
+        XCTAssertFalse(try afterReplacement.matchesBaseline(in: keychain))
+        XCTAssertNil(try reopenedPublicationTestStore(keychain).loadSession())
+
+        // A byte snapshot alone cannot report an intervening save and delete.
+        XCTAssertTrue(try signedOut.matchesBaseline(in: keychain))
+    }
+
+    func testOldSaveAndSignOutAfterCommitRetireReceiptAcrossRestart() throws {
+        let keychain = MockKeychainDataStore()
+        let oldApp = publicationTestStore(keychain)
+        let candidate = publicationSession("candidate")
+        let staged = ProposedPublication(baseline: nil, session: candidate)
+        let committed = try staged.committedBytes()
+        keychain.storedData = committed
+        XCTAssertTrue(try staged.isCurrentCommit(in: keychain))
+
+        let next = ProposedPublication(baseline: committed, session: publicationSession("next"))
+        try oldApp.saveSession(candidate)
+        XCTAssertEqual(try reopenedPublicationTestStore(keychain).loadSession(), candidate)
+        XCTAssertFalse(try staged.isCurrentCommit(in: keychain))
+        XCTAssertFalse(try next.matchesBaseline(in: keychain))
+
+        keychain.storedData = committed
+        try oldApp.deleteSession()
+        XCTAssertNil(try reopenedPublicationTestStore(keychain).loadSession())
+        XCTAssertFalse(try staged.isCurrentCommit(in: keychain))
+        XCTAssertFalse(try next.matchesBaseline(in: keychain))
+    }
+
+    private func publicationTestStore(_ keychain: MockKeychainDataStore) -> KeychainGitHubCredentialStore {
+        KeychainGitHubCredentialStore(
+            keychain: keychain,
+            service: "synthetic.publication",
+            account: "fixture-session",
+            encoder: JSONEncoder(),
+            decoder: JSONDecoder()
+        )
+    }
+
+    private func reopenedPublicationTestStore(_ keychain: MockKeychainDataStore) -> KeychainGitHubCredentialStore {
+        let reopenedKeychain = MockKeychainDataStore()
+        reopenedKeychain.storedData = keychain.storedData
+        return publicationTestStore(reopenedKeychain)
+    }
+
+    private func publicationSession(_ name: String) -> GitHubSession {
+        GitHubSession(
+            accessToken: "synthetic-access-\(name)",
+            tokenType: "bearer",
+            scopes: ["repo"],
+            refreshToken: "synthetic-refresh-\(name)",
+            accessTokenExpirationDate: Date(timeIntervalSinceReferenceDate: 900),
+            refreshTokenExpirationDate: Date(timeIntervalSinceReferenceDate: 1_800),
+            username: name
+        )
+    }
+}
+
+/// Models the proposed root JSON extension. The old reader/writer in the tests
+/// uses the unchanged package implementation and sees only these injected bytes.
+private struct ProposedPublication {
+    enum FixtureError: Error {
+        case invalidSessionObject
+        case lostAcknowledgement
+    }
+
+    private struct Receipt: Decodable {
+        let oauthPublicationReceipt: UUID?
+    }
+
+    let baseline: Data?
+    let session: GitHubSession
+    var receipt = UUID()
+
+    func committedBytes() throws -> Data {
+        let value = try JSONSerialization.jsonObject(with: JSONEncoder().encode(session))
+        guard var fields = value as? [String: Any] else { throw FixtureError.invalidSessionObject }
+        fields["oauthPublicationReceipt"] = receipt.uuidString
+        return try JSONSerialization.data(withJSONObject: fields)
+    }
+
+    func matchesBaseline(in keychain: MockKeychainDataStore) throws -> Bool {
+        try read(keychain) == baseline
+    }
+
+    func isCurrentCommit(in keychain: MockKeychainDataStore) throws -> Bool {
+        guard let data = try read(keychain) else { return false }
+        let decoder = JSONDecoder()
+        guard try decoder.decode(Receipt.self, from: data).oauthPublicationReceipt == receipt else { return false }
+        return try decoder.decode(GitHubSession.self, from: data) == session
+    }
+
+    func publishLosingAcknowledgement(to keychain: MockKeychainDataStore) throws {
+        try keychain.writeData(committedBytes(), service: "synthetic.publication", account: "fixture-session")
+        throw FixtureError.lostAcknowledgement
+    }
+
+    private func read(_ keychain: MockKeychainDataStore) throws -> Data? {
+        try keychain.readData(service: "synthetic.publication", account: "fixture-session")
+    }
 }
 
 private final class InMemoryCredentialStore: GitHubCredentialStore, @unchecked Sendable {
