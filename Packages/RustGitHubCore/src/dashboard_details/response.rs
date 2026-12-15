@@ -1,5 +1,10 @@
+use super::actions::{
+    CheckContext, CheckContexts, JobPage, WorkflowJob, WorkflowMetadata, WorkflowReference,
+    WorkflowStep,
+};
 use super::{DetailError, DetailFields, DetailResult, ExternalCheck, ReviewComment};
 use crate::json::{self, Value, swift_integer};
+use std::collections::BTreeMap;
 use std::time::SystemTime;
 
 pub(super) struct Decoder<'a, F> {
@@ -13,8 +18,7 @@ pub(super) struct CheckRuns {
 
 pub(super) struct CheckRun {
     pub head: String,
-    pub actions: bool,
-    pub check: ExternalCheck,
+    pub context: CheckContext,
 }
 
 pub(super) struct CommitStatuses {
@@ -32,13 +36,17 @@ impl<F: DetailFields> Decoder<'_, F> {
                 self.date(run, "completed_at")?;
                 Ok(CheckRun {
                     head: required(run, "head_sha", Value::as_str)?.to_owned(),
-                    actions: app.slug == Some("github-actions"),
-                    check: ExternalCheck {
-                        name: required(run, "name", Value::as_str)?.to_owned(),
-                        status: required(run, "status", Value::as_str)?.to_owned(),
-                        conclusion: text(run, "conclusion")?,
-                        details_url: self.url(run, "details_url")?,
-                        summary: app.name,
+                    context: CheckContext {
+                        actions: app.slug == Some("github-actions"),
+                        workflow: None,
+                        check: ExternalCheck {
+                            name: required(run, "name", Value::as_str)?.to_owned(),
+                            status: required(run, "status", Value::as_str)?.to_owned(),
+                            conclusion: text(run, "conclusion")?,
+                            details_url: self.url(run, "details_url")?,
+                            summary: app.name,
+                            actions_target: None,
+                        },
                     },
                 })
             })
@@ -58,6 +66,7 @@ impl<F: DetailFields> Decoder<'_, F> {
                     conclusion: None,
                     details_url: self.url(status, "target_url")?,
                     summary: text(status, "description")?,
+                    actions_target: None,
                 })
             })
             .collect::<Result<_, _>>()?;
@@ -97,7 +106,7 @@ impl<F: DetailFields> Decoder<'_, F> {
         })
     }
 
-    pub fn fallback(&self, bytes: &[u8], head: &str) -> Result<Vec<ExternalCheck>, DetailError> {
+    pub fn fallback(&self, bytes: &[u8], head: &str) -> Result<CheckContexts, DetailError> {
         let response = self.parse(bytes)?;
         let pull = pull_request(&response)?;
         let rollup = pull
@@ -105,7 +114,6 @@ impl<F: DetailFields> Decoder<'_, F> {
             .ok_or(DetailError::InvalidResponse("statusCheckRollup"))?;
         let mut runs = Vec::new();
         let mut statuses = Vec::new();
-        let mut has_actions = false;
         if !rollup.is_null() {
             optional(rollup, "state", Value::as_str)?;
             let contexts = required(rollup, "contexts", object)?;
@@ -122,13 +130,19 @@ impl<F: DetailFields> Decoder<'_, F> {
                     .map(|suite| optional(suite, "workflowRun", object))
                     .transpose()?
                     .flatten();
-                if let Some(workflow) = workflow {
-                    required(workflow, "databaseId", swift_integer)?;
-                    self.url(workflow, "url")?;
-                    if let Some(metadata) = optional(workflow, "workflow", object)? {
-                        optional(metadata, "name", Value::as_str)?;
-                    }
-                }
+                let workflow = workflow
+                    .map(|workflow| -> Result<_, DetailError> {
+                        let metadata = optional(workflow, "workflow", object)?;
+                        Ok(WorkflowReference {
+                            id: required(workflow, "databaseId", swift_integer)?,
+                            url: self.url(workflow, "url")?,
+                            name: metadata
+                                .map(|metadata| text(metadata, "name"))
+                                .transpose()?
+                                .flatten(),
+                        })
+                    })
+                    .transpose()?;
                 self.date(node, "completedAt")?;
                 let name = text(node, "name")?;
                 let status = text(node, "status")?;
@@ -141,13 +155,17 @@ impl<F: DetailFields> Decoder<'_, F> {
 
                 match (kind, name, status, context, state) {
                     ("CheckRun", Some(name), Some(status), _, _) => {
-                        has_actions |= workflow.is_some() || app.slug == Some("github-actions");
-                        runs.push(ExternalCheck {
-                            name,
-                            status,
-                            conclusion,
-                            details_url,
-                            summary: app.name,
+                        runs.push(CheckContext {
+                            actions: app.slug == Some("github-actions"),
+                            workflow,
+                            check: ExternalCheck {
+                                name,
+                                status,
+                                conclusion,
+                                details_url,
+                                summary: app.name,
+                                actions_target: None,
+                            },
                         });
                     }
                     ("StatusContext", _, _, Some(name), Some(status)) => {
@@ -157,6 +175,7 @@ impl<F: DetailFields> Decoder<'_, F> {
                             conclusion: None,
                             details_url: target_url,
                             summary: description,
+                            actions_target: None,
                         });
                     }
                     _ => {}
@@ -164,11 +183,84 @@ impl<F: DetailFields> Decoder<'_, F> {
             }
         }
         require_head(pull, head)?;
-        if has_actions {
-            return Err(DetailError::ActionsRequired);
-        }
-        runs.extend(statuses);
-        Ok(runs)
+        Ok(CheckContexts { runs, statuses })
+    }
+
+    pub fn workflow_metadata(
+        &self,
+        bytes: &[u8],
+    ) -> Result<BTreeMap<i64, WorkflowMetadata>, DetailError> {
+        let response = self.parse(bytes)?;
+        optional(&response, "total_count", swift_integer)?;
+        required(&response, "workflow_runs", Value::as_array)?
+            .iter()
+            .map(|run| {
+                optional(run, "node_id", Value::as_str)?;
+                self.date(run, "created_at")?;
+                self.date(run, "updated_at")?;
+                self.date(run, "run_started_at")?;
+                let id = required(run, "id", swift_integer)?;
+                Ok((
+                    id,
+                    WorkflowMetadata {
+                        name: text(run, "name")?,
+                        status: text(run, "status")?,
+                        conclusion: text(run, "conclusion")?,
+                        url: self.url(run, "html_url")?,
+                    },
+                ))
+            })
+            .collect()
+    }
+
+    pub fn jobs(&self, bytes: &[u8]) -> Result<JobPage, DetailError> {
+        let response = self.parse(bytes)?;
+        let total_count = optional(&response, "total_count", swift_integer)?;
+        let jobs = required(&response, "jobs", Value::as_array)?
+            .iter()
+            .map(|job| self.job(job))
+            .collect::<Result<_, _>>()?;
+        Ok(JobPage { total_count, jobs })
+    }
+
+    fn job(&self, job: &Value) -> Result<WorkflowJob, DetailError> {
+        let details_url = self.url(job, "html_url")?;
+        let steps = optional(job, "steps", Value::as_array)?
+            .unwrap_or_default()
+            .iter()
+            .map(|step| self.step(step, details_url.as_deref()))
+            .collect::<Result<_, _>>()?;
+        Ok(WorkflowJob {
+            id: required(job, "id", swift_integer)?,
+            name: required(job, "name", Value::as_str)?.to_owned(),
+            status: required(job, "status", Value::as_str)?.to_owned(),
+            conclusion: text(job, "conclusion")?,
+            details_url,
+            created_at: self.date(job, "created_at")?,
+            started_at: self.date(job, "started_at")?,
+            completed_at: self.date(job, "completed_at")?,
+            steps,
+        })
+    }
+
+    fn step(&self, step: &Value, job_url: Option<&str>) -> Result<WorkflowStep, DetailError> {
+        let number = required(step, "number", swift_integer)?;
+        let details_url = job_url.and_then(|url| {
+            if number <= 0 {
+                Some(url.to_owned())
+            } else {
+                self.fields.url(&format!("{url}#step:{number}:1"))
+            }
+        });
+        Ok(WorkflowStep {
+            number,
+            name: required(step, "name", Value::as_str)?.to_owned(),
+            status: required(step, "status", Value::as_str)?.to_owned(),
+            conclusion: text(step, "conclusion")?,
+            started_at: self.date(step, "started_at")?,
+            completed_at: self.date(step, "completed_at")?,
+            details_url,
+        })
     }
 
     fn comment(

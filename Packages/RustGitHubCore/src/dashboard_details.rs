@@ -1,5 +1,6 @@
 //! Scoped lazy dashboard reads through the authenticated read coordinator.
 
+mod actions;
 mod request;
 mod response;
 
@@ -10,6 +11,11 @@ use crate::reads::{
     Clock, Completion, Origin, Partition, ReadCoordinator, ReadError, ReadScope, Subscription,
     Transport,
 };
+pub use actions::{
+    ActionsJobTarget, CheckDetails, DetailUrlParts, WorkflowJob, WorkflowJobsError, WorkflowRun,
+    WorkflowStep,
+};
+use actions::{CheckContexts, JobEnrichment, WorkflowMetadata};
 use response::{CheckRuns, CommitStatuses, Decoder};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -22,12 +28,16 @@ pub struct DetailEndpoints {
     pub graphql_origin: Origin,
     pub graphql_target: String,
     pub maximum_response_bytes: usize,
+    /// Maximum ordinary job pages per workflow before a typed failure.
+    pub maximum_job_pages: usize,
 }
 
 /// Mechanical field conversions using the host's GitHub URL and date rules.
 pub trait DetailFields {
     /// Decode and normalize a JSON string as a URL.
     fn url(&self, value: &str) -> Option<String>;
+    /// Obtain the platform path and URL components of a decoded Actions link.
+    fn url_parts(&self, value: &str) -> Option<DetailUrlParts>;
     /// Decode a GitHub ISO-8601 timestamp, including fractional seconds.
     fn date(&self, value: &str) -> Option<SystemTime>;
 }
@@ -42,7 +52,7 @@ pub struct DashboardScope<'a> {
 /// Select a lazy read. Connection sizes are clamped to GitHub's 1–100 range.
 #[derive(Clone, Copy)]
 pub enum DetailRead {
-    ExternalChecks {
+    Checks {
         verdict: Check,
         context_limit: i64,
     },
@@ -52,7 +62,7 @@ pub enum DetailRead {
     },
 }
 
-/// One check run or status context from the external checks read.
+/// One check run or status context outside the grouped workflows.
 #[derive(Debug, Eq, PartialEq)]
 pub struct ExternalCheck {
     pub name: String,
@@ -60,6 +70,7 @@ pub struct ExternalCheck {
     pub conclusion: Option<String>,
     pub details_url: Option<String>,
     pub summary: Option<String>,
+    pub actions_target: Option<ActionsJobTarget>,
 }
 
 /// A comment with enough metadata to display in the unresolved review list.
@@ -76,7 +87,7 @@ pub struct ReviewComment {
 #[derive(Debug, Eq, PartialEq)]
 /// The complete result for one lazy selection.
 pub enum DetailResult {
-    ExternalChecks(Vec<ExternalCheck>),
+    Checks(CheckDetails),
     ReviewComments {
         thread_count: usize,
         comments: Vec<ReviewComment>,
@@ -96,8 +107,11 @@ pub enum DetailError {
     Json(crate::json::Error),
     InvalidResponse(&'static str),
     GraphQlRejected(Vec<String>),
-    /// The checks need the Actions continuation before a complete result is available.
-    ActionsRequired,
+    /// The workflow jobs terminal includes its originating run.
+    WorkflowJobs {
+        run_id: i64,
+        error: WorkflowJobsError,
+    },
 }
 
 /// Identifies a caller in this driver.
@@ -149,7 +163,7 @@ impl DashboardDetails {
         let reference = resolve(reads, dashboard, scope, reference)?.clone();
         let initial;
         let phase = match read {
-            DetailRead::ExternalChecks {
+            DetailRead::Checks {
                 verdict,
                 context_limit,
             } => {
@@ -217,11 +231,24 @@ impl DashboardDetails {
             max_bytes: self.endpoints.maximum_response_bytes,
         };
         let progress = resolve(reads, dashboard, operation.scope, &operation.reference)
-            .and_then(|_| operation.advance(route, &completion.result, &decoder))
+            .and_then(|_| {
+                operation.advance(
+                    route,
+                    &completion.result,
+                    &decoder,
+                    self.endpoints.maximum_job_pages,
+                )
+            })
             .and_then(|progress| match progress {
                 Progress::Waiting => Ok(None),
                 Progress::Send(route) => {
                     operation.subscribe(reads, &self.endpoints, route)?;
+                    Ok(None)
+                }
+                Progress::SendMany(routes) => {
+                    for route in routes {
+                        operation.subscribe(reads, &self.endpoints, route)?;
+                    }
                     Ok(None)
                 }
                 Progress::Done(result) => Ok(Some(result)),
@@ -271,19 +298,31 @@ enum Route {
     Statuses(usize),
     Fallback(usize),
     Confirm,
+    Metadata,
+    Jobs {
+        slot: usize,
+        run_id: i64,
+        page: usize,
+    },
     Comments(i64, i64),
 }
 
 enum Phase {
     Rest(RestPair),
     Fallback,
-    Confirm(Vec<ExternalCheck>),
+    Metadata {
+        contexts: CheckContexts,
+        limit: usize,
+    },
+    Jobs(JobEnrichment),
+    Confirm(CheckDetails),
     Comments,
 }
 
 enum Progress {
     Waiting,
     Send(Route),
+    SendMany(Vec<Route>),
     Done(DetailResult),
 }
 
@@ -304,7 +343,10 @@ impl Operation {
         let request = endpoints.request(&self.reference, route);
         let subscription = reads
             .subscribe(self.scope, request)
-            .map_err(DetailError::Read)?;
+            .map_err(|error| match route {
+                Route::Jobs { run_id, .. } => job_read_error(run_id, error),
+                _ => DetailError::Read(error),
+            })?;
         self.subscriptions.push((subscription, route));
         Ok(())
     }
@@ -314,6 +356,7 @@ impl Operation {
         route: Route,
         bytes: &Result<Arc<[u8]>, ReadError>,
         decoder: &Decoder<'_, impl DetailFields>,
+        maximum_job_pages: usize,
     ) -> Result<Progress, DetailError> {
         let head = &self.reference.head;
         let progress = match &mut self.phase {
@@ -333,27 +376,110 @@ impl Operation {
                 match outcome {
                     RestOutcome::Fallback => {
                         let limit = pair.limit;
-                        self.phase = Phase::Fallback;
-                        Progress::Send(Route::Fallback(limit))
+                        self.fallback(limit)
                     }
-                    RestOutcome::Confirm(checks) => {
-                        self.phase = Phase::Confirm(checks);
-                        Progress::Send(Route::Confirm)
+                    RestOutcome::Contexts(mut contexts) => {
+                        let limit = pair.limit;
+                        match contexts
+                            .resolve_rest_workflows(&self.reference.address, decoder.fields)
+                        {
+                            Err(()) => self.fallback(limit),
+                            Ok(true) => {
+                                self.phase = Phase::Metadata { contexts, limit };
+                                Progress::Send(Route::Metadata)
+                            }
+                            Ok(false) => self.enrich(
+                                contexts,
+                                BTreeMap::new(),
+                                decoder.fields,
+                                maximum_job_pages,
+                            ),
+                        }
                     }
                 }
             }
+            Phase::Metadata { contexts, limit } => {
+                let limit = *limit;
+                match rest_reply(bytes, |body| decoder.workflow_metadata(body))? {
+                    Some(metadata) if contexts.admits_metadata(&metadata) => {
+                        let contexts = std::mem::take(contexts);
+                        self.enrich(contexts, metadata, decoder.fields, maximum_job_pages)
+                    }
+                    _ => self.fallback(limit),
+                }
+            }
             Phase::Fallback => {
-                let checks = decoder.fallback(read_bytes(bytes)?, head)?;
-                self.phase = Phase::Confirm(checks);
-                Progress::Send(Route::Confirm)
+                let contexts = decoder.fallback(read_bytes(bytes)?, head)?;
+                self.enrich(contexts, BTreeMap::new(), decoder.fields, maximum_job_pages)
+            }
+            Phase::Jobs(enrichment) => {
+                let Route::Jobs { slot, run_id, page } = route else {
+                    unreachable!()
+                };
+                let bytes = bytes
+                    .as_deref()
+                    .map_err(|error| job_read_error(run_id, error.clone()))?;
+                let jobs = decoder
+                    .jobs(bytes)
+                    .map_err(|error| DetailError::WorkflowJobs {
+                        run_id,
+                        error: match error {
+                            DetailError::Json(error) => WorkflowJobsError::Json(error),
+                            DetailError::InvalidResponse(field) => {
+                                WorkflowJobsError::InvalidResponse(field)
+                            }
+                            _ => unreachable!(),
+                        },
+                    })?;
+                let next = enrichment
+                    .accept_page(slot, page, jobs)
+                    .map_err(|error| DetailError::WorkflowJobs { run_id, error })?;
+                if enrichment.is_finished() {
+                    let result = enrichment.finish();
+                    self.confirm(result)
+                } else {
+                    next.map_or(Progress::Waiting, Progress::Send)
+                }
             }
             Phase::Confirm(checks) => {
                 decoder.confirm(read_bytes(bytes)?, head)?;
-                Progress::Done(DetailResult::ExternalChecks(std::mem::take(checks)))
+                Progress::Done(DetailResult::Checks(std::mem::take(checks)))
             }
             Phase::Comments => Progress::Done(decoder.comments(read_bytes(bytes)?, head)?),
         };
         Ok(progress)
+    }
+
+    fn fallback(&mut self, limit: usize) -> Progress {
+        self.phase = Phase::Fallback;
+        Progress::Send(Route::Fallback(limit))
+    }
+
+    fn enrich(
+        &mut self,
+        contexts: CheckContexts,
+        metadata: BTreeMap<i64, WorkflowMetadata>,
+        fields: &impl DetailFields,
+        maximum_job_pages: usize,
+    ) -> Progress {
+        let mut enrichment = JobEnrichment::new(
+            contexts,
+            metadata,
+            &self.reference.address,
+            fields,
+            maximum_job_pages,
+        );
+        if enrichment.is_finished() {
+            return self.confirm(enrichment.finish());
+        }
+        let routes = enrichment.start();
+        self.phase = Phase::Jobs(enrichment);
+        Progress::SendMany(routes)
+    }
+
+    fn confirm(&mut self, checks: CheckDetails) -> Progress {
+        self.phase = Phase::Confirm(checks);
+        Progress::Send(Route::Confirm)
     }
 
     fn cancel_subscriptions<C: Clock, T: Transport>(&mut self, reads: &mut ReadCoordinator<C, T>) {
@@ -389,7 +515,7 @@ type RestReply<T> = Result<Option<T>, DetailError>;
 
 enum RestOutcome {
     Fallback,
-    Confirm(Vec<ExternalCheck>),
+    Contexts(CheckContexts),
 }
 
 impl RestPair {
@@ -411,15 +537,25 @@ impl RestPair {
         if checks.runs.is_empty() && statuses.checks.is_empty() && self.verdict != Check::None {
             return Ok(Some(RestOutcome::Fallback));
         }
-        let mut external = Vec::new();
-        for run in checks.runs.into_iter().take(self.limit) {
-            if run.actions {
-                return Err(DetailError::ActionsRequired);
-            }
-            external.push(run.check);
-        }
-        external.extend(statuses.checks.into_iter().take(self.limit));
-        Ok(Some(RestOutcome::Confirm(external)))
+        Ok(Some(RestOutcome::Contexts(CheckContexts {
+            runs: checks
+                .runs
+                .into_iter()
+                .take(self.limit)
+                .map(|run| run.context)
+                .collect(),
+            statuses: statuses.checks.into_iter().take(self.limit).collect(),
+        })))
+    }
+}
+
+fn job_read_error(run_id: i64, error: ReadError) -> DetailError {
+    match error {
+        ReadError::Cancelled => DetailError::Read(error),
+        error => DetailError::WorkflowJobs {
+            run_id,
+            error: WorkflowJobsError::Read(error),
+        },
     }
 }
 

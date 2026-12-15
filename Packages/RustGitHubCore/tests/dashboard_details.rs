@@ -1,9 +1,12 @@
+#[path = "dashboard_details/actions.rs"]
+mod actions;
+
 use gh_rust_github_core::dashboard::{
     CatalogError, DashboardCatalog, DashboardGeneration, DashboardRow, ListingCategory,
 };
 use gh_rust_github_core::dashboard_details::{
-    DashboardDetails, DashboardScope, DetailEndpoints, DetailError, DetailFields, DetailId,
-    DetailRead, DetailResult, DetailTerminal, ExternalCheck,
+    CheckDetails, DashboardDetails, DashboardScope, DetailEndpoints, DetailError, DetailFields,
+    DetailId, DetailRead, DetailResult, DetailTerminal, DetailUrlParts, ExternalCheck,
 };
 use gh_rust_github_core::json::{self, Value};
 use gh_rust_github_core::reads::*;
@@ -54,6 +57,27 @@ struct Fields;
 impl DetailFields for Fields {
     fn url(&self, value: &str) -> Option<String> {
         value.starts_with("https://").then(|| value.to_owned())
+    }
+
+    fn url_parts(&self, value: &str) -> Option<DetailUrlParts> {
+        let (scheme, address) = value.split_once("://")?;
+        let (authority, path) = address.split_once('/')?;
+        let (host, has_user_info) = authority
+            .rsplit_once('@')
+            .map_or((authority, false), |(_, host)| (host, true));
+        let (host, port) = match host.split_once(':') {
+            Some((host, port)) => (host, Some(port.parse().ok()?)),
+            None => (host, None),
+        };
+        let path = format!("/{}", path.split(['?', '#']).next()?);
+        Some(DetailUrlParts {
+            scheme: Some(scheme.into()),
+            host: Some(host.into()),
+            port,
+            has_user_info,
+            path: path.clone(),
+            encoded_path: path,
+        })
     }
 
     fn date(&self, value: &str) -> Option<SystemTime> {
@@ -149,6 +173,10 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_maximum_job_pages(10)
+    }
+
+    fn with_maximum_job_pages(maximum_job_pages: usize) -> Self {
         let origin = Origin::new("https", "api.example.test", None);
         let traffic = FixtureTransport::default();
         let endpoints = DetailEndpoints {
@@ -157,6 +185,7 @@ impl Fixture {
             graphql_origin: origin.clone(),
             graphql_target: "/graphql".into(),
             maximum_response_bytes: MAX_BYTES,
+            maximum_job_pages,
         };
         let mut reads = ReadCoordinator::new(FixtureClock, traffic.clone(), ReadPolicy::STANDARD);
         reads.install_credentials(CREDENTIALS).unwrap();
@@ -280,7 +309,7 @@ impl Fixture {
         let start = self.traffic.0.borrow().sends.len();
         let action = string(corpus.step(scenario, step), "action");
         let read = if action == "checks" {
-            DetailRead::ExternalChecks {
+            DetailRead::Checks {
                 verdict: row.checks,
                 context_limit: 9,
             }
@@ -385,7 +414,7 @@ fn checks_revalidate_both_rest_inputs_and_confirm_head_before_publication() {
     let corpus = Corpus::new();
     let mut fixture = Fixture::new();
     let row = fixture.list(&corpus, REVIEW);
-    let read = DetailRead::ExternalChecks {
+    let read = DetailRead::Checks {
         verdict: row.checks,
         context_limit: 9,
     };
@@ -408,7 +437,7 @@ fn checks_revalidate_both_rest_inputs_and_confirm_head_before_publication() {
     }
     assert!(matches!(
         fixture.reply(2, 200, &response[2].1)[0].result,
-        Ok(DetailResult::ExternalChecks(_))
+        Ok(DetailResult::Checks(_))
     ));
 
     fixture.start(&row, read).unwrap();
@@ -426,7 +455,11 @@ fn checks_revalidate_both_rest_inputs_and_confirm_head_before_publication() {
         .replace("failure", "success");
     assert!(fixture.reply(4, 200, updated.as_bytes()).is_empty());
     let terminal = fixture.reply(5, 200, &response[2].1);
-    let Ok(DetailResult::ExternalChecks(checks)) = &terminal[0].result else {
+    let Ok(DetailResult::Checks(CheckDetails {
+        external_checks: checks,
+        ..
+    })) = &terminal[0].result
+    else {
         panic!("same-head update did not return external checks");
     };
     assert_eq!(checks[0].status, "success");
@@ -450,7 +483,7 @@ fn permissions_use_bounded_fallback_but_a_learned_throttle_sends_no_http() {
     let corpus = Corpus::new();
     let mut fixture = Fixture::new();
     let row = fixture.list(&corpus, REVIEW);
-    let read = DetailRead::ExternalChecks {
+    let read = DetailRead::Checks {
         verdict: row.checks,
         context_limit: 250,
     };
@@ -479,13 +512,17 @@ fn permissions_use_bounded_fallback_but_a_learned_throttle_sends_no_http() {
     let terminal = fixture.reply(3, 200, &response[2].1);
     assert_eq!(
         terminal[0].result,
-        Ok(DetailResult::ExternalChecks(vec![ExternalCheck {
-            name: "CI".into(),
-            status: "SUCCESS".into(),
-            conclusion: None,
-            details_url: None,
-            summary: None,
-        }]))
+        Ok(DetailResult::Checks(CheckDetails {
+            workflow_runs: Vec::new(),
+            external_checks: vec![ExternalCheck {
+                name: "CI".into(),
+                status: "SUCCESS".into(),
+                conclusion: None,
+                details_url: None,
+                summary: None,
+                actions_target: None,
+            }],
+        }))
     );
 
     fixture.start(&row, read).unwrap();
@@ -622,33 +659,6 @@ fn a_catalog_head_replacement_retires_a_held_read_in_the_same_session() {
 }
 
 #[test]
-fn actions_backed_checks_cannot_publish_a_partial_external_only_result() {
-    let corpus = Corpus::new();
-    let mut fixture = Fixture::new();
-    let row = fixture.list(&corpus, REVIEW);
-    fixture
-        .start(
-            &row,
-            DetailRead::ExternalChecks {
-                verdict: row.checks,
-                context_limit: 9,
-            },
-        )
-        .unwrap();
-    let body = format!(
-        r#"{{"check_runs":[{{"name":"Build","status":"completed","head_sha":"{}","app":{{"slug":"github-actions"}}}}]}}"#,
-        row.reference.as_ref().unwrap().head,
-    );
-    assert!(fixture.reply(0, 200, body.as_bytes()).is_empty());
-    let response = corpus.replies(REVIEW, "external");
-    assert_eq!(
-        fixture.reply(1, 200, &response[1].1)[0].result,
-        Err(DetailError::ActionsRequired)
-    );
-    assert_eq!(fixture.traffic.0.borrow().sends.len(), 2);
-}
-
-#[test]
 fn comments_filter_resolved_and_outdated_threads_and_preserve_optional_metadata() {
     let corpus = Corpus::new();
     let mut fixture = Fixture::new();
@@ -748,9 +758,15 @@ fn normalized(result: &Result<DetailResult, DetailError>) -> String {
     }
 
     let result = match result {
-        Ok(DetailResult::ExternalChecks(checks)) => object([
+        Ok(DetailResult::Checks(CheckDetails {
+            workflow_runs,
+            external_checks: checks,
+        })) => object([
             ("kind", string("checks")),
-            ("workflowRunCount", Value::Number("0".into())),
+            (
+                "workflowRunCount",
+                Value::Number(workflow_runs.len().to_string()),
+            ),
             (
                 "externalChecks",
                 Value::Array(
