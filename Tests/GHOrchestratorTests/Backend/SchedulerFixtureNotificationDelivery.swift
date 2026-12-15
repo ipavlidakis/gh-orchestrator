@@ -17,7 +17,9 @@ final class SchedulerFixtureNotificationDelivery: LocalNotificationDelivering {
         holdNext = true
     }
 
+    /// Call before canceling or awaiting delivery during cleanup, even if the hold was not reached.
     func releaseAuthorization() {
+        holdNext = false
         let held = authorization
         authorization = nil
         held?.resume()
