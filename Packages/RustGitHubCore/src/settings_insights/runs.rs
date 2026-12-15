@@ -3,6 +3,7 @@
 use super::{CompletedRecord, Dashboard, DateInterval, ResultCaps, aggregate};
 use crate::reads::{Origin, ReadKind, ReadRequest, SessionIdentity};
 use crate::settings_catalog::Repository;
+use crate::settings_catalog::response::{ResponseDecoder, ResponseError};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -139,6 +140,28 @@ impl RunLoader {
         }
         self.pages.insert(page, response.runs);
         Ok(())
+    }
+
+    /// Decode an issued page after the driver rechecks its pinned read scope
+    /// and selection. Check the current credential and pending page before
+    /// inspecting the response bytes.
+    pub fn accept_raw(
+        &mut self,
+        session: SessionIdentity,
+        page: usize,
+        payload: &[u8],
+        decoder: &ResponseDecoder<'_>,
+    ) -> Result<(), ResponseError> {
+        if self.session != session {
+            return Err(ResponseError::Admission(
+                InsightsReadError::RetiredCredentials,
+            ));
+        }
+        if !self.in_flight.contains(&page) {
+            return Err(ResponseError::Admission(InsightsReadError::UnexpectedPage));
+        }
+        self.accept(page, decoder.runs(payload)?)
+            .map_err(ResponseError::Admission)
     }
 
     /// Return the admitted runs only after every planned page is received.
