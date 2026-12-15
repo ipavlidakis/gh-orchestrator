@@ -38,6 +38,7 @@ actor BackendXPCState {
         let owner: RequestKey
         let category: BackendXPCDashboardCategory
         let generation: BackendXPCGeneration
+        let loadingRevision: UInt64
         var configuredConnection: UUID?
     }
 
@@ -78,6 +79,13 @@ actor BackendXPCState {
     private var notificationRefresh: Task<Void, Never>?
     private var dashboardSchedulingSuspended = false
     private let sleep: @Sendable (Schedule, Duration) async throws -> Void
+#if DEBUG
+    private var dashboardReadGate: (@Sendable () async -> Void)?
+
+    func setDashboardReadGate(_ gate: (@Sendable () async -> Void)?) {
+        dashboardReadGate = gate
+    }
+#endif
     // Receipts persist across connection loss. Saturation fails closed until the generation advances.
     private var writes: Set<UUID> = []
     private let writeLimit = 16_384
@@ -153,13 +161,15 @@ actor BackendXPCState {
 
     private func recordInterruptedDashboard(on connection: UUID) {
         interruptedDashboard?.configuredConnection = nil
-        // A refresh owns this checkpoint only after entering the configured read.
-        // Initial baselines and already-published terminal snapshots carry no such work.
+        // Only a configured read or its replacement owns an interrupted checkpoint.
+        // Initial baselines and newer terminal snapshots carry no such work.
         guard let category = configuration?.category, let refresh = refreshing[category],
               refresh.owner.connection == connection, refresh.generation == generation,
               requests[refresh.owner]?.isCancelled == false,
-              refresh.loadingRevision == scopeState(.dashboard(category)).revision else { return }
-        interruptedDashboard = InterruptedDashboard(owner: refresh.owner, category: category, generation: generation)
+              let revision = refresh.loadingRevision, revision == scopeState(.dashboard(category)).revision else { return }
+        interruptedDashboard = InterruptedDashboard(
+            owner: refresh.owner, category: category, generation: generation, loadingRevision: revision
+        )
     }
 
     @discardableResult
@@ -637,15 +647,18 @@ actor BackendXPCState {
                 if configuration != nil { return .acknowledged }
                 throw BackendXPCFailure.alreadySubmitted
             }
-            // A scheduled or explicit refresh may claim the same pending read.
+            // Transfer checkpoint ownership before a second disconnect can interrupt the replacement.
+            refreshing[current] = DashboardRefresh(owner: key, generation: expected, loadingRevision: interrupted?.loadingRevision)
             if interrupted != nil { interruptedDashboard = nil }
-            refreshing[current] = DashboardRefresh(owner: key, generation: expected)
             category = current
         } else {
             category = nil
         }
         let credential = installedConnection?.credential
         let task = Task {
+#if DEBUG
+            if category != nil { await dashboardReadGate?() }
+#endif
             guard let credential else { return await run(request, key: key, generation: expected) }
             do {
                 return try await credential.session.withSession(generation: credential.account) { _ in

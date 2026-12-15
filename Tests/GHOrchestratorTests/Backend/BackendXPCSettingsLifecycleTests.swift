@@ -273,7 +273,9 @@ final class BackendXPCSettingsLifecycleTests: XCTestCase {
     private func makeProvisioningFixture(
         hello: HelloGate, transport: ScopedHTTP = ScopedHTTP(), clocks: PollClocks = PollClocks(),
         runtime: (any BackendXPCFeatureRuntime)? = nil
-    ) throws -> (connection: XPCBackendConnection, broker: XPCSessionBroker, listener: BackendXPCFixtureListener) {
+    ) throws -> (
+        connection: XPCBackendConnection, broker: XPCSessionBroker, listener: BackendXPCFixtureListener, service: BackendXPCState
+    ) {
         let incarnation = UUID()
         let diagnostics = BackendXPCDiagnosticRecorder()
         let service = BackendXPCState(
@@ -293,7 +295,7 @@ final class BackendXPCSettingsLifecycleTests: XCTestCase {
         let connection = XPCBackendConnection(broker: broker, requirement: requirement) {
             NSXPCConnection(listenerEndpoint: listener.endpoint)
         }
-        return (connection, broker, listener)
+        return (connection, broker, listener, service)
     }
 
     private func fixtureRequirement() throws -> String {
@@ -304,7 +306,7 @@ final class BackendXPCSettingsLifecycleTests: XCTestCase {
 
     func testCancellingTheCallerHoldingHelloKeepsTheProvisionedPeerForOtherWaiters() async throws {
         let hello = HelloGate()
-        let (connection, _, listener) = try makeProvisioningFixture(hello: hello)
+        let (connection, _, listener, _) = try makeProvisioningFixture(hello: hello)
         defer {
             hello.release()
             listener.invalidate()
@@ -340,7 +342,7 @@ final class BackendXPCSettingsLifecycleTests: XCTestCase {
 
     func testDisconnectRetiresAHeldSetupWithoutInvalidatingTheReplacement() async throws {
         let hello = HelloGate()
-        let (connection, _, listener) = try makeProvisioningFixture(hello: hello)
+        let (connection, _, listener, _) = try makeProvisioningFixture(hello: hello)
         defer {
             hello.release()
             listener.invalidate()
@@ -364,7 +366,7 @@ final class BackendXPCSettingsLifecycleTests: XCTestCase {
 
     func testReplacingTheAccountDuringHeldHelloRetiresTheOldProvisioningAttempt() async throws {
         let hello = HelloGate()
-        let (connection, broker, listener) = try makeProvisioningFixture(hello: hello)
+        let (connection, broker, listener, _) = try makeProvisioningFixture(hello: hello)
         defer {
             hello.release()
             listener.invalidate()
@@ -528,7 +530,7 @@ final class BackendXPCSettingsLifecycleTests: XCTestCase {
     func testQuietReconnectDoesNotTreatAnInitialLoadingBaselineAsInterruptedWork() async throws {
         let hello = HelloGate()
         let transport = ScopedHTTP()
-        let (connection, _, listener) = try makeProvisioningFixture(hello: hello, transport: transport)
+        let (connection, _, listener, _) = try makeProvisioningFixture(hello: hello, transport: transport)
         defer { listener.invalidate() }
         let feed = await connection.makeSubscription(for: .dashboard(.observed))
         _ = try await feed.synchronize()
@@ -552,7 +554,7 @@ final class BackendXPCSettingsLifecycleTests: XCTestCase {
         let hello = HelloGate()
         let transport = ScopedHTTP()
         let clocks = PollClocks()
-        let (connection, _, listener) = try makeProvisioningFixture(hello: hello, transport: transport, clocks: clocks)
+        let (connection, _, listener, _) = try makeProvisioningFixture(hello: hello, transport: transport, clocks: clocks)
         defer {
             listener.invalidate()
             Task { await transport.releaseListing() }
@@ -640,7 +642,7 @@ final class BackendXPCSettingsLifecycleTests: XCTestCase {
     private func verifyInterruptedListingRetirement(replaceAccount: Bool) async throws {
         let hello = HelloGate()
         let transport = ScopedHTTP()
-        let (connection, broker, listener) = try makeProvisioningFixture(hello: hello, transport: transport)
+        let (connection, broker, listener, _) = try makeProvisioningFixture(hello: hello, transport: transport)
         defer {
             listener.invalidate()
             Task { await transport.releaseListing() }
@@ -692,7 +694,7 @@ final class BackendXPCSettingsLifecycleTests: XCTestCase {
         let hello = HelloGate()
         let runtime = HeldDashboardRuntime()
         let clocks = PollClocks()
-        let (connection, _, listener) = try makeProvisioningFixture(hello: hello, clocks: clocks, runtime: runtime)
+        let (connection, _, listener, _) = try makeProvisioningFixture(hello: hello, clocks: clocks, runtime: runtime)
         defer {
             listener.invalidate()
             Task { await runtime.release() }
@@ -720,6 +722,72 @@ final class BackendXPCSettingsLifecycleTests: XCTestCase {
         XCTAssertEqual(hello.acceptedConnections, 2)
         await feed.close()
     }
+
+#if DEBUG
+    func testSecondPhysicalLossBeforeTheResumedReadPreservesItsCheckpoint() async throws {
+        let hello = HelloGate()
+        let transport = ScopedHTTP()
+        let gate = DashboardReadGate()
+        let (connection, _, listener, service) = try makeProvisioningFixture(hello: hello, transport: transport)
+        defer {
+            listener.invalidate()
+            Task {
+                await gate.release()
+                await transport.releaseListing()
+            }
+        }
+        let settings = AppSettings(observedRepositories: [project], dashboardPullRequestScope: .all)
+        let change = try XCTUnwrap(BackendXPCSettingsChanges().next(BackendXPCConfiguration(settings), force: true))
+        try await connection.configure(change)
+        let feed = await connection.makeSubscription(for: .dashboard(.observed))
+        try await waitForReadyDashboard(feed, title: "Initial listing")
+        await transport.holdListing()
+        let old = Task { try await connection.refreshDashboard(.observed, afterMutation: false) }
+        try await waitUntil { await transport.listingIsHeld }
+        _ = try await feed.synchronize()
+        let loading = await feed.snapshot
+        let loadingCheckpoint = await feed.checkpoint
+        await connection.disconnect()
+        _ = await old.result
+
+        await service.setDashboardReadGate { await gate.wait() }
+        try await connection.configure(change)
+        try await waitUntil { await gate.isHeld }
+        _ = try await feed.synchronize()
+        let secondSnapshot = await feed.snapshot
+        let secondCheckpoint = await feed.checkpoint
+        let readsWithSecondPeer = await transport.listings
+        XCTAssertEqual(secondSnapshot, loading)
+        XCTAssertEqual(secondCheckpoint, loadingCheckpoint)
+        XCTAssertEqual(hello.acceptedConnections, 2)
+        XCTAssertEqual(readsWithSecondPeer, 2)
+
+        await connection.disconnect()
+        await service.setDashboardReadGate(nil)
+        try await connection.configure(change)
+        await gate.release()
+        try await waitForReadyDashboard(feed, title: "Current listing")
+        await transport.releaseListing()
+        let finalReads = await transport.listings
+        let finalCheckpoint = await feed.checkpoint
+        XCTAssertEqual(hello.acceptedConnections, 3)
+        XCTAssertEqual(finalReads, 3)
+        XCTAssertEqual(finalCheckpoint?.generation, loadingCheckpoint?.generation)
+        await feed.close()
+    }
+
+    private actor DashboardReadGate {
+        private var blocked: CheckedContinuation<Void, Never>?
+        var isHeld: Bool { blocked != nil }
+
+        func wait() async { await withCheckedContinuation { blocked = $0 } }
+
+        func release() {
+            blocked?.resume()
+            blocked = nil
+        }
+    }
+#endif
 
     private actor HeldDashboardRuntime: BackendXPCFeatureRuntime {
         private(set) var started = 0
