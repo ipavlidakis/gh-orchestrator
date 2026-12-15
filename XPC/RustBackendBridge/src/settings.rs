@@ -21,6 +21,10 @@ pub(super) const MAX_INPUT: usize = 4096;
 pub(super) const MAX_PENDING: usize = 4;
 pub(super) const MAX_ATTEMPTS: usize = 8 * MAX_PENDING;
 
+pub(super) fn dashboard_instant(seconds: i64, nanos: u32) -> Option<SystemTime> {
+    codec::instant(seconds, nanos)
+}
+
 pub(super) fn dashboard_time_bytes(time: SystemTime) -> Option<[u8; 12]> {
     codec::time_bytes(time)
 }

@@ -1,0 +1,603 @@
+//! Signed fixture composition of the viewer-write core with the shared reads and
+//! a single-use physical mutation task. The bridge never retries mutation effects.
+mod codec;
+
+use super::settings::Callbacks;
+use super::{Bridge, Command, Event, FULL, INVALID, MAX_BODY, OK, Outgoing, STALE, Scope};
+use gh_rust_github_core::dashboard::DashboardGeneration;
+use gh_rust_github_core::dashboard_details::DashboardScope;
+use gh_rust_github_core::reads::{
+    Completion, Origin, Partition, ReadError, ReadKind, Subscription, TransportFailure,
+};
+use gh_rust_github_core::viewer::{ViewerComment, ViewerEndpoints, ViewerError, ViewerReadError};
+use gh_rust_github_core::viewer_writes::{
+    CommentEditDispatch, CommentEditFailure, CommentEditNext, CommentEditOutcome,
+    CommentEditPreflight, CommentEditReadback, CommentEditSubmission, FileViewedOutcome,
+    FileViewedPreflight, FileViewedPreflightError, FileViewedSubmission, ViewerWriteAdmissionError,
+    ViewerWritePost, ViewerWriteRejection, ViewerWriteScope, ViewerWrites,
+};
+use std::sync::Arc;
+
+pub(super) const INSTALL_FLAG: u64 = 32_768;
+pub(super) const SUBMIT: u32 = 35;
+pub(super) const POST_STARTED: u32 = 36;
+pub(super) const COMPLETE: u32 = 37;
+const START: u32 = 10;
+const DIRECT: u64 = 1 << 62;
+const MAX_WRITES: usize = 4;
+
+const UNCERTAIN: u32 = 41;
+const ALREADY_SUBMITTED: u32 = 42;
+const CAPACITY: u32 = 43;
+const UNAVAILABLE_COMMENT: u32 = 44;
+const STALE_COMMENT: u32 = 45;
+const EMPTY_COMMENT: u32 = 46;
+
+#[derive(Default)]
+pub(super) struct Driver {
+    ledger: Option<(DashboardGeneration, ViewerWrites)>,
+    jobs: Vec<Job>,
+}
+
+#[derive(Clone, Copy)]
+struct Owner {
+    scope: Scope,
+    generation: DashboardGeneration,
+    binding: u64,
+    token: u64,
+    command: u128,
+}
+
+struct Job {
+    owner: Owner,
+    stage: Stage,
+}
+
+enum Stage {
+    Read(Read),
+    Post {
+        effect: u64,
+        started: bool,
+        mutation: Mutation,
+    },
+}
+
+enum Read {
+    File(FileViewedPreflight),
+    Edit(CommentEditPreflight),
+    EditReadback(CommentEditReadback),
+}
+
+impl Read {
+    fn subscription(&self) -> Subscription {
+        match self {
+            Self::File(read) => read.subscription(),
+            Self::Edit(read) => read.subscription(),
+            Self::EditReadback(read) => read.subscription(),
+        }
+    }
+
+    fn after_start(&self) -> bool {
+        matches!(self, Self::EditReadback(_))
+    }
+}
+
+enum Mutation {
+    File(FileViewedSubmission),
+    Edit(CommentEditSubmission),
+}
+
+enum Failed {
+    Code(u32),
+    Read(ViewerReadError),
+    Rejected(ViewerWriteRejection),
+}
+
+impl From<ViewerWriteAdmissionError> for Failed {
+    fn from(error: ViewerWriteAdmissionError) -> Self {
+        Self::Code(match error {
+            ViewerWriteAdmissionError::DuplicateCommand => ALREADY_SUBMITTED,
+            ViewerWriteAdmissionError::CapacityExceeded => CAPACITY,
+            ViewerWriteAdmissionError::StaleViewer(_) => 9,
+        })
+    }
+}
+
+impl From<FileViewedPreflightError> for Failed {
+    fn from(error: FileViewedPreflightError) -> Self {
+        match error {
+            FileViewedPreflightError::DuplicateCommand => Self::Code(ALREADY_SUBMITTED),
+            FileViewedPreflightError::CapacityExceeded => Self::Code(CAPACITY),
+            FileViewedPreflightError::StaleViewer(error) => Self::Read(error.into()),
+            FileViewedPreflightError::TargetChanged => Self::Code(8),
+            FileViewedPreflightError::Read(error) => Self::Read(ViewerReadError::Read(error)),
+            FileViewedPreflightError::GraphQlRejected => Self::Code(15),
+            _ => Self::Code(8),
+        }
+    }
+}
+
+impl From<CommentEditFailure> for Failed {
+    fn from(error: CommentEditFailure) -> Self {
+        match error {
+            CommentEditFailure::Admission(error) => error.into(),
+            CommentEditFailure::EmptyComment => Self::Code(EMPTY_COMMENT),
+            CommentEditFailure::UnavailableComment => Self::Code(UNAVAILABLE_COMMENT),
+            CommentEditFailure::StaleComment => Self::Code(STALE_COMMENT),
+            CommentEditFailure::Read(error) => Self::Read(error),
+            CommentEditFailure::UnexpectedCompletion => Self::Code(8),
+        }
+    }
+}
+
+impl Bridge {
+    pub(super) fn submit_viewer_write(
+        &mut self,
+        command: &Command,
+        bytes: &[u8],
+        callbacks: Callbacks,
+    ) -> u32 {
+        let scope = command.scope;
+        if command.token == 0 || command.token >= DIRECT || self.wire.borrow().scope != Some(scope)
+        {
+            return STALE;
+        }
+        let Some((generation, id, operation)) =
+            codec::decode(command.code, bytes, scope.credential().session)
+        else {
+            return INVALID;
+        };
+        let driver = self.viewer_writes.as_mut().expect("enabled viewer writes");
+        if driver.jobs.len() >= MAX_WRITES
+            || driver
+                .jobs
+                .iter()
+                .any(|job| job.owner.token == command.token)
+        {
+            return FULL;
+        }
+        let Some(bound) = self.viewer.as_mut().filter(|bound| bound.scope == scope) else {
+            return STALE;
+        };
+        if generation != bound.reference.generation {
+            return STALE;
+        }
+        let owner = Owner {
+            scope,
+            generation,
+            binding: bound.id,
+            token: command.token,
+            command: id,
+        };
+        self.state.entered += 1;
+        let context = ViewerWriteScope {
+            viewer_id: u128::from(bound.id),
+            viewer: &mut bound.reads,
+            dashboard: DashboardScope {
+                catalog: &self.dashboard,
+                generation,
+            },
+        };
+        let ledger = &mut driver.ledger;
+        if ledger
+            .as_ref()
+            .is_none_or(|(current, _)| *current != generation)
+        {
+            *ledger = Some((generation, ViewerWrites::new(generation)));
+        }
+        let writes = &mut ledger.as_mut().expect("viewer generation").1;
+        let endpoints = endpoints(self.port);
+        let (preflight, invalidated) = match operation {
+            codec::Operation::File(file) => {
+                let result = writes.begin(file, context, &endpoints, &mut self.coordinator);
+                (
+                    result.preflight.map(Read::File).map_err(Failed::from),
+                    result.invalidated,
+                )
+            }
+            codec::Operation::Edit(edit) => {
+                let result =
+                    writes.begin_comment_edit(edit, context, &endpoints, &mut self.coordinator);
+                (
+                    result.preflight.map(Read::Edit).map_err(Failed::from),
+                    result.invalidated,
+                )
+            }
+        };
+        self.finish(invalidated, command, false, Some(callbacks));
+        match preflight {
+            Ok(read) => self.queue_viewer_write(owner, Stage::Read(read)),
+            Err(error) => self.viewer_write_failure(owner, command, error, false),
+        }
+        OK
+    }
+
+    pub(super) fn finish_viewer_write_read(
+        &mut self,
+        completion: &Completion,
+        command: &Command,
+        overflow: bool,
+        callbacks: Callbacks,
+    ) {
+        let driver = self.viewer_writes.as_mut().expect("enabled viewer writes");
+        let Some(index) = driver.jobs.iter().position(|job| {
+            matches!(&job.stage, Stage::Read(read) if read.subscription() == completion.subscription)
+        }) else { return };
+        let Job {
+            owner,
+            stage: Stage::Read(read),
+        } = driver.jobs.swap_remove(index)
+        else {
+            unreachable!()
+        };
+        let Some(bound) = self
+            .viewer
+            .as_mut()
+            .filter(|bound| bound.id == owner.binding && bound.scope == owner.scope)
+        else {
+            return self.viewer_write_code(owner, if read.after_start() { UNCERTAIN } else { 1 });
+        };
+        if matches!(completion.result, Err(ReadError::Cancelled)) || overflow {
+            bound
+                .reads
+                .cancel_conversation(completion.subscription, &mut self.coordinator);
+            let code = if read.after_start() {
+                UNCERTAIN
+            } else if overflow {
+                4
+            } else {
+                1
+            };
+            return self.viewer_write_code(owner, code);
+        }
+        let context = ViewerWriteScope {
+            viewer_id: u128::from(bound.id),
+            viewer: &mut bound.reads,
+            dashboard: DashboardScope {
+                catalog: &self.dashboard,
+                generation: owner.generation,
+            },
+        };
+        let platform = callbacks.operation(owner.token);
+        let completion = Completion {
+            subscription: completion.subscription,
+            scope: completion.scope,
+            result: completion.result.clone(),
+        };
+        let mut post = None;
+        let mutation = match read {
+            Read::File(read) => read
+                .submit(completion, context, &mut self.coordinator, |outgoing| {
+                    post = Some(outgoing)
+                })
+                .map(Mutation::File)
+                .map_err(Failed::from),
+            Read::Edit(read) => match read.submit(
+                completion,
+                context,
+                &mut self.coordinator,
+                &platform,
+                |outgoing| post = Some(outgoing),
+            ) {
+                Ok(CommentEditDispatch::Submitted(submission)) => Ok(Mutation::Edit(submission)),
+                Ok(CommentEditDispatch::AlreadyApplied(comment)) => {
+                    return self.viewer_write_comment(owner, comment, false);
+                }
+                Err(error) => Err(error.into()),
+            },
+            Read::EditReadback(read) => {
+                let outcome = read.finish(completion, context, &mut self.coordinator, &platform);
+                return self.finish_viewer_edit(owner, command, outcome);
+            }
+        };
+        match mutation {
+            Ok(mutation) => {
+                self.queue_viewer_post(owner, mutation, post.expect("core issued one mutation"))
+            }
+            Err(error) => self.viewer_write_failure(owner, command, error, false),
+        }
+    }
+
+    fn queue_viewer_write(&mut self, owner: Owner, stage: Stage) {
+        self.viewer_writes
+            .as_mut()
+            .expect("enabled viewer writes")
+            .jobs
+            .push(Job { owner, stage });
+    }
+
+    fn queue_viewer_post(&mut self, owner: Owner, mutation: Mutation, post: ViewerWritePost) {
+        let endpoints = endpoints(self.port);
+        if post.command_id != owner.command
+            || post.origin != endpoints.graphql_origin
+            || post.target != endpoints.graphql_target
+            || self.coordinator.scope(Partition::Authenticated) != Some(post.scope)
+        {
+            return self.viewer_write_code(owner, 1);
+        }
+        let target = post.target.len();
+        let mut payload = post.target.into_bytes();
+        payload.extend(post.body);
+        if payload.len() > MAX_BODY {
+            return self.viewer_write_code(owner, 4);
+        }
+        let effect = owner.token | DIRECT;
+        self.queue_viewer_write(
+            owner,
+            Stage::Post {
+                effect,
+                started: false,
+                mutation,
+            },
+        );
+        self.wire.borrow_mut().events.push_back(Outgoing(
+            Event {
+                scope: owner.scope,
+                token: effect,
+                tag: START,
+                code: 3,
+                value: target as u64,
+                count: payload.len() as u32,
+            },
+            payload.into(),
+        ));
+    }
+
+    pub(super) fn mark_viewer_post_started(&mut self, command: &Command) -> u32 {
+        if command.code != 0 || self.wire.borrow().scope != Some(command.scope) {
+            return STALE;
+        }
+        let Some(job) = self.viewer_writes.as_mut().and_then(|driver| driver.jobs.iter_mut().find(|job| {
+            job.owner.scope == command.scope && matches!(job.stage, Stage::Post { effect, started: false, .. } if effect == command.token)
+        })) else { return STALE; };
+        let owner = job.owner;
+        let Some(bound) = self
+            .viewer
+            .as_ref()
+            .filter(|bound| bound.id == owner.binding && bound.scope == owner.scope)
+        else {
+            return STALE;
+        };
+        // This method runs inside the Swift physical lease lock and emits no events.
+        if self
+            .dashboard
+            .resolve(owner.generation, &bound.reference)
+            .is_err()
+            || self.coordinator.scope(Partition::Authenticated) != Some(bound.reads.scope())
+        {
+            return STALE;
+        }
+        let Stage::Post { started, .. } = &mut job.stage else {
+            unreachable!()
+        };
+        *started = true;
+        self.state.attempts += 1;
+        OK
+    }
+
+    pub(super) fn complete_viewer_write(
+        &mut self,
+        command: &Command,
+        headers: &[u8],
+        body: &[u8],
+        callbacks: Callbacks,
+    ) -> u32 {
+        if self.wire.borrow().scope != Some(command.scope) {
+            return STALE;
+        }
+        let driver = self.viewer_writes.as_mut().expect("enabled viewer writes");
+        let Some(index) = driver.jobs.iter().position(|job| {
+            job.owner.scope == command.scope
+                && matches!(job.stage, Stage::Post { effect, .. } if effect == command.token)
+        }) else {
+            return STALE;
+        };
+        let Job {
+            owner,
+            stage: Stage::Post {
+                started, mutation, ..
+            },
+        } = driver.jobs.swap_remove(index)
+        else {
+            unreachable!()
+        };
+        if !started {
+            self.viewer_write_code(owner, 17);
+            return OK;
+        }
+        let Some(bound) = self
+            .viewer
+            .as_mut()
+            .filter(|bound| bound.id == owner.binding && bound.scope == owner.scope)
+        else {
+            self.viewer_write_code(owner, UNCERTAIN);
+            return OK;
+        };
+        let context = ViewerWriteScope {
+            viewer_id: u128::from(bound.id),
+            viewer: &mut bound.reads,
+            dashboard: DashboardScope {
+                catalog: &self.dashboard,
+                generation: owner.generation,
+            },
+        };
+        let response = u16::try_from(command.code)
+            .ok()
+            .filter(|status| (200..=599).contains(status))
+            .filter(|_| body.len() <= MAX_BODY)
+            .and_then(|status| {
+                super::http::response(
+                    status,
+                    ReadKind::GraphQl,
+                    headers,
+                    body,
+                    self.timeline.0.get(),
+                    command.unix_ms,
+                )
+            })
+            .ok_or(TransportFailure);
+        match mutation {
+            Mutation::File(submission) => {
+                match submission.finish(response, context, &mut self.coordinator) {
+                    FileViewedOutcome::Acknowledged => self.viewer_write_code(owner, 0),
+                    FileViewedOutcome::Rejected(error) => {
+                        self.viewer_write_failure(owner, command, Failed::Rejected(error), false)
+                    }
+                    FileViewedOutcome::Uncertain { command_id } => {
+                        self.viewer_write_uncertain(owner, command_id)
+                    }
+                }
+            }
+            Mutation::Edit(submission) => {
+                let result = submission.finish(
+                    response,
+                    context,
+                    &endpoints(self.port),
+                    &mut self.coordinator,
+                    &callbacks.operation(owner.token),
+                );
+                self.finish(result.invalidated, command, false, Some(callbacks));
+                match result.next {
+                    CommentEditNext::Finished(outcome) => {
+                        self.finish_viewer_edit(owner, command, outcome)
+                    }
+                    CommentEditNext::Readback(readback) => {
+                        self.queue_viewer_write(owner, Stage::Read(Read::EditReadback(readback)))
+                    }
+                }
+            }
+        }
+        OK
+    }
+
+    fn finish_viewer_edit(&mut self, owner: Owner, command: &Command, outcome: CommentEditOutcome) {
+        match outcome {
+            CommentEditOutcome::Confirmed(comment) => {
+                self.viewer_write_comment(owner, comment, true)
+            }
+            CommentEditOutcome::Rejected(error) => {
+                self.viewer_write_failure(owner, command, Failed::Rejected(error), false)
+            }
+            CommentEditOutcome::Uncertain { command_id } => {
+                self.viewer_write_uncertain(owner, command_id)
+            }
+        }
+    }
+
+    fn viewer_write_comment(&mut self, owner: Owner, comment: ViewerComment, submitted: bool) {
+        if let Some(bytes) = codec::comment(&comment) {
+            self.emit_terminal(owner.scope, owner.token, 0, 0, bytes.into());
+        } else {
+            self.viewer_write_code(owner, if submitted { UNCERTAIN } else { 4 });
+        }
+    }
+
+    fn viewer_write_uncertain(&mut self, owner: Owner, command_id: u128) {
+        debug_assert_eq!(owner.command, command_id);
+        self.viewer_write_code(owner, UNCERTAIN);
+    }
+
+    fn viewer_write_code(&mut self, owner: Owner, code: u32) {
+        self.emit_terminal(owner.scope, owner.token, code, 0, Arc::from([]));
+    }
+
+    fn viewer_write_failure(
+        &mut self,
+        owner: Owner,
+        command: &Command,
+        failure: Failed,
+        overflow: bool,
+    ) {
+        let error = match failure {
+            Failed::Code(code) => return self.viewer_write_code(owner, code),
+            Failed::Read(error) => error,
+            Failed::Rejected(ViewerWriteRejection::GraphQlRejected) => {
+                return self.viewer_write_code(owner, 15);
+            }
+            Failed::Rejected(ViewerWriteRejection::HttpStatus(status)) => {
+                ViewerReadError::Read(ReadError::HttpStatus(status))
+            }
+            Failed::Rejected(ViewerWriteRejection::RateLimited(limit)) => {
+                ViewerReadError::Read(ReadError::RateLimited(limit))
+            }
+        };
+        match error {
+            ViewerReadError::Viewer(ViewerError::UnavailableComment) => {
+                self.viewer_write_code(owner, UNAVAILABLE_COMMENT)
+            }
+            error => self.viewer_error(command, owner.scope, owner.token, error, overflow, true),
+        }
+    }
+
+    pub(super) fn cancel_viewer_writes(&mut self, matches: impl Fn(Scope, u64) -> bool) -> bool {
+        let Some(driver) = &mut self.viewer_writes else {
+            return false;
+        };
+        let mut retired = Vec::new();
+        let mut index = 0;
+        while index < driver.jobs.len() {
+            let owner = driver.jobs[index].owner;
+            if matches(owner.scope, owner.token) {
+                retired.push(driver.jobs.swap_remove(index));
+            } else {
+                index += 1;
+            }
+        }
+        let cancelled = !retired.is_empty();
+        for Job { owner, stage } in retired {
+            let started = match stage {
+                Stage::Read(read) => {
+                    let subscription = read.subscription();
+                    if let Some(bound) = self
+                        .viewer
+                        .as_mut()
+                        .filter(|bound| bound.id == owner.binding)
+                    {
+                        bound
+                            .reads
+                            .cancel_conversation(subscription, &mut self.coordinator);
+                    }
+                    let _ = self.coordinator.cancel(subscription);
+                    read.after_start()
+                }
+                Stage::Post {
+                    effect, started, ..
+                } => {
+                    self.wire.borrow_mut().events.push_back(Outgoing(
+                        Event {
+                            scope: owner.scope,
+                            token: effect,
+                            tag: 2,
+                            ..Event::default()
+                        },
+                        Arc::from([]),
+                    ));
+                    started
+                }
+            };
+            self.viewer_write_code(owner, if started { UNCERTAIN } else { 1 });
+        }
+        cancelled
+    }
+
+    pub(super) fn forget_viewer_writes(&mut self, matches: impl Fn(DashboardGeneration) -> bool) {
+        if let Some(driver) = &mut self.viewer_writes
+            && driver
+                .ledger
+                .as_ref()
+                .is_some_and(|(generation, _)| matches(*generation))
+        {
+            driver.ledger = None;
+        }
+    }
+}
+
+fn endpoints(port: Option<u16>) -> ViewerEndpoints {
+    let origin = Origin::new("http", "127.0.0.1", port);
+    ViewerEndpoints {
+        rest_origin: origin.clone(),
+        rest_base_path: String::new(),
+        graphql_origin: origin,
+        graphql_target: "/graphql".into(),
+    }
+}

@@ -60,6 +60,7 @@ actor BackendXPCServiceConnection {
         enabled.remove(.rustActionsLogPreviewFixture)
         enabled.remove(.rustDashboardDetailsFixture)
         enabled.remove(.rustViewerFreshReadsFixture)
+        enabled.remove(.rustViewerWritesFixture)
         enabled.remove(.rustActionsWritesFixture)
 #if RUST_BACKEND_BRIDGE
         if fixtures == [.rustOAuthFixture], let session, await state.prepareRustOAuthFixture(id, session: session) {
@@ -101,6 +102,9 @@ actor BackendXPCServiceConnection {
         if enabled.contains(.rustViewerConversationFixture), enabled.contains(.pullRequests),
            requested.contains(.rustViewerFreshReadsFixture) {
             enabled.insert(.rustViewerFreshReadsFixture)
+            if chosen == 2, requested.contains(.rustViewerWritesFixture) {
+                enabled.insert(.rustViewerWritesFixture)
+            }
         }
 #endif
         guard !closed else { return nil }
@@ -126,6 +130,7 @@ actor BackendXPCServiceConnection {
     var usesRustViewerActionsFixture: Bool { negotiated?.capabilities.contains(.rustViewerActionsFixture) == true }
     var usesRustViewerConversationFixture: Bool { negotiated?.capabilities.contains(.rustViewerConversationFixture) == true }
     var usesRustViewerFreshReadsFixture: Bool { negotiated?.capabilities.contains(.rustViewerFreshReadsFixture) == true }
+    var usesRustViewerWritesFixture: Bool { negotiated?.capabilities.contains(.rustViewerWritesFixture) == true }
     var usesRustActionsWritesFixture: Bool { negotiated?.capabilities.contains(.rustActionsWritesFixture) == true }
     var usesRustActionsLogPreviewFixture: Bool { negotiated?.capabilities.contains(.rustActionsLogPreviewFixture) == true }
 
@@ -178,7 +183,8 @@ actor BackendXPCServiceConnection {
                 dashboardDetails: capabilities.contains(.rustDashboardDetailsFixture),
                 viewerFreshReads: capabilities.contains(.rustViewerFreshReadsFixture),
                 scheduler: capabilities.contains(.rustSchedulerFixture),
-                actionsWrites: capabilities.contains(.rustActionsWritesFixture)
+                actionsWrites: capabilities.contains(.rustActionsWritesFixture),
+                viewerWrites: capabilities.contains(.rustViewerWritesFixture)
             )
         } else {
             outcome = await state.dispatch(request, connection: id)

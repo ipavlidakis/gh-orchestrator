@@ -19,6 +19,7 @@ import rust_backend_viewer_fixture as viewer
 import rust_backend_viewer_actions_fixture as viewer_actions
 import rust_backend_viewer_conversation_fixture as viewer_conversation
 import rust_backend_viewer_fresh_reads_fixture as viewer_fresh_reads
+import rust_backend_viewer_writes_fixture as viewer_writes
 
 USER = b'{"login":"signed-rust-fixture"}'
 ETAG = '"signed-fixture-v1"'
@@ -33,7 +34,7 @@ class Gate:
 
 
 class FixtureServer(ThreadingHTTPServer):
-    def __init__(self, *, fresh_reads=False, actions_write_tests=False):
+    def __init__(self, *, fresh_reads=False, actions_write_tests=False, viewer_write_tests=False):
         super().__init__(("127.0.0.1", 0), Handler)
         self.lock = threading.Lock()
         self.trace = []
@@ -52,6 +53,7 @@ class FixtureServer(ThreadingHTTPServer):
         self.scheduler_traces = {}
         self.fresh_reads = fresh_reads
         self.actions_write_tests = actions_write_tests
+        self.viewer_write_tests = viewer_write_tests
         settings.configure(self)
         viewer.configure(self)
         actions.configure(self)
@@ -61,10 +63,13 @@ class FixtureServer(ThreadingHTTPServer):
         viewer_actions.configure(self)
         viewer_conversation.configure(self)
         viewer_fresh_reads.configure(self)
+        viewer_writes.configure(self)
 
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.server.viewer_write_tests and viewer_writes.control(self, Gate):
+            return
         if self.server.actions_write_tests and (actions_writes.control(self, Gate) or actions_writes.respond(self, b"")):
             return
         if not self.server.fresh_reads and (scheduler.control(self, Gate) or scheduler.respond(self, b"")):
@@ -153,6 +158,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(400)
             return
         body = self.rfile.read(int(length))
+        if self.server.viewer_write_tests and viewer_writes.respond(self, body):
+            return
         if self.server.actions_write_tests and actions_writes.respond(self, body):
             return
         if not self.server.fresh_reads and scheduler.respond(self, body):
@@ -303,11 +310,13 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--viewer-fresh-reads", action="store_true")
-    parser.add_argument("--actions-writes", action="store_true", help="Enable the isolated Actions write corpus")
+    corpus = parser.add_mutually_exclusive_group()
+    corpus.add_argument("--viewer-fresh-reads", action="store_true")
+    corpus.add_argument("--actions-writes", action="store_true", help="Enable the isolated Actions write corpus")
+    corpus.add_argument("--viewer-writes", action="store_true", help="Enable the isolated viewer write corpus")
     args = parser.parse_args()
-    if args.actions_writes and args.viewer_fresh_reads:
-        parser.error("Select one isolated fixture corpus")
-    with FixtureServer(fresh_reads=args.viewer_fresh_reads, actions_write_tests=args.actions_writes) as server:
+    with FixtureServer(
+        fresh_reads=args.viewer_fresh_reads, actions_write_tests=args.actions_writes, viewer_write_tests=args.viewer_writes
+    ) as server:
         print(f"http://127.0.0.1:{server.server_port}", flush=True)
         server.serve_forever()

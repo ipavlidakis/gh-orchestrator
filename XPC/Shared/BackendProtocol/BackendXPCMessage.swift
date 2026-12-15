@@ -6,12 +6,15 @@ enum BackendXPCCapability: String, Codable, Hashable, Sendable, CaseIterable {
     case rustViewerActionsFixture, rustActionsLogPreviewFixture, rustViewerConversationFixture
     case rustDashboardDetailsFixture, rustSchedulerFixture, rustViewerFreshReadsFixture, rustActionsWritesFixture
 
+    case rustViewerWritesFixture
+
     static let rustFixtures: Set<Self> = [
         .rustFixture, .rustOAuthFixture, .rustDashboardFixture, .rustSettingsFixture, .rustViewerFilesFixture,
         .rustDashboardActionsFixture, .rustViewerActionsFixture, .rustViewerConversationFixture, .rustSchedulerFixture
     ]
     static let ordinary = Set(allCases).subtracting(rustFixtures).subtracting([
-        .rustActionsLogPreviewFixture, .rustDashboardDetailsFixture, .rustViewerFreshReadsFixture, .rustActionsWritesFixture
+        .rustActionsLogPreviewFixture, .rustDashboardDetailsFixture, .rustViewerFreshReadsFixture, .rustActionsWritesFixture,
+        .rustViewerWritesFixture
     ])
 }
 
