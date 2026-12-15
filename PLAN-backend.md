@@ -816,10 +816,10 @@ Tuist generation and strict signature verification of the signed Debug app passe
 ### #104 Verify PR text and description checkbox edits offline
 
 - owner: `ipavlidakis-bot`
-- status: `in_progress`
+- status: `done`
 - base: `5044e3a7e1e3999d377cabbfb64f604e3bb5b5fb` / `724fe077138c52fadf8aed3a75b53963224ac283`.
 - scope: `setDescriptionTask` and `updateText` use the exact private Swift `pullRequestWritePreflight` summary without publishing it as a Conversation read. Require GitHub's fresh edit capability and node before checking the bytewise baseline or the already-applied result. For a checkbox, accept the marker's UTF-16 offset in the supplied baseline and preserve every other byte. Match Swift's list markers, block quotes, fenced code, HTML comments and HTML input guard. Return the typed Markdown and HTML payload from the one scoped mutation. On ambiguity, return the original command's uncertainty and let the existing frontend keep its draft and revalidate summary and listing.
-- verification: Pin the write preflight and both exact POSTs. Test Unicode and CRLF offsets, quoted and fenced tasks, hidden comments and HTML input, permission and no-op order, empty titles, missing HTML, stale bytewise title/body, exact result identity and no automatic readback or replay. Run both frozen, offline Rust 1.91.1 core profiles on a short compiler slot.
+- verification: Rust 1.91.1 debug and release each passed 282 core cases with `--frozen --offline --jobs 1` on `498e150d7012706d8997133120bcb5e3edb1d0ac` / `45a54c9fd08da219f4973ac382fa43cef5fadeb9`. All [seven new cases](Packages/RustGitHubCore/tests/viewer_writes/text.rs) and 33 viewer-write cases passed. The fixtures pin the exact summary and mutation bodies, Unicode and CRLF offsets, Markdown eligibility, fresh permission and no-op order, bytewise baselines, required HTML, typed denial, and uncertainty without further HTTP or replay. Scoped formatting and whitespace passed. AI Butler run `other-3100259dc354515f` retains `viewer-text-*` logs and request digests. The lane ran 19:52:56–19:54:04 UTC and was released process-clear at 19:54:12 UTC.
 - signed dependency: Exercise the existing summary and listing invalidation in both engines after the viewer bridge handoff. Preserve drafts and original command identity when the peer or credential lease retires.
 
 ### #42 Centralize the in-process Swift session and request policy
