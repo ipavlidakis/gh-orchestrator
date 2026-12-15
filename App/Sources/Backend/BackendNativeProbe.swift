@@ -84,8 +84,12 @@ final class BackendNativeProbe {
                 return backend
             },
             applicationIconController: applicationIconController, startAtLoginController: LoginItems(),
-            notificationDelivery: NotificationDelivery(), startsAutomaticUpdateChecks: false,
-            gitHubTransport: BackendNativeProbeHTTPTransport(appEndpoint: endpoint), credentialStore: Credentials(),
+            notificationDelivery: NotificationDelivery(), softwareUpdateInstaller: ProbeUpdateInstaller(),
+            startsAutomaticUpdateChecks: false,
+            gitHubTransport: BackendNativeProbeHTTPTransport(
+                appEndpoint: endpoint,
+                publicReleasePath: "/repos/\(AppMetadata.releaseRepositoryOwner)/\(AppMetadata.releaseRepositoryName)/releases/latest"
+            ), credentialStore: Credentials(),
             gitHubConfiguration: BundleGitHubOAuthConfigurationProvider(
                 environment: ["GH_ORCHESTRATOR_GITHUB_CLIENT_ID": "fixture-oauth-client"]
             ),
@@ -198,6 +202,17 @@ final class BackendNativeProbe {
             BackendNativeProbeEvents.emit("useful", scenario: command, fields: fields)
         case "status":
             fields = try await peerFields()
+        case "updater":
+            await controller.softwareUpdateModel.checkForUpdatesNow()
+            switch controller.softwareUpdateModel.state {
+            case .updateAvailable(let update):
+                fields = ["result": "available", "version": update.version, "asset": update.downloadAsset.name,
+                          "checksum": update.checksumAsset.name]
+            case .failed:
+                fields = ["result": "failed"]
+            default:
+                throw Failure.invalidInputs
+            }
         case "signOut":
             controller.authController.signOut()
             try await wait { controller.authController.state == .signedOut && self.rows(in: controller).isEmpty }
@@ -400,6 +415,10 @@ final class BackendNativeProbe {
         let registrationStatus: StartAtLoginRegistrationStatus = .disabled
         func setStartAtLoginEnabled(_: Bool) throws {}
         func openSystemSettingsLoginItems() {}
+    }
+
+    private struct ProbeUpdateInstaller: SoftwareUpdateInstalling {
+        func install(_ update: SoftwareUpdate) async throws { throw Failure.invalidInputs }
     }
 
     private final class NotificationDelivery: LocalNotificationDelivering {

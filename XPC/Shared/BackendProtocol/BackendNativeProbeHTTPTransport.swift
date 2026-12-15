@@ -17,11 +17,20 @@ struct BackendNativeProbeHTTPTransport: GitHubHTTPTransport {
     }
 #else
     private let appEndpoint: URL?
+#if BACKEND_NATIVE_PROBE
+    private let publicReleasePath: String?
 
+    init(appEndpoint: URL? = nil, publicReleasePath: String? = nil) {
+        self.appEndpoint = appEndpoint
+        self.publicReleasePath = publicReleasePath
+        session = Self.makeSession()
+    }
+#else
     init(appEndpoint: URL? = nil) {
         self.appEndpoint = appEndpoint
         session = Self.makeSession()
     }
+#endif
 #endif
 
     private static func makeSession() -> URLSession {
@@ -55,10 +64,22 @@ struct BackendNativeProbeHTTPTransport: GitHubHTTPTransport {
         guard let endpoint, var target = Self.endpoint(endpoint),
               let original = request.url.flatMap({ URLComponents(url: $0, resolvingAgainstBaseURL: false) }),
               original.scheme == "https", original.host == "api.github.com", original.port == nil,
-              original.user == nil, original.password == nil, original.fragment == nil,
-              request.value(forHTTPHeaderField: "Authorization") == Self.authorization else {
+              original.user == nil, original.password == nil, original.fragment == nil else {
             throw URLError(.unsupportedURL)
         }
+        let authorization = request.value(forHTTPHeaderField: "Authorization")
+#if BACKEND_NATIVE_PROBE
+        if appEndpoint != nil, original.percentEncodedPath == publicReleasePath {
+            guard authorization == nil, request.value(forHTTPHeaderField: "Cookie") == nil,
+                  request.httpMethod == "GET", request.httpBody == nil, original.query == nil else {
+                throw URLError(.unsupportedURL)
+            }
+        } else {
+            guard authorization == Self.authorization else { throw URLError(.unsupportedURL) }
+        }
+#else
+        guard authorization == Self.authorization else { throw URLError(.unsupportedURL) }
+#endif
         target.percentEncodedPath = original.percentEncodedPath
         target.percentEncodedQuery = original.percentEncodedQuery
         guard let url = target.url else { throw URLError(.unsupportedURL) }
