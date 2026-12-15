@@ -530,6 +530,15 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - build: Rust 1.91.1 passed 113 core and 18 bridge cases in each profile. Tuist generation, the Developer ID Release arm64 build, six signed hosted fixture suites and 20 signing-denial specimens passed on macOS 27.2.1. Strict deep signature verification passed. Both app and helper report macOS 15.0 deployment targets. The universal Rust archive SHA-256 is `9573c8be672a8517597f979d5ce0ceb49b5127aae705c1665870fe97a27e02c8`. AI Butler run `other-690d8d8a81e6d0bd`, results `rust-bridge.CZGDjIZz`, retains the signed traffic and test results. The Mini lane ran 17:30:44–17:34:50 UTC.
 - handoff: Keep #100 open for the remaining typed viewer reads, permissions and production routing. This slice verified the selected line through signed IPC and patch decoding. The visible renderer marker and macOS 15 runtime remain separate verification gates.
 
+### #100 Read viewer Checks and issue the offline Actions occurrence
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- base: `1fd8bfbcf5ddb653d9df85e482dc9441744199c2` (tree `b49dcadde6d6021dcca1e89ca566ac9216e98c49`)
+- scope: An explicit Checks request goes through the viewer's existing authenticated coordinator lease. It preserves the Swift page shape, check-run and legacy status metadata, and the optional PR-scoped Actions occurrence. The occurrence uses the normalized GitHub head and an absent base, since Swift's Checks query returns only the head. Repository permission comes from the separate #101 Actions access read.
+- verification: Pinned Rust 1.91.1 passed rustfmt and 155 core plus 18 bridge cases in each frozen, offline profile on source `d90fd01d0a4dbcb6fc402f0e0998ac4e5475f391` (tree `5a0c94999917304548f9fefbf4609ac16fe122f4`). Four [Checks fixtures](Packages/RustGitHubCore/tests/viewer/checks.rs) cover exact first and continuation POST bodies, independent lazy admission, mixed check types, malformed or missing data, cancellation and lease replacement. The actual Actions reader verifies separate permission, followed by rejection of a held result for a retired occurrence with zero follow-on HTTP. AI Butler run `other-690d8d8a81e6d0bd` retains `viewer-checks-*` logs and source pin. The Mini lane ran 17:44:11–17:45:52 UTC.
+- handoff: Signed dispatch selects the issuing viewer under the original physical peer, rechecks generation and read lease, and cancels outstanding subscribers before retiring that viewer. Map a changed continuation head to the first-page restart used by Swift. Signed Checks traffic, remaining typed reads and permissions, the renderer and production routing remain under #100.
+
 ### #81 Profile the first visible selected patch
 
 - owner: `ipavlidakis-bot`

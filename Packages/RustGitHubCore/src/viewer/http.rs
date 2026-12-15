@@ -13,7 +13,7 @@ const GRAPHQL_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 const PATCH_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
 
 /// Configured endpoints split into the representation used by the read coordinator.
-pub struct ViewerFilesEndpoints {
+pub struct ViewerEndpoints {
     pub rest_origin: Origin,
     /// The encoded base path, starting with a slash when nonempty.
     pub rest_base_path: String,
@@ -21,6 +21,8 @@ pub struct ViewerFilesEndpoints {
     /// The complete encoded GraphQL path and query for the configured endpoint.
     pub graphql_target: String,
 }
+
+pub type ViewerFilesEndpoints = ViewerEndpoints;
 
 /// A subscriber paired with its original viewer request for reply correlation.
 #[derive(Debug)]
@@ -36,9 +38,9 @@ impl ViewerFilesSubscription {
     }
 }
 
-/// A Files read that could not publish a result.
+/// A viewer read that could not publish a result.
 #[derive(Debug, Eq, PartialEq)]
-pub enum ViewerFilesError {
+pub enum ViewerReadError {
     Viewer(ViewerError),
     Read(ReadError),
     Json(json::Error),
@@ -48,7 +50,9 @@ pub enum ViewerFilesError {
     MissingPullRequest,
 }
 
-impl From<ViewerError> for ViewerFilesError {
+pub type ViewerFilesError = ViewerReadError;
+
+impl From<ViewerError> for ViewerReadError {
     fn from(error: ViewerError) -> Self {
         Self::Viewer(error)
     }
@@ -133,15 +137,34 @@ impl ViewerReads {
     }
 }
 
-impl ViewerFilesEndpoints {
+impl ViewerEndpoints {
     fn request(
         &self,
         address: &DashboardAddress,
         read: &ViewerRead,
     ) -> Result<ReadRequest, ViewerError> {
         let request = match read {
-            ViewerRead::Files { after } => self.graphql(address, after.as_deref(), true),
-            ViewerRead::DiffRevision => self.graphql(address, None, false),
+            ViewerRead::Files { after } => self.graphql(
+                address,
+                after.as_deref(),
+                "pullRequestDiffCatalog",
+                &format!(
+                    "id baseRefOid headRefOid changedFiles
+\
+                 files(first: {FILE_PAGE_SIZE}, after: $after) {{
+  \
+                 pageInfo {{ hasNextPage endCursor }}
+  \
+                 nodes {{ path additions deletions changeType viewerViewedState }}
+}}"
+                ),
+            ),
+            ViewerRead::DiffRevision => self.graphql(
+                address,
+                None,
+                "pullRequestDiffRevision",
+                "id baseRefOid headRefOid",
+            ),
             ViewerRead::PatchPage { number } => ReadRequest::new(
                 self.rest_origin.clone(),
                 format!(
@@ -154,35 +177,24 @@ impl ViewerFilesEndpoints {
                 "pullRequestDiffPatches",
                 ReadKind::Rest,
                 None,
-            ),
+            )
+            .with_header("accept", "application/json"),
             ViewerRead::Conversation => return Err(ViewerError::UnexpectedReply),
         };
-        Ok(request.with_header("accept", "application/json"))
+        Ok(request)
     }
 
-    fn graphql(
+    pub(super) fn graphql(
         &self,
         address: &DashboardAddress,
         after: Option<&str>,
-        catalog: bool,
+        operation: &'static str,
+        fields: &str,
     ) -> ReadRequest {
-        let (operation, cursor, fields) = if catalog {
-            (
-                "pullRequestDiffCatalog",
-                ", $after: String",
-                format!(
-                    "id baseRefOid headRefOid changedFiles\n\
-                 files(first: {FILE_PAGE_SIZE}, after: $after) {{\n  \
-                 pageInfo {{ hasNextPage endCursor }}\n  \
-                 nodes {{ path additions deletions changeType viewerViewedState }}\n}}"
-                ),
-            )
+        let cursor = if fields.contains("$after") {
+            ", $after: String"
         } else {
-            (
-                "pullRequestDiffRevision",
-                "",
-                "id baseRefOid headRefOid".into(),
-            )
+            ""
         };
         let query = format!(
             "query PRViewer($owner: String!, $name: String!, $number: Int!{cursor}) {{\n  \
@@ -213,6 +225,7 @@ impl ViewerFilesEndpoints {
             Some(body.into_bytes()),
         )
         .with_header("content-type", "application/json")
+        .with_header("accept", "application/json")
     }
 }
 
@@ -280,7 +293,7 @@ fn revision(value: &Value) -> Result<DiffRevision, ViewerFilesError> {
     })
 }
 
-fn pull_request<T>(
+pub(super) fn pull_request<T>(
     bytes: &[u8],
     decode: impl FnOnce(&Value) -> Result<T, ViewerFilesError>,
 ) -> Result<T, ViewerFilesError> {
@@ -308,7 +321,7 @@ fn pull_request<T>(
     decode(pr)
 }
 
-fn field<'a, T>(
+pub(super) fn field<'a, T>(
     object: &'a Value,
     name: &'static str,
     decode: impl FnOnce(&'a Value) -> Option<T>,
@@ -319,7 +332,7 @@ fn field<'a, T>(
         .ok_or(ViewerFilesError::InvalidField(name))
 }
 
-fn optional<'a, T>(
+pub(super) fn optional<'a, T>(
     object: &'a Value,
     name: &'static str,
     decode: impl FnOnce(&'a Value) -> Option<T>,
@@ -332,10 +345,10 @@ fn optional<'a, T>(
     }
 }
 
-fn object(value: &Value) -> Option<&Value> {
+pub(super) fn object(value: &Value) -> Option<&Value> {
     value.as_object().map(|_| value)
 }
 
-fn string(value: &Value) -> Option<String> {
+pub(super) fn string(value: &Value) -> Option<String> {
     value.as_str().map(str::to_owned)
 }

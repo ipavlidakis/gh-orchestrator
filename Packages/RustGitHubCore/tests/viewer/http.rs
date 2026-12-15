@@ -3,6 +3,9 @@ use gh_rust_github_core::json::ErrorKind;
 use std::cell::RefCell;
 use std::rc::Rc;
 
+#[path = "checks.rs"]
+mod checks;
+
 const CATALOG_FIRST: &[u8] = include_bytes!("../fixtures/viewer/catalog-first.request.json");
 const CATALOG_NEXT: &[u8] = include_bytes!("../fixtures/viewer/catalog-next.request.json");
 const OPAQUE_CURSOR: &[u8] =
