@@ -54,7 +54,7 @@ class Step:
     validator: str | None = None
     etag: str | None = None
     hold: bool = False
-    truncate: bool = False
+    drop_response: bool = False
 
     @property
     def accept(self):
@@ -102,7 +102,7 @@ SCENARIOS = {
     "accepted-lost-ipc": DISPLAY + (permission(), CURRENT, FAILED),
     "uncertain-upstream": (
         run_read("display-run", etag=ETAG), permission("display-permission"), permission(), CURRENT,
-        Step("rerun-failed-jobs", "POST", FAILED_POST, status=201, truncate=True),
+        Step("rerun-failed-jobs", "POST", FAILED_POST, status=201, drop_response=True),
         run_read("confirmation-run", attempt=4),
     ),
     "uncertain-throttled-confirmation": DISPLAY + (
@@ -164,15 +164,17 @@ def respond(handler, body):
         if valid:
             server.actions_writes_index += 1
         status = step.status if valid else 400
+        drop_response = valid and step.drop_response
+        mutation_applied = valid and handler.path in (JOB_POST, FAILED_POST) and status == 201
         response = step.response if valid else b""
         trace = {
             "operation": step.operation if valid else "unexpected",
-            "method": handler.command, "target": handler.path, "status": status,
+            "method": handler.command, "target": handler.path, "status": None if drop_response else status,
             "requestSHA256": hashlib.sha256(body).hexdigest(),
             "responseSHA256": hashlib.sha256(response).hexdigest(), "bytes": len(response),
             "validator": handler.headers.get("If-None-Match") or handler.headers.get("If-Modified-Since"),
             "accept": handler.headers.get("Accept"),
-            "truncated": bool(valid and step.truncate),
+            "mutationApplied": mutation_applied,
         }
         server.actions_writes_trace.append(trace)
         gate = server.actions_writes_gate if valid and step.hold else None
@@ -183,13 +185,8 @@ def respond(handler, body):
             if not gate.released.wait(10):
                 handler.reply(408)
                 return True
-        if valid and step.truncate:
-            # GitHub sent a success status, but the client cannot consume a
-            # complete response. Close without the promised byte.
-            handler.send_response(status)
-            handler.send_header("Content-Length", "1")
-            handler.send_header("Connection", "close")
-            handler.end_headers()
+        if drop_response:
+            # The synthetic upstream applied the fully read POST and lost its reply.
             handler.close_connection = True
         else:
             headers = {"Cache-Control": "no-store"}
@@ -239,11 +236,17 @@ def self_test():
                 if step.request:
                     assert respond(handler, step.request + b" ")
                     assert server.actions_writes_trace.pop()["status"] == 400
+                handler.reply.reset_mock()
                 assert respond(handler, step.request)
-            assert server.actions_writes_trace[-1]["status"] == step.status
+            assert server.actions_writes_trace[-1]["status"] == (None if step.drop_response else step.status)
             assert server.actions_writes_trace[-1]["responseSHA256"] == hashlib.sha256(step.response).hexdigest()
-            if step.truncate:
+            if step.drop_response:
+                assert server.actions_writes_trace[-1]["mutationApplied"] is True
                 assert handler.close_connection is True
+                handler.reply.assert_not_called()
+                handler.send_response.assert_not_called()
+                handler.send_header.assert_not_called()
+                handler.end_headers.assert_not_called()
             total += 1
         handler.path, handler.command = "/repos/fixture/project/actions/jobs/52/logs", "GET"
         assert not respond(handler, b"")

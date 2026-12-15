@@ -132,7 +132,7 @@ struct BundledRustActionsWriteFixtureTests {
         try await assertUnconfirmed(reconnect, reference: reference, selection: uncertain, command: uncertainID)
         try await fixture.check([
             "display-run", "display-permission", "fresh-permission", "current-run", "rerun-failed-jobs", "confirmation-run"
-        ], mutations: [Self.failed], truncated: true)
+        ], mutations: [Self.failed], lostMutationReply: true)
 
         try await fixture.begin("uncertain-throttled-confirmation")
         let throttled = try await reconnect.details(reference)
@@ -341,11 +341,11 @@ struct BundledRustActionsWriteFixtureTests {
             let operation: String
             let method: String
             let target: String
-            let status: Int
+            let status: Int?
             let validator: String?
             let requestSHA256: String
             let responseSHA256: String
-            let truncated: Bool
+            let mutationApplied: Bool
         }
 
         func begin(_ name: String) async throws { try await control("begin/" + name) }
@@ -378,7 +378,7 @@ struct BundledRustActionsWriteFixtureTests {
             return try JSONDecoder().decode([UserCall].self, from: data)
         }
 
-        func check(_ operations: [String], mutations: [String], truncated: Bool = false) async throws {
+        func check(_ operations: [String], mutations: [String], lostMutationReply: Bool = false) async throws {
             let calls = try await trace()
             #expect(calls.map(\.operation) == operations)
             #expect(calls.filter { $0.method == "POST" && $0.target != "/graphql" }.map(\.target) == mutations)
@@ -388,7 +388,9 @@ struct BundledRustActionsWriteFixtureTests {
             #expect(calls.filter { $0.target == "/graphql" }.allSatisfy { $0.requestSHA256 == permissionHash })
             let newerRunHash = "d3527b6b6457d9a6a123bee4b217822239b10ba73d0a3e28a6e9c16d2c3e3dd2"
             #expect(calls.filter { $0.operation == "confirmation-run" }.allSatisfy { $0.responseSHA256 == newerRunHash })
-            #expect(calls.contains { $0.truncated } == truncated)
+            let lost = calls.filter { $0.status == nil }
+            #expect(lost.count == (lostMutationReply ? 1 : 0))
+            #expect(lost.allSatisfy { $0.mutationApplied && $0.method == "POST" && $0.target == BundledRustActionsWriteFixtureTests.failed })
             #expect(calls.filter { $0.operation == "confirmation-throttled" }.allSatisfy { $0.status == 429 })
         }
     }
