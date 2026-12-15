@@ -2,6 +2,7 @@
 
 mod comment;
 mod comment_create;
+mod conversation;
 mod lifecycle;
 mod merge;
 mod reviewers;
@@ -17,6 +18,11 @@ pub use comment_create::{
     CommentConfirmation, CommentConfirmationAdmission, CommentConfirmationRead,
     CommentCreateCommand, CommentCreateFailure, CommentCreateOutcome, CommentCreateSubmission,
     CommentCreateTarget,
+};
+pub use conversation::{
+    ConversationAction, ConversationCommand, ConversationFailure, ConversationOutcome,
+    ConversationSubmission, ConversationUpdate, DeleteCommentAdmission, DeleteCommentCommand,
+    DeleteCommentPreflight, ReactionUpdate, ThreadResolutionUpdate,
 };
 pub use lifecycle::{
     LifecycleAction, LifecycleAdmission, LifecycleCommand, LifecycleDispatch, LifecycleFailure,

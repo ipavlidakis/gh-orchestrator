@@ -1,0 +1,1 @@
+{"query":"mutation PRReaction($id: ID!, $content: ReactionContent!) {\n  action: addReaction(input: {subjectId: $id, content: $content}) {\n    subject { id viewerCanReact reactionGroups { content viewerHasReacted reactors { totalCount } } }\n  }\n}","variables":{"content":"HEART","id":"R1"}}

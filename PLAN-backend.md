@@ -910,6 +910,15 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - verification: Rust 1.91.1 debug and release each passed 293 core cases with `--frozen --offline --jobs 1` on `ba4d56289df2084b71997242f52e8945463282a4` / `ac8e6c68fb3747a9c613a64f1de45873299b58ff`. All [six new cases](Packages/RustGitHubCore/tests/viewer_writes/comment_create.rs) and 44 viewer-write cases passed. The fixtures pin the two mutations and both bounded reads, targeted invalidation, typed results, canonical known IDs, the inclusive one-second boundary, zero or multiple matches, one POST without preflight, and stale viewer and lease rejection. Scoped formatting and whitespace passed. AI Butler run `other-3100259dc354515f` retains `viewer-comment-create-*` logs and request digests. The lane ran 20:15:11–20:16:21 UTC and was released process-clear at 20:16:32 UTC.
 - signed dependency: Exercise the existing composer and explicit confirmation in Rust and Swift on a synthetic lost reply. Verify the app retains the draft until one matching comment is observed and that helper or account replacement cannot replay the write.
 
+### #104 Verify conversation deletion, resolution and reactions offline
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- base: `605c1b7a8b2c4a6da8beae3005bf30f9621caef4` / `8956b14a19fc4d5c4e8983d8ee127d17dbd8e3d0`.
+- scope: Delete an issued issue or review comment after the exact fresh permission query confirms its node, kind, viewer authorship and delete capability. Require the exact client mutation UUID in the acknowledgement. Resolve or reopen an issued thread and add or remove a reaction on an issued PR, review or comment using the existing direct mutation traffic. Require the original typed result and keep each command bound to its viewer, checkpoint and credential. An ambiguous reply completes as uncertain without another request or replay.
+- verification: Rust 1.91.1 debug and release each passed 300 core cases with `--frozen --offline --jobs 1` on `1311551c9c49453566f00c0aee44ee12afe7389c` / `45edad1d89ad210146a2caf23a597943fec62208`. All [seven new cases](Packages/RustGitHubCore/tests/viewer_writes/conversation.rs) and 51 viewer-write cases passed. The fixtures pin the permission and mutation bodies, original issued subject, action-specific result, exact UUID echo, targeted cancellation, stale viewer, and uncertainty without another request or replay. Scoped formatting and whitespace passed. AI Butler run `other-3100259dc354515f` retains `viewer-conversation-actions-*` logs and request digests. The lane ran 20:27:27–20:28:38 UTC and was released process-clear at 20:28:52 UTC.
+- signed dependency: Exercise the original subject and its existing activity, thread, replies or listing revalidation through both signed engines after the viewer bridge handoff.
+
 ### #42 Centralize the in-process Swift session and request policy
 
 - owner: `ipavlidakis-bot`

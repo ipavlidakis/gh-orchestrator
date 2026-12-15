@@ -1,0 +1,1 @@
+{"query":"mutation PRDeleteComment($id: ID!, $token: String!) {\n  action: deletePullRequestReviewComment(input: {id: $id, clientMutationId: $token}) { clientMutationId }\n}","variables":{"id":"RC1","token":"70D2A0DD-8BCD-4F9B-8F39-AABBCCDDEEFF"}}

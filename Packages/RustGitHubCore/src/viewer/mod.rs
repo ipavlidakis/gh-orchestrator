@@ -23,6 +23,7 @@ pub use conversation::{
     ViewerReactionContent, ViewerReviewComment, ViewerReviewRequest, ViewerReviewThread,
     ViewerReviewer, ViewerSummary, ViewerThreadReference,
 };
+pub(crate) use conversation::{ViewerConversationSubject, decode_reactions};
 pub use files::{ChangedFile, FILE_LIMIT, FILE_PAGE_SIZE, FileCatalog, FileCatalogPage};
 pub use http::{
     ViewerEndpoints, ViewerFilesEndpoints, ViewerFilesError, ViewerFilesSubscription,

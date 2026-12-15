@@ -22,6 +22,19 @@ pub enum ViewerReactionContent {
 }
 
 impl ViewerReactionContent {
+    pub(crate) fn github_name(self) -> &'static str {
+        match self {
+            Self::ThumbsUp => "THUMBS_UP",
+            Self::ThumbsDown => "THUMBS_DOWN",
+            Self::Laugh => "LAUGH",
+            Self::Hooray => "HOORAY",
+            Self::Confused => "CONFUSED",
+            Self::Heart => "HEART",
+            Self::Rocket => "ROCKET",
+            Self::Eyes => "EYES",
+        }
+    }
+
     fn decode(value: &Value) -> Option<Self> {
         match value.as_str()? {
             "THUMBS_UP" => Some(Self::ThumbsUp),
@@ -37,7 +50,7 @@ impl ViewerReactionContent {
     }
 }
 
-pub(super) fn decode_reactions(
+pub(crate) fn decode_reactions(
     node: &Value,
 ) -> Result<Option<Vec<ViewerReaction>>, ViewerReadError> {
     optional(node, "reactionGroups", Value::as_array)?
