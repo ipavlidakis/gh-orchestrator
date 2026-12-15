@@ -7,6 +7,40 @@ import XCTest
 
 @MainActor
 final class DashboardRenderingTests: XCTestCase {
+    func testServiceRecoveryShowsLocalProgressGuidanceAndTheLatestRows() async throws {
+        let waiting = try await renderDashboard(
+            conclusion: "success", scheme: .light, serviceConnection: .connecting
+        )
+        let waitingText = try renderedText(waiting)
+        XCTAssertTrue(waitingText.contains("connecting to the github service"), waitingText)
+        XCTAssertFalse(waitingText.contains("improve dashboard readability"), waitingText)
+
+        let recovering = try await renderDashboard(
+            conclusion: "success", scheme: .light, serviceConnection: .reconnecting
+        )
+        let recoveringText = try renderedText(recovering)
+        XCTAssertTrue(recoveringText.contains("reconnecting to the github service"), recoveringText)
+        XCTAssertTrue(recoveringText.contains("quit and reopen"), recoveringText)
+        XCTAssertTrue(recoveringText.contains("improve dashboard readability"), recoveringText)
+        XCTAssertTrue(recoveringText.contains("updated 1 h ago") || recoveringText.contains("updated 1h ago"), recoveringText)
+        XCTAssertFalse(recoveringText.contains("after github allows requests"), recoveringText)
+
+        let failed = try await renderDashboard(
+            conclusion: "success", scheme: .light, serviceConnection: .connecting,
+            failure: BackendXPCFailure.unavailable.localizedDescription
+        )
+        let failedText = try renderedText(failed)
+        XCTAssertTrue(failedText.contains("refresh failed"), failedText)
+        XCTAssertTrue(failedText.contains("could not complete this request"), failedText)
+        XCTAssertFalse(failedText.contains("connecting to the github service"), failedText)
+    }
+
+    private func renderedText(_ bitmap: NSBitmapImageRep) throws -> String {
+        let request = VNRecognizeTextRequest()
+        try VNImageRequestHandler(cgImage: XCTUnwrap(bitmap.cgImage), options: [:]).perform([request])
+        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ").lowercased()
+    }
+
     func testConflictBadgesAndReadySummaryInBothAppearances() async throws {
         for scheme in [ColorScheme.light, .dark] {
             for (state, label) in [(MergeableState.conflicting, "Conflicts"), (.mergeable, "No conflicts"), (.unknown, "Checking conflicts")] {
@@ -59,15 +93,19 @@ final class DashboardRenderingTests: XCTestCase {
         conclusion: String,
         scheme: ColorScheme,
         mergeable: MergeableState = .mergeable,
-        verdict: CheckRollupState = .passing
+        verdict: CheckRollupState = .passing,
+        serviceConnection: DashboardRefreshScheduler.ServiceConnection? = nil,
+        failure: String? = nil
     ) async throws -> NSBitmapImageRep {
         let storageURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let store = SettingsStore(storageURL: storageURL)
         defer { try? FileManager.default.removeItem(at: storageURL) }
         let repository = ObservedRepository(owner: "example", name: "repo")
         store.settings.observedRepositories = [repository]
-        let model = MenuBarDashboardModel(settingsStore: store, dataSource: MockDashboardDataSource(sections: []))
-        model.authenticationState = .authenticated(username: "example")
+        let driver = DashboardUpdateFixture()
+        let model = MenuBarDashboardModel(
+            settingsStore: store, refreshScheduler: driver, authenticationState: .authenticated(username: "example")
+        )
         let url = URL(string: "https://github.com/example/repo/pull/1")!
         let pullRequest = PullRequestItem(
             repository: repository,
@@ -88,6 +126,13 @@ final class DashboardRenderingTests: XCTestCase {
             )]
         )
         model.state = .loaded([RepositorySection(repository: repository, pullRequests: [pullRequest])])
+        if let serviceConnection {
+            model.lastRefreshedAt = Date().addingTimeInterval(-3_600)
+            driver.onUpdate?(.serviceConnection(serviceConnection))
+        }
+        if let failure {
+            driver.onUpdate?(.failed(failure))
+        }
         if verdict != .unavailable {
             model.expandedChecksPullRequestIDs = [pullRequest.id]
         }

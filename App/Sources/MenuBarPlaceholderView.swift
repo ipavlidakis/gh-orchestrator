@@ -128,10 +128,11 @@ struct MenuBarPlaceholderView: View {
 
                 Spacer(minLength: 4)
 
-                if model.isRefreshing {
+                if model.isRefreshing || model.serviceConnection?.isWaiting == true {
                     ProgressView()
                         .controlSize(.small)
                         .scaleEffect(0.8)
+                        .accessibilityLabel(model.serviceConnection?.title ?? "Updating pull requests")
                 }
 
                 if showsDashboardFilters {
@@ -358,11 +359,21 @@ struct MenuBarPlaceholderView: View {
     @ViewBuilder
     private var content: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if showsRefreshWarning, let message = model.refreshWarningMessage {
-                RefreshWarningBanner(message: "Showing the last loaded dashboard state. \(message)")
+            if let connection = model.serviceConnection {
+                if showsRefreshWarning {
+                    if let guidance = connection.guidance {
+                        RefreshWarningBanner(title: connection.title, message: guidance)
+                    }
+                    contentBody
+                } else {
+                    StateMessageView(title: connection.title, message: connection.guidance)
+                }
+            } else {
+                if showsRefreshWarning, let message = model.refreshWarningMessage {
+                    RefreshWarningBanner(message: "Showing the last loaded dashboard state. \(message)")
+                }
+                contentBody
             }
-            
-            contentBody
         }
     }
     
@@ -451,6 +462,7 @@ struct MenuBarPlaceholderView: View {
 }
 
 private struct RefreshWarningBanner: View {
+    var title = "Refresh failed"
     let message: String
     
     var body: some View {
@@ -461,7 +473,7 @@ private struct RefreshWarningBanner: View {
                 .padding(.top, 1)
             
             VStack(alignment: .leading, spacing: 2) {
-                Text("Refresh failed")
+                Text(title)
                     .font(.caption.weight(.semibold))
                 
                 Text(message)
@@ -1408,17 +1420,19 @@ private struct ExpandedUnresolvedCommentsView: View {
 
 private struct StateMessageView: View {
     let title: String
-    let message: String
+    let message: String?
     
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
                 .font(.subheadline.weight(.semibold))
             
-            Text(message)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            if let message {
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 6)

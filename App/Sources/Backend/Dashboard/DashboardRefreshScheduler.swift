@@ -5,7 +5,32 @@ import Synchronization
 /// Schedules collapsed reads for one dashboard and publishes only the current listing.
 @MainActor
 final class DashboardRefreshScheduler: DashboardRefreshDriving {
+    enum ServiceConnection: Equatable {
+        case connecting
+        case reconnecting
+        case incompatibleVersion
+
+        var isWaiting: Bool { self != .incompatibleVersion }
+
+        var title: String {
+            switch self {
+            case .connecting: "Connecting to the GitHub service"
+            case .reconnecting: "Reconnecting to the GitHub service"
+            case .incompatibleVersion: "Incompatible GitHub service"
+            }
+        }
+
+        var guidance: String? {
+            switch self {
+            case .connecting: nil
+            case .reconnecting: "Use Refresh to try again. If the service stays unavailable, quit and reopen GHOrchestrator."
+            case .incompatibleVersion: "Quit and reopen GHOrchestrator."
+            }
+        }
+    }
+
     enum Update {
+        case serviceConnection(ServiceConnection?)
         case loading
         case loaded(DashboardRefreshResult, scope: PullRequestScope)
         case failed(String)

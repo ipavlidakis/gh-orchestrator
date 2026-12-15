@@ -74,6 +74,7 @@ final class MenuBarDashboardModel {
     var retryErrorMessagesByJobID: [Int: String] = [:]
     var refreshWarningMessage: String?
     private(set) var accessWarningMessage: String?
+    private(set) var serviceConnection: DashboardRefreshScheduler.ServiceConnection?
     var lastRefreshedAt: Date?
 
     var isRefreshing: Bool {
@@ -274,15 +275,25 @@ final class MenuBarDashboardModel {
 
     private func applyRefreshUpdate(_ update: DashboardRefreshScheduler.Update) {
         switch update {
+        case .serviceConnection(let connection):
+            guard serviceConnection != connection else { return }
+            if connection == .connecting {
+                clearDashboard()
+                lastRefreshedAt = nil
+            } else if connection != nil, isRefreshing {
+                state = stateBeforeLoading
+            }
+            serviceConnection = connection
         case .loading:
             if !isRefreshing { stateBeforeLoading = state }
             state = .loading
         case .loaded(let result, let scope):
             applyLoadedSections(result, scope: scope)
         case .failed(let message):
+            serviceConnection = nil
             applyRefreshFailure(message)
         case .cancelled:
-            state = stateBeforeLoading
+            if isRefreshing { state = stateBeforeLoading }
         }
     }
 
@@ -468,6 +479,7 @@ final class MenuBarDashboardModel {
         retryErrorMessagesByJobID.removeAll()
         state = .idle
         stateBeforeLoading = .idle
+        serviceConnection = nil
         refreshWarningMessage = nil
         accessWarningMessage = nil
     }
@@ -562,10 +574,11 @@ final class MenuBarDashboardModel {
     }
 
     private func applyRefreshFailure(_ message: String) {
-        switch stateBeforeLoading {
+        let visibleState = isRefreshing ? stateBeforeLoading : state
+        switch visibleState {
         case .loaded, .empty:
             refreshWarningMessage = message
-            state = stateBeforeLoading
+            state = visibleState
         default:
             refreshWarningMessage = message
             state = .commandFailure(message)
