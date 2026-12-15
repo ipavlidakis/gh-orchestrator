@@ -42,7 +42,7 @@ pub struct ActionsScopes<'a> {
     pub viewer: Option<&'a dyn ViewerActionsAuthority>,
 }
 
-#[derive(Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct Pin {
     pub scope: ReadScope,
     pub head: String,

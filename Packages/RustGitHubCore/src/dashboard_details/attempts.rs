@@ -1,5 +1,6 @@
 //! Direct Actions diagnostics and read-only job listing for a current attempt.
 
+pub mod logs;
 mod origin;
 mod response;
 
@@ -127,9 +128,15 @@ pub struct ActionsReadTerminal {
     pub origin: ActionsOrigin,
     pub scope: ReadScope,
     pub result: Result<ActionsReadResult, ActionsReadError>,
+    job_log: Option<logs::JobLogSelection>,
 }
 
 impl ActionsReadTerminal {
+    /// The lazy log selection for an admitted, completed job.
+    pub fn job_log_selection(&self) -> Option<&logs::JobLogSelection> {
+        self.job_log.as_ref()
+    }
+
     /// Recheck the local reference authority and physical read lease after a
     /// host suspension. This performs no HTTP.
     pub fn revalidate<C: Clock, T: Transport>(
@@ -157,6 +164,7 @@ pub struct ActionsReads {
     endpoints: DetailEndpoints,
     next_id: u64,
     pending: BTreeMap<ActionsReadId, Pending>,
+    log_issuer: logs::Issuer,
 }
 
 impl ActionsReads {
@@ -165,7 +173,25 @@ impl ActionsReads {
             endpoints,
             next_id: 0,
             pending: BTreeMap::new(),
+            log_issuer: logs::Issuer::default(),
         }
+    }
+
+    /// Begin the separately requested log for this client's completed job.
+    /// Use the original job selection even after the workflow advances.
+    pub fn start_job_log<C: Clock, T: Transport>(
+        &self,
+        reads: &ReadCoordinator<C, T>,
+        authorities: ActionsScopes<'_>,
+        selection: &logs::JobLogSelection,
+    ) -> Result<logs::JobLogRead, logs::JobLogError> {
+        logs::JobLogRead::start(
+            selection,
+            &self.log_issuer,
+            &self.endpoints,
+            reads,
+            authorities,
+        )
     }
 
     /// Resolve a live occurrence locally before admitting the first read.
@@ -252,11 +278,15 @@ impl ActionsReads {
             Ok(Progress::Done(result)) => Ok(result),
             Err(error) => Err(error),
         };
+        let job_log = result.as_ref().ok().and_then(|result| {
+            logs::JobLogSelection::issue(&self.log_issuer, &origin, &pin, result)
+        });
         Some(ActionsReadTerminal {
             id,
             origin,
             scope: pin.scope,
             result,
+            job_log,
         })
     }
 
@@ -273,6 +303,7 @@ impl ActionsReads {
             origin: pending.origin,
             scope: pending.pin.scope,
             result: Err(ReadError::Cancelled.into()),
+            job_log: None,
         })
     }
 
