@@ -1,10 +1,11 @@
 //! Notification polling through the shared authenticated read coordinator.
 
+mod actions;
 mod repository;
 mod request;
 mod response;
 
-use super::{Snapshot, Trigger};
+use super::{Filters, Snapshot, Trigger};
 use crate::reads::{
     Clock, Completion, Origin, Partition, ReadCoordinator, ReadError, ReadScope, Subscription,
     Transport,
@@ -47,13 +48,32 @@ pub enum Coverage {
 }
 
 /// One enabled observed repository, with the original spelling and trigger selections.
-/// Keep canonical workflow and job name comparison keys in the corresponding subscription.
 pub struct RepositoryRequest {
     pub repository: Repository,
     pub triggers: BTreeSet<Trigger>,
+    filters: Filters,
 }
 
 impl RepositoryRequest {
+    /// Creates a request whose Actions filters accept all non-empty names.
+    pub fn new(repository: Repository, triggers: BTreeSet<Trigger>) -> Self {
+        Self {
+            repository,
+            triggers,
+            filters: Filters::default(),
+        }
+    }
+
+    /// Uses the same canonically normalized filter inputs as the baseline subscription.
+    pub fn with_workflow_filters(
+        mut self,
+        workflows: BTreeSet<String>,
+        jobs: BTreeMap<String, BTreeSet<String>>,
+    ) -> Self {
+        self.filters = Filters::new(workflows, jobs);
+        self
+    }
+
     fn address(&self) -> (&str, &str) {
         self.repository.full_name().split_once('/').unwrap()
     }
@@ -75,12 +95,7 @@ impl RepositoryRequest {
     fn initial_coverage(&self) -> BTreeMap<Signal, Coverage> {
         let mut coverage = BTreeMap::from([(Signal::PullRequests, Coverage::Complete)]);
         for &trigger in &self.triggers {
-            let signal = Signal::from(trigger);
-            let value = match signal {
-                Signal::WorkflowRuns | Signal::WorkflowJobs => Coverage::Partial,
-                _ => Coverage::Complete,
-            };
-            coverage.insert(signal, value);
+            coverage.insert(Signal::from(trigger), Coverage::Complete);
         }
         coverage
     }
@@ -93,19 +108,27 @@ pub struct RepositoryResult {
     pub coverage: BTreeMap<Signal, Coverage>,
 }
 
-/// The configured GraphQL endpoint and bounds for one notification poll.
+/// Configured GitHub endpoints and bounds for one notification poll.
 pub struct Endpoints {
     pub graphql_origin: Origin,
     pub graphql_target: String,
+    pub rest_origin: Origin,
+    /// The encoded base path for REST requests, starting with a slash when nonempty.
+    pub rest_base_path: String,
     pub maximum_response_bytes: usize,
-    /// Maximum pages for each PR, thread or reply connection, including its initial page.
+    /// Maximum pages per connection or attempt job list, including its first page.
     pub maximum_pages_per_connection: usize,
+    /// Maximum distinct filtered run references read per repository in this poll.
+    pub maximum_runs_per_repository: usize,
 }
 
 /// Mechanical field decoding using the same URL and ISO-8601 acceptance as other GitHub reads.
 pub trait ResponseFields {
     fn url(&self, raw: &str) -> Option<String>;
     fn is_date(&self, raw: &str) -> bool;
+    /// Provides a canonically equivalent Unicode spelling for matching names with settings.
+    /// Preserve display case and whitespace here. The notification filter handles both.
+    fn canonical_name(&self, raw: &str) -> String;
 }
 
 /// One compound poll, with at most four repositories active under one pinned authenticated scope.
@@ -188,8 +211,7 @@ impl Poll {
             fields,
             maximum_bytes: self.endpoints.maximum_response_bytes,
         };
-        let max_pages = self.endpoints.maximum_pages_per_connection.max(1);
-        let next = repository.advance(step, &completion.result, &decoder, max_pages);
+        let next = repository.advance(step, &completion.result, &decoder);
         if let Some(step) = next {
             self.send(reads, repository, step)?;
         } else {
@@ -237,7 +259,7 @@ impl Poll {
             };
             self.send(
                 reads,
-                RepositoryRead::new(index, request),
+                RepositoryRead::new(index, request, &self.endpoints),
                 Step::Listing {
                     compact: false,
                     cursor: None,
@@ -251,25 +273,33 @@ impl Poll {
         &mut self,
         reads: &mut ReadCoordinator<impl Clock, impl Transport>,
         mut repository: RepositoryRead,
-        step: Step,
+        mut step: Step,
     ) -> Result<(), ReadError> {
-        let request = self.endpoints.request(&repository.request, &step);
-        match reads.subscribe(self.scope.ok_or(ReadError::Cancelled)?, request) {
-            Ok(subscription) => self.active.push(ActiveRead {
-                subscription,
-                repository,
-                step,
-            }),
-            Err(ReadError::Cancelled) => {
-                self.cancel(reads);
-                return Err(ReadError::Cancelled);
-            }
-            Err(_) => {
-                repository.mark_incomplete(&step);
-                self.finish(repository);
+        let scope = self.scope.ok_or(ReadError::Cancelled)?;
+        loop {
+            let request = self.endpoints.request(&repository.request, &step);
+            match reads.subscribe(scope, request) {
+                Ok(subscription) => {
+                    self.active.push(ActiveRead {
+                        subscription,
+                        repository,
+                        step,
+                    });
+                    return Ok(());
+                }
+                Err(ReadError::Cancelled) => {
+                    self.cancel(reads);
+                    return Err(ReadError::Cancelled);
+                }
+                Err(error) => match repository.reject(step, &error) {
+                    Some(next) => step = next,
+                    None => {
+                        self.finish(repository);
+                        return Ok(());
+                    }
+                },
             }
         }
-        Ok(())
     }
 
     fn finish(&mut self, repository: RepositoryRead) {
