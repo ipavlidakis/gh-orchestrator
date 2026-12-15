@@ -1,4 +1,7 @@
-//! Offline aggregation for the Settings Actions Insights report.
+//! Offline reads and aggregation for the Settings Actions Insights report.
+
+pub mod jobs;
+pub mod runs;
 
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime};

@@ -1,0 +1,18 @@
+query($ids: [ID!]!) {
+  nodes(ids: $ids) {
+    ... on WorkflowRun {
+      checkSuite {
+        checkRuns(first: 100) {
+          totalCount
+          nodes {
+            name
+            status
+            conclusion
+            startedAt
+            completedAt
+          }
+        }
+      }
+    }
+  }
+}
