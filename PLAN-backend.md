@@ -351,10 +351,11 @@ Tuist generation and strict signature verification of the signed Debug app passe
 ### #101 Verify bounded job log previews through the signed Rust helper
 
 - owner: `ipavlidakis-bot`
-- status: `in_progress`
+- status: `done`
 - base: `2e31e4562b04625f5a01f335343c7edb8e7dc119`, tree `416d7253fed8a5f265a45c3504804a4e563843ad`
 - scope: An opt-in signed Actions fixture opens the opaque selection issued for the original completed job. Admit the authenticated headers GET and the independent anonymous storage GET under the issuing occurrence and physical lease. Run both effects through the existing bounded response reader. Fixed synthetic routes map only to the installed loopback endpoint.
-- verification: Pin both origins, zero eager traffic, two requests on successful open, unchanged original job across attempts, no forwarding of credentials or cookies, 64 KiB and 400-line previews, typed failures, cancellation, retirement, and zero relisting or Swift fallback. Run the prior signed fixtures separately.
+- verification: Tested `894d810a1fa7912a06a72ae71693288bf659f06c`, tree `d214679d6b854a5115872ee737d1a1507fd0127e`. Rust 1.91.1 frozen/offline debug and release each passed 198 core and 21 bridge tests. Scoped Rust formatting, Swift parse, and Python fixture syntax passed.
+- signed verification: Developer ID arm64 Release hosted tests passed separately for dashboard and viewer. Both opened the original attempt-2 job after the workflow reached attempt 4, with one API GET and one anonymous storage GET per successful open. The traces covered zero eager requests, denied and expired logs, invalid payloads and redirects, byte and line caps, storage cancellation, stale viewer Checks, and physical peer replacement. The 17 dashboard and 18 viewer log requests used the original job, retained the exact synthetic storage query in transit, forwarded no storage credentials or cookies, and left listing traffic and Swift audit counts unchanged. Four signing denials and the separate prior signed Actions and bridge controls passed. Mach-O inspection verified the app and helper deployment target of macOS 15.
 - handoff: Live rollout and remaining dashboard operation ownership require their own gates.
 
 ### #79 Profile the Rust dashboard projection offline
