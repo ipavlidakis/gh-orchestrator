@@ -291,6 +291,13 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - decision: Keep this diagnostic scoped to the signed probe. Both pages were available before WebKit navigation finished in every profiled arm, and configuring the full delivery took at most 5 ms. The runs did not establish an unrelated-file bottleneck worth deferring.
 - evidence: AI Butler run `other-ef711f28c3adf987`, under `results/81-first-patch`, retains the 60-arm replay, profile and traffic references, signed source and binary pins, raw traces, phase timings, XCTest result bundle and process cleanup.
 
+#### #86 Profile first and cached diff renderer loads
+
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
+- base: `8e7f54668c8e6b7f459fed815aba2449d6f10bcb`
+- scope: Use the signed #81 101-file profile to separate bundled source preparation, WebKit document readiness, and layout through the same numbered visible line. Retain a production change only if matched measurements show an end-to-end gain and preserve lazy creation, resource confinement, and viewer behavior.
+
 ### #42 Centralize the in-process Swift session and request policy
 
 - owner: `ipavlidakis-bot`

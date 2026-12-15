@@ -5,10 +5,13 @@ import AppKit
 @MainActor
 final class BackendFirstPatchProbe {
     let id = UUID().uuidString
+    let scenario: String
     private(set) var visiblePath: String?
 
+    init(scenario: String) { self.scenario = scenario }
+
     func record(_ event: String, fields: [String: any Sendable] = [:]) {
-        BackendNativeProbeEvents.emit(event, scenario: "firstPatchProfile", fields: fields)
+        BackendNativeProbeEvents.emit(event, scenario: scenario, fields: fields)
     }
 
     func receivedLine(_ body: [String: Any], model: PRDiffModel, web: NSView) {
@@ -29,6 +32,9 @@ final class BackendFirstPatchProbe {
     static let rendererScript = """
     // Measure the first bridge call that supplies the selected patch.
     (() => {
+        document.addEventListener('DOMContentLoaded', () => {
+            if (window.prDiff) window.webkit.messageHandlers.prDiff.postMessage({ kind: 'firstPatchDocumentReady' });
+        }, { once: true });
         let measuredPath;
         window.measureFirstPatch = (probeID, update, path, configure) => {
             if (measuredPath === path) { configure(); return; }

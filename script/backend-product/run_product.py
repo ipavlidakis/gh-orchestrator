@@ -27,7 +27,8 @@ from run_arm import launch as launch_owned  # noqa: E402
 LAUNCHER = SCRIPTS / "backend-fixture/run_arm.py"
 HELPER = Path("Contents/XPCServices/GHOrchestratorXPC.xpc/Contents/MacOS/GHOrchestratorXPC")
 COMMANDS = {
-    "dashboard", "refresh", "conversation", "checks", "firstPatch", "firstPatchProfile", "conversationRefresh", "actionsExpanded",
+    "dashboard", "refresh", "conversation", "checks", "firstPatch", "firstPatchProfile", "cachedPatchProfile",
+    "conversationRefresh", "actionsExpanded",
     "actionsReexpanded", "dashboardCommentsExpanded", "disconnect", "recover", "status",
 }
 
