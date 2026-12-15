@@ -793,10 +793,10 @@ Tuist generation and strict signature verification of the signed Debug app passe
 ### #104 Verify immediate and automatic merge offline
 
 - owner: `ipavlidakis-bot`
-- status: `in_progress`
+- status: `done`
 - base: `13ab005a4a1011bf2c69b5c571453a3a8aaf8e94` / `d21fd647a71879669dc6045bc432e0c8b24d9c94`.
 - scope: Match Swift's full `pullRequestWritePreflight` summary and invalidate that operation for the exact authenticated PR. Verify a nonempty PR node, the reviewed head OID and base branch, then return an already confirmed result. A new mutation requires the selected action's current permissions, repository settings and merge state. Disable omits method and head. A lost or ambiguous response triggers one fresh summary read on the original peer, verifies the same node, head and branch, and checks the action's resulting state. The write preflight decodes the canonical summary without publishing it as a Conversation read.
-- verification: Pin the full summary POST and exact immediate merge, auto-merge enable and auto-merge disable POSTs. Test no-op precedence, absent or changed head/base, action-specific gates, explicit null auto-merge results, typed upstream denial, uncertain replies, targeted readback and original-lease retirement. Run the core in frozen, offline Rust 1.91.1 debug and release on a short compiler slot.
+- verification: Rust 1.91.1 debug and release each passed 275 core cases with `--frozen --offline --jobs 1` on `819f0be154d9ba8b8345c8c1d73143ae4ffca9dc` / `fa4914c7cff2edcc587048e2e3c72d1726f4155a`. All [six merge cases](Packages/RustGitHubCore/tests/viewer_writes/merge.rs) passed, covering the full summary and three typed mutation POSTs, already applied, stale head/base, action permissions, explicit null auto-merge response, typed denial, one targeted readback and stale peer/lease. Scoped formatting and whitespace passed. AI Butler run `other-3100259dc354515f` retains both logs and request digests. The lane ran 19:39:24–19:40:28 UTC and was released process-clear at 19:40:44 UTC.
 - signed dependency: Exercise the original viewer and its selected launch engine with synthetic GitHub responses. Signed Rust and Swift rollback must both retire old authority, keep a lost outcome unresolved without evidence, and submit at most once.
 
 ### #42 Centralize the in-process Swift session and request policy
