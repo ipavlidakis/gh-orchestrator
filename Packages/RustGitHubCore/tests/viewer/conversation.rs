@@ -2,6 +2,8 @@ use super::*;
 use gh_rust_github_core::dashboard_details::{DashboardScope, DetailFields, DetailUrlParts};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[path = "fresh_reads.rs"]
+mod fresh_reads;
 #[path = "leaf_reads.rs"]
 mod leaf_reads;
 #[path = "threads.rs"]

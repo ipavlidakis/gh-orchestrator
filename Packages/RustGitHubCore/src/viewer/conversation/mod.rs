@@ -1,12 +1,15 @@
 mod activity;
+mod comment;
 mod lifecycle;
 mod reaction;
 mod reviewers;
 mod summary;
 mod threads;
+mod viewed;
 
 pub use activity::ViewerActivity;
-pub use lifecycle::{ViewerLifecycleRefresh, ViewerLifecycleState, ViewerLifecycleStatus};
+pub use comment::{ViewerComment, ViewerCommentKind, ViewerCommentTarget, ViewerCommentVersion};
+pub use lifecycle::{ViewerLifecycleState, ViewerLifecycleStatus};
 pub use reaction::{ViewerReaction, ViewerReactionContent};
 pub use summary::{
     ViewerMergeMethod, ViewerMergeRepository, ViewerReviewRequest, ViewerReviewer, ViewerSummary,
@@ -14,7 +17,7 @@ pub use summary::{
 pub use threads::{ViewerReviewComment, ViewerReviewThread, ViewerThreadReference};
 
 use super::http::{field, object, optional, pull_request, string};
-use super::{ViewerEndpoints, ViewerError, ViewerReadError, ViewerReads};
+use super::{DiffRevision, ViewerEndpoints, ViewerError, ViewerReadError, ViewerReads};
 use crate::dashboard_details::{DashboardScope, DetailFields};
 use crate::json::Value;
 use crate::reads::{Clock, Completion, ReadCoordinator, ReadRequest, Subscription, Transport};
@@ -53,6 +56,26 @@ pub enum ViewerConversationResult {
     },
     Reviewers(ViewerConnection<ViewerReviewer>),
     LifecycleStatus(ViewerLifecycleStatus),
+    FileViewed(bool),
+    Comment(ViewerComment),
+}
+
+/// Fresh admission and the prior matching subscribers to notify of cancellation.
+/// Route invalidations even when a throttle rejects the new subscription.
+pub struct ViewerFreshRead {
+    pub subscription: Result<Subscription, ViewerReadError>,
+    pub invalidated: Vec<Completion>,
+}
+
+pub type ViewerLifecycleRefresh = ViewerFreshRead;
+
+impl ViewerFreshRead {
+    fn rejected(error: ViewerError) -> Self {
+        Self {
+            subscription: Err(error.into()),
+            invalidated: Vec::new(),
+        }
+    }
 }
 
 #[derive(Eq, PartialEq)]
@@ -63,6 +86,21 @@ enum ReadKey {
     Replies(ViewerThreadReference),
     Reviewers,
     LifecycleStatus,
+    FileViewed {
+        path: String,
+        expected: DiffRevision,
+    },
+    Comment(ViewerCommentTarget),
+}
+
+impl ReadKey {
+    fn same_fresh_target(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::FileViewed { path, .. }, Self::FileViewed { path: other, .. }) => path == other,
+            (Self::Comment(target), Self::Comment(other)) => target.id == other.id,
+            _ => self == other,
+        }
+    }
 }
 
 struct Pending {
@@ -76,6 +114,7 @@ pub(super) struct Conversation {
     pending: Vec<Pending>,
     threads: BTreeMap<String, ViewerThreadReference>,
     reviewer_search: Option<reviewers::Search>,
+    summary_node: Option<String>,
 }
 
 impl Conversation {
@@ -154,26 +193,101 @@ impl ViewerReads {
         reads: &mut ReadCoordinator<impl Clock, impl Transport>,
     ) -> ViewerLifecycleRefresh {
         if let Err(error) = self.synchronize_conversation(dashboard, reads) {
-            return ViewerLifecycleRefresh {
-                subscription: Err(error.into()),
-                invalidated: Vec::new(),
-            };
+            return ViewerFreshRead::rejected(error);
         }
         let address = self.address();
         let invalidated = reads
             .invalidate_authenticated(self.scope, |request| lifecycle::matches(request, address));
         let request = endpoints.graphql(address, None, lifecycle::OPERATION, lifecycle::FIELDS);
+        self.register_fresh_read(ReadKey::LifecycleStatus, None, request, invalidated, reads)
+    }
+
+    /// Fetches exactly the specified catalog page to verify one file's viewed
+    /// state. This read does not advance or replace the viewer's Files catalog.
+    pub fn subscribe_file_viewed(
+        &mut self,
+        path: &str,
+        after: Option<&str>,
+        expected: &DiffRevision,
+        dashboard: DashboardScope<'_>,
+        endpoints: &ViewerEndpoints,
+        reads: &mut ReadCoordinator<impl Clock, impl Transport>,
+    ) -> ViewerFreshRead {
+        if let Err(error) = self.synchronize_conversation(dashboard, reads) {
+            return ViewerFreshRead::rejected(error);
+        }
+        let address = self.address();
+        let invalidated = reads.invalidate_authenticated(self.scope, |request| {
+            viewed::matches(request, address, after)
+        });
+        let request = endpoints.catalog_request(address, after);
+        self.register_fresh_read(
+            ReadKey::FileViewed {
+                path: path.into(),
+                expected: expected.clone(),
+            },
+            after,
+            request,
+            invalidated,
+            reads,
+        )
+    }
+
+    /// Fetches an individual comment under the PR node already loaded by
+    /// this viewer. Missing or mismatched parent information admits no read.
+    pub fn subscribe_comment(
+        &mut self,
+        target: &ViewerCommentTarget,
+        dashboard: DashboardScope<'_>,
+        endpoints: &ViewerEndpoints,
+        reads: &mut ReadCoordinator<impl Clock, impl Transport>,
+    ) -> ViewerFreshRead {
+        if let Err(error) = self.synchronize_conversation(dashboard, reads) {
+            return ViewerFreshRead::rejected(error);
+        }
+        if !self.matches_comment_parent(target) {
+            return ViewerFreshRead::rejected(ViewerError::UnavailableComment);
+        }
+        let invalidated = reads
+            .invalidate_authenticated(self.scope, |request| comment::matches(request, &target.id));
+        let request = comment::request(endpoints, target);
+        self.register_fresh_read(
+            ReadKey::Comment(target.clone()),
+            None,
+            request,
+            invalidated,
+            reads,
+        )
+    }
+
+    fn matches_comment_parent(&self, target: &ViewerCommentTarget) -> bool {
+        !target.id.is_empty()
+            && self
+                .conversation_reads
+                .summary_node
+                .as_deref()
+                .or_else(|| self.diff_revision().map(|revision| revision.id.as_str()))
+                .filter(|id| !id.is_empty())
+                == Some(target.pull_request_id.as_str())
+    }
+
+    fn register_fresh_read(
+        &mut self,
+        key: ReadKey,
+        after: Option<&str>,
+        request: ReadRequest,
+        mut invalidated: Vec<Completion>,
+        reads: &mut ReadCoordinator<impl Clock, impl Transport>,
+    ) -> ViewerFreshRead {
         // A prior successful completion may already be buffered by the runtime.
-        let _ = self
+        if let Some(previous) = self
             .conversation_reads
-            .take_matching(|pending| pending.key == ReadKey::LifecycleStatus);
-        ViewerLifecycleRefresh {
-            subscription: self.register_conversation_read(
-                ReadKey::LifecycleStatus,
-                None,
-                request,
-                reads,
-            ),
+            .take_matching(|pending| pending.key.same_fresh_target(&key))
+        {
+            invalidated.extend(reads.cancel(previous.subscription));
+        }
+        ViewerFreshRead {
+            subscription: self.register_conversation_read(key, after, request, reads),
             invalidated,
         }
     }
@@ -254,6 +368,8 @@ impl ViewerReads {
         match pending.key {
             ReadKey::Summary => {
                 let summary = pull_request(&bytes, |pr| summary::decode(pr, fields))?;
+                self.conversation_reads.summary_node =
+                    summary.id.clone().filter(|id| !id.is_empty());
                 Ok(ViewerConversationResult::Summary(Box::new(summary)))
             }
             ReadKey::Activity => {
@@ -299,6 +415,17 @@ impl ViewerReads {
             ReadKey::LifecycleStatus => {
                 let status = pull_request(&bytes, lifecycle::decode)?;
                 Ok(ViewerConversationResult::LifecycleStatus(status))
+            }
+            ReadKey::FileViewed { path, expected } => {
+                let value = viewed::decode(&bytes, &path, after, &expected)?;
+                Ok(ViewerConversationResult::FileViewed(value))
+            }
+            ReadKey::Comment(target) => {
+                if !self.matches_comment_parent(&target) {
+                    return Err(ViewerError::UnavailableComment.into());
+                }
+                let comment = comment::decode_target(&bytes, &target, fields)?;
+                Ok(ViewerConversationResult::Comment(comment))
             }
         }
     }

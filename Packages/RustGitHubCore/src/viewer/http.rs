@@ -10,6 +10,7 @@ use crate::reads::{
 };
 
 pub(super) const GRAPHQL_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+pub(super) const FILE_CATALOG_OPERATION: &str = "pullRequestDiffCatalog";
 const PATCH_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
 
 /// Configured endpoints split into the representation used by the read coordinator.
@@ -144,21 +145,7 @@ impl ViewerEndpoints {
         read: &ViewerRead,
     ) -> Result<ReadRequest, ViewerError> {
         let request = match read {
-            ViewerRead::Files { after } => self.graphql(
-                address,
-                after.as_deref(),
-                "pullRequestDiffCatalog",
-                &format!(
-                    "id baseRefOid headRefOid changedFiles
-\
-                 files(first: {FILE_PAGE_SIZE}, after: $after) {{
-  \
-                 pageInfo {{ hasNextPage endCursor }}
-  \
-                 nodes {{ path additions deletions changeType viewerViewedState }}
-}}"
-                ),
-            ),
+            ViewerRead::Files { after } => self.catalog_request(address, after.as_deref()),
             ViewerRead::DiffRevision => self.graphql(
                 address,
                 None,
@@ -182,6 +169,28 @@ impl ViewerEndpoints {
             ViewerRead::Conversation => return Err(ViewerError::UnexpectedReply),
         };
         Ok(request)
+    }
+
+    pub(super) fn catalog_request(
+        &self,
+        address: &DashboardAddress,
+        after: Option<&str>,
+    ) -> ReadRequest {
+        self.graphql(
+            address,
+            after,
+            FILE_CATALOG_OPERATION,
+            &format!(
+                "id baseRefOid headRefOid changedFiles
+\
+                 files(first: {FILE_PAGE_SIZE}, after: $after) {{
+  \
+                 pageInfo {{ hasNextPage endCursor }}
+  \
+                 nodes {{ path additions deletions changeType viewerViewedState }}
+}}"
+            ),
+        )
     }
 
     pub(super) fn graphql(
@@ -240,7 +249,7 @@ impl ViewerEndpoints {
     }
 }
 
-fn catalog_page(bytes: &[u8]) -> Result<FileCatalogPage, ViewerFilesError> {
+pub(super) fn catalog_page(bytes: &[u8]) -> Result<FileCatalogPage, ViewerFilesError> {
     pull_request(bytes, decode_catalog)
 }
 
@@ -339,6 +348,33 @@ pub(super) fn graphql_data<T>(
     }
     let data = optional(&envelope, "data", object)?.ok_or(ViewerFilesError::MissingData)?;
     decode(data)
+}
+
+pub(super) fn matches_graphql_variables(
+    request: &ReadRequest,
+    operation: &str,
+    matches: impl FnOnce(&Value) -> bool,
+) -> bool {
+    if request.kind != ReadKind::GraphQl || request.operation != operation {
+        return false;
+    }
+    request
+        .body
+        .as_deref()
+        .and_then(|bytes| json::parse(bytes, GRAPHQL_RESPONSE_BYTES).ok())
+        .is_some_and(|body| body.get("variables").is_some_and(matches))
+}
+
+pub(super) fn matches_pull_request(variables: &Value, address: &DashboardAddress) -> bool {
+    variables
+        .get("owner")
+        .and_then(Value::as_str)
+        .is_some_and(|owner| owner.eq_ignore_ascii_case(&address.owner))
+        && variables
+            .get("name")
+            .and_then(Value::as_str)
+            .is_some_and(|name| name.eq_ignore_ascii_case(&address.repository))
+        && variables.get("number").and_then(swift_integer) == Some(address.number)
 }
 
 pub(super) fn field<'a, T>(

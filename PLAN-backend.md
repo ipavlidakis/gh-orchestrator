@@ -616,6 +616,13 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - verification: Pinned Rust 1.91.1 passed scoped formatting and 203 core plus 19 bridge cases in each frozen, offline profile on `8e8f0696fc7f47094039249c2ca67df587879a6a` (tree `98656d71350ca6e46ae5bc68e92ffcc42ada6d72`). Five [viewer read fixtures](Packages/RustGitHubCore/tests/viewer/leaf_reads.rs) pinned the four Swift POST bodies and covered blank and opaque reviewer paging, replacement, cancellation, typed lifecycle states and permissions, stale results, targeted invalidation and throttle delivery. The recording transport observed only the requested reads. AI Butler run `other-690d8d8a81e6d0bd` retains `viewer-leaf-*` logs and request digests. The Mini lane ran 18:19:17–18:19:56 UTC.
 - handoff: Signed dispatch selects the issuing viewer and peer, verifies the original lease before publication and routes invalidated lifecycle subscribers to their original callers. The app owns reviewer filtering and debounce. File-viewed state, comment/readback paths, reviewer writes, the renderer and signed integration remain separate.
 
+### #100 Read viewer file-viewed state and editable comments offline
+
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
+- base: `b33404b8a8ae60803c2ef69ae0832c7ff2da2557` (tree `5f5ab8be395bc05031dbd7ce956e35758a6192c8`)
+- scope: Read one fresh catalog page to verify an exact file and revision without applying it to Files. Read an individual issue or review comment by its exact node and loaded parent. Route targeted invalidation and cancellation through the existing viewer and read coordinator.
+
 ### #81 Profile the first visible selected patch
 
 - owner: `ipavlidakis-bot`
