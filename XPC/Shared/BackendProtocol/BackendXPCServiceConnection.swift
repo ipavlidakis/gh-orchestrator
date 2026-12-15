@@ -55,28 +55,32 @@ actor BackendXPCServiceConnection {
             return nil
         }
         let requested = Set(hello.capabilities.compactMap(BackendXPCCapability.init(rawValue:)))
-        var enabled = capabilities.intersection(requested).subtracting([.rustOAuthFixture])
+        let fixtures = requested.intersection(BackendXPCCapability.rustFixtures)
+        var enabled = fixtures.isEmpty ? capabilities.intersection(requested).subtracting(BackendXPCCapability.rustFixtures) : []
 #if RUST_BACKEND_BRIDGE
-        if requested.contains(.rustOAuthFixture) {
-            enabled = []
-            if !requested.contains(.rustFixture), let session, await state.prepareRustOAuthFixture(id, session: session) {
-                oauthFixture = RustOAuthFixture(session: session)
-                enabled = [.rustOAuthFixture]
-            }
-        } else if requested.contains(.rustFixture), await state.prepareRustFixture() {
-            enabled = requested.intersection([.rustFixture, .scopedState])
+        if fixtures == [.rustOAuthFixture], let session, await state.prepareRustOAuthFixture(id, session: session) {
+            oauthFixture = RustOAuthFixture(session: session)
+            enabled = [.rustOAuthFixture]
+        } else if fixtures.count == 1, let fixture = fixtures.first, fixture != .rustOAuthFixture,
+                  session != nil, await state.prepareRustFixture(dashboard: fixture == .rustDashboardFixture) {
+            enabled = requested.intersection([fixture, .scopedState])
         }
 #endif
         guard !closed else { return nil }
-        session?.authorizeHandshake(
-            rustFixture: enabled.contains(.rustFixture), rustOAuthFixture: enabled.contains(.rustOAuthFixture)
-        )
+        if fixtures.isEmpty || !enabled.isEmpty {
+            session?.authorizeHandshake(
+                rustFixture: enabled.contains(.rustFixture) || enabled.contains(.rustDashboardFixture),
+                rustOAuthFixture: enabled.contains(.rustOAuthFixture)
+            )
+        }
         negotiated = (chosen, enabled, seal)
         return try? BackendXPCCodec.encode(BackendXPCHelloReply(
             nonce: hello.nonce, version: chosen, capabilities: enabled.map(\.rawValue).sorted(),
             incarnation: state.incarnation, publicKey: privateKey.publicKey.rawRepresentation
         ))
     }
+
+    var usesRustDashboardFixture: Bool { negotiated?.capabilities.contains(.rustDashboardFixture) == true }
 
     func exchange(_ bytes: Data) async -> Data? {
         guard !closed, let negotiated,
@@ -115,8 +119,10 @@ actor BackendXPCServiceConnection {
         if case .cancel(let id) = request.operation { transfers.cancel(id) }
         var outcome: BackendXPCResult
 #if RUST_BACKEND_BRIDGE
-        if capabilities.contains(.rustFixture) {
-            outcome = await state.dispatchRustFixture(request, connection: id)
+        if capabilities.contains(.rustFixture) || capabilities.contains(.rustDashboardFixture) {
+            outcome = await state.dispatchRustFixture(
+                request, connection: id, dashboard: capabilities.contains(.rustDashboardFixture)
+            )
         } else {
             outcome = await state.dispatch(request, connection: id)
         }

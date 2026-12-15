@@ -255,6 +255,16 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - replay: Build the `dashboard_graphql_replay` example offline and run [the listing verifier](script/backend-parity/replay_dashboard_listing.py) with `--raw` and the executable path. The verifier packs the unchanged #28 response fixtures and compares Rust snapshots to the independent typed expectations. Six HTTP, throttle and caller cancellation steps are outside the successful-body mapper.
 - handoff: After correlating a successful read completion to the current pinned lease and request, call `DashboardCatalog::accept_graphql_page` with the admitted response bytes and transport limit. The catalog checks incarnation, generation and refresh before decoding and invalidates staging on a rejected page. Recheck the read scope at publication. Signed dispatch and its v2 parity remain follow-on #98 work.
 
+### #98 Exercise Rust dashboard listing on a signed fixture peer
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- base: `8d4b24a49b1a5ab3c75da575d2cee64475dfc605`, tree `6147625e7f233c1b2ac4fb582cf3379a36787b9b`. Advanced from the assigned #118 merge after #120 landed the shared JSON helpers.
+- scope: Elect the helper-only dashboard fixture at the signed handshake and sealed loopback session installation. Use one bounded staged Rust refresh and the existing coordinator, raw listing and catalog. Swift executes host effects and copies typed v2 rows and warnings.
+- verification: The Release Rust 1.91.1 suites passed 85 core cases and seven bridge cases. Developer ID signed arm64 dashboard, OAuth and conditional user round trips passed with twelve signing denial checks. The dashboard recorded 14 Rust operations, eight HTTP attempts, 14 terminals and zero Swift entries. Both two-page bulk runs matched the #28 request and response digests and 49,863 response bytes. The signed test covered copied rows and partial warnings, local reference occurrence checks, retired and stale denial, same-peer reconnect, bounded admission, zero eager details, empty observed with zero HTTP, and a typed HTTP-200 GraphQL throttle with zero HTTP before eligibility.
+- evidence: Tested source `35f3c9834de47df665ff8ecbb2065ced50629a02`, tree `2e6b6cb11ce3006f9bb5a2d5efb7deec29627b55`. AI Butler run `other-b9cc445cd5201a75` retains `results/rust-bridge.iNF8DtxO/` with the signed result bundles and loopback trace, plus `logs/98-dashboard-*` with build and Rust test logs. The Rust archive contains both Darwin slices. The signed runtime exercised macOS 27.2.1 arm64.
+- handoff: Keep #98 open. The signed evidence covers body and byte parity. Normal-page quota progression and exhausted-header HTTP 403 permission precedence still need signed conformance. The fixture also leaves HTTP-date Retry-After and non-200 message classification for later integration.
+
 ### #79 Profile the Rust dashboard projection offline
 
 - owner: `ipavlidakis-bot`

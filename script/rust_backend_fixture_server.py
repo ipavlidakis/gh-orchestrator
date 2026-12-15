@@ -7,6 +7,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import rust_backend_dashboard_fixture as dashboard
 
 USER = b'{"login":"signed-rust-fixture"}'
 ETAG = '"signed-fixture-v1"'
@@ -32,6 +33,9 @@ class FixtureServer(ThreadingHTTPServer):
         self.oauth_token = None
         self.oauth_polled = False
         self.oauth_gate = None
+        self.dashboard_trace = []
+        self.dashboard_mode = "normal"
+        self.dashboard_gate = None
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -57,6 +61,24 @@ class Handler(BaseHTTPRequestHandler):
             gate = self.server.oauth_gate
             gate.released.set()
             self.reply(204 if gate.finished.wait(10) else 408)
+        elif self.path == "/dashboard/trace":
+            with self.server.lock:
+                trace = json.dumps(self.server.dashboard_trace).encode()
+            self.reply(200, trace)
+        elif self.path == "/dashboard/hold":
+            with self.server.lock:
+                self.server.dashboard_gate = Gate()
+            self.reply(204)
+        elif self.path == "/dashboard/arrived" and self.server.dashboard_gate is not None:
+            self.reply(204 if self.server.dashboard_gate.arrived.wait(10) else 408)
+        elif self.path == "/dashboard/release" and self.server.dashboard_gate is not None:
+            gate = self.server.dashboard_gate
+            gate.released.set()
+            self.reply(204 if gate.finished.wait(10) else 408)
+        elif self.path in ("/dashboard/normal", "/dashboard/limit"):
+            with self.server.lock:
+                self.server.dashboard_mode = self.path.rsplit("/", 1)[1]
+            self.reply(204)
         elif self.path == "/trace":
             with self.server.lock:
                 trace = json.dumps(self.server.trace).encode()
@@ -80,10 +102,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         length = self.headers.get("Content-Length", "")
-        if not length.isascii() or not length.isdecimal() or int(length) > 1024:
+        maximum = 256 * 1024 if self.path == "/graphql" else 1024
+        if not length.isascii() or not length.isdecimal() or int(length) > maximum:
             self.reply(400)
             return
         body = self.rfile.read(int(length))
+        if self.path == "/graphql":
+            dashboard.handle(self, body)
+            return
         if self.headers.get("Authorization") or not self.headers.get("Content-Type", "").startswith(
             "application/x-www-form-urlencoded"
         ):

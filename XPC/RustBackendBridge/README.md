@@ -11,6 +11,13 @@ peer. It permits only the synthetic device-code flow and denies private
 authenticated installation on that peer. Leave the generation variable unset
 for ordinary builds. Release generation clears it automatically.
 
+The separate `rustDashboardFixture` capability admits the observed, authored
+and review-requested listing commands and resolves an issued v2 dashboard
+reference locally. The signed fixture runs one bounded staged refresh at a
+time. It uses the sealed synthetic session and one loopback port per helper
+incarnation. Request terms and page size are per-fixture inputs. The helper
+uses the session's account/configuration generation for issued references.
+
 ## Internal bridge
 
 `BackendBridge.h` defines the process-local ABI. Swift serializes the calls on
@@ -27,6 +34,31 @@ rate counters, reset epochs and integer Retry-After. The app and helper sign and
 negotiate through existing code. Keychain material and authorization headers stay
 on the Swift side. Swift supplies bounded status, headers and body. Redirects and
 ambient URLSession credentials and caches are disabled.
+
+Internal bridge version 2 binds the selected authenticated fixture to the
+first successful install. Dashboard START sends the Rust-authored GraphQL
+body after `/graphql`. A refresh keeps one pinned read scope through all
+pages and commits only after bounded snapshot encoding. Detachment cancels
+work and preserves the same account's committed catalog. Rejection, account
+retirement or a different installed account fences the references.
+
+Dashboard buffers use big-endian integers and UUIDs in network byte order.
+Text is prefixed by a 16-bit UTF-8 byte count. Optional fields start with a
+one-byte presence flag. Inputs begin with the current configuration UUID and
+64-bit epoch. List adds one-byte category, page size and repository count,
+then the repository strings. Resolve adds the reference's incarnation,
+account, configuration, epoch, category, ID, address and head. An address
+contains two strings and a signed 64-bit number. A listing reply starts with
+16-bit row and warning counts, followed by typed rows and warnings in the
+order consumed by `RustBackendDashboardCodec`. Dates and URLs cross as text
+for Foundation conversion. The bridge caps command input at 4 KiB, at most
+16 repositories of up to 200 bytes each, and a response or snapshot at 256 KiB.
+
+HTTP-200 GraphQL limits recognize the Swift classifier's type, extension
+and message markers, with secondary markers taking priority. The coordinator
+retains the GraphQL bucket and deadline. HTTP-date Retry-After and the
+message-based 403/429 classification and permission precedence remain outside
+the fixture.
 
 The OAuth route uses a separate versioned ABI in the same header. Rust plans
 the two form requests and the provisional account lookup, parses bounded JSON
@@ -51,10 +83,13 @@ Build for testing with Developer ID signing in Release, `ENABLE_TESTABILITY=YES`
 and `LD_RUNPATH_SEARCH_PATHS='$(inherited) @executable_path/../Frameworks'`, as in
 the hosted dashboard fixture. Run `script/verify_rust_backend_bridge.sh` with the
 generated xctestrun, its DerivedData path and the signing identity. The script
-runs both hosted fixtures and four independently resigned denial specimens
+runs the three hosted fixtures and four independently resigned denial specimens
 against each capability. It
 creates an isolated home, owns the loopback server and retains HTTP and Xcode
 evidence. The hosted test checks the positive Rust audit, deliberately trips the
 Swift guard once, and replaces only the verified helper in that test bundle.
 The OAuth test checks that a late lookup cannot hand off the retired token
 and that only the replacement receives an app-owned persistence commit.
+The dashboard test checks the two pinned #28 request and response digest
+pairs, local reference occurrence checks, zero eager detail and empty-scope
+HTTP, partial warnings, lease loss, bounded admission and GraphQL eligibility.

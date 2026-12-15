@@ -2,9 +2,10 @@ import Foundation
 
 enum BackendXPCCapability: String, Codable, Hashable, Sendable, CaseIterable {
     case scopedState, dashboard, pullRequests, actions, repositories, readTransfers, lifecycle
-    case rustFixture, rustOAuthFixture
+    case rustFixture, rustOAuthFixture, rustDashboardFixture
 
-    static let ordinary = Set(allCases).subtracting([.rustFixture, .rustOAuthFixture])
+    static let rustFixtures: Set<Self> = [.rustFixture, .rustOAuthFixture, .rustDashboardFixture]
+    static let ordinary = Set(allCases).subtracting(rustFixtures)
 }
 
 struct BackendXPCVersionRange: Codable, Equatable, Sendable {
@@ -56,6 +57,7 @@ enum BackendXPCOperation: Codable, Sendable {
     case rustFixtureRead(account: UUID)
     case rustFixtureAudit(account: UUID)
     case rustOAuth(BackendXPCRustOAuthOperation)
+    case rustDashboard(BackendXPCRustDashboardOperation)
     case readTransferChunk(UUID, offset: Int)
     case refresh(BackendXPCDashboardCategory, generation: BackendXPCGeneration, afterMutation: Bool = false)
     case configure(BackendXPCConfigurationChange, generation: BackendXPCGeneration)
@@ -74,6 +76,7 @@ enum BackendXPCOperation: Codable, Sendable {
         case .read, .write: .pullRequests
         case .rustFixtureRead, .rustFixtureAudit: .rustFixture
         case .rustOAuth: .rustOAuthFixture
+        case .rustDashboard: .rustDashboardFixture
         case .cancel: nil
         }
     }
@@ -100,6 +103,7 @@ enum BackendXPCOperation: Codable, Sendable {
         case .rustFixtureRead: "rustFixtureRead"
         case .rustFixtureAudit: "rustFixtureAudit"
         case .rustOAuth: "rustOAuthFixture"
+        case .rustDashboard: "rustDashboardFixture"
         case .refresh: "refresh"
         case .configure: "configure"
         case .read: "read"
@@ -141,6 +145,7 @@ enum BackendXPCResult: Codable, Equatable, Sendable {
     case rustFixtureRead(Data)
     case rustFixtureAudit(BackendXPCRustFixtureAudit)
     case rustOAuth(BackendXPCRustOAuthResult)
+    case rustDashboard(BackendXPCRustDashboardResult)
     case failed(BackendXPCFailure)
     case readTransfer(BackendXPCReadTransfer)
     case readTransferChunk(Data)
