@@ -358,6 +358,15 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - signed verification: Developer ID arm64 Release hosted tests passed separately for dashboard and viewer. Both opened the original attempt-2 job after the workflow reached attempt 4, with one API GET and one anonymous storage GET per successful open. The traces covered zero eager requests, denied and expired logs, invalid payloads and redirects, byte and line caps, storage cancellation, stale viewer Checks, and physical peer replacement. The 17 dashboard and 18 viewer log requests used the original job, retained the exact synthetic storage query in transit, forwarded no storage credentials or cookies, and left listing traffic and Swift audit counts unchanged. Four signing denials and the separate prior signed Actions and bridge controls passed. Mach-O inspection verified the app and helper deployment target of macOS 15.
 - handoff: Live rollout and remaining dashboard operation ownership require their own gates.
 
+### #103 Implement Actions rerun commands and receipts offline
+
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
+- base: `084b6979765affb407691953823468a55eecc2bf`, tree `d6c52a40da360ab90eee82871d931ab63a7b053d`
+- scope: Model dashboard job and Actions failed-jobs retries, their original occurrences, fresh permission and run preflight, one POST, scoped invalidation and same-incarnation confirmation against synthetic HTTP. Preserve the Swift distinction between a lost IPC reply after upstream acceptance and an unconfirmed upstream POST. The first slice owns only the Rust core and its fixtures.
+- verification: Pending the coordinated Rust 1.91.1 frozen/offline compiler slot. Signed dispatch and fixture acceptance are tracked under #103.
+- handoff: Resolve the complete dashboard reference or issued diagnostics selection with #101's occurrence authority, and reuse only its exact-attempt job pager for dashboard preflight. The installed authenticated adapter must claim each effect and check its physical lease at the actual send, refresh permission on the original PR, and issue the current and confirmation GETs without validators, cache, or automatic retry. Apply the accepted receipt's scoped invalidation through the shared read coordinator. Exercise both lost-reply paths, replacement, retired references, denied permission and no replay in a signed fixture before closing #103.
+
 ### #79 Profile the Rust dashboard projection offline
 
 - owner: `ipavlidakis-bot`
