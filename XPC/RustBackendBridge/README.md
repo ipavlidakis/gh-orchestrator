@@ -133,6 +133,21 @@ presence flag. Integer and UTF-8 fields follow the dashboard framing.
 Generation, physical lease and cancellation fence completion. Viewer
 origins and log opens require their own signed fixtures.
 
+The exclusive `rustViewerActionsFixture` uses install mode 4 and tag 14
+bind and clear to attach one viewer to its verified dashboard checkpoint and
+physical peer. Tag 14 code 4 takes configuration and epoch, then an optional
+cursor. Its reply prefixes the Checks JSON validated by Rust with a presence
+flag and the optional 16-byte occurrence ID. A changed continuation head
+retires the occurrence and reports terminal code 21.
+
+Tag 15 in mode 4 takes the current configuration and epoch, followed by
+the viewer occurrence's incarnation, account, configuration, epoch, ID,
+address, head and optional base. The existing target IDs follow that
+reference. Mode 4 implies pull request scope for the exact encoded address.
+Rust resolves the complete occurrence through the bound viewer's Checks
+authority before admission and each continuation. Both modes return the
+same Actions details payload.
+
 ## Verify
 
 Use the task's artifact environment and Rust 1.91.1 with both Darwin targets.

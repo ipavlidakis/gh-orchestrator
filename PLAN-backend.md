@@ -342,10 +342,10 @@ Tuist generation and strict signature verification of the signed Debug app passe
 ### #101 Verify viewer-origin Actions diagnostics through the signed Rust helper
 
 - owner: `ipavlidakis-bot`
-- status: `in_progress`
+- status: `done`
 - base: `561765d1149096e9e6005d709b9805a707009343`, tree `5a6200d3a2f111f2db10180b1a6dfca068e9a093`
 - scope: An exclusive loopback fixture binds the original dashboard subscriber and verified peer. The actual Rust viewer Checks issuer supplies the PR-scoped reference used by v2 Actions details. Validate the full occurrence, generation and physical read lease throughout each read. Retain the existing v2 presentation and independently query repository permission.
-- verification: Pin the Swift Checks and Actions request sequence through the shared coordinator. Cover zero eager effects, forged and foreign occurrences, changed Checks head with a held response, close and peer retirement, zero relisting or logs and Rust-only audit. Use the isolated signed fixture lane.
+- verification: Tested source `3e82ac59f7d75c85d9b98c3e9c0664df6e896870`, tree `7f2aaf0c8b129b1bed045f57109b28e9fa77c5d1`. Rust 1.91.1 debug and release passed 182 core and 20 bridge tests each. The Developer ID signed arm64 test reported 19 Rust entries, 16 HTTP attempts, 19 terminals and zero Swift entries. Two initial listing pages used 2,381 decoded bytes, five Checks POSTs used 5,490 bytes, and nine Actions attempts used 1,757 bytes. Changed Checks head and peer retirement each stopped a held Actions GET before permission lookup. Forged and foreign occurrences produced zero HTTP. No relisting or log requests occurred. Four new signing denials, seven existing signed fixtures and 24 existing denials passed. Runtime was macOS 27.2.1 arm64. macOS 15.0 deployment was verified by binary inspection. AI Butler run `other-7a892dc91598f4ac` retains `results/signed-viewer-actions/`.
 - handoff: Integrate separately lazy job logs with two bounded effects and credential isolation. Live rollout remains separate.
 
 ### #79 Profile the Rust dashboard projection offline
