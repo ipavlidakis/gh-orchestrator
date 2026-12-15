@@ -31,6 +31,7 @@ def wire(payload):
 
 class FixtureServer(ThreadingHTTPServer):
     gate = None
+    rerun_gate = None
     authored = "global-authored"
     trace = None
 
@@ -65,9 +66,25 @@ class FixtureHandler(BaseHTTPRequestHandler):
             pass
 
     def do_GET(self):
-        if self.path == "/hold":
+        if self.path == "/reset":
+            self.server.authored = "global-authored"
+            with self.server.trace_lock:
+                self.server.trace.clear()
+            self.reply(204)
+        elif self.path == "/hold":
             self.server.gate = (threading.Event(), threading.Event(), threading.Event())
             self.reply(204)
+        elif self.path == "/hold-rerun":
+            self.server.rerun_gate = (threading.Event(), threading.Event(), threading.Event())
+            self.reply(204)
+        elif self.path == "/rerun-arrived" and self.server.rerun_gate:
+            arrived, _, _ = self.server.rerun_gate
+            self.reply(204 if arrived.wait(10) else 408)
+        elif self.path == "/rerun-release" and self.server.rerun_gate:
+            _, release, completed = self.server.rerun_gate
+            self.server.rerun_gate = None
+            release.set()
+            self.reply(204 if completed.wait(10) else 408)
         elif self.path == "/arrived" and self.server.gate:
             arrived, _, _ = self.server.gate
             self.reply(204 if arrived.wait(10) else 408)
@@ -108,6 +125,14 @@ class FixtureHandler(BaseHTTPRequestHandler):
             self.reply(403, record=True)
             return
         if self.path == "/repos/fixture/project/actions/jobs/1/rerun":
+            if gate := self.server.rerun_gate:
+                arrived, release, completed = gate
+                arrived.set()
+                try:
+                    self.reply(201 if release.wait(15) else 408, record=True)
+                finally:
+                    completed.set()
+                return
             self.reply(201, record=True)
             return
         if self.path != "/graphql":

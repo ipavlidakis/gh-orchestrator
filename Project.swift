@@ -6,8 +6,19 @@ let appBundleID = "com.ipavlidakis.GHOrchestrator"
 let xpcServiceName = "GHOrchestratorXPC"
 let xpcServiceBundleID = "\(appBundleID).Backend"
 let deploymentTargets = DeploymentTargets.macOS("15.0")
-let rustFixtureDirectory = ProcessInfo.processInfo.environment["TUIST_RUST_DASHBOARD_FIXTURE_DIR"]
-let rustFixtureFlag = rustFixtureDirectory == nil ? "" : " -DRUST_DASHBOARD_FIXTURE"
+let environment = ProcessInfo.processInfo.environment
+let rustHostedFixtureDirectory = environment["TUIST_RUST_DASHBOARD_FIXTURE_DIR"]
+let rustDevelopmentDirectory = environment["TUIST_RUST_DASHBOARD_DEV_DIR"]
+let nativeProbe = environment["TUIST_BACKEND_NATIVE_PROBE"] == "1"
+precondition(
+    rustHostedFixtureDirectory == nil || (rustDevelopmentDirectory == nil && !nativeProbe),
+    "Generate the hosted Rust fixture separately from the development app and native probe."
+)
+let rustFixtureDirectory = rustDevelopmentDirectory ?? rustHostedFixtureDirectory
+let developmentFlags =
+    (rustFixtureDirectory == nil ? "" : " -DRUST_DASHBOARD_FIXTURE")
+    + (rustHostedFixtureDirectory == nil ? "" : " -DRUST_DASHBOARD_HOSTED_FIXTURE")
+    + (nativeProbe ? " -DBACKEND_NATIVE_PROBE" : "")
 let rustFixtureLinkSettings: SettingsDictionary = rustFixtureDirectory.map { directory in
     precondition(
         directory.hasPrefix("/") && FileManager.default.fileExists(
@@ -21,7 +32,7 @@ let rustFixtureLinkSettings: SettingsDictionary = rustFixtureDirectory.map { dir
         "SWIFT_OBJC_BRIDGING_HEADER": "$(SRCROOT)/XPC/RustDashboardFixture/DashboardFixture.h"
     ]
 } ?? [:]
-let rustParitySources: [SourceFileGlob] = rustFixtureDirectory == nil ? [] : [
+let rustParitySources: [SourceFileGlob] = rustHostedFixtureDirectory == nil ? [] : [
     "XPC/Service/RustDashboardFixture.swift",
     "Packages/GitHubCore/Tests/GitHubCoreTests/PullRequests/DashboardParity*.swift",
     "Packages/GitHubCore/Tests/GitHubCoreTests/Actions/SwitchingActionsCredentials.swift"
@@ -102,6 +113,7 @@ let project = Project(
                 "GitHubOAuthClientID": .string(gitHubOAuthClientID),
                 "LSMinimumSystemVersion": "$(MACOSX_DEPLOYMENT_TARGET)",
                 "LSUIElement": true,
+                "BackendNativeProbe": .boolean(nativeProbe),
                 "NSHumanReadableCopyright": "Copyright ©. All rights reserved.",
                 "NSPrincipalClass": "NSApplication",
                 "XPCPeerBundleIdentifier": .string(xpcServiceBundleID),
@@ -124,7 +136,7 @@ let project = Project(
                     "CURRENT_PROJECT_VERSION": "1",
                     "MARKETING_VERSION": "1.0.0",
                     "GH_XPC_PROOF_SWIFT_FLAG": "",
-                    "OTHER_SWIFT_FLAGS": .string("$(inherited) $(GH_XPC_PROOF_SWIFT_FLAG)" + rustFixtureFlag)
+                    "OTHER_SWIFT_FLAGS": .string("$(inherited) $(GH_XPC_PROOF_SWIFT_FLAG)" + developmentFlags)
                 ],
                 configurations: signingConfigurations
             )
@@ -158,7 +170,7 @@ let project = Project(
                     "CURRENT_PROJECT_VERSION": "1",
                     "MARKETING_VERSION": "1.0.0",
                     "GH_XPC_PROOF_SWIFT_FLAG": "",
-                    "OTHER_SWIFT_FLAGS": .string("$(inherited) $(GH_XPC_PROOF_SWIFT_FLAG)" + rustFixtureFlag),
+                    "OTHER_SWIFT_FLAGS": .string("$(inherited) $(GH_XPC_PROOF_SWIFT_FLAG)" + developmentFlags),
                     "SKIP_INSTALL": "YES"
                 ].merging(rustFixtureLinkSettings) { _, fixture in fixture },
                 configurations: signingConfigurations
@@ -178,9 +190,9 @@ let project = Project(
                 .package(product: "GHOrchestratorCore"),
                 .package(product: "GitHubCore")
             ],
-            settings: rustFixtureDirectory.map { _ in
+            settings: rustHostedFixtureDirectory.map { _ in
                 .settings(base: rustFixtureLinkSettings.merging([
-                    "OTHER_SWIFT_FLAGS": .string("$(inherited)" + rustFixtureFlag)
+                    "OTHER_SWIFT_FLAGS": .string("$(inherited)" + developmentFlags)
                 ]) { _, fixture in fixture })
             }
         )

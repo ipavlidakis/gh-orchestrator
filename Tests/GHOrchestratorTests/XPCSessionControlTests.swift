@@ -8,6 +8,65 @@ import Testing
 @testable import GHOrchestrator
 
 struct XPCSessionControlTests {
+    @Test func dashboardEngineDefaultsToSwiftAndRejectsUnsupportedSealedOptIn() throws {
+        let key = "GH_ORCHESTRATOR_DASHBOARD_ENGINE"
+        #expect(BackendXPCDashboardEngine.forLaunch(environment: [:]) == .swift)
+        #expect(BackendXPCDashboardEngine.forLaunch(environment: [key: "invalid"]) == .swift)
+        #expect(BackendXPCDashboardEngine.forLaunch(environment: [key: "swift"]) == .swift)
+
+        let service = XPCServiceSession()
+        service.authorizeHandshake()
+        let offer = try #require(service.prepare())
+        let account = UUID()
+        var material = fixtureMaterial()
+        material.dashboardEngine = .rust
+        let installation = try material.seal(for: offer, generation: account)
+#if RUST_DASHBOARD_FIXTURE
+        #expect(BackendXPCDashboardEngine.forLaunch(environment: [key: "rust"]) == .rust)
+        #expect(service.install(installation))
+        #expect(try service.material(for: account).dashboardEngine == .rust)
+#else
+        #expect(BackendXPCDashboardEngine.forLaunch(environment: [key: "rust"]) == .swift)
+        #expect(!service.install(installation))
+#endif
+    }
+
+#if RUST_DASHBOARD_FIXTURE
+    @Test func dashboardEngineSurvivesFreshSessionOffersAndAccountReplacement() async throws {
+        let store = AppGitHubFixtureCredentialStore(session: legacyFixture())
+        let broker = XPCSessionBroker(credentials: AppGitHubCredentials(store: store), dashboardEngine: .rust)
+        let first = XPCServiceSession()
+        let initial = try await broker.beginConnection()
+        _ = try #require(await broker.provision(on: channel(for: first), for: initial))
+        #expect(try first.material(for: initial.accountGeneration).dashboardEngine == .rust)
+
+        let reconnected = XPCServiceSession()
+        let reconnect = try await broker.beginConnection()
+        _ = try #require(await broker.provision(on: channel(for: reconnected), for: reconnect))
+        #expect(reconnect.accountGeneration == initial.accountGeneration)
+        #expect(try reconnected.material(for: reconnect.accountGeneration).dashboardEngine == .rust)
+
+        let replacement = GitHubCore.GitHubSession(
+            accessToken: UUID().uuidString, tokenType: "Bearer", username: "replacement"
+        )
+        let authorization = try await broker.beginAuthorization()
+        try await broker.commitAuthorization(replacement, using: authorization)
+        #expect(throws: CancellationError.self) { try reconnected.material(for: reconnect.accountGeneration) }
+        let next = XPCServiceSession()
+        let switched = try await broker.beginConnection()
+        _ = try #require(await broker.provision(on: channel(for: next), for: switched))
+        #expect(switched.accountGeneration != initial.accountGeneration)
+        let current = try next.material(for: switched.accountGeneration)
+        #expect(current.dashboardEngine == .rust)
+        #expect(current.accessToken == replacement.accessToken)
+
+        try await broker.signOut()
+        #expect(throws: CancellationError.self) { try next.material(for: switched.accountGeneration) }
+        let signedOut = try await broker.beginConnection()
+        #expect(try await broker.provision(on: channel(for: XPCServiceSession()), for: signedOut) == nil)
+    }
+#endif
+
     @Test(.timeLimit(.minutes(1)), arguments: WithheldSessionReply.allCases)
     func connectedPeerThatWithholdsReplyRetiresOnlyItsAttempt(_ withheld: WithheldSessionReply) async throws {
         let store = AppGitHubFixtureCredentialStore(session: legacyFixture())

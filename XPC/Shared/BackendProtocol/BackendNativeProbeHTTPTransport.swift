@@ -1,10 +1,13 @@
-#if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_FIXTURE
+#if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_HOSTED_FIXTURE
 import Foundation
 import GitHubCore
 
 /// This transport exists only in the signed fixture build and has no live-network path.
 struct BackendNativeProbeHTTPTransport: GitHubHTTPTransport {
     static let authorization = "Bearer fixture-token"
+#if BACKEND_NATIVE_PROBE
+    @TaskLocal static var dashboardEngine: BackendXPCDashboardEngine?
+#endif
 
     private let appEndpoint: URL?
     private let session: URLSession
@@ -43,6 +46,11 @@ struct BackendNativeProbeHTTPTransport: GitHubHTTPTransport {
         guard let url = target.url else { throw URLError(.unsupportedURL) }
         var fixture = request
         fixture.url = url
+#if BACKEND_NATIVE_PROBE
+        if let engine = Self.dashboardEngine {
+            fixture.setValue(engine.rawValue, forHTTPHeaderField: "X-GHOrchestrator-Fixture-Dashboard-Engine")
+        }
+#endif
         return try await session.data(for: fixture)
     }
 

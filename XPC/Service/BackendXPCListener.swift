@@ -9,26 +9,47 @@ final class BackendXPCListener: NSObject, NSXPCListenerDelegate {
         self.peerIdentity = peerIdentity
         let incarnation = UUID()
         let diagnostics = BackendXPCDiagnosticRecorder()
-#if RUST_DASHBOARD_FIXTURE
-        let runtime = BackendXPCServiceRuntime(
-            incarnation: incarnation, transport: BackendNativeProbeHTTPTransport(), metricsRecorder: diagnostics,
-            dashboardListing: { try await RustDashboardFixture.load($0, $1) }
-        )
-#else
-#if BACKEND_NATIVE_PROBE
+#if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_HOSTED_FIXTURE
         let transport = BackendNativeProbeHTTPTransport()
 #else
         let transport = URLSessionGitHubHTTPTransport(session: .shared)
 #endif
         let runtime = BackendXPCServiceRuntime(
-            incarnation: incarnation, transport: transport, metricsRecorder: diagnostics
+            incarnation: incarnation, transport: transport, metricsRecorder: diagnostics,
+            dashboardListing: Self.loadDashboard
         )
-#endif
         state = BackendXPCState(
             runtime: runtime, requiresSessionInstallation: true, incarnation: incarnation
         )
         diagnostics.bind(state)
     }
+
+    private static func loadDashboard(_ client: GitHubClient, _ request: DashboardListingRequest) async throws -> DashboardListing {
+#if RUST_DASHBOARD_FIXTURE
+        guard let session = BackendXPCSessionContext.current else { throw BackendXPCFailure.signedOut }
+        let engine = try session.dashboardEngine()
+#if BACKEND_NATIVE_PROBE
+        return try await BackendNativeProbeHTTPTransport.$dashboardEngine.withValue(engine) {
+            try await loadDashboard(client, request, using: engine)
+        }
+#else
+        return try await loadDashboard(client, request, using: engine)
+#endif
+#else
+        return try await client.loadDashboard(request)
+#endif
+    }
+
+#if RUST_DASHBOARD_FIXTURE
+    private static func loadDashboard(
+        _ client: GitHubClient, _ request: DashboardListingRequest, using engine: BackendXPCDashboardEngine
+    ) async throws -> DashboardListing {
+        switch engine {
+        case .swift: try await client.loadDashboard(request)
+        case .rust: try await RustDashboardFixture.load(client, request)
+        }
+    }
+#endif
 
     func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
         BackendXPCEndpoint(state: state).install(on: connection, requirement: peerIdentity.requirement)

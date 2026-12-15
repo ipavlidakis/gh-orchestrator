@@ -2,6 +2,7 @@
 
 ## Decision Log
 
+- 2026-12-15. For #31, a Rust-enabled development app selects its XPC dashboard engine once at launch with `GH_ORCHESTRATOR_DASHBOARD_ENGINE`. The default is Swift. The app seals the optional selection in the existing private session installation and reuses it across connections and accounts. Keep the existing backend launch policy, helper signing requirement, Keychain ownership, and one scheduler and authenticated client. Compile Rust only into opt-in development and fixture builds. Use the existing native probe with loopback-only transport to observe the executed engine.
 - 2026-12-15. For #30, extend the pinned Rust 1.91.1 static C ABI with bounded, typed inputs from Swift's existing GraphQL envelope and response decoder. This reuses the query and wire decoder and keeps Cargo dependency-free. Raw JSON in Rust would require a new dependency or a second maintained JSON parser. Generated bindings would add build tooling to a fixture-only ABI. Rust owns the listing decisions and domain projection. Swift owns the request loop, accepted GraphQL error paths, credential lease and issuance of revisions from that lease. Rust's listing state is request-local and destroyed on every exit. Each synchronous call borrows caller-owned input and output storage. The existing offline fixture build is the only consumer through #30.
 - For #30 review, promote the wrapped rate limit at the Rust fixture boundary. The ordinary Swift XPC dashboard retains its existing error mapping and cadence. A typed throttle publishes the last good rows and leaves the existing dashboard timer running. The shared authenticated read coordinator owns the deadline and decides whether each tick may send HTTP.
 - 2026-12-15. For #29, import one C ABI operation from a dependency-free Rust 1.91.1 static archive into the signed Swift helper's fixture build. With Xcode 27.2 (27B52), a minimal C import linked at macOS 15.0 on arm64 and x86_64, and the arm64 static and dynamic variants both ran. The dynamic variant added an `@rpath` image and a separate signing and embedding surface. UniFFI still uses a C layer and adds generated Swift and Rust tooling to express a single synchronous call. [Rust linkage](https://doc.rust-lang.org/reference/linkage.html) · [Rust unwind rules](https://doc.rust-lang.org/nomicon/ffi.html) · [UniFFI build steps](https://mozilla.github.io/uniffi-rs/next/swift/xcode.html).
@@ -187,6 +188,15 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - **Live lane.** With an authorized isolated account, repeat the read-only scenarios with the same repository set, visibility, PR/head revisions and warm/cold order. Record REST bucket and GraphQL point deltas, throttle or permission events and any changes in inputs. Keep private data out of evidence. Fixture-only mutations remain the write evidence. Report missing live samples, missing macOS or architecture lanes, and any unstable metric as gaps. #49 requires signed compatibility and Swift feature parity before #29. #32 requires the controlled comparisons before changing the Rust scope.
 
 ## Task Board
+
+### #31 Add a development opt-in for Rust dashboard reads
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- base: `df08e26cd664b8574d129c457aa6e49374c4631d`, tree `49c2c03e4e4095ce59ea09886e5ecb4d9670d155`
+- verification: The same hardened Developer ID probe rendered the dashboard and expanded details with Swift, Rust, and Swift again after restart. Each full arm sent one Swift job rerun and refreshed with the selected engine. Quiet reconnect made no HTTP requests and retained the helper. Verified helper loss recovered in a new incarnation with the same engine. The signed Mach fixture covered account and scope retirement, stale revisions, and read-only reconciliation after a POST reply was lost.
+- parity: All 27 #28 steps matched in both engines. Both signed Mach engines matched exact request and response digests on cold and warm 100-row reads. The native UI traces matched listing request digests, HTTP shape, status, decoded bytes and ending synthetic quota. All 11 #41 phases matched three references. Four Cargo tests, 160 GitHubCore tests, 130 GHOrchestratorCore tests, 33 Swift-only native cases, and 15 Rust-enabled hosted cases passed.
+- runtime: macOS 27.2.1 arm64 with Xcode 27.2. The signed app and helper have macOS 15.0 deployment targets in arm64 and x86_64 slices. The Intel slice was inspected. The resident app and user settings were preserved. Run `other-27748fc0c85d1d1e` retains build, test and UI evidence.
 
 ### #30 Implement the dashboard read contract in Rust
 

@@ -8,6 +8,7 @@ import WebKit
 @MainActor
 final class BackendNativeProbe {
     private let mode: BackendLaunchSelection
+    private let dashboardEngine: BackendXPCDashboardEngine
     private let endpoint: URL
     private let settingsURL: URL
     private var connection: XPCBackendConnection?
@@ -36,6 +37,7 @@ final class BackendNativeProbe {
               FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath() == profile.resolvingSymlinksInPath()
         else { throw Failure.invalidInputs }
         self.mode = mode
+        dashboardEngine = .forLaunch(environment: environment)
         self.endpoint = endpoint
         settingsURL = directory.appendingPathComponent("settings.json")
         try BackendNativeProbeEvents.open(events, mode: mode.rawValue, endpoint: endpoint)
@@ -58,7 +60,7 @@ final class BackendNativeProbe {
             repositoryNotificationSettings: [.init(repository: repository, enabled: true, enabledTriggers: [.approval])]
         )
         return AppController(
-            settingsStore: store, backendSelection: mode,
+            settingsStore: store, backendSelection: mode, dashboardEngine: dashboardEngine,
             xpcConnectionFactory: { [weak self] broker in
                 let backend = XPCBackendConnection(peer: XPCPeerIdentity(), broker: broker)
                 self?.connection = backend
@@ -142,8 +144,21 @@ final class BackendNativeProbe {
         case "actionsExpanded", "actionsReexpanded", "dashboardCommentsExpanded":
             menu.showPopover()
             try await dashboardDetail(command, controller: controller)
+            try await wait { menu.layoutVisibleProbeContent() }
             fields = [:]
             BackendNativeProbeEvents.emit("useful", scenario: command)
+        case "retryDashboardJob":
+            menu.showPopover()
+            let dashboard = controller.dashboardModel
+            let previous = dashboard.lastRefreshedAt
+            dashboard.retryWorkflowJob(repository: .init(owner: "fixture", name: "project"), jobID: 1)
+            try await wait {
+                !dashboard.isRetryingJob(1) && dashboard.retryErrorMessage(for: 1) == nil
+                    && dashboard.lastRefreshedAt != previous && self.rows(in: controller).count == 100
+                    && menu.layoutVisibleProbeContent()
+            }
+            fields = ["rows": 100]
+            BackendNativeProbeEvents.emit("useful", scenario: command, fields: fields)
         case "conversation", "conversationRefresh":
             try await conversation(command, controller: controller, menu: menu)
             fields = [:]
@@ -163,6 +178,10 @@ final class BackendNativeProbe {
             BackendNativeProbeEvents.emit("useful", scenario: command, fields: fields)
         case "status":
             fields = try await peerFields()
+        case "signOut":
+            controller.authController.signOut()
+            try await wait { controller.authController.state == .signedOut && self.rows(in: controller).isEmpty }
+            fields = ["rows": 0]
         case "quit":
             BackendNativeProbeEvents.emit("complete", scenario: command)
             await quit(controller)

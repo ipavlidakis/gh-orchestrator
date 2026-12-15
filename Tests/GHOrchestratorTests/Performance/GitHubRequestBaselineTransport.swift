@@ -72,6 +72,7 @@ actor GitHubRequestBaselineTransport: GitHubHTTPTransport {
                 return approved ? .searchApproved : .searchFirst
             }
             if payload.query.contains("{ headRefOid }") { return .dashboardHead }
+            if payload.query.contains("headRefOid repository { viewerPermission }") { return .dashboardRetryAccess }
             if payload.query.contains("headRefOid reviewThreads") { return .dashboardComments }
             if payload.query.contains("timelineItems(first:") { return .activity }
             if payload.query.contains("reviewThreads(first:") { return .threads }
@@ -90,7 +91,8 @@ actor GitHubRequestBaselineTransport: GitHubHTTPTransport {
             case "/repos/fixture/project/commits/\(Self.dashboardHead)/check-runs": return .dashboardCheckRuns
             case "/repos/fixture/project/commits/\(Self.dashboardHead)/status": return .dashboardCommitStatus
             case "/repos/fixture/project/actions/runs": return .dashboardWorkflowRuns
-            case "/repos/fixture/project/actions/runs/10/jobs":
+            case "/repos/fixture/project/actions/runs/10": return .dashboardRetryRun
+            case "/repos/fixture/project/actions/runs/10/jobs", "/repos/fixture/project/actions/runs/10/attempts/2/jobs":
                 return page == "2" ? .completedJobsNext : .completedJobsFirst
             case "/repos/fixture/project/actions/runs/20/jobs":
                 return .activeJobs
@@ -107,6 +109,7 @@ actor GitHubRequestBaselineTransport: GitHubHTTPTransport {
         case searchFirst, searchApproved, searchNext
         case dashboardFirst, dashboardNext, dashboardHead, dashboardComments
         case dashboardCheckRuns, dashboardCommitStatus, dashboardWorkflowRuns
+        case dashboardRetryAccess, dashboardRetryRun
         case notificationOpen, notificationApproved
         case completedJobsFirst, completedJobsNext, activeJobs
         case summary, checksFirst, checksNext, activity, threads, catalogFirst, catalogNext, patchesFirst, patchesNext, revision
@@ -156,6 +159,11 @@ actor GitHubRequestBaselineTransport: GitHubHTTPTransport {
             .searchApproved: search(1...50, next: "search-next", approved: true),
             .searchNext: search(51...100),
             .dashboardHead: detail(["headRefOid": dashboardHead]),
+            .dashboardRetryAccess: detail(["headRefOid": dashboardHead, "repository": ["viewerPermission": "WRITE"]]),
+            .dashboardRetryRun: [
+                "id": 10, "run_attempt": 2, "head_sha": dashboardHead, "status": "completed", "conclusion": "failure",
+                "created_at": ISO8601DateFormatter().string(from: Date())
+            ],
             .dashboardComments: detail([
                 "headRefOid": dashboardHead,
                 "reviewThreads": connection([[
