@@ -5,14 +5,19 @@ import GitHubCore
 /// Handles the signed fixture's app-side presentation and legacy session commit.
 /// The fixture client is dedicated to one authorization and retired on exit.
 struct RustOAuthFixtureAuthorization {
+    enum ConfigurationError: Error, Equatable {
+        case missing
+    }
+
     let client: BackendXPCClient
     let broker: XPCSessionBroker
 
     @MainActor
     func authorize(
-        at endpoint: URL, onVerifiedPeer: @MainActor (BackendXPCMachConnection) throws -> Void = { _ in },
+        at endpoint: URL?, onVerifiedPeer: @MainActor (BackendXPCMachConnection) throws -> Void = { _ in },
         showCode: @MainActor (String, URL) -> Void
     ) async throws {
+        guard let endpoint else { throw ConfigurationError.missing }
         guard let port = XPCSessionMaterial.rustFixturePort(endpoint) else { throw BackendXPCFailure.invalidMessage }
         let authorization = try await broker.beginAuthorization()
         let attempt = UUID()
