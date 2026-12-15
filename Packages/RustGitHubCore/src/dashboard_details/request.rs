@@ -1,5 +1,5 @@
 use super::{DetailEndpoints, Route};
-use crate::dashboard::DashboardReference;
+use crate::dashboard::{DashboardAddress, DashboardReference};
 use crate::json::append_json_string;
 use crate::reads::{ReadKind, ReadRequest};
 use std::fmt::Write;
@@ -15,7 +15,7 @@ impl DetailEndpoints {
                 self.commit_read(reference, "status", "dashboardCommitStatuses", limit)
             }
             Route::Metadata => self.repository_read(
-                reference,
+                address,
                 format!("/actions/runs?head_sha={}&per_page=100", reference.head),
                 "dashboardWorkflowRuns",
             ),
@@ -24,7 +24,7 @@ impl DetailEndpoints {
                 if page > 1 {
                     write!(path, "?page={page}").unwrap();
                 }
-                self.repository_read(reference, path, "listWorkflowRunJobs")
+                self.repository_read(address, path, "listWorkflowRunJobs")
             }
             _ => {
                 let (operation, fields) = match route {
@@ -50,27 +50,36 @@ impl DetailEndpoints {
                     Route::Confirm => ("dashboardConfirmHead", String::from("headRefOid")),
                     _ => unreachable!(),
                 };
-                let query = format!(
-                    "query PRViewer($owner: String!, $name: String!, $number: Int!) {{\n  repository(owner: $owner, name: $name) {{ pullRequest(number: $number) {{ {fields} }} }}\n}}"
-                );
-                let mut body = String::from("{\"query\":");
-                append_json_string(&mut body, &query);
-                body.push_str(",\"variables\":{\"name\":");
-                append_json_string(&mut body, &address.repository);
-                write!(body, ",\"number\":{},\"owner\":", address.number).unwrap();
-                append_json_string(&mut body, &address.owner);
-                body.push_str("}}");
-                ReadRequest::new(
-                    self.graphql_origin.clone(),
-                    &self.graphql_target,
-                    operation,
-                    ReadKind::GraphQl,
-                    Some(body.into_bytes()),
-                )
-                .with_header("Accept", "application/json")
-                .with_header("Content-Type", "application/json")
+                self.pull_request_query(address, operation, &fields)
             }
         }
+    }
+
+    pub(super) fn pull_request_query(
+        &self,
+        address: &DashboardAddress,
+        operation: &str,
+        fields: &str,
+    ) -> ReadRequest {
+        let query = format!(
+            "query PRViewer($owner: String!, $name: String!, $number: Int!) {{\n  repository(owner: $owner, name: $name) {{ pullRequest(number: $number) {{ {fields} }} }}\n}}"
+        );
+        let mut body = String::from("{\"query\":");
+        append_json_string(&mut body, &query);
+        body.push_str(",\"variables\":{\"name\":");
+        append_json_string(&mut body, &address.repository);
+        write!(body, ",\"number\":{},\"owner\":", address.number).unwrap();
+        append_json_string(&mut body, &address.owner);
+        body.push_str("}}");
+        ReadRequest::new(
+            self.graphql_origin.clone(),
+            &self.graphql_target,
+            operation,
+            ReadKind::GraphQl,
+            Some(body.into_bytes()),
+        )
+        .with_header("Accept", "application/json")
+        .with_header("Content-Type", "application/json")
     }
 
     fn commit_read(
@@ -81,20 +90,19 @@ impl DetailEndpoints {
         limit: usize,
     ) -> ReadRequest {
         self.repository_read(
-            reference,
+            &reference.address,
             format!("/commits/{}/{resource}?per_page={limit}", reference.head),
             operation,
         )
     }
 
-    fn repository_read(
+    pub(super) fn repository_read(
         &self,
-        reference: &DashboardReference,
+        address: &DashboardAddress,
         path: String,
         operation: &str,
     ) -> ReadRequest {
         let base = self.rest_base_path.trim_end_matches('/');
-        let address = &reference.address;
         let target = format!(
             "{base}/repos/{}/{}{path}",
             address.owner, address.repository

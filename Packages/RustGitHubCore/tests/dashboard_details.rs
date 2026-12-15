@@ -1,5 +1,7 @@
 #[path = "dashboard_details/actions.rs"]
 mod actions;
+#[path = "dashboard_details/attempts.rs"]
+mod attempts;
 
 use gh_rust_github_core::dashboard::{
     CatalogError, DashboardCatalog, DashboardGeneration, DashboardRow, ListingCategory,

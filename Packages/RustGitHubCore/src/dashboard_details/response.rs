@@ -303,7 +303,7 @@ impl<F: DetailFields> Decoder<'_, F> {
         })
     }
 
-    fn parse(&self, bytes: &[u8]) -> Result<Value, DetailError> {
+    pub(super) fn parse(&self, bytes: &[u8]) -> Result<Value, DetailError> {
         let value = json::parse(bytes, self.max_bytes).map_err(DetailError::Json)?;
         if value.as_object().is_none() {
             return Err(DetailError::InvalidResponse("response object"));
@@ -311,7 +311,11 @@ impl<F: DetailFields> Decoder<'_, F> {
         Ok(value)
     }
 
-    fn url(&self, node: &Value, key: &'static str) -> Result<Option<String>, DetailError> {
+    pub(super) fn url(
+        &self,
+        node: &Value,
+        key: &'static str,
+    ) -> Result<Option<String>, DetailError> {
         optional(node, key, Value::as_str)?
             .map(|value| {
                 self.fields
@@ -321,7 +325,11 @@ impl<F: DetailFields> Decoder<'_, F> {
             .transpose()
     }
 
-    fn date(&self, node: &Value, key: &'static str) -> Result<Option<SystemTime>, DetailError> {
+    pub(super) fn date(
+        &self,
+        node: &Value,
+        key: &'static str,
+    ) -> Result<Option<SystemTime>, DetailError> {
         optional(node, key, Value::as_str)?
             .map(|value| {
                 self.fields
@@ -338,7 +346,7 @@ struct App<'a> {
     slug: Option<&'a str>,
 }
 
-fn pull_request(response: &Value) -> Result<&Value, DetailError> {
+pub(super) fn pull_request(response: &Value) -> Result<&Value, DetailError> {
     let mut messages = Vec::new();
     for error in optional(response, "errors", Value::as_array)?.unwrap_or_default() {
         let message = required(error, "message", Value::as_str)?.trim();
@@ -354,7 +362,7 @@ fn pull_request(response: &Value) -> Result<&Value, DetailError> {
     optional(repo, "pullRequest", object)?.ok_or(DetailError::MissingPullRequest)
 }
 
-fn require_head(pull: &Value, head: &str) -> Result<(), DetailError> {
+pub(super) fn require_head(pull: &Value, head: &str) -> Result<(), DetailError> {
     if optional(pull, "headRefOid", Value::as_str)?
         .is_some_and(|returned| returned.eq_ignore_ascii_case(head))
     {
@@ -364,15 +372,15 @@ fn require_head(pull: &Value, head: &str) -> Result<(), DetailError> {
     }
 }
 
-fn object(value: &Value) -> Option<&Value> {
+pub(super) fn object(value: &Value) -> Option<&Value> {
     value.as_object().map(|_| value)
 }
 
-fn text(node: &Value, key: &'static str) -> Result<Option<String>, DetailError> {
+pub(super) fn text(node: &Value, key: &'static str) -> Result<Option<String>, DetailError> {
     Ok(optional(node, key, Value::as_str)?.map(str::to_owned))
 }
 
-fn required<'a, T>(
+pub(super) fn required<'a, T>(
     node: &'a Value,
     key: &'static str,
     decode: impl FnOnce(&'a Value) -> Option<T>,
@@ -382,7 +390,7 @@ fn required<'a, T>(
         .ok_or(DetailError::InvalidResponse(key))
 }
 
-fn optional<'a, T>(
+pub(super) fn optional<'a, T>(
     node: &'a Value,
     key: &'static str,
     decode: impl FnOnce(&'a Value) -> Option<T>,
