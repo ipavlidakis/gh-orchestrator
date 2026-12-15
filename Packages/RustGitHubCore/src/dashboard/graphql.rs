@@ -7,8 +7,8 @@ use super::results::{
     AccessKind, DashboardRefresh, PageError, PullRequestNode, SearchAccess, SearchNode, SearchPage,
     SearchRollup,
 };
-use crate::json::{self, Value};
-use fields::{integer, valid_date, valid_url};
+use crate::json::{self, Value, swift_integer as integer};
+use fields::{valid_date, valid_url};
 use std::collections::BTreeMap;
 
 /// Failure to accept a raw successful HTTP response as the next dashboard page.

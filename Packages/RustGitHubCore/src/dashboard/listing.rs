@@ -1,7 +1,7 @@
 use super::projection::{MAX_KEY_TEXT, MAX_MATCHES};
+use crate::json::append_json_string;
 use crate::reads::{Origin, ReadKind, ReadRequest};
 use std::collections::HashSet;
-use std::fmt::Write;
 
 const QUERY: &str = include_str!("listing.graphql");
 /// Scope for a collapsed listing. Authored and review-requested searches are global.
@@ -163,24 +163,4 @@ fn valid_repository_component(component: &str) -> bool {
         && component
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
-}
-
-// Match the Swift request representation, including its default solidus escaping.
-fn append_json_string(output: &mut String, text: &str) {
-    output.push('"');
-    for character in text.chars() {
-        match character {
-            '"' => output.push_str("\\\""),
-            '\\' => output.push_str("\\\\"),
-            '/' => output.push_str("\\/"),
-            '\u{08}' => output.push_str("\\b"),
-            '\t' => output.push_str("\\t"),
-            '\n' => output.push_str("\\n"),
-            '\u{0c}' => output.push_str("\\f"),
-            '\r' => output.push_str("\\r"),
-            '\u{00}'..='\u{1f}' => write!(output, "\\u{:04x}", character as u32).unwrap(),
-            _ => output.push(character),
-        }
-    }
-    output.push('"');
 }

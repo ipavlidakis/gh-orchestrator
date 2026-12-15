@@ -4,7 +4,9 @@ use super::runs::{
     InsightsReadError, InsightsRest, PER_PAGE, REST_CONCURRENCY, WorkflowRuns, exceeds,
 };
 use super::{CompletedRecord, Dashboard, DateInterval, ResultCaps, aggregate};
-use crate::reads::{ReadRequest, SessionIdentity};
+use crate::json::append_json_string;
+use crate::reads::{Origin, ReadKind, ReadRequest, SessionIdentity};
+use crate::settings_catalog::response::{ResponseDecoder, ResponseError};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -41,8 +43,7 @@ pub enum JobRequest {
     Rest(RestJobRequest),
 }
 
-/// Typed GraphQL POST descriptor for the configured GraphQL endpoint. Encode
-/// `query()` and `variables.ids` using the host's shared GraphQL envelope.
+/// Typed GraphQL POST descriptor for the configured GraphQL endpoint.
 pub struct CheckRunBatch {
     pub batch: usize,
     pub node_ids: Vec<String>,
@@ -53,6 +54,30 @@ impl CheckRunBatch {
 
     pub fn query(&self) -> &'static str {
         include_str!("check_runs.graphql").trim_end()
+    }
+
+    /// Serialize the sorted Swift GraphQL envelope for this batch. The
+    /// transport supplies authentication under the pinned read scope.
+    pub fn request(&self, origin: Origin, target: &str) -> ReadRequest {
+        let mut body = String::from("{\"query\":");
+        append_json_string(&mut body, self.query());
+        body.push_str(",\"variables\":{\"ids\":[");
+        for (index, node_id) in self.node_ids.iter().enumerate() {
+            if index != 0 {
+                body.push(',');
+            }
+            append_json_string(&mut body, node_id);
+        }
+        body.push_str("]}}");
+        ReadRequest::new(
+            origin,
+            target,
+            Self::OPERATION,
+            ReadKind::GraphQl,
+            Some(body.into_bytes()),
+        )
+        .with_header("accept", "application/json")
+        .with_header("content-type", "application/json")
     }
 }
 
@@ -256,6 +281,23 @@ impl JobLoader {
         Ok(())
     }
 
+    /// Decode a response only for an outstanding batch and current cache.
+    /// The driver must also recheck the read scope and selection.
+    pub fn accept_raw_batch(
+        &mut self,
+        batch: usize,
+        payload: &[u8],
+        cache: &mut JobCache,
+        decoder: &ResponseDecoder<'_>,
+    ) -> Result<(), ResponseError> {
+        self.check_cache(cache).map_err(ResponseError::Admission)?;
+        if !self.pending_batches.contains(&batch) {
+            return Err(ResponseError::Admission(InsightsReadError::UnexpectedPage));
+        }
+        self.accept_batch(batch, decoder.check_runs(payload)?, cache)
+            .map_err(ResponseError::Admission)
+    }
+
     /// Admit one REST jobs page. Follow full pages up to the requested bound
     /// and assess the cap against raw jobs before filtering by selected name.
     pub fn accept_rest(
@@ -294,6 +336,28 @@ impl JobLoader {
             self.results[run_index] = Some(fetch);
         }
         Ok(())
+    }
+
+    /// Decode an outstanding REST page after checking the issuing run slot and
+    /// current cache. The driver also rechecks the read scope and selection.
+    pub fn accept_raw_rest(
+        &mut self,
+        run_index: usize,
+        page: usize,
+        payload: &[u8],
+        cache: &mut JobCache,
+        decoder: &ResponseDecoder<'_>,
+    ) -> Result<(), ResponseError> {
+        self.check_cache(cache).map_err(ResponseError::Admission)?;
+        if !self
+            .rest_loading
+            .get(&run_index)
+            .is_some_and(|state| state.awaiting && state.page == page)
+        {
+            return Err(ResponseError::Admission(InsightsReadError::UnexpectedPage));
+        }
+        self.accept_rest(run_index, page, decoder.rest_jobs(payload)?, cache)
+            .map_err(ResponseError::Admission)
     }
 
     /// Produce the selected-job dashboard once all runs have results. Supply

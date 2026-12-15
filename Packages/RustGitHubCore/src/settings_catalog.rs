@@ -1,6 +1,7 @@
 //! Request planning, paging and read lifetimes for Settings catalogs.
 
 mod jobs;
+pub mod response;
 
 use crate::reads::{Origin, Partition, ReadError, ReadKind, ReadRequest, ReadScope};
 use jobs::JobPages;
@@ -126,6 +127,17 @@ enum Step {
     Jobs { sample: usize, page: usize },
 }
 
+impl Step {
+    fn page_kind(self) -> CatalogPageKind {
+        match self {
+            Self::Repositories(_) => CatalogPageKind::Repositories,
+            Self::Workflows => CatalogPageKind::Workflows,
+            Self::Runs => CatalogPageKind::Runs,
+            Self::Jobs { .. } => CatalogPageKind::Jobs,
+        }
+    }
+}
+
 /// Identifies a specific page, including its logical read and sampled run slot.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CatalogRequestId {
@@ -226,11 +238,15 @@ impl SettingsCatalog {
     /// Recheck a queued page before subscribing it through the read coordinator.
     /// An already consumed or retired page must not be sent.
     pub fn is_pending(&self, request: &CatalogRequest) -> bool {
-        self.scope == Some(request.scope)
+        self.awaits(request.scope, request.id)
+    }
+
+    fn awaits(&self, scope: ReadScope, id: CatalogRequestId) -> bool {
+        self.scope == Some(scope)
             && self
                 .reads
-                .get(&request.id.catalog)
-                .is_some_and(|pending| pending.awaiting.contains(&request.id.step))
+                .get(&id.catalog)
+                .is_some_and(|pending| pending.awaiting.contains(&id.step))
     }
 
     /// Start a catalog read and return its first request. Results for concurrent
@@ -328,18 +344,16 @@ impl SettingsCatalog {
         state: &State,
     ) -> CatalogRequest {
         let repository = || state.repository().unwrap().full_name();
-        let (path, operation, page_kind) = match step {
+        let (path, operation) = match step {
             Step::Repositories(page) => (
                 format!(
                     "/user/repos?affiliation=owner,collaborator,organization_member&sort=full_name&per_page={REPOSITORIES_PER_PAGE}&page={page}"
                 ),
                 "listRepositories",
-                CatalogPageKind::Repositories,
             ),
             Step::Workflows => (
                 format!("/repos/{}/actions/workflows", repository()),
                 "listWorkflows",
-                CatalogPageKind::Workflows,
             ),
             Step::Runs => {
                 let State::JobNames { workflow_id, .. } = state else {
@@ -351,7 +365,6 @@ impl SettingsCatalog {
                         repository()
                     ),
                     "listWorkflowRuns",
-                    CatalogPageKind::Runs,
                 )
             }
             Step::Jobs { sample, page } => {
@@ -363,14 +376,14 @@ impl SettingsCatalog {
                 if page > 1 {
                     path.push_str(&format!("?page={page}"));
                 }
-                (path, "listWorkflowRunJobs", CatalogPageKind::Jobs)
+                (path, "listWorkflowRunJobs")
             }
         };
         let target = format!("{}{path}", self.api_prefix);
         CatalogRequest {
             id: CatalogRequestId { catalog: id, step },
             scope,
-            page_kind,
+            page_kind: step.page_kind(),
             read: ReadRequest::new(self.origin.clone(), target, operation, ReadKind::Rest, None)
                 .with_header("accept", "application/json"),
         }

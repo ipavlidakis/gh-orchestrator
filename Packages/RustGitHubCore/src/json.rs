@@ -1,6 +1,7 @@
 //! Bounded decoding for raw JSON responses. Errors contain no response text.
 
 use std::collections::BTreeMap;
+use std::fmt::Write;
 
 const MAX_DEPTH: usize = 64;
 
@@ -58,6 +59,64 @@ impl Value {
     pub fn is_null(&self) -> bool {
         matches!(self, Self::Null)
     }
+}
+
+// Swift JSONDecoder accepts JSON numbers with an integral decimal value,
+// including 1.0 and 1e0. Keep significant digits from the exact decoded lexeme.
+pub(crate) fn swift_integer(value: &Value) -> Option<i64> {
+    if let Some(integer) = value.as_i64() {
+        return Some(integer);
+    }
+    let Value::Number(raw) = value else { return None };
+    let approximation: f64 = raw.parse().ok()?;
+    if approximation == 0.0 {
+        return Some(0);
+    }
+    if approximation <= i64::MIN as f64 || approximation >= i64::MAX as f64 {
+        return None;
+    }
+
+    let (mantissa, exponent) = match raw.split_once(['e', 'E']) {
+        Some((mantissa, exponent)) => (mantissa, exponent.parse::<i64>().ok()?),
+        None => (raw.as_str(), 0),
+    };
+    let (digits, negative) = mantissa.strip_prefix('-').map_or((mantissa, false), |rest| (rest, true));
+    let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
+    let scale = exponent.checked_sub(i64::try_from(fraction.len()).ok()?)?;
+    let mut digits = whole.bytes().chain(fraction.bytes());
+    if scale < 0 {
+        for _ in 0..scale.unsigned_abs() {
+            if digits.next_back()? != b'0' {
+                return None;
+            }
+        }
+    }
+    let magnitude = digits.try_fold(0i64, |integer, digit| {
+        integer.checked_mul(10)?.checked_add(i64::from(digit - b'0'))
+    })?;
+    let scale = u32::try_from(scale.max(0)).ok()?;
+    let magnitude = magnitude.checked_mul(10i64.checked_pow(scale)?)?;
+    Some(if negative { -magnitude } else { magnitude })
+}
+
+// Match the Swift request representation, including its default solidus escaping.
+pub(crate) fn append_json_string(output: &mut String, text: &str) {
+    output.push('"');
+    for character in text.chars() {
+        match character {
+            '"' => output.push_str("\\\""),
+            '\\' => output.push_str("\\\\"),
+            '/' => output.push_str("\\/"),
+            '\u{08}' => output.push_str("\\b"),
+            '\t' => output.push_str("\\t"),
+            '\n' => output.push_str("\\n"),
+            '\u{0c}' => output.push_str("\\f"),
+            '\r' => output.push_str("\\r"),
+            '\u{00}'..='\u{1f}' => write!(output, "\\u{:04x}", character as u32).unwrap(),
+            _ => output.push(character),
+        }
+    }
+    output.push('"');
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
