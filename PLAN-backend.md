@@ -2,6 +2,7 @@
 
 ## Decision Log
 
+- 2026-12-15. Retain the Rust collapsed-dashboard engine as a restart-only development opt-in after #32. Keep Swift as the default engine and preserve the existing Swift in-process default backend. Defer broader migration until the proposed slice demonstrates a measurable benefit under comparable conditions and passes its own parity, runtime, recovery and delivery gates. [#32 benchmark report](REPORT-backend-rust-pilot.md)
 - 2026-12-15. For #31, a Rust-enabled development app selects its XPC dashboard engine once at launch with `GH_ORCHESTRATOR_DASHBOARD_ENGINE`. The default is Swift. The app seals the optional selection in the existing private session installation and reuses it across connections and accounts. Keep the existing backend launch policy, helper signing requirement, Keychain ownership, and one scheduler and authenticated client. Compile Rust only into opt-in development and fixture builds. Use the existing native probe with loopback-only transport to observe the executed engine.
 - 2026-12-15. For #30, extend the pinned Rust 1.91.1 static C ABI with bounded, typed inputs from Swift's existing GraphQL envelope and response decoder. This reuses the query and wire decoder and keeps Cargo dependency-free. Raw JSON in Rust would require a new dependency or a second maintained JSON parser. Generated bindings would add build tooling to a fixture-only ABI. Rust owns the listing decisions and domain projection. Swift owns the request loop, accepted GraphQL error paths, credential lease and issuance of revisions from that lease. Rust's listing state is request-local and destroyed on every exit. Each synchronous call borrows caller-owned input and output storage. The existing offline fixture build is the only consumer through #30.
 - For #30 review, promote the wrapped rate limit at the Rust fixture boundary. The ordinary Swift XPC dashboard retains its existing error mapping and cadence. A typed throttle publishes the last good rows and leaves the existing dashboard timer running. The shared authenticated read coordinator owns the deadline and decides whether each tick may send HTTP.
@@ -188,6 +189,15 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - **Live lane.** With an authorized isolated account, repeat the read-only scenarios with the same repository set, visibility, PR/head revisions and warm/cold order. Record REST bucket and GraphQL point deltas, throttle or permission events and any changes in inputs. Keep private data out of evidence. Fixture-only mutations remain the write evidence. Report missing live samples, missing macOS or architecture lanes, and any unstable metric as gaps. #49 requires signed compatibility and Swift feature parity before #29. #32 requires the controlled comparisons before changing the Rust scope.
 
 ## Task Board
+
+### #32 Decide the scope of the Rust dashboard pilot
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- base: `a6ff232176a2f4cdb1a1297cd32b7fc8507be9cb`, tree `d96a78eeb80b7d07d8319132a55b3f826646f2d5`
+- decision: Retain the development opt-in, keep Swift as the default engine and defer broader migration.
+- verification: All 90 accepted matched pairs passed synthetic workload parity. Common-fresh and quiet reconnect exceeded frozen runtime caps. Early verified helper replacement passed its repeatability gate. Warmed formal A/B and live GitHub remain unmeasured. Both universal Developer ID specimens passed signed package and macOS 15.0 deployment inspection. Native runtime evidence is macOS 27.2.1 arm64.
+- evidence: [Benchmark report](REPORT-backend-rust-pilot.md) records the source and artifact pins, full-set and sensitivity verdicts, the package and build measurements, and the gates required before proposing expansion.
 
 ### #31 Add a development opt-in for Rust dashboard reads
 
