@@ -271,12 +271,17 @@ final class BackendXPCSettingsLifecycleTests: XCTestCase {
     }
 
     private func makeProvisioningFixture(
-        hello: HelloGate
+        hello: HelloGate, transport: ScopedHTTP = ScopedHTTP(), clocks: PollClocks = PollClocks(),
+        runtime: (any BackendXPCFeatureRuntime)? = nil
     ) throws -> (connection: XPCBackendConnection, broker: XPCSessionBroker, listener: BackendXPCFixtureListener) {
+        let incarnation = UUID()
+        let diagnostics = BackendXPCDiagnosticRecorder()
         let service = BackendXPCState(
-            runtime: BackendXPCServiceRuntime(transport: ScopedHTTP(), metricsRecorder: BackendXPCDiagnosticRecorder()),
-            requiresSessionInstallation: true
+            runtime: runtime ?? BackendXPCServiceRuntime(incarnation: incarnation, transport: transport, metricsRecorder: diagnostics),
+            requiresSessionInstallation: true, incarnation: incarnation,
+            sleep: { schedule, duration in try await clocks.sleep(schedule, duration: duration) }
         )
+        diagnostics.bind(service)
         let requirement = try fixtureRequirement()
         let listener = BackendXPCFixtureListener(
             state: service, requirement: requirement, installsSession: true, accept: hello.accept
@@ -506,6 +511,242 @@ final class BackendXPCSettingsLifecycleTests: XCTestCase {
         }
     }
 
+    func testInterruptedListingWaitsForConfigureAndResumesWithTheLastGoodRows() async throws {
+        try await verifyInterruptedListing()
+    }
+
+    func testNotificationEditDoesNotRetireTheInterruptedListing() async throws {
+        try await verifyInterruptedListing { settings in
+            settings.updateNotificationSettings(.init(repository: self.project, enabled: true, enabledTriggers: [.changesRequested]))
+        }
+    }
+
+    func testIntervalRetimingDoesNotRetireTheInterruptedListing() async throws {
+        try await verifyInterruptedListing { $0.pollingIntervalSeconds = 120 }
+    }
+
+    func testQuietReconnectDoesNotTreatAnInitialLoadingBaselineAsInterruptedWork() async throws {
+        let hello = HelloGate()
+        let transport = ScopedHTTP()
+        let (connection, _, listener) = try makeProvisioningFixture(hello: hello, transport: transport)
+        defer { listener.invalidate() }
+        let feed = await connection.makeSubscription(for: .dashboard(.observed))
+        _ = try await feed.synchronize()
+        let initialSnapshot = await feed.snapshot
+        let initialCheckpoint = await feed.checkpoint
+        XCTAssertEqual(initialSnapshot, .dashboard(.loading(lastGood: [])))
+
+        await connection.disconnect()
+        _ = try await feed.synchronize()
+        let resumedSnapshot = await feed.snapshot
+        let resumedCheckpoint = await feed.checkpoint
+        let listingReads = await transport.listings
+        XCTAssertEqual(resumedSnapshot, initialSnapshot)
+        XCTAssertEqual(resumedCheckpoint, initialCheckpoint)
+        XCTAssertEqual(listingReads, 0)
+        XCTAssertEqual(hello.acceptedConnections, 2)
+        await feed.close()
+    }
+
+    private func verifyInterruptedListing(edit: ((inout AppSettings) -> Void)? = nil) async throws {
+        let hello = HelloGate()
+        let transport = ScopedHTTP()
+        let clocks = PollClocks()
+        let (connection, _, listener) = try makeProvisioningFixture(hello: hello, transport: transport, clocks: clocks)
+        defer {
+            listener.invalidate()
+            Task { await transport.releaseListing() }
+        }
+        let settings = AppSettings(
+            observedRepositories: [project], dashboardPullRequestScope: .all, pollingIntervalSeconds: 60,
+            repositoryNotificationSettings: [.init(repository: project, enabled: true, enabledTriggers: [.approval])]
+        )
+        let changes = BackendXPCSettingsChanges()
+        let first = try XCTUnwrap(changes.next(BackendXPCConfiguration(settings), force: true))
+        try await connection.configure(first)
+        changes.acknowledge(first.id)
+        let feed = await connection.makeSubscription(for: .dashboard(.observed))
+        try await waitForReadyDashboard(feed, title: "Initial listing")
+        try await waitUntil { await transport.notificationReads == 1 }
+        let initialGeneration = try await connection.requestContext().generation
+
+        await transport.holdListing()
+        let old = Task { try await connection.refreshDashboard(.observed, afterMutation: false) }
+        try await waitUntil { await transport.listingIsHeld }
+        _ = try await feed.synchronize()
+        let loading = await feed.snapshot
+        let loadingCheckpoint = await feed.checkpoint
+        guard case .dashboard(.loading(let rows)) = loading else { return XCTFail("Expected an active listing") }
+        XCTAssertEqual(rows.map(\.title), ["Initial listing"])
+        await connection.disconnect()
+        _ = await old.result
+
+        // Provisioning and a scheduled tick do not authorize a retry before the settings acknowledgement.
+        _ = try await connection.status()
+        await clocks.dashboard.wake()
+        try await waitUntil { await clocks.dashboard.intervals.count == 2 }
+        let readsBeforeConfigure = await transport.listings
+        XCTAssertEqual(readsBeforeConfigure, 2)
+
+        var current = settings
+        edit?(&current)
+        changes.record(from: settings, to: current)
+        let resumed = changes.next(BackendXPCConfiguration(current), force: false) ?? first
+        await transport.holdListing(title: "Resumed listing")
+        try await connection.configure(resumed)
+        try await waitUntil { await transport.listings == 3 }
+        _ = try await feed.synchronize()
+        let retained = await feed.snapshot
+        let retainedCheckpoint = await feed.checkpoint
+        XCTAssertEqual(retained, loading)
+        XCTAssertEqual(retainedCheckpoint, loadingCheckpoint)
+        let resumedGeneration = try await connection.requestContext().generation
+        XCTAssertEqual(resumedGeneration, initialGeneration)
+        XCTAssertEqual(hello.acceptedConnections, 2)
+
+        try await connection.refreshDashboard(.observed, afterMutation: false)
+        await transport.releaseListing()
+        try await waitForReadyDashboard(feed, title: "Resumed listing")
+        let listingReads = await transport.listings
+        let expectedNotifications = edit == nil ? 1 : 2
+        try await waitUntil { await transport.notificationReads == expectedNotifications }
+        let expectedDeadlines: [Duration] = current.pollingIntervalSeconds == 60
+            ? [.seconds(60), .seconds(60)] : [.seconds(60), .seconds(60), .seconds(120)]
+        try await waitUntil { await clocks.dashboard.intervals.count == expectedDeadlines.count }
+        let deadlines = await clocks.dashboard.intervals
+        XCTAssertEqual(listingReads, 3)
+        XCTAssertEqual(deadlines, expectedDeadlines)
+        await feed.close()
+    }
+
+    private func waitForReadyDashboard(
+        _ feed: BackendXPCSubscriptionClient, title: String, file: StaticString = #filePath, line: UInt = #line
+    ) async throws {
+        try await waitUntil(file: file, line: line) {
+            _ = try? await feed.synchronize()
+            guard case .dashboard(.ready(let rows)) = await feed.snapshot else { return false }
+            return rows.map(\.title) == [title]
+        }
+    }
+
+    func testChangedCategoryDoesNotResumeTheInterruptedListing() async throws {
+        try await verifyInterruptedListingRetirement(replaceAccount: false)
+    }
+
+    func testReplacedAccountDoesNotResumeTheInterruptedListing() async throws {
+        try await verifyInterruptedListingRetirement(replaceAccount: true)
+    }
+
+    private func verifyInterruptedListingRetirement(replaceAccount: Bool) async throws {
+        let hello = HelloGate()
+        let transport = ScopedHTTP()
+        let (connection, broker, listener) = try makeProvisioningFixture(hello: hello, transport: transport)
+        defer {
+            listener.invalidate()
+            Task { await transport.releaseListing() }
+        }
+        let settings = AppSettings(observedRepositories: [project], dashboardPullRequestScope: .all)
+        let changes = BackendXPCSettingsChanges()
+        let first = try XCTUnwrap(changes.next(BackendXPCConfiguration(settings), force: true))
+        try await connection.configure(first)
+        changes.acknowledge(first.id)
+        let oldFeed = await connection.makeSubscription(for: .dashboard(.observed))
+        try await waitForReadyDashboard(oldFeed, title: "Initial listing")
+        let oldGeneration = try await connection.requestContext().generation
+        await transport.holdListing()
+        let old = Task { try await connection.refreshDashboard(.observed, afterMutation: false) }
+        try await waitUntil { await transport.listingIsHeld }
+        await connection.disconnect()
+        _ = await old.result
+
+        var current = settings
+        if replaceAccount {
+            let authorization = try await broker.beginAuthorization()
+            try await broker.commitAuthorization(.init(
+                accessToken: "fixture-token", tokenType: "Bearer", username: "replacement-fixture"
+            ), using: authorization)
+        } else {
+            current.dashboardPullRequestScope = .reviewRequested
+        }
+        changes.record(from: settings, to: current)
+        let replacement = changes.next(BackendXPCConfiguration(current), force: false) ?? first
+        try await connection.configure(replacement)
+        let feed = await connection.makeSubscription(for: .dashboard(replacement.configuration.category))
+        try await waitForReadyDashboard(feed, title: "Current listing")
+        await transport.releaseListing()
+        let newGeneration = try await connection.requestContext().generation
+        if replaceAccount {
+            XCTAssertNotEqual(newGeneration.account, oldGeneration.account)
+        } else {
+            XCTAssertEqual(newGeneration.account, oldGeneration.account)
+            XCTAssertNotEqual(newGeneration.configuration, oldGeneration.configuration)
+        }
+        let latestReads = await transport.listings
+        XCTAssertEqual(latestReads, 3)
+        XCTAssertEqual(hello.acceptedConnections, 2)
+        await oldFeed.close()
+        await feed.close()
+    }
+
+    func testPostMutationAndScheduledRefreshCoalesceWithTheInterruptedSlot() async throws {
+        let hello = HelloGate()
+        let runtime = HeldDashboardRuntime()
+        let clocks = PollClocks()
+        let (connection, _, listener) = try makeProvisioningFixture(hello: hello, clocks: clocks, runtime: runtime)
+        defer {
+            listener.invalidate()
+            Task { await runtime.release() }
+        }
+        let settings = AppSettings(observedRepositories: [project], dashboardPullRequestScope: .all)
+        let change = try XCTUnwrap(BackendXPCSettingsChanges().next(BackendXPCConfiguration(settings), force: true))
+        try await connection.configure(change)
+        try await waitUntil { await runtime.started == 1 }
+        await connection.disconnect()
+        try await connection.configure(change)
+        try await connection.refreshDashboard(.observed, afterMutation: true)
+        await clocks.dashboard.wake()
+        try await waitUntil { await clocks.dashboard.intervals.count == 2 }
+        let busyStarts = await runtime.started
+        XCTAssertEqual(busyStarts, 1)
+
+        await runtime.release()
+        let feed = await connection.makeSubscription(for: .dashboard(.observed))
+        try await waitUntil {
+            _ = try? await feed.synchronize()
+            return await feed.snapshot == .dashboard(.empty)
+        }
+        let finalStarts = await runtime.started
+        XCTAssertEqual(finalStarts, 2)
+        XCTAssertEqual(hello.acceptedConnections, 2)
+        await feed.close()
+    }
+
+    private actor HeldDashboardRuntime: BackendXPCFeatureRuntime {
+        private(set) var started = 0
+        private var blocked: CheckedContinuation<Void, Never>?
+
+        func read(_ operation: BackendXPCRead, generation: BackendXPCGeneration) async throws -> BackendXPCReadResult {
+            throw BackendXPCFailure.unavailable
+        }
+
+        func write(_ operation: BackendXPCWrite, generation: BackendXPCGeneration) async throws -> BackendXPCWriteResult {
+            throw BackendXPCFailure.unavailable
+        }
+
+        func refresh(
+            _ category: BackendXPCDashboardCategory, generation: BackendXPCGeneration
+        ) async throws -> BackendXPCDashboardSnapshot {
+            started += 1
+            if started == 1 { await withCheckedContinuation { blocked = $0 } }
+            return .empty
+        }
+
+        func release() {
+            blocked?.resume()
+            blocked = nil
+        }
+    }
+
     private struct PollClocks: Sendable {
         let dashboard = NotificationPollingSleeper()
         let notifications = NotificationPollingSleeper()
@@ -539,20 +780,21 @@ final class BackendXPCSettingsLifecycleTests: XCTestCase {
             let variables: Variables?
         }
 
-        private var blockedListing: CheckedContinuation<Void, Never>?
+        private var blockedListings: [CheckedContinuation<Void, Never>] = []
         private var blockedNotification: CheckedContinuation<Void, Never>?
         private var holdNotificationFor: String?
-        private var holdNextListing = false
+        private var nextHeldListingTitle: String?
         private(set) var listings = 0
         private var reviews: [String: String] = [:]
         private(set) var notificationReads = 0
-        var listingIsHeld: Bool { blockedListing != nil }
+        var listingIsHeld: Bool { !blockedListings.isEmpty }
         var notificationIsHeld: Bool { blockedNotification != nil }
 
-        func holdListing() { holdNextListing = true }
+        func holdListing(title: String = "Retired listing") { nextHeldListingTitle = title }
         func releaseListing() {
-            blockedListing?.resume()
-            blockedListing = nil
+            let suspended = blockedListings
+            blockedListings.removeAll()
+            for listing in suspended { listing.resume() }
         }
         func holdNotification(for repository: String) { holdNotificationFor = repository }
         func releaseNotification() {
@@ -582,10 +824,10 @@ final class BackendXPCSettingsLifecycleTests: XCTestCase {
             } else if query.query.contains("search(query:") {
                 listings += 1
                 let title: String
-                if holdNextListing {
-                    holdNextListing = false
-                    title = "Retired listing"
-                    await withCheckedContinuation { blockedListing = $0 }
+                if let heldTitle = nextHeldListingTitle {
+                    nextHeldListingTitle = nil
+                    title = heldTitle
+                    await withCheckedContinuation { blockedListings.append($0) }
                 } else {
                     title = listings == 1 ? "Initial listing" : "Current listing"
                 }

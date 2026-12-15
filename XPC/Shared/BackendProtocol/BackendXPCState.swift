@@ -28,6 +28,19 @@ actor BackendXPCState {
         let request: UUID
     }
 
+    private struct DashboardRefresh {
+        let owner: RequestKey
+        let generation: BackendXPCGeneration
+        var loadingRevision: UInt64?
+    }
+
+    private struct InterruptedDashboard {
+        let owner: RequestKey
+        let category: BackendXPCDashboardCategory
+        let generation: BackendXPCGeneration
+        var configuredConnection: UUID?
+    }
+
     private struct InstalledConnection {
         let id: UUID
         let credential: BackendXPCSessionContext
@@ -54,8 +67,9 @@ actor BackendXPCState {
     private var requests: [RequestKey: Task<BackendXPCResult, Never>] = [:]
     private var waiters: [UUID: Waiter] = [:]
     private var pendingCancellation: [UUID: [UUID]] = [:]
-    private var refreshing: [BackendXPCDashboardCategory: RequestKey] = [:]
+    private var refreshing: [BackendXPCDashboardCategory: DashboardRefresh] = [:]
     private var refreshAfterCurrent: Set<BackendXPCDashboardCategory> = []
+    private var interruptedDashboard: InterruptedDashboard?
     private var configured: BackendXPCConfigurationChange?
     private var configurationPreparation: ConfigurationPreparation?
     private var dashboardTimer: Task<Void, Never>?
@@ -122,6 +136,7 @@ actor BackendXPCState {
     func detach(_ connection: UUID) {
         connections.removeValue(forKey: connection)
         if installedConnection?.id == connection {
+            recordInterruptedDashboard(on: connection)
             installedConnection?.credential.session.invalidate()
             installedConnection = nil
             notificationRefresh?.cancel()
@@ -134,6 +149,17 @@ actor BackendXPCState {
         for (key, work) in requests where key.connection == connection {
             work.cancel()
         }
+    }
+
+    private func recordInterruptedDashboard(on connection: UUID) {
+        interruptedDashboard?.configuredConnection = nil
+        // A refresh owns this checkpoint only after entering the configured read.
+        // Initial baselines and already-published terminal snapshots carry no such work.
+        guard let category = configuration?.category, let refresh = refreshing[category],
+              refresh.owner.connection == connection, refresh.generation == generation,
+              requests[refresh.owner]?.isCancelled == false,
+              refresh.loadingRevision == scopeState(.dashboard(category)).revision else { return }
+        interruptedDashboard = InterruptedDashboard(owner: refresh.owner, category: category, generation: generation)
     }
 
     @discardableResult
@@ -177,6 +203,7 @@ actor BackendXPCState {
         writes.removeAll()
         refreshing.removeAll()
         refreshAfterCurrent.removeAll()
+        interruptedDashboard = nil
         for work in requests.values { work.cancel() }
         for id in waiters.keys.filter({ subscriptions[$0]?.scope != .notifications }) { finishWaiting(id) }
     }
@@ -458,6 +485,11 @@ actor BackendXPCState {
             guard current.id == preparation?.id else { throw BackendXPCFailure.staleGeneration }
             configurationPreparation = nil
         }
+        // The replacement peer has now supplied its current dashboard scope.
+        if interruptedDashboard?.generation == generation, interruptedDashboard?.category == configuration?.category {
+            interruptedDashboard?.configuredConnection = connection
+            scheduleInterruptedDashboard()
+        }
         let checkpoint = cursor(.status, scopeState(.status).revision)
         return .configured(checkpoint)
     }
@@ -499,7 +531,11 @@ actor BackendXPCState {
         case .dashboard:
             guard !Task.isCancelled, expected == generation, !dashboardSchedulingSuspended,
                   let configuration, refreshing[configuration.category] == nil else { return }
-            Task { await refreshConfiguredDashboard(generation: expected) }
+            if interruptedDashboard == nil {
+                Task { await refreshConfiguredDashboard(generation: expected) }
+            } else {
+                scheduleInterruptedDashboard()
+            }
         case .notifications:
             pollNotifications(generation: expected)
         }
@@ -524,8 +560,19 @@ actor BackendXPCState {
         }
     }
 
-    private func refreshConfiguredDashboard(generation expected: BackendXPCGeneration) async {
+    private func scheduleInterruptedDashboard() {
+        guard let interrupted = interruptedDashboard, interrupted.generation == generation,
+              let connection = interrupted.configuredConnection, connection == installedConnection?.id,
+              requests[interrupted.owner] == nil, refreshing[interrupted.category] == nil,
+              !dashboardSchedulingSuspended else { return }
+        Task { await refreshConfiguredDashboard(generation: interrupted.generation, interrupted: interrupted.owner) }
+    }
+
+    private func refreshConfiguredDashboard(
+        generation expected: BackendXPCGeneration, interrupted owner: RequestKey? = nil
+    ) async {
         guard expected == generation, let configuration, let installedConnection else { return }
+        if let owner, interruptedDashboard?.owner != owner { return }
         let request = BackendXPCRequest(
             id: UUID(), version: BackendXPCVersionRange.current.maximum,
             operation: .refresh(configuration.category, generation: expected)
@@ -583,24 +630,28 @@ actor BackendXPCState {
         }
         let category: BackendXPCDashboardCategory?
         if case .refresh(let current, _, let afterMutation) = request.operation {
+            let interrupted = interruptedDashboard?.category == current ? interruptedDashboard : nil
+            if let interrupted, interrupted.configuredConnection != connection { return .acknowledged }
             if refreshing[current] != nil {
                 if afterMutation { refreshAfterCurrent.insert(current) }
                 if configuration != nil { return .acknowledged }
                 throw BackendXPCFailure.alreadySubmitted
             }
-            refreshing[current] = key
+            // A scheduled or explicit refresh may claim the same pending read.
+            if interrupted != nil { interruptedDashboard = nil }
+            refreshing[current] = DashboardRefresh(owner: key, generation: expected)
             category = current
         } else {
             category = nil
         }
         let credential = installedConnection?.credential
         let task = Task {
-            guard let credential else { return await run(request, generation: expected) }
+            guard let credential else { return await run(request, key: key, generation: expected) }
             do {
                 return try await credential.session.withSession(generation: credential.account) { _ in
                     await BackendXPCSessionContext.$current.withValue(credential) {
                         await BackendXPCSessionContext.$requestGeneration.withValue(expected) {
-                            await self.run(request, generation: expected)
+                            await self.run(request, key: key, generation: expected)
                         }
                     }
                 }
@@ -611,9 +662,14 @@ actor BackendXPCState {
         requests[key] = task
         let result = await task.value
         requests.removeValue(forKey: key)
-        if let category, refreshing[category] == key {
+        if let category, refreshing[category]?.owner == key {
             refreshing.removeValue(forKey: category)
-            if refreshAfterCurrent.remove(category) != nil { Task { await refreshConfiguredDashboard(generation: expected) } }
+            let refreshPending = refreshAfterCurrent.remove(category) != nil
+            if interruptedDashboard?.owner == key {
+                scheduleInterruptedDashboard()
+            } else if refreshPending {
+                Task { await refreshConfiguredDashboard(generation: expected) }
+            }
         }
         if request.operation.isWrite, (try? checkConnection(connection)) == nil || expected != generation || task.isCancelled {
             return .failed(.uncertain(command: request.id))
@@ -625,7 +681,9 @@ actor BackendXPCState {
         return result
     }
 
-    private func run(_ request: BackendXPCRequest, generation expected: BackendXPCGeneration) async -> BackendXPCResult {
+    private func run(
+        _ request: BackendXPCRequest, key: RequestKey, generation expected: BackendXPCGeneration
+    ) async -> BackendXPCResult {
         do {
             try Task.checkCancellation()
             switch request.operation {
@@ -641,7 +699,7 @@ actor BackendXPCState {
             case .refresh(let category, _, _):
                 let snapshot: BackendXPCDashboardSnapshot
                 if let configuration, configuration.category == category {
-                    snapshot = try await configuredSnapshot(configuration, generation: expected)
+                    snapshot = try await configuredSnapshot(configuration, key: key, generation: expected)
                 } else {
                     snapshot = try await runtime.refresh(category, generation: expected)
                 }
@@ -668,13 +726,16 @@ actor BackendXPCState {
     }
 
     private func configuredSnapshot(
-        _ configuration: BackendXPCConfiguration, generation: BackendXPCGeneration
+        _ configuration: BackendXPCConfiguration, key: RequestKey, generation: BackendXPCGeneration
     ) async throws -> BackendXPCDashboardSnapshot {
         let scope = BackendXPCScope.dashboard(configuration.category)
         let rows: [BackendXPCDashboardRow]
         if case .dashboard(let current) = scopeState(scope).snapshot { rows = current.rows }
         else { rows = [] }
         try publish(.dashboard(.loading(lastGood: rows)), scope: scope, generation: generation)
+        if refreshing[configuration.category]?.owner == key {
+            refreshing[configuration.category]?.loadingRevision = scopeState(scope).revision
+        }
         do {
             return try await runtime.refresh(configuration, generation: generation)
         } catch is CancellationError {
