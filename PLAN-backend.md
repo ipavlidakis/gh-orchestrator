@@ -837,10 +837,10 @@ Tuist generation and strict signature verification of the signed Debug app passe
 ### #104 Verify reviewer requests offline
 
 - owner: `ipavlidakis-bot`
-- status: `in_progress`
+- status: `done`
 - base: `0053e52fae1ed6642fd7f3b6254a14902363c8a5` / `ddad0b1355183f0042682f388125a05bec48f3c4`.
 - scope: Validate distinct nonempty selected IDs with Swift's canonical Unicode equality and fetch the shared private fresh summary. Require the current PR node and edit capability before comparing requested reviewers. Return the existing typed connection if the requested users are already present. Submit only missing user IDs in caller order and with their original bytes, using `union: true` to preserve other user and team requests. Confirm the original node and required typed connection. An ambiguous reply retains the app's selection and completes without another request or replay.
-- verification: Pin the exact summary and mutation bodies, normalized comparison, raw ID order and encoding, permission/no-op order, team and account shapes, malformed or wrong-node acknowledgement, and original peer and credential checks. Run frozen, offline Rust 1.91.1 debug and release on a short compiler slot.
+- verification: Rust 1.91.1 debug and release each passed 287 core cases with `--frozen --offline --jobs 1` on `22146818124a8481122530a2c94ccd224c1626aa` / `00650b767e76a091e990f780dd5098f9bc64f24e`. All [five new cases](Packages/RustGitHubCore/tests/viewer_writes/reviewers.rs) and 38 viewer-write cases passed. The fixtures cover the exact summary and POST, NFC comparison, original IDs and order, no-op after permission, the typed team and account connection, definite rejection, wrong or malformed acknowledgements, and uncertainty without another request or replay. Scoped formatting and whitespace passed. AI Butler run `other-3100259dc354515f` retains `viewer-reviewers-*` logs and request digests. The lane ran 20:01:37–20:02:41 UTC and was released process-clear at 20:02:54 UTC.
 - signed dependency: Use the host’s canonical Unicode mapping and exercise the existing picker and summary/listing revalidation through both signed engines after the shared viewer bridge handoff.
 
 ### #42 Centralize the in-process Swift session and request policy
