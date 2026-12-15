@@ -3,6 +3,7 @@
 mod comment;
 mod lifecycle;
 mod merge;
+mod reviewers;
 mod summary;
 mod text;
 
@@ -19,6 +20,10 @@ pub use lifecycle::{
 pub use merge::{
     MergeAction, MergeAdmission, MergeCommand, MergeDispatch, MergeFailure, MergeMutation,
     MergeNext, MergeOutcome, MergePreflight, MergeReadback, MergeSubmission, MergeUpdate,
+};
+pub use reviewers::{
+    ReviewersAdmission, ReviewersCommand, ReviewersDispatch, ReviewersFailure, ReviewersOutcome,
+    ReviewersPreflight, ReviewersSubmission, ReviewersUpdate,
 };
 pub use text::{
     TextAdmission, TextChange, TextCommand, TextDispatch, TextFailure, TextOutcome, TextPreflight,

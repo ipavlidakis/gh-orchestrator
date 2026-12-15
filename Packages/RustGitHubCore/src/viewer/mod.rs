@@ -11,7 +11,10 @@ pub use checks::{
 };
 pub(crate) use conversation::decode_comment;
 pub(crate) use conversation::{LIFECYCLE_FIELDS, decode_lifecycle};
-pub(crate) use conversation::{SUMMARY_FIELDS, auto_merge_method, decode_summary};
+pub(crate) use conversation::{
+    SUMMARY_FIELDS, auto_merge_method, decode_review_requests, decode_summary,
+    review_request_fields,
+};
 pub use conversation::{
     ViewerActivity, ViewerActor, ViewerComment, ViewerCommentKind, ViewerCommentTarget,
     ViewerCommentVersion, ViewerConnection, ViewerConversationRead, ViewerConversationResult,

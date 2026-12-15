@@ -470,7 +470,7 @@ fn submit(
         completion,
         context(&mut f.viewer, &f.catalog, viewer_id),
         &mut f.reads,
-        &Fields,
+        &SummaryFields,
         |post| f.posts.push(post),
     )
 }
@@ -497,19 +497,4 @@ fn assert_post(f: &Fixture, command_id: u128, expected: &str, operation: &str) {
     assert_eq!(post.scope.lease(), Some(CREDENTIALS.lease));
     assert!(post.origin == f.endpoints.graphql_origin);
     assert_eq!(post.target, f.endpoints.graphql_target);
-}
-
-struct Fields;
-
-impl DetailFields for Fields {
-    fn url(&self, value: &str) -> Option<String> {
-        value.starts_with("https://").then(|| value.to_owned())
-    }
-    fn url_parts(&self, _: &str) -> Option<DetailUrlParts> {
-        None
-    }
-    fn date(&self, value: &str) -> Option<SystemTime> {
-        (value == "2026-10-10T00:00:00.500Z")
-            .then(|| SystemTime::UNIX_EPOCH + Duration::from_millis(1_791_590_400_500))
-    }
 }

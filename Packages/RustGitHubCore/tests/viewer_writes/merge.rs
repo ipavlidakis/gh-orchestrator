@@ -306,7 +306,7 @@ fn ambiguity_reads_the_same_summary_once_and_only_confirms_the_reviewed_target()
             completion,
             context(&mut f.viewer, &f.catalog, VIEWER),
             &mut f.reads,
-            &Fields,
+            &SummaryFields,
         );
         if confirms {
             let state = if action == Merge { "MERGED" } else { "OPEN" };
@@ -372,7 +372,7 @@ fn preflight_and_readback_invalidate_only_that_operation_address_and_authenticat
             reply,
             context(&mut f.viewer, &f.catalog, VIEWER),
             &mut f.reads,
-            &Fields
+            &SummaryFields
         ),
         confirmed("MERGED", None)
     );
@@ -424,7 +424,7 @@ fn definite_denial_and_replaced_viewer_lease_never_read_back_or_publish_a_held_r
             held,
             context(&mut f.viewer, &f.catalog, VIEWER),
             &mut f.reads,
-            &Fields
+            &SummaryFields
         ),
         MergeOutcome::Uncertain {
             command_id: COMMAND + 3
@@ -506,7 +506,7 @@ fn submit(
         completion,
         context(&mut f.viewer, &f.catalog, viewer_id),
         &mut f.reads,
-        &Fields,
+        &SummaryFields,
         |post| f.posts.push(post),
     )
 }
@@ -531,19 +531,4 @@ fn terminal(result: MergeMutation) -> MergeOutcome {
         panic!("expected a terminal mutation result")
     };
     outcome
-}
-
-struct Fields;
-
-impl DetailFields for Fields {
-    fn url(&self, value: &str) -> Option<String> {
-        value.starts_with("https://").then(|| value.to_owned())
-    }
-    fn url_parts(&self, _: &str) -> Option<DetailUrlParts> {
-        None
-    }
-    fn date(&self, value: &str) -> Option<SystemTime> {
-        (value == "2026-10-10T00:00:00.500Z")
-            .then(|| SystemTime::UNIX_EPOCH + Duration::from_millis(1_791_590_400_500))
-    }
 }

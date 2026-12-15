@@ -29,6 +29,8 @@ mod comment;
 mod lifecycle;
 #[path = "viewer_writes/merge.rs"]
 mod merge;
+#[path = "viewer_writes/reviewers.rs"]
+mod reviewers;
 #[path = "viewer_writes/text.rs"]
 mod text;
 
@@ -447,6 +449,21 @@ impl DetailFields for Offline {
     }
     fn date(&self, _: &str) -> Option<SystemTime> {
         None
+    }
+}
+
+struct SummaryFields;
+
+impl DetailFields for SummaryFields {
+    fn url(&self, value: &str) -> Option<String> {
+        value.starts_with("https://").then(|| value.to_owned())
+    }
+    fn url_parts(&self, _: &str) -> Option<DetailUrlParts> {
+        None
+    }
+    fn date(&self, value: &str) -> Option<SystemTime> {
+        (value == "2026-10-10T00:00:00.500Z")
+            .then(|| SystemTime::UNIX_EPOCH + Duration::from_millis(1_791_590_400_500))
     }
 }
 

@@ -8,15 +8,18 @@ mod threads;
 mod viewed;
 
 pub use activity::ViewerActivity;
-pub use comment::{ViewerComment, ViewerCommentKind, ViewerCommentTarget, ViewerCommentVersion};
 pub(crate) use comment::decode_comment;
-pub use lifecycle::{ViewerLifecycleState, ViewerLifecycleStatus};
+pub use comment::{ViewerComment, ViewerCommentKind, ViewerCommentTarget, ViewerCommentVersion};
 pub(crate) use lifecycle::{FIELDS as LIFECYCLE_FIELDS, decode as decode_lifecycle};
+pub use lifecycle::{ViewerLifecycleState, ViewerLifecycleStatus};
 pub use reaction::{ViewerReaction, ViewerReactionContent};
+pub(crate) use summary::{
+    FIELDS as SUMMARY_FIELDS, auto_merge_method, decode as decode_summary, decode_review_requests,
+    review_request_fields,
+};
 pub use summary::{
     ViewerMergeMethod, ViewerMergeRepository, ViewerReviewRequest, ViewerReviewer, ViewerSummary,
 };
-pub(crate) use summary::{FIELDS as SUMMARY_FIELDS, auto_merge_method, decode as decode_summary};
 pub use threads::{ViewerReviewComment, ViewerReviewThread, ViewerThreadReference};
 
 use super::http::{field, object, optional, pull_request, string};

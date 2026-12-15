@@ -1,0 +1,15 @@
+{
+  "data": {"requestReviews": {"pullRequest": {
+    "id": "PR_fixture",
+    "reviewRequests": {
+      "pageInfo": {"hasNextPage": true, "endCursor": "partial-reviewers"},
+      "nodes": [
+        {"id":"R1","requestedReviewer":{"__typename":"User","id":"U1","login":"reviewer","name":"Dev","avatarUrl":"https://github.com/avatar.jpg","url":"https://github.com/reviewer"}},
+        null,
+        {"id":"R2","requestedReviewer":{"__typename":"Team"}},
+        {"id":"R3","requestedReviewer":{"__typename":"Bot","id":"B1","login":"review-bot"}},
+        {"id":"R4","requestedReviewer":null}
+      ]
+    }
+  }}}
+}

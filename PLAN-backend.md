@@ -834,6 +834,15 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - verification: Rust 1.91.1 debug and release each passed 282 core cases with `--frozen --offline --jobs 1` on `498e150d7012706d8997133120bcb5e3edb1d0ac` / `45a54c9fd08da219f4973ac382fa43cef5fadeb9`. All [seven new cases](Packages/RustGitHubCore/tests/viewer_writes/text.rs) and 33 viewer-write cases passed. The fixtures pin the exact summary and mutation bodies, Unicode and CRLF offsets, Markdown eligibility, fresh permission and no-op order, bytewise baselines, required HTML, typed denial, and uncertainty without further HTTP or replay. Scoped formatting and whitespace passed. AI Butler run `other-3100259dc354515f` retains `viewer-text-*` logs and request digests. The lane ran 19:52:56–19:54:04 UTC and was released process-clear at 19:54:12 UTC.
 - signed dependency: Exercise the existing summary and listing invalidation in both engines after the viewer bridge handoff. Preserve drafts and original command identity when the peer or credential lease retires.
 
+### #104 Verify reviewer requests offline
+
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
+- base: `0053e52fae1ed6642fd7f3b6254a14902363c8a5` / `ddad0b1355183f0042682f388125a05bec48f3c4`.
+- scope: Validate distinct nonempty selected IDs with Swift's canonical Unicode equality and fetch the shared private fresh summary. Require the current PR node and edit capability before comparing requested reviewers. Return the existing typed connection if the requested users are already present. Submit only missing user IDs in caller order and with their original bytes, using `union: true` to preserve other user and team requests. Confirm the original node and required typed connection. An ambiguous reply retains the app's selection and completes without another request or replay.
+- verification: Pin the exact summary and mutation bodies, normalized comparison, raw ID order and encoding, permission/no-op order, team and account shapes, malformed or wrong-node acknowledgement, and original peer and credential checks. Run frozen, offline Rust 1.91.1 debug and release on a short compiler slot.
+- signed dependency: Use the host’s canonical Unicode mapping and exercise the existing picker and summary/listing revalidation through both signed engines after the shared viewer bridge handoff.
+
 ### #42 Centralize the in-process Swift session and request policy
 
 - owner: `ipavlidakis-bot`

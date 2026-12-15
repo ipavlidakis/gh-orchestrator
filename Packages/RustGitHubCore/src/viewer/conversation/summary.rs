@@ -5,20 +5,29 @@ use crate::viewer::ViewerReadError;
 use crate::viewer::http::{field, object, optional, string};
 use std::time::SystemTime;
 
-pub(crate) const FIELDS: &str = "id locked isArchived viewerCanUpdate viewerDidAuthor viewerCanClose viewerCanReopen title body bodyHTML state isDraft createdAt author { login avatarUrl(size: 56) url }
-headRefName baseRefName additions deletions changedFiles mergeable reviewDecision
-baseRefOid headRefOid mergeStateStatus isMergeQueueEnabled viewerCanMergeAsAdmin viewerCanEnableAutoMerge viewerCanDisableAutoMerge
-repository { mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed autoMergeAllowed viewerPermission }
-autoMergeRequest { mergeMethod }
-reviewRequests(first: 100) {
+macro_rules! review_request_fields {
+    () => {
+        "reviewRequests(first: 100) {
   pageInfo { hasNextPage endCursor }
   nodes { id requestedReviewer {
     __typename
     ... on User { id login name avatarUrl(size: 56) url }
     ... on Bot { id login avatarUrl(size: 56) url }
   } }
+}"
+    };
 }
-commits(first: 1) { totalCount }";
+pub(crate) use review_request_fields;
+
+pub(crate) const FIELDS: &str = concat!(
+    "id locked isArchived viewerCanUpdate viewerDidAuthor viewerCanClose viewerCanReopen title body bodyHTML state isDraft createdAt author { login avatarUrl(size: 56) url }
+headRefName baseRefName additions deletions changedFiles mergeable reviewDecision
+baseRefOid headRefOid mergeStateStatus isMergeQueueEnabled viewerCanMergeAsAdmin viewerCanEnableAutoMerge viewerCanDisableAutoMerge
+repository { mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed autoMergeAllowed viewerPermission }
+autoMergeRequest { mergeMethod }\n",
+    review_request_fields!(),
+    "\ncommits(first: 1) { totalCount }"
+);
 
 /// The standalone Swift summary projection. The commit connection supplies
 /// its count only. Review requests are the inline first page.
@@ -117,7 +126,7 @@ pub(crate) fn decode(
         .map(|value| actor(value, fields))
         .transpose()?;
     let review_requests = optional(pr, "reviewRequests", object)?
-        .map(|value| connection(value, 100, |node| review_request(node, fields)))
+        .map(|value| decode_review_requests(value, fields))
         .transpose()?;
     Ok(ViewerSummary {
         id: optional(pr, "id", string)?,
@@ -177,6 +186,13 @@ fn repository(value: &Value) -> Result<ViewerMergeRepository, ViewerReadError> {
         auto_merge_allowed: field(value, "autoMergeAllowed", Value::as_bool)?,
         viewer_permission: optional(value, "viewerPermission", string)?,
     })
+}
+
+pub(crate) fn decode_review_requests(
+    value: &Value,
+    fields: &impl DetailFields,
+) -> Result<ViewerConnection<ViewerReviewRequest>, ViewerReadError> {
+    connection(value, 100, |node| review_request(node, fields))
 }
 
 fn review_request(
