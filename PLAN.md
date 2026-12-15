@@ -33,6 +33,7 @@
 - App target: SwiftUI macOS app with `MenuBarExtra` and `Settings` scenes.
 - The app owns UI state, settings binding, lifecycle signals, browser launch, native notifications, and installation. The in-process Swift backend owns the authenticated dashboard and notification schedules and uses one `GitHubClient` with Keychain persistence and request metrics. [Backend ownership](PLAN-backend.md#compatibility-and-ownership)
 - `GitHubCore` owns GitHub requests and exposes typed operations. `GHOrchestratorCore` supplies Keychain, app models, aggregation, and notification rules. [Package boundary](PLAN-github-integration.md#package-boundary)
+- [#93](https://github.com/ipavlidakis/gh-orchestrator/issues/93) authorizes development toward a restart-selectable Rust backend behind the signed XPC boundary. Swift remains the default and rollback path. The app retains the independent anonymous updater. [Rust backend decisions](PLAN-rust-backend.md#decision-log)
 
 ## Active Feature Plans
 - Target-branch conflict badges in the dashboard and conflict details in the viewer's Merge status sidebar are tracked in `PLAN-pr-viewer.md` (PV11); conflict-free status is required for the dashboard's ready count.
@@ -42,6 +43,7 @@
 - [PLAN-actions-insights.md](/Users/ipavlidakis/workspace/gh-orchestrator/PLAN-actions-insights.md): Settings dashboard for GitHub Actions workflow success and duration trends.
 - [PLAN-github-integration.md](PLAN-github-integration.md): GitHubCore app adoption and follow-on work for refresh, PRs, Actions, notifications, diffs, and releases.
 - [PLAN-backend.md](PLAN-backend.md): milestone 2 Swift backend extraction, signed XPC cutover, and opt-in Rust dashboard trial.
+- [PLAN-rust-backend.md](PLAN-rust-backend.md): full Rust backend parity, signed acceptance, and restart rollback.
 - Add future independent feature tracks as `PLAN-<feature>.md` files and list them here.
 
 ## Task Board
