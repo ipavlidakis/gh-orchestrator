@@ -21,6 +21,8 @@ struct BundledRustActionsWriteFixtureTests {
         let identity = try #require(XPCPeerIdentity())
         let fixture = WireFixture(endpoint: endpoint)
         let account = UUID()
+        try await verifyEndpointAdmission(identity, fixture: fixture)
+        try await verifyRollbackTransport(fixture)
 
         let original = try await Connection.connect(identity, rust: true)
         try await original.install(account, endpoint: endpoint, rust: true)
@@ -189,6 +191,90 @@ struct BundledRustActionsWriteFixtureTests {
         await reconnect.client.shutdown()
     }
 
+    private func verifyEndpointAdmission(_ identity: XPCPeerIdentity, fixture: WireFixture) async throws {
+        let endpoint = fixture.endpoint
+        let port = try #require(endpoint.port)
+        let validSwift = XPCSessionMaterial.rollbackMaterial(endpoint: endpoint)
+        var rustOnly = XPCSessionMaterial.rollbackMaterial(endpoint: nil)
+        rustOnly.rustFixtureEndpoint = endpoint
+        var both = validSwift
+        both.rustFixtureEndpoint = endpoint
+
+        let malformed = [
+            "http://localhost:\(port)",
+            "http://127.0.0.1",
+            "https://127.0.0.1:\(port)",
+            "http://127.0.0.1:\(port)/feature",
+            "http://127.0.0.1:\(port)?feature=fixture",
+            "http://fixture@127.0.0.1:\(port)",
+        ]
+        var rejects: [(material: XPCSessionMaterial, rust: Bool)] = [
+            (.rollbackMaterial(endpoint: nil), false),
+            (.rollbackMaterial(endpoint: endpoint, token: "rejected-fixture-token"), false),
+            (.rollbackMaterial(endpoint: endpoint, tokenType: "Basic"), false),
+            (both, false),
+            (both, true),
+            (rustOnly, false),
+            (validSwift, true),
+        ]
+        for value in malformed {
+            let invalid = try #require(URL(string: value))
+            rejects.append((.rollbackMaterial(endpoint: invalid), false))
+        }
+
+        let actionCount = try await fixture.trace().count
+        let userCount = try await fixture.userCalls().count
+        for (material, rust) in rejects {
+            let connection = try await Connection.connect(identity, rust: rust)
+            await #expect(throws: XPCSessionControlError.rejected) {
+                try await connection.install(UUID(), material: material)
+            }
+            await connection.client.shutdown()
+        }
+        #expect(try await fixture.trace().count == actionCount)
+        #expect(try await fixture.userCalls().count == userCount)
+    }
+
+    private func verifyRollbackTransport(_ fixture: WireFixture) async throws {
+        let transport = BackendNativeProbeHTTPTransport()
+        let url = try #require(URL(string: "https://api.github.com/user"))
+        var authenticated = URLRequest(url: url)
+        authenticated.setValue(BackendNativeProbeHTTPTransport.authorization, forHTTPHeaderField: "Authorization")
+        let request = authenticated
+        let before = try await fixture.userCalls().count
+        await #expect(throws: URLError(.unsupportedURL)) { try await transport.data(for: request) }
+
+        let account = UUID()
+        let session = XPCServiceSession()
+        defer { session.invalidate() }
+        session.authorizeHandshake()
+        let offer = try #require(session.prepare())
+        let material = XPCSessionMaterial.rollbackMaterial(endpoint: fixture.endpoint)
+        try #require(session.install(try material.seal(for: offer, generation: account)))
+        let context = BackendXPCSessionContext(session: session, account: account)
+        authenticated.setValue("Bearer rejected-fixture-token", forHTTPHeaderField: "Authorization")
+        let wrongBearer = authenticated
+        await #expect(throws: URLError(.unsupportedURL)) {
+            try await BackendXPCSessionContext.$current.withValue(context) { try await transport.data(for: wrongBearer) }
+        }
+        authenticated = request
+        authenticated.url = try #require(URL(string: "https://example.test/user"))
+        let wrongOrigin = authenticated
+        await #expect(throws: URLError(.unsupportedURL)) {
+            try await BackendXPCSessionContext.$current.withValue(context) { try await transport.data(for: wrongOrigin) }
+        }
+        #expect(try await fixture.userCalls().count == before)
+
+        try await fixture.userMode("redirect")
+        let (_, response) = try await BackendXPCSessionContext.$current.withValue(context) {
+            try await transport.data(for: request)
+        }
+        try await fixture.userMode("normal")
+        #expect((response as? HTTPURLResponse)?.statusCode == 302)
+        let calls = try await fixture.userCalls()
+        #expect(calls.dropFirst(before).map(\.status) == [302])
+    }
+
     private func assertUnconfirmed(
         _ connection: Connection, reference: BackendXPCReference, selection: BackendXPCActionsSelection, command: UUID
     ) async throws {
@@ -238,6 +324,8 @@ struct BundledRustActionsWriteFixtureTests {
     private struct WireFixture {
         let endpoint: URL
 
+        struct UserCall: Decodable { let status: Int }
+
         struct Call: Decodable {
             let operation: String
             let method: String
@@ -266,6 +354,17 @@ struct BundledRustActionsWriteFixtureTests {
             let (data, response) = try await URLSession.shared.data(from: endpoint.appending(path: "dashboard/trace"))
             try #require((response as? HTTPURLResponse)?.statusCode == 200)
             return try #require(JSONSerialization.jsonObject(with: data) as? [Any]).count
+        }
+
+        func userMode(_ mode: String) async throws {
+            let (_, response) = try await URLSession.shared.data(from: endpoint.appending(path: mode))
+            try #require((response as? HTTPURLResponse)?.statusCode == 204)
+        }
+
+        func userCalls() async throws -> [UserCall] {
+            let (data, response) = try await URLSession.shared.data(from: endpoint.appending(path: "trace"))
+            try #require((response as? HTTPURLResponse)?.statusCode == 200)
+            return try JSONDecoder().decode([UserCall].self, from: data)
         }
 
         func check(_ operations: [String], mutations: [String], truncated: Bool = false) async throws {
@@ -339,16 +438,16 @@ struct BundledRustActionsWriteFixtureTests {
         }
 
         func install(_ account: UUID, endpoint: URL, rust: Bool) async throws {
+            var material = XPCSessionMaterial.rollbackMaterial(endpoint: rust ? nil : endpoint)
+            if rust { material.rustFixtureEndpoint = endpoint }
+            try await install(account, material: material)
+        }
+
+        func install(_ account: UUID, material: XPCSessionMaterial) async throws {
             let mach = channel.mach
             let control = XPCVerifiedSessionConnection(
                 id: peer.connectionID, verifiedConnection: mach.physicalConnection, isCurrent: { mach.isCurrent }
             )
-            var material = XPCSessionMaterial(accessToken: XPCSessionMaterial.rustFixtureToken, tokenType: "Bearer", expiresAt: nil)
-            if rust {
-                material.rustFixtureEndpoint = endpoint
-            } else {
-                material.fixtureEndpoint = endpoint
-            }
             let offer = try await control.prepare()
             try await control.install(material.seal(for: offer, generation: account))
         }
@@ -403,6 +502,16 @@ struct BundledRustActionsWriteFixtureTests {
             }
             throw BackendXPCFailure.unavailable
         }
+    }
+}
+
+private extension XPCSessionMaterial {
+    static func rollbackMaterial(
+        endpoint: URL?, token: String = XPCSessionMaterial.rustFixtureToken, tokenType: String = "Bearer"
+    ) -> Self {
+        var material = Self(accessToken: token, tokenType: tokenType, expiresAt: nil)
+        material.fixtureEndpoint = endpoint
+        return material
     }
 }
 #endif

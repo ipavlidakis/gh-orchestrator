@@ -9,7 +9,7 @@ final class BackendXPCListener: NSObject, NSXPCListenerDelegate {
         self.peerIdentity = peerIdentity
         let incarnation = UUID()
         let diagnostics = BackendXPCDiagnosticRecorder()
-#if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_HOSTED_FIXTURE
+#if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_HOSTED_FIXTURE || RUST_ACTIONS_WRITES_ROLLBACK_FIXTURE
         let transport = BackendNativeProbeHTTPTransport()
 #else
         let transport = URLSessionGitHubHTTPTransport(session: .shared)

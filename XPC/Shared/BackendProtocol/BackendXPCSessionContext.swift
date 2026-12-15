@@ -35,9 +35,15 @@ struct BackendXPCSessionContext: Sendable {
     }
 #endif
 
-#if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_HOSTED_FIXTURE
+#if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_HOSTED_FIXTURE || RUST_ACTIONS_WRITES_ROLLBACK_FIXTURE
     func fixtureEndpoint() throws -> URL? {
+#if RUST_ACTIONS_WRITES_ROLLBACK_FIXTURE
+        let material = try session.material(for: account)
+        guard material.rustFixtureEndpoint == nil else { throw URLError(.unsupportedURL) }
+        return material.fixtureEndpoint
+#else
         try session.material(for: account).fixtureEndpoint
+#endif
     }
 #endif
 }
