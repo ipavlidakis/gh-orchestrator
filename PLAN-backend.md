@@ -230,6 +230,17 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - verification: The baseline, reuse trial and Swift-only adapter passed all 27 #28 observations, including cancellation and typed failures. Both 100-row cold and warm steps matched serialized request and response SHA-256 digests for both pages and 49,863 decoded bytes. All 160 Swift-only GitHubCore Release tests and four Cargo Release tests passed, including containment of an unwind. Verification ran offline without signing or launching the app.
 - evidence: AI Butler run `other-66dc264dc43770ea` retains `results/79-replay/RESULTS.md`, the source and fixture hashes, compiler logs, raw timings, live heap samples and parity traces.
 
+### #85 Attribute shared dashboard response decoding
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- base: `8e7f54668c8e6b7f459fed815aba2449d6f10bcb`
+- scope: Split #79's two-page replay into typed JSON decoding, ISO-8601 date parsing and page assembly. Keep formatter reuse only if the optimized replay demonstrates repeatable savings and compatibility checks pass.
+- result: In 24 paired Release batches on the arm64 Mini, shared decode and replay assembly fell from 56.79 to 16.46 ms at p50 and from 57.98 to 17.01 ms at p95 per 100 rows. The candidate was faster in every pair. User CPU at p50 fell from 56.76 to 16.45 ms. The typed JSON control measured about 0.57 ms and page assembly measured 0.055 ms at p50. Subtracting the control from typed decode puts ISO-8601 parsing at about 56.32 ms before reuse and 15.58 ms after it.
+- decision: Keep two lazily initialized Foundation formatters per response. The fractional-first fallback and typed response errors are preserved. Each response owns its formatter state, so independent decodes do not contend on a shared lock.
+- verification: All 163 GitHubCore Release tests passed. The focused decoder tests also passed against the original implementation, including mixed formats, offsets, malformed responses and 32 concurrent decodes. Both the Swift and offline Rust lanes passed all 27 #28 observations before and after the change, with identical ordered request and response SHA-256 digests for the two cold and warm pages and 49,863 bytes per listing. The comparison permits the two concurrent REST calls to trade places as specified by #28. Measurements were offline and exclude native app latency.
+- evidence: AI Butler run `other-c1a1cbe2db67a045` retains `results/85-decode/RESULTS.md`, the raw wall and CPU samples, source and fixture hashes, test logs and `exact-parity.json`.
+
 ### #29 Prove the Rust build and Swift adapter inside the XPC service
 
 - owner: `ipavlidakis-bot`

@@ -65,6 +65,7 @@ export DASHBOARD_PARITY_FIXTURE_PATH="$PWD/Packages/GitHubCore/Tests/GitHubCoreT
 replay="$AGENT_RESULTS_DIR/dashboard-replay"
 XPC/RustDashboardFixture/Replay/build.sh "$replay" 2>&1 | tee "${replay}-build.log"
 "$replay/dashboard-replay" > "$replay/timing.csv"
+"$replay/dashboard-replay" decode > "$replay/decode-timing.csv"
 "$replay/dashboard-replay" heap > "$replay/live-heap.csv"
 DASHBOARD_PARITY_REPORT=1 "$replay/dashboard-replay" | tee "$replay/parity.log"
 sed -n 's/^DASHBOARD_PARITY //p' "$replay/parity.log" > "$replay/parity.jsonl"
@@ -72,5 +73,7 @@ sed -n 's/^DASHBOARD_PARITY //p' "$replay/parity.log" > "$replay/parity.jsonl"
 ```
 
 The command-line replay builds with Swift `-O` and Cargo `--release` on the host architecture. Both arms process the same two decoded 50-row pages. Each iteration creates fresh request-local projection state and checks or consumes the selections from both pages. The Swift reference uses the production snapshot mapper, including its intermediate snapshot values. The shared decode sample covers JSON, DTO and replay input construction. It excludes transport and authentication. The benchmark excludes XPC, host-side listing assembly, revision publication and UI. The signed verifier above covers the bundled path.
+
+The `decode` mode records wall, user CPU and system CPU time for the shared interval, the production typed decode and page assembly from predecoded DTOs. The typed JSON control reads the same date strings and returns a constant `Date`. Subtract its time from production typed decode to estimate ISO-8601 parsing cost. The companion date array and its JSON control exercise the exact strings requested by the DTOs with minimal JSON and DTO work. The date array changes formatter amortization because it decodes all values in one response. Each sample repeats the two-page workload or the corresponding date array 16 times. An optional count after `decode` selects the number of samples.
 
 The CSV records batch totals in nanoseconds. Divide by the iteration count to compare 100-row listings. The unsplit Swift and Rust samples include a shared result checksum and request cleanup, with paired batch order alternating after warmup. The instrumented Rust pass times state creation and destruction, packing including output allocation, the C call including pointer setup, and selection conversion. The unsplit total also accounts for deallocation and harness costs outside the split intervals. `consume_only` and `clock_pair` bound measurement overhead. CPU totals come from process user and system time. The separate heap pass measures net live blocks and bytes. Short-lived allocations and allocator overhead outside that occupancy are outside its scope.
