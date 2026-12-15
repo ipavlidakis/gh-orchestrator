@@ -2,6 +2,7 @@
 import Foundation
 import GHOrchestratorCore
 import GitHubCore
+import struct GitHubCore.PRDiffSnapshot
 import Testing
 @testable import GHOrchestrator
 

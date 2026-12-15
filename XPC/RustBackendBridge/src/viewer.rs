@@ -1,6 +1,6 @@
 use super::dashboard::Input;
 use super::{Bridge, Command, FULL, INVALID, MAX_PENDING, OK, Pending, PendingWork, STALE, Scope};
-use gh_rust_github_core::dashboard::{CatalogError, DashboardGeneration, DashboardReference};
+use gh_rust_github_core::dashboard::{CatalogError, DashboardReference};
 use gh_rust_github_core::reads::{Completion, LimitKind, Origin, ReadError};
 use gh_rust_github_core::viewer::{
     DiffRevision, ViewerError, ViewerFilesEndpoints, ViewerFilesError, ViewerFilesSubscription,
