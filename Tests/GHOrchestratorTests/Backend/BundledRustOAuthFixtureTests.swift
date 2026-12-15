@@ -37,7 +37,8 @@ struct BundledRustOAuthFixtureTests {
         }
         #expect(deniedOffer)
 
-        let store = AppGitHubFixtureCredentialStore()
+        let image = try SyntheticOAuthCredentialImage()
+        let store = ProvisionalOAuthCredentialStore(storage: SyntheticOAuthCredentialStorage(image: image))
         let broker = XPCSessionBroker(credentials: AppGitHubCredentials(store: store))
         let previousGeneration = await broker.accountGeneration
         let expectedPrompt = BackendXPCResult.rustOAuth(.prompt(
@@ -69,7 +70,7 @@ struct BundledRustOAuthFixtureTests {
             #expect(url == endpoint.appending(path: "activate"))
         }
         #expect(presented)
-        let saved = try store.loadSession()
+        let saved = try image.legacySession()
         #expect(saved?.username == "signed-oauth-fixture")
         #expect(saved?.scopes == ["repo"])
         #expect(await broker.accountGeneration != previousGeneration)

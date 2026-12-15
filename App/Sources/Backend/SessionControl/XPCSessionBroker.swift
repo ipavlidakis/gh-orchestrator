@@ -61,34 +61,44 @@ actor XPCSessionBroker {
     }
 
     /// Commits a session offered by the exact peer that completed provisional authorization.
-    /// The peer may invalidate on another executor while the synchronous store write is held.
+    /// Only the injected atomic store supports provisional promotion.
     func commitProvisionalAuthorization(
         _ session: GitHubSession, using authorization: UUID, isCurrent: @Sendable () -> Bool
     ) throws {
         try checkRunning()
         guard self.authorization == authorization else { throw CancellationError() }
         self.authorization = nil
+        guard let store = credentials.store as? ProvisionalOAuthCredentialStore else {
+            throw XPCSessionControlError.unavailable
+        }
         guard hasResolvedAccount(session) else { throw XPCSessionControlError.invalidCredential }
         let material = material(from: session)
         try material.validate(at: now())
         guard isCurrent() else { throw CancellationError() }
-        let previous = try credentials.loadSession()
         let wasPersistenceFailed = persistenceFailed
-        try checkRunning()
-        guard isCurrent() else { throw CancellationError() }
 
         beginPersistence()
         do {
-            try credentials.replaceSession(session)
-            try checkRunning()
-            try material.validate(at: now())
-            // This check decides the winning order. No broker command can enter
-            // between the check and publication of the committed generation.
-            guard isCurrent() else { throw CancellationError() }
+            try store.stage(credentials.storedSession(from: session), authorization: authorization)
         } catch {
-            try restoreSession(previous)
+            try discardProvisionalStage(in: store, authorization: authorization)
             persistenceFailed = wasPersistenceFailed
             throw error
+        }
+        do {
+            try store.promote(authorization) {
+                try checkRunning()
+                try material.validate(at: now())
+                // This sample decides admission. The atomic image replacement
+                // then makes the session durable, even if its reply is lost.
+                guard isCurrent() else { throw CancellationError() }
+            }
+        } catch {
+            guard try didCommit(authorization, in: store) else {
+                try discardProvisionalStage(in: store, authorization: authorization)
+                persistenceFailed = wasPersistenceFailed
+                throw error
+            }
         }
         persistenceFailed = false
     }
@@ -103,6 +113,9 @@ actor XPCSessionBroker {
     func beginConnection() throws -> ConnectionAttempt {
         try checkRunning()
         guard authorization == nil, !persistenceFailed else { throw XPCSessionControlError.unavailable }
+        if let store = credentials.store as? ProvisionalOAuthCredentialStore {
+            try discardProvisionalStage(in: store)
+        }
         retireConnection()
         let attempt = ConnectionAttempt(id: UUID(), accountGeneration: accountGeneration)
         self.attempt = attempt
@@ -176,12 +189,19 @@ actor XPCSessionBroker {
         persistenceFailed = true
     }
 
-    private func restoreSession(_ previous: GitHubSession?) throws {
-        // A failed save can leave the prior value in place. Avoid rewriting it
-        // when a read verifies that storage already holds the snapshot.
-        if (try? credentials.loadSession() == previous) == true { return }
+    private func discardProvisionalStage(in store: ProvisionalOAuthCredentialStore, authorization: UUID? = nil) throws {
         do {
-            try credentials.replaceSession(previous)
+            try store.discardStage(authorization: authorization)
+        } catch {
+            persistenceFailed = true
+            retireConnection()
+            throw XPCSessionControlError.persistenceRecoveryFailed
+        }
+    }
+
+    private func didCommit(_ authorization: UUID, in store: ProvisionalOAuthCredentialStore) throws -> Bool {
+        do {
+            return try store.didCommit(authorization)
         } catch {
             throw XPCSessionControlError.persistenceRecoveryFailed
         }
