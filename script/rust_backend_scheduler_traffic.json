@@ -1,0 +1,48 @@
+{
+  "method": "POST",
+  "target": "/graphql",
+  "quota": {"resource": "graphql", "limit": 5000, "usedBeforeFirstRequest": 1, "reset": 1791594000},
+  "requestSHA256": {
+    "dashboard": "298858badde28d49ad6ed33e43b7c4ba67766dba118bf3e143da90aea7078f3c",
+    "notifications": "2c1efa52da024826748340ec91fd4d9d0767da3df53e18669739af0eb8b290a4"
+  },
+  "dashboardResponseSHA256": "a22c796f732cf4704ffa766be86e9f6b1e952af0ee42eb173785d11d288c4ba3",
+  "scenarios": {
+    "steady": [
+      {"phase": "configure at 0 ms with a 60-second interval", "requests": ["dashboard", "notifications"]},
+      {"phase": "reapply effective settings", "requests": []},
+      {"phase": "equivalent reconnect and configure before the deadline", "requests": []},
+      {"phase": "wake both timelines at 59999 ms", "requests": []},
+      {"phase": "wake both timelines at 60000 ms", "requests": ["dashboard", "notifications"]},
+      {"phase": "wake both timelines again at 60000 ms", "requests": []},
+      {"phase": "wake both timelines at 360000 ms", "requests": ["dashboard", "notifications"]}
+    ],
+    "interruption": [
+      {"phase": "seed the dashboard and notifications", "requests": ["dashboard", "notifications"]},
+      {"phase": "start a dashboard refresh and hold its page-one response", "requests": ["dashboard"]},
+      {"phase": "lose the peer and provision the replacement before configure", "requests": []},
+      {"phase": "observe only one of old read drain and replacement configure", "requests": []},
+      {"phase": "observe both old read drain and replacement configure", "requests": ["dashboard"]},
+      {"phase": "release or replay the retired page and coalesce an ordinary refresh", "requests": []}
+    ],
+    "postMutation": [
+      {"phase": "seed the dashboard and notifications", "requests": ["dashboard", "notifications"]},
+      {"phase": "start an ordinary refresh and hold its terminal", "requests": ["dashboard"]},
+      {"phase": "submit overlapping ordinary and confirmed afterMutation refreshes", "requests": []},
+      {"phase": "release the superseded terminal and start the follow-on", "requests": ["dashboard"]},
+      {"phase": "settle the follow-on with its original cadence", "requests": []}
+    ],
+    "authorization": [
+      {"phase": "configure review-only notifications and seed quietly", "requests": ["dashboard", "notifications"]},
+      {"phase": "wake both timelines and hold fake authorization for an approval", "requests": ["dashboard", "notifications"]},
+      {"phase": "retire the approval scope while authorization is held and seed the new trigger", "requests": ["notifications"]},
+      {"phase": "release authorization successfully and suppress all stale posts", "requests": []},
+      {"phase": "wake both timelines and post one current changes-requested occurrence", "requests": ["dashboard", "notifications"]}
+    ],
+    "notificationReplay": [
+      {"phase": "seed four review-required pull requests and open a continuing subscriber", "requests": ["dashboard", "notifications"]},
+      {"phase": "wake both timelines and create four approval occurrences", "requests": ["dashboard", "notifications"]},
+      {"phase": "read three then one, replay the cursor, and open a fresh subscriber", "requests": []}
+    ]
+  }
+}
