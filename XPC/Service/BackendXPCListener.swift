@@ -9,14 +9,23 @@ final class BackendXPCListener: NSObject, NSXPCListenerDelegate {
         self.peerIdentity = peerIdentity
         let incarnation = UUID()
         let diagnostics = BackendXPCDiagnosticRecorder()
+#if RUST_DASHBOARD_FIXTURE
+        let runtime = BackendXPCServiceRuntime(
+            incarnation: incarnation, transport: BackendNativeProbeHTTPTransport(), metricsRecorder: diagnostics,
+            dashboardListing: { try await RustDashboardFixture.load($0, $1) }
+        )
+#else
 #if BACKEND_NATIVE_PROBE
         let transport = BackendNativeProbeHTTPTransport()
 #else
         let transport = URLSessionGitHubHTTPTransport(session: .shared)
 #endif
+        let runtime = BackendXPCServiceRuntime(
+            incarnation: incarnation, transport: transport, metricsRecorder: diagnostics
+        )
+#endif
         state = BackendXPCState(
-            runtime: BackendXPCServiceRuntime(incarnation: incarnation, transport: transport, metricsRecorder: diagnostics),
-            requiresSessionInstallation: true, incarnation: incarnation
+            runtime: runtime, requiresSessionInstallation: true, incarnation: incarnation
         )
         diagnostics.bind(state)
     }

@@ -1,4 +1,4 @@
-#if BACKEND_NATIVE_PROBE
+#if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_FIXTURE
 import Foundation
 import GitHubCore
 

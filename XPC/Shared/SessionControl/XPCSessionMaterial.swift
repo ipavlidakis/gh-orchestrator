@@ -6,7 +6,7 @@ struct XPCSessionMaterial: Sendable {
     let accessToken: String
     let tokenType: String
     let expiresAt: Date?
-#if BACKEND_NATIVE_PROBE
+#if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_FIXTURE
     var fixtureEndpoint: URL? = nil
 #endif
 
@@ -19,7 +19,7 @@ struct XPCSessionMaterial: Sendable {
         if let expiresAt, !expiresAt.timeIntervalSinceReferenceDate.isFinite || expiresAt <= now {
             throw XPCSessionControlError.expired
         }
-#if BACKEND_NATIVE_PROBE
+#if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_FIXTURE
         if let fixtureEndpoint {
             guard BackendNativeProbeHTTPTransport.endpoint(fixtureEndpoint) != nil,
                   "\(tokenType) \(accessToken)" == BackendNativeProbeHTTPTransport.authorization else {
@@ -71,7 +71,7 @@ struct XPCSessionMaterial: Sendable {
         )
         let payload = try JSONDecoder().decode(Payload.self, from: recipient.open(installation.ciphertext))
         self.init(accessToken: payload.accessToken, tokenType: payload.tokenType, expiresAt: payload.expiresAt)
-#if BACKEND_NATIVE_PROBE
+#if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_FIXTURE
         fixtureEndpoint = payload.fixtureEndpoint
 #endif
     }
@@ -84,7 +84,7 @@ struct XPCSessionMaterial: Sendable {
         let accessToken: String
         let tokenType: String
         let expiresAt: Date?
-#if BACKEND_NATIVE_PROBE
+#if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_FIXTURE
         let fixtureEndpoint: URL?
 #endif
 
@@ -92,7 +92,7 @@ struct XPCSessionMaterial: Sendable {
             accessToken = material.accessToken
             tokenType = material.tokenType
             expiresAt = material.expiresAt
-#if BACKEND_NATIVE_PROBE
+#if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_FIXTURE
             fixtureEndpoint = material.fixtureEndpoint
 #endif
         }

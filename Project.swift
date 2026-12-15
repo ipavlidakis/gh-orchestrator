@@ -6,6 +6,21 @@ let appBundleID = "com.ipavlidakis.GHOrchestrator"
 let xpcServiceName = "GHOrchestratorXPC"
 let xpcServiceBundleID = "\(appBundleID).Backend"
 let deploymentTargets = DeploymentTargets.macOS("15.0")
+let rustFixtureDirectory = ProcessInfo.processInfo.environment["TUIST_RUST_DASHBOARD_FIXTURE_DIR"]
+let rustFixtureFlag = rustFixtureDirectory == nil ? "" : " -DRUST_DASHBOARD_FIXTURE"
+let rustFixtureLinkSettings: SettingsDictionary = rustFixtureDirectory.map { directory in
+    precondition(
+        directory.hasPrefix("/") && FileManager.default.fileExists(
+            atPath: directory + "/libgh_rust_dashboard_fixture.a"
+        ),
+        "Build the Rust fixture archive before generating the fixture project."
+    )
+    return [
+        "LIBRARY_SEARCH_PATHS": .array(["$(inherited)", directory]),
+        "OTHER_LDFLAGS": "$(inherited) -lgh_rust_dashboard_fixture",
+        "SWIFT_OBJC_BRIDGING_HEADER": "$(SRCROOT)/XPC/RustDashboardFixture/DashboardFixture.h"
+    ]
+} ?? [:]
 let signingConfigurations: [Configuration] = [
     .debug(
         name: "Debug",
@@ -104,7 +119,7 @@ let project = Project(
                     "CURRENT_PROJECT_VERSION": "1",
                     "MARKETING_VERSION": "1.0.0",
                     "GH_XPC_PROOF_SWIFT_FLAG": "",
-                    "OTHER_SWIFT_FLAGS": "$(inherited) $(GH_XPC_PROOF_SWIFT_FLAG)"
+                    "OTHER_SWIFT_FLAGS": .string("$(inherited) $(GH_XPC_PROOF_SWIFT_FLAG)" + rustFixtureFlag)
                 ],
                 configurations: signingConfigurations
             )
@@ -138,9 +153,9 @@ let project = Project(
                     "CURRENT_PROJECT_VERSION": "1",
                     "MARKETING_VERSION": "1.0.0",
                     "GH_XPC_PROOF_SWIFT_FLAG": "",
-                    "OTHER_SWIFT_FLAGS": "$(inherited) $(GH_XPC_PROOF_SWIFT_FLAG)",
+                    "OTHER_SWIFT_FLAGS": .string("$(inherited) $(GH_XPC_PROOF_SWIFT_FLAG)" + rustFixtureFlag),
                     "SKIP_INSTALL": "YES"
-                ],
+                ].merging(rustFixtureLinkSettings) { _, fixture in fixture },
                 configurations: signingConfigurations
             )
         ),
@@ -157,7 +172,10 @@ let project = Project(
                 .target(name: "GHOrchestrator"),
                 .package(product: "GHOrchestratorCore"),
                 .package(product: "GitHubCore")
-            ]
+            ],
+            settings: rustFixtureDirectory.map { _ in
+                .settings(base: ["OTHER_SWIFT_FLAGS": .string("$(inherited)" + rustFixtureFlag)])
+            }
         )
     ]
 )
