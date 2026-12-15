@@ -4,7 +4,6 @@ mod preview;
 
 use super::origin::Pin;
 use super::{ActionsOrigin, ActionsReadError, ActionsReadResult, ActionsScopes};
-use crate::dashboard_details::DetailEndpoints;
 use crate::reads::{Clock, LeaseId, Origin, ReadCoordinator, Transport};
 use std::fmt;
 use std::sync::Arc;
@@ -164,6 +163,7 @@ pub struct JobLogResponse<'a> {
 pub enum BoundedLogFailure {
     Cancelled,
     Failed,
+    RejectedRoute,
 }
 
 pub enum JobLogProgress {
@@ -190,7 +190,8 @@ impl JobLogRead {
     pub(super) fn start<C: Clock, T: Transport>(
         selection: &JobLogSelection,
         issuer: &Issuer,
-        endpoints: &DetailEndpoints,
+        api_origin: &Origin,
+        rest_base_path: &str,
         reads: &ReadCoordinator<C, T>,
         authorities: ActionsScopes<'_>,
     ) -> Result<Self, JobLogError> {
@@ -204,8 +205,8 @@ impl JobLogRead {
             .origin
             .revalidate(&selection.pin, reads, authorities)
             .map_err(JobLogError::Context)?;
-        let base_path = endpoints.rest_base_path.trim_end_matches('/');
-        if endpoints.rest_origin.scheme() != "https"
+        let base_path = rest_base_path.trim_end_matches('/');
+        if api_origin.scheme() != "https"
             || (!base_path.is_empty() && !base_path.starts_with('/'))
             || base_path.contains(['?', '#', '\\'])
             || base_path.chars().any(char::is_control)
@@ -214,7 +215,7 @@ impl JobLogRead {
         }
         let address = selection.origin.address();
         let api = JobLogRequest(Arc::new(JobLogHttpRequest::Api {
-            origin: endpoints.rest_origin.clone(),
+            origin: api_origin.clone(),
             target: format!(
                 "{base_path}/repos/{}/{}/actions/jobs/{}/logs",
                 address.owner, address.repository, selection.job_id
@@ -297,6 +298,7 @@ impl JobLogRead {
             let response = response.map_err(|error| match error {
                 BoundedLogFailure::Cancelled => JobLogError::Cancelled,
                 BoundedLogFailure::Failed => JobLogError::RequestFailed,
+                BoundedLogFailure::RejectedRoute => JobLogError::RedirectRejected,
             })?;
             if is_api {
                 let storage = storage_request(response)?;

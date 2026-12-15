@@ -348,6 +348,16 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - verification: Tested source `3e82ac59f7d75c85d9b98c3e9c0664df6e896870`, tree `7f2aaf0c8b129b1bed045f57109b28e9fa77c5d1`. Rust 1.91.1 debug and release passed 182 core and 20 bridge tests each. The Developer ID signed arm64 test reported 19 Rust entries, 16 HTTP attempts, 19 terminals and zero Swift entries. Two initial listing pages used 2,381 decoded bytes, five Checks POSTs used 5,490 bytes, and nine Actions attempts used 1,757 bytes. Changed Checks head and peer retirement each stopped a held Actions GET before permission lookup. Forged and foreign occurrences produced zero HTTP. No relisting or log requests occurred. Four new signing denials, seven existing signed fixtures and 24 existing denials passed. Runtime was macOS 27.2.1 arm64. macOS 15.0 deployment was verified by binary inspection. AI Butler run `other-7a892dc91598f4ac` retains `results/signed-viewer-actions/`.
 - handoff: Integrate separately lazy job logs with two bounded effects and credential isolation. Live rollout remains separate.
 
+### #101 Verify bounded job log previews through the signed Rust helper
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- base: `2e31e4562b04625f5a01f335343c7edb8e7dc119`, tree `416d7253fed8a5f265a45c3504804a4e563843ad`
+- scope: An opt-in signed Actions fixture opens the opaque selection issued for the original completed job. Admit the authenticated headers GET and the independent anonymous storage GET under the issuing occurrence and physical lease. Run both effects through the existing bounded response reader. Fixed synthetic routes map only to the installed loopback endpoint.
+- verification: Tested `894d810a1fa7912a06a72ae71693288bf659f06c`, tree `d214679d6b854a5115872ee737d1a1507fd0127e`. Rust 1.91.1 frozen/offline debug and release each passed 198 core and 21 bridge tests. Scoped Rust formatting, Swift parse, and Python fixture syntax passed.
+- signed verification: Developer ID arm64 Release hosted tests passed separately for dashboard and viewer. Both opened the original attempt-2 job after the workflow reached attempt 4, with one API GET and one anonymous storage GET per successful open. The traces covered zero eager requests, denied and expired logs, invalid payloads and redirects, byte and line caps, storage cancellation, stale viewer Checks, and physical peer replacement. The 17 dashboard and 18 viewer log requests used the original job, retained the exact synthetic storage query in transit, forwarded no storage credentials or cookies, and left listing traffic and Swift audit counts unchanged. Four signing denials and the separate prior signed Actions and bridge controls passed. Mach-O inspection verified the app and helper deployment target of macOS 15.
+- handoff: Live rollout and remaining dashboard operation ownership require their own gates.
+
 ### #79 Profile the Rust dashboard projection offline
 
 - owner: `ipavlidakis-bot`

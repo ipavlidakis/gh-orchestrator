@@ -3,13 +3,13 @@ import Foundation
 enum BackendXPCCapability: String, Codable, Hashable, Sendable, CaseIterable {
     case scopedState, dashboard, pullRequests, actions, repositories, readTransfers, lifecycle
     case rustFixture, rustOAuthFixture, rustDashboardFixture, rustSettingsFixture, rustViewerFilesFixture, rustDashboardActionsFixture
-    case rustViewerActionsFixture
+    case rustViewerActionsFixture, rustActionsLogPreviewFixture
 
     static let rustFixtures: Set<Self> = [
         .rustFixture, .rustOAuthFixture, .rustDashboardFixture, .rustSettingsFixture, .rustViewerFilesFixture,
         .rustDashboardActionsFixture, .rustViewerActionsFixture
     ]
-    static let ordinary = Set(allCases).subtracting(rustFixtures)
+    static let ordinary = Set(allCases).subtracting(rustFixtures).subtracting([.rustActionsLogPreviewFixture])
 }
 
 enum BackendXPCRustViewerFilesOperation: Codable, Sendable {

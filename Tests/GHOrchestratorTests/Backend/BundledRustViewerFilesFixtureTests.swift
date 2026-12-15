@@ -224,9 +224,10 @@ struct BundledRustViewerFilesFixtureTests {
         let channel: BackendXPCMachConnection
 
         static func connect(
-            _ identity: XPCPeerIdentity, requiring required: Set<BackendXPCCapability> = Connection.required
+            _ identity: XPCPeerIdentity, requiring required: Set<BackendXPCCapability> = Connection.required,
+            requesting requested: Set<BackendXPCCapability> = BackendXPCCapability.ordinary
         ) async throws -> Self {
-            let client = BackendXPCClient(requiredCapabilities: required) { _, onLoss in
+            let client = BackendXPCClient(capabilities: requested, requiredCapabilities: required) { _, onLoss in
                 BackendXPCMachConnection(
                     connection: NSXPCConnection(serviceName: identity.identifier),
                     requirement: identity.requirement,

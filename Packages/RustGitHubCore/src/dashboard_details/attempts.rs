@@ -188,7 +188,27 @@ impl ActionsReads {
         logs::JobLogRead::start(
             selection,
             &self.log_issuer,
-            &self.endpoints,
+            &self.endpoints.rest_origin,
+            &self.endpoints.rest_base_path,
+            reads,
+            authorities,
+        )
+    }
+
+    /// Begin a log using a separately configured logical HTTPS API origin.
+    /// The caller must enforce the selected effect's origin at transport admission.
+    pub fn start_job_log_with_api_origin<C: Clock, T: Transport>(
+        &self,
+        reads: &ReadCoordinator<C, T>,
+        authorities: ActionsScopes<'_>,
+        selection: &logs::JobLogSelection,
+        api_origin: &crate::reads::Origin,
+    ) -> Result<logs::JobLogRead, logs::JobLogError> {
+        logs::JobLogRead::start(
+            selection,
+            &self.log_issuer,
+            api_origin,
+            &self.endpoints.rest_base_path,
             reads,
             authorities,
         )

@@ -149,7 +149,7 @@ actor BackendXPCState {
     func install(
         _ installation: XPCSessionMaterial.Installation, on session: XPCServiceSession, connection: UUID,
         dashboard: Bool = false, settings: Bool = false, viewerFiles: Bool = false, dashboardActions: Bool = false,
-        viewerActions: Bool = false
+        viewerActions: Bool = false, actionsLogs: Bool = false
     ) async -> Bool {
         let account = installation.generation
         let credential = BackendXPCSessionContext(session: session, account: account)
@@ -169,7 +169,7 @@ actor BackendXPCState {
                 guard rustFixture?.install(
                     connection: connection, account: account, session: session, endpoint: endpoint,
                     dashboard: dashboard || viewerFiles, settings: settings, viewerFiles: viewerFiles,
-                    dashboardActions: dashboardActions, viewerActions: viewerActions
+                    dashboardActions: dashboardActions, viewerActions: viewerActions, actionsLogs: actionsLogs
                 ) == true
                 else { return false }
             }
@@ -567,7 +567,7 @@ actor BackendXPCState {
 
     func dispatchRustFixture(
         _ request: BackendXPCRequest, connection: UUID, dashboard: Bool, settings: Bool = false,
-        viewerFiles: Bool = false, dashboardActions: Bool = false, viewerActions: Bool = false
+        viewerFiles: Bool = false, dashboardActions: Bool = false, viewerActions: Bool = false, actionsLogs: Bool = false
     ) async -> BackendXPCResult {
         guard let sequence = connections[connection] else { return .failed(.disconnected) }
         let selected = rustFixtureMode(dashboard: dashboard, settings: settings, viewerFiles: viewerFiles,
@@ -587,6 +587,10 @@ actor BackendXPCState {
         do { try checkConnection(connection) }
         catch { return .failed(.signedOut) }
         switch request.operation {
+        case .read(.actionsFeature(.jobLog(let selection)), let expected) where actionsLogs && (dashboardActions || viewerActions):
+            return await readRustActionsLog(
+                selection, expected: expected, request: request.id, connection: connection, viewer: viewerActions
+            )
         case .read(.actionsFeature(.details(.dashboard(let reference), let target)), let expected) where dashboardActions:
             return await readRustActions(reference, target: target, expected: expected, request: request.id, connection: connection, binding: nil)
         case .read(.actionsFeature(.details(.viewer(let reference), let target)), let expected) where viewerActions:
@@ -670,6 +674,35 @@ actor BackendXPCState {
         default:
             return .failed(.unavailable)
         }
+    }
+
+    private func readRustActionsLog(
+        _ selection: BackendXPCActionsSelection, expected: BackendXPCGeneration, request: UUID, connection: UUID, viewer: Bool
+    ) async -> BackendXPCResult {
+        guard expected == generation else { return .failed(.staleGeneration) }
+        guard let rustFixture else { return .failed(.unavailable) }
+        guard !consumeCancellation(RequestKey(connection: connection, request: request)) else { return .failed(.cancelled) }
+        let binding = viewer ? rustViewerBinding : nil
+        if viewer {
+            guard let binding, binding.connection == connection,
+                  binding.reference.address == selection.address else { return .failed(.expiredReference) }
+            do { try checkRustViewer(binding) }
+            catch { return .failed(error as? BackendXPCFailure ?? .unavailable) }
+        }
+        let result = await withCheckedContinuation { reply in
+            rustFixture.submitLog(selection, generation: expected, request: request, connection: connection,
+                                  binding: binding?.id, reply: reply)
+        }
+        if case .read = result {
+            guard expected == generation else { return .failed(.staleGeneration) }
+            if let binding {
+                do {
+                    guard rustViewerBinding == binding else { throw BackendXPCFailure.expiredReference }
+                    try checkRustViewer(binding)
+                } catch { return .failed(error as? BackendXPCFailure ?? .unavailable) }
+            }
+        }
+        return result
     }
 
     private func readRustActions(

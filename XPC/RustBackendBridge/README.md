@@ -183,3 +183,21 @@ The viewer Files fixture replays the six-request Swift baseline and verifies
 the later patch's old-line marker across 64 KiB v2 chunks. It rejects stale
 revisions, wrong offsets and continuations after cancellation or peer
 replacement without extra HTTP.
+### Bounded Actions log fixture
+
+`rustActionsLogPreviewFixture` is an opt-in companion to exactly one exclusive
+Actions fixture and the v2 Actions capability. Its install flag (256) is valid
+with modes 3 and 4 and is fixed for the runtime. Only a successful details
+terminal from an eligible completed job returns a log ticket. The service
+keeps that ticket behind the v2 opaque selection and binds it to the originating
+peer, configuration, and occurrence. Both ticket stores are bounded.
+
+Tag 16 opens a ticket with the current configuration and epoch, or clears
+tickets and cancels the active log. Event tag 4 carries either the API target
+(limit zero) or a storage URL (limit 65,536). Only the signed fixture adapter
+maps fixed synthetic targets to the installed loopback endpoint. Both actual
+task starts pass the physical lease gate. Tag 17 completes the effect with a
+status and bounded bytes, and the original selection is revalidated before the
+next effect or terminal preview. Terminal log failures use code 22. Success
+carries a truncation byte and transient UTF-8 preview of at most 400 lines.
+ABI layout and version are unchanged.
