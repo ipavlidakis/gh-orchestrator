@@ -5,6 +5,7 @@ import json
 import re
 import sys
 import time
+from email.utils import formatdate
 from pathlib import Path
 
 
@@ -37,6 +38,7 @@ def handle(handler, request):
             else:
                 gate.claimed = True
     headers = {"X-RateLimit-Resource": "graphql"}
+    retry_at = None
     status, body = 400, b""
     try:
         operation = json.loads(request)
@@ -47,6 +49,9 @@ def handle(handler, request):
         elif handler.headers.get("Content-Type") == "application/json":
             status, page, quota = select_page(server, gate, mode, size, variables)
             headers.update({f"X-RateLimit-{key.title()}": str(value) for key, value in quota.items()})
+            if page == "primary-limit":
+                retry_at = quota["reset"] + 2
+                headers["Retry-After"] = formatdate(retry_at, usegmt=True)
             body = fixture_bytes(page)
     except (ValueError, KeyError, TypeError, IndexError):
         pass
@@ -61,6 +66,8 @@ def handle(handler, request):
             key: headers[f"X-RateLimit-{key.title()}"] if key == "resource" else int(headers[f"X-RateLimit-{key.title()}"])
             for key in QUOTA_FIELDS
         }
+    if retry_at is not None:
+        call["retryAt"] = retry_at
     with server.lock:
         server.dashboard_trace.append(call)
     print(json.dumps(call), file=sys.stderr, flush=True)

@@ -344,6 +344,44 @@ fn dashboard_http_200_limit_keeps_graphql_deadline_and_resumes_at_eligibility() 
 }
 
 #[test]
+fn dashboard_http_date_defers_until_the_absolute_retry_instant() {
+    let fixture = Fixture::with_mode(1);
+    let listing = dashboard_listing("fixture/project");
+    assert_eq!(fixture.send(11, 1, 0, &[], &listing, 0), OK);
+    let (attempt, _) = fixture.next().unwrap();
+    let headers = b"retry-after:Thu, 01 Jan 1970 02:46:46 GMT\n";
+    assert_eq!(fixture.send(7, attempt.token, 403, headers, b"{}", 250), OK);
+    let throttle = fixture.next().unwrap().0;
+    assert_eq!((throttle.tag, throttle.code, throttle.value), (3, 6, 10_006_000));
+
+    assert_eq!(fixture.send(11, 2, 0, &[], &listing, 5_999), OK);
+    let deferred = fixture.next().unwrap().0;
+    assert_eq!((deferred.tag, deferred.code, deferred.value), (3, 6, 10_006_000));
+    assert_eq!(fixture.state().attempts, 1);
+    assert_eq!(fixture.send(11, 3, 0, &[], &listing, 6_000), OK);
+    assert_eq!(fixture.next().unwrap().0.tag, 1);
+    assert_eq!(fixture.state().attempts, 2);
+}
+
+#[test]
+fn retry_after_dates_preserve_reset_permission_and_malformed_header_precedence() {
+    let now = 1_709_164_800_000;
+    let classify = |status, headers: &[u8], body: &[u8]| {
+        http::response(status, ReadKind::Rest, headers, body, 50, now).unwrap().rate_limit
+    };
+    let later = b"retry-after:Thu, 29 Feb 2024 00:01:00 GMT\nx-ratelimit-remaining:0\nx-ratelimit-reset:1709164890\n";
+    let limit = classify(429, later, b"{}").unwrap();
+    assert_eq!((limit.kind, limit.retry_at), (LimitKind::Primary, Duration::from_millis(90_050)));
+    assert!(classify(403, later, br#"{"message":"Forbidden"}"#).is_none());
+
+    let past = b"retry-after:Wed, 28 Feb 2024 23:59:59 GMT\n";
+    assert_eq!(classify(429, past, b"{}").unwrap().retry_at, Duration::from_millis(50));
+    let malformed = b"retry-after:Thu, 30 Feb 2024 00:01:00 GMT\n";
+    assert!(classify(403, malformed, b"{}").is_none());
+    assert_eq!(classify(429, malformed, b"{}").unwrap().retry_at, Duration::from_millis(60_050));
+}
+
+#[test]
 fn graphql_explicit_secondary_markers_win_and_row_permission_passes_through() {
     let classify = |data: &[u8]| http::response(200, ReadKind::GraphQl, &[], data, 0, 0)
         .unwrap().rate_limit.map(|limit| limit.kind);

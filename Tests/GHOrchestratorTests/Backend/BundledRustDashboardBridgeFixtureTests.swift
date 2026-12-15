@@ -79,7 +79,9 @@ struct BundledRustDashboardBridgeFixtureTests {
         try #require(limited.count == 4)
         let deadline = try #require(limit.retryAt)
         let reset = try #require(limited.last?.reset)
-        #expect(abs(deadline.timeIntervalSince1970 - Double(reset)) < 0.1)
+        let retryAt = try #require(limited.last?.retryAt)
+        #expect(retryAt > reset)
+        #expect(abs(deadline.timeIntervalSince1970 - Double(retryAt)) < 0.1)
         try await control("normal", endpoint)
         let deferred = try await throttle { try await second.list(bulk, account: account) }
         let deferredDeadline = try #require(deferred.retryAt)
@@ -175,6 +177,7 @@ struct BundledRustDashboardBridgeFixtureTests {
         let requestSHA256: String
         let responseSHA256: String
         let reset: Int?
+        let retryAt: Int?
         let quota: Quota?
     }
 
