@@ -15,7 +15,7 @@ enum RustBackendViewerWriteCodec {
         RustBackendDashboardCodec.append(generation.configuration, to: &bytes)
         RustBackendDashboardCodec.append(generation.epoch, to: &bytes)
         RustBackendDashboardCodec.append(command, to: &bytes)
-        let target: (UInt32, Reply)
+        let route: (code: UInt32, reply: Reply)
         switch operation {
         case .setFileViewed(let path, let viewed, let revision):
             try text(path, to: &bytes)
@@ -23,7 +23,7 @@ enum RustBackendViewerWriteCodec {
             try text(revision.id, to: &bytes)
             try text(revision.baseRefOid, to: &bytes)
             try text(revision.headRefOid, to: &bytes)
-            target = (UInt32(GH_BRIDGE_VIEWER_WRITE_FILE), .acknowledged)
+            route = (UInt32(GH_BRIDGE_VIEWER_WRITE_FILE), .acknowledged)
         case .updateComment(let target, let body, let version):
             bytes.append(target.kind == .issue ? 0 : 1)
             try text(target.id, to: &bytes)
@@ -40,7 +40,7 @@ enum RustBackendViewerWriteCodec {
             } else {
                 bytes.append(0)
             }
-            target = (UInt32(GH_BRIDGE_VIEWER_WRITE_EDIT), .comment)
+            route = (UInt32(GH_BRIDGE_VIEWER_WRITE_EDIT), .comment)
         case .updateLifecycle(let action, let expected):
             switch action {
             case .readyForReview: bytes.append(0)
@@ -55,7 +55,7 @@ enum RustBackendViewerWriteCodec {
             case .merged: bytes.append(2)
             }
             bytes.append(expected.isDraft ? 1 : 0)
-            target = (UInt32(GH_BRIDGE_VIEWER_WRITE_LIFECYCLE), .lifecycle)
+            route = (UInt32(GH_BRIDGE_VIEWER_WRITE_LIFECYCLE), .lifecycle)
         case .merge(let merge):
             switch merge.action {
             case .merge: bytes.append(0)
@@ -70,12 +70,12 @@ enum RustBackendViewerWriteCodec {
             try text(merge.expectedHeadOID, to: &bytes)
             try text(merge.expectedBaseRefName, to: &bytes)
             bytes.append(merge.bypassRules ? 1 : 0)
-            target = (UInt32(GH_BRIDGE_VIEWER_WRITE_MERGE), .merge)
+            route = (UInt32(GH_BRIDGE_VIEWER_WRITE_MERGE), .merge)
         default:
             throw BackendXPCFailure.unavailable
         }
         guard bytes.count <= GH_BRIDGE_MAX_BODY else { throw BackendXPCFailure.capacityExceeded }
-        return (target.0, bytes, target.1)
+        return (route.code, bytes, route.reply)
     }
 
     static func decode(_ reply: Reply, bytes: Data) throws -> BackendXPCViewerWriteResult {
