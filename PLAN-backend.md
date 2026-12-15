@@ -720,6 +720,15 @@ Tuist generation and strict signature verification of the signed Debug app passe
 
 - follow-up groups: Lifecycle transitions and issue/review comment editing can reuse the merged fresh reads. Description/text/reviewer edits need the shared Swift PR write preflight semantics. Thread, reaction and delete require issued subject or thread identity and appropriate permissions. Comment creation and reviews require the still-separate recent-comment, selected-line, review receipt and annotation confirmation paths. Merge and auto-merge require fresh merge authority and action-specific state evidence. Each signed path needs proof that the original peer issues at most one POST and that helper/account replacement does not replay it.
 
+### #104 Verify issue and review comment edits offline
+
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
+- base: `d6103ac88170d7a406b5b7609925991a2e8b3fcf` / `ee56bcdca5500acc1d28fc619fc4a49e38564df5`.
+- scope: Reuse the file-viewed command receipts and single-submit boundary for `updateComment`. Preflight reads the typed node on its original viewer and compares the canonical Markdown bytes and edit timestamp. An already matching body returns the current comment. Any actual edit requires the fresh update permission and expected version. Issue and review mutations use their separate Swift input and response names and return the full canonical comment. An ambiguous reply tries one fresh read for the same target under the original peer and lease. A missing, different or retired result retains the original command's uncertainty.
+- verification: Pin both typed preflight and mutation bodies. Check blank text, parent and kind mismatches, fresh permissions, unchanged results, exact Unicode bytes and timestamp, single submission, targeted readback and buffered retirement. Run the core in frozen, offline Rust 1.91.1 debug and release on a separate compiler slot.
+- signed dependency: The existing signed viewer Conversation fixture has no editable-comment or file-viewed write route. Wait for the shared bridge handoff before composing both writes and exercising synthetic signed Rust and Swift rollback.
+
 ### #42 Centralize the in-process Swift session and request policy
 
 - owner: `ipavlidakis-bot`

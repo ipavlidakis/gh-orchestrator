@@ -23,6 +23,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, SystemTime};
 
+#[path = "viewer_writes/comment.rs"]
+mod comment;
+
 const HEAD: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const PATH: &str = "Sources/quoted \"é\".swift";
 const CURSOR: &str = "a/b\"é\\\t";

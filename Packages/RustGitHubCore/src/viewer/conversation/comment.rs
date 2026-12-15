@@ -43,14 +43,14 @@ pub enum ViewerCommentKind {
 }
 
 impl ViewerCommentKind {
-    fn fragment(self) -> &'static str {
+    pub(crate) fn fragment(self) -> &'static str {
         match self {
             Self::Issue => "IssueComment",
             Self::Review => "PullRequestReviewComment",
         }
     }
 
-    fn fields(self) -> &'static str {
+    pub(crate) fn fields(self) -> &'static str {
         match self {
             Self::Issue => issue_comment_fields!(),
             Self::Review => review_comment_fields!(),
@@ -140,7 +140,7 @@ pub(super) fn decode_target(
     })
 }
 
-pub(super) fn decode_comment(
+pub(crate) fn decode_comment(
     node: &Value,
     fields: &impl DetailFields,
 ) -> Result<ViewerComment, ViewerReadError> {
