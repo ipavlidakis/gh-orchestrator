@@ -18,7 +18,6 @@ use gh_rust_github_core::scheduling::{
 };
 use gh_rust_github_core::settings_catalog::Repository;
 use std::collections::{BTreeMap, BTreeSet};
-use std::time::Duration;
 
 #[derive(Eq, PartialEq)]
 pub(super) struct NotificationRepository {
@@ -242,10 +241,6 @@ impl<C: Clock> Driver<C> {
                 self.drive([effect], reads);
             }
         }
-    }
-
-    pub(super) fn deadline(&self, timeline: Timeline) -> Option<Duration> {
-        self.scheduler.deadline(timeline)
     }
 
     pub(super) fn refresh_dashboard(

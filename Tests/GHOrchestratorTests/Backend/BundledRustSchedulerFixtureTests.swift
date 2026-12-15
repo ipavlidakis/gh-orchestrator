@@ -20,6 +20,7 @@ struct BundledRustSchedulerFixtureTests {
                 do {
                     try await exercise(scenario, lane: lane, endpoint: endpoint)
                 } catch {
+                    print("RUST_SCHEDULER_FAILURE \(scenario.rawValue)/\(arm.rawValue): \(error)")
                     try? await control("stop", endpoint)
                     await lane.close()
                     throw error

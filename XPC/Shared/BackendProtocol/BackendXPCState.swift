@@ -717,8 +717,9 @@ actor BackendXPCState {
         let key = RequestKey(connection: connection, request: request.id)
         do {
             switch request.operation {
-            case .configure(let change, let expected):
+            case .configure(let requested, let expected):
                 guard expected == generation else { throw BackendXPCFailure.staleGeneration }
+                let change = configured.flatMap { $0.id == requested.id ? $0 : nil } ?? requested
                 var dashboard = generation
                 var notifications = notificationGeneration
                 let previous = configured
@@ -749,12 +750,14 @@ actor BackendXPCState {
                 guard expected == generation else { throw BackendXPCFailure.staleGeneration }
                 guard category == configuration?.category else { throw BackendXPCFailure.unavailable }
                 guard !consumeCancellation(key) else { throw BackendXPCFailure.cancelled }
-                return await withCheckedContinuation { reply in
+                let result = await withCheckedContinuation { reply in
                     rustFixture.schedulerRefresh(
                         request: request.id, connection: connection, generation: expected, afterMutation: afterMutation, reply: reply
                     )
                     finishSchedulerWaiters(connection)
                 }
+                guard expected == generation else { throw BackendXPCFailure.staleGeneration }
+                return result
             case .subscribe(let scope, let after):
                 switch scope {
                 case .dashboard, .notifications, .status:
