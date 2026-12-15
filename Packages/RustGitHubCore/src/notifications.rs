@@ -57,29 +57,20 @@ impl Subscriptions {
             repositories
                 .entry(normalized_name(&subscription.repository))
                 .or_insert_with(|| {
-                    let workflows = normalized_names(subscription.workflow_names);
-                    let jobs: BTreeMap<_, _> = subscription
-                        .job_names_by_workflow
-                        .into_iter()
-                        .filter_map(|(workflow, names)| {
-                            let workflow = normalized_name(&workflow);
-                            let names = normalized_names(names);
-                            (!workflow.is_empty() && !names.is_empty()).then_some((workflow, names))
-                        })
-                        .collect();
+                    let actions = Filters::new(
+                        subscription.workflow_names,
+                        subscription.job_names_by_workflow,
+                    );
                     subscription
                         .triggers
                         .into_iter()
                         .map(|trigger| {
                             let filters = match trigger {
                                 Trigger::WorkflowRunCompleted => Filters {
-                                    workflows: workflows.clone(),
+                                    workflows: actions.workflows.clone(),
                                     ..Filters::default()
                                 },
-                                Trigger::WorkflowJobCompleted => Filters {
-                                    workflows: workflows.clone(),
-                                    jobs: jobs.clone(),
-                                },
+                                Trigger::WorkflowJobCompleted => actions.clone(),
                                 _ => Filters::default(),
                             };
                             (trigger, filters)
@@ -135,6 +126,7 @@ pub struct Comment {
 }
 
 /// One Actions workflow result for the reported attempt.
+#[derive(Clone)]
 pub struct Workflow {
     pub id: i64,
     /// Use zero when the snapshot has no attempt number.
@@ -148,6 +140,7 @@ pub struct Workflow {
 }
 
 /// One job in the supplied workflow attempt.
+#[derive(Clone)]
 pub struct Job {
     pub id: i64,
     pub name: String,
@@ -376,13 +369,27 @@ impl Baseline {
     }
 }
 
-#[derive(Default, Eq, PartialEq)]
+#[derive(Clone, Default, Eq, PartialEq)]
 struct Filters {
     workflows: BTreeSet<String>,
     jobs: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Filters {
+    fn new(workflows: BTreeSet<String>, jobs: BTreeMap<String, BTreeSet<String>>) -> Self {
+        Self {
+            workflows: normalized_names(workflows),
+            jobs: jobs
+                .into_iter()
+                .filter_map(|(workflow, names)| {
+                    let workflow = normalized_name(&workflow);
+                    let names = normalized_names(names);
+                    (!workflow.is_empty() && !names.is_empty()).then_some((workflow, names))
+                })
+                .collect(),
+        }
+    }
+
     fn matches_workflow(&self, name: &str) -> bool {
         !name.is_empty() && (self.workflows.is_empty() || self.workflows.contains(name))
     }

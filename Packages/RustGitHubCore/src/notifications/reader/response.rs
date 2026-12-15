@@ -1,7 +1,7 @@
 use super::{ResponseFields, Signal};
 use crate::dashboard::Review;
 use crate::json::{self, Value, swift_integer};
-use crate::notifications::{Comment, PullRequest};
+use crate::notifications::{Comment, Job, PullRequest, Workflow};
 use std::collections::BTreeSet;
 
 pub(super) struct Decoder<'a, F> {
@@ -33,6 +33,32 @@ pub(super) struct Row {
     pub pull_request: PullRequest,
     pub review_returned: bool,
     pub threads: Option<Page<Thread>>,
+    pub discovery: Discovery,
+}
+
+pub(super) struct Discovery {
+    pub head: Option<String>,
+    pub commit: Option<Commit>,
+}
+
+pub(super) struct Commit {
+    pub oid: String,
+    pub suites: Option<Page<Suite>>,
+}
+
+pub(super) struct Suite {
+    pub id: String,
+    pub run: Option<AssociatedRun>,
+}
+
+pub(super) struct AssociatedRun {
+    pub resource_path: String,
+    pub workflow_name: String,
+}
+
+pub(super) struct JobsPage {
+    pub total: usize,
+    pub jobs: Vec<Job>,
 }
 
 pub(super) struct Thread {
@@ -132,12 +158,49 @@ impl<F: ResponseFields> Decoder<'_, F> {
 
     pub fn threads(&self, bytes: &[u8]) -> Result<Page<Thread>, Failure> {
         let envelope = self.parse(bytes)?;
-        let data = data_without_errors(&envelope)?;
-        let repository = required(data, "repository", object)?;
-        let pull_request = required(repository, "pullRequest", object)?;
+        let pull_request = pull_request(&envelope)?;
         page(required(pull_request, "reviewThreads", object)?, |thread| {
             self.thread(thread)
         })
+    }
+
+    pub fn suites(&self, bytes: &[u8], head: &str) -> Result<Page<Suite>, Failure> {
+        let envelope = self.parse(bytes)?;
+        let discovery = self.discovery(pull_request(&envelope)?)?;
+        discovery
+            .commit
+            .filter(|commit| discovery.head.as_deref() == Some(head) && commit.oid == head)
+            .and_then(|commit| commit.suites)
+            .ok_or(Failure::Invalid)
+    }
+
+    pub fn workflow(&self, bytes: &[u8], id: i64, name: &str) -> Result<Workflow, Failure> {
+        let run = self.parse(bytes)?;
+        let attempt = required(&run, "run_attempt", swift_integer)?;
+        let status = required(&run, "status", Value::as_str)?;
+        if required(&run, "id", swift_integer)? != id || attempt <= 0 || status.is_empty() {
+            return Err(Failure::Invalid);
+        }
+        Ok(Workflow {
+            id,
+            attempt,
+            name: name.to_owned(),
+            completed: status.eq_ignore_ascii_case("completed"),
+            conclusion: optional(&run, "conclusion", Value::as_str)?.map(str::to_owned),
+            details_url: self.optional_url(&run, "html_url")?,
+            jobs: Vec::new(),
+        })
+    }
+
+    pub fn jobs(&self, bytes: &[u8]) -> Result<JobsPage, Failure> {
+        let response = self.parse(bytes)?;
+        let total = usize::try_from(required(&response, "total_count", swift_integer)?)
+            .map_err(|_| Failure::Invalid)?;
+        let jobs = required(&response, "jobs", Value::as_array)?
+            .iter()
+            .map(|job| self.job(job))
+            .collect::<Result<_, _>>()?;
+        Ok(JobsPage { total, jobs })
     }
 
     pub fn replies(
@@ -183,7 +246,88 @@ impl<F: ResponseFields> Decoder<'_, F> {
             },
             review_returned: row.get("reviewDecision").is_some(),
             threads,
+            discovery: self.discovery(row)?,
         })
+    }
+
+    fn discovery(&self, row: &Value) -> Result<Discovery, Failure> {
+        let head = optional(row, "headRefOid", Value::as_str)?.map(str::to_owned);
+        let mut commit = None;
+        if let Some(commits) = optional(row, "commits", object)?
+            && let Some(nodes) = optional(commits, "nodes", Value::as_array)?
+        {
+            for node in nodes {
+                commit = if node.is_null() {
+                    None
+                } else {
+                    let value = required(node, "commit", object)?;
+                    Some(Commit {
+                        oid: required(value, "oid", Value::as_str)?.to_owned(),
+                        suites: optional(value, "checkSuites", object)?
+                            .map(|connection| page(connection, |suite| self.suite(suite)))
+                            .transpose()?,
+                    })
+                };
+            }
+        }
+        Ok(Discovery { head, commit })
+    }
+
+    fn suite(&self, suite: &Value) -> Result<Suite, Failure> {
+        let run = optional(suite, "workflowRun", object)?
+            .map(|run| -> Result<_, Failure> {
+                let workflow = required(run, "workflow", object)?;
+                Ok(AssociatedRun {
+                    resource_path: required(run, "resourcePath", Value::as_str)?.to_owned(),
+                    workflow_name: self.fields.canonical_name(required(
+                        workflow,
+                        "name",
+                        Value::as_str,
+                    )?),
+                })
+            })
+            .transpose()?;
+        Ok(Suite {
+            id: required(suite, "id", Value::as_str)?.to_owned(),
+            run,
+        })
+    }
+
+    fn job(&self, job: &Value) -> Result<Job, Failure> {
+        self.validate_dates(job, &["created_at", "started_at", "completed_at"])?;
+        if let Some(steps) = optional(job, "steps", Value::as_array)? {
+            for step in steps {
+                required(step, "number", swift_integer)?;
+                required(step, "name", Value::as_str)?;
+                required(step, "status", Value::as_str)?;
+                optional(step, "conclusion", Value::as_str)?;
+                self.validate_dates(step, &["started_at", "completed_at"])?;
+            }
+        }
+        Ok(Job {
+            id: required(job, "id", swift_integer)?,
+            name: self
+                .fields
+                .canonical_name(required(job, "name", Value::as_str)?),
+            completed: required(job, "status", Value::as_str)?.eq_ignore_ascii_case("completed"),
+            conclusion: optional(job, "conclusion", Value::as_str)?.map(str::to_owned),
+            details_url: self.optional_url(job, "html_url")?,
+        })
+    }
+
+    fn validate_dates(&self, value: &Value, keys: &[&str]) -> Result<(), Failure> {
+        for key in keys {
+            if optional(value, key, Value::as_str)?.is_some_and(|date| !self.fields.is_date(date)) {
+                return Err(Failure::Invalid);
+            }
+        }
+        Ok(())
+    }
+
+    fn optional_url(&self, value: &Value, key: &str) -> Result<Option<String>, Failure> {
+        optional(value, key, Value::as_str)?
+            .map(|url| self.fields.url(url).ok_or(Failure::Invalid))
+            .transpose()
     }
 
     fn thread(&self, thread: &Value) -> Result<Thread, Failure> {
@@ -254,6 +398,12 @@ fn data_without_errors(envelope: &Value) -> Result<&Value, Failure> {
         }
     }
     required(envelope, "data", object)
+}
+
+fn pull_request(envelope: &Value) -> Result<&Value, Failure> {
+    let data = data_without_errors(envelope)?;
+    let repository = required(data, "repository", object)?;
+    required(repository, "pullRequest", object)
 }
 
 fn errors(envelope: &Value) -> Result<&[Value], Failure> {

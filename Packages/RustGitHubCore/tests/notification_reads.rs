@@ -17,6 +17,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::time::Duration;
 
+#[path = "notification_reads/actions.rs"]
+mod actions;
+
 const REPO: &str = "Example/Project";
 const PEER: CredentialScope = CredentialScope {
     session: SessionIdentity(1),
@@ -39,6 +42,10 @@ impl ResponseFields for Fields {
 
     fn is_date(&self, raw: &str) -> bool {
         raw == "2026-12-01T10:00:00Z"
+    }
+
+    fn canonical_name(&self, raw: &str) -> String {
+        raw.replace("e\u{301}", "é")
     }
 }
 
@@ -169,16 +176,19 @@ fn endpoints() -> Endpoints {
     Endpoints {
         graphql_origin: Origin::new("https", "api.example.test", None),
         graphql_target: "/ghe/graphql?fixture=1".into(),
+        rest_origin: Origin::new("https", "rest.example.test", None),
+        rest_base_path: "/ghe/api/v3/".into(),
         maximum_response_bytes: 4096,
         maximum_pages_per_connection: 16,
+        maximum_runs_per_repository: 64,
     }
 }
 
 fn selected(repository: &str, triggers: impl IntoIterator<Item = Trigger>) -> RepositoryRequest {
-    RepositoryRequest {
-        repository: Repository::parse(repository).unwrap(),
-        triggers: triggers.into_iter().collect(),
-    }
+    RepositoryRequest::new(
+        Repository::parse(repository).unwrap(),
+        triggers.into_iter().collect(),
+    )
 }
 
 fn page(nodes: &str, total: usize, cursor: Option<&str>) -> String {

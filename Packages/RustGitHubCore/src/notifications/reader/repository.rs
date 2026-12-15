@@ -1,5 +1,6 @@
+use super::actions::{ActionStep, Actions, Progress};
 use super::response::{Decoder, Failure, ListingPage, Page, Row, Thread, WireComment};
-use super::{Coverage, RepositoryRequest, RepositoryResult, ResponseFields, Signal};
+use super::{Coverage, Endpoints, RepositoryRequest, RepositoryResult, ResponseFields, Signal};
 use crate::notifications::{Comment, Snapshot};
 use crate::reads::ReadError;
 use std::collections::{BTreeMap, HashSet, VecDeque};
@@ -23,6 +24,7 @@ pub(super) enum Step {
         pages: Pages<WireComment, String>,
         work: RowComments,
     },
+    Actions(ActionStep),
 }
 
 pub(super) struct ThreadLocation {
@@ -42,17 +44,24 @@ pub(super) struct RepositoryRead {
     coverage: BTreeMap<Signal, Coverage>,
     listing: Pages<Row, i64>,
     rows: Vec<Row>,
+    max_pages: usize,
+    actions: Actions,
+    actions_eligible: bool,
 }
 
 impl RepositoryRead {
-    pub fn new(index: usize, request: RepositoryRequest) -> Self {
+    pub fn new(index: usize, request: RepositoryRequest, endpoints: &Endpoints) -> Self {
         let coverage = request.initial_coverage();
+        let max_pages = endpoints.maximum_pages_per_connection.max(1);
         Self {
             index,
             request,
             coverage,
             listing: Pages::default(),
             rows: Vec::new(),
+            max_pages,
+            actions: Actions::new(endpoints.maximum_runs_per_repository, max_pages),
+            actions_eligible: false,
         }
     }
 
@@ -61,16 +70,14 @@ impl RepositoryRead {
         step: Step,
         result: &Result<Arc<[u8]>, ReadError>,
         decoder: &Decoder<'_, impl ResponseFields>,
-        max_pages: usize,
     ) -> Option<Step> {
+        let bytes = match result {
+            Ok(bytes) => bytes,
+            Err(error) => return self.reject(step, error),
+        };
         match step {
             Step::Listing { compact, cursor } => {
-                let result = match result {
-                    Ok(bytes) => decoder.listing(bytes),
-                    Err(ReadError::HttpStatus(403 | 404)) => Err(Failure::Denied),
-                    Err(_) => Err(Failure::Read),
-                };
-                self.advance_listing(compact, cursor.is_none(), result, max_pages)
+                self.advance_listing(compact, cursor.is_none(), decoder.listing(bytes))
             }
             Step::Threads {
                 row,
@@ -78,11 +85,9 @@ impl RepositoryRead {
                 mut pages,
                 ..
             } => {
-                let progress = result
-                    .as_deref()
-                    .map_err(|_| Failure::Read)
-                    .and_then(|bytes| decoder.threads(bytes))
-                    .and_then(|page| pages.push(page, |node| node.id.clone(), max_pages))
+                let progress = decoder
+                    .threads(bytes)
+                    .and_then(|page| pages.push(page, |node| node.id.clone(), self.max_pages))
                     .and_then(|cursor| {
                         if let Some(cursor) = cursor {
                             Ok(Some(Step::Threads {
@@ -92,24 +97,14 @@ impl RepositoryRead {
                                 pages,
                             }))
                         } else {
-                            self.finish_threads(
-                                RowComments {
-                                    row,
-                                    remaining: pages.items.into(),
-                                    comments: Vec::new(),
-                                },
-                                max_pages,
-                            )
-                            .and_then(|next| {
-                                if next.is_some() {
-                                    Ok(next)
-                                } else {
-                                    self.start_comments(row + 1, max_pages)
-                                }
+                            self.finish_threads(RowComments {
+                                row,
+                                remaining: pages.items.into(),
+                                comments: Vec::new(),
                             })
                         }
                     });
-                self.comment_progress(progress)
+                self.after_comments(row, progress)
             }
             Step::Replies {
                 thread,
@@ -117,11 +112,12 @@ impl RepositoryRead {
                 mut work,
                 ..
             } => {
-                let progress = result
-                    .as_deref()
-                    .map_err(|_| Failure::Read)
-                    .and_then(|bytes| decoder.replies(bytes, &thread.id, &thread.path))
-                    .and_then(|page| pages.push(page, |comment| comment.url.clone(), max_pages))
+                let row = work.row;
+                let progress = decoder
+                    .replies(bytes, &thread.id, &thread.path)
+                    .and_then(|page| {
+                        pages.push(page, |comment| comment.url.clone(), self.max_pages)
+                    })
                     .and_then(|cursor| {
                         if let Some(cursor) = cursor {
                             Ok(Some(Step::Replies {
@@ -137,17 +133,37 @@ impl RepositoryRead {
                                     .into_iter()
                                     .filter_map(|comment| comment.map(&thread.path)),
                             );
-                            let next_row = work.row + 1;
-                            self.finish_threads(work, max_pages).and_then(|next| {
-                                if next.is_some() {
-                                    Ok(next)
-                                } else {
-                                    self.start_comments(next_row, max_pages)
-                                }
-                            })
+                            self.finish_threads(work)
                         }
                     });
-                self.comment_progress(progress)
+                self.after_comments(row, progress)
+            }
+            Step::Actions(step) => {
+                let row = step.row();
+                let progress = self.actions.complete(step, bytes, decoder, &self.request);
+                self.action_progress(progress)
+                    .or_else(|| self.start_rows(row + 1))
+            }
+        }
+    }
+
+    pub fn reject(&mut self, step: Step, error: &ReadError) -> Option<Step> {
+        match step {
+            Step::Listing { compact, cursor } => {
+                let failure = if matches!(error, ReadError::HttpStatus(403 | 404)) {
+                    Failure::Denied
+                } else {
+                    Failure::Read
+                };
+                self.advance_listing(compact, cursor.is_none(), Err(failure))
+            }
+            Step::Threads { row, .. } => self.after_comments(row, Err(Failure::Read)),
+            Step::Replies { work, .. } => self.after_comments(work.row, Err(Failure::Read)),
+            Step::Actions(step) => {
+                let row = step.row();
+                let progress = self.actions.reject(step);
+                self.action_progress(progress)
+                    .or_else(|| self.start_rows(row + 1))
             }
         }
     }
@@ -157,7 +173,6 @@ impl RepositoryRead {
         compact: bool,
         first: bool,
         page: Result<ListingPage, Failure>,
-        max_pages: usize,
     ) -> Option<Step> {
         let cursor = page.and_then(|page| {
             if first && page.archived {
@@ -169,7 +184,7 @@ impl RepositoryRead {
             let rows = page.rows.ok_or(Failure::Invalid)?;
             let cursor = self
                 .listing
-                .push(rows, |row| row.pull_request.number, max_pages)?;
+                .push(rows, |row| row.pull_request.number, self.max_pages)?;
             for signal in page.incomplete {
                 self.mark(signal, Coverage::Partial);
             }
@@ -184,12 +199,18 @@ impl RepositoryRead {
                 self.rows = std::mem::take(&mut self.listing.items);
                 if compact && !self.rows.is_empty() {
                     self.mark(Signal::UnresolvedComments, Coverage::Partial);
+                    self.mark(Signal::WorkflowRuns, Coverage::Partial);
+                    self.mark(Signal::WorkflowJobs, Coverage::Partial);
                 }
-                if self.coverage.get(&Signal::UnresolvedComments) == Some(&Coverage::Complete) {
-                    let progress = self.start_comments(0, max_pages);
-                    return self.comment_progress(progress);
-                }
-                None
+                self.actions_eligible = self.request.requests_actions()
+                    && [Signal::WorkflowRuns, Signal::WorkflowJobs]
+                        .into_iter()
+                        .all(|signal| {
+                            self.coverage
+                                .get(&signal)
+                                .is_none_or(|&coverage| coverage == Coverage::Complete)
+                        });
+                self.start_rows(0)
             }
             Err(Failure::Invalid) if !compact && self.request.reads_details() => {
                 self.listing = Pages::default();
@@ -212,47 +233,55 @@ impl RepositoryRead {
         }
     }
 
-    fn start_comments(&mut self, start: usize, max_pages: usize) -> Result<Option<Step>, Failure> {
+    fn start_rows(&mut self, start: usize) -> Option<Step> {
         for row in start..self.rows.len() {
-            let item = &mut self.rows[row];
-            let number = item.pull_request.number;
-            if number <= 0 {
-                return Err(Failure::Invalid);
+            if self.coverage.get(&Signal::UnresolvedComments) == Some(&Coverage::Complete) {
+                match self.start_comments(row) {
+                    Ok(Some(step)) => return Some(step),
+                    Ok(None) => (),
+                    Err(_) => self.mark(Signal::UnresolvedComments, Coverage::Partial),
+                }
             }
-            let first = item.threads.take().ok_or(Failure::Invalid)?;
-            let mut pages = Pages::default();
-            if let Some(cursor) = pages.push(first, |thread| thread.id.clone(), max_pages)? {
-                return Ok(Some(Step::Threads {
-                    row,
-                    number,
-                    cursor,
-                    pages,
-                }));
-            }
-            let work = RowComments {
-                row,
-                remaining: pages.items.into(),
-                comments: Vec::new(),
-            };
-            if let Some(next) = self.finish_threads(work, max_pages)? {
-                return Ok(Some(next));
+            if let Some(step) = self.start_actions(row) {
+                return Some(step);
             }
         }
-        Ok(None)
+        None
     }
 
-    fn finish_threads(
-        &mut self,
-        mut work: RowComments,
-        max_pages: usize,
-    ) -> Result<Option<Step>, Failure> {
+    fn start_comments(&mut self, row: usize) -> Result<Option<Step>, Failure> {
+        let item = &mut self.rows[row];
+        let number = item.pull_request.number;
+        if number <= 0 {
+            return Err(Failure::Invalid);
+        }
+        let first = item.threads.take().ok_or(Failure::Invalid)?;
+        let mut pages = Pages::default();
+        if let Some(cursor) = pages.push(first, |thread| thread.id.clone(), self.max_pages)? {
+            return Ok(Some(Step::Threads {
+                row,
+                number,
+                cursor,
+                pages,
+            }));
+        }
+        self.finish_threads(RowComments {
+            row,
+            remaining: pages.items.into(),
+            comments: Vec::new(),
+        })
+    }
+
+    fn finish_threads(&mut self, mut work: RowComments) -> Result<Option<Step>, Failure> {
         while let Some(thread) = work.remaining.pop_front() {
             if !thread.active {
                 continue;
             }
             let first = thread.comments.ok_or(Failure::Invalid)?;
             let mut pages = Pages::default();
-            if let Some(cursor) = pages.push(first, |comment| comment.url.clone(), max_pages)? {
+            if let Some(cursor) =
+                pages.push(first, |comment| comment.url.clone(), self.max_pages)?
+            {
                 let thread = ThreadLocation {
                     id: thread.id,
                     path: thread.path,
@@ -275,23 +304,34 @@ impl RepositoryRead {
         Ok(None)
     }
 
-    fn comment_progress(&mut self, result: Result<Option<Step>, Failure>) -> Option<Step> {
+    fn after_comments(
+        &mut self,
+        row: usize,
+        result: Result<Option<Step>, Failure>,
+    ) -> Option<Step> {
         match result {
-            Ok(step) => step,
-            Err(_) => {
-                self.mark(Signal::UnresolvedComments, Coverage::Partial);
-                None
-            }
+            Ok(Some(step)) => return Some(step),
+            Ok(None) => (),
+            Err(_) => self.mark(Signal::UnresolvedComments, Coverage::Partial),
         }
+        self.start_actions(row).or_else(|| self.start_rows(row + 1))
     }
 
-    pub fn mark_incomplete(&mut self, step: &Step) {
-        if matches!(step, Step::Listing { .. }) {
-            self.coverage
-                .values_mut()
-                .for_each(|coverage| *coverage = Coverage::Partial);
-        } else {
-            self.mark(Signal::UnresolvedComments, Coverage::Partial);
+    fn start_actions(&mut self, row: usize) -> Option<Step> {
+        if !self.actions_eligible {
+            return None;
+        }
+        let progress = self.actions.start(row, &mut self.rows[row], &self.request);
+        self.action_progress(progress)
+    }
+
+    fn action_progress(&mut self, progress: Progress) -> Option<Step> {
+        match progress {
+            Progress::Next(step) => Some(Step::Actions(step)),
+            Progress::Done { row, workflows } => {
+                self.rows[row].pull_request.workflows = workflows;
+                None
+            }
         }
     }
 
@@ -301,7 +341,13 @@ impl RepositoryRead {
         }
     }
 
-    pub fn result(self) -> RepositoryResult {
+    pub fn result(mut self) -> RepositoryResult {
+        if !self.actions.runs_complete {
+            self.mark(Signal::WorkflowRuns, Coverage::Partial);
+        }
+        if !self.actions.jobs_complete {
+            self.mark(Signal::WorkflowJobs, Coverage::Partial);
+        }
         let complete_triggers = self
             .request
             .triggers
@@ -323,7 +369,7 @@ impl RepositoryRead {
 
 pub(super) struct Pages<T, K> {
     total: Option<usize>,
-    items: Vec<T>,
+    pub items: Vec<T>,
     seen: HashSet<K>,
     cursors: HashSet<String>,
 }
@@ -340,24 +386,15 @@ impl<T, K> Default for Pages<T, K> {
 }
 
 impl<T, K: Eq + Hash> Pages<T, K> {
-    fn push(
+    pub fn push(
         &mut self,
         page: Page<T>,
         key: impl Fn(&T) -> K,
         max_pages: usize,
     ) -> Result<Option<String>, Failure> {
-        if *self.total.get_or_insert(page.total) != page.total {
-            return Err(Failure::Invalid);
-        }
         let nodes = page.nodes.ok_or(Failure::Invalid)?;
         let empty = nodes.is_empty();
-        for node in nodes {
-            let node = node.ok_or(Failure::Invalid)?;
-            if !self.seen.insert(key(&node)) {
-                return Err(Failure::Invalid);
-            }
-            self.items.push(node);
-        }
+        self.append(page.total, nodes, key)?;
         if !page.has_next {
             return if self.items.len() == page.total {
                 Ok(None)
@@ -377,5 +414,24 @@ impl<T, K: Eq + Hash> Pages<T, K> {
             return Err(Failure::Invalid);
         }
         Ok(Some(cursor))
+    }
+
+    pub fn append(
+        &mut self,
+        total: usize,
+        nodes: impl IntoIterator<Item = Option<T>>,
+        key: impl Fn(&T) -> K,
+    ) -> Result<(), Failure> {
+        if *self.total.get_or_insert(total) != total {
+            return Err(Failure::Invalid);
+        }
+        for node in nodes {
+            let node = node.ok_or(Failure::Invalid)?;
+            if self.items.len() >= total || !self.seen.insert(key(&node)) {
+                return Err(Failure::Invalid);
+            }
+            self.items.push(node);
+        }
+        Ok(())
     }
 }
