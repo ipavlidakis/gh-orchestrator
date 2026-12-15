@@ -1,0 +1,18 @@
+reviewThreads(first: {threads}) {
+  nodes {
+    isResolved
+    isOutdated
+    path
+    comments(last: {comments}) {
+      nodes {
+        url
+        bodyText
+        createdAt
+        author {
+          login
+          avatarUrl(size: 56)
+        }
+      }
+    }
+  }
+}
