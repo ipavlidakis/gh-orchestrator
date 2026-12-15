@@ -1,12 +1,11 @@
+use super::projection::{MAX_KEY_TEXT, MAX_MATCHES};
 use crate::reads::{Origin, ReadKind, ReadRequest};
 use std::collections::HashSet;
 use std::fmt::Write;
 
 const QUERY: &str = include_str!("listing.graphql");
-const SEARCH_CAP: usize = 1_000;
-const MAX_CURSOR_BYTES: usize = 4_096;
-
 /// Scope for a collapsed listing. Authored and review-requested searches are global.
+#[derive(Clone, Copy)]
 pub enum ListingCategory<'a> {
     Authored,
     ReviewRequested,
@@ -49,6 +48,10 @@ pub struct ListingPager {
 }
 
 impl ListingPager {
+    pub(super) fn has_request(&self) -> bool {
+        !matches!(self.position, Position::Finished)
+    }
+
     /// Starts a listing at the configured GraphQL endpoint. Returns `None` for
     /// an empty observed scope, before the driver needs to admit a read.
     /// Clamps page size to GitHub's 1–100 range.
@@ -65,14 +68,8 @@ impl ListingPager {
             ListingCategory::Observed(repositories) => {
                 let mut qualifiers = Vec::with_capacity(repositories.len());
                 for repository in repositories {
-                    let (owner, name) = repository
-                        .split_once('/')
+                    let (owner, name) = repository_parts(repository)
                         .ok_or(ListingError::InvalidRepository)?;
-                    let owner = owner.trim();
-                    let name = name.trim();
-                    if !valid_repository_component(owner) || !valid_repository_component(name) {
-                        return Err(ListingError::InvalidRepository);
-                    }
                     qualifiers.push(format!("repo:{owner}/{name}"));
                 }
                 qualifiers.join(" ")
@@ -135,24 +132,30 @@ impl ListingPager {
             return Err(ListingError::Finished);
         }
         self.position = Position::Finished;
-        if issue_count > SEARCH_CAP as i64 {
+        if issue_count > MAX_MATCHES as i64 {
             return Err(ListingError::SearchCap);
         }
         if !has_next_page {
             return Ok(());
         }
         let cursor = end_cursor
-            .filter(|cursor| !cursor.is_empty() && cursor.len() <= MAX_CURSOR_BYTES)
+            .filter(|cursor| !cursor.is_empty() && cursor.len() <= MAX_KEY_TEXT)
             .ok_or(ListingError::InvalidCursor)?;
         if !self.seen_cursors.insert(cursor.into()) {
             return Err(ListingError::InvalidCursor);
         }
-        if self.seen_cursors.len() >= SEARCH_CAP {
+        if self.seen_cursors.len() >= MAX_MATCHES {
             return Err(ListingError::PageLimit);
         }
         self.position = Position::After(cursor.into());
         Ok(())
     }
+}
+
+pub(super) fn repository_parts(input: &str) -> Option<(&str, &str)> {
+    let (owner, name) = input.split_once('/')?;
+    let (owner, name) = (owner.trim(), name.trim());
+    (valid_repository_component(owner) && valid_repository_component(name)).then_some((owner, name))
 }
 
 fn valid_repository_component(component: &str) -> bool {

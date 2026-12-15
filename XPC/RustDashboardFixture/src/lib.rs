@@ -4,10 +4,16 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::slice;
 use std::str;
 
-const MAX_MATCHES: usize = 1_000;
-const MAX_PAGE_ROWS: usize = 100;
+// Keep the pilot archive dependency-free while compiling the same pure row projector.
+#[path = "../../../Packages/RustGitHubCore/src/dashboard/projection.rs"]
+mod projection;
+
+use projection::{
+    Check, MAX_KEY_TEXT, MAX_MATCHES, MAX_PAGE_ROWS, Mergeable, Projection, ProjectionError,
+    Review, RowInput,
+};
+
 const MAX_PAGE_TEXT: usize = 1 << 20;
-const MAX_KEY_TEXT: usize = 4_096;
 
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -71,49 +77,64 @@ pub struct Page {
     has_out_of_bounds_denial: u8,
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-#[repr(u8)]
-enum Review {
-    #[default]
-    None,
-    Required,
-    Approved,
-    ChangesRequested,
-}
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-#[repr(u8)]
-enum Mergeable {
-    #[default]
-    Unknown,
-    Mergeable,
-    Conflicting,
-}
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-#[repr(u8)]
-enum Check {
-    None,
-    #[default]
-    Unavailable,
-    Pending,
-    Passing,
-    Failing,
-}
-
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Selection {
     include: u8,
     retain_head: u8,
-    review: Review,
-    mergeable: Mergeable,
-    checks: Check,
+    review: u8,
+    mergeable: u8,
+    checks: u8,
+}
+
+impl From<projection::Selection> for Selection {
+    fn from(selection: projection::Selection) -> Self {
+        Self {
+            include: u8::from(selection.include),
+            retain_head: u8::from(selection.retain_head),
+            review: match selection.review {
+                Review::None => 0,
+                Review::Required => 1,
+                Review::Approved => 2,
+                Review::ChangesRequested => 3,
+            },
+            mergeable: match selection.mergeable {
+                Mergeable::Unknown => 0,
+                Mergeable::Mergeable => 1,
+                Mergeable::Conflicting => 2,
+            },
+            checks: match selection.checks {
+                Check::None => 0,
+                Check::Unavailable => 1,
+                Check::Pending => 2,
+                Check::Passing => 3,
+                Check::Failing => 4,
+            },
+        }
+    }
+}
+
+impl Default for Selection {
+    fn default() -> Self {
+        projection::Selection::default().into()
+    }
+}
+
+impl From<ProjectionError> for Status {
+    fn from(error: ProjectionError) -> Self {
+        match error {
+            ProjectionError::Bounds => Self::Bounds,
+            ProjectionError::NullRow => Self::NullRow,
+            ProjectionError::Repository => Self::Repository,
+            ProjectionError::RequiredFields => Self::RequiredFields,
+            ProjectionError::Number => Self::Number,
+        }
+    }
 }
 
 #[derive(Default)]
 pub struct ListingState {
-    rows: HashSet<(String, i64)>,
+    projection: Projection,
     cursors: HashSet<String>,
 }
 
@@ -135,7 +156,24 @@ impl ListingState {
         }
 
         for (row, selected) in rows.iter().zip(output) {
-            selected.write(self.select(row, text)?);
+            let read = |span: Text| span.read(text).map_err(|_| ProjectionError::Bounds);
+            let projected = self.projection.select(RowInput {
+                number: row.number,
+                repository_key: read(row.repository_key),
+                head: read(row.head),
+                commit_oid: read(row.commit_oid),
+                rollup_state: read(row.rollup_state),
+                review_decision: read(row.review_decision),
+                mergeable: read(row.mergeable),
+                is_null: row.is_null != 0,
+                is_pull_request: row.is_pull_request != 0,
+                is_forbidden: row.is_forbidden != 0,
+                is_head_withheld: row.is_head_withheld != 0,
+                are_checks_withheld: row.are_checks_withheld != 0,
+                has_required_fields: row.has_required_fields != 0,
+                rollup_is_absent: row.rollup_is_absent != 0,
+            })?;
+            selected.write(projected.into());
         }
 
         if page.has_next_page == 0 {
@@ -151,69 +189,6 @@ impl ListingState {
         Ok(Status::Next)
     }
 
-    fn select(&mut self, row: &InputRow, text: &[u8]) -> Result<Selection, Status> {
-        if row.is_forbidden != 0 {
-            return Ok(Selection::default());
-        }
-        if row.is_null != 0 {
-            return Err(Status::NullRow);
-        }
-        if row.is_pull_request == 0 {
-            return Ok(Selection::default());
-        }
-        let repository = row.repository_key.read(text)?;
-        if repository.is_empty() || repository.len() > MAX_KEY_TEXT {
-            return Err(Status::Repository);
-        }
-        if row.has_required_fields == 0 {
-            return Err(Status::RequiredFields);
-        }
-        if row.number <= 0 {
-            return Err(Status::Number);
-        }
-
-        let head = row.head.read(text)?;
-        let commit = row.commit_oid.read(text)?;
-        let has_head = row.is_head_withheld == 0
-            && matches!(head.len(), 40 | 64)
-            && head.bytes().all(|byte| byte.is_ascii_hexdigit());
-        let checks = if has_head && row.are_checks_withheld == 0 && head.eq_ignore_ascii_case(commit) {
-            if row.rollup_is_absent != 0 {
-                Check::None
-            } else {
-                match row.rollup_state.read(text)? {
-                    "SUCCESS" => Check::Passing,
-                    "EXPECTED" | "PENDING" => Check::Pending,
-                    "ERROR" | "FAILURE" => Check::Failing,
-                    _ => Check::Unavailable,
-                }
-            }
-        } else {
-            Check::Unavailable
-        };
-        let review = match row.review_decision.read(text)? {
-            "REVIEW_REQUIRED" => Review::Required,
-            "APPROVED" => Review::Approved,
-            "CHANGES_REQUESTED" => Review::ChangesRequested,
-            _ => Review::None,
-        };
-        let mergeable = match row.mergeable.read(text)? {
-            "MERGEABLE" => Mergeable::Mergeable,
-            "CONFLICTING" => Mergeable::Conflicting,
-            _ => Mergeable::Unknown,
-        };
-        let include = self.rows.insert((repository.into(), row.number));
-        if self.rows.len() > MAX_MATCHES {
-            return Err(Status::Bounds);
-        }
-        Ok(Selection {
-            include: u8::from(include),
-            retain_head: u8::from(has_head),
-            review,
-            mergeable,
-            checks,
-        })
-    }
 }
 
 fn contain(project: impl FnOnce() -> Result<Status, Status>) -> Status {
