@@ -937,6 +937,15 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - verification: Rust 1.91.1 debug and release each passed 314 core cases with `--frozen --offline --jobs 1` on `5a041f466ba8fb74580185d13644a5679d0fd748` / `0eb849f06ce9157a9ba3a5bc99e1ca14ed5aab61`. All [eight new cases](Packages/RustGitHubCore/tests/viewer_writes/review.rs) and 65 viewer-write cases passed. The fixtures pin the exact preflight, all three mutations and both explicit reads, optional inputs, restriction order, required typed evidence, original receipt bound, canonical text and annotation comparison, and retired viewer and lease. Scoped formatting and whitespace passed. AI Butler run `other-3100259dc354515f` retains `viewer-review-*` logs and request digests. The lane ran 20:50:39–20:51:52 UTC and was released process-clear at 20:52:05 UTC.
 - signed dependency: Compose the original command and receipt through the shared signed write transport and verify accepted, lost and retired outcomes through Rust and Swift rollback before closing #104.
 
+### #104 Verify the signed Rust viewer write route
+
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
+- base: `2326f5dde8007f8964868679a538811a4a010512` / `c60dcf6978655ca039f9aec5dea82d665af98dda`.
+- first slice: Negotiate the private viewer write capability with Conversation and Fresh Reads on v2. Use the existing viewer binding, a generation-scoped Rust command ledger, the shared coordinator for fresh reads and the current physical session lock to admit a single mutation task. Verify file mark and unmark, issue and review edits, exact targeted readback and original-command uncertainty, and cancel held preflight or retire an already posted command. A fresh ordinary signed Swift rollback checks the same synthetic HTTP corpus.
+- remaining coverage: Route lifecycle, merge, text, checkboxes and reviewers. Then route direct conversation writes, comment and reply, line comments and formal review with their explicit confirmations. Exercise all 14 cases through the same signed v2 driver before closing #104.
+- verification: Signed Debug and Release are pending exact source acceptance. The ordinary Swift rollback uses the existing compile-time isolated transport and its own signed run. Run previous default positives in a separate build.
+
 ### #42 Centralize the in-process Swift session and request policy
 
 - owner: `ipavlidakis-bot`

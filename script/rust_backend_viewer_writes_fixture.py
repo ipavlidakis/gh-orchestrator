@@ -1,0 +1,164 @@
+"""Exact file-viewed and comment mutation traffic for the signed viewer fixture."""
+
+import json
+import socket
+import sys
+
+import rust_backend_viewer_conversation_fixture as conversation
+import rust_backend_viewer_fresh_reads_fixture as fresh
+from rust_backend_viewer_fixture import REVISION_FIELDS
+
+
+PREFIX = "/viewer-writes/"
+FIXTURES = conversation.FIXTURES.parent / "viewer_writes"
+REVISION = conversation.fixture("revision.request.json")
+DRAFT = json.loads((FIXTURES / "issue-edit.request.json").read_bytes())["variables"]["body"]
+MARK = (FIXTURES / "mark.request.json").read_bytes().replace('Sources\\/quoted \\"é\\".swift'.encode(), b"File2.swift")
+UNMARK = (FIXTURES / "unmark.request.json").read_bytes().replace('Sources\\/quoted \\"é\\".swift'.encode(), b"File2.swift")
+ISSUE_EDIT = (FIXTURES / "issue-edit.request.json").read_bytes()
+REVIEW_EDIT = (FIXTURES / "review-edit.request.json").read_bytes()
+SUMMARY = conversation.SUMMARY[1]
+SUMMARY_BODY = conversation.SUMMARY[2].replace(b'"PR_fixture"', b'"fixture-pr"')
+ACK = conversation.encode({"data": {"action": {"pullRequest": REVISION_FIELDS}}})
+
+ROUTES = {
+    REVISION: "revision",
+    MARK: "mark",
+    UNMARK: "unmark",
+    fresh.ISSUE: "issue",
+    fresh.REVIEW: "review",
+    ISSUE_EDIT: "issue-edit",
+    REVIEW_EDIT: "review-edit",
+    fresh.CATALOG_FIRST: "file-first",
+    fresh.CATALOG_NEXT: "file-next",
+    SUMMARY: "summary",
+}
+HOLDS = {"hold-preflight": "revision", "hold-post": "mark"}
+COMMANDS = {"wrong-revision", "lose-applied", "lose-unapplied", "deny-edit", "reset-comments"}
+
+
+def configure(server):
+    server.viewer_writes_trace = []
+    server.viewer_writes_control = None
+    server.viewer_writes_hold = None
+    server.viewer_writes_viewed = False
+    server.viewer_writes_edited = set()
+
+
+def control(handler, gate_type):
+    if not handler.path.startswith(PREFIX):
+        return False
+    server = handler.server
+    action = handler.path.removeprefix(PREFIX)
+    with server.lock:
+        held = server.viewer_writes_hold
+        gate = held[1] if held else None
+        if action == "trace":
+            data = conversation.encode(server.viewer_writes_trace)
+        elif action == "reset-comments":
+            server.viewer_writes_edited.clear()
+        elif action in COMMANDS:
+            server.viewer_writes_control = action
+        elif action in HOLDS:
+            server.viewer_writes_hold = (HOLDS[action], gate_type())
+    if action == "trace":
+        handler.reply(200, data)
+    elif action in COMMANDS or action in HOLDS:
+        handler.reply(204)
+    elif action == "arrived" and gate is not None:
+        handler.reply(204 if gate.arrived.wait(10) else 408)
+    elif action == "release" and gate is not None:
+        gate.released.set()
+        handler.reply(204 if gate.finished.wait(10) else 408)
+    else:
+        handler.reply(404)
+    return True
+
+
+def respond(handler, request):
+    if handler.path != "/graphql":
+        return False
+    route = ROUTES.get(request)
+    # The dashboard is still issued by the shared dashboard fixture. Any other
+    # viewer operation gets a visible rejection in this fixture's own trace.
+    if route is None and not any(marker in request for marker in (b"query PRViewer(", b"PREditableComment(", b'"mutation ')):
+        return False
+    valid = (
+        handler.headers.get("Authorization") == "Bearer fixture-token"
+        and handler.headers.get("Accept") == "application/json"
+        and handler.headers.get("Content-Type") == "application/json"
+        and handler.headers.get("Cookie") is None
+    )
+    server = handler.server
+    gate = None
+    with server.lock:
+        mode = server.viewer_writes_control
+        operation = route if valid and route else "unexpected-request"
+        status, body, applied = 200, b"", False
+        if operation == "unexpected-request":
+            status = 400
+        elif route == "revision":
+            fields = REVISION_FIELDS
+            if mode == "wrong-revision":
+                fields = {**fields, "baseRefOid": "moved-fixture-base"}
+                operation = "revision-moved"
+                server.viewer_writes_control = None
+            body = conversation.encode(conversation.pull_request(**fields))
+        elif route in ("mark", "unmark"):
+            server.viewer_writes_viewed = route == "mark"
+            body, applied = ACK, True
+        elif route in ("issue", "review"):
+            body = conversation.encode({"data": {"node": comment(route, route in server.viewer_writes_edited)}})
+        elif route in ("issue-edit", "review-edit"):
+            kind = route.removesuffix("-edit")
+            server.viewer_writes_control = None
+            if mode == "deny-edit":
+                status, body = 403, b'{"message":"Forbidden"}'
+            else:
+                applied = mode != "lose-unapplied"
+                if applied:
+                    server.viewer_writes_edited.add(kind)
+                if mode in ("lose-applied", "lose-unapplied"):
+                    status = 0
+                else:
+                    body = conversation.encode({"data": {"action": {"comment": comment(kind, True)}}})
+        elif route == "summary":
+            body = SUMMARY_BODY
+        elif route == "file-first":
+            body = fresh.FIRST
+        elif route == "file-next":
+            body = fresh.VIEWED if server.viewer_writes_viewed else fresh.SECOND
+        held = server.viewer_writes_hold
+        if held is not None and route == held[0] and not held[1].claimed:
+            gate = held[1]
+            gate.claimed = True
+            operation += "-held"
+        entry = {**conversation.call(operation, request, body, status), "applied": applied}
+        server.viewer_writes_trace.append(entry)
+    print(json.dumps(entry), file=sys.stderr, flush=True)
+    try:
+        if gate is not None:
+            gate.arrived.set()
+            if not gate.released.wait(10):
+                handler.reply(408, b"")
+                return True
+        if status == 0:
+            # Lose the connection before sending any HTTP status or headers.
+            handler.close_connection = True
+            handler.connection.shutdown(socket.SHUT_WR)
+        else:
+            handler.reply(status, body, {"X-RateLimit-Resource": "graphql"})
+    finally:
+        if gate is not None:
+            gate.finished.set()
+    return True
+
+
+def comment(kind, edited):
+    source = fresh.ISSUE_BODY if kind == "issue" else fresh.REVIEW_BODY
+    node = json.loads(source)["data"]["node"]
+    node["pullRequest"] = {"id": "fixture-pr"}
+    node["viewerCanUpdate"] = True
+    if edited:
+        node.update(body=DRAFT, bodyHTML="<p>Edited Markdown</p>", lastEditedAt="2026-10-10T00:00:09.250Z")
+    return node

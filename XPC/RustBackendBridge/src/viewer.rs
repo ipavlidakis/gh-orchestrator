@@ -23,8 +23,9 @@ pub(super) use conversation::ConversationWork;
 
 pub(super) struct Bound {
     pub scope: Scope,
-    reference: DashboardReference,
-    reads: ViewerReads,
+    pub(super) id: u64,
+    pub(super) reference: DashboardReference,
+    pub(super) reads: ViewerReads,
 }
 
 impl Bound {
@@ -75,6 +76,7 @@ impl Bridge {
             if command.token != 0 || !bytes.is_empty() {
                 return INVALID;
             }
+            self.cancel_viewer_writes(|physical, _| physical == scope);
             self.viewer = None;
             if viewer_actions {
                 self.cancel_actions_writes(|physical, _| physical == scope);
@@ -121,7 +123,7 @@ impl Bridge {
             return match ViewerReads::from_dashboard(&self.dashboard, generation, &reference, &self.coordinator) {
                 Ok(mut reads) => {
                     reads.set_files_visible(!viewer_actions && (!viewer_conversation || self.viewer_fresh_reads));
-                    self.viewer = Some(Bound { scope, reference, reads });
+                    self.viewer = Some(Bound { scope, id: command.token, reference, reads });
                     self.emit_terminal(scope, command.token, 0, 0, Arc::from([]));
                     OK
                 }
@@ -235,7 +237,7 @@ impl Bridge {
         }
     }
 
-    fn viewer_error(
+    pub(super) fn viewer_error(
         &mut self, command: &Command, scope: Scope, token: u64, error: ViewerFilesError, overflow: bool, graphql: bool,
     ) {
         let (code, value) = match error {

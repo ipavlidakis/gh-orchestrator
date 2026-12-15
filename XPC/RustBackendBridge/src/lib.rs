@@ -10,6 +10,7 @@ mod scheduler;
 mod scheduler_codec;
 mod scheduler_fixture;
 mod viewer;
+mod viewer_writes;
 
 use gh_rust_github_core::reads::*;
 use gh_rust_github_core::dashboard::DashboardCatalog;
@@ -228,6 +229,7 @@ pub struct Bridge {
     dashboard: DashboardCatalog,
     viewer: Option<viewer::Bound>,
     viewer_fresh_reads: bool,
+    viewer_writes: Option<viewer_writes::Driver>,
     settings: Option<settings::Runtime>,
     actions: Option<actions::Runtime>,
     actions_writes: Option<actions_writes::Driver>,
@@ -249,6 +251,7 @@ impl Bridge {
             dashboard: DashboardCatalog::new(runtime.number()),
             viewer: None,
             viewer_fresh_reads: false,
+            viewer_writes: None,
             settings: None,
             actions: None,
             actions_writes: None,
@@ -266,7 +269,8 @@ impl Bridge {
             return INVALID;
         }
         if match command.tag {
-            7 | logs::COMPLETE | actions_writes::COMPLETE => false,
+            7 | logs::COMPLETE | actions_writes::COMPLETE | viewer_writes::COMPLETE => false,
+            viewer_writes::SUBMIT => !headers.is_empty(),
             logs::SUBMIT => !headers.is_empty() || body.len() > MAX_DASHBOARD_INPUT,
             11 | 12 | 14 | actions::SUBMIT | actions_writes::SUBMIT | dashboard_details::SUBMIT => !headers.is_empty() || body.len() > MAX_DASHBOARD_INPUT,
             13 => !headers.is_empty() || body.len() > settings::MAX_INPUT,
@@ -276,6 +280,9 @@ impl Bridge {
             return INVALID;
         }
         // The POST marker emits no events and runs while Swift holds the physical lease lock.
+        if command.tag == viewer_writes::POST_STARTED {
+            return self.mark_viewer_post_started(command);
+        }
         if command.tag == actions_writes::POST_STARTED {
             return self.mark_actions_post_started(command);
         }
@@ -294,8 +301,9 @@ impl Bridge {
                 let enable_actions_writes = command.token & actions_writes::INSTALL_FLAG != 0;
                 let enable_logs = command.token & logs::INSTALL_FLAG != 0;
                 let enable_details = command.token & dashboard_details::INSTALL_FLAG != 0;
+                let enable_viewer_writes = command.token & viewer_writes::INSTALL_FLAG != 0;
                 let enable_viewer_fresh_reads = command.token & viewer::FRESH_READS_INSTALL_FLAG != 0;
-                let mode = match command.token & !(logs::INSTALL_FLAG | dashboard_details::INSTALL_FLAG | viewer::FRESH_READS_INSTALL_FLAG | actions_writes::INSTALL_FLAG) {
+                let mode = match command.token & !(logs::INSTALL_FLAG | dashboard_details::INSTALL_FLAG | viewer::FRESH_READS_INSTALL_FLAG | actions_writes::INSTALL_FLAG | viewer_writes::INSTALL_FLAG) {
                     0 => Mode::User,
                     1 => Mode::Dashboard,
                     2 if callbacks.is_some() => Mode::Settings,
@@ -314,6 +322,8 @@ impl Bridge {
                     || self.mode.is_some() && self.viewer_fresh_reads != enable_viewer_fresh_reads
                     || (enable_logs || enable_actions_writes) && !matches!(mode, Mode::DashboardActions | Mode::ViewerActions)
                     || enable_details && mode != Mode::DashboardActions
+                    || self.mode.is_some() && self.viewer_writes.is_some() != enable_viewer_writes
+                    || enable_viewer_writes && !enable_viewer_fresh_reads
                     || enable_viewer_fresh_reads && mode != Mode::ViewerConversation
                 {
                     return INVALID;
@@ -326,6 +336,8 @@ impl Bridge {
                 let Ok(completions) = self.coordinator.install_credentials(scope.credential()) else { return STALE };
                 if current != Some(scope) {
                     self.cancel_actions_writes(|physical, _| physical != scope);
+                    self.cancel_viewer_writes(|physical, _| physical != scope);
+                    self.forget_viewer_writes(|generation| generation.account != scope.credential().session);
                     self.forget_actions_writes(|generation| generation.account != scope.credential().session);
                     self.retire_logs();
                     self.viewer = None;
@@ -336,6 +348,9 @@ impl Bridge {
                 self.port = Some(port);
                 self.mode = Some(mode);
                 self.viewer_fresh_reads = enable_viewer_fresh_reads;
+                if enable_viewer_writes && self.viewer_writes.is_none() {
+                    self.viewer_writes = Some(viewer_writes::Driver::default());
+                }
                 if mode == Mode::Settings && self.settings.is_none() {
                     self.settings = Some(settings::Runtime::new(port));
                     self.wire.borrow_mut().settings = true;
@@ -367,7 +382,9 @@ impl Bridge {
             }
             2 | 3 if current == Some(scope) => {
                 self.cancel_actions_writes(|physical, _| physical == scope);
+                self.cancel_viewer_writes(|physical, _| physical == scope);
                 if command.tag == 3 {
+                    self.forget_viewer_writes(|generation| generation.account == scope.credential().session);
                     self.forget_actions_writes(|generation| generation.account == scope.credential().session);
                 }
                 if let Some(runtime) = &mut self.scheduler {
@@ -390,6 +407,8 @@ impl Bridge {
             2 | 3 => return STALE,
             4 => {
                 self.cancel_actions_writes(|physical, _| physical.account == scope.account);
+                self.cancel_viewer_writes(|physical, _| physical.account == scope.account);
+                self.forget_viewer_writes(|generation| generation.account == scope.credential().session);
                 self.forget_actions_writes(|generation| generation.account == scope.credential().session);
                 if let Some(runtime) = &mut self.scheduler {
                     runtime.driver.retire(scope.credential().session, &mut self.coordinator);
@@ -413,6 +432,8 @@ impl Bridge {
             13 if self.mode == Some(Mode::Settings) => return self.submit_settings(command, body, callbacks.unwrap()),
             14 if matches!(self.mode, Some(Mode::Dashboard | Mode::ViewerActions | Mode::ViewerConversation)) => return self.submit_viewer(command, body, callbacks),
             actions::SUBMIT if matches!(self.mode, Some(Mode::DashboardActions | Mode::ViewerActions)) => return self.submit_actions(command, body),
+            viewer_writes::SUBMIT if self.viewer_writes.is_some() => return self.submit_viewer_write(command, body, callbacks.unwrap()),
+            viewer_writes::COMPLETE if self.viewer_writes.is_some() => return self.complete_viewer_write(command, headers, body, callbacks.unwrap()),
             actions_writes::SUBMIT if self.actions_writes.is_some() => return self.submit_actions_write(command, body, callbacks.unwrap()),
             actions_writes::COMPLETE if self.actions_writes.is_some() => return self.complete_actions_write(command, headers, body, callbacks.unwrap()),
             logs::SUBMIT if self.logs.is_some() => return self.submit_log(command, body),
@@ -430,6 +451,7 @@ impl Bridge {
                 return self.cancel_dashboard_detail(command);
             }
             6 => {
+                if self.cancel_viewer_writes(|physical, token| physical == scope && token == command.token) { return OK; }
                 let Some(pending) = self.pending.iter().find(|p| p.scope == scope && p.token == command.token) else {
                     return STALE;
                 };
@@ -443,6 +465,7 @@ impl Bridge {
                     runtime.driver.retire(active.credential().session, &mut self.coordinator);
                 }
                 self.cancel_actions_writes(|_, _| true);
+                self.cancel_viewer_writes(|_, _| true);
                 self.retire_logs();
                 self.closed = true;
                 self.viewer = None;
@@ -505,6 +528,8 @@ impl Bridge {
         self.finish(completions, command, command.code == 1, callbacks);
         if command.code == 401 {
             self.cancel_actions_writes(|physical, _| physical == scope);
+            self.cancel_viewer_writes(|physical, _| physical == scope);
+            self.forget_viewer_writes(|generation| generation.account == scope.credential().session);
             self.forget_actions_writes(|generation| generation.account == scope.credential().session);
             self.retire_logs();
             self.wire.borrow_mut().scope = None;
@@ -519,6 +544,9 @@ impl Bridge {
 
     fn finish(&mut self, completions: Vec<Completion>, command: &Command, overflow: bool, callbacks: Option<settings::Callbacks>) {
         for completion in completions {
+            if self.viewer_writes.is_some() {
+                self.finish_viewer_write_read(&completion, command, overflow, callbacks.expect("viewer writes platform"));
+            }
             if self.actions_writes.is_some() {
                 self.finish_actions_write_read(&completion, command, callbacks.expect("Actions platform"));
             }
