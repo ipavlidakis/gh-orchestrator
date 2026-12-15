@@ -872,10 +872,10 @@ Tuist generation and strict signature verification of the signed Debug app passe
 ### #104 Verify posting and confirming comments and replies offline
 
 - owner: `ipavlidakis-bot`
-- status: `in_progress`
+- status: `done`
 - base: `642c797a9f5edc4b3a35723a904b764f9c02ba69` / `60b5cdb9af403dd3befd2ef767e1f2176193cf25`.
 - scope: Submit top-level comments to the loaded PR and replies to the original issued thread using the exact Swift mutations and typed comment payloads. Validate the existing viewer authority without another HTTP preflight. Reserve the command once and preserve uncertainty if the mutation response cannot confirm it. The existing explicit confirmation read checks the latest 50 issue comments or replies on the exact address or thread. Confirm only one viewer-authored comment with a previously unknown ID, the original Markdown bytes, and creation time at or after one second before submission.
-- verification: Pin the two mutations and both bounded explicit reads, targeted invalidation, typed result decoding, author and timestamp tolerance, equality and known IDs, ambiguous or absent matches, single POST and stale viewer/lease rejection. Run frozen, offline Rust 1.91.1 debug and release after the signed lane releases.
+- verification: Rust 1.91.1 debug and release each passed 293 core cases with `--frozen --offline --jobs 1` on `ba4d56289df2084b71997242f52e8945463282a4` / `ac8e6c68fb3747a9c613a64f1de45873299b58ff`. All [six new cases](Packages/RustGitHubCore/tests/viewer_writes/comment_create.rs) and 44 viewer-write cases passed. The fixtures pin the two mutations and both bounded reads, targeted invalidation, typed results, canonical known IDs, the inclusive one-second boundary, zero or multiple matches, one POST without preflight, and stale viewer and lease rejection. Scoped formatting and whitespace passed. AI Butler run `other-3100259dc354515f` retains `viewer-comment-create-*` logs and request digests. The lane ran 20:15:11–20:16:21 UTC and was released process-clear at 20:16:32 UTC.
 - signed dependency: Exercise the existing composer and explicit confirmation in Rust and Swift on a synthetic lost reply. Verify the app retains the draft until one matching comment is observed and that helper or account replacement cannot replay the write.
 
 ### #42 Centralize the in-process Swift session and request policy
