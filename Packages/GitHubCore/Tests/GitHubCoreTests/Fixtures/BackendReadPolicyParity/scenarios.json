@@ -1,0 +1,309 @@
+{
+  "version": 1,
+  "origin": "https://api.example.test",
+  "clockEpoch": 1000,
+  "graphQL": {
+    "query": "query FixtureViewer { viewer { login } }",
+    "variables": {}
+  },
+  "policies": {
+    "standard": {
+      "maximumCachedResponses": 64,
+      "maximumCachedBytes": 4194304,
+      "cacheLifetime": 600,
+      "maximumRetryDelay": 2
+    },
+    "shortCache": {
+      "maximumCachedResponses": 1,
+      "maximumCachedBytes": 32,
+      "cacheLifetime": 10,
+      "maximumRetryDelay": null
+    }
+  },
+  "responses": {
+    "first": {
+      "status": 200,
+      "headers": {"Last-Modified": "Wed, 21 Oct 2015 07:28:00 GMT"},
+      "body": "{\"login\":\"first\"}"
+    },
+    "validated": {
+      "status": 304,
+      "headers": {"ETag": "W/\"first\"", "X-RateLimit-Resource": "core", "X-RateLimit-Used": "1", "X-RateLimit-Remaining": "4999", "X-RateLimit-Limit": "5000", "X-RateLimit-Reset": "1200"},
+      "body": ""
+    },
+    "unchanged": {
+      "status": 304,
+      "body": ""
+    },
+    "replacement": {
+      "status": 200,
+      "headers": {"ETag": "\"fresh\""},
+      "body": "{\"login\":\"fresh\"}"
+    },
+    "anonymous": {
+      "status": 200,
+      "headers": {"ETag": "\"anonymous\""},
+      "body": "{\"login\":\"anonymous\"}"
+    },
+    "unvalidated": {
+      "status": 200,
+      "body": "{\"login\":\"uncached\"}"
+    },
+    "doNotStore": {
+      "status": 200,
+      "headers": {"ETag": "\"fresh\"", "Cache-Control": "private, no-store"},
+      "body": "{\"login\":\"fresh\"}"
+    },
+    "oversized": {
+      "status": 200,
+      "headers": {"ETag": "\"oversized\""},
+      "body": "{\"login\":\"0123456789012345678901234567890123456789\"}"
+    },
+    "denied": {
+      "status": 403,
+      "headers": {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1001"},
+      "body": "{\"message\":\"Resource not accessible by integration\"}"
+    },
+    "restPrimary": {
+      "status": 403,
+      "headers": {"X-RateLimit-Resource": "core", "X-RateLimit-Used": "5000", "X-RateLimit-Remaining": "0", "X-RateLimit-Limit": "5000", "X-RateLimit-Reset": "1005", "Retry-After": "1"},
+      "body": "{\"message\":\"API rate limit exceeded\"}"
+    },
+    "secondary": {
+      "status": 403,
+      "headers": {"X-RateLimit-Resource": "core"},
+      "body": "{\"message\":\"You have exceeded a secondary rate limit.\"}"
+    },
+    "secondaryOneSecond": {
+      "status": 429,
+      "headers": {"X-RateLimit-Resource": "core", "Retry-After": "Thu, 01 Jan 1970 00:16:41 GMT"},
+      "body": "{\"message\":\"You have exceeded a secondary rate limit.\"}"
+    },
+    "secondaryAnotherSecond": {
+      "status": 429,
+      "headers": {"X-RateLimit-Resource": "core", "Retry-After": "1"},
+      "body": "{\"message\":\"You have exceeded a secondary rate limit.\"}"
+    },
+    "graphQLUser": {
+      "status": 200,
+      "body": "{\"data\":{\"viewer\":{\"login\":\"graph\"}}}"
+    },
+    "graphQLPrimary": {
+      "status": 200,
+      "headers": {"X-RateLimit-Resource": "graphql", "X-RateLimit-Used": "5000", "X-RateLimit-Remaining": "0", "X-RateLimit-Limit": "5000", "X-RateLimit-Reset": "1002", "Retry-After": "1"},
+      "body": "{\"data\":null,\"errors\":[{\"extensions\":{\"code\":\"RATE_LIMITED\"},\"message\":\"Try again\"}]}"
+    }
+  },
+  "scenarios": [
+    {
+      "id": "validator-selection-and-304-refresh",
+      "policy": "shortCache",
+      "steps": [
+        {
+          "id": "seed-last-modified", "kind": "rest", "scope": "authenticated", "target": "/user",
+          "replies": [{"response": "first"}],
+          "result": {"code": "user", "login": "first"}
+        },
+        {
+          "id": "revalidate-with-last-modified", "kind": "rest", "scope": "authenticated", "target": "/user", "advanceSeconds": 9,
+          "replies": [{"response": "validated", "validators": {"if-modified-since": "Wed, 21 Oct 2015 07:28:00 GMT"}}],
+          "result": {"code": "user", "login": "first"}
+        },
+        {
+          "id": "use-refreshed-etag-before-expiry", "kind": "rest", "scope": "authenticated", "target": "/user", "advanceSeconds": 9,
+          "replies": [{"response": "unchanged", "validators": {"if-none-match": "W/\"first\""}}],
+          "result": {"code": "user", "login": "first"}
+        },
+        {
+          "id": "expire-at-boundary", "kind": "rest", "scope": "authenticated", "target": "/user", "advanceSeconds": 10,
+          "replies": [{"response": "replacement"}],
+          "result": {"code": "user", "login": "fresh"}
+        }
+      ]
+    },
+    {
+      "id": "unmatched-304-and-permission-eviction",
+      "policy": "standard",
+      "steps": [
+        {
+          "id": "seed-no-validator", "kind": "rest", "scope": "authenticated", "target": "/user",
+          "replies": [{"response": "unvalidated"}],
+          "result": {"code": "user", "login": "uncached"}
+        },
+        {
+          "id": "reject-unmatched-304", "kind": "rest", "scope": "authenticated", "target": "/user",
+          "replies": [{"response": "unchanged"}],
+          "result": {"code": "invalidResponse", "message": "GitHub returned 304 without a cached representation."}
+        },
+        {
+          "id": "seed-validated", "kind": "rest", "scope": "authenticated", "target": "/user",
+          "replies": [{"response": "replacement"}],
+          "result": {"code": "user", "login": "fresh"}
+        },
+        {
+          "id": "deny-with-exhausted-counters", "kind": "rest", "scope": "authenticated", "target": "/user",
+          "replies": [{"response": "denied", "validators": {"if-none-match": "\"fresh\""}}],
+          "result": {"code": "httpFailure", "status": 403, "message": "Resource not accessible by integration"}
+        },
+        {
+          "id": "reject-after-eviction", "kind": "rest", "scope": "authenticated", "target": "/user",
+          "replies": [{"response": "unchanged"}],
+          "result": {"code": "invalidResponse", "message": "GitHub returned 304 without a cached representation."}
+        }
+      ]
+    },
+    {
+      "id": "cache-retention-and-request-key",
+      "policy": "shortCache",
+      "steps": [
+        {
+          "id": "seed-page-one", "kind": "rest", "scope": "authenticated", "target": "/user?page=1",
+          "replies": [{"response": "replacement"}],
+          "result": {"code": "user", "login": "fresh"}
+        },
+        {
+          "id": "same-origin-different-query", "kind": "rest", "scope": "authenticated", "target": "/user?page=2",
+          "replies": [{"response": "anonymous"}],
+          "result": {"code": "user", "login": "anonymous"}
+        },
+        {
+          "id": "page-one-evicted-by-capacity", "kind": "rest", "scope": "authenticated", "target": "/user?page=1",
+          "replies": [{"response": "replacement"}],
+          "result": {"code": "user", "login": "fresh"}
+        },
+        {
+          "id": "overwrite-with-oversized-body", "kind": "rest", "scope": "authenticated", "target": "/user?page=1",
+          "replies": [{"response": "oversized", "validators": {"if-none-match": "\"fresh\""}}],
+          "result": {"code": "user", "login": "0123456789012345678901234567890123456789"}
+        },
+        {
+          "id": "validator-not-retained-for-large-body", "kind": "rest", "scope": "authenticated", "target": "/user?page=1",
+          "replies": [{"response": "doNotStore"}],
+          "result": {"code": "user", "login": "fresh"}
+        },
+        {
+          "id": "validator-not-retained-for-no-store", "kind": "rest", "scope": "authenticated", "target": "/user?page=1",
+          "replies": [{"response": "unchanged"}],
+          "result": {"code": "invalidResponse", "message": "GitHub returned 304 without a cached representation."}
+        }
+      ]
+    },
+    {
+      "id": "authenticated-and-public-cache-partitions",
+      "policy": "standard",
+      "steps": [
+        {
+          "id": "seed-authenticated", "kind": "rest", "scope": "authenticated", "target": "/user",
+          "replies": [{"response": "replacement"}],
+          "result": {"code": "user", "login": "fresh"}
+        },
+        {
+          "id": "seed-public", "kind": "rest", "scope": "publicAccess", "target": "/user",
+          "replies": [{"response": "anonymous"}],
+          "result": {"code": "user", "login": "anonymous"}
+        },
+        {
+          "id": "revalidate-authenticated", "kind": "rest", "scope": "authenticated", "target": "/user",
+          "replies": [{"response": "unchanged", "validators": {"if-none-match": "\"fresh\""}}],
+          "result": {"code": "user", "login": "fresh"}
+        },
+        {
+          "id": "retire-authenticated-scope", "kind": "rest", "scope": "authenticated", "target": "/user", "invalidateAuthenticated": true,
+          "replies": [{"response": "unchanged"}],
+          "result": {"code": "invalidResponse", "message": "GitHub returned 304 without a cached representation."}
+        },
+        {
+          "id": "keep-public-validator", "kind": "rest", "scope": "publicAccess", "target": "/user",
+          "replies": [{"response": "unchanged", "validators": {"if-none-match": "\"anonymous\""}}],
+          "result": {"code": "user", "login": "anonymous"}
+        }
+      ]
+    },
+    {
+      "id": "primary-rest-deferral-and-resume",
+      "policy": "standard",
+      "steps": [
+        {
+          "id": "rest-uses-later-reset", "kind": "rest", "scope": "authenticated", "target": "/user",
+          "replies": [{"response": "restPrimary"}],
+          "result": {"code": "rateLimited", "status": 403, "message": "API rate limit exceeded", "rateKind": "primary", "resource": "core", "retryAt": 1005}
+        },
+        {
+          "id": "graphql-kind-still-eligible", "kind": "graphQL", "scope": "authenticated", "target": "/graphql",
+          "replies": [{"response": "graphQLUser"}],
+          "result": {"code": "user", "login": "graph"}
+        },
+        {
+          "id": "other-rest-read-deferred-one-second-before-reset", "kind": "rest", "scope": "authenticated", "target": "/user?page=2", "advanceSeconds": 4,
+          "replies": [],
+          "result": {"code": "rateLimited", "status": 403, "message": "API rate limit exceeded", "rateKind": "primary", "resource": "core", "retryAt": 1005}
+        },
+        {
+          "id": "rest-resumes-at-reset", "kind": "rest", "scope": "authenticated", "target": "/user?page=2", "advanceSeconds": 1,
+          "replies": [{"response": "replacement"}],
+          "result": {"code": "user", "login": "fresh"}
+        }
+      ]
+    },
+    {
+      "id": "secondary-cross-kind-deferral-and-resume",
+      "policy": "standard",
+      "steps": [
+        {
+          "id": "rest-default-secondary-delay", "kind": "rest", "scope": "authenticated", "target": "/user",
+          "replies": [{"response": "secondary"}],
+          "result": {"code": "rateLimited", "status": 403, "message": "You have exceeded a secondary rate limit.", "rateKind": "secondary", "resource": "core", "retryAt": 1060}
+        },
+        {
+          "id": "graphql-blocked-by-rest-secondary", "kind": "graphQL", "scope": "authenticated", "target": "/graphql",
+          "replies": [],
+          "result": {"code": "rateLimited", "status": 403, "message": "You have exceeded a secondary rate limit.", "rateKind": "secondary", "resource": "core", "retryAt": 1060}
+        },
+        {
+          "id": "anonymous-rest-remains-eligible", "kind": "rest", "scope": "publicAccess", "target": "/user",
+          "replies": [{"response": "anonymous"}],
+          "result": {"code": "user", "login": "anonymous"}
+        },
+        {
+          "id": "graphql-resumes-at-deadline", "kind": "graphQL", "scope": "authenticated", "target": "/graphql", "advanceSeconds": 60,
+          "replies": [{"response": "graphQLUser"}],
+          "result": {"code": "user", "login": "graph"}
+        }
+      ]
+    },
+    {
+      "id": "short-graphql-primary-retry",
+      "policy": "standard",
+      "steps": [
+        {
+          "id": "http-200-throttle-recovers-at-reset", "kind": "graphQL", "scope": "authenticated", "target": "/graphql",
+          "replies": [{"response": "graphQLPrimary"}, {"response": "graphQLUser", "afterMs": 2000}],
+          "sleepsMs": [2000],
+          "result": {"code": "user", "login": "graph"}
+        }
+      ]
+    },
+    {
+      "id": "short-secondary-stops-after-one-retry",
+      "policy": "standard",
+      "steps": [
+        {
+          "id": "http-date-retry-then-return-throttle", "kind": "rest", "scope": "authenticated", "target": "/user",
+          "replies": [{"response": "secondaryOneSecond"}, {"response": "secondaryAnotherSecond", "afterMs": 1000}],
+          "sleepsMs": [1000],
+          "result": {"code": "rateLimited", "status": 429, "message": "You have exceeded a secondary rate limit.", "rateKind": "secondary", "resource": "core", "retryAt": 1002}
+        },
+        {
+          "id": "post-retry-window-remains-closed", "kind": "rest", "scope": "authenticated", "target": "/user",
+          "replies": [],
+          "result": {"code": "rateLimited", "status": 429, "message": "You have exceeded a secondary rate limit.", "rateKind": "secondary", "resource": "core", "retryAt": 1002}
+        },
+        {
+          "id": "new-read-resumes", "kind": "rest", "scope": "authenticated", "target": "/user", "advanceSeconds": 1,
+          "replies": [{"response": "replacement"}],
+          "result": {"code": "user", "login": "fresh"}
+        }
+      ]
+    }
+  ]
+}
