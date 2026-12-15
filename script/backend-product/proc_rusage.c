@@ -19,9 +19,14 @@ struct measurement {
     uint64_t interrupt_wakeups;
 };
 
+static uint64_t ticks_to_ns(uint64_t ticks, mach_timebase_info_data_t timebase) {
+    return (uint64_t)((__uint128_t)ticks * timebase.numer / timebase.denom);
+}
+
 // A path check bracketed by kernel start identities detects PID reuse during lookup.
 // A nonzero expected_start further checks the same incarnation across calls.
-int measure_process(int pid, const char *path, uint64_t expected_start, struct measurement *out) {
+// The symbol distinguishes collectors that return CPU nanoseconds from legacy builds.
+int measure_process_ns(int pid, const char *path, uint64_t expected_start, struct measurement *out) {
     struct rusage_info_v0 before, after;
     char observed_path[PROC_PIDPATHINFO_MAXSIZE];
     mach_timebase_info_data_t timebase;
@@ -41,12 +46,12 @@ int measure_process(int pid, const char *path, uint64_t expected_start, struct m
 
     *out = (struct measurement){
         .start_ticks = after.ri_proc_start_abstime,
-        .start_ns = (uint64_t)((__uint128_t)after.ri_proc_start_abstime * timebase.numer / timebase.denom),
+        .start_ns = ticks_to_ns(after.ri_proc_start_abstime, timebase),
         .begin_ns = begin,
         .end_ns = end,
         .footprint_bytes = after.ri_phys_footprint,
-        .user_cpu_ns = after.ri_user_time,
-        .system_cpu_ns = after.ri_system_time,
+        .user_cpu_ns = ticks_to_ns(after.ri_user_time, timebase),
+        .system_cpu_ns = ticks_to_ns(after.ri_system_time, timebase),
         .package_idle_wakeups = after.ri_pkg_idle_wkups,
         .interrupt_wakeups = after.ri_interrupt_wkups,
     };

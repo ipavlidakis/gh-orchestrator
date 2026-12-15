@@ -1,16 +1,18 @@
 """Summarize a native product arm from the same raw files used for replay."""
 
 from collections import defaultdict
+from itertools import chain
 from pathlib import Path
 import signal
 
 from fixture_traffic import loopback_url, nonnegative, phase_traffic, require
-from process_samples import CLOCK, COUNTERS
+from process_samples import CLOCK, CPU_COUNTERS, CPU_TIME_UNIT, WAKEUP_COUNTERS
 
 
 CHAIN = ("actionStart", "useful", "complete")
 COMPLETION_ONLY = {"checks", "status"}
 DIRECTIONS = ("appToService", "serviceToApp")
+LEGACY_CPU_COUNTERS = ("userCpuNs", "systemCpuNs")
 EXCLUDED_PROCESSES = {
     "WebKit": "workers are outside the verified app/service PID set; rendered-state latency includes their work",
     "fixture": "the independent loopback server and benchmark tooling are outside the product PID set",
@@ -29,13 +31,24 @@ def identity(row):
     return row["pid"], row["startTicks"], row["incarnation"]
 
 
-def delta(first, last):
-    result = {key: last[key] - first[key] for key in COUNTERS}
+def cpu_format(rows):
+    fields = {tuple(key for key in (*CPU_COUNTERS, *LEGACY_CPU_COUNTERS) if key in row)
+              for row in rows if row["status"] == "ok"}
+    if fields == {CPU_COUNTERS}:
+        return CPU_COUNTERS, CPU_TIME_UNIT
+    if fields == {LEGACY_CPU_COUNTERS}:
+        return LEGACY_CPU_COUNTERS, "legacy-mach-ticks"
+    require(not fields, "mixed or missing process CPU counter fields")
+    return CPU_COUNTERS, None
+
+
+def delta(first, last, counters):
+    result = {key: last[key] - first[key] for key in counters}
     require(all(value >= 0 for value in result.values()), "cumulative process counter decreased")
     return result
 
 
-def resources(ticks, peers, start, end, cadence, mode):
+def resources(ticks, peers, start, end, cadence, mode, counters):
     roles = ("app", "service") if mode == "xpc" else ("app",)
     inside = [tick for tick in ticks if start <= tick["beginNs"] <= tick["endNs"] <= end]
     result = {"status": "incomplete", "firstTick": None, "lastTick": None, "processes": {}, "issues": []}
@@ -82,7 +95,7 @@ def resources(ticks, peers, start, end, cadence, mode):
                 "startSampleNs": first_row["sampleBeginNs"], "endSampleNs": last_row["sampleEndNs"],
                 "firstFootprintBytes": first_row["physicalFootprintBytes"],
                 "sampledPeakFootprintBytes": peak_row["physicalFootprintBytes"], "peakTick": peak_index,
-                "counterDeltas": delta(first_row, last_row) if len(entries) >= 2 else None,
+                "counterDeltas": delta(first_row, last_row, counters) if len(entries) >= 2 else None,
             })
         result["processes"][role] = {"status": "measured" if complete else "incomplete",
                                      "identities": segments, "missing": failures}
@@ -93,10 +106,11 @@ def resources(ticks, peers, start, end, cadence, mode):
         return sum(tick[role]["physicalFootprintBytes"] for role in roles)
 
     peak = max(inside, key=footprint)
+    deltas = [delta(first[role], last[role], counters) for role in roles]
     result.update(status="measured", aligned={
         "firstFootprintBytes": footprint(first), "sampledPeakFootprintBytes": footprint(peak),
         "peakTick": peak["sequence"], "peakSampleBeginNs": peak["beginNs"], "peakSampleEndNs": peak["endNs"],
-        **{key: sum(delta(first[role], last[role])[key] for role in roles) for key in COUNTERS},
+        **{key: sum(row[key] for row in deltas) for key in counters},
     })
     return result
 
@@ -107,6 +121,9 @@ def summarize(launch, events, ticks, peer_samples, requests, traffic_issues, com
     cadence = profile["cadenceMs"] * 1_000_000
     require(mode in ("in-process", "xpc") and launch["clock"] == CLOCK and nonnegative(launched),
             "incompatible launch clock or mode")
+    sample_rows = (tick[role] for tick in ticks for role in ("app", "service"))
+    cpu_counters, cpu_unit = cpu_format(chain(sample_rows, peer_samples))
+    counters = (*cpu_counters, *WAKEUP_COUNTERS)
     by_kind = defaultdict(list)
     previous = launched
     for event in events:
@@ -140,6 +157,7 @@ def summarize(launch, events, ticks, peer_samples, requests, traffic_issues, com
                 disruptions.append(f"unverified XPC peer {peer['servicePID']} / {peer['incarnation']}")
 
     result = {"schemaVersion": 1, "mode": mode, "clock": CLOCK, "cadenceMs": profile["cadenceMs"],
+              "processCpuTimeUnit": cpu_unit,
               "fixtureURL": fixture_url, "actions": {}, "windows": {}, "excludedProcesses": EXCLUDED_PROCESSES,
               "ipc": {}, "metrics": [], "fixtureGuard": guards[0] if len(guards) == 1 else None,
               "appPID": launch["appPID"], "fixturePID": launch.get("fixturePID"), "issues": disruptions}
@@ -233,7 +251,7 @@ def summarize(launch, events, ticks, peer_samples, requests, traffic_issues, com
             result["windows"][name] = {"status": "incomplete"}
             continue
         start, end = (marker["monotonicNs"] for marker in markers)
-        measured = resources(ticks, peers, start, end, cadence, mode)
+        measured = resources(ticks, peers, start, end, cadence, mode, counters)
         measured.update(startNs=start, endNs=end, durationNs=end - start)
         if not 0 <= end - start - window["durationMs"] * 1_000_000 <= cadence:
             disruptions.append(f"{name} window duration differs from the profile by more than one sample interval")
@@ -242,7 +260,7 @@ def summarize(launch, events, ticks, peer_samples, requests, traffic_issues, com
         if measured["status"] == "measured":
             pair_row(name, "window", {"durationMs": (end - start) / 1e6,
                                       **{key: measured["aligned"][key] for key in
-                                         (*COUNTERS, "firstFootprintBytes", "sampledPeakFootprintBytes")}})
+                                         (*counters, "firstFootprintBytes", "sampledPeakFootprintBytes")}})
         else:
             disruptions.append(f"incomplete resource window {name}")
 

@@ -16,8 +16,8 @@ from urllib.parse import urlsplit
 
 import run_product as product
 from fixture_traffic import PREFIX, read_traffic
-from process_samples import CLOCK, COUNTERS, Collector, Target, uptime_ns
-from summarize import resources
+from process_samples import CLOCK, COUNTERS, CPU_COUNTERS, CPU_TIME_UNIT, Collector, Target, uptime_ns
+from summarize import LEGACY_CPU_COUNTERS, cpu_format, resources
 from run_arm import fixture_url, launch, stop
 
 
@@ -137,16 +137,26 @@ class ProductTests(unittest.TestCase):
                   "app": {**process(1, app), "sampleBeginNs": index * 10, "sampleEndNs": index * 10 + 1},
                   "service": {**process(2, service), "sampleBeginNs": index * 10 + 2, "sampleEndNs": index * 10 + 3}}
                  for index, (app, service) in enumerate([(10, 70), (80, 5), (30, 40)], 1)]
-        measured = resources(ticks, [], 0, 40, 10, "xpc")
+        measured = resources(ticks, [], 0, 40, 10, "xpc", COUNTERS)
         self.assertEqual(measured["aligned"]["sampledPeakFootprintBytes"], 85)
         self.assertEqual(measured["aligned"]["peakTick"], 2)
-        self.assertEqual(resources(ticks[::2], [], 0, 40, 10, "xpc")["status"], "incomplete")
+        self.assertEqual(resources(ticks[::2], [], 0, 40, 10, "xpc", COUNTERS)["status"], "incomplete")
         ticks[1]["service"].update(status="missing")
         ticks[2]["service"].update(pid=3, startTicks=3, incarnation="3")
-        measured = resources(ticks, [], 0, 40, 10, "xpc")
+        measured = resources(ticks, [], 0, 40, 10, "xpc", COUNTERS)
         self.assertEqual(measured["status"], "incomplete")
         self.assertEqual(len(measured["processes"]["service"]["identities"]), 2)
         self.assertNotIn("aligned", measured)
+
+    def test_cpu_format_preserves_legacy_replay_and_rejects_mixed_samples(self):
+        legacy = dict(status="ok", **dict.fromkeys(LEGACY_CPU_COUNTERS, 7))
+        corrected = dict(status="ok", **dict.fromkeys(CPU_COUNTERS, 292))
+        self.assertEqual(cpu_format([legacy]), (LEGACY_CPU_COUNTERS, "legacy-mach-ticks"))
+        self.assertEqual(cpu_format([corrected]), (CPU_COUNTERS, CPU_TIME_UNIT))
+        with self.assertRaisesRegex(ValueError, "mixed or missing process CPU counter fields"):
+            cpu_format([legacy, corrected])
+        with self.assertRaisesRegex(ValueError, "mixed or missing process CPU counter fields"):
+            cpu_format([{**legacy, **corrected}])
 
     def run_mock(self, mode):
         directory = self.output / mode
@@ -177,6 +187,10 @@ class ProductTests(unittest.TestCase):
         self.assertEqual(result["actions"]["startup"]["traffic"]["decodedResponseBytes"], 49_863)
         self.assertEqual(result["windows"]["idle"]["traffic"]["httpRequestCount"], 0)
         self.assertEqual(result["windows"]["idle"]["status"], "measured")
+        self.assertEqual(result["processCpuTimeUnit"], CPU_TIME_UNIT)
+        aligned = result["windows"]["idle"]["aligned"]
+        self.assertTrue(set(COUNTERS) <= aligned.keys())
+        self.assertTrue(aligned.keys().isdisjoint(LEGACY_CPU_COUNTERS))
         self.assertIsNone(result["actions"]["status"]["usefulNs"])
         replay = directory / "replay"
         replay.mkdir()
