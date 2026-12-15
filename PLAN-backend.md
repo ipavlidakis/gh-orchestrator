@@ -220,6 +220,16 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - PR #76 review: Restored the ordinary Swift XPC error mapping. The signed cadence fixture drove both adapters through the original 60-second scheduler and shared authenticated read coordinator. Both preserved the last good rows, sent zero HTTP on the pre-eligibility tick and published fresh rows after eligibility under the same generation. The separate bundled Mach test verified Rust's configured typed throttle. Two hardened runs each passed all three hosted cases. The final Swift-only builds, 33 native cases, #28 parity with exact wire digests, and all 11 #41 traffic phases against three references passed again. The same run retains the `review-*` evidence.
 - handoff: #31 owns deployment and restart-time selection. This implementation runs only in the offline fixture lane. The fixture imposes explicit ABI bounds on pages, text and retained keys.
 
+### #79 Profile the Rust dashboard projection offline
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- base: `1ddb1d3e4a38db076fc60fc6402a1b9b6ce783b5`
+- result: Across 24 optimized batches per variant on the arm64 Mini, median wall time per 100 rows was 92.09 µs for the Swift snapshot mapper and 30.11 µs for the Rust selection replay. These measure different internal stages. The Rust split measured 19.00 µs for Swift packing, 9.83 µs for the C call, 0.55 µs for Swift result conversion and 0.43 µs for Rust state creation and destruction. Shared decode and input construction measured 53.15 ms. The command-line replay excludes listing publication and the native UI.
+- decision: Keep the [offline profiling harness](XPC/RustDashboardFixture/README.md#replay-the-decoded-100-row-fixture). Bounded buffer reuse eliminated growth of three live packing blocks (14,144 bytes) on page two and saved 1.58 µs at p50, with a faster total in 23 of 24 paired batches. The absolute gain did not justify retaining buffers between pages. Keep the existing per-page buffer lifetime.
+- verification: The baseline, reuse trial and Swift-only adapter passed all 27 #28 observations, including cancellation and typed failures. Both 100-row cold and warm steps matched serialized request and response SHA-256 digests for both pages and 49,863 decoded bytes. All 160 Swift-only GitHubCore Release tests and four Cargo Release tests passed, including containment of an unwind. Verification ran offline without signing or launching the app.
+- evidence: AI Butler run `other-66dc264dc43770ea` retains `results/79-replay/RESULTS.md`, the source and fixture hashes, compiler logs, raw timings, live heap samples and parity traces.
+
 ### #29 Prove the Rust build and Swift adapter inside the XPC service
 
 - owner: `ipavlidakis-bot`
