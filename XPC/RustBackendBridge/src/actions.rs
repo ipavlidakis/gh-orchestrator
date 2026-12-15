@@ -1,0 +1,250 @@
+use super::dashboard::{Input, optional_text, text};
+use super::settings::{Callbacks, Platform};
+use super::{Bridge, Command, FULL, INVALID, MAX_PENDING, OK, STALE, Scope};
+use gh_rust_github_core::dashboard::DashboardGeneration;
+use gh_rust_github_core::dashboard_details::attempts::{
+    ActionsOrigin, ActionsRead, ActionsReadError, ActionsReadId, ActionsReadResult, ActionsReads,
+    ActionsScopes, ActionsTarget,
+};
+use gh_rust_github_core::dashboard_details::{
+    DashboardScope, DetailEndpoints, DetailError, DetailFields, DetailUrlParts,
+};
+use gh_rust_github_core::reads::{Completion, Origin, ReadError};
+use gh_rust_github_core::settings_catalog::response::FieldConversions;
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+pub(super) const SUBMIT: u32 = 15;
+const UNSUPPORTED: u32 = 18;
+const HTTP_STATUS: u32 = 19;
+const CHANGED_HEAD: u32 = 20;
+
+pub(super) struct Runtime {
+    reads: ActionsReads,
+    work: Option<Work>,
+}
+
+struct Work {
+    id: ActionsReadId,
+    generation: DashboardGeneration,
+    scope: Scope,
+    token: u64,
+}
+
+impl Runtime {
+    pub(super) fn new(port: u16) -> Self {
+        let origin = Origin::new("http", "127.0.0.1", Some(port));
+        Self {
+            reads: ActionsReads::new(DetailEndpoints {
+                rest_origin: origin.clone(),
+                rest_base_path: String::new(),
+                graphql_origin: origin,
+                graphql_target: "/graphql".into(),
+                maximum_response_bytes: super::MAX_BODY,
+                maximum_job_pages: 1,
+            }),
+            work: None,
+        }
+    }
+
+    pub(super) fn owns(&self, scope: Scope, token: u64) -> bool {
+        self.work
+            .as_ref()
+            .is_some_and(|work| work.scope == scope && work.token == token)
+    }
+}
+
+impl Bridge {
+    pub(super) fn submit_actions(&mut self, command: &Command, bytes: &[u8]) -> u32 {
+        let scope = command.scope;
+        if self.wire.borrow().scope != Some(scope) || command.token == 0 {
+            return STALE;
+        }
+        let Some(actions) = &mut self.actions else {
+            return INVALID;
+        };
+        if actions.work.is_some()
+            || self.pending.len() >= MAX_PENDING
+            || self.pending.iter().any(|work| work.token == command.token)
+        {
+            return FULL;
+        }
+        let mut input = Input(bytes);
+        let Some(generation) = input.generation(scope.credential().session) else {
+            return INVALID;
+        };
+        let Some(reference) = input.reference() else {
+            return INVALID;
+        };
+        let target = match command.code {
+            0 => input.id().map(ActionsTarget::Run),
+            1 => input.id().map(|id| ActionsTarget::Job { id, run_id: None }),
+            2 => input
+                .id()
+                .zip(input.id())
+                .map(|(id, run_id)| ActionsTarget::Job {
+                    id,
+                    run_id: Some(run_id),
+                }),
+            _ => None,
+        };
+        let Some(target) = target.filter(|_| input.0.is_empty()) else {
+            return INVALID;
+        };
+        if reference.address.owner != "fixture"
+            || reference.address.repository != "project"
+            || reference.address.number != 1
+        {
+            return INVALID;
+        }
+        let authorities = ActionsScopes {
+            dashboard: DashboardScope {
+                catalog: &self.dashboard,
+                generation,
+            },
+            viewer: None,
+        };
+        self.state.entered += 1;
+        match actions.reads.start(
+            &mut self.coordinator,
+            authorities,
+            ActionsOrigin::Dashboard(reference),
+            ActionsRead::Details(target),
+        ) {
+            Ok(id) => {
+                actions.work = Some(Work {
+                    id,
+                    generation,
+                    scope,
+                    token: command.token,
+                })
+            }
+            Err(error) => self.actions_error(scope, command.token, error, command, false),
+        }
+        OK
+    }
+
+    pub(super) fn cancel_actions(&mut self) -> u32 {
+        let actions = self.actions.as_mut().expect("installed Actions fixture");
+        let work = actions.work.take().expect("admitted Actions read");
+        actions.reads.cancel(&mut self.coordinator, work.id);
+        self.emit_terminal(work.scope, work.token, 1, 0, Arc::from([]));
+        OK
+    }
+
+    pub(super) fn finish_actions(
+        &mut self,
+        completion: &Completion,
+        command: &Command,
+        overflow: bool,
+        callbacks: Callbacks,
+    ) {
+        let Some(actions) = &mut self.actions else {
+            return;
+        };
+        let Some(work) = &actions.work else { return };
+        let authorities = ActionsScopes {
+            dashboard: DashboardScope {
+                catalog: &self.dashboard,
+                generation: work.generation,
+            },
+            viewer: None,
+        };
+        let platform = callbacks.operation(work.token);
+        let Some(terminal) =
+            actions
+                .reads
+                .complete(&mut self.coordinator, authorities, completion, &platform)
+        else {
+            return;
+        };
+        let work = actions.work.take().unwrap();
+        debug_assert_eq!(terminal.id, work.id);
+        match terminal.result {
+            Ok(result) => {
+                let now = UNIX_EPOCH + Duration::from_millis(command.unix_ms);
+                let (code, payload) = match encode(result, now) {
+                    Some(bytes) => (0, bytes.into()),
+                    None => (4, Arc::from([])),
+                };
+                self.emit_terminal(work.scope, work.token, code, 0, payload);
+            }
+            Err(error) => self.actions_error(work.scope, work.token, error, command, overflow),
+        }
+    }
+
+    fn actions_error(
+        &mut self,
+        scope: Scope,
+        token: u64,
+        error: ActionsReadError,
+        command: &Command,
+        overflow: bool,
+    ) {
+        use ActionsReadError as Error;
+        let (code, value) = match error {
+            Error::StaleGeneration | Error::ExpiredReference => (10, 0),
+            Error::StaleReference => (9, 0),
+            Error::ChangedSession => (1, 0),
+            Error::PermissionDenied => (7, 0),
+            Error::ResourceUnavailable(status) => (HTTP_STATUS, u64::from(status)),
+            Error::UnsupportedCheck => (UNSUPPORTED, 0),
+            Error::Detail(DetailError::ChangedHead) => (CHANGED_HEAD, 0),
+            Error::Detail(DetailError::Read(ReadError::HttpStatus(status))) if status != 401 => {
+                (HTTP_STATUS, u64::from(status))
+            }
+            Error::Detail(DetailError::Read(error)) => {
+                return self.terminal(scope, token, Err(error), command, overflow);
+            }
+            _ => (2, 0),
+        };
+        self.emit_terminal(scope, token, code, value, Arc::from([]));
+    }
+}
+
+fn encode(result: ActionsReadResult, now: SystemTime) -> Option<Vec<u8>> {
+    let ActionsReadResult::Details {
+        run,
+        job,
+        viewer_can_retry,
+    } = result
+    else {
+        return None;
+    };
+    let mut bytes = vec![
+        u8::from(viewer_can_retry),
+        u8::from(run.retry_limit_reached(now)),
+    ];
+    bytes.extend(run.id.to_be_bytes());
+    bytes.extend(run.attempt.to_be_bytes());
+    text(&mut bytes, &run.status)?;
+    optional_text(&mut bytes, run.conclusion.as_deref())?;
+    optional_text(&mut bytes, run.url.as_deref())?;
+    bytes.push(u8::from(job.is_some()));
+    if let Some(job) = job {
+        bytes.extend(job.id.to_be_bytes());
+        bytes.push(u8::from(job.attempt.is_some()));
+        if let Some(attempt) = job.attempt {
+            bytes.extend(attempt.to_be_bytes());
+        }
+        text(&mut bytes, &job.status)?;
+        optional_text(&mut bytes, job.conclusion.as_deref())?;
+        optional_text(&mut bytes, job.url.as_deref())?;
+    }
+    Some(bytes)
+}
+
+impl DetailFields for Platform {
+    fn url(&self, value: &str) -> Option<String> {
+        FieldConversions::url(self, value)
+    }
+
+    fn date(&self, value: &str) -> Option<SystemTime> {
+        FieldConversions::date(self, value)
+    }
+
+    fn url_parts(&self, _: &str) -> Option<DetailUrlParts> {
+        // Direct diagnostics start with a verified target ID, with no check URL routing.
+        None
+    }
+}

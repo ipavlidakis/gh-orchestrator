@@ -1,10 +1,11 @@
 #if RUST_BACKEND_BRIDGE
 import Foundation
+import GitHubCore
 
 /// Owned by the backend state actor. Rust receives only IDs and bounded values.
 final class RustBackendFixture {
     private enum Mode: UInt64 {
-        case user = 0, dashboard = 1, settings = 2
+        case user = 0, dashboard = 1, settings = 2, dashboardActions = 3
 
         var maximumEffects: Int { self == .settings ? GH_BRIDGE_MAX_SETTINGS_ATTEMPTS : 8 }
     }
@@ -31,6 +32,7 @@ final class RustBackendFixture {
         let dashboard: RustBackendDashboardCodec.Reply?
         let settings: (RustBackendSettingsCodec.Reply, BackendXPCGeneration)?
         let viewer: (UUID, RustBackendViewerFilesCodec.Reply, BackendXPCGeneration)?
+        let actions: BackendXPCReference?
     }
 
     private struct Effect {
@@ -73,11 +75,11 @@ final class RustBackendFixture {
 
     func install(
         connection: UUID, account: UUID, session: XPCServiceSession, endpoint: URL,
-        dashboard: Bool, settings: Bool, viewerFiles: Bool
+        dashboard: Bool, settings: Bool, viewerFiles: Bool, dashboardActions: Bool
     ) -> Bool {
         guard let port = XPCSessionMaterial.rustFixturePort(endpoint) else { return false }
         let scope = makeScope(account: account, connection: connection)
-        let mode: Mode = settings ? .settings : dashboard ? .dashboard : .user
+        let mode: Mode = dashboardActions ? .dashboardActions : settings ? .settings : dashboard ? .dashboard : .user
         guard apply(GH_BRIDGE_INSTALL, scope: scope, token: mode.rawValue, code: UInt32(port)) == GH_BRIDGE_OK else { return false }
         if lease?.connection != connection {
             viewerBinding = nil
@@ -140,6 +142,26 @@ final class RustBackendFixture {
         }
     }
 
+    func submitActions(
+        _ reference: BackendXPCReference, target: ActionsCheckTarget, generation: BackendXPCGeneration,
+        request: UUID, connection: UUID, reply: Reply
+    ) {
+        do {
+            let encoded = try RustBackendActionsCodec.encode(reference, target: target, generation: generation)
+            submit(request: request, connection: connection, tag: GH_BRIDGE_ACTIONS_DETAILS, code: encoded.code,
+                   data: encoded.bytes, actions: reference, reply: reply)
+        } catch {
+            reply.resume(returning: .failed(error as? BackendXPCFailure ?? .invalidMessage))
+        }
+    }
+
+    func cancelActions() {
+        guard let lease, lease.mode == .dashboardActions,
+              let entry = pending.first(where: { $0.value.actions != nil && $0.value.connection == lease.connection })
+        else { return }
+        _ = cancel(request: entry.value.request, connection: lease.connection)
+    }
+
     func bindViewer(
         _ reference: BackendXPCReference, binding: UUID, request: UUID, connection: UUID, reply: Reply
     ) {
@@ -200,11 +222,19 @@ final class RustBackendFixture {
         request: UUID, connection: UUID, tag: Int, code: UInt32 = 0, data: Data = Data(),
         dashboard: RustBackendDashboardCodec.Reply? = nil,
         settings: (RustBackendSettingsCodec.Reply, BackendXPCGeneration, Calendar)? = nil,
-        viewer: (UUID, RustBackendViewerFilesCodec.Reply, BackendXPCGeneration)? = nil, reply: Reply
+        viewer: (UUID, RustBackendViewerFilesCodec.Reply, BackendXPCGeneration)? = nil,
+        actions: BackendXPCReference? = nil, reply: Reply
     ) {
-        let mode: Mode = settings != nil ? .settings : dashboard != nil || viewer != nil ? .dashboard : .user
-        guard let lease, lease.connection == connection, isAvailable, lease.mode == mode,
+        guard let lease, lease.connection == connection, isAvailable,
               viewer == nil || lease.viewerFiles else {
+            reply.resume(returning: .failed(.unavailable))
+            return
+        }
+        let mode: Mode = if actions != nil || (dashboard != nil && lease.mode == .dashboardActions) { .dashboardActions }
+            else if settings != nil { .settings }
+            else if dashboard != nil || viewer != nil { .dashboard }
+            else { .user }
+        guard lease.mode == mode else {
             reply.resume(returning: .failed(.unavailable))
             return
         }
@@ -218,9 +248,11 @@ final class RustBackendFixture {
         }
         nextToken += 1
         settingsPlatform.calendars[nextToken] = settings?.2
+        if actions != nil { settingsPlatform.actions.insert(nextToken) }
         let result = apply(tag, scope: lease.scope, token: nextToken, code: code, body: data)
         guard result == GH_BRIDGE_OK else {
             settingsPlatform.calendars[nextToken] = nil
+            settingsPlatform.actions.remove(nextToken)
             let failure: BackendXPCFailure
             switch Int(result) {
             case GH_BRIDGE_FULL: failure = .capacityExceeded
@@ -232,7 +264,7 @@ final class RustBackendFixture {
         }
         pending[nextToken] = Waiter(
             request: request, connection: connection, account: lease.account, reply: reply, dashboard: dashboard,
-            settings: settings.map { ($0.0, $0.1) }, viewer: viewer
+            settings: settings.map { ($0.0, $0.1) }, viewer: viewer, actions: actions
         )
         drain()
     }
@@ -343,6 +375,7 @@ final class RustBackendFixture {
                     }
                     pending[event.token] = nil
                     settingsPlatform.calendars[event.token] = nil
+                    settingsPlatform.actions.remove(event.token)
                     waiter.reply.resume(returning: terminal(event: event, waiter: waiter))
                 }
             default:
@@ -376,6 +409,7 @@ final class RustBackendFixture {
             let endpoint: URL?
             switch lease.mode {
             case .settings: endpoint = RustBackendSettingsHTTP.url(target: target, post: isPost, port: lease.port)
+            case .dashboardActions: endpoint = RustBackendActionsCodec.loopbackURL(target: target, post: isPost, port: lease.port)
             case .dashboard where lease.viewerFiles:
                 endpoint = RustBackendViewerFilesCodec.loopbackURL(target: target, post: isPost, port: lease.port)
             case .dashboard: endpoint = target == "/graphql" ? URL(string: "http://127.0.0.1:\(lease.port)/graphql") : nil
@@ -384,7 +418,9 @@ final class RustBackendFixture {
             guard let url = endpoint else { throw BackendXPCFailure.unavailable }
             let payload = data.dropFirst(Int(event.value))
             var request = URLRequest(url: url)
-            if lease.mode == .settings || lease.viewerFiles { request.setValue("application/json", forHTTPHeaderField: "Accept") }
+            if lease.mode == .settings || lease.mode == .dashboardActions || lease.viewerFiles {
+                request.setValue("application/json", forHTTPHeaderField: "Accept")
+            }
             switch Int(event.code) {
             case GH_BRIDGE_GRAPHQL_POST where lease.mode != .user && !payload.isEmpty:
                 request.httpMethod = "POST"
@@ -417,6 +453,25 @@ final class RustBackendFixture {
 
     private func terminal(event: GHBridgeEvent, waiter: Waiter) -> BackendXPCResult {
         let code = Int(event.code)
+        if let reference = waiter.actions {
+            switch code {
+            case GH_BRIDGE_SUCCESS:
+                guard let lease, lease.mode == .dashboardActions, lease.connection == waiter.connection,
+                      lease.account == waiter.account,
+                      (try? lease.session.checkCurrent(generation: waiter.account)) != nil else { return .failed(.cancelled) }
+                do {
+                    let result = try RustBackendActionsCodec.decode(Data(buffer.prefix(Int(event.count))), reference: reference)
+                    return .read(.actionsFeature(result), generation: reference.generation)
+                } catch {
+                    return .failed(.invalidMessage)
+                }
+            case GH_BRIDGE_ACTIONS_UNSUPPORTED: return .failed(.actions(.diagnostics(.unsupportedCheck)))
+            case GH_BRIDGE_ACTIONS_HTTP_STATUS: return .failed(.actions(.requestStatus(Int(clamping: event.value))))
+            case GH_BRIDGE_ACTIONS_CHANGED_HEAD: return .failed(.dashboard(.detail(.changedHead)))
+            case GH_BRIDGE_UNAVAILABLE: return .failed(.actions(.unavailable))
+            default: break
+            }
+        }
         if let (binding, reply, generation) = waiter.viewer {
             guard viewerBinding == binding, let lease, lease.viewerFiles, lease.connection == waiter.connection,
                   lease.account == waiter.account,
@@ -522,6 +577,7 @@ final class RustBackendFixture {
         for effect in effects.values { effect.http.invalidateAndCancel() }
         effects.removeAll()
         settingsPlatform.calendars.removeAll()
+        settingsPlatform.actions.removeAll()
         let waiters = pending.values
         pending.removeAll()
         for waiter in waiters { waiter.reply.resume(returning: .failed(.unavailable)) }

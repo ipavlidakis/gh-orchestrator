@@ -130,6 +130,10 @@ impl<'a> Input<'a> {
         prefix.try_into().ok()
     }
 
+    pub(super) fn id(&mut self) -> Option<i64> {
+        Some(i64::from_be_bytes(self.read()?))
+    }
+
     pub(super) fn byte(&mut self) -> Option<u8> {
         self.read::<1>().map(|[value]| value)
     }
@@ -233,7 +237,7 @@ fn address(output: &mut Vec<u8>, value: &DashboardAddress) -> Option<()> {
     Some(())
 }
 
-fn optional_text(output: &mut Vec<u8>, value: Option<&str>) -> Option<()> {
+pub(super) fn optional_text(output: &mut Vec<u8>, value: Option<&str>) -> Option<()> {
     output.push(u8::from(value.is_some()));
     if let Some(value) = value {
         text(output, value)?;
@@ -241,7 +245,7 @@ fn optional_text(output: &mut Vec<u8>, value: Option<&str>) -> Option<()> {
     Some(())
 }
 
-fn text(output: &mut Vec<u8>, value: &str) -> Option<()> {
+pub(super) fn text(output: &mut Vec<u8>, value: &str) -> Option<()> {
     let len = u16::try_from(value.len()).ok()?;
     if output.len() + 2 + value.len() > MAX_BODY {
         return None;

@@ -109,7 +109,7 @@ actor BackendXPCClient {
         if let peer, connection?.id != peer.connectionID { throw BackendXPCFailure.disconnected }
         let (current, verified) = try await verifiedConnection()
         if let peer, peer != verified.peer { throw BackendXPCFailure.disconnected }
-        if let capability = operation.capability, !verified.peer.capabilities.contains(capability) {
+        if !operation.isAvailable(to: verified.peer.capabilities) {
             throw BackendXPCFailure.unavailable
         }
         try Task.checkCancellation()

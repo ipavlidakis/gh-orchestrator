@@ -64,20 +64,21 @@ actor BackendXPCServiceConnection {
         } else if fixtures.count == 1, let fixture = fixtures.first, fixture != .rustOAuthFixture,
                   session != nil, await state.prepareRustFixture(
                     dashboard: fixture == .rustDashboardFixture, settings: fixture == .rustSettingsFixture,
-                    viewerFiles: fixture == .rustViewerFilesFixture
+                    viewerFiles: fixture == .rustViewerFilesFixture, dashboardActions: fixture == .rustDashboardActionsFixture
                   ) {
             enabled = requested.intersection([fixture, .scopedState])
             if fixture == .rustSettingsFixture { enabled.formUnion(requested.intersection([.repositories])) }
         }
-        if enabled.contains(.rustDashboardFixture) || enabled.contains(.rustViewerFilesFixture) {
+        if !enabled.isDisjoint(with: [.rustDashboardFixture, .rustViewerFilesFixture, .rustDashboardActionsFixture]) {
             enabled.formUnion(requested.intersection([.dashboard, .lifecycle]))
         }
         if enabled.contains(.rustViewerFilesFixture) { enabled.formUnion(requested.intersection([.pullRequests])) }
+        if enabled.contains(.rustDashboardActionsFixture) { enabled.formUnion(requested.intersection([.actions])) }
 #endif
         guard !closed else { return nil }
         if fixtures.isEmpty || !enabled.isEmpty {
             session?.authorizeHandshake(
-                rustFixture: !enabled.intersection([.rustFixture, .rustDashboardFixture, .rustSettingsFixture, .rustViewerFilesFixture]).isEmpty,
+                rustFixture: !enabled.isDisjoint(with: BackendXPCCapability.rustFixtures.subtracting([.rustOAuthFixture])),
                 rustOAuthFixture: enabled.contains(.rustOAuthFixture)
             )
         }
@@ -91,6 +92,7 @@ actor BackendXPCServiceConnection {
     var usesRustDashboardFixture: Bool { negotiated?.capabilities.contains(.rustDashboardFixture) == true }
     var usesRustSettingsFixture: Bool { negotiated?.capabilities.contains(.rustSettingsFixture) == true }
     var usesRustViewerFilesFixture: Bool { negotiated?.capabilities.contains(.rustViewerFilesFixture) == true }
+    var usesRustDashboardActionsFixture: Bool { negotiated?.capabilities.contains(.rustDashboardActionsFixture) == true }
 
     func exchange(_ bytes: Data) async -> Data? {
         guard !closed, let negotiated,
@@ -98,7 +100,7 @@ actor BackendXPCServiceConnection {
         var outcome: BackendXPCResult
         if request.version != negotiated.version {
             outcome = .failed(.incompatibleVersion)
-        } else if let capability = request.operation.capability, !negotiated.capabilities.contains(capability) {
+        } else if !request.operation.isAvailable(to: negotiated.capabilities) {
             outcome = .failed(.unavailable)
         } else {
             outcome = await dispatch(request, capabilities: negotiated.capabilities)
@@ -129,11 +131,12 @@ actor BackendXPCServiceConnection {
         if case .cancel(let id) = request.operation { transfers.cancel(id) }
         var outcome: BackendXPCResult
 #if RUST_BACKEND_BRIDGE
-        if !capabilities.intersection([.rustFixture, .rustDashboardFixture, .rustSettingsFixture, .rustViewerFilesFixture]).isEmpty {
+        if !capabilities.isDisjoint(with: BackendXPCCapability.rustFixtures.subtracting([.rustOAuthFixture])) {
             outcome = await state.dispatchRustFixture(
                 request, connection: id, dashboard: capabilities.contains(.rustDashboardFixture),
                 settings: capabilities.contains(.rustSettingsFixture),
-                viewerFiles: capabilities.contains(.rustViewerFilesFixture)
+                viewerFiles: capabilities.contains(.rustViewerFilesFixture),
+                dashboardActions: capabilities.contains(.rustDashboardActionsFixture)
             )
         } else {
             outcome = await state.dispatch(request, connection: id)

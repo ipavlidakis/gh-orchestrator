@@ -31,6 +31,7 @@ enum RustBackendFixtureApp {
         case "--expect-rust-dashboard-fixture-peer-denial": capability = .rustDashboardFixture
         case "--expect-rust-settings-fixture-peer-denial": capability = .rustSettingsFixture
         case "--expect-rust-viewer-files-fixture-peer-denial": capability = .rustViewerFilesFixture
+        case "--expect-rust-dashboard-actions-fixture-peer-denial": capability = .rustDashboardActionsFixture
         default:
             GHOrchestratorApp.main()
             return
