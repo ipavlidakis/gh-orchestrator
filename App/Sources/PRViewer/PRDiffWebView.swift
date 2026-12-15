@@ -80,7 +80,7 @@ struct PRDiffWebView: NSViewRepresentable {
 #endif
             let nonce = UUID().uuidString
             let document = html.replacingOccurrences(of: "__NONCE__", with: nonce)
-                .replacingOccurrences(of: "__SCRIPT__", with: script.replacingOccurrences(of: "</script", with: "<\\/script", options: .caseInsensitive))
+                .replacingOccurrences(of: "__SCRIPT__", with: script)
 #if BACKEND_NATIVE_PROBE
             model.firstPatchProbe?.record("patchWebSourcePrepared")
 #endif

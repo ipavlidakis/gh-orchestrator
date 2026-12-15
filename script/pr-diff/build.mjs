@@ -20,7 +20,7 @@ settings.plugins = [{ name: 'local-shiki', setup(builder) {
 } }];
 const worker = await build({ ...settings, entryPoints: ['node_modules/@pierre/diffs/dist/worker/worker.js'], write: false, legalComments: 'inline' });
 const renderer = await build({ ...settings, entryPoints: ['index.js'],
-  outfile: '../../App/Resources/PRDiff.js',
+  write: false,
   define: { ...settings.define, __DIFF_WORKER_SOURCE__: JSON.stringify(worker.outputFiles[0].text) },
 });
 const packages = new Set([...Object.keys(worker.metafile.inputs), ...Object.keys(renderer.metafile.inputs)]
@@ -33,5 +33,8 @@ for (const directory of [...packages].sort()) {
   const texts = await Promise.all(licenses.map(name => readFile(path.join(location, name), 'utf8')));
   notices.push(`${metadata.name}@${metadata.version} (${metadata.license ?? 'See license below'})\n${texts.join('\n')}`);
 }
+// AppKit embeds this output inside the renderer page's nonce-bearing script tag.
+const inlineScript = renderer.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
+await writeFile(path.join(root, '../../App/Resources/PRDiff.js'), inlineScript);
 await writeFile(path.join(root, '../../App/Resources/PRDiff-LICENSE.txt'), notices.join('\n\n--------------------\n\n'));
 console.log('Bundled @pierre/diffs 1.5.2 and one local highlighting worker.');
