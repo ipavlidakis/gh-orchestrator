@@ -3,10 +3,11 @@ import Foundation
 struct GitHubJSONDecoder: Sendable {
     func decode<Response: Decodable>(_ type: Response.Type, from payload: Data) throws -> Response {
         let decoder = JSONDecoder()
+        let dateParser = DateParser()
         decoder.dateDecodingStrategy = .custom { decoder in
             let container = try decoder.singleValueContainer()
             let value = try container.decode(String.self)
-            guard let date = date(from: value) else {
+            guard let date = dateParser.date(from: value) else {
                 throw DecodingError.dataCorruptedError(in: container, debugDescription: "Invalid ISO-8601 date: \(value)")
             }
             return date
@@ -19,14 +20,23 @@ struct GitHubJSONDecoder: Sendable {
         }
     }
 
-    private func date(from value: String) -> Date? {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = formatter.date(from: value) {
-            return date
+    // The strategy is @Sendable. The lock protects lazy initialization and all
+    // formatter access, while each response gets its own pair and lock.
+    private final class DateParser: @unchecked Sendable {
+        private let lock = NSLock()
+        private lazy var fractional = makeFormatter(options: [.withInternetDateTime, .withFractionalSeconds])
+        private lazy var wholeSeconds = makeFormatter(options: [.withInternetDateTime])
+
+        func date(from value: String) -> Date? {
+            lock.withLock {
+                fractional.date(from: value) ?? wholeSeconds.date(from: value)
+            }
         }
 
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter.date(from: value)
+        private func makeFormatter(options: ISO8601DateFormatter.Options) -> ISO8601DateFormatter {
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = options
+            return formatter
+        }
     }
 }

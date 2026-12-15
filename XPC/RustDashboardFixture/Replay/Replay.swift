@@ -1,11 +1,13 @@
 import Darwin
 import Foundation
 @_spi(DashboardInterop) @testable import GitHubCore
+import os
 import Testing
 
 @main
 enum DashboardReplay {
     private typealias Projection = RustDashboardFixture.Projection
+    private typealias SearchResult = PullRequestSearchResponseDTO.SearchResultDTO
 
     private struct Envelope: Decodable {
         let data: PullRequestSearchResponseDTO.SearchDataDTO
@@ -43,7 +45,9 @@ enum DashboardReplay {
             await Testing.__swiftPMEntryPoint() as Never
         }
 
-        let repetitions = CommandLine.arguments.dropFirst().first.flatMap(Int.init) ?? 12
+        let arguments = CommandLine.arguments.dropFirst()
+        let mode = arguments.first
+        let repetitions = (mode == "decode" ? arguments.dropFirst().first : mode).flatMap(Int.init) ?? 12
         precondition(repetitions > 0)
         let (fixture, bodies) = try DashboardParityFixture.load()
         let scenario = fixture.scenarios.first { $0.id == "observed-100-cold-warm" }!
@@ -52,6 +56,10 @@ enum DashboardReplay {
         precondition(payloads.map(\.count) == [24_929, 24_934])
         precondition(pages.map { $0.rows.count } == [50, 50])
         precondition(pages.map(\.hasNextPage) == [true, false])
+        if mode == "decode" {
+            try reportDecode(payloads, repetitions: repetitions)
+            return
+        }
 
         let expected = try swiftProjection(pages, identity: NSObject()).map(PageResult.init)
         let actual = try rustProjection(pages)
@@ -60,7 +68,7 @@ enum DashboardReplay {
         var phases = Phases()
         let instrumented = try timedRustProjection(pages, phases: &phases).map(PageResult.init)
         precondition(expected == instrumented)
-        if CommandLine.arguments.dropFirst().first == "heap" {
+        if mode == "heap" {
             try reportLiveHeap(pages)
             return
         }
@@ -113,7 +121,15 @@ enum DashboardReplay {
     // Decode the same success body and DTOs as GitHubCore. The replay has no GraphQL errors.
     @inline(never)
     private static func decode(_ data: Data) throws -> DashboardSearchPage {
-        let page = try GitHubJSONDecoder().decode(Envelope.self, from: data).data.search
+        try assemble(decodeSearch(data))
+    }
+
+    private static func decodeSearch(_ data: Data) throws -> SearchResult {
+        try GitHubJSONDecoder().decode(Envelope.self, from: data).data.search
+    }
+
+    @inline(never)
+    private static func assemble(_ page: SearchResult) -> DashboardSearchPage {
         let rows = page.nodes.map { node in
             DashboardSearchPage.Row(
                 node: node, repository: node?.repository.flatMap { GitHubRepository(rawValue: $0.nameWithOwner) },
@@ -124,6 +140,60 @@ enum DashboardReplay {
             rows: rows, issueCount: page.issueCount, hasNextPage: page.pageInfo.hasNextPage,
             endCursor: page.pageInfo.endCursor, hasOutOfBoundsDenial: false
         )
+    }
+
+    private static func reportDecode(_ payloads: [Data], repetitions: Int) throws {
+        let decoded = try payloads.map(decodeSearch)
+        // Collect exactly the date strings requested by the DTOs, including nested dates.
+        let dateStrings = OSAllocatedUnfairLock(initialState: [String]())
+        let collector = JSONDecoder()
+        collector.dateDecodingStrategy = .custom { decoder in
+            let value = try decoder.singleValueContainer().decode(String.self)
+            dateStrings.withLock { $0.append(value) }
+            return Date(timeIntervalSinceReferenceDate: 0)
+        }
+        for payload in payloads { _ = try collector.decode(Envelope.self, from: payload) }
+        let strings = dateStrings.withLock { $0 }
+        precondition(!strings.isEmpty)
+        let datePayload = try JSONEncoder().encode(strings)
+
+        // Retain the same typed decoding and string reads while bypassing ISO-8601 parsing.
+        func jsonControlDecoder() -> JSONDecoder {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .custom { decoder in
+                _ = try decoder.singleValueContainer().decode(String.self)
+                return Date(timeIntervalSinceReferenceDate: 0)
+            }
+            return decoder
+        }
+
+        let commonDecode = { try payloads.map(decode).reduce(0) { $0 + $1.rows.count } }
+        let typedDecode = { try payloads.map(decodeSearch).reduce(0) { $0 + $1.nodes.count } }
+        let jsonControl = {
+            try payloads.map { try jsonControlDecoder().decode(Envelope.self, from: $0).data.search }
+                .reduce(0) { $0 + $1.nodes.count }
+        }
+        let datesOnly = { try GitHubJSONDecoder().decode([Date].self, from: datePayload).count }
+        let datesControl = { try jsonControlDecoder().decode([Date].self, from: datePayload).count }
+        let assembly = { decoded.map(assemble).reduce(0) { $0 + $1.rows.count } }
+        let rowCounts = try [commonDecode(), typedDecode(), jsonControl()]
+        let dateCounts = try [datesOnly(), datesControl()]
+        precondition(rowCounts == [100, 100, 100])
+        precondition(dateCounts == [strings.count, strings.count])
+        precondition(assembly() == 100)
+
+        let stages: [(String, () throws -> Int)] = [
+            ("common_decode", commonDecode), ("typed_decode", typedDecode), ("typed_json_control", jsonControl),
+            ("date_array", datesOnly), ("date_array_json_control", datesControl), ("page_assembly", assembly)
+        ]
+        for _ in 0..<8 { for (_, operation) in stages { _ = try operation() } }
+        let fractionalCount = strings.count { $0.contains(".") }
+        print("fixture_rows=100 pages=2 bytes=49863 date_values=\(strings.count) fractional_values=\(fractionalCount)")
+        print("sample,stage,iterations,wall_ns,user_ns,system_ns,checksum")
+        for sample in 0..<repetitions {
+            let order = sample.isMultiple(of: 2) ? stages : Array(stages.reversed())
+            for (stage, operation) in order { try measure(sample, stage, 16, operation) }
+        }
     }
 
     // Use the ordinary Swift row mapper and deduplication, then emit the same selection shape.
