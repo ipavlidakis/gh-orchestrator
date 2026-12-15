@@ -431,6 +431,14 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - default controls: The independently built default fixture passed 14 hosted cases and 32 signing denials. The prior dashboard and viewer Actions details, both log origins, dashboard details, scheduler and viewer fresh reads passed. AI Butler run `other-e902fa6b8ae34c36` retains the commands, xcresults and loopback traces.
 - follow-up: Exercise a failed-jobs rerun issued by an original viewer Checks occurrence through the signed bridge, including an accepted confirmation and rejection after the occurrence is retired. Keep #103 open for this acceptance.
 
+### #103 Verify signed viewer-origin Actions writes
+
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
+- base: `bba518881d4437fb20e00244b09ad94d53db44dd`, tree `559a8d61f400caca9a00924c6c359f434a5a4a11`
+- scope: Add the viewer-origin acceptance to the shipped fixture. Use an original viewer Checks occurrence and its returned diagnostics selection for one failed-jobs POST. Confirm the accepted receipt without HTTP. Unbind the original occurrence and verify both a new write and confirmation are rejected without HTTP.
+- verification: Run the signed opt-in viewer arm with `GH_VERIFY_RUST_ACTIONS_WRITES_ORIGIN=viewer` and rerun the established dashboard arm with `GH_VERIFY_RUST_ACTIONS_WRITES_ORIGIN=dashboard` on the same hosted build.
+
 ### #85 Attribute shared dashboard response decoding
 
 - owner: `ipavlidakis-bot`

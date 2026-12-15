@@ -12,7 +12,8 @@ from rust_backend_actions_fixture import ACCESS_BYTES, HEAD
 
 CONTROL = "/actions-writes-fixture/"
 RUN = "/repos/fixture/project/actions/runs/99"
-JOB_POST = "/repos/fixture/project/actions/jobs/50/rerun"
+JOB_DETAILS = "/repos/fixture/project/actions/jobs/50"
+JOB_POST = JOB_DETAILS + "/rerun"
 FAILED_POST = RUN + "/rerun-failed-jobs"
 JOBS = RUN + "/attempts/3/jobs"
 ETAG = '"retry-fixture-v1"'
@@ -112,6 +113,9 @@ SCENARIOS = {
         Step("confirmation-throttled", "GET", RUN, status=429, response=packed({"message": "secondary rate limit"})),
     ),
     "swift-rollback": DISPLAY + PREFLIGHT + (permission(), CURRENT, JOB),
+    "viewer-origin": (Step("display-job", "GET", JOB_DETAILS, packed({
+        "id": 50, "run_id": 99, "run_attempt": 3, "head_sha": HEAD, "status": "completed", "conclusion": "failure",
+    })),) + DISPLAY + (permission(), CURRENT, FAILED),
 }
 
 
@@ -153,7 +157,7 @@ def respond(handler, body):
     if handler.path == "/graphql":
         if b"headRefOid repository { viewerPermission }" not in body:
             return False
-    elif handler.path != RUN and handler.path not in (JOB_POST, FAILED_POST) and not handler.path.startswith(RUN + "/attempts/"):
+    elif handler.path != RUN and handler.path not in (JOB_DETAILS, JOB_POST, FAILED_POST) and not handler.path.startswith(RUN + "/attempts/"):
         return False
     with server.lock:
         if server.actions_writes_scenario is None:
