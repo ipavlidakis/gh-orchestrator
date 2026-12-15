@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# != 3 || ! -f "$1" || ! -d "$2" ]]; then
+    printf 'Usage: %s <fixture.xctestrun> <derived-data-directory> <Developer ID identity>\n' "$0" >&2
+    exit 2
+fi
+: "${AGENT_RESULTS_DIR:?Source the project artifact environment first}"
+root="$(cd "$(dirname "$0")/.." && pwd -P)"
+test_run="$1"
+derived="$2"
+identity="$3"
+host="$(plutil -extract GHOrchestratorTests.TestHostPath raw "$test_run")"
+host="${host/#__TESTROOT__/$(cd "$(dirname "$test_run")" && pwd)}"
+[[ "$(plutil -extract GitHubOAuthClientID raw "$host/Contents/Info.plist")" == "" ]]
+codesign --verify --deep --strict "$host"
+
+umask 077
+run="$(mktemp -d "$AGENT_RESULTS_DIR/rust-bridge.XXXXXXXX")"
+printf 'Signed bridge evidence in %s\n' "$run"
+settings="$run/home/Library/Application Support/GHOrchestrator"
+mkdir -p "$settings" "$run/tmp"
+printf '%s\n' '{"automaticallyCheckForUpdates":false,"startAtLogin":false}' > "$settings/settings.json"
+
+python3 -B "$root/script/rust_backend_fixture_server.py" > "$run/server.url" 2> "$run/traffic.jsonl" &
+server_pid=$!
+trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true' EXIT
+for (( attempt = 0; attempt < 50; attempt++ )); do
+    [[ -s "$run/server.url" ]] && break
+    sleep 0.1
+done
+read -r endpoint < "$run/server.url"
+
+TEST_RUNNER_CFFIXED_USER_HOME="$run/home" TEST_RUNNER_TMPDIR="$run/tmp" \
+    TEST_RUNNER_GH_RUST_BACKEND_FIXTURE_URL="$endpoint" \
+    xcodebuild test-without-building -xctestrun "$test_run" -derivedDataPath "$derived" \
+    -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO -jobs 4 \
+    -only-testing:GHOrchestratorTests/BundledRustBackendFixtureTests \
+    -resultBundlePath "$run/round-trip.xcresult" 2>&1 | tee "$run/xcodebuild.log" | xcsift
+
+xcrun xcresulttool get test-results summary --path "$run/round-trip.xcresult" > "$run/summary.json"
+jq -e '.totalTestCount == 1 and .passedTests == 1' "$run/summary.json" >/dev/null
+
+app_binary=Contents/MacOS/GHOrchestrator
+helper=Contents/XPCServices/GHOrchestratorXPC.xpc
+app_id="$(plutil -extract CFBundleIdentifier raw "$host/Contents/Info.plist")"
+service_id="$(plutil -extract CFBundleIdentifier raw "$host/$helper/Contents/Info.plist")"
+for mode in client-id client-adhoc service-id service-adhoc; do
+    copy="$run/$mode/GHOrchestrator.app"
+    ditto "$host" "$copy"
+    case "$mode" in
+        client-id)
+            codesign --force --sign "$identity" --timestamp=none --options runtime \
+                --identifier "$app_id.FixtureMismatch" "$copy"
+            ;;
+        client-adhoc)
+            # Let this disposable negative specimen reach the peer gate with
+            # Xcode's signed package frameworks still embedded.
+            codesign --force --sign - --options 0 "$copy"
+            ;;
+        service-id)
+            codesign --force --sign "$identity" --timestamp=none --options runtime \
+                --identifier "$service_id.FixtureMismatch" "$copy/$helper"
+            ;;
+        service-adhoc)
+            codesign --force --sign - --options 0 "$copy/$helper"
+            ;;
+    esac
+    if [[ "$mode" == service-* ]]; then
+        codesign --force --sign "$identity" --timestamp=none --options runtime "$copy"
+    fi
+    codesign --verify --deep --strict "$copy"
+    CFFIXED_USER_HOME="$run/home" TMPDIR="$run/tmp" \
+        "$copy/$app_binary" --expect-rust-fixture-peer-denial | tee "$run/$mode.log"
+    grep -Fxq 'Signing specimen rejected before provisioning' "$run/$mode.log"
+done

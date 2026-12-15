@@ -11,7 +11,7 @@ struct BundledBackendXPCTests {
         let older = makeClient(identity: identity)
         let oldPeer = try await older.ready()
         #expect(oldPeer.version == 2)
-        #expect(oldPeer.capabilities == Set(BackendXPCCapability.allCases))
+        #expect(oldPeer.capabilities == BackendXPCCapability.ordinary)
         await #expect(throws: BackendXPCFailure.signedOut) {
             try await older.send(.subscribe(scope: .status, after: nil), on: oldPeer)
         }
@@ -168,6 +168,18 @@ struct BundledBackendXPCTests {
         await #expect(throws: (any Error).self) { try await client.ready() }
         await client.shutdown()
     }
+
+#if !RUST_BACKEND_BRIDGE_TESTS
+    @Test(.timeLimit(.minutes(1)))
+    func swiftOnlyHelperCannotSatisfyRustFixtureBeforeProvisioning() async throws {
+        let identity = try #require(XPCPeerIdentity())
+        let client = BackendXPCClient(requiredCapabilities: [.rustFixture]) { _, onLoss in
+            makeChannel(identity: identity, onLoss: onLoss)
+        }
+        await #expect(throws: BackendXPCFailure.unavailable) { try await client.ready() }
+        await client.shutdown()
+    }
+#endif
 
     private func makeClient(
         identity: XPCPeerIdentity, versions: BackendXPCVersionRange = .current

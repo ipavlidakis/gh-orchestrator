@@ -19,18 +19,21 @@ actor BackendXPCClient {
     private let factory: Factory
     private let versions: BackendXPCVersionRange
     private let capabilities: Set<BackendXPCCapability>
+    private let requiredCapabilities: Set<BackendXPCCapability>
     private var connection: Connection?
     private var observedGeneration: (incarnation: UUID, value: BackendXPCGeneration)?
     private var stopped = false
 
     init(
         versions: BackendXPCVersionRange = .current,
-        capabilities: Set<BackendXPCCapability> = Set(BackendXPCCapability.allCases),
+        capabilities: Set<BackendXPCCapability> = BackendXPCCapability.ordinary,
+        requiredCapabilities: Set<BackendXPCCapability> = [],
         factory: @escaping Factory
     ) {
         self.factory = factory
         self.versions = versions
-        self.capabilities = capabilities
+        self.capabilities = capabilities.union(requiredCapabilities)
+        self.requiredCapabilities = requiredCapabilities
     }
 
     deinit { connection?.channel.invalidate() }
@@ -64,7 +67,7 @@ actor BackendXPCClient {
                 nonce: UUID(), versions: versions, capabilities: capabilities.map(\.rawValue).sorted(),
                 publicKey: privateKey.publicKey.rawRepresentation
             )
-            let verification = Task {
+            let verification = Task { [requiredCapabilities] in
                 let encoded = try BackendXPCCodec.encode(hello, limit: BackendXPCCodec.maximumHelloBytes)
 #if BACKEND_NATIVE_PROBE
                 BackendNativeProbeEvents.ipc("appToService", "hello", encoded.count)
@@ -82,6 +85,7 @@ actor BackendXPCClient {
                 guard Set(reply.capabilities).isSubset(of: hello.capabilities), let publicKey = reply.publicKey else {
                     throw BackendXPCFailure.invalidMessage
                 }
+                guard requiredCapabilities.isSubset(of: enabled) else { throw BackendXPCFailure.unavailable }
                 return Verified(peer: BackendXPCPeer(
                     connectionID: id, incarnation: reply.incarnation, version: version, capabilities: enabled
                 ), seal: try BackendXPCSeal(
@@ -214,6 +218,8 @@ actor BackendXPCClient {
 
     private func validate(_ result: BackendXPCResult, for operation: BackendXPCOperation) throws {
         switch (operation, result) {
+        case (.rustFixtureRead, .rustFixtureRead(let data)) where data.count <= 256 * 1024: break
+        case (.rustFixtureAudit, .rustFixtureAudit): break
         case (.subscribe(let scope, _), .subscribed(let subscription)) where subscription.checkpoint.scope == scope: return
         case (.configure, .configured(let cursor)) where cursor.scope == .status: return
         case (.next, .delivery), (.refresh, .acknowledged), (.unsubscribe, .acknowledged), (.cancel, .acknowledged),

@@ -2,7 +2,7 @@ import AppKit
 import GHOrchestratorCore
 import SwiftUI
 
-#if !XPC_TRANSPORT_PROOF
+#if !XPC_TRANSPORT_PROOF && !RUST_BACKEND_FIXTURE_APP
 @main
 #endif
 struct GHOrchestratorApp: App {

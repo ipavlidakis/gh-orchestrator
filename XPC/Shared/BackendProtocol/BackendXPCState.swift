@@ -57,6 +57,11 @@ actor BackendXPCState {
     private var notificationGeneration: BackendXPCGeneration
     private var signedIn = false
     private let runtime: any BackendXPCFeatureRuntime
+#if RUST_BACKEND_BRIDGE
+    private var rustFixture: RustBackendFixture?
+    private var selectedRustFixture: Bool?
+    private var swiftFixtureEntries: UInt64 = 0
+#endif
     private let historyLimit: Int
     private var scopes: [BackendXPCScope: ScopeState] = [:]
     private var connections: [UUID: UInt64] = [:]
@@ -130,12 +135,31 @@ actor BackendXPCState {
                   guard let session else { return }
                   await self?.reject(BackendXPCSessionContext(session: session, account: account))
               }) else { return false }
+#if RUST_BACKEND_BRIDGE
+        let accepted = try? session.withCurrentFixtureSession(generation: account) { material in
+            let wantsRust = material.rustFixtureEndpoint != nil
+            guard selectedRustFixture == nil || selectedRustFixture == wantsRust else { return false }
+            if let endpoint = material.rustFixtureEndpoint {
+                guard rustFixture?.install(connection: connection, account: account, session: session, endpoint: endpoint) == true
+                else { return false }
+            }
+            selectedRustFixture = wantsRust
+            return true
+        }
+        guard accepted == true else {
+            session.invalidate()
+            return false
+        }
+#endif
         if let previous = installedConnection { detach(previous.id) }
         lastInstallation = sequence
         installedConnection = InstalledConnection(id: connection, credential: credential)
         rejectedAccount = nil
         let previous = generation.account
         replaceAccountGeneration(account: account, signedIn: true)
+#if RUST_BACKEND_BRIDGE
+        if selectedRustFixture == true { return (try? checkConnection(connection)) != nil }
+#endif
         if previous != account { await runtime.retireAccount(previous) }
         return (try? checkConnection(connection)) != nil
     }
@@ -145,6 +169,9 @@ actor BackendXPCState {
         if installedConnection?.id == connection {
             recordInterruptedDashboard(on: connection)
             installedConnection?.credential.session.invalidate()
+#if RUST_BACKEND_BRIDGE
+            rustFixture?.detach(connection: connection)
+#endif
             installedConnection = nil
             notificationRefresh?.cancel()
         }
@@ -282,6 +309,14 @@ actor BackendXPCState {
         guard let installedConnection, installedConnection.credential.session === credential.session,
               generation.account == credential.account else { return }
         rejectedAccount = credential.account
+#if RUST_BACKEND_BRIDGE
+        if selectedRustFixture == true {
+            rustFixture?.detach(connection: installedConnection.id, rejected: true)
+            detach(installedConnection.id)
+            replaceAccountGeneration(account: credential.account)
+            return
+        }
+#endif
         detach(installedConnection.id)
         replaceAccountGeneration(account: credential.account)
         await runtime.retireAccount(credential.account)
@@ -374,6 +409,12 @@ actor BackendXPCState {
     }
 
     func dispatch(_ request: BackendXPCRequest, connection: UUID) async -> BackendXPCResult {
+#if RUST_BACKEND_BRIDGE
+        if selectedRustFixture == true {
+            swiftFixtureEntries += 1
+            return .failed(.unavailable)
+        }
+#endif
         do {
             if case .retireAccount(let account) = request.operation {
                 // Sign-out has already closed the credential-bearing channel. A verified
@@ -418,17 +459,14 @@ actor BackendXPCState {
                     finishWaiting(subscription, failure: .cancelled)
                 } else {
                     // A cancel selector can reach this actor ahead of the task for its request.
-                    var pending = pendingCancellation[connection, default: []]
-                    if pending.count == 128 { pending.removeFirst() }
-                    pending.append(id)
-                    pendingCancellation[connection] = pending
+                    recordPendingCancellation(id, connection: connection)
                 }
                 return .acknowledged
             case .refresh(_, let expected, _), .read(_, let expected), .write(_, let expected):
                 guard expected == generation else { return .failed(.staleGeneration) }
                 guard signedIn else { return .failed(.signedOut) }
                 return try await perform(request, connection: connection, generation: expected)
-            case .retireAccount, .readTransferChunk:
+            case .retireAccount, .readTransferChunk, .rustFixtureRead, .rustFixtureAudit:
                 return .failed(.invalidMessage)
             }
         } catch let failure as BackendXPCFailure {
@@ -437,6 +475,67 @@ actor BackendXPCState {
             return .failed(.unavailable)
         }
     }
+
+#if RUST_BACKEND_BRIDGE
+    func prepareRustFixture() -> Bool {
+        guard selectedRustFixture != false else { return false }
+        if rustFixture == nil {
+            rustFixture = RustBackendFixture(
+                incarnation: incarnation,
+                onHTTP: { [weak self] attempt, connection, response in
+                    Task { await self?.rustFixtureHTTP(attempt, connection: connection, response: response) }
+                },
+                onWake: { [weak self] id in Task { await self?.rustFixtureWake(id) } }
+            )
+        }
+        return rustFixture?.isAvailable == true
+    }
+
+    private func rustFixtureHTTP(_ attempt: UInt64, connection: UUID, response: RustBackendHTTPFixture.Response) {
+        rustFixture?.completed(attempt: attempt, connection: connection, response: response)
+    }
+
+    private func rustFixtureWake(_ id: UUID) {
+        rustFixture?.wake(id)
+    }
+
+    func dispatchRustFixture(_ request: BackendXPCRequest, connection: UUID) async -> BackendXPCResult {
+        guard let sequence = connections[connection] else { return .failed(.disconnected) }
+        guard selectedRustFixture == true, let rustFixture else { return .failed(.signedOut) }
+        if case .retireAccount(let account) = request.operation {
+            if account == generation.account {
+                if let installedConnection { detach(installedConnection.id) }
+                lastInstallation = max(lastInstallation, sequence)
+                rustFixture.retire(account: account)
+                replaceAccountGeneration()
+            }
+            return .acknowledged
+        }
+        do { try checkConnection(connection) }
+        catch { return .failed(.signedOut) }
+        switch request.operation {
+        case .rustFixtureRead(let account):
+            guard account == generation.account, let installedConnection else { return .failed(.staleGeneration) }
+            let key = RequestKey(connection: connection, request: request.id)
+            guard !consumeCancellation(key) else { return .failed(.cancelled) }
+            let result = await withCheckedContinuation { reply in
+                rustFixture.submit(request: request.id, connection: connection, reply: reply)
+            }
+            if case .failed(.signedOut) = result { await reject(installedConnection.credential) }
+            return result
+        case .rustFixtureAudit(let account):
+            guard account == generation.account else { return .failed(.staleGeneration) }
+            return rustFixture.audit(swiftEntries: swiftFixtureEntries)
+        case .cancel(let request):
+            if !rustFixture.cancel(request: request, connection: connection) {
+                recordPendingCancellation(request, connection: connection)
+            }
+            return .acknowledged
+        default:
+            return .failed(.unavailable)
+        }
+    }
+#endif
 
     func checkConnection(_ connection: UUID) throws {
         guard connections[connection] != nil else { throw BackendXPCFailure.disconnected }
@@ -585,6 +684,13 @@ actor BackendXPCState {
             operation: .refresh(configuration.category, generation: expected)
         )
         _ = await dispatch(request, connection: installedConnection.id)
+    }
+
+    private func recordPendingCancellation(_ id: UUID, connection: UUID) {
+        var pending = pendingCancellation[connection, default: []]
+        if pending.count == 128 { pending.removeFirst() }
+        pending.append(id)
+        pendingCancellation[connection] = pending
     }
 
     private func consumeCancellation(_ key: RequestKey) -> Bool {

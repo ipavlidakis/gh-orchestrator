@@ -2,6 +2,9 @@ import Foundation
 
 enum BackendXPCCapability: String, Codable, Hashable, Sendable, CaseIterable {
     case scopedState, dashboard, pullRequests, actions, repositories, readTransfers, lifecycle
+    case rustFixture
+
+    static let ordinary = Set(allCases).subtracting([.rustFixture])
 }
 
 struct BackendXPCVersionRange: Codable, Equatable, Sendable {
@@ -50,6 +53,8 @@ enum BackendXPCOperation: Codable, Sendable {
     case unsubscribe(UUID)
     case cancel(UUID)
     case retireAccount(UUID)
+    case rustFixtureRead(account: UUID)
+    case rustFixtureAudit(account: UUID)
     case readTransferChunk(UUID, offset: Int)
     case refresh(BackendXPCDashboardCategory, generation: BackendXPCGeneration, afterMutation: Bool = false)
     case configure(BackendXPCConfigurationChange, generation: BackendXPCGeneration)
@@ -66,6 +71,7 @@ enum BackendXPCOperation: Codable, Sendable {
         case .readTransferChunk: .readTransfers
         case .configure: .lifecycle
         case .read, .write: .pullRequests
+        case .rustFixtureRead, .rustFixtureAudit: .rustFixture
         case .cancel: nil
         }
     }
@@ -89,6 +95,8 @@ enum BackendXPCOperation: Codable, Sendable {
         case .cancel: "cancel"
         case .retireAccount: "retireAccount"
         case .readTransferChunk: "readTransferChunk"
+        case .rustFixtureRead: "rustFixtureRead"
+        case .rustFixtureAudit: "rustFixtureAudit"
         case .refresh: "refresh"
         case .configure: "configure"
         case .read: "read"
@@ -127,10 +135,19 @@ enum BackendXPCResult: Codable, Equatable, Sendable {
     case read(BackendXPCReadResult, generation: BackendXPCGeneration)
     case written(BackendXPCWriteResult, generation: BackendXPCGeneration)
     case acknowledged
+    case rustFixtureRead(Data)
+    case rustFixtureAudit(BackendXPCRustFixtureAudit)
     case failed(BackendXPCFailure)
     case readTransfer(BackendXPCReadTransfer)
     case readTransferChunk(Data)
     case configured(BackendXPCCursor)
+}
+
+struct BackendXPCRustFixtureAudit: Codable, Equatable, Sendable {
+    let entered: UInt64
+    let attempts: UInt64
+    let terminal: UInt64
+    let swiftEntries: UInt64
 }
 
 enum BackendXPCCodec {

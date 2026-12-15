@@ -1,0 +1,160 @@
+use super::*;
+
+struct Fixture {
+    handle: *mut Bridge,
+    scope: Scope,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let id = |low| Id { high: 0, low };
+        let scope = Scope { runtime: id(1), account: id(2), lease: id(3) };
+        let handle = gh_bridge_create(1, size_of::<Command>() as u32, size_of::<Event>() as u32, scope.runtime);
+        assert!(!handle.is_null());
+        let fixture = Self { handle, scope };
+        assert_eq!(fixture.send(1, 0, 54321, &[], &[], 0), OK);
+        fixture
+    }
+
+    fn send(&self, tag: u32, token: u64, code: u32, headers: &[u8], body: &[u8], time: u64) -> u32 {
+        self.send_scoped(self.scope, tag, token, code, headers, body, time)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn send_scoped(&self, scope: Scope, tag: u32, token: u64, code: u32, headers: &[u8], body: &[u8], time: u64) -> u32 {
+        let bytes = |data: &[u8]| Bytes { bytes: data.as_ptr(), count: data.len() as u32 };
+        let command = Command {
+            scope, tag, token, code, instant_ms: time, unix_ms: 10_000_000 + time,
+            headers: bytes(headers), body: bytes(body),
+        };
+        unsafe { gh_bridge_apply(self.handle, &command) }
+    }
+
+    fn next(&self) -> Option<(Event, Vec<u8>)> {
+        let mut event = Event::default();
+        let initial = unsafe { gh_bridge_next(self.handle, &mut event, std::ptr::null_mut(), 0) };
+        match initial {
+            EMPTY => None,
+            OK => Some((event, Vec::new())),
+            SMALL => {
+                let mut payload = vec![0; event.count as usize];
+                assert_eq!(
+                    unsafe { gh_bridge_next(self.handle, &mut event, payload.as_mut_ptr(), payload.len() as u32) },
+                    OK
+                );
+                Some((event, payload))
+            }
+            status => panic!("unexpected status {status}"),
+        }
+    }
+
+    fn state(&self) -> State {
+        let mut state = State::default();
+        assert_eq!(unsafe { gh_bridge_state(self.handle, &mut state) }, OK);
+        state
+    }
+
+    fn start(&self, operation: u64) -> Event {
+        assert_eq!(self.send(5, operation, 0, &[], &[], 0), OK);
+        let (event, payload) = self.next().unwrap();
+        assert_eq!(event.tag, 1);
+        assert_eq!(&payload[..event.value as usize], b"/user");
+        assert!(self.next().is_none());
+        event
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        unsafe { gh_bridge_destroy(self.handle) };
+    }
+}
+
+#[test]
+fn detached_and_duplicate_completions_cannot_replace_the_representation() {
+    let mut fixture = Fixture::new();
+    let first = fixture.start(1);
+    assert_eq!(fixture.send(7, first.token, 200, b"etag:one\n", b"original", 2), OK);
+    assert_eq!(fixture.next().unwrap().1, b"original");
+    assert_eq!(fixture.send(7, first.token, 200, b"etag:stale\n", b"wrong", 3), STALE);
+    let retired = fixture.start(2);
+    assert_eq!(fixture.send(2, 0, 0, &[], &[], 4), OK);
+    assert_eq!(fixture.next().unwrap().0.tag, 2);
+    assert_eq!(fixture.next().unwrap().0.code, 1);
+    assert_eq!(fixture.send(7, retired.token, 200, b"etag:stale\n", b"wrong", 5), STALE);
+    let old = fixture.scope;
+    fixture.scope.lease.low += 1;
+    assert_eq!(fixture.send(1, 0, 54321, &[], &[], 6), OK);
+    assert_eq!(fixture.send_scoped(old, 3, 0, 0, &[], &[], 6), STALE);
+    assert_eq!(fixture.send_scoped(old, 7, retired.token, 304, &[], &[], 6), STALE);
+    assert_eq!(fixture.send(5, 3, 0, &[], &[], 6), OK);
+    let (fresh, bytes) = fixture.next().unwrap();
+    assert_eq!(fresh.code, 1);
+    assert_eq!(bytes, b"/userone");
+    assert_eq!(fixture.send(7, fresh.token, 304, &[], &[], 7), OK);
+    assert_eq!(fixture.next().unwrap().1, b"original");
+    assert_eq!(fixture.state().terminal, 3);
+}
+
+#[test]
+fn saturated_subscribers_have_terminal_capacity_and_cancel_only_the_last_effect() {
+    let fixture = Fixture::new();
+    let attempt = fixture.start(1);
+    for token in 2..=MAX_PENDING as u64 {
+        assert_eq!(fixture.send(5, token, 0, &[], &[], 0), OK);
+        assert!(fixture.next().is_none());
+    }
+    assert_eq!(fixture.send(5, 17, 0, &[], &[], 0), FULL);
+    assert_eq!(fixture.send(6, 1, 0, &[], &[], 0), OK);
+    assert_eq!(fixture.next().unwrap().0.tag, 3);
+    assert!(fixture.next().is_none());
+    assert_eq!(fixture.send(9, 0, 0, &[], &[], 1), OK);
+    let cancel = fixture.next().unwrap().0;
+    assert_eq!((cancel.tag, cancel.token), (2, attempt.token));
+    let mut completed: Vec<_> = (1..MAX_PENDING).map(|_| fixture.next().unwrap().0.token).collect();
+    completed.sort_unstable();
+    assert_eq!(completed, (2..=MAX_PENDING as u64).collect::<Vec<_>>());
+    assert!(fixture.next().is_none());
+    let state = fixture.state();
+    assert_eq!((state.entered, state.attempts, state.terminal), (16, 1, 16));
+}
+
+#[test]
+fn bounded_raw_ingress_and_buffer_retry_leave_pending_work_intact() {
+    let fixture = Fixture::new();
+    let attempt = fixture.start(1);
+    assert_eq!(fixture.send(7, attempt.token, 200, &[], &vec![0; MAX_BODY + 1], 0), INVALID);
+    assert_eq!(fixture.send(7, attempt.token, 200, b"not-a-header", &[], 0), INVALID);
+    assert_eq!(fixture.send(7, attempt.token, 200, b"etag:tag\n", &vec![42; MAX_BODY], 0), OK);
+    let (result, payload) = fixture.next().unwrap();
+    assert_eq!(result.token, 1);
+    assert_eq!(payload, vec![42; MAX_BODY]);
+}
+
+#[test]
+fn rust_controls_retry_and_signed_out_retirement() {
+    let fixture = Fixture::new();
+    let first = fixture.start(1);
+    assert_eq!(fixture.send(7, first.token, 429, b"retry-after:1\n", &[], 0), OK);
+    assert!(fixture.next().is_none());
+    assert_eq!(fixture.state().wake_ms, 1000);
+    assert_eq!(fixture.send(8, 0, 0, &[], &[], 999), OK);
+    assert!(fixture.next().is_none());
+    assert_eq!(fixture.send(8, 0, 0, &[], &[], 1000), OK);
+    let retry = fixture.next().unwrap().0;
+    assert_ne!(first.token, retry.token);
+    assert_eq!(fixture.send(7, retry.token, 401, &[], &[], 1000), OK);
+    assert_eq!(fixture.next().unwrap().0.code, 3);
+    assert_eq!(fixture.send(5, 2, 0, &[], &[], 1000), STALE);
+    assert_eq!(fixture.send(1, 0, 54321, &[], &[], 1000), STALE);
+}
+
+#[test]
+fn unwind_is_fenced_and_poisoned_runtime_never_drains() {
+    let fixture = Fixture::new();
+    let _ = fixture.start(1);
+    assert_eq!(fixture.send(10, 0, 0, &[], &[], 0), FATAL);
+    let mut event = Event::default();
+    assert_eq!(unsafe { gh_bridge_next(fixture.handle, &mut event, std::ptr::null_mut(), 0) }, FATAL);
+    assert_eq!(fixture.send(6, 1, 0, &[], &[], 0), FATAL);
+}
