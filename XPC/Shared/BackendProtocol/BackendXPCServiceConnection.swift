@@ -68,14 +68,15 @@ actor BackendXPCServiceConnection {
                     dashboard: fixture == .rustDashboardFixture, settings: fixture == .rustSettingsFixture,
                     viewerFiles: fixture == .rustViewerFilesFixture, dashboardActions: fixture == .rustDashboardActionsFixture,
                     viewerActions: fixture == .rustViewerActionsFixture,
-                    viewerConversation: fixture == .rustViewerConversationFixture
+                    viewerConversation: fixture == .rustViewerConversationFixture,
+                    scheduler: fixture == .rustSchedulerFixture
                   ) {
             enabled = requested.intersection([fixture, .scopedState])
             if fixture == .rustSettingsFixture { enabled.formUnion(requested.intersection([.repositories])) }
         }
         if !enabled.isDisjoint(with: [
             .rustDashboardFixture, .rustViewerFilesFixture, .rustDashboardActionsFixture, .rustViewerActionsFixture,
-            .rustViewerConversationFixture
+            .rustViewerConversationFixture, .rustSchedulerFixture
         ]) {
             enabled.formUnion(requested.intersection([.dashboard, .lifecycle]))
         }
@@ -111,6 +112,7 @@ actor BackendXPCServiceConnection {
     var usesRustSettingsFixture: Bool { negotiated?.capabilities.contains(.rustSettingsFixture) == true }
     var usesRustViewerFilesFixture: Bool { negotiated?.capabilities.contains(.rustViewerFilesFixture) == true }
     var usesRustDashboardActionsFixture: Bool { negotiated?.capabilities.contains(.rustDashboardActionsFixture) == true }
+    var usesRustSchedulerFixture: Bool { negotiated?.capabilities.contains(.rustSchedulerFixture) == true }
     var usesRustDashboardDetailsFixture: Bool { negotiated?.capabilities.contains(.rustDashboardDetailsFixture) == true }
     var usesRustViewerActionsFixture: Bool { negotiated?.capabilities.contains(.rustViewerActionsFixture) == true }
     var usesRustViewerConversationFixture: Bool { negotiated?.capabilities.contains(.rustViewerConversationFixture) == true }
@@ -162,7 +164,8 @@ actor BackendXPCServiceConnection {
                 viewerActions: capabilities.contains(.rustViewerActionsFixture),
                 actionsLogs: capabilities.contains(.rustActionsLogPreviewFixture),
                 viewerConversation: capabilities.contains(.rustViewerConversationFixture),
-                dashboardDetails: capabilities.contains(.rustDashboardDetailsFixture)
+                dashboardDetails: capabilities.contains(.rustDashboardDetailsFixture),
+                scheduler: capabilities.contains(.rustSchedulerFixture)
             )
         } else {
             outcome = await state.dispatch(request, connection: id)

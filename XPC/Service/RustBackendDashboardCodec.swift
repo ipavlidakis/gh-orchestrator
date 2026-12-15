@@ -106,7 +106,7 @@ enum RustBackendDashboardCodec {
         }
     }
 
-    private static func category(_ value: BackendXPCDashboardCategory) -> UInt8 {
+    static func category(_ value: BackendXPCDashboardCategory) -> UInt8 {
         switch value {
         case .authored: 0
         case .reviewRequested: 1

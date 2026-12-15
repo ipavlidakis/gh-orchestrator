@@ -130,7 +130,7 @@ impl Bridge {
 pub(super) struct Input<'a>(pub(super) &'a [u8]);
 
 impl<'a> Input<'a> {
-    fn read<const N: usize>(&mut self) -> Option<[u8; N]> {
+    pub(super) fn read<const N: usize>(&mut self) -> Option<[u8; N]> {
         let (prefix, rest) = self.0.split_at_checked(N)?;
         self.0 = rest;
         prefix.try_into().ok()
@@ -159,7 +159,7 @@ impl<'a> Input<'a> {
         })
     }
 
-    fn category(&mut self) -> Option<DashboardCategory> {
+    pub(super) fn category(&mut self) -> Option<DashboardCategory> {
         match self.byte()? {
             0 => Some(DashboardCategory::Authored),
             1 => Some(DashboardCategory::ReviewRequested),
@@ -203,7 +203,7 @@ impl<'a> Input<'a> {
     }
 }
 
-fn encode_snapshot(snapshot: &DashboardSnapshot, output: &mut Vec<u8>) -> Option<()> {
+pub(super) fn encode_snapshot(snapshot: &DashboardSnapshot, output: &mut Vec<u8>) -> Option<()> {
     output.extend(u16::try_from(snapshot.rows.len()).ok()?.to_be_bytes());
     output.extend(u16::try_from(snapshot.warnings.len()).ok()?.to_be_bytes());
     for row in &snapshot.rows {

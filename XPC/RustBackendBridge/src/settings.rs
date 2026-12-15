@@ -223,6 +223,10 @@ pub(super) struct Platform {
 }
 
 impl Platform {
+    pub(super) fn scheduler_name(&self, value: &str) -> String {
+        self.text(9, value).unwrap_or_default()
+    }
+
     pub(super) fn dashboard_url_parts(&self, value: &str) -> Option<DetailUrlParts> {
         let bytes = self.text(8, value)?;
         let parts = parse(bytes.as_bytes(), MAX_BODY).ok()?;

@@ -11,6 +11,7 @@ import rust_backend_actions_fixture as actions
 import rust_backend_actions_log_fixture as actions_log
 import rust_backend_dashboard_fixture as dashboard
 import rust_backend_dashboard_details_fixture as dashboard_details
+import rust_backend_scheduler_fixture as scheduler
 import rust_backend_settings_fixture as settings
 import rust_backend_viewer_fixture as viewer
 import rust_backend_viewer_actions_fixture as viewer_actions
@@ -44,6 +45,8 @@ class FixtureServer(ThreadingHTTPServer):
         self.dashboard_mode = "normal"
         self.dashboard_bulk_pages = 0
         self.dashboard_gate = None
+        self.scheduler = None
+        self.scheduler_traces = {}
         settings.configure(self)
         viewer.configure(self)
         actions.configure(self)
@@ -55,6 +58,8 @@ class FixtureServer(ThreadingHTTPServer):
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
+        if scheduler.control(self, Gate) or scheduler.respond(self, b""):
+            return
         if dashboard_details.control(self, Gate) or dashboard_details.respond(self, b""):
             return
         if actions_log.handles(self.path):
@@ -136,6 +141,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(400)
             return
         body = self.rfile.read(int(length))
+        if scheduler.respond(self, body):
+            return
         if self.path == "/graphql":
             if dashboard_details.respond(self, body):
                 return

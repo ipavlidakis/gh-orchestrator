@@ -61,15 +61,17 @@ actor BackendXPCState {
     private var signedIn = false
     private let runtime: any BackendXPCFeatureRuntime
 #if RUST_BACKEND_BRIDGE
-    private enum FixtureMode { case swift, user, dashboard, settings, viewerFiles, dashboardActions, viewerActions, viewerConversation }
+    private enum FixtureMode { case swift, user, dashboard, settings, viewerFiles, dashboardActions, viewerActions, viewerConversation, scheduler }
     private var rustFixture: RustBackendFixture?
     private var rustOAuthPeer: (id: UUID, session: XPCServiceSession)?
     private var fixtureMode: FixtureMode?
     private var usesRustFixture: Bool {
         fixtureMode == .user || fixtureMode == .dashboard || fixtureMode == .settings || fixtureMode == .viewerFiles
             || fixtureMode == .dashboardActions || fixtureMode == .viewerActions || fixtureMode == .viewerConversation
+            || fixtureMode == .scheduler
     }
     private var swiftFixtureEntries: UInt64 = 0
+    private var swiftScheduleTimers: UInt64 = 0
     private struct RustDashboardWork: Equatable {
         let key: RequestKey
         let generation: BackendXPCGeneration
@@ -105,6 +107,13 @@ actor BackendXPCState {
     private var rejectedAccount: UUID?
     private var notificationRefresh: Task<Void, Never>?
     private let sleep: @Sendable (Schedule, Duration) async throws -> Void
+#if RUST_BACKEND_FIXTURE_APP
+    var schedulerReferenceIdle: Bool { refreshing.isEmpty && notificationRefresh == nil }
+    var schedulerReferenceNotificationWaiting: Bool {
+        waiters.keys.contains { subscriptions[$0]?.scope == .notifications }
+    }
+#endif
+
 #if DEBUG
     private var dashboardReadGate: (@Sendable () async -> Void)?
 
@@ -149,7 +158,8 @@ actor BackendXPCState {
     func install(
         _ installation: XPCSessionMaterial.Installation, on session: XPCServiceSession, connection: UUID,
         dashboard: Bool = false, settings: Bool = false, viewerFiles: Bool = false, dashboardActions: Bool = false,
-        viewerActions: Bool = false, actionsLogs: Bool = false, viewerConversation: Bool = false, dashboardDetails: Bool = false
+        viewerActions: Bool = false, actionsLogs: Bool = false, viewerConversation: Bool = false, dashboardDetails: Bool = false,
+        scheduler: Bool = false
     ) async -> Bool {
         let account = installation.generation
         let credential = BackendXPCSessionContext(session: session, account: account)
@@ -162,7 +172,7 @@ actor BackendXPCState {
 #if RUST_BACKEND_BRIDGE
         let selected = rustFixtureMode(dashboard: dashboard, settings: settings, viewerFiles: viewerFiles,
                                        dashboardActions: dashboardActions, viewerActions: viewerActions,
-                                       viewerConversation: viewerConversation)
+                                       viewerConversation: viewerConversation, scheduler: scheduler)
         let accepted = try? session.withCurrentFixtureSession(generation: account) { material in
             let mode: FixtureMode = material.rustFixtureEndpoint == nil ? .swift : selected
             guard (selected == .user || mode == selected), fixtureMode == nil || fixtureMode == mode else { return false }
@@ -171,7 +181,7 @@ actor BackendXPCState {
                     connection: connection, account: account, session: session, endpoint: endpoint,
                     dashboard: dashboard || viewerFiles, settings: settings, viewerFiles: viewerFiles,
                     dashboardActions: dashboardActions, viewerActions: viewerActions, actionsLogs: actionsLogs,
-                    viewerConversation: viewerConversation, dashboardDetails: dashboardDetails
+                    viewerConversation: viewerConversation, dashboardDetails: dashboardDetails, scheduler: scheduler
                 ) == true
                 else { return false }
             }
@@ -419,6 +429,14 @@ actor BackendXPCState {
         guard subscriptions.count < 256 else { throw BackendXPCFailure.capacityExceeded }
         let id = key.request
         guard subscriptions[id] == nil else { throw BackendXPCFailure.alreadySubmitted }
+#if RUST_BACKEND_BRIDGE
+        if fixtureMode == .scheduler, let configuration,
+           scope == .dashboard(configuration.category) || scope == .notifications {
+            let (checkpoint, batch) = try schedulerDelivery(scope, after: after, connection: key.connection)
+            subscriptions[id] = Subscriber(connection: key.connection, scope: scope)
+            return .init(id: id, checkpoint: checkpoint, delivery: batch)
+        }
+#endif
         let state = scopeState(scope)
         let checkpoint = cursor(scope, state.revision)
         subscriptions[id] = Subscriber(connection: key.connection, scope: scope)
@@ -513,7 +531,8 @@ actor BackendXPCState {
                 guard expected == generation else { return .failed(.staleGeneration) }
                 guard signedIn else { return .failed(.signedOut) }
                 return try await perform(request, connection: connection, generation: expected)
-            case .retireAccount, .readTransferChunk, .rustFixtureRead, .rustFixtureAudit, .rustOAuth, .rustDashboard, .rustSettingsAudit, .rustViewerFiles:
+            case .retireAccount, .readTransferChunk, .rustFixtureRead, .rustFixtureAudit, .rustOAuth, .rustDashboard,
+                 .rustSettingsAudit, .rustViewerFiles, .rustSchedulerClock:
                 return .failed(.invalidMessage)
             }
         } catch let failure as BackendXPCFailure {
@@ -532,8 +551,10 @@ actor BackendXPCState {
     }
 
     private func rustFixtureMode(
-        dashboard: Bool, settings: Bool, viewerFiles: Bool, dashboardActions: Bool, viewerActions: Bool, viewerConversation: Bool
+        dashboard: Bool, settings: Bool, viewerFiles: Bool, dashboardActions: Bool, viewerActions: Bool, viewerConversation: Bool,
+        scheduler: Bool
     ) -> FixtureMode {
+        if scheduler { return .scheduler }
         if viewerConversation { return .viewerConversation }
         if viewerActions { return .viewerActions }
         if dashboardActions { return .dashboardActions }
@@ -544,12 +565,12 @@ actor BackendXPCState {
 
     func prepareRustFixture(
         dashboard: Bool, settings: Bool = false, viewerFiles: Bool = false, dashboardActions: Bool = false,
-        viewerActions: Bool = false, viewerConversation: Bool = false
+        viewerActions: Bool = false, viewerConversation: Bool = false, scheduler: Bool = false
     ) -> Bool {
         let selected = rustFixtureMode(dashboard: dashboard, settings: settings, viewerFiles: viewerFiles,
                                        dashboardActions: dashboardActions, viewerActions: viewerActions,
-                                       viewerConversation: viewerConversation)
-        if (dashboardActions || viewerActions || viewerConversation) && !requiresSessionInstallation { return false }
+                                       viewerConversation: viewerConversation, scheduler: scheduler)
+        if (dashboardActions || viewerActions || viewerConversation || scheduler) && !requiresSessionInstallation { return false }
         guard fixtureMode == nil || fixtureMode == selected else { return false }
         if rustFixture == nil {
             rustFixture = RustBackendFixture(
@@ -565,6 +586,7 @@ actor BackendXPCState {
 
     private func rustFixtureHTTP(_ attempt: UInt64, connection: UUID, response: RustBackendHTTPFixture.Response) {
         rustFixture?.completed(attempt: attempt, connection: connection, response: response)
+        if fixtureMode == .scheduler, installedConnection?.id == connection { finishSchedulerWaiters(connection) }
     }
 
     private func rustFixtureWake(_ id: UUID) {
@@ -574,15 +596,16 @@ actor BackendXPCState {
     func dispatchRustFixture(
         _ request: BackendXPCRequest, connection: UUID, dashboard: Bool, settings: Bool = false,
         viewerFiles: Bool = false, dashboardActions: Bool = false, viewerActions: Bool = false, actionsLogs: Bool = false,
-        viewerConversation: Bool = false, dashboardDetails: Bool = false
+        viewerConversation: Bool = false, dashboardDetails: Bool = false,
+        scheduler: Bool = false
     ) async -> BackendXPCResult {
         guard let sequence = connections[connection] else { return .failed(.disconnected) }
         let selected = rustFixtureMode(dashboard: dashboard, settings: settings, viewerFiles: viewerFiles,
                                        dashboardActions: dashboardActions, viewerActions: viewerActions,
-                                       viewerConversation: viewerConversation)
+                                       viewerConversation: viewerConversation, scheduler: scheduler)
         guard fixtureMode == selected, let rustFixture else { return .failed(.signedOut) }
         let viewerFixture = viewerFiles || viewerActions || viewerConversation
-        let usesDashboardLifecycle = dashboard || dashboardActions || viewerFixture
+        let usesDashboardLifecycle = dashboard || dashboardActions || viewerFixture || scheduler
         if case .retireAccount(let account) = request.operation {
             if account == generation.account {
                 if let installedConnection { detach(installedConnection.id) }
@@ -678,11 +701,141 @@ actor BackendXPCState {
                 }
             }
             return .acknowledged
+        case .rustSchedulerClock where scheduler:
+            return await dispatchRustScheduler(request, connection: connection)
         case .configure, .refresh, .subscribe, .next, .unsubscribe:
+            if scheduler { return await dispatchRustScheduler(request, connection: connection) }
             guard usesDashboardLifecycle else { return .failed(.unavailable) }
             return await dispatchRustDashboardLifecycle(request, connection: connection)
         default:
             return .failed(.unavailable)
+        }
+    }
+
+    private func dispatchRustScheduler(_ request: BackendXPCRequest, connection: UUID) async -> BackendXPCResult {
+        guard let rustFixture else { return .failed(.unavailable) }
+        let key = RequestKey(connection: connection, request: request.id)
+        do {
+            switch request.operation {
+            case .configure(let requested, let expected):
+                guard expected == generation else { throw BackendXPCFailure.staleGeneration }
+                let change = configured.flatMap { $0.id == requested.id ? $0 : nil } ?? requested
+                var dashboard = generation
+                var notifications = notificationGeneration
+                let previous = configured
+                if previous?.id != change.id {
+                    if previous?.dashboardScope != change.dashboardScope
+                        || previous.map({ change.configuration.changesDashboardListing(from: $0.configuration) }) == true {
+                        dashboard.configuration = change.dashboardScope
+                        dashboard.epoch += 1
+                    }
+                    if previous?.notificationScope != change.notificationScope
+                        || previous.map({ change.configuration.changesNotifications(from: $0.configuration) }) == true {
+                        notifications.configuration = change.notificationScope
+                        notifications.epoch += 1
+                    }
+                }
+                let body = try RustBackendSchedulerCodec.configuration(change, dashboard: dashboard, notifications: notifications)
+                _ = try rustFixture.schedulerRequest(GH_BRIDGE_SCHEDULER_CONFIGURE, connection: connection, body: body)
+                let dashboardChanged = dashboard != generation
+                let notificationsChanged = notifications != notificationGeneration
+                generation = dashboard
+                notificationGeneration = notifications
+                configured = change
+                if dashboardChanged { resetFeatures(retaining: scopeState(.diagnostics).snapshot) }
+                if notificationsChanged { resetNotifications() }
+                finishSchedulerWaiters(connection)
+                return .configured(cursor(.status, scopeState(.status).revision))
+            case .refresh(let category, let expected, let afterMutation):
+                guard expected == generation else { throw BackendXPCFailure.staleGeneration }
+                guard category == configuration?.category else { throw BackendXPCFailure.unavailable }
+                guard !consumeCancellation(key) else { throw BackendXPCFailure.cancelled }
+                let result = await withCheckedContinuation { reply in
+                    rustFixture.schedulerRefresh(
+                        request: request.id, connection: connection, generation: expected, afterMutation: afterMutation, reply: reply
+                    )
+                    finishSchedulerWaiters(connection)
+                }
+                guard expected == generation else { throw BackendXPCFailure.staleGeneration }
+                return result
+            case .subscribe(let scope, let after):
+                switch scope {
+                case .dashboard, .notifications, .status:
+                    return .subscribed(try subscribe(scope, after: after, key: key))
+                default: throw BackendXPCFailure.unavailable
+                }
+            case .next(let id, let after, let wait):
+                guard let subscriber = subscriptions[id], subscriber.connection == connection else {
+                    throw BackendXPCFailure.expiredReference
+                }
+                let (_, batch) = try schedulerDelivery(subscriber.scope, after: after, connection: connection)
+                guard wait, batch == .events([]) else { return .delivery(batch) }
+                return await waitForUpdate(id, after: after, key: key)
+            case .unsubscribe(let id):
+                if subscriptions[id]?.connection == connection {
+                    subscriptions.removeValue(forKey: id)
+                    finishWaiting(id, failure: .cancelled)
+                }
+                return .acknowledged
+            case .rustSchedulerClock(let account, let milliseconds):
+                guard account == generation.account else { throw BackendXPCFailure.staleGeneration }
+                if let milliseconds {
+                    try rustFixture.schedulerWake(connection: connection, milliseconds: milliseconds)
+                    finishSchedulerWaiters(connection)
+                }
+                guard case .rustFixtureAudit(let audit) = rustFixture.audit(swiftEntries: swiftFixtureEntries) else {
+                    throw BackendXPCFailure.unavailable
+                }
+                return .rustSchedulerAudit(.init(
+                    attempts: audit.attempts, swiftEntries: audit.swiftEntries,
+                    swiftTimers: swiftScheduleTimers + rustFixture.timersCreated, pendingHTTP: rustFixture.schedulerPendingHTTP,
+                    notificationWaiting: waiters.keys.contains { subscriptions[$0]?.scope == .notifications }
+                ))
+            default:
+                throw BackendXPCFailure.unavailable
+            }
+        } catch {
+            return .failed(error as? BackendXPCFailure ?? .unavailable)
+        }
+    }
+
+    private func schedulerDelivery(
+        _ scope: BackendXPCScope, after: BackendXPCCursor?, connection: UUID
+    ) throws -> (BackendXPCCursor, BackendXPCDelivery) {
+        guard let rustFixture, let configuration else {
+            return (cursor(scope, scopeState(scope).revision), delivery(scope, after: after))
+        }
+        switch scope {
+        case .dashboard(let category) where category == configuration.category:
+            let bytes = try rustFixture.schedulerRequest(GH_BRIDGE_SCHEDULER_DASHBOARD, connection: connection)
+            let current = try RustBackendSchedulerCodec.dashboard(
+                bytes, incarnation: incarnation, generation: generation, category: category,
+                milliseconds: rustFixture.schedulerMilliseconds
+            )
+            return (current.cursor, after == current.cursor ? .events([]) : .snapshot(current))
+        case .notifications:
+            let bytes = try rustFixture.schedulerRequest(
+                GH_BRIDGE_SCHEDULER_NOTIFICATIONS, connection: connection, body: RustBackendSchedulerCodec.after(after)
+            )
+            return try RustBackendSchedulerCodec.notifications(bytes)
+        default:
+            return (cursor(scope, scopeState(scope).revision), delivery(scope, after: after))
+        }
+    }
+
+    private func finishSchedulerWaiters(_ connection: UUID) {
+        for id in Array(waiters.keys) {
+            guard let subscriber = subscriptions[id], subscriber.connection == connection,
+                  let waiter = waiters[id] else { continue }
+            do {
+                let (_, batch) = try schedulerDelivery(subscriber.scope, after: waiter.after, connection: connection)
+                if batch != .events([]) {
+                    waiters.removeValue(forKey: id)
+                    waiter.continuation.resume(returning: .delivery(batch))
+                }
+            } catch {
+                finishWaiting(id, failure: error as? BackendXPCFailure ?? .unavailable)
+            }
         }
     }
 
@@ -1057,6 +1210,9 @@ actor BackendXPCState {
     }
 
     private func timer(_ schedule: Schedule, interval: Int, generation expected: BackendXPCGeneration) -> Task<Void, Never> {
+#if RUST_BACKEND_BRIDGE
+        swiftScheduleTimers += 1
+#endif
         tick(schedule, generation: expected)
         return Task { [weak self, sleep] in
             while !Task.isCancelled {
@@ -1150,6 +1306,18 @@ actor BackendXPCState {
         if let failure {
             waiter.continuation.resume(returning: .failed(failure))
         } else if let subscriber = subscriptions[id] {
+#if RUST_BACKEND_BRIDGE
+            if fixtureMode == .scheduler, let configuration,
+               subscriber.scope == .notifications || subscriber.scope == .dashboard(configuration.category) {
+                do {
+                    let (_, batch) = try schedulerDelivery(subscriber.scope, after: waiter.after, connection: subscriber.connection)
+                    waiter.continuation.resume(returning: .delivery(batch))
+                } catch {
+                    waiter.continuation.resume(returning: .failed(error as? BackendXPCFailure ?? .unavailable))
+                }
+                return
+            }
+#endif
             waiter.continuation.resume(returning: .delivery(delivery(subscriber.scope, after: waiter.after)))
         } else {
             waiter.continuation.resume(returning: .failed(.expiredReference))
