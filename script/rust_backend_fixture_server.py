@@ -34,7 +34,7 @@ class Gate:
 
 
 class FixtureServer(ThreadingHTTPServer):
-    def __init__(self, *, fresh_reads=False, actions_write_tests=False, viewer_write_tests=False):
+    def __init__(self, *, fresh_reads=False, actions_write_tests=False, viewer_write_tests=False, integrated_oauth=False):
         super().__init__(("127.0.0.1", 0), Handler)
         self.lock = threading.Lock()
         self.trace = []
@@ -45,6 +45,7 @@ class FixtureServer(ThreadingHTTPServer):
         self.oauth_token = None
         self.oauth_polled = False
         self.oauth_gate = None
+        self.integrated_oauth = integrated_oauth
         self.dashboard_trace = []
         self.dashboard_mode = "normal"
         self.dashboard_bulk_pages = 0
@@ -217,7 +218,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.oauth_polled = True
                 status, phase, payload = 200, "pending", {"error": "authorization_pending"}
             else:
-                self.server.oauth_token = secrets.token_urlsafe(24)
+                self.server.oauth_token = "fixture-token" if self.server.integrated_oauth else secrets.token_urlsafe(24)
                 status, phase, payload = 200, "token", {
                     "access_token": self.server.oauth_token, "token_type": "bearer", "scope": "repo"
                 }
@@ -225,6 +226,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def oauth_user(self):
         with self.server.lock:
+            if self.server.integrated_oauth:
+                self.server.oauth_token = None
             gate = self.server.oauth_gate
             if gate is not None:
                 if gate.claimed:
@@ -235,7 +238,8 @@ class Handler(BaseHTTPRequestHandler):
             gate.arrived.set()
             gate.released.wait(10)
         try:
-            self.oauth_reply(200, "account", {"login": "signed-oauth-fixture"})
+            login = "signed-rust-fixture" if self.server.integrated_oauth else "signed-oauth-fixture"
+            self.oauth_reply(200, "account", {"login": login})
         finally:
             if gate is not None:
                 gate.finished.set()
@@ -314,9 +318,11 @@ if __name__ == "__main__":
     corpus.add_argument("--viewer-fresh-reads", action="store_true")
     corpus.add_argument("--actions-writes", action="store_true", help="Enable the isolated Actions write corpus")
     corpus.add_argument("--viewer-writes", action="store_true", help="Enable the isolated viewer write corpus")
+    corpus.add_argument("--integrated-oauth", action="store_true", help="Offer the installed bridge's synthetic credential")
     args = parser.parse_args()
     with FixtureServer(
-        fresh_reads=args.viewer_fresh_reads, actions_write_tests=args.actions_writes, viewer_write_tests=args.viewer_writes
+        fresh_reads=args.viewer_fresh_reads, actions_write_tests=args.actions_writes, viewer_write_tests=args.viewer_writes,
+        integrated_oauth=args.integrated_oauth,
     ) as server:
         print(f"http://127.0.0.1:{server.server_port}", flush=True)
         server.serve_forever()

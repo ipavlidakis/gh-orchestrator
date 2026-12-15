@@ -34,6 +34,10 @@ case "$viewer_writes" in
     *) printf 'Use rust or swift with an optional -lifecycle-merge, -metadata-conversation or -comment-review suffix.\n' >&2; exit 2 ;;
 esac
 if [[ "$actions_writes" == 1 ]]; then server_args=(--actions-writes); fi
+if [[ "${GH_VERIFY_RUST_INTEGRATED:-0}" == 1 ]]; then
+    [[ "$viewer_writes" == 0 && "$actions_writes" == 0 ]]
+    server_args=(--integrated-oauth)
+fi
 python3 -B "$root/script/rust_backend_fixture_server.py" ${server_args[@]+"${server_args[@]}"} > "$run/server.url" 2> "$run/traffic.jsonl" &
 server_pid=$!
 trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true' EXIT
@@ -44,7 +48,6 @@ done
 read -r endpoint < "$run/server.url"
 
 if [[ "${GH_VERIFY_RUST_INTEGRATED:-0}" == 1 ]]; then
-    [[ "$viewer_writes" == 0 && "$actions_writes" == 0 ]]
     TEST_RUNNER_CFFIXED_USER_HOME="$run/home" TEST_RUNNER_TMPDIR="$run/tmp" \
         TEST_RUNNER_GH_RUST_BACKEND_FIXTURE_URL="$endpoint" \
         xcodebuild test-without-building -xctestrun "$test_run" -derivedDataPath "$derived" \

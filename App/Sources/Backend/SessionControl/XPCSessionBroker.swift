@@ -245,9 +245,10 @@ actor XPCSessionBroker {
     }
 
     private func material(from session: GitHubCore.GitHubSession) -> XPCSessionMaterial {
+        let tokenType = session.tokenType.trimmingCharacters(in: .whitespacesAndNewlines)
         var material = XPCSessionMaterial(
             accessToken: session.accessToken,
-            tokenType: session.tokenType.trimmingCharacters(in: .whitespacesAndNewlines),
+            tokenType: tokenType.caseInsensitiveCompare("Bearer") == .orderedSame ? "Bearer" : tokenType,
             expiresAt: session.accessTokenExpirationDate
         )
         material.dashboardEngine = dashboardEngine
