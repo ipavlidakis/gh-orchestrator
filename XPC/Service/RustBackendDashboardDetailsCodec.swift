@@ -84,6 +84,21 @@ enum RustBackendDashboardDetailsCodec {
         }
     }
 
+    static func probeLoopbackURL(target: String, post: Bool, port: UInt16) -> URL? {
+        guard !post else { return nil }
+        let head = String(repeating: "a", count: 40)
+        let repo = "/repos/fixture/project"
+        switch target {
+        case "\(repo)/commits/\(head)/check-runs?per_page=15",
+             "\(repo)/commits/\(head)/status?per_page=15",
+             "\(repo)/actions/runs?head_sha=\(head)&per_page=100",
+             "\(repo)/actions/runs/10/jobs", "\(repo)/actions/runs/10/jobs?page=2", "\(repo)/actions/runs/20/jobs":
+            return URL(string: "http://127.0.0.1:\(port)\(target)")
+        default:
+            return nil
+        }
+    }
+
     private struct URLParts: Encodable {
         let scheme: String?
         let host: String?

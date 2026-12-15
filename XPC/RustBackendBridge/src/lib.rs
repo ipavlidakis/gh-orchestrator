@@ -375,7 +375,8 @@ impl Bridge {
                     self.logs = Some(logs::Runtime::default());
                 }
                 if enable_details && self.details.is_none() {
-                    self.details = Some(dashboard_details::Runtime::new(port));
+                    let maximum_job_pages = if mode == Mode::Integrated { 4 } else { 1 };
+                    self.details = Some(dashboard_details::Runtime::new(port, maximum_job_pages));
                     self.wire.borrow_mut().dashboard_details = true;
                 }
                 self.wire.borrow_mut().scope = Some(scope);

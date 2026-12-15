@@ -29,7 +29,7 @@ struct Work {
 }
 
 impl Runtime {
-    pub(super) fn new(port: u16) -> Self {
+    pub(super) fn new(port: u16, maximum_job_pages: usize) -> Self {
         let origin = Origin::new("http", "127.0.0.1", Some(port));
         Self {
             reads: DashboardDetails::new(DetailEndpoints {
@@ -38,7 +38,7 @@ impl Runtime {
                 graphql_origin: origin,
                 graphql_target: "/graphql".into(),
                 maximum_response_bytes: MAX_BODY,
-                maximum_job_pages: 1,
+                maximum_job_pages,
             }),
             work: None,
         }
@@ -92,10 +92,9 @@ impl Bridge {
         let Some(read) = decode_read(command.code, input) else {
             return INVALID;
         };
-        if reference.address.owner != "elsewhere"
-            || reference.address.repository != "library"
-            || reference.address.number != 2
-        {
+        let address = (&*reference.address.owner, &*reference.address.repository, reference.address.number);
+        let probe_row = self.mode == Some(crate::Mode::Integrated) && address == ("fixture", "project", 1);
+        if !probe_row && address != ("elsewhere", "library", 2) {
             return INVALID;
         }
         self.state.entered += 1;

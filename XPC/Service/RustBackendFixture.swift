@@ -710,6 +710,7 @@ final class RustBackendFixture {
                 endpoint = target == "/user" && !isPost ? URL(string: "http://127.0.0.1:\(lease.port)/user") :
                     RustBackendSettingsHTTP.url(target: target, post: isPost, port: lease.port)
                     ?? RustBackendDashboardDetailsCodec.loopbackURL(target: target, post: isPost, port: lease.port)
+                    ?? RustBackendDashboardDetailsCodec.probeLoopbackURL(target: target, post: isPost, port: lease.port)
                     ?? RustBackendActionsCodec.loopbackURL(target: target, post: isPost, port: lease.port)
                     ?? RustBackendViewerFilesCodec.loopbackURL(target: target, post: isPost, port: lease.port)
             case .settings: endpoint = RustBackendSettingsHTTP.url(target: target, post: isPost, port: lease.port)
