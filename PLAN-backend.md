@@ -358,15 +358,6 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - signed verification: Developer ID arm64 Release hosted tests passed separately for dashboard and viewer. Both opened the original attempt-2 job after the workflow reached attempt 4, with one API GET and one anonymous storage GET per successful open. The traces covered zero eager requests, denied and expired logs, invalid payloads and redirects, byte and line caps, storage cancellation, stale viewer Checks, and physical peer replacement. The 17 dashboard and 18 viewer log requests used the original job, retained the exact synthetic storage query in transit, forwarded no storage credentials or cookies, and left listing traffic and Swift audit counts unchanged. Four signing denials and the separate prior signed Actions and bridge controls passed. Mach-O inspection verified the app and helper deployment target of macOS 15.
 - handoff: Live rollout and remaining dashboard operation ownership require their own gates.
 
-### #103 Implement Actions rerun commands and receipts offline
-
-- owner: `ipavlidakis-bot`
-- status: `done`
-- base: `084b6979765affb407691953823468a55eecc2bf`, tree `d6c52a40da360ab90eee82871d931ab63a7b053d`
-- scope: Model dashboard job and Actions failed-jobs retries, their original occurrences, fresh permission and run preflight, one POST, scoped invalidation and same-incarnation confirmation against synthetic HTTP. Preserve the Swift distinction between a lost IPC reply after upstream acceptance and an unconfirmed upstream POST. The first slice owns only the Rust core and its fixtures.
-- verification: Tested corrected source `b1c83828176c83be3f8379c839a149738c2a0e9c`, tree `f28259d13f7bf9a95cf1ae34b17b06530c795319`. Rust 1.91.1 `cargo test --frozen --offline --jobs 1` passed 18 focused Actions tests and all 249 core tests in each of debug and release, with zero failures or skips. Scoped rustfmt and whitespace checks passed. The added cases verify definite pre-start cancellation and retained command uncertainty after a sent POST is cancelled, its lease replaced, or its scope retired. The suite also distinguishes accepted upstream with a lost IPC reply from a lost upstream reply. AI Butler run `other-e902fa6b8ae34c36` retains the commands and logs.
-- handoff: Resolve the complete dashboard reference or issued diagnostics selection with #101's occurrence authority, and reuse only its exact-attempt job pager for dashboard preflight. The installed authenticated adapter must claim each effect and check its physical lease at the actual send, mark a POST started in that same admission, refresh permission on the original PR, and issue the current and confirmation GETs without validators, cache, or automatic retry. Apply the accepted receipt's scoped invalidation through the shared read coordinator. Exercise both lost-reply paths, replacement, retired references, denied permission and no replay in a signed fixture before closing #103.
-
 ### #79 Profile the Rust dashboard projection offline
 
 - owner: `ipavlidakis-bot`
@@ -376,6 +367,15 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - decision: Keep the [offline profiling harness](XPC/RustDashboardFixture/README.md#replay-the-decoded-100-row-fixture). Bounded buffer reuse eliminated growth of three live packing blocks (14,144 bytes) on page two and saved 1.58 µs at p50, with a faster total in 23 of 24 paired batches. The absolute gain did not justify retaining buffers between pages. Keep the existing per-page buffer lifetime.
 - verification: The baseline, reuse trial and Swift-only adapter passed all 27 #28 observations, including cancellation and typed failures. Both 100-row cold and warm steps matched serialized request and response SHA-256 digests for both pages and 49,863 decoded bytes. All 160 Swift-only GitHubCore Release tests and four Cargo Release tests passed, including containment of an unwind. Verification ran offline without signing or launching the app.
 - evidence: AI Butler run `other-66dc264dc43770ea` retains `results/79-replay/RESULTS.md`, the source and fixture hashes, compiler logs, raw timings, live heap samples and parity traces.
+
+### #103 Implement Actions rerun commands and receipts offline
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- base: `084b6979765affb407691953823468a55eecc2bf`, tree `d6c52a40da360ab90eee82871d931ab63a7b053d`
+- scope: Model dashboard job and Actions failed-jobs retries, their original occurrences, fresh permission and run preflight, one POST, scoped invalidation and same-incarnation confirmation against synthetic HTTP. Preserve the Swift distinction between a lost IPC reply after upstream acceptance and an unconfirmed upstream POST. The first slice owns only the Rust core and its fixtures.
+- verification: Tested corrected source `b1c83828176c83be3f8379c839a149738c2a0e9c`, tree `f28259d13f7bf9a95cf1ae34b17b06530c795319`. Rust 1.91.1 `cargo test --frozen --offline --jobs 1` passed 18 focused Actions tests and all 249 core tests in each of debug and release, with zero failures or skips. Scoped rustfmt and whitespace checks passed. The added cases verify definite pre-start cancellation and retained command uncertainty after a sent POST is cancelled, its lease replaced, or its scope retired. The suite also distinguishes accepted upstream with a lost IPC reply from a lost upstream reply. AI Butler run `other-e902fa6b8ae34c36` retains the commands and logs.
+- handoff: Resolve the complete dashboard reference or issued diagnostics selection with #101's occurrence authority, and reuse only its exact-attempt job pager for dashboard preflight. The installed authenticated adapter must claim each effect and check its physical lease at the actual send, mark a POST started in that same admission, refresh permission on the original PR, and issue the current and confirmation GETs without validators, cache, or automatic retry. Apply the accepted receipt's scoped invalidation through the shared read coordinator. Exercise both lost-reply paths, replacement, retired references, denied permission and no replay in a signed fixture before closing #103.
 
 ### #85 Attribute shared dashboard response decoding
 
