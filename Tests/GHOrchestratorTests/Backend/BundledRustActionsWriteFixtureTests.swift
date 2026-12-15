@@ -421,9 +421,8 @@ struct BundledRustActionsWriteFixtureTests {
         let channel: LossChannel
 
         static func connect(_ identity: XPCPeerIdentity, rust: Bool) async throws -> Self {
-            let supplemental = BackendXPCCapability(rawValue: "rustActionsWritesFixture")
             let fixtures: Set<BackendXPCCapability> = rust
-                ? [.rustDashboardActionsFixture, try #require(supplemental)] : []
+                ? [.rustDashboardActionsFixture, .rustActionsWritesFixture] : []
             let client = BackendXPCClient(capabilities: [.scopedState, .dashboard, .actions], requiredCapabilities: fixtures) { _, onLoss in
                 LossChannel(BackendXPCMachConnection(
                     connection: NSXPCConnection(serviceName: identity.identifier),

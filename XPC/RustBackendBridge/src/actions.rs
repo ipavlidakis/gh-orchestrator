@@ -192,10 +192,20 @@ impl Bridge {
         let work = actions.work.take().unwrap();
         debug_assert_eq!(terminal.id, work.id);
         let job_log = terminal.job_log_selection().cloned();
+        let now = UNIX_EPOCH + Duration::from_millis(command.unix_ms);
+        let encoded = terminal
+            .result
+            .as_ref()
+            .ok()
+            .and_then(|result| encode(result, now));
+        if encoded.is_some() {
+            if let Some(writes) = &mut self.actions_writes {
+                writes.issue_selection(work.scope, work.token, work.generation, &terminal, now);
+            }
+        }
         match terminal.result {
-            Ok(result) => {
-                let now = UNIX_EPOCH + Duration::from_millis(command.unix_ms);
-                let (code, payload) = match encode(result, now) {
+            Ok(_) => {
+                let (code, payload) = match encoded {
                     Some(bytes) => (0, bytes.into()),
                     None => (4, Arc::from([])),
                 };
@@ -241,7 +251,7 @@ impl Bridge {
     }
 }
 
-fn encode(result: ActionsReadResult, now: SystemTime) -> Option<Vec<u8>> {
+fn encode(result: &ActionsReadResult, now: SystemTime) -> Option<Vec<u8>> {
     let ActionsReadResult::Details {
         run,
         job,
@@ -251,7 +261,7 @@ fn encode(result: ActionsReadResult, now: SystemTime) -> Option<Vec<u8>> {
         return None;
     };
     let mut bytes = vec![
-        u8::from(viewer_can_retry),
+        u8::from(*viewer_can_retry),
         u8::from(run.retry_limit_reached(now)),
     ];
     bytes.extend(run.id.to_be_bytes());

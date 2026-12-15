@@ -180,3 +180,27 @@ jq -e '.totalTestCount == 1 and .passedTests == 1' "$run/viewer-conversation-sum
         > "$run/viewer-fresh-reads-summary.json"
     jq -e '.totalTestCount == 1 and .passedTests == 1' "$run/viewer-fresh-reads-summary.json" >/dev/null
 )
+
+if [[ "${GH_VERIFY_RUST_ACTIONS_WRITES:-0}" == 1 ]]; then
+    (
+        python3 -B "$root/script/rust_backend_fixture_server.py" --actions-writes \
+            > "$run/actions-writes.url" 2> "$run/actions-writes-traffic.jsonl" &
+        actions_writes_pid=$!
+        trap 'kill "$actions_writes_pid" 2>/dev/null || true; wait "$actions_writes_pid" 2>/dev/null || true' EXIT
+        for (( attempt = 0; attempt < 50; attempt++ )); do
+            [[ -s "$run/actions-writes.url" ]] && break
+            sleep 0.1
+        done
+        read -r actions_writes_endpoint < "$run/actions-writes.url"
+
+        TEST_RUNNER_CFFIXED_USER_HOME="$run/home" TEST_RUNNER_TMPDIR="$run/tmp" \
+            TEST_RUNNER_GH_RUST_ACTIONS_WRITES_FIXTURE_URL="$actions_writes_endpoint" \
+            xcodebuild test-without-building -xctestrun "$test_run" -derivedDataPath "$derived" \
+            -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO -jobs 4 \
+            -only-testing:GHOrchestratorTests/BundledRustActionsWriteFixtureTests \
+            -resultBundlePath "$run/actions-writes-round-trip.xcresult" 2>&1 | tee "$run/actions-writes-xcodebuild.log" | xcsift
+        xcrun xcresulttool get test-results summary --path "$run/actions-writes-round-trip.xcresult" \
+            > "$run/actions-writes-summary.json"
+        jq -e '.totalTestCount == 1 and .passedTests == 1' "$run/actions-writes-summary.json" >/dev/null
+    )
+fi

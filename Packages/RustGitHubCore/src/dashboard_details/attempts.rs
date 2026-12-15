@@ -1,6 +1,7 @@
 //! Direct Actions diagnostics and read-only job listing for a current attempt.
 
 pub mod logs;
+pub mod retry;
 mod origin;
 mod response;
 
@@ -547,12 +548,7 @@ impl AttemptPager {
     }
 
     fn path(&self, run: &ActionsRunDetails) -> String {
-        let base = format!("/actions/runs/{}/attempts/{}/jobs", run.id, run.attempt);
-        if self.page == 1 {
-            base
-        } else {
-            format!("{base}?page={}", self.page)
-        }
+        self.path_for(run.id, run.attempt)
     }
 
     fn accept(&mut self, response: JobPage) -> Result<bool, ActionsReadError> {

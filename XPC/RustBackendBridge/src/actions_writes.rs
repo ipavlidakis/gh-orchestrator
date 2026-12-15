@@ -201,6 +201,7 @@ impl Driver {
     /// caller checks publication on the same live peer before encoding the ID.
     pub fn issue_selection(
         &mut self,
+        scope: Scope,
         token: u64,
         generation: DashboardGeneration,
         terminal: &ActionsReadTerminal,
@@ -218,7 +219,7 @@ impl Driver {
             let _ = self.selections.pop_front();
         }
         self.selections.push_back(Selection {
-            id: SELECTION_PREFIX | u128::from(token),
+            id: scope.runtime.number() ^ (SELECTION_PREFIX | u128::from(token)),
             origin: terminal.origin.clone(),
             generation,
             display: DisplayedRun {
@@ -553,10 +554,15 @@ impl Driver {
 
     /// Physical detach cancels its effects but retains logical receipts for a
     /// same-incarnation reconnect. Logical retirement also drops selections.
-    pub fn pending(&self, matches: impl Fn(Scope, DashboardGeneration) -> bool) -> Vec<u64> {
+    pub fn pending(
+        &self,
+        matches: impl Fn(Scope, DashboardGeneration) -> bool,
+    ) -> Vec<(u64, Scope)> {
         self.work
             .iter()
-            .filter_map(|(&token, work)| matches(work.scope, work.generation).then_some(token))
+            .filter_map(|(&token, work)| {
+                matches(work.scope, work.generation).then_some((token, work.scope))
+            })
             .collect()
     }
 
@@ -666,4 +672,352 @@ pub(super) fn failure(error: RetryError) -> Result<(u8, u16), ReadError> {
         E::RateLimited(limit) => return Err(ReadError::RateLimited(limit)),
         _ => (18, 0),
     })
+}
+
+use super::settings::Callbacks;
+use super::{Bridge, Command, Event, INVALID, OK, Outgoing, STALE};
+use gh_rust_github_core::dashboard_details::DashboardScope;
+use gh_rust_github_core::dashboard_details::attempts::ViewerActionsAuthority;
+use std::sync::Arc;
+use std::time::{Duration, UNIX_EPOCH};
+
+fn now(command: &Command) -> SystemTime {
+    UNIX_EPOCH + Duration::from_millis(command.unix_ms)
+}
+
+fn scopes<'a>(
+    catalog: &'a gh_rust_github_core::dashboard::DashboardCatalog,
+    generation: DashboardGeneration,
+    viewer: Option<&'a dyn ViewerActionsAuthority>,
+) -> ActionsScopes<'a> {
+    ActionsScopes {
+        dashboard: DashboardScope {
+            catalog,
+            generation,
+        },
+        viewer,
+    }
+}
+
+impl Bridge {
+    pub(super) fn submit_actions_write(
+        &mut self,
+        command: &Command,
+        bytes: &[u8],
+        callbacks: Callbacks,
+    ) -> u32 {
+        let scope = command.scope;
+        if self.wire.borrow().scope != Some(scope) {
+            return STALE;
+        }
+        if command.code == 4 && command.token == 0 {
+            let mut input = Input(bytes);
+            let Some(generation) = input.generation(scope.credential().session) else {
+                return INVALID;
+            };
+            if !input.0.is_empty() {
+                return INVALID;
+            }
+            self.cancel_actions_writes(|physical, old| {
+                physical.account == scope.account && old == generation
+            });
+            self.forget_actions_writes(|old| old == generation);
+            return OK;
+        }
+        let Some(submission) = Submission::decode(scope, command.code, bytes) else {
+            return INVALID;
+        };
+        if command.token == 0 {
+            return INVALID;
+        }
+        let generation = submission.generation;
+        let viewer = self
+            .viewer
+            .as_mut()
+            .filter(|bound| bound.scope == scope)
+            .and_then(|bound| {
+                bound.checks_authority(generation, &self.dashboard, &self.coordinator)
+            });
+        let authority = scopes(
+            &self.dashboard,
+            generation,
+            viewer
+                .as_ref()
+                .map(|viewer| viewer as &dyn ViewerActionsAuthority),
+        );
+        let output = self.actions_writes.as_mut().unwrap().submit(
+            command.token,
+            scope,
+            submission,
+            &self.coordinator,
+            authority,
+        );
+        self.state.entered += 1;
+        self.route_actions_write(scope, command.token, generation, output, command, callbacks);
+        OK
+    }
+
+    pub(super) fn mark_actions_post_started(&mut self, command: &Command) -> u32 {
+        let scope = command.scope;
+        if command.code != 0 || self.wire.borrow().scope != Some(scope) {
+            return STALE;
+        }
+        let Some(writes) = &mut self.actions_writes else {
+            return INVALID;
+        };
+        let Some((_, generation)) = writes.direct_owner(scope, command.token) else {
+            return STALE;
+        };
+        let viewer = self
+            .viewer
+            .as_mut()
+            .filter(|bound| bound.scope == scope)
+            .and_then(|bound| {
+                bound.checks_authority(generation, &self.dashboard, &self.coordinator)
+            });
+        let authority = scopes(
+            &self.dashboard,
+            generation,
+            viewer
+                .as_ref()
+                .map(|viewer| viewer as &dyn ViewerActionsAuthority),
+        );
+        match writes.mark_post_started(scope, command.token, &self.coordinator, authority) {
+            Ok(()) => OK,
+            Err(_) => STALE,
+        }
+    }
+
+    pub(super) fn complete_actions_write(
+        &mut self,
+        command: &Command,
+        headers: &[u8],
+        body: &[u8],
+        callbacks: Callbacks,
+    ) -> u32 {
+        let scope = command.scope;
+        if self.wire.borrow().scope != Some(scope) {
+            return STALE;
+        }
+        let writes = self.actions_writes.as_mut().unwrap();
+        let Some((token, generation)) = writes.direct_owner(scope, command.token) else {
+            return STALE;
+        };
+        let viewer = self
+            .viewer
+            .as_mut()
+            .filter(|bound| bound.scope == scope)
+            .and_then(|bound| {
+                bound.checks_authority(generation, &self.dashboard, &self.coordinator)
+            });
+        let authority = scopes(
+            &self.dashboard,
+            generation,
+            viewer
+                .as_ref()
+                .map(|viewer| viewer as &dyn ViewerActionsAuthority),
+        );
+        let reply = DirectReply {
+            code: command.code,
+            headers,
+            body,
+            monotonic_ms: self.timeline.0.get(),
+            wall_ms: command.unix_ms,
+        };
+        if let Some(output) = writes.receive_direct(
+            token,
+            reply,
+            &self.coordinator,
+            authority,
+            &callbacks.operation(token),
+            now(command),
+        ) {
+            self.route_actions_write(scope, token, generation, output, command, callbacks);
+        }
+        OK
+    }
+
+    pub(super) fn finish_actions_write_read(
+        &mut self,
+        completion: &Completion,
+        command: &Command,
+        callbacks: Callbacks,
+    ) {
+        let writes = self.actions_writes.as_mut().unwrap();
+        let Some((token, scope, generation)) = writes.read_owner(completion) else {
+            return;
+        };
+        let viewer = self
+            .viewer
+            .as_mut()
+            .filter(|bound| bound.scope == scope)
+            .and_then(|bound| {
+                bound.checks_authority(generation, &self.dashboard, &self.coordinator)
+            });
+        let authority = scopes(
+            &self.dashboard,
+            generation,
+            viewer
+                .as_ref()
+                .map(|viewer| viewer as &dyn ViewerActionsAuthority),
+        );
+        let bytes = completion.result.as_deref().map_err(Clone::clone);
+        if let Some(output) = writes.receive_read(
+            token,
+            bytes,
+            &self.coordinator,
+            authority,
+            &callbacks.operation(token),
+            now(command),
+        ) {
+            self.route_actions_write(scope, token, generation, output, command, callbacks);
+        }
+    }
+
+    fn route_actions_write(
+        &mut self,
+        scope: Scope,
+        token: u64,
+        generation: DashboardGeneration,
+        output: Output,
+        command: &Command,
+        callbacks: Callbacks,
+    ) {
+        match output {
+            Output::Read(request) => {
+                let writes = self.actions_writes.as_mut().unwrap();
+                let read_scope = writes
+                    .read_scope(token)
+                    .expect("Actions work owns its read scope");
+                match self.coordinator.subscribe(read_scope, request) {
+                    Ok(subscription) => writes.bind_read(token, subscription),
+                    Err(error) => {
+                        let viewer = self
+                            .viewer
+                            .as_mut()
+                            .filter(|bound| bound.scope == scope)
+                            .and_then(|bound| {
+                                bound.checks_authority(
+                                    generation,
+                                    &self.dashboard,
+                                    &self.coordinator,
+                                )
+                            });
+                        let authority = scopes(
+                            &self.dashboard,
+                            generation,
+                            viewer
+                                .as_ref()
+                                .map(|viewer| viewer as &dyn ViewerActionsAuthority),
+                        );
+                        if let Some(output) = writes.receive_read(
+                            token,
+                            Err(error),
+                            &self.coordinator,
+                            authority,
+                            &callbacks.operation(token),
+                            now(command),
+                        ) {
+                            self.route_actions_write(
+                                scope, token, generation, output, command, callbacks,
+                            );
+                        }
+                    }
+                }
+            }
+            Output::Direct(effect) => {
+                let value = effect.target.len() as u64;
+                let mut payload = effect.target.into_bytes();
+                payload.extend(effect.body);
+                self.wire.borrow_mut().events.push_back(Outgoing(
+                    Event {
+                        scope,
+                        token: effect.token,
+                        value,
+                        tag: START,
+                        code: effect.kind as u32,
+                        count: payload.len() as u32,
+                    },
+                    payload.into(),
+                ));
+            }
+            Output::Terminal(Terminal::Failed(error)) => match failure(error) {
+                Ok((reason, status)) => {
+                    self.emit_actions_write_failure(scope, token, reason, status)
+                }
+                Err(error) => self.terminal(scope, token, Err(error), command, false),
+            },
+            Output::Terminal(Terminal::Confirmed(confirmed)) => {
+                self.emit_terminal(
+                    scope,
+                    token,
+                    TERMINAL,
+                    1 + u64::from(confirmed),
+                    Arc::from([]),
+                );
+            }
+            Output::Terminal(Terminal::Accepted(accepted)) => {
+                let cancelled = accepted.invalidate(&mut self.coordinator);
+                self.emit_terminal(scope, token, TERMINAL, 0, Arc::from([]));
+                self.finish(cancelled, command, false, Some(callbacks));
+            }
+        }
+    }
+
+    pub(super) fn cancel_actions_write(&mut self, token: u64, scope: Scope) {
+        let Some((abort, terminal)) = self
+            .actions_writes
+            .as_mut()
+            .and_then(|writes| writes.cancel(token))
+        else {
+            return;
+        };
+        match abort {
+            Abort::Read(Some(subscription)) => {
+                let _ = self.coordinator.cancel(subscription);
+            }
+            Abort::Read(None) => {}
+            Abort::Direct(token) => self.wire.borrow_mut().events.push_back(Outgoing(
+                Event {
+                    scope,
+                    token,
+                    tag: 2,
+                    ..Event::default()
+                },
+                Arc::from([]),
+            )),
+        }
+        let Terminal::Failed(error) = terminal else {
+            unreachable!("abandoned Actions write")
+        };
+        let (reason, status) = failure(error).expect("abandonment has a typed terminal");
+        self.emit_actions_write_failure(scope, token, reason, status);
+    }
+
+    pub(super) fn cancel_actions_writes(
+        &mut self,
+        matches: impl Fn(Scope, DashboardGeneration) -> bool,
+    ) {
+        let Some(writes) = &self.actions_writes else {
+            return;
+        };
+        for (token, scope) in writes.pending(matches) {
+            self.cancel_actions_write(token, scope);
+        }
+    }
+
+    pub(super) fn forget_actions_writes(&mut self, matches: impl Fn(DashboardGeneration) -> bool) {
+        if let Some(writes) = &mut self.actions_writes {
+            writes.retire(matches);
+        }
+    }
+
+    fn emit_actions_write_failure(&mut self, scope: Scope, token: u64, reason: u8, status: u16) {
+        let bytes: Arc<[u8]> = if status == 0 {
+            Arc::from([])
+        } else {
+            Arc::from(status.to_be_bytes())
+        };
+        self.emit_terminal(scope, token, TERMINAL, 256 + u64::from(reason), bytes);
+    }
 }

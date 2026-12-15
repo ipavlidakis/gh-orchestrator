@@ -43,7 +43,9 @@ enum RustBackendActionsCodec {
         return bytes
     }
 
-    static func decode(_ bytes: Data, reference: BackendXPCReference) throws -> BackendXPCActionsReadResult {
+    static func decode(
+        _ bytes: Data, reference: BackendXPCReference, selection: BackendXPCActionsSelection? = nil
+    ) throws -> BackendXPCActionsReadResult {
         var input = RustBackendSettingsCodec.Input(bytes)
         let viewerCanRetry = try input.flag()
         let retryLimitReached = try input.flag()
@@ -70,7 +72,7 @@ enum RustBackendActionsCodec {
             jobID: jobID, jobAttempt: jobAttempt, jobStatus: jobStatus, jobConclusion: jobConclusion, jobURL: jobURL,
             viewerCanRetry: viewerCanRetry, retryLimitReached: retryLimitReached
         )
-        return .details(.init(id: UUID(), address: reference.address), presentation)
+        return .details(selection ?? .init(id: UUID(), address: reference.address), presentation)
     }
 
     static func loopbackURL(target: String, post: Bool, port: UInt16) -> URL? {

@@ -420,6 +420,14 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - rollback gate: `TUIST_RUST_ACTIONS_WRITES_ROLLBACK=1` supplies `RUST_ACTIONS_WRITES_ROLLBACK_FIXTURE` in the signed Rust bridge fixture build. Reuse `BackendNativeProbeHTTPTransport` and the HPKE fixture endpoint for verified Swift fixture sessions in that build. Require the exact loopback origin and synthetic bearer, deny absent or invalid endpoints, and reject simultaneous Rust and Swift fixture endpoints. Keep the existing native probe and dashboard fixture build exclusions.
 - verification: Scoped Rust formatting and whitespace checks passed. The Python corpus replayed nine scenarios and 48 wire observations in memory, including authentication, body, validator and cookie rejection controls. The isolated sources await shared integration and the native test slot.
 
+### #103 Verify signed Actions writes and Swift rollback
+
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
+- base: `c779be0cb78ca7e556498c7f894a154ffe220577`, tree `d5d04955ed7e6316e5b14ed89d08097bcfe22599`
+- scope: Negotiate the Actions writes capability, connect the exact-attempt read authority and typed receipts to the installed peer, and exercise the signed helper including Swift rollback. Start the POST under the same physical lease admission that marks it submitted. Use the existing v2 operations and scope accepted invalidations to the original Actions run and pull request. Keep the fixture on the separate synthetic loopback corpus.
+- verification: Run the frozen offline Rust 1.91.1 debug and release suites for core and bridge, parse the guarded Swift sources, build the universal archive, and run the signed hosted suite with `TUIST_RUST_ACTIONS_WRITES_ROLLBACK=1` and `GH_VERIFY_RUST_ACTIONS_WRITES=1`. Keep the prior Actions dashboard, viewer, and log-read controls and the existing signed peer-denial controls.
+
 ### #85 Attribute shared dashboard response decoding
 
 - owner: `ipavlidakis-bot`

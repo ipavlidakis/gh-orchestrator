@@ -1,4 +1,5 @@
 mod actions;
+mod actions_writes;
 mod dashboard;
 mod dashboard_details;
 mod http;
@@ -140,6 +141,7 @@ struct Wire {
     events: VecDeque<Outgoing>,
     settings: bool,
     dashboard_details: bool,
+    actions_writes: bool,
 }
 
 struct WireTransport(Rc<RefCell<Wire>>);
@@ -150,7 +152,7 @@ impl Transport for WireTransport {
         let physical = wire.scope.expect("installed scope");
         assert!(scope.lease() == Some(physical.credential().lease));
         let capacity = if wire.settings { settings::MAX_ATTEMPTS }
-            else if wire.dashboard_details { dashboard_details::MAX_ATTEMPTS }
+            else if wire.dashboard_details || wire.actions_writes { dashboard_details::MAX_ATTEMPTS }
             else { 8 };
         assert!(wire.attempts.len() < capacity);
         wire.token = wire.token.checked_add(1).expect("attempt identity exhausted");
@@ -228,6 +230,7 @@ pub struct Bridge {
     viewer_fresh_reads: bool,
     settings: Option<settings::Runtime>,
     actions: Option<actions::Runtime>,
+    actions_writes: Option<actions_writes::Driver>,
     logs: Option<logs::Runtime>,
     details: Option<dashboard_details::Runtime>,
     scheduler: Option<scheduler_fixture::Runtime>,
@@ -248,6 +251,7 @@ impl Bridge {
             viewer_fresh_reads: false,
             settings: None,
             actions: None,
+            actions_writes: None,
             logs: None,
             details: None, scheduler: None,
             state: State::default(), closed: false, poisoned: false,
@@ -262,14 +266,18 @@ impl Bridge {
             return INVALID;
         }
         if match command.tag {
-            7 | logs::COMPLETE => false,
+            7 | logs::COMPLETE | actions_writes::COMPLETE => false,
             logs::SUBMIT => !headers.is_empty() || body.len() > MAX_DASHBOARD_INPUT,
-            11 | 12 | 14 | actions::SUBMIT | dashboard_details::SUBMIT => !headers.is_empty() || body.len() > MAX_DASHBOARD_INPUT,
+            11 | 12 | 14 | actions::SUBMIT | actions_writes::SUBMIT | dashboard_details::SUBMIT => !headers.is_empty() || body.len() > MAX_DASHBOARD_INPUT,
             13 => !headers.is_empty() || body.len() > settings::MAX_INPUT,
             scheduler_codec::COMMAND => !headers.is_empty() || body.len() > scheduler_codec::MAX_INPUT,
             _ => !headers.is_empty() || !body.is_empty(),
         } {
             return INVALID;
+        }
+        // The POST marker emits no events and runs while Swift holds the physical lease lock.
+        if command.tag == actions_writes::POST_STARTED {
+            return self.mark_actions_post_started(command);
         }
         // The driver drains after every action. This also reserves enough room
         // for all terminal and cancellation events before admitting a command.
@@ -283,10 +291,11 @@ impl Bridge {
         let completions = match command.tag {
             1 => {
                 let Ok(port) = u16::try_from(command.code) else { return INVALID };
+                let enable_actions_writes = command.token & actions_writes::INSTALL_FLAG != 0;
                 let enable_logs = command.token & logs::INSTALL_FLAG != 0;
                 let enable_details = command.token & dashboard_details::INSTALL_FLAG != 0;
                 let enable_viewer_fresh_reads = command.token & viewer::FRESH_READS_INSTALL_FLAG != 0;
-                let mode = match command.token & !(logs::INSTALL_FLAG | dashboard_details::INSTALL_FLAG | viewer::FRESH_READS_INSTALL_FLAG) {
+                let mode = match command.token & !(logs::INSTALL_FLAG | dashboard_details::INSTALL_FLAG | viewer::FRESH_READS_INSTALL_FLAG | actions_writes::INSTALL_FLAG) {
                     0 => Mode::User,
                     1 => Mode::Dashboard,
                     2 if callbacks.is_some() => Mode::Settings,
@@ -299,10 +308,11 @@ impl Bridge {
                 if port == 0 || scope.account.number() == 0 || scope.lease.number() == 0
                     || self.port.is_some_and(|p| p != port)
                     || self.mode.is_some_and(|selected| selected != mode)
+                    || self.mode.is_some() && self.actions_writes.is_some() != enable_actions_writes
                     || self.mode.is_some() && self.logs.is_some() != enable_logs
                     || self.mode.is_some() && self.details.is_some() != enable_details
                     || self.mode.is_some() && self.viewer_fresh_reads != enable_viewer_fresh_reads
-                    || enable_logs && !matches!(mode, Mode::DashboardActions | Mode::ViewerActions)
+                    || (enable_logs || enable_actions_writes) && !matches!(mode, Mode::DashboardActions | Mode::ViewerActions)
                     || enable_details && mode != Mode::DashboardActions
                     || enable_viewer_fresh_reads && mode != Mode::ViewerConversation
                 {
@@ -315,6 +325,8 @@ impl Bridge {
                 }
                 let Ok(completions) = self.coordinator.install_credentials(scope.credential()) else { return STALE };
                 if current != Some(scope) {
+                    self.cancel_actions_writes(|physical, _| physical != scope);
+                    self.forget_actions_writes(|generation| generation.account != scope.credential().session);
                     self.retire_logs();
                     self.viewer = None;
                 }
@@ -330,6 +342,10 @@ impl Bridge {
                 }
                 if matches!(mode, Mode::DashboardActions | Mode::ViewerActions) && self.actions.is_none() {
                     self.actions = Some(actions::Runtime::new(port));
+                }
+                if enable_actions_writes && self.actions_writes.is_none() {
+                    self.actions_writes = Some(actions_writes::Driver::new(port));
+                    self.wire.borrow_mut().actions_writes = true;
                 }
                 if enable_logs && self.logs.is_none() {
                     self.logs = Some(logs::Runtime::default());
@@ -350,6 +366,10 @@ impl Bridge {
                 completions
             }
             2 | 3 if current == Some(scope) => {
+                self.cancel_actions_writes(|physical, _| physical == scope);
+                if command.tag == 3 {
+                    self.forget_actions_writes(|generation| generation.account == scope.credential().session);
+                }
                 if let Some(runtime) = &mut self.scheduler {
                     if command.tag == 2 {
                         runtime.driver.detach(scope.credential(), &mut self.coordinator);
@@ -369,6 +389,8 @@ impl Bridge {
             }
             2 | 3 => return STALE,
             4 => {
+                self.cancel_actions_writes(|physical, _| physical.account == scope.account);
+                self.forget_actions_writes(|generation| generation.account == scope.credential().session);
                 if let Some(runtime) = &mut self.scheduler {
                     runtime.driver.retire(scope.credential().session, &mut self.coordinator);
                 }
@@ -391,11 +413,17 @@ impl Bridge {
             13 if self.mode == Some(Mode::Settings) => return self.submit_settings(command, body, callbacks.unwrap()),
             14 if matches!(self.mode, Some(Mode::Dashboard | Mode::ViewerActions | Mode::ViewerConversation)) => return self.submit_viewer(command, body, callbacks),
             actions::SUBMIT if matches!(self.mode, Some(Mode::DashboardActions | Mode::ViewerActions)) => return self.submit_actions(command, body),
+            actions_writes::SUBMIT if self.actions_writes.is_some() => return self.submit_actions_write(command, body, callbacks.unwrap()),
+            actions_writes::COMPLETE if self.actions_writes.is_some() => return self.complete_actions_write(command, headers, body, callbacks.unwrap()),
             logs::SUBMIT if self.logs.is_some() => return self.submit_log(command, body),
             logs::COMPLETE if self.logs.is_some() => return self.complete_log(command, headers, body),
             dashboard_details::SUBMIT if self.details.is_some() => return self.submit_dashboard_detail(command, body),
             6 if self.mode == Some(Mode::Scheduler) => return self.cancel_scheduler_manual(command),
             6 if self.mode == Some(Mode::Settings) => return self.cancel_settings(command),
+            6 if self.actions_writes.as_ref().is_some_and(|writes| writes.owns(command.token, scope)) => {
+                self.cancel_actions_write(command.token, scope);
+                return OK;
+            }
             6 if self.actions.as_ref().is_some_and(|actions| actions.owns(scope, command.token)) => return self.cancel_actions(),
             6 if self.logs.as_ref().is_some_and(|logs| logs.owns(scope, command.token)) => return self.cancel_log(),
             6 if self.details.as_ref().is_some_and(|details| details.owns(scope, command.token)) => {
@@ -414,6 +442,7 @@ impl Bridge {
                 if let (Some(runtime), Some(active)) = (&mut self.scheduler, current) {
                     runtime.driver.retire(active.credential().session, &mut self.coordinator);
                 }
+                self.cancel_actions_writes(|_, _| true);
                 self.retire_logs();
                 self.closed = true;
                 self.viewer = None;
@@ -475,6 +504,8 @@ impl Bridge {
         }
         self.finish(completions, command, command.code == 1, callbacks);
         if command.code == 401 {
+            self.cancel_actions_writes(|physical, _| physical == scope);
+            self.forget_actions_writes(|generation| generation.account == scope.credential().session);
             self.retire_logs();
             self.wire.borrow_mut().scope = None;
             self.viewer = None;
@@ -488,6 +519,9 @@ impl Bridge {
 
     fn finish(&mut self, completions: Vec<Completion>, command: &Command, overflow: bool, callbacks: Option<settings::Callbacks>) {
         for completion in completions {
+            if self.actions_writes.is_some() {
+                self.finish_actions_write_read(&completion, command, callbacks.expect("Actions platform"));
+            }
             if let Some(runtime) = &mut self.scheduler {
                 runtime.complete(&completion, callbacks.expect("Scheduler platform"), command.unix_ms, &mut self.coordinator);
                 continue;
@@ -626,7 +660,7 @@ pub unsafe extern "C" fn gh_bridge_next(handle: *mut Bridge, event: *mut Event, 
         if !bytes.is_empty() {
             std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len());
         }
-        if matches!(value.tag, 1 | logs::START) {
+        if matches!(value.tag, 1 | logs::START | actions_writes::START) {
             bridge.state.attempts += 1;
         }
         event.write(value);

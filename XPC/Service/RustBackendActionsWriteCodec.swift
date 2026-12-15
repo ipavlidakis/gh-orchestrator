@@ -3,13 +3,6 @@ import Foundation
 
 /// Private fixture payloads for existing v2 dashboard and Actions writes.
 enum RustBackendActionsWriteCodec {
-    static let installFlag: UInt64 = 16_384
-    static let submit: UInt32 = 32
-    static let postStarted: UInt32 = 33
-    static let complete: UInt32 = 34
-    static let start: UInt32 = 9
-    static let terminal: UInt32 = 40
-
     enum Reply: Equatable {
         case dashboardWrite
         case actionsWrite
@@ -70,10 +63,13 @@ enum RustBackendActionsWriteCodec {
         return .init(code: reply == .actionsWrite ? 1 : 3, bytes: bytes, command: command, reply: reply)
     }
 
-    static func selection(token: UInt64, address: BackendXPCAddress) -> BackendXPCActionsSelection? {
+    static func selection(token: UInt64, runtime: GHBridgeID, address: BackendXPCAddress) -> BackendXPCActionsSelection? {
         guard token > 0 else { return nil }
-        let suffix = String(format: "%04llx-%012llx", token >> 48, token & 0x0000_ffff_ffff_ffff)
-        guard let id = UUID(uuidString: "67685f61-6374-696f-\(suffix)") else { return nil }
+        let high = runtime.high ^ 0x6768_5f61_6374_696f
+        let low = runtime.low ^ token
+        let value = String(format: "%08llx-%04llx-%04llx-%04llx-%012llx",
+                           high >> 32, (high >> 16) & 0xffff, high & 0xffff, low >> 48, low & 0x0000_ffff_ffff_ffff)
+        guard let id = UUID(uuidString: value) else { return nil }
         return .init(id: id, address: address)
     }
 
