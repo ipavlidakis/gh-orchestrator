@@ -329,6 +329,32 @@ actor XPCBackendConnection: XPCBackendRequesting {
     }
 
 #if BACKEND_NATIVE_PROBE
+#if RUST_BACKEND_NATIVE_PROBE
+    /// Resolve the probe's visible row against the existing signed dashboard checkpoint.
+    func probeBindViewer(address: BackendXPCAddress) async throws {
+        let context = try await requestContext()
+        let peer = context.session.peer
+        guard peer.capabilities.contains(.rustIntegratedFixture), let configuration else {
+            throw BackendXPCFailure.unavailable
+        }
+        let result = try await client.send(.subscribe(scope: .dashboard(configuration.configuration.category), after: nil), on: peer)
+        guard case .subscribed(let subscription) = result else { throw BackendXPCFailure.invalidMessage }
+        do {
+            guard case .snapshot(let event) = subscription.delivery,
+                  case .snapshot(.dashboard(let snapshot)) = event.update,
+                  let reference = snapshot.rows.first(where: { $0.address == address })?.reference else {
+                throw BackendXPCFailure.expiredReference
+            }
+            let result = try await client.send(.rustViewerFiles(.bind(reference: reference, subscription: subscription.id)), on: peer)
+            guard result == .acknowledged else { throw BackendXPCFailure.invalidMessage }
+            try await broker.checkCurrent(context.session.receipt)
+        } catch {
+            _ = try? await client.send(.unsubscribe(subscription.id), on: peer)
+            throw error
+        }
+    }
+#endif
+
     func probePeer(reportReconnectCheck: Bool = false) async throws -> (pid: Int32, peer: BackendXPCPeer) {
         let context = try await requestContext()
         let peer = context.session.peer

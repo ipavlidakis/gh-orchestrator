@@ -71,9 +71,6 @@ impl Bridge {
         {
             return INVALID;
         }
-        let pending = self.pending.iter()
-            .find(|work| matches!(work.work, PendingWork::Viewer(_) | PendingWork::Checks(_)))
-            .map(|work| work.subscription);
         if command.code == CLEAR {
             if command.token != 0 || !bytes.is_empty() {
                 return INVALID;
@@ -87,10 +84,11 @@ impl Bridge {
             if self.actions.as_ref().is_some_and(|actions| actions.is_active_on(scope) && (!integrated || actions.uses_viewer())) {
                 self.cancel_actions();
             }
-            if let Some(pending) = pending {
-                let completions = self.coordinator.cancel(pending).into_iter().collect();
-                self.finish(completions, command, false, callbacks);
-            }
+            let completions = self.pending.iter()
+                .filter(|work| matches!(work.work, PendingWork::Viewer(_) | PendingWork::Checks(_)))
+                .filter_map(|work| self.coordinator.cancel(work.subscription))
+                .collect();
+            self.finish(completions, command, false, callbacks);
             if viewer_conversation || integrated {
                 self.cancel_viewer_conversation(scope, command, callbacks.expect("Conversation platform"));
             }
@@ -99,7 +97,8 @@ impl Bridge {
         if command.token == 0 {
             return INVALID;
         }
-        if pending.is_some() || self.pending.len() >= MAX_PENDING
+        if self.pending.len() >= MAX_PENDING
+            || !integrated && self.pending.iter().any(|work| matches!(work.work, PendingWork::Viewer(_) | PendingWork::Checks(_)))
             || self.pending.iter().any(|work| work.token == command.token)
             || self.actions.as_ref().is_some_and(|actions| actions.owns_token(command.token))
         {

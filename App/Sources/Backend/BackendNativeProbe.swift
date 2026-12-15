@@ -229,6 +229,12 @@ final class BackendNativeProbe {
 
     private func conversation(_ command: String, controller: AppController, menu: MenuBarPopoverPresenter) async throws {
         if command == "conversation" {
+#if RUST_BACKEND_NATIVE_PROBE
+            if rustRuntime {
+                guard let connection else { throw Failure.missingView }
+                try await connection.probeBindViewer(address: .init(owner: "fixture", repository: "project", number: 1))
+            }
+#endif
             menu.closePopover()
             controller.openURL(URL(string: "https://github.com/fixture/project/pull/1")!)
         } else {
