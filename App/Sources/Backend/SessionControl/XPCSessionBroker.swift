@@ -51,15 +51,46 @@ actor XPCSessionBroker {
     }
 
     /// Call with the result of the app's device flow after it resolves the account identity.
-    func commitAuthorization(
-        _ session: GitHubSession, using authorization: UUID, isCurrent: @Sendable () -> Bool = { true }
-    ) throws {
+    func commitAuthorization(_ session: GitHubSession, using authorization: UUID) throws {
         try checkRunning()
-        guard self.authorization == authorization, isCurrent() else { throw CancellationError() }
+        guard self.authorization == authorization else { throw CancellationError() }
         self.authorization = nil
         guard hasResolvedAccount(session) else { throw XPCSessionControlError.invalidCredential }
         try material(from: session).validate(at: now())
         try replaceSession(with: session)
+    }
+
+    /// Commits a session offered by the exact peer that completed provisional authorization.
+    /// The peer may invalidate on another executor while the synchronous store write is held.
+    func commitProvisionalAuthorization(
+        _ session: GitHubSession, using authorization: UUID, isCurrent: @Sendable () -> Bool
+    ) throws {
+        try checkRunning()
+        guard self.authorization == authorization else { throw CancellationError() }
+        self.authorization = nil
+        guard hasResolvedAccount(session) else { throw XPCSessionControlError.invalidCredential }
+        let material = material(from: session)
+        try material.validate(at: now())
+        guard isCurrent() else { throw CancellationError() }
+        let previous = try credentials.loadSession()
+        let wasPersistenceFailed = persistenceFailed
+        try checkRunning()
+        guard isCurrent() else { throw CancellationError() }
+
+        beginPersistence()
+        do {
+            try credentials.replaceSession(session)
+            try checkRunning()
+            try material.validate(at: now())
+            // This check decides the winning order. No broker command can enter
+            // between the check and publication of the committed generation.
+            guard isCurrent() else { throw CancellationError() }
+        } catch {
+            try restoreSession(previous)
+            persistenceFailed = wasPersistenceFailed
+            throw error
+        }
+        persistenceFailed = false
     }
 
     func signOut() throws {
@@ -134,11 +165,26 @@ actor XPCSessionBroker {
     private func replaceSession(with session: GitHubSession?) throws {
         // Retire the runtime before changing persistence. A failed write must never make
         // a previously signed-out or superseded account eligible for new provisioning.
+        beginPersistence()
+        try credentials.replaceSession(session)
+        persistenceFailed = false
+    }
+
+    private func beginPersistence() {
         retireConnection()
         accountGeneration = UUID()
         persistenceFailed = true
-        try credentials.replaceSession(session)
-        persistenceFailed = false
+    }
+
+    private func restoreSession(_ previous: GitHubSession?) throws {
+        // A failed save can leave the prior value in place. Avoid rewriting it
+        // when a read verifies that storage already holds the snapshot.
+        if (try? credentials.loadSession() == previous) == true { return }
+        do {
+            try credentials.replaceSession(previous)
+        } catch {
+            throw XPCSessionControlError.persistenceRecoveryFailed
+        }
     }
 
     private func retireConnection() {

@@ -6,6 +6,7 @@ enum XPCSessionControlError: LocalizedError, Equatable {
     case rejected
     case invalidCredential
     case expired
+    case persistenceRecoveryFailed
 
     var errorDescription: String? {
         switch self {
@@ -14,6 +15,7 @@ enum XPCSessionControlError: LocalizedError, Equatable {
         case .rejected: "The verified GitHub service could not accept this session."
         case .invalidCredential: "The saved GitHub session is invalid."
         case .expired: "The GitHub session has expired. Sign in again to continue."
+        case .persistenceRecoveryFailed: "The previous GitHub session could not be restored. Sign out or sign in again to continue."
         }
     }
 }
