@@ -1,6 +1,7 @@
 //! Offline policy for scoped pull request viewer writes.
 
 mod comment;
+mod comment_create;
 mod lifecycle;
 mod merge;
 mod reviewers;
@@ -11,6 +12,11 @@ pub use comment::{
     CommentEditAdmission, CommentEditCommand, CommentEditDispatch, CommentEditFailure,
     CommentEditMutation, CommentEditNext, CommentEditOutcome, CommentEditPreflight,
     CommentEditReadback, CommentEditSubmission,
+};
+pub use comment_create::{
+    CommentConfirmation, CommentConfirmationAdmission, CommentConfirmationRead,
+    CommentCreateCommand, CommentCreateFailure, CommentCreateOutcome, CommentCreateSubmission,
+    CommentCreateTarget,
 };
 pub use lifecycle::{
     LifecycleAction, LifecycleAdmission, LifecycleCommand, LifecycleDispatch, LifecycleFailure,
@@ -161,6 +167,20 @@ struct ViewerAuthority {
 }
 
 impl ViewerAuthority {
+    fn capture(
+        context: &mut ViewerWriteScope<'_>,
+        reads: &mut ReadCoordinator<impl Clock, impl Transport>,
+    ) -> Result<Self, ViewerWriteAdmissionError> {
+        let viewer = Self {
+            viewer_id: context.viewer_id,
+            generation: context.dashboard.generation,
+            address: context.viewer.address().clone(),
+            scope: context.viewer.scope(),
+        };
+        viewer.check(context, reads)?;
+        Ok(viewer)
+    }
+
     fn check(
         &self,
         context: &mut ViewerWriteScope<'_>,
@@ -264,14 +284,7 @@ impl ViewerWrites {
         if self.commands.len() == WRITE_LIMIT {
             return Err(ViewerWriteAdmissionError::CapacityExceeded);
         }
-        let viewer = ViewerAuthority {
-            viewer_id: context.viewer_id,
-            generation: context.dashboard.generation,
-            address: context.viewer.address().clone(),
-            scope: context.viewer.scope(),
-        };
-        viewer.check(context, reads)?;
-        Ok(viewer)
+        ViewerAuthority::capture(context, reads)
     }
 }
 

@@ -891,6 +891,15 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - verification: Rust 1.91.1 debug and release each passed 287 core cases with `--frozen --offline --jobs 1` on `22146818124a8481122530a2c94ccd224c1626aa` / `00650b767e76a091e990f780dd5098f9bc64f24e`. All [five new cases](Packages/RustGitHubCore/tests/viewer_writes/reviewers.rs) and 38 viewer-write cases passed. The fixtures cover the exact summary and POST, NFC comparison, original IDs and order, no-op after permission, the typed team and account connection, definite rejection, wrong or malformed acknowledgements, and uncertainty without another request or replay. Scoped formatting and whitespace passed. AI Butler run `other-3100259dc354515f` retains `viewer-reviewers-*` logs and request digests. The lane ran 20:01:37–20:02:41 UTC and was released process-clear at 20:02:54 UTC.
 - signed dependency: Use the host’s canonical Unicode mapping and exercise the existing picker and summary/listing revalidation through both signed engines after the shared viewer bridge handoff.
 
+### #104 Verify posting and confirming comments and replies offline
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- base: `642c797a9f5edc4b3a35723a904b764f9c02ba69` / `60b5cdb9af403dd3befd2ef767e1f2176193cf25`.
+- scope: Submit top-level comments to the loaded PR and replies to the original issued thread using the exact Swift mutations and typed comment payloads. Validate the existing viewer authority without another HTTP preflight. Reserve the command once and preserve uncertainty if the mutation response cannot confirm it. The existing explicit confirmation read checks the latest 50 issue comments or replies on the exact address or thread. Confirm only one viewer-authored comment with a previously unknown ID, the original Markdown bytes, and creation time at or after one second before submission.
+- verification: Rust 1.91.1 debug and release each passed 293 core cases with `--frozen --offline --jobs 1` on `ba4d56289df2084b71997242f52e8945463282a4` / `ac8e6c68fb3747a9c613a64f1de45873299b58ff`. All [six new cases](Packages/RustGitHubCore/tests/viewer_writes/comment_create.rs) and 44 viewer-write cases passed. The fixtures pin the two mutations and both bounded reads, targeted invalidation, typed results, canonical known IDs, the inclusive one-second boundary, zero or multiple matches, one POST without preflight, and stale viewer and lease rejection. Scoped formatting and whitespace passed. AI Butler run `other-3100259dc354515f` retains `viewer-comment-create-*` logs and request digests. The lane ran 20:15:11–20:16:21 UTC and was released process-clear at 20:16:32 UTC.
+- signed dependency: Exercise the existing composer and explicit confirmation in Rust and Swift on a synthetic lost reply. Verify the app retains the draft until one matching comment is observed and that helper or account replacement cannot replay the write.
+
 ### #42 Centralize the in-process Swift session and request policy
 
 - owner: `ipavlidakis-bot`
