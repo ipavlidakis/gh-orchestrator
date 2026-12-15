@@ -11,9 +11,10 @@ pub use checks::{
 };
 pub use conversation::{
     ViewerActivity, ViewerActor, ViewerConnection, ViewerConversationRead,
-    ViewerConversationResult, ViewerMergeMethod, ViewerMergeRepository, ViewerPageInfo,
-    ViewerReaction, ViewerReactionContent, ViewerReviewComment, ViewerReviewRequest,
-    ViewerReviewThread, ViewerReviewer, ViewerSummary, ViewerThreadReference,
+    ViewerConversationResult, ViewerLifecycleRefresh, ViewerLifecycleState, ViewerLifecycleStatus,
+    ViewerMergeMethod, ViewerMergeRepository, ViewerPageInfo, ViewerReaction,
+    ViewerReactionContent, ViewerReviewComment, ViewerReviewRequest, ViewerReviewThread,
+    ViewerReviewer, ViewerSummary, ViewerThreadReference,
 };
 pub use files::{ChangedFile, FILE_LIMIT, FILE_PAGE_SIZE, FileCatalog, FileCatalogPage};
 pub use http::{

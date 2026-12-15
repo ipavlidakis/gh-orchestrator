@@ -1,9 +1,12 @@
 mod activity;
+mod lifecycle;
 mod reaction;
+mod reviewers;
 mod summary;
 mod threads;
 
 pub use activity::ViewerActivity;
+pub use lifecycle::{ViewerLifecycleRefresh, ViewerLifecycleState, ViewerLifecycleStatus};
 pub use reaction::{ViewerReaction, ViewerReactionContent};
 pub use summary::{
     ViewerMergeMethod, ViewerMergeRepository, ViewerReviewRequest, ViewerReviewer, ViewerSummary,
@@ -14,7 +17,7 @@ use super::http::{field, object, optional, pull_request, string};
 use super::{ViewerEndpoints, ViewerError, ViewerReadError, ViewerReads};
 use crate::dashboard_details::{DashboardScope, DetailFields};
 use crate::json::Value;
-use crate::reads::{Clock, Completion, ReadCoordinator, Subscription, Transport};
+use crate::reads::{Clock, Completion, ReadCoordinator, ReadRequest, Subscription, Transport};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Explicit Conversation reads. A reply is always bound to a thread admitted
@@ -32,6 +35,10 @@ pub enum ViewerConversationRead<'a> {
         thread: &'a ViewerThreadReference,
         after: Option<&'a str>,
     },
+    Reviewers {
+        query: &'a str,
+        after: Option<&'a str>,
+    },
 }
 
 /// A typed summary or page, routed to its original subscriber.
@@ -44,6 +51,8 @@ pub enum ViewerConversationResult {
         thread: ViewerThreadReference,
         comments: ViewerConnection<ViewerReviewComment>,
     },
+    Reviewers(ViewerConnection<ViewerReviewer>),
+    LifecycleStatus(ViewerLifecycleStatus),
 }
 
 #[derive(Eq, PartialEq)]
@@ -52,6 +61,8 @@ enum ReadKey {
     Activity,
     Threads,
     Replies(ViewerThreadReference),
+    Reviewers,
+    LifecycleStatus,
 }
 
 struct Pending {
@@ -64,6 +75,7 @@ struct Pending {
 pub(super) struct Conversation {
     pending: Vec<Pending>,
     threads: BTreeMap<String, ViewerThreadReference>,
+    reviewer_search: Option<reviewers::Search>,
 }
 
 impl Conversation {
@@ -76,10 +88,11 @@ impl Conversation {
     }
 
     fn take(&mut self, subscription: Subscription) -> Option<Pending> {
-        let index = self
-            .pending
-            .iter()
-            .position(|pending| pending.subscription == subscription)?;
+        self.take_matching(|pending| pending.subscription == subscription)
+    }
+
+    fn take_matching(&mut self, matches: impl Fn(&Pending) -> bool) -> Option<Pending> {
+        let index = self.pending.iter().position(matches)?;
         Some(self.pending.swap_remove(index))
     }
 }
@@ -94,6 +107,9 @@ impl ViewerReads {
         reads: &mut ReadCoordinator<impl Clock, impl Transport>,
     ) -> Result<Subscription, ViewerReadError> {
         self.synchronize_conversation(dashboard, reads)?;
+        if let ViewerConversationRead::Reviewers { query, after } = selection {
+            self.prepare_reviewer_search(query, after, reads)?;
+        }
         let address = self.address();
         let (key, after, request) = match selection {
             ViewerConversationRead::Summary => (
@@ -119,7 +135,84 @@ impl ViewerReads {
                     threads::replies_request(endpoints, thread, after),
                 )
             }
+            ViewerConversationRead::Reviewers { query, after } => (
+                ReadKey::Reviewers,
+                after,
+                reviewers::request(endpoints, address, query, after),
+            ),
         };
+        self.register_conversation_read(key, after, request, reads)
+    }
+
+    /// Invalidates only the matching authenticated lifecycle read and admits a
+    /// fresh status request. The caller routes cancellations from the prior read
+    /// to their original subscribers.
+    pub fn subscribe_lifecycle_status(
+        &mut self,
+        dashboard: DashboardScope<'_>,
+        endpoints: &ViewerEndpoints,
+        reads: &mut ReadCoordinator<impl Clock, impl Transport>,
+    ) -> ViewerLifecycleRefresh {
+        if let Err(error) = self.synchronize_conversation(dashboard, reads) {
+            return ViewerLifecycleRefresh {
+                subscription: Err(error.into()),
+                invalidated: Vec::new(),
+            };
+        }
+        let address = self.address();
+        let invalidated = reads
+            .invalidate_authenticated(self.scope, |request| lifecycle::matches(request, address));
+        let request = endpoints.graphql(address, None, lifecycle::OPERATION, lifecycle::FIELDS);
+        // A prior successful completion may already be buffered by the runtime.
+        let _ = self
+            .conversation_reads
+            .take_matching(|pending| pending.key == ReadKey::LifecycleStatus);
+        ViewerLifecycleRefresh {
+            subscription: self.register_conversation_read(
+                ReadKey::LifecycleStatus,
+                None,
+                request,
+                reads,
+            ),
+            invalidated,
+        }
+    }
+
+    fn prepare_reviewer_search(
+        &mut self,
+        query: &str,
+        after: Option<&str>,
+        reads: &mut ReadCoordinator<impl Clock, impl Transport>,
+    ) -> Result<(), ViewerError> {
+        if after.is_none() {
+            if let Some(pending) = self
+                .conversation_reads
+                .take_matching(|pending| pending.key == ReadKey::Reviewers)
+            {
+                let _ = reads.cancel(pending.subscription);
+            }
+            self.conversation_reads.reviewer_search = Some(reviewers::Search {
+                query: query.to_owned(),
+                next: None,
+            });
+        } else if !self
+            .conversation_reads
+            .reviewer_search
+            .as_ref()
+            .is_some_and(|search| search.query == query && search.next.as_deref() == after)
+        {
+            return Err(ViewerError::InvalidCursor);
+        }
+        Ok(())
+    }
+
+    fn register_conversation_read(
+        &mut self,
+        key: ReadKey,
+        after: Option<&str>,
+        request: ReadRequest,
+        reads: &mut ReadCoordinator<impl Clock, impl Transport>,
+    ) -> Result<Subscription, ViewerReadError> {
         if self
             .conversation_reads
             .pending
@@ -191,6 +284,21 @@ impl ViewerReads {
                 let comments = threads::decode_replies(&bytes, fields)?;
                 comments.page_info.next_cursor(after)?;
                 Ok(ViewerConversationResult::Replies { thread, comments })
+            }
+            ReadKey::Reviewers => {
+                let page = reviewers::decode(&bytes, fields)?;
+                let next = page.page_info.next_cursor(after)?.map(str::to_owned);
+                let search = self
+                    .conversation_reads
+                    .reviewer_search
+                    .as_mut()
+                    .expect("pending reviewer search");
+                search.next = next;
+                Ok(ViewerConversationResult::Reviewers(page))
+            }
+            ReadKey::LifecycleStatus => {
+                let status = pull_request(&bytes, lifecycle::decode)?;
+                Ok(ViewerConversationResult::LifecycleStatus(status))
             }
         }
     }

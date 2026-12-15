@@ -1,0 +1,11 @@
+{
+  "data": {"repository": {"assignableUsers": {
+    "pageInfo": {"hasNextPage": true, "endCursor": "reviewer/π+\"cursor\""},
+    "nodes": [
+      {"id":"U2","login":"zeta","name":"Zeta","avatarUrl":"https://example.test/avatar","url":"https://github.com/zeta"},
+      null,
+      {"id":"U1","login":"alpha","name":null,"avatarUrl":null,"url":"https://github.com/alpha"},
+      {"id":"U3","login":"octo"}
+    ]
+  }}}
+}
