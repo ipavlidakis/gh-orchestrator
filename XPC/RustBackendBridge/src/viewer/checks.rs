@@ -34,7 +34,7 @@ impl Bridge {
             return STALE;
         };
         self.state.entered += 1;
-        if let Err(error) = self.dashboard.resolve(generation, &bound.reference) {
+        if let Err(error) = crate::active_catalog(&self.dashboard, self.scheduler.as_ref()).resolve(generation, &bound.reference) {
             self.viewer_error(
                 command,
                 scope,
@@ -80,7 +80,7 @@ impl Bridge {
         let Some(bound) = self.viewer.as_mut().filter(|bound| bound.scope == scope) else {
             return self.emit_terminal(scope, token, 1, 0, Arc::from([]));
         };
-        if let Err(error) = self.dashboard.resolve(work.generation, &bound.reference) {
+        if let Err(error) = crate::active_catalog(&self.dashboard, self.scheduler.as_ref()).resolve(work.generation, &bound.reference) {
             bound
                 .reads
                 .cancel_checks(completion.subscription, &mut self.coordinator);

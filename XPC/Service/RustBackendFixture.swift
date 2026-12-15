@@ -6,8 +6,10 @@ import GitHubCore
 final class RustBackendFixture {
     private enum Mode: UInt64 {
         case user = 0, dashboard = 1, settings = 2, dashboardActions = 3, viewerActions = 4, viewerConversation = 5, scheduler = 6
+        case integrated = 7
 
-        var maximumEffects: Int { self == .settings ? GH_BRIDGE_MAX_SETTINGS_ATTEMPTS : 8 }
+        var maximumEffects: Int { self == .settings || self == .integrated ? GH_BRIDGE_MAX_SETTINGS_ATTEMPTS : 8 }
+        var ownsSchedules: Bool { self == .scheduler || self == .integrated }
     }
 
     typealias Reply = CheckedContinuation<BackendXPCResult, Never>
@@ -29,10 +31,13 @@ final class RustBackendFixture {
         let viewerWrites: Bool
 
         var supportsViewerBinding: Bool { viewerFiles || mode == .viewerActions || mode == .viewerConversation }
-        var maximumEffects: Int { dashboardDetails || actionsWrites ? GH_BRIDGE_MAX_DASHBOARD_DETAILS_ATTEMPTS : mode.maximumEffects }
+        var maximumEffects: Int {
+            mode != .integrated && (dashboardDetails || actionsWrites) ? GH_BRIDGE_MAX_DASHBOARD_DETAILS_ATTEMPTS : mode.maximumEffects
+        }
     }
 
     private struct Waiter {
+        let tag: Int
         let request: UUID
         let connection: UUID
         let account: UUID
@@ -109,30 +114,32 @@ final class RustBackendFixture {
     func install(
         connection: UUID, account: UUID, session: XPCServiceSession, endpoint: URL,
         dashboard: Bool, settings: Bool, viewerFiles: Bool, dashboardActions: Bool, viewerActions: Bool, actionsLogs: Bool,
-        viewerConversation: Bool, dashboardDetails: Bool, viewerFreshReads: Bool = false, scheduler: Bool = false, actionsWrites: Bool = false, viewerWrites: Bool = false
+        viewerConversation: Bool, dashboardDetails: Bool, viewerFreshReads: Bool = false, scheduler: Bool = false,
+        actionsWrites: Bool = false, viewerWrites: Bool = false, integrated: Bool = false
     ) -> Bool {
         guard let port = XPCSessionMaterial.rustFixturePort(endpoint) else { return false }
         let scope = makeScope(account: account, connection: connection)
-        let mode: Mode = if scheduler { .scheduler }
+        let mode: Mode = if integrated { .integrated }
+            else if scheduler { .scheduler }
             else if viewerConversation { .viewerConversation }
             else if viewerActions { .viewerActions }
             else if dashboardActions { .dashboardActions }
             else if settings { .settings }
             else { dashboard ? .dashboard : .user }
-        guard !actionsLogs || (mode == .dashboardActions || mode == .viewerActions) else { return false }
-        guard !actionsWrites || (mode == .dashboardActions || mode == .viewerActions) else { return false }
-        guard !dashboardDetails || mode == .dashboardActions else { return false }
-        guard !viewerFreshReads || mode == .viewerConversation, !viewerWrites || viewerFreshReads else { return false }
+        guard !actionsLogs || [.dashboardActions, .viewerActions, .integrated].contains(mode) else { return false }
+        guard !actionsWrites || [.dashboardActions, .viewerActions, .integrated].contains(mode) else { return false }
+        guard !dashboardDetails || mode == .dashboardActions || integrated else { return false }
+        guard !viewerFreshReads || mode == .viewerConversation || integrated, !viewerWrites || viewerFreshReads else { return false }
         var flags: UInt64 = 0
         if actionsWrites { flags |= UInt64(GH_BRIDGE_ACTIONS_WRITES_FIXTURE_FLAG) }
         if actionsLogs { flags |= UInt64(GH_BRIDGE_ACTIONS_LOG_FIXTURE_FLAG) }
         if dashboardDetails { flags |= UInt64(GH_BRIDGE_DASHBOARD_DETAILS_FIXTURE_FLAG) }
         if viewerFreshReads { flags |= UInt64(GH_BRIDGE_VIEWER_FRESH_READS_FIXTURE_FLAG) }
         if viewerWrites { flags |= UInt64(GH_BRIDGE_VIEWER_WRITES_FIXTURE_FLAG) }
-        let instant: UInt64? = scheduler ? schedulerTime ?? 0 : nil
+        let instant: UInt64? = mode.ownsSchedules ? schedulerTime ?? 0 : nil
         guard apply(GH_BRIDGE_INSTALL, scope: scope, token: mode.rawValue | flags, code: UInt32(port), instant: instant)
                 == GH_BRIDGE_OK else { return false }
-        if scheduler {
+        if mode.ownsSchedules {
             schedulerTime = instant
             settingsPlatform.schedulerFields = true
         }
@@ -209,7 +216,8 @@ final class RustBackendFixture {
             if let binding, viewerBinding != binding { throw BackendXPCFailure.expiredReference }
             let encoded = try RustBackendActionsCodec.encode(reference, target: target, generation: generation,
                                                              viewer: binding != nil)
-            submit(request: request, connection: connection, tag: GH_BRIDGE_ACTIONS_DETAILS, code: encoded.code,
+            let code = lease?.mode == .integrated && binding != nil ? encoded.code + 3 : encoded.code
+            submit(request: request, connection: connection, tag: GH_BRIDGE_ACTIONS_DETAILS, code: code,
                    data: encoded.bytes, actions: (reference, binding), reply: reply)
         } catch {
             reply.resume(returning: .failed(error as? BackendXPCFailure ?? .invalidMessage))
@@ -278,7 +286,8 @@ final class RustBackendFixture {
             reply.resume(returning: .failed(.unavailable))
             return
         }
-        guard binding == viewerBinding, let issued = logSelections.first(where: {
+        guard (lease.mode == .integrated && binding == nil) || binding == viewerBinding,
+              let issued = logSelections.first(where: {
             $0.selection == selection && $0.reference.generation == generation && $0.binding == binding
         }) else {
             reply.resume(returning: .failed(.expiredReference))
@@ -290,6 +299,10 @@ final class RustBackendFixture {
         withUnsafeBytes(of: issued.ticket.bigEndian) { ticket.append(contentsOf: $0) }
         submit(request: request, connection: connection, tag: GH_BRIDGE_ACTIONS_LOG, data: ticket,
                log: (generation, binding), reply: reply)
+    }
+
+    func logSelectionUsesViewer(_ selection: BackendXPCActionsSelection) -> Bool? {
+        logSelections.first(where: { $0.selection == selection }).map { $0.binding != nil }
     }
 
     func bindViewer(
@@ -344,9 +357,11 @@ final class RustBackendFixture {
                 return
             }
             switch (lease.mode, operation.operation) {
+            case (.integrated, .files), (.integrated, .patchPage), (.integrated, .checks):
+                break
             case (.viewerConversation, .files) where lease.viewerFreshReads:
                 break
-            case (.viewerConversation, _):
+            case (.viewerConversation, _), (.integrated, _):
                 let encoded = try RustBackendViewerConversationCodec.encode(
                     operation.operation, generation: generation, freshReads: lease.viewerFreshReads
                 )
@@ -380,7 +395,8 @@ final class RustBackendFixture {
     func clearViewer(binding: UUID, connection: UUID) {
         guard let lease, lease.connection == connection, viewerBinding == binding else { return }
         viewerBinding = nil
-        logSelections.removeAll()
+        if lease.mode == .integrated { logSelections.removeAll { $0.binding == binding } }
+        else { logSelections.removeAll() }
         clearViewerTransfers()
         _ = apply(GH_BRIDGE_VIEWER_FILES, scope: lease.scope, code: UInt32(GH_BRIDGE_VIEWER_CLEAR))
         drain()
@@ -419,7 +435,7 @@ final class RustBackendFixture {
             else if settings != nil { .settings }
             else if dashboard != nil || viewer != nil { .dashboard }
             else { .user }
-        guard lease.mode == mode else {
+        guard lease.mode == mode || lease.mode == .integrated else {
             reply.resume(returning: .failed(.unavailable))
             return
         }
@@ -457,6 +473,7 @@ final class RustBackendFixture {
             return
         }
         pending[nextToken] = Waiter(
+            tag: tag,
             request: request, connection: connection, account: lease.account, reply: reply, dashboard: dashboard,
             settings: settings.map { ($0.0, $0.1) }, viewer: viewer, actions: actions, log: log,
             dashboardDetail: dashboardDetail, actionsWrite: actionsWrite, viewerWrite: viewerWrite
@@ -468,7 +485,7 @@ final class RustBackendFixture {
     var schedulerPendingHTTP: Int { effects.count }
 
     func schedulerRequest(_ code: Int, connection: UUID, body: Data = Data()) throws -> Data {
-        guard let lease, lease.mode == .scheduler, lease.connection == connection else {
+        guard let lease, lease.mode.ownsSchedules, lease.connection == connection else {
             throw BackendXPCFailure.signedOut
         }
         try lease.session.checkCurrent(generation: lease.account)
@@ -689,6 +706,12 @@ final class RustBackendFixture {
             }
             let endpoint: URL?
             switch lease.mode {
+            case .integrated:
+                endpoint = target == "/user" && !isPost ? URL(string: "http://127.0.0.1:\(lease.port)/user") :
+                    RustBackendSettingsHTTP.url(target: target, post: isPost, port: lease.port)
+                    ?? RustBackendDashboardDetailsCodec.loopbackURL(target: target, post: isPost, port: lease.port)
+                    ?? RustBackendActionsCodec.loopbackURL(target: target, post: isPost, port: lease.port)
+                    ?? RustBackendViewerFilesCodec.loopbackURL(target: target, post: isPost, port: lease.port)
             case .settings: endpoint = RustBackendSettingsHTTP.url(target: target, post: isPost, port: lease.port)
             case .dashboardActions where lease.dashboardDetails:
                 endpoint = RustBackendDashboardDetailsCodec.loopbackURL(target: target, post: isPost, port: lease.port)
@@ -825,7 +848,7 @@ final class RustBackendFixture {
 
     private func terminal(event: GHBridgeEvent, waiter: Waiter) -> BackendXPCResult {
         let code = Int(event.code)
-        if schedulerTime != nil, code == GH_BRIDGE_SUCCESS {
+        if waiter.tag == GH_BRIDGE_SCHEDULER, code == GH_BRIDGE_SUCCESS {
             guard lease?.connection == waiter.connection, lease?.account == waiter.account else { return .failed(.cancelled) }
             return .acknowledged
         }
@@ -898,7 +921,7 @@ final class RustBackendFixture {
             switch code {
             case GH_BRIDGE_SUCCESS:
                 guard let lease, lease.actionsLogs, lease.connection == waiter.connection, lease.account == waiter.account,
-                      viewerBinding == log.binding,
+                      (lease.mode == .integrated && log.binding == nil) || viewerBinding == log.binding,
                       (try? lease.session.checkCurrent(generation: waiter.account)) != nil else { return .failed(.cancelled) }
                 guard let preview = RustBackendActionsLogCodec.preview(buffer.prefix(Int(event.count))) else {
                     return .failed(.invalidMessage)
@@ -912,7 +935,7 @@ final class RustBackendFixture {
         if let (reference, binding) = waiter.actions {
             switch code {
             case GH_BRIDGE_SUCCESS:
-                guard let lease, lease.mode == (binding == nil ? .dashboardActions : .viewerActions),
+                guard let lease, lease.mode == .integrated || lease.mode == (binding == nil ? .dashboardActions : .viewerActions),
                       binding == nil || viewerBinding == binding, lease.connection == waiter.connection,
                       lease.account == waiter.account,
                       (try? lease.session.checkCurrent(generation: waiter.account)) != nil else { return .failed(.cancelled) }

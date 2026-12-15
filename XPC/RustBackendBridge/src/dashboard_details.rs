@@ -100,7 +100,7 @@ impl Bridge {
         }
         self.state.entered += 1;
         let dashboard = DashboardScope {
-            catalog: &self.dashboard,
+            catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
             generation,
         };
         match details
@@ -132,7 +132,7 @@ impl Bridge {
         };
         let Some(work) = &details.work else { return };
         let dashboard = DashboardScope {
-            catalog: &self.dashboard,
+            catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
             generation: work.generation,
         };
         let fields = Fields(callbacks.operation(work.token));

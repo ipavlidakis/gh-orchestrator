@@ -116,7 +116,7 @@ impl Bridge {
         if !input.0.is_empty() {
             return INVALID;
         }
-        let code = match self.dashboard.resolve(current, &reference) {
+        let code = match crate::active_catalog(&self.dashboard, self.scheduler.as_ref()).resolve(current, &reference) {
             Ok(_) => 0,
             Err(CatalogError::ExpiredReference) => 10,
             Err(_) => 9,

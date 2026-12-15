@@ -124,11 +124,11 @@ impl Bridge {
             .as_mut()
             .filter(|bound| bound.scope == scope)
             .and_then(|bound| {
-                bound.checks_authority(generation, &self.dashboard, &self.coordinator)
+                bound.checks_authority(generation, crate::active_catalog(&self.dashboard, self.scheduler.as_ref()), &self.coordinator)
             });
         let authorities = ActionsScopes {
             dashboard: DashboardScope {
-                catalog: &self.dashboard,
+                catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
                 generation,
             },
             viewer: viewer
@@ -168,11 +168,11 @@ impl Bridge {
             .as_mut()
             .filter(|bound| bound.scope == work.scope)
             .and_then(|bound| {
-                bound.checks_authority(work.generation, &self.dashboard, &self.coordinator)
+                bound.checks_authority(work.generation, crate::active_catalog(&self.dashboard, self.scheduler.as_ref()), &self.coordinator)
             });
         let authorities = ActionsScopes {
             dashboard: DashboardScope {
-                catalog: &self.dashboard,
+                catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
                 generation: work.generation,
             },
             viewer: viewer
@@ -250,11 +250,11 @@ impl Bridge {
             .as_mut()
             .filter(|bound| bound.scope == work.scope)
             .and_then(|bound| {
-                bound.checks_authority(work.generation, &self.dashboard, &self.coordinator)
+                bound.checks_authority(work.generation, crate::active_catalog(&self.dashboard, self.scheduler.as_ref()), &self.coordinator)
             });
         let authorities = ActionsScopes {
             dashboard: DashboardScope {
-                catalog: &self.dashboard,
+                catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
                 generation: work.generation,
             },
             viewer: viewer

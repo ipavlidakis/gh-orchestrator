@@ -111,6 +111,37 @@ fn settings_fixture() -> Fixture {
 }
 
 #[test]
+fn integrated_fixture_routes_interleaved_settings_and_account_reads_on_one_lease() {
+    let id = |low| Id { high: 0, low };
+    let scope = Scope { runtime: id(1), account: id(2), lease: id(3) };
+    let fixture = Fixture {
+        handle: gh_bridge_create(2, size_of::<Command>() as u32, size_of::<Event>() as u32, scope.runtime),
+        scope,
+    };
+    let send = |tag, token, code, body: &[u8]| settings_command(&fixture, scope, tag, token, code, body);
+    assert_eq!(fixture.send(1, 7, 54321, &[], &[], 0), INVALID);
+    assert_eq!(send(1, 7, 54321, &[]), OK);
+    assert_eq!(send(11, 1, 0, &dashboard_listing("fixture/project")), INVALID);
+
+    assert_eq!(send(13, 1, 0, &[1, 0]), OK);
+    let (settings, _) = fixture.next().unwrap();
+    assert_eq!(send(5, 2, 0, &[]), OK);
+    let (user, target) = fixture.next().unwrap();
+    assert_eq!(target, b"/user");
+    assert_eq!(send(6, 1, 0, &[]), OK);
+    let (abort, _) = fixture.next().unwrap();
+    assert_eq!((abort.tag, abort.token), (2, settings.token));
+    let (cancelled, _) = fixture.next().unwrap();
+    assert_eq!((cancelled.tag, cancelled.token, cancelled.code), (3, 1, 1));
+    assert_eq!(send(7, settings.token, 200, b"[]"), STALE);
+    assert_eq!(send(7, user.token, 200, br#"{"login":"fixture"}"#), OK);
+    let (terminal, bytes) = fixture.next().unwrap();
+    assert_eq!((terminal.tag, terminal.token, terminal.code), (3, 2, 0));
+    assert_eq!(bytes, br#"{"login":"fixture"}"#);
+    assert!(fixture.next().is_none());
+}
+
+#[test]
 fn settings_effects_coalesce_discovery_and_keep_waiter_and_scope_identity() {
     let fixture = settings_fixture();
     let scope = fixture.scope;

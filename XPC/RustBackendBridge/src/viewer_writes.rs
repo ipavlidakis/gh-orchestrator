@@ -295,7 +295,7 @@ impl Bridge {
             viewer_id: u128::from(bound.id),
             viewer: &mut bound.reads,
             dashboard: DashboardScope {
-                catalog: &self.dashboard,
+                catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
                 generation,
             },
         };
@@ -564,7 +564,7 @@ impl Bridge {
             viewer_id: u128::from(bound.id),
             viewer: &mut bound.reads,
             dashboard: DashboardScope {
-                catalog: &self.dashboard,
+                catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
                 generation: owner.generation,
             },
         };
@@ -908,7 +908,7 @@ impl Bridge {
             viewer_id: u128::from(bound.id),
             viewer: &mut bound.reads,
             dashboard: DashboardScope {
-                catalog: &self.dashboard,
+                catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
                 generation: owner.generation,
             },
         };

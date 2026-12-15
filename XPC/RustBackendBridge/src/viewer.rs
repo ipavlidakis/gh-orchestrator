@@ -57,8 +57,9 @@ impl Bridge {
         }
         let viewer_actions = self.mode == Some(Mode::ViewerActions);
         let viewer_conversation = self.mode == Some(Mode::ViewerConversation);
+        let integrated = self.mode == Some(Mode::Integrated);
         if conversation::handles(command.code) {
-            return if viewer_conversation && (self.viewer_fresh_reads || !conversation::requires_fresh_reads(command.code)) {
+            return if (viewer_conversation || integrated) && (self.viewer_fresh_reads || !conversation::requires_fresh_reads(command.code)) {
                 self.submit_conversation(command, Input(bytes), callbacks.expect("Conversation platform"))
             } else {
                 INVALID
@@ -66,7 +67,7 @@ impl Bridge {
         }
         if viewer_actions && !matches!(command.code, BIND | CLEAR | CHECKS)
             || viewer_conversation && !(matches!(command.code, BIND | CLEAR) || self.viewer_fresh_reads && command.code == CATALOG)
-            || !viewer_actions && command.code == CHECKS
+            || !(viewer_actions || integrated) && command.code == CHECKS
         {
             return INVALID;
         }
@@ -83,14 +84,14 @@ impl Bridge {
                 self.cancel_actions_writes(|physical, _| physical == scope);
                 self.retire_logs();
             }
-            if self.actions.as_ref().is_some_and(|actions| actions.is_active_on(scope)) {
+            if self.actions.as_ref().is_some_and(|actions| actions.is_active_on(scope) && (!integrated || actions.uses_viewer())) {
                 self.cancel_actions();
             }
             if let Some(pending) = pending {
                 let completions = self.coordinator.cancel(pending).into_iter().collect();
                 self.finish(completions, command, false, callbacks);
             }
-            if viewer_conversation {
+            if viewer_conversation || integrated {
                 self.cancel_viewer_conversation(scope, command, callbacks.expect("Conversation platform"));
             }
             return OK;
@@ -111,7 +112,7 @@ impl Bridge {
             return self.submit_checks(command, generation, input);
         }
         if command.code == BIND {
-            if (viewer_actions || viewer_conversation) && self.viewer.is_some() { return FULL; }
+            if (viewer_actions || viewer_conversation || integrated) && self.viewer.is_some() { return FULL; }
             let Some(reference) = input.reference() else { return INVALID };
             if !input.0.is_empty()
                 || reference.address.owner != "fixture"
@@ -121,7 +122,7 @@ impl Bridge {
                 return INVALID;
             }
             self.state.entered += 1;
-            return match ViewerReads::from_dashboard(&self.dashboard, generation, &reference, &self.coordinator) {
+            return match ViewerReads::from_dashboard(crate::active_catalog(&self.dashboard, self.scheduler.as_ref()), generation, &reference, &self.coordinator) {
                 Ok(mut reads) => {
                     reads.set_files_visible(!viewer_actions && (!viewer_conversation || self.viewer_fresh_reads));
                     self.viewer = Some(Bound { scope, id: command.token, reference, reads, line_attempts: Default::default() });
@@ -171,7 +172,7 @@ impl Bridge {
             _ => return INVALID,
         };
         self.state.entered += 1;
-        if let Err(error) = self.dashboard.resolve(generation, &bound.reference) {
+        if let Err(error) = crate::active_catalog(&self.dashboard, self.scheduler.as_ref()).resolve(generation, &bound.reference) {
             self.viewer = None;
             self.viewer_error(command, scope, command.token, ViewerError::Dashboard(error).into(), false, true);
             return OK;
@@ -223,7 +224,7 @@ impl Bridge {
             return self.emit_terminal(scope, token, 1, 0, Arc::from([]));
         };
         let generation = bound.reference.generation;
-        if let Err(error) = self.dashboard.resolve(generation, &bound.reference) {
+        if let Err(error) = crate::active_catalog(&self.dashboard, self.scheduler.as_ref()).resolve(generation, &bound.reference) {
             self.viewer = None;
             return self.viewer_error(command, scope, token, ViewerError::Dashboard(error).into(), false, work.graphql);
         }

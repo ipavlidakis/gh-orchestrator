@@ -42,6 +42,7 @@ enum Mode {
     ViewerActions,
     ViewerConversation,
     Scheduler,
+    Integrated,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -210,6 +211,13 @@ struct Pending {
     work: PendingWork,
 }
 
+fn active_catalog<'a>(
+    dashboard: &'a DashboardCatalog,
+    scheduler: Option<&'a scheduler_fixture::Runtime>,
+) -> &'a DashboardCatalog {
+    scheduler.map_or(dashboard, |runtime| runtime.driver.catalog())
+}
+
 enum PendingWork {
     User,
     Dashboard(dashboard::Work),
@@ -265,7 +273,7 @@ impl Bridge {
         if command.scope.runtime != self.runtime || self.closed {
             return STALE;
         }
-        if matches!(self.mode, Some(Mode::Settings | Mode::DashboardActions | Mode::ViewerActions | Mode::ViewerConversation | Mode::Scheduler)) && callbacks.is_none() {
+        if matches!(self.mode, Some(Mode::Settings | Mode::DashboardActions | Mode::ViewerActions | Mode::ViewerConversation | Mode::Scheduler | Mode::Integrated)) && callbacks.is_none() {
             return INVALID;
         }
         if match command.tag {
@@ -311,6 +319,7 @@ impl Bridge {
                     4 if callbacks.is_some() => Mode::ViewerActions,
                     5 if callbacks.is_some() => Mode::ViewerConversation,
                     6 if callbacks.is_some() => Mode::Scheduler,
+                    7 if callbacks.is_some() => Mode::Integrated,
                     _ => return INVALID,
                 };
                 if port == 0 || scope.account.number() == 0 || scope.lease.number() == 0
@@ -320,11 +329,11 @@ impl Bridge {
                     || self.mode.is_some() && self.logs.is_some() != enable_logs
                     || self.mode.is_some() && self.details.is_some() != enable_details
                     || self.mode.is_some() && self.viewer_fresh_reads != enable_viewer_fresh_reads
-                    || (enable_logs || enable_actions_writes) && !matches!(mode, Mode::DashboardActions | Mode::ViewerActions)
-                    || enable_details && mode != Mode::DashboardActions
+                    || (enable_logs || enable_actions_writes) && !matches!(mode, Mode::DashboardActions | Mode::ViewerActions | Mode::Integrated)
+                    || enable_details && !matches!(mode, Mode::DashboardActions | Mode::Integrated)
                     || self.mode.is_some() && self.viewer_writes.is_some() != enable_viewer_writes
                     || enable_viewer_writes && !enable_viewer_fresh_reads
-                    || enable_viewer_fresh_reads && mode != Mode::ViewerConversation
+                    || enable_viewer_fresh_reads && !matches!(mode, Mode::ViewerConversation | Mode::Integrated)
                 {
                     return INVALID;
                 }
@@ -351,11 +360,11 @@ impl Bridge {
                 if enable_viewer_writes && self.viewer_writes.is_none() {
                     self.viewer_writes = Some(viewer_writes::Driver::default());
                 }
-                if mode == Mode::Settings && self.settings.is_none() {
+                if matches!(mode, Mode::Settings | Mode::Integrated) && self.settings.is_none() {
                     self.settings = Some(settings::Runtime::new(port));
                     self.wire.borrow_mut().settings = true;
                 }
-                if matches!(mode, Mode::DashboardActions | Mode::ViewerActions) && self.actions.is_none() {
+                if matches!(mode, Mode::DashboardActions | Mode::ViewerActions | Mode::Integrated) && self.actions.is_none() {
                     self.actions = Some(actions::Runtime::new(port));
                 }
                 if enable_actions_writes && self.actions_writes.is_none() {
@@ -370,7 +379,7 @@ impl Bridge {
                     self.wire.borrow_mut().dashboard_details = true;
                 }
                 self.wire.borrow_mut().scope = Some(scope);
-                if mode == Mode::Scheduler {
+                if matches!(mode, Mode::Scheduler | Mode::Integrated) {
                     let runtime = self.scheduler.get_or_insert_with(|| scheduler_fixture::Runtime::new(
                         self.runtime, self.timeline.clone(), port,
                     ));
@@ -423,15 +432,15 @@ impl Bridge {
                 self.dashboard.retire_account(scope.credential().session);
                 self.coordinator.retire_credentials(scope.credential().session)
             }
-            scheduler_codec::COMMAND if self.mode == Some(Mode::Scheduler) => {
+            scheduler_codec::COMMAND if self.scheduler.is_some() => {
                 return self.scheduler_command(command, body, callbacks.expect("Scheduler platform"));
             }
-            5 if self.mode == Some(Mode::User) => return self.submit(command),
+            5 if matches!(self.mode, Some(Mode::User | Mode::Integrated)) => return self.submit(command),
             11 if matches!(self.mode, Some(Mode::Dashboard | Mode::DashboardActions | Mode::ViewerActions | Mode::ViewerConversation)) => return self.submit_dashboard(command, body),
-            12 if matches!(self.mode, Some(Mode::Dashboard | Mode::DashboardActions)) => return self.resolve_dashboard(command, body),
-            13 if self.mode == Some(Mode::Settings) => return self.submit_settings(command, body, callbacks.unwrap()),
-            14 if matches!(self.mode, Some(Mode::Dashboard | Mode::ViewerActions | Mode::ViewerConversation)) => return self.submit_viewer(command, body, callbacks),
-            actions::SUBMIT if matches!(self.mode, Some(Mode::DashboardActions | Mode::ViewerActions)) => return self.submit_actions(command, body),
+            12 if matches!(self.mode, Some(Mode::Dashboard | Mode::DashboardActions | Mode::Integrated)) => return self.resolve_dashboard(command, body),
+            13 if self.settings.is_some() => return self.submit_settings(command, body, callbacks.unwrap()),
+            14 if matches!(self.mode, Some(Mode::Dashboard | Mode::ViewerActions | Mode::ViewerConversation | Mode::Integrated)) => return self.submit_viewer(command, body, callbacks),
+            actions::SUBMIT if self.actions.is_some() => return self.submit_actions(command, body),
             viewer_writes::SUBMIT if self.viewer_writes.is_some() => return self.submit_viewer_write(command, body, callbacks.unwrap()),
             viewer_writes::COMPLETE if self.viewer_writes.is_some() => return self.complete_viewer_write(command, headers, body, callbacks.unwrap()),
             actions_writes::SUBMIT if self.actions_writes.is_some() => return self.submit_actions_write(command, body, callbacks.unwrap()),
@@ -439,8 +448,6 @@ impl Bridge {
             logs::SUBMIT if self.logs.is_some() => return self.submit_log(command, body),
             logs::COMPLETE if self.logs.is_some() => return self.complete_log(command, headers, body),
             dashboard_details::SUBMIT if self.details.is_some() => return self.submit_dashboard_detail(command, body),
-            6 if self.mode == Some(Mode::Scheduler) => return self.cancel_scheduler_manual(command),
-            6 if self.mode == Some(Mode::Settings) => return self.cancel_settings(command),
             6 if self.actions_writes.as_ref().is_some_and(|writes| writes.owns(command.token, scope)) => {
                 self.cancel_actions_write(command.token, scope);
                 return OK;
@@ -451,6 +458,8 @@ impl Bridge {
                 return self.cancel_dashboard_detail(command);
             }
             6 => {
+                if self.scheduler.is_some() && self.cancel_scheduler_manual(command) == OK { return OK; }
+                if self.settings.is_some() && self.cancel_settings(command) == OK { return OK; }
                 if self.cancel_viewer_writes(|physical, token| physical == scope && token == command.token) { return OK; }
                 let Some(pending) = self.pending.iter().find(|p| p.scope == scope && p.token == command.token) else {
                     return STALE;
@@ -552,13 +561,11 @@ impl Bridge {
             }
             if let Some(runtime) = &mut self.scheduler {
                 runtime.complete(&completion, callbacks.expect("Scheduler platform"), command.unix_ms, &mut self.coordinator);
-                continue;
             }
-            if self.mode == Some(Mode::Settings) {
+            if self.settings.is_some() {
                 self.finish_settings(&completion, command, overflow, callbacks.expect("Settings platform"));
-                continue;
             }
-            if matches!(self.mode, Some(Mode::DashboardActions | Mode::ViewerActions)) {
+            if self.actions.is_some() {
                 self.finish_actions(&completion, command, overflow, callbacks.expect("Actions platform"));
             }
             if self.details.is_some() {
@@ -595,7 +602,7 @@ impl Bridge {
                         let code = match limit.kind {
                             LimitKind::Secondary => 6,
                             LimitKind::Primary if self.mode == Some(Mode::Dashboard) => 11,
-                            LimitKind::Primary if matches!(self.mode, Some(Mode::Settings | Mode::DashboardActions | Mode::ViewerActions))
+                            LimitKind::Primary if matches!(self.mode, Some(Mode::Settings | Mode::DashboardActions | Mode::ViewerActions | Mode::Integrated))
                                 && (limit.status == 200 || limit.resource.as_deref() == Some("graphql")) => 11,
                             LimitKind::Primary => 5,
                         };

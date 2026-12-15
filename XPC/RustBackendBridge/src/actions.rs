@@ -15,6 +15,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub(super) const SUBMIT: u32 = 15;
+const VIEWER_TARGET_OFFSET: u32 = 3;
 const UNSUPPORTED: u32 = 18;
 const HTTP_STATUS: u32 = 19;
 const CHANGED_HEAD: u32 = 20;
@@ -29,6 +30,7 @@ struct Work {
     generation: DashboardGeneration,
     scope: Scope,
     token: u64,
+    viewer: bool,
 }
 
 impl Runtime {
@@ -60,6 +62,10 @@ impl Runtime {
     pub(super) fn owns_token(&self, token: u64) -> bool {
         self.work.as_ref().is_some_and(|work| work.token == token)
     }
+
+    pub(super) fn uses_viewer(&self) -> bool {
+        self.work.as_ref().is_some_and(|work| work.viewer)
+    }
 }
 
 impl Bridge {
@@ -85,13 +91,20 @@ impl Bridge {
         let Some(generation) = input.generation(scope.credential().session) else {
             return INVALID;
         };
-        let origin = if self.mode == Some(Mode::ViewerActions) {
+        let viewer_origin = self.mode == Some(Mode::ViewerActions)
+            || self.mode == Some(Mode::Integrated) && command.code >= VIEWER_TARGET_OFFSET;
+        let target_code = if self.mode == Some(Mode::Integrated) && viewer_origin {
+            command.code - VIEWER_TARGET_OFFSET
+        } else {
+            command.code
+        };
+        let origin = if viewer_origin {
             input.viewer_reference().map(ActionsOrigin::Viewer)
         } else {
             input.reference().map(ActionsOrigin::Dashboard)
         };
         let Some(origin) = origin else { return INVALID };
-        let target = match command.code {
+        let target = match target_code {
             0 => input.id().map(ActionsTarget::Run),
             1 => input.id().map(|id| ActionsTarget::Job { id, run_id: None }),
             2 => input
@@ -115,11 +128,11 @@ impl Bridge {
             .as_mut()
             .filter(|bound| bound.scope == scope)
             .and_then(|bound| {
-                bound.checks_authority(generation, &self.dashboard, &self.coordinator)
+                bound.checks_authority(generation, crate::active_catalog(&self.dashboard, self.scheduler.as_ref()), &self.coordinator)
             });
         let authorities = ActionsScopes {
             dashboard: DashboardScope {
-                catalog: &self.dashboard,
+                catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
                 generation,
             },
             viewer: viewer
@@ -139,6 +152,7 @@ impl Bridge {
                     generation,
                     scope,
                     token: command.token,
+                    viewer: viewer_origin,
                 })
             }
             Err(error) => self.actions_error(scope, command.token, error, command, false),
@@ -170,11 +184,11 @@ impl Bridge {
             .as_mut()
             .filter(|bound| bound.scope == work.scope)
             .and_then(|bound| {
-                bound.checks_authority(work.generation, &self.dashboard, &self.coordinator)
+                bound.checks_authority(work.generation, crate::active_catalog(&self.dashboard, self.scheduler.as_ref()), &self.coordinator)
             });
         let authorities = ActionsScopes {
             dashboard: DashboardScope {
-                catalog: &self.dashboard,
+                catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
                 generation: work.generation,
             },
             viewer: viewer

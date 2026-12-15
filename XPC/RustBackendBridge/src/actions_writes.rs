@@ -736,10 +736,10 @@ impl Bridge {
             .as_mut()
             .filter(|bound| bound.scope == scope)
             .and_then(|bound| {
-                bound.checks_authority(generation, &self.dashboard, &self.coordinator)
+                bound.checks_authority(generation, crate::active_catalog(&self.dashboard, self.scheduler.as_ref()), &self.coordinator)
             });
         let authority = scopes(
-            &self.dashboard,
+            crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
             generation,
             viewer
                 .as_ref()
@@ -773,10 +773,10 @@ impl Bridge {
             .as_mut()
             .filter(|bound| bound.scope == scope)
             .and_then(|bound| {
-                bound.checks_authority(generation, &self.dashboard, &self.coordinator)
+                bound.checks_authority(generation, crate::active_catalog(&self.dashboard, self.scheduler.as_ref()), &self.coordinator)
             });
         let authority = scopes(
-            &self.dashboard,
+            crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
             generation,
             viewer
                 .as_ref()
@@ -808,10 +808,10 @@ impl Bridge {
             .as_mut()
             .filter(|bound| bound.scope == scope)
             .and_then(|bound| {
-                bound.checks_authority(generation, &self.dashboard, &self.coordinator)
+                bound.checks_authority(generation, crate::active_catalog(&self.dashboard, self.scheduler.as_ref()), &self.coordinator)
             });
         let authority = scopes(
-            &self.dashboard,
+            crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
             generation,
             viewer
                 .as_ref()
@@ -852,10 +852,10 @@ impl Bridge {
             .as_mut()
             .filter(|bound| bound.scope == scope)
             .and_then(|bound| {
-                bound.checks_authority(generation, &self.dashboard, &self.coordinator)
+                bound.checks_authority(generation, crate::active_catalog(&self.dashboard, self.scheduler.as_ref()), &self.coordinator)
             });
         let authority = scopes(
-            &self.dashboard,
+            crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
             generation,
             viewer
                 .as_ref()
@@ -899,12 +899,12 @@ impl Bridge {
                             .and_then(|bound| {
                                 bound.checks_authority(
                                     generation,
-                                    &self.dashboard,
+                                    crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
                                     &self.coordinator,
                                 )
                             });
                         let authority = scopes(
-                            &self.dashboard,
+                            crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
                             generation,
                             viewer
                                 .as_ref()

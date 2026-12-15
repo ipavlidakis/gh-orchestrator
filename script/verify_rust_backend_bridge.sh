@@ -43,6 +43,19 @@ for (( attempt = 0; attempt < 50; attempt++ )); do
 done
 read -r endpoint < "$run/server.url"
 
+if [[ "${GH_VERIFY_RUST_INTEGRATED:-0}" == 1 ]]; then
+    [[ "$viewer_writes" == 0 && "$actions_writes" == 0 ]]
+    TEST_RUNNER_CFFIXED_USER_HOME="$run/home" TEST_RUNNER_TMPDIR="$run/tmp" \
+        TEST_RUNNER_GH_RUST_BACKEND_FIXTURE_URL="$endpoint" \
+        xcodebuild test-without-building -xctestrun "$test_run" -derivedDataPath "$derived" \
+        -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO -jobs 4 \
+        -only-testing:GHOrchestratorTests/BundledRustIntegratedFixtureTests \
+        -resultBundlePath "$run/integrated-round-trip.xcresult" 2>&1 | tee "$run/integrated-xcodebuild.log" | xcsift
+    xcrun xcresulttool get test-results summary --path "$run/integrated-round-trip.xcresult" > "$run/integrated-summary.json"
+    jq -e '.totalTestCount == 1 and .passedTests == 1' "$run/integrated-summary.json" >/dev/null
+    exit 0
+fi
+
 if [[ "$viewer_writes" != 0 ]]; then
     case "$viewer_writes" in
         rust) viewer_suite=BundledRustViewerWriteFixtureTests ;;

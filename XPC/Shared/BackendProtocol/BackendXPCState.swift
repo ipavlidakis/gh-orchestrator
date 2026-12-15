@@ -61,14 +61,18 @@ actor BackendXPCState {
     private var signedIn = false
     private let runtime: any BackendXPCFeatureRuntime
 #if RUST_BACKEND_BRIDGE
-    private enum FixtureMode { case swift, user, dashboard, settings, viewerFiles, dashboardActions, viewerActions, viewerConversation, scheduler }
+    private enum FixtureMode {
+        case swift, user, dashboard, settings, viewerFiles, dashboardActions, viewerActions, viewerConversation, scheduler, integrated
+
+        var ownsSchedules: Bool { self == .scheduler || self == .integrated }
+    }
     private var rustFixture: RustBackendFixture?
     private var rustOAuthPeer: (id: UUID, session: XPCServiceSession)?
     private var fixtureMode: FixtureMode?
     private var usesRustFixture: Bool {
         fixtureMode == .user || fixtureMode == .dashboard || fixtureMode == .settings || fixtureMode == .viewerFiles
             || fixtureMode == .dashboardActions || fixtureMode == .viewerActions || fixtureMode == .viewerConversation
-            || fixtureMode == .scheduler
+            || fixtureMode?.ownsSchedules == true
     }
     private var swiftFixtureEntries: UInt64 = 0
     private var swiftScheduleTimers: UInt64 = 0
@@ -169,6 +173,7 @@ actor BackendXPCState {
               }) else { return false }
 #if RUST_BACKEND_BRIDGE
         let selected = rustFixtureMode(capabilities)
+        let integrated = selected == .integrated
         let accepted = try? session.withCurrentFixtureSession(generation: account) { material in
             let mode: FixtureMode = material.rustFixtureEndpoint == nil ? .swift : selected
             guard (selected == .user || mode == selected), fixtureMode == nil || fixtureMode == mode else { return false }
@@ -176,11 +181,13 @@ actor BackendXPCState {
                 guard rustFixture?.install(
                     connection: connection, account: account, session: session, endpoint: endpoint,
                     dashboard: selected == .dashboard || selected == .viewerFiles, settings: selected == .settings,
-                    viewerFiles: selected == .viewerFiles, dashboardActions: selected == .dashboardActions,
-                    viewerActions: selected == .viewerActions, actionsLogs: capabilities.contains(.rustActionsLogPreviewFixture),
-                    viewerConversation: selected == .viewerConversation, dashboardDetails: capabilities.contains(.rustDashboardDetailsFixture),
-                    viewerFreshReads: capabilities.contains(.rustViewerFreshReadsFixture), scheduler: selected == .scheduler,
-                    actionsWrites: capabilities.contains(.rustActionsWritesFixture), viewerWrites: capabilities.contains(.rustViewerWritesFixture)
+                    viewerFiles: integrated || selected == .viewerFiles, dashboardActions: selected == .dashboardActions,
+                    viewerActions: selected == .viewerActions, actionsLogs: integrated || capabilities.contains(.rustActionsLogPreviewFixture),
+                    viewerConversation: selected == .viewerConversation,
+                    dashboardDetails: integrated || capabilities.contains(.rustDashboardDetailsFixture),
+                    viewerFreshReads: integrated || capabilities.contains(.rustViewerFreshReadsFixture), scheduler: selected == .scheduler,
+                    actionsWrites: integrated || capabilities.contains(.rustActionsWritesFixture),
+                    viewerWrites: integrated || capabilities.contains(.rustViewerWritesFixture), integrated: integrated
                 ) == true
                 else { return false }
             }
@@ -432,7 +439,7 @@ actor BackendXPCState {
         let id = key.request
         guard subscriptions[id] == nil else { throw BackendXPCFailure.alreadySubmitted }
 #if RUST_BACKEND_BRIDGE
-        if fixtureMode == .scheduler, let configuration,
+        if fixtureMode?.ownsSchedules == true, let configuration,
            scope == .dashboard(configuration.category) || scope == .notifications {
             let (checkpoint, batch) = try schedulerDelivery(scope, after: after, connection: key.connection)
             subscriptions[id] = Subscriber(connection: key.connection, scope: scope)
@@ -469,6 +476,14 @@ actor BackendXPCState {
             throw BackendXPCFailure.expiredReference
         }
         guard !reference.head.isEmpty else { throw BackendXPCFailure.missingHead }
+#if RUST_BACKEND_BRIDGE
+        if fixtureMode == .integrated, let installedConnection {
+            let (_, batch) = try schedulerDelivery(reference.scope, after: nil, connection: installedConnection.id)
+            guard case .snapshot(let event) = batch, case .snapshot(.dashboard(let snapshot)) = event.update,
+                  snapshot.rows.contains(where: { $0.reference == reference }) else { throw BackendXPCFailure.staleReference }
+            return
+        }
+#endif
         guard case .dashboard(let snapshot) = scopeState(reference.scope).snapshot,
               snapshot.rows.contains(where: { $0.reference == reference }) else {
             throw BackendXPCFailure.staleReference
@@ -553,6 +568,7 @@ actor BackendXPCState {
     }
 
     private func rustFixtureMode(_ capabilities: Set<BackendXPCCapability>) -> FixtureMode {
+        if capabilities.contains(.rustIntegratedFixture) { return .integrated }
         if capabilities.contains(.rustSchedulerFixture) { return .scheduler }
         if capabilities.contains(.rustViewerConversationFixture) { return .viewerConversation }
         if capabilities.contains(.rustViewerActionsFixture) { return .viewerActions }
@@ -564,7 +580,7 @@ actor BackendXPCState {
 
     func prepareRustFixture(_ capability: BackendXPCCapability) -> Bool {
         let selected = rustFixtureMode([capability])
-        if !requiresSessionInstallation, [.dashboardActions, .viewerActions, .viewerConversation, .scheduler].contains(selected) {
+        if !requiresSessionInstallation, [.dashboardActions, .viewerActions, .viewerConversation, .scheduler, .integrated].contains(selected) {
             return false
         }
         guard fixtureMode == nil || fixtureMode == selected else { return false }
@@ -582,7 +598,7 @@ actor BackendXPCState {
 
     private func rustFixtureHTTP(_ attempt: UInt64, connection: UUID, response: RustBackendHTTPFixture.Response) {
         rustFixture?.completed(attempt: attempt, connection: connection, response: response)
-        if fixtureMode == .scheduler, installedConnection?.id == connection { finishSchedulerWaiters(connection) }
+        if fixtureMode?.ownsSchedules == true, installedConnection?.id == connection { finishSchedulerWaiters(connection) }
     }
 
     private func rustFixtureWake(_ id: UUID) {
@@ -595,15 +611,16 @@ actor BackendXPCState {
         guard let sequence = connections[connection] else { return .failed(.disconnected) }
         let selected = rustFixtureMode(capabilities)
         guard fixtureMode == selected, let rustFixture else { return .failed(.signedOut) }
-        let settings = selected == .settings
-        let dashboardActions = selected == .dashboardActions
-        let viewerActions = selected == .viewerActions
-        let viewerConversation = selected == .viewerConversation
-        let scheduler = selected == .scheduler
+        let integrated = selected == .integrated
+        let settings = integrated || selected == .settings
+        let dashboardActions = integrated || selected == .dashboardActions
+        let viewerActions = integrated || selected == .viewerActions
+        let viewerConversation = integrated || selected == .viewerConversation
+        let scheduler = selected.ownsSchedules
         let viewerFixture = selected == .viewerFiles || viewerActions || viewerConversation
         let usesDashboardLifecycle = selected == .dashboard || dashboardActions || viewerFixture || scheduler
-        let actionsWrites = capabilities.contains(.rustActionsWritesFixture)
-        let viewerWrites = capabilities.contains(.rustViewerWritesFixture)
+        let actionsWrites = integrated || capabilities.contains(.rustActionsWritesFixture)
+        let viewerWrites = integrated || capabilities.contains(.rustViewerWritesFixture)
         if case .retireAccount(let account) = request.operation {
             if account == generation.account {
                 if let installedConnection { detach(installedConnection.id) }
@@ -622,12 +639,20 @@ actor BackendXPCState {
         case .write(.actionsFeature(.rerunFailedJobs), let expected), .read(.actionsFeature(.confirmRetry), let expected):
             guard actionsWrites, dashboardActions || viewerActions else { return .failed(.unavailable) }
             return await dispatchRustActionsWrite(request, generation: expected, connection: connection)
-        case .read(.dashboard(let read), let expected) where dashboardActions && capabilities.contains(.rustDashboardDetailsFixture):
+        case .read(.dashboard(let read), let expected)
+            where dashboardActions && (integrated || capabilities.contains(.rustDashboardDetailsFixture)):
             return await readRustDashboardDetails(read, expected: expected, request: request.id, connection: connection)
         case .read(.actionsFeature(.jobLog(let selection)), let expected)
-            where capabilities.contains(.rustActionsLogPreviewFixture) && (dashboardActions || viewerActions):
+            where integrated || capabilities.contains(.rustActionsLogPreviewFixture) && (dashboardActions || viewerActions):
+            let viewer: Bool
+            if integrated {
+                guard let issued = rustFixture.logSelectionUsesViewer(selection) else { return .failed(.expiredReference) }
+                viewer = issued
+            } else {
+                viewer = viewerActions
+            }
             return await readRustActionsLog(
-                selection, expected: expected, request: request.id, connection: connection, viewer: viewerActions
+                selection, expected: expected, request: request.id, connection: connection, viewer: viewer
             )
         case .read(.actionsFeature(.details(.dashboard(let reference), let target)), let expected) where dashboardActions:
             return await readRustActions(reference, target: target, expected: expected, request: request.id, connection: connection, binding: nil)
@@ -649,11 +674,11 @@ actor BackendXPCState {
                 return .subscribed(try subscribe(.pullRequest(address), after: after, key: key))
             } catch { return .failed(error as? BackendXPCFailure ?? .unavailable) }
         case .read(.viewer(let operation), let expected) where viewerFixture:
-            let viewerFreshReads = capabilities.contains(.rustViewerFreshReadsFixture)
+            let viewerFreshReads = integrated || capabilities.contains(.rustViewerFreshReadsFixture)
             switch operation.operation {
             case .fileViewed, .comment:
                 guard viewerConversation, viewerFreshReads else { return .failed(.unavailable) }
-            case .files where viewerConversation && !viewerFreshReads, .patchPage where viewerConversation:
+            case .files where viewerConversation && !viewerFreshReads, .patchPage where viewerConversation && !integrated:
                 return .failed(.unavailable)
             default:
                 break
@@ -701,7 +726,7 @@ actor BackendXPCState {
                 guard account == generation.account else { return .failed(.staleGeneration) }
                 return rustFixture.audit(swiftEntries: swiftFixtureEntries, dashboard: true)
             }
-            if case .list = operation, configured != nil { return .failed(.unavailable) }
+            if case .list = operation, integrated || configured != nil { return .failed(.unavailable) }
             let key = RequestKey(connection: connection, request: request.id)
             guard !consumeCancellation(key) else { return .failed(.cancelled) }
             let current = generation
@@ -834,6 +859,7 @@ actor BackendXPCState {
                 return await waitForUpdate(id, after: after, key: key)
             case .unsubscribe(let id):
                 if subscriptions[id]?.connection == connection {
+                    if let binding = rustViewerBinding, binding.subscription == id { clearRustViewer(binding) }
                     subscriptions.removeValue(forKey: id)
                     finishWaiting(id, failure: .cancelled)
                 }
@@ -1398,7 +1424,7 @@ actor BackendXPCState {
             waiter.continuation.resume(returning: .failed(failure))
         } else if let subscriber = subscriptions[id] {
 #if RUST_BACKEND_BRIDGE
-            if fixtureMode == .scheduler, let configuration,
+            if fixtureMode?.ownsSchedules == true, let configuration,
                subscriber.scope == .notifications || subscriber.scope == .dashboard(configuration.category) {
                 do {
                     let (_, batch) = try schedulerDelivery(subscriber.scope, after: waiter.after, connection: subscriber.connection)

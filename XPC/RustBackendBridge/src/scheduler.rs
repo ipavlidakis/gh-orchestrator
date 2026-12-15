@@ -4,7 +4,7 @@
 use gh_rust_github_core::dashboard::recovery::{
     Checkpoint, Configuration as DashboardConfiguration, DashboardRecovery,
 };
-use gh_rust_github_core::dashboard::{CatalogError, DashboardGeneration};
+use gh_rust_github_core::dashboard::{CatalogError, DashboardCatalog, DashboardGeneration};
 use gh_rust_github_core::notifications::reader::{Endpoints, RepositoryRequest, ResponseFields};
 use gh_rust_github_core::notifications::replay::{
     Cursor, Delivery, Feed, Peer, ScheduledPoll, ScopeGeneration,
@@ -88,6 +88,10 @@ pub(super) struct Driver<C> {
 }
 
 impl<C: Clock> Driver<C> {
+    pub(super) fn catalog(&self) -> &DashboardCatalog {
+        self.dashboard.catalog()
+    }
+
     pub(super) fn new(incarnation: u128, clock: C, endpoints: Endpoints) -> Self {
         let dashboard = DashboardRecovery::new(
             incarnation,

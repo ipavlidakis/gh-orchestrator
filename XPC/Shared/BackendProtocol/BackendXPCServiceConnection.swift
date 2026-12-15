@@ -67,9 +67,11 @@ actor BackendXPCServiceConnection {
             oauthFixture = RustOAuthFixture(session: session)
             enabled = [.rustOAuthFixture]
         } else if fixtures.count == 1, let fixture = fixtures.first, fixture != .rustOAuthFixture,
+                  fixture != .rustIntegratedFixture || chosen == 2,
                   session != nil, await state.prepareRustFixture(fixture) {
             enabled = requested.intersection([fixture, .scopedState])
             if fixture == .rustSettingsFixture { enabled.formUnion(requested.intersection([.repositories])) }
+            if fixture == .rustIntegratedFixture { enabled.formUnion(requested.intersection(BackendXPCCapability.ordinary)) }
         }
         if !enabled.isDisjoint(with: [
             .rustDashboardFixture, .rustViewerFilesFixture, .rustDashboardActionsFixture, .rustViewerActionsFixture,

@@ -126,7 +126,7 @@ impl Bridge {
             return STALE;
         };
         self.state.entered += 1;
-        if let Err(error) = self.dashboard.resolve(generation, &bound.reference) {
+        if let Err(error) = crate::active_catalog(&self.dashboard, self.scheduler.as_ref()).resolve(generation, &bound.reference) {
             self.viewer_error(
                 command,
                 scope,
@@ -160,7 +160,7 @@ impl Bridge {
             graphql_target: "/graphql".into(),
         };
         let dashboard = DashboardScope {
-            catalog: &self.dashboard,
+            catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
             generation,
         };
         let bound = self
@@ -302,7 +302,7 @@ impl Bridge {
             return self.emit_terminal(scope, token, 4, 0, Arc::from([]));
         }
         let dashboard = DashboardScope {
-            catalog: &self.dashboard,
+            catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
             generation: work.generation,
         };
         let platform = callbacks.operation(token);
