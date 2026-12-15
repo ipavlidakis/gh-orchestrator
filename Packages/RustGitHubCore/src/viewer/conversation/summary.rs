@@ -116,12 +116,6 @@ pub(super) fn decode(
     let author = optional(pr, "author", object)?
         .map(|value| actor(value, fields))
         .transpose()?;
-    let repository = optional(pr, "repository", object)?
-        .map(repository)
-        .transpose()?;
-    let auto_merge_method = optional(pr, "autoMergeRequest", object)?
-        .map(|value| field(value, "mergeMethod", ViewerMergeMethod::decode))
-        .transpose()?;
     let review_requests = optional(pr, "reviewRequests", object)?
         .map(|value| connection(value, 100, |node| review_request(node, fields)))
         .transpose()?;
@@ -154,11 +148,25 @@ pub(super) fn decode(
         viewer_can_merge_as_admin: optional(pr, "viewerCanMergeAsAdmin", Value::as_bool)?,
         viewer_can_enable_auto_merge: optional(pr, "viewerCanEnableAutoMerge", Value::as_bool)?,
         viewer_can_disable_auto_merge: optional(pr, "viewerCanDisableAutoMerge", Value::as_bool)?,
-        repository,
-        auto_merge_method,
+        repository: merge_repository(pr)?,
+        auto_merge_method: auto_merge_method(pr)?,
         review_requests,
         commit_count: optional(commits, "totalCount", swift_integer)?,
     })
+}
+
+pub(super) fn merge_repository(
+    pr: &Value,
+) -> Result<Option<ViewerMergeRepository>, ViewerReadError> {
+    optional(pr, "repository", object)?
+        .map(repository)
+        .transpose()
+}
+
+pub(super) fn auto_merge_method(pr: &Value) -> Result<Option<ViewerMergeMethod>, ViewerReadError> {
+    optional(pr, "autoMergeRequest", object)?
+        .map(|value| field(value, "mergeMethod", ViewerMergeMethod::decode))
+        .transpose()
 }
 
 fn repository(value: &Value) -> Result<ViewerMergeRepository, ViewerReadError> {
@@ -182,11 +190,7 @@ fn review_request(
         if is_team {
             None
         } else {
-            Some(ViewerReviewer {
-                id: field(reviewer, "id", string)?,
-                name: optional(reviewer, "name", string)?,
-                actor: actor(reviewer, fields)?,
-            })
+            Some(decode_reviewer(reviewer, fields)?)
         }
     } else {
         None
@@ -195,5 +199,16 @@ fn review_request(
         id,
         requested_reviewer,
         is_team,
+    })
+}
+
+pub(super) fn decode_reviewer(
+    value: &Value,
+    fields: &impl DetailFields,
+) -> Result<ViewerReviewer, ViewerReadError> {
+    Ok(ViewerReviewer {
+        id: field(value, "id", string)?,
+        name: optional(value, "name", string)?,
+        actor: actor(value, fields)?,
     })
 }

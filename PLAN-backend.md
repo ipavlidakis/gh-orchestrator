@@ -588,6 +588,13 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - verification: Pinned Rust 1.91.1 passed scoped formatting and 187 core plus 18 bridge cases in each frozen, offline profile on `86c8611ff936fabdc405002805209c6b75150722` (tree `b91b13f0bf4fcbf1ccf7fcb1a00d9982107d75fa`). Five [thread and reply fixtures](Packages/RustGitHubCore/tests/viewer/threads.rs) pinned the four Swift first and continuation POST bodies and verified nullable nodes, typed reactions, cursor and partial errors, peer-local coalescing, exact-thread refresh and cancellation, and stale checkpoint and lease rejection. The recording transport observed only the requested thread and reply reads. AI Butler run `other-690d8d8a81e6d0bd` retains `viewer-threads-*` logs and request digests. The Mini lane ran 18:07:40–18:08:19 UTC.
 - handoff: Signed dispatch resolves threads inside the original peer's viewer, preserves the app's atomic refresh and newer comment edits, and retains only the thread references from the applied refresh. Recheck the thread reference, checkpoint and lease before deferred publication. Reviewer lookup, renderer verification and signed integration remain under #100.
 
+### #100 Read viewer reviewer lookup and lifecycle status offline
+
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
+- base: `175822f5f02c096c5d51aefff5525d77af393628` (tree `aa52b104811a293fae3006ad760988b9fd7921fe`)
+- scope: Read explicit reviewer search pages and lifecycle status through the original viewer and authenticated lease. Replace only the issuing viewer's pending search, and invalidate only the addressed pull request's authenticated lifecycle read before fetching fresh status.
+
 ### #81 Profile the first visible selected patch
 
 - owner: `ipavlidakis-bot`

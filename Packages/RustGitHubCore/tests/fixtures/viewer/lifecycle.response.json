@@ -1,0 +1,11 @@
+{
+  "data": {"repository": {"pullRequest": {
+    "id": "PR_fixture", "state": "OPEN", "isDraft": true, "isArchived": false,
+    "viewerDidAuthor": false, "viewerCanClose": true, "viewerCanReopen": false,
+    "repository": {
+      "mergeCommitAllowed": true, "squashMergeAllowed": false, "rebaseMergeAllowed": true,
+      "autoMergeAllowed": true, "viewerPermission": "MAINTAIN"
+    },
+    "autoMergeRequest": {"mergeMethod": "REBASE"}
+  }}}
+}

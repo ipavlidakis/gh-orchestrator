@@ -9,7 +9,7 @@ use crate::reads::{
     Transport,
 };
 
-const GRAPHQL_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+pub(super) const GRAPHQL_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 const PATCH_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
 
 /// Configured endpoints split into the representation used by the read coordinator.
