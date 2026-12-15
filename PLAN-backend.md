@@ -383,10 +383,11 @@ Tuist generation and strict signature verification of the signed Debug app passe
 ### #101 Verify expanded dashboard details through the signed Rust helper
 
 - owner: `ipavlidakis-bot`
-- status: `in_progress`
+- status: `done`
 - base: `af122c46ade2b2205647a8787982315ef273d5c8`, tree `27f768667e0b4c54e775ed2f2e13da82b509f9d0`
 - scope: An opt-in dashboard Actions fixture routes existing v2 expanded checks and unresolved-review reads through the Rust detail driver and the original dashboard catalog. Keep the synthetic ingress, bridge effect limits, and platform field conversions scoped to this capability.
-- verification: Verify the pinned #28 external and comment traffic, one enriched run/job/step, typed errors, zero eager activity, cancellation, and lease/reference retirement. Run the prior signed fixture controls separately.
+- verification: Tested source `728ff55c38817ba45dd9add6f3427e8f12768e74`, tree `2fea3434ea3dab4d4dc1cdd8b25bd9a5048a092c`. Both frozen/offline Rust 1.91.1 profiles passed 231 core and 23 bridge tests, including the independent ABI opt-in denial, original reference and cancellation coverage. Swift parse, scoped Rust formatting, seven Python wire cases and whitespace checks passed.
+- signed verification: The isolated arm64 Developer ID fixture matched the #28 external status link and 3-request/312-byte trace, the original unresolved comment and 1-request/395-byte trace, and one deduplicated workflow with its nested job and step. Changed-head outcomes, HTTP 403 review and job errors, forged references, held cancellation and lease replacement passed. The audit recorded 11 Rust entries, 21 effects (one listing and 20 detail requests), 11 terminals and zero Swift entries. Both prior Actions and log origins, seven existing signed bridge controls including Conversation, and signing denials passed separately. The app and helper carry a macOS 15 minimum deployment by Mach-O inspection.
 - handoff: #103 owns Actions reruns and lost-reply confirmation. #105 owns selectable runtime and full traced operation parity.
 
 ### #79 Profile the Rust dashboard projection offline
