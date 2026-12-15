@@ -1,0 +1,31 @@
+contexts(first: {limit}) {
+  nodes {
+    __typename
+    ... on CheckRun {
+      name
+      status
+      conclusion
+      detailsUrl
+      completedAt
+      checkSuite {
+        app {
+          name
+          slug
+        }
+        workflowRun {
+          databaseId
+          url
+          workflow {
+            name
+          }
+        }
+      }
+    }
+    ... on StatusContext {
+      context
+      state
+      targetUrl
+      description
+    }
+  }
+}

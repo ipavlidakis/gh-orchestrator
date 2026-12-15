@@ -287,6 +287,15 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - evidence: Tested source `75ba509e8c6ec923e2d375835b489166291978bb`, tree `79d9eb93f88325879c90a072fea236a5207dff74`. One signed macOS 27.2.1 arm64 run passed the configured and direct dashboard fixtures, OAuth, conditional user and 12 peer-denial controls. AI Butler run `other-b9cc445cd5201a75` retains `results/rust-bridge.HsKePU1c/` and `logs/98-dashboard-configured-*`. The first test build exposed a module/type name collision, resolved with the existing explicit session type import. The Mini was released after cleanup.
 - handoff: Close #98's measured listing scope on merge. Signed observed, authored and review-requested listing, scoped revision issuance and existing app-side lifecycle messages meet its signed fixture gate. #101 owns the five lazy-detail steps and #102 owns scheduled lifecycle. #105 owns full selectable composition and shared HTTP acceptance, including HTTP-date Retry-After under the full-runtime HTTP adapter owner.
 
+### #101 Replay the five lazy dashboard detail steps in Rust
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- base: `c980b806509d8e02b7e7bede46b151758ac2ebcc`, tree `a1194ab1198409b24fa5825f32f22a54e78581a0`
+- scope: The [Rust detail driver](Packages/RustGitHubCore/src/dashboard_details.rs) resolves a #98 dashboard reference locally and pins the authenticated read scope. It loads external checks through the commit REST pair, bounded GraphQL fallback and final head confirmation. Unresolved review comments use one bounded detail query. Each continuation rechecks the reference and lease.
+- verification: Pinned Rust 1.91.1 passed 101 tests in debug and release, including nine [detail fixture cases](Packages/RustGitHubCore/tests/dashboard_details.rs), frozen and offline at four jobs. All five #28 detail steps matched the reference outcomes, ordered wire inputs, and 1,102 decoded bytes over five HTTP requests. Changed session and missing head used zero HTTP, and every detail step used zero relisting. Both 16-step raw listing replays passed with the pinned bulk digests and 49,863 bytes. AI Butler run `other-7a892dc91598f4ac` retains the test logs and Swift wire reference.
+- handoff: Complete Actions-backed dashboard checks with head-scoped workflow metadata, deduplicated runs, bounded jobs and steps, and the final PR-head confirmation. Then port scoped dashboard and viewer Actions details with run and job identity, current-attempt and permission checks, 31/100/101-job paging fixtures, and an unchanged-head attempt change. Port the separately lazy 64 KiB and 400-line log preview with denied, interrupted, and retired-read controls. Finish #101 with signed fixture integration, zero relisting and operation ownership evidence. Coordinate retry confirmation and targeted invalidation with #103.
+
 ### #79 Profile the Rust dashboard projection offline
 
 - owner: `ipavlidakis-bot`
