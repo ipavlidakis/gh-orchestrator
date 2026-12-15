@@ -249,20 +249,21 @@ struct BundledRustViewerFilesFixtureTests {
             try await control.install(material.seal(for: offer, generation: account))
         }
 
-        func configureAndSubscribe(refresh: Bool = true) async throws -> BackendXPCSubscription {
+        func configureAndSubscribe(refresh: Bool = true, authored: Bool = false) async throws -> BackendXPCSubscription {
             let status = try await subscribe(.status)
+            let category: BackendXPCDashboardCategory = authored ? .authored : .observed
             let settings = AppSettings(
                 observedRepositories: [.init(owner: "fixture", name: "project"), .init(owner: "fixture", name: "another")],
-                dashboardPullRequestScope: .all, graphQLSearchResultLimit: 3
+                dashboardPullRequestScope: authored ? .mine : .all, graphQLSearchResultLimit: authored ? 2 : 3
             )
             let change = BackendXPCConfigurationChange(
                 id: UUID(), dashboardScope: UUID(), notificationScope: UUID(),
                 configuration: .init(settings), retiredNotificationScopes: []
             )
             _ = try await client.send(.configure(change, generation: status.checkpoint.generation), on: peer)
-            let dashboard = try await subscribe(.dashboard(.observed))
+            let dashboard = try await subscribe(.dashboard(category))
             if refresh {
-                _ = try await client.send(.refresh(.observed, generation: dashboard.checkpoint.generation), on: peer)
+                _ = try await client.send(.refresh(category, generation: dashboard.checkpoint.generation), on: peer)
             }
             return dashboard
         }
@@ -273,7 +274,10 @@ struct BundledRustViewerFilesFixtureTests {
             return value
         }
 
-        func reference(_ subscription: BackendXPCSubscription) async throws -> BackendXPCReference {
+        func reference(
+            _ subscription: BackendXPCSubscription,
+            address: BackendXPCAddress = .init(owner: "fixture", repository: "project", number: 1)
+        ) async throws -> BackendXPCReference {
             var after: BackendXPCCursor?
             for _ in 0..<4 {
                 guard case .delivery(let delivery) = try await client.send(
@@ -286,7 +290,7 @@ struct BundledRustViewerFilesFixtureTests {
                 for event in events {
                     after = event.cursor
                     if case .snapshot(.dashboard(let snapshot)) = event.update,
-                       let reference = snapshot.rows.first(where: { $0.address.number == 1 })?.reference {
+                       let reference = snapshot.rows.first(where: { $0.address == address })?.reference {
                         return reference
                     }
                 }

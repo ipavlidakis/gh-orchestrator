@@ -835,8 +835,7 @@ impl Bridge {
             return STALE;
         };
         // This method runs inside the Swift physical lease lock and emits no events.
-        if self
-            .dashboard
+        if crate::active_catalog(&self.dashboard, self.scheduler.as_ref())
             .resolve(owner.generation, &bound.reference)
             .is_err()
             || self.coordinator.scope(Partition::Authenticated) != Some(bound.reads.scope())

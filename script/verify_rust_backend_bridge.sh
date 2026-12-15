@@ -24,6 +24,7 @@ printf '%s\n' '{"automaticallyCheckForUpdates":false,"startAtLogin":false}' > "$
 
 actions_writes="${GH_VERIFY_RUST_ACTIONS_WRITES:-0}"
 viewer_writes="${GH_VERIFY_RUST_VIEWER_WRITES:-0}"
+integrated="${GH_VERIFY_RUST_INTEGRATED:-0}"
 server_args=()
 case "$viewer_writes" in
     0) ;;
@@ -34,9 +35,9 @@ case "$viewer_writes" in
     *) printf 'Use rust or swift with an optional -lifecycle-merge, -metadata-conversation or -comment-review suffix.\n' >&2; exit 2 ;;
 esac
 if [[ "$actions_writes" == 1 ]]; then server_args=(--actions-writes); fi
-if [[ "${GH_VERIFY_RUST_INTEGRATED:-0}" == 1 ]]; then
-    [[ "$viewer_writes" == 0 && "$actions_writes" == 0 ]]
-    server_args=(--integrated-oauth)
+if [[ "$integrated" == 1 ]]; then
+    [[ "$viewer_writes" == 0 || "$viewer_writes" == rust* ]]
+    if [[ "$viewer_writes" == 0 && "$actions_writes" == 0 ]]; then server_args=(--integrated-oauth); fi
 fi
 python3 -B "$root/script/rust_backend_fixture_server.py" ${server_args[@]+"${server_args[@]}"} > "$run/server.url" 2> "$run/traffic.jsonl" &
 server_pid=$!
@@ -47,7 +48,7 @@ for (( attempt = 0; attempt < 50; attempt++ )); do
 done
 read -r endpoint < "$run/server.url"
 
-if [[ "${GH_VERIFY_RUST_INTEGRATED:-0}" == 1 ]]; then
+if [[ "$integrated" == 1 && "$viewer_writes" == 0 && "$actions_writes" == 0 ]]; then
     TEST_RUNNER_CFFIXED_USER_HOME="$run/home" TEST_RUNNER_TMPDIR="$run/tmp" \
         TEST_RUNNER_GH_RUST_BACKEND_FIXTURE_URL="$endpoint" \
         xcodebuild test-without-building -xctestrun "$test_run" -derivedDataPath "$derived" \
@@ -72,6 +73,7 @@ if [[ "$viewer_writes" != 0 ]]; then
     esac
     TEST_RUNNER_CFFIXED_USER_HOME="$run/home" TEST_RUNNER_TMPDIR="$run/tmp" \
         TEST_RUNNER_GH_RUST_VIEWER_WRITES_FIXTURE_URL="$endpoint" \
+        TEST_RUNNER_GH_RUST_VIEWER_WRITES_INTEGRATED="$integrated" \
         xcodebuild test-without-building -xctestrun "$test_run" -derivedDataPath "$derived" \
         -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO -jobs 4 \
         -only-testing:GHOrchestratorTests/"$viewer_suite" \
@@ -82,6 +84,7 @@ if [[ "$viewer_writes" != 0 ]]; then
 elif [[ "$actions_writes" == 1 ]]; then
     TEST_RUNNER_CFFIXED_USER_HOME="$run/home" TEST_RUNNER_TMPDIR="$run/tmp" \
         TEST_RUNNER_GH_RUST_ACTIONS_WRITES_FIXTURE_URL="$endpoint" \
+        TEST_RUNNER_GH_RUST_ACTIONS_WRITES_INTEGRATED="$integrated" \
         TEST_RUNNER_GH_RUST_ACTIONS_WRITES_ORIGIN="${GH_VERIFY_RUST_ACTIONS_WRITES_ORIGIN:-dashboard}" \
         xcodebuild test-without-building -xctestrun "$test_run" -derivedDataPath "$derived" \
         -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO -jobs 4 \

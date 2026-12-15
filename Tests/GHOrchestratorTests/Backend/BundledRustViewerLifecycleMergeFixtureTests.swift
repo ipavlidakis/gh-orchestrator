@@ -141,7 +141,7 @@ struct BundledRustViewerLifecycleMergeFixtureTests {
     func signedLifecycleAndMergeShareTheOriginalViewerCommandAndTaskGate() async throws {
         let fixture = try ViewerWriteWireFixture()
         let identity = try #require(XPCPeerIdentity())
-        let required = ViewerWriteWireFixture.capabilities
+        let required = ViewerWriteWireFixture.rustCapabilities
         let first = try await ViewerWriteWireFixture.Connection.connect(identity, requiring: required)
         let helper = first.channel.physicalConnection.processIdentifier
         try #require(helper > 0 && helper != ProcessInfo.processInfo.processIdentifier)
@@ -177,7 +177,7 @@ struct BundledRustViewerLifecycleMergeFixtureTests {
         #expect(calls.last?.applied == true)
         #expect(try await next.summary().state == "MERGED")
         let audit = try await replacement.audit(account)
-        #expect(audit.entered == audit.terminal && audit.swiftEntries == 0)
+        try await fixture.verifyAudit(audit)
         print("RUST_VIEWER_LIFECYCLE_MERGE_SIGNED helperPID=\(helper) audit=\(audit)")
         _ = try await replacement.client.send(.retireAccount(account), on: replacement.peer)
         await first.client.shutdown()

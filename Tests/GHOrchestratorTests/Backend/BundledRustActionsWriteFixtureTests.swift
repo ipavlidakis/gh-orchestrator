@@ -11,6 +11,9 @@ struct BundledRustActionsWriteFixtureTests {
     private static let run = "/repos/fixture/project/actions/runs/99"
     private static let job = "/repos/fixture/project/actions/jobs/50/rerun"
     private static let failed = run + "/rerun-failed-jobs"
+    private static var integrated: Bool {
+        ProcessInfo.processInfo.environment["GH_RUST_ACTIONS_WRITES_INTEGRATED"] == "1"
+    }
 
     @Test(.timeLimit(.minutes(1)))
     func signedRetriesFenceTheOriginalLeaseAndReconcileOnlyTheOriginalCommand() async throws {
@@ -32,7 +35,7 @@ struct BundledRustActionsWriteFixtureTests {
         try await original.install(account, endpoint: endpoint, rust: true)
         let pid = original.channel.mach.physicalConnection.processIdentifier
         try #require(pid > 0 && pid != ProcessInfo.processInfo.processIdentifier)
-        let reference = try await original.list(account: account)
+        let reference = try await (Self.integrated ? original.configuredAuthoredReference() : original.list(account: account))
         let initialListing = try await fixture.listings()
         try #require(initialListing == 1)
 
@@ -170,7 +173,7 @@ struct BundledRustActionsWriteFixtureTests {
         try await swift.install(account, endpoint: endpoint, rust: false)
 
         try await fixture.begin("swift-rollback")
-        let restored = try await swift.swiftReference()
+        let restored = try await swift.configuredAuthoredReference()
         #expect(restored.address == reference.address)
         await #expect(throws: BackendXPCFailure.expiredReference) {
             try await swift.send(failedConfirm(uncertain, generation: restored.generation, command: uncertainID))
@@ -198,9 +201,10 @@ struct BundledRustActionsWriteFixtureTests {
 
     private func verifyViewerOrigin(_ identity: XPCPeerIdentity, fixture: WireFixture) async throws {
         typealias ViewerConnection = BundledRustViewerFilesFixtureTests.Connection
-        let capabilities: Set<BackendXPCCapability> = [
+        let exclusive: Set<BackendXPCCapability> = [
             .rustViewerActionsFixture, .rustActionsWritesFixture, .dashboard, .lifecycle, .scopedState, .pullRequests, .actions
         ]
+        let capabilities = Self.integrated ? BackendXPCCapability.ordinary.union([.rustIntegratedFixture]) : exclusive
         let connection = try await ViewerConnection.connect(identity, requiring: capabilities, requesting: [])
         #expect(connection.peer.capabilities == capabilities)
         let account = UUID()
@@ -254,9 +258,15 @@ struct BundledRustActionsWriteFixtureTests {
         #expect(try await fixture.trace() == accepted)
         #expect(try await fixture.listings() == listings)
         let audit = try await connection.audit(account)
-        #expect(audit.entered - before.entered == 5 && audit.terminal - before.terminal == 5)
+        #expect(audit.entered - before.entered == 5)
+        let terminals = audit.terminal - before.terminal
+        if Self.integrated {
+            #expect(terminals >= 5)
+        } else {
+            #expect(terminals == 5)
+        }
         #expect(audit.attempts - before.attempts == 6 && audit.swiftEntries == 0)
-        print("RUST_VIEWER_ACTIONS_WRITE_SIGNED entered=5 effects=6 terminals=5 swiftEntries=0")
+        print("RUST_VIEWER_ACTIONS_WRITE_SIGNED entered=5 effects=6 terminals=\(terminals) swiftEntries=0")
         await connection.client.shutdown()
     }
 
@@ -503,8 +513,13 @@ struct BundledRustActionsWriteFixtureTests {
         let channel: LossChannel
 
         static func connect(_ identity: XPCPeerIdentity, rust: Bool) async throws -> Self {
-            let fixtures: Set<BackendXPCCapability> = rust
-                ? [.rustDashboardActionsFixture, .rustActionsWritesFixture] : []
+            let fixtures: Set<BackendXPCCapability>
+            if rust {
+                fixtures = integrated ? BackendXPCCapability.ordinary.union([.rustIntegratedFixture])
+                    : [.rustDashboardActionsFixture, .rustActionsWritesFixture]
+            } else {
+                fixtures = []
+            }
             let client = BackendXPCClient(
                 capabilities: [.scopedState, .dashboard, .actions, .lifecycle], requiredCapabilities: fixtures
             ) { _, onLoss in
@@ -560,7 +575,7 @@ struct BundledRustActionsWriteFixtureTests {
             return selection
         }
 
-        func swiftReference() async throws -> BackendXPCReference {
+        func configuredAuthoredReference() async throws -> BackendXPCReference {
             let scope = BackendXPCScope.dashboard(.authored)
             guard case .subscribed(let initial) = try await send(.subscribe(scope: scope, after: nil))
             else { throw BackendXPCFailure.invalidMessage }

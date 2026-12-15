@@ -195,7 +195,7 @@ struct BundledRustViewerCommentReviewFixtureTests {
     func signedPostingAndExplicitConfirmationUseOriginalViewerAuthority() async throws {
         let fixture = try ViewerWriteWireFixture()
         let identity = try #require(XPCPeerIdentity())
-        let peer = try await ViewerWriteWireFixture.Connection.connect(identity, requiring: ViewerWriteWireFixture.capabilities)
+        let peer = try await ViewerWriteWireFixture.Connection.connect(identity, requiring: ViewerWriteWireFixture.rustCapabilities)
         let account = UUID()
         try await peer.install(account, endpoint: fixture.endpoint)
         let dashboard = try await peer.configureAndSubscribe(refresh: false)
@@ -227,7 +227,7 @@ struct BundledRustViewerCommentReviewFixtureTests {
         await #expect(throws: BackendXPCFailure.alreadySubmitted) { try await proof.write(submission, command: command) }
         #expect(try await fixture.trace() == trace)
         let audit = try await peer.audit(account)
-        #expect(audit.entered == audit.terminal && audit.swiftEntries == 0)
+        try await fixture.verifyAudit(audit)
         print("RUST_VIEWER_COMMENT_REVIEW_SIGNED helperPID=\(peer.channel.physicalConnection.processIdentifier) audit=\(audit)")
         _ = try await peer.client.send(.retireAccount(account), on: peer.peer)
         await peer.client.shutdown()

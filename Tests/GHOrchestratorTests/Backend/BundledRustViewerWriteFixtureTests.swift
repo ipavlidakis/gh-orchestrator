@@ -11,6 +11,12 @@ struct ViewerWriteWireFixture {
         .rustViewerConversationFixture, .rustViewerFreshReadsFixture, .rustViewerWritesFixture,
         .dashboard, .lifecycle, .scopedState, .pullRequests
     ]
+    static var integrated: Bool {
+        ProcessInfo.processInfo.environment["GH_RUST_VIEWER_WRITES_INTEGRATED"] == "1"
+    }
+    static var rustCapabilities: Set<BackendXPCCapability> {
+        integrated ? BackendXPCCapability.ordinary.union([.rustIntegratedFixture]) : capabilities
+    }
     let address = BackendXPCAddress(owner: "fixture", repository: "project", number: 1)
     let issue = PRCommentTarget(id: "IC_fixture_1", pullRequestID: "fixture-pr", kind: .issue)
     let review = PRCommentTarget(id: "PRRC_fixture_2", pullRequestID: "fixture-pr", kind: .review)
@@ -86,6 +92,25 @@ struct ViewerWriteWireFixture {
         #expect(calls.allSatisfy { $0.method == "POST" && $0.target == "/graphql" && $0.requestSHA256.count == 64 })
         #expect(calls.allSatisfy { $0.operation != "unexpected-request" })
     }
+
+    func verifyAudit(_ audit: BackendXPCRustFixtureAudit) async throws {
+        #expect(audit.swiftEntries == 0)
+        if Self.integrated {
+            let (body, response) = try await URLSession.shared.data(from: endpoint.appending(path: "dashboard/trace"))
+            try #require((response as? HTTPURLResponse)?.statusCode == 200)
+            let dashboardCalls = try JSONDecoder().decode([DashboardCall].self, from: body)
+            #expect(dashboardCalls.map(\.status) == [200, 200])
+            let writes = try await trace()
+            #expect(audit.attempts == UInt64(dashboardCalls.count + writes.count))
+            #expect(audit.entered > 0 && audit.terminal >= audit.entered)
+        } else {
+            #expect(audit.entered == audit.terminal)
+        }
+    }
+
+    private struct DashboardCall: Decodable {
+        let status: Int
+    }
 }
 
 struct BundledRustViewerWriteFixtureTests {
@@ -95,9 +120,11 @@ struct BundledRustViewerWriteFixtureTests {
     func signedViewerWritesUsePhysicalAdmissionAndKeepTheOriginalCommand() async throws {
         let fixture = try ViewerWriteWireFixture()
         let identity = try #require(XPCPeerIdentity())
-        let required = ViewerWriteWireFixture.capabilities
-        await #expect(throws: BackendXPCFailure.unavailable) {
-            try await Connection.connect(identity, requiring: required.subtracting([.rustViewerFreshReadsFixture]))
+        let required = ViewerWriteWireFixture.rustCapabilities
+        if !ViewerWriteWireFixture.integrated {
+            await #expect(throws: BackendXPCFailure.unavailable) {
+                try await Connection.connect(identity, requiring: required.subtracting([.rustViewerFreshReadsFixture]))
+            }
         }
         let first = try await Connection.connect(identity, requiring: required)
         #expect(first.peer.capabilities == required)
@@ -171,7 +198,7 @@ struct BundledRustViewerWriteFixtureTests {
         fixture.verifyTraffic(beforeReplay)
         #expect(beforeReplay.filter(\.applied).map(\.operation) == ["mark", "unmark", "issue-edit", "review-edit", "mark-held"])
         let audit = try await replacement.audit(account)
-        #expect(audit.entered == audit.terminal && audit.swiftEntries == 0)
+        try await fixture.verifyAudit(audit)
         print("RUST_VIEWER_WRITES_SIGNED helperPID=\(helper) audit=\(audit)")
         _ = try await replacement.client.send(.retireAccount(account), on: replacement.peer)
         await first.client.shutdown()
