@@ -455,6 +455,15 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - verification: Rust 1.91.1 debug and release passed 98 cases each with `--frozen --offline --jobs 1`. Six [viewer cases](Packages/RustGitHubCore/tests/viewer_reads.rs) cover zero Files or patch plans on Conversation entry, pause after Files, overlapping catalog and patch reads, 21 catalog and 21 REST pages, the selected file at old line 5,500 and new lines 5,500–5,501, cursor and patch limits, refresh failure, cancellation, stale node/base/head and lease replacement. Scoped formatting and `git diff --check` passed. AI Butler run `other-690d8d8a81e6d0bd` retains both logs.
 - handoff: Keep #100 open for the real GitHub request and response adapters, typed viewer summary, Conversation, Checks, permission and readiness reads, and signed app dispatch. Verify actual traffic, patch continuation limits and retirement, partial failures, and the one-click visible line marker in the signed app. The offline fixture checks the patch text and its coordinates through the planner.
 
+### #100 Map Files reads to GitHub requests and responses
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- base: `6ce184a53b1919ab3c03a3edc13fc71cc8cbb00a` (tree `ddf58d45f179f8e87eedb89d7fab268eecff480c`)
+- scope: The [Files HTTP adapter](Packages/RustGitHubCore/src/viewer/http.rs) subscribes the catalog POST, explicit REST patch GET and separate revision POST through the viewer's pinned read scope. It checks the subscriber and pending request before decoding with the shared JSON parser. Catalog and revision responses are limited to 4 MiB, and REST patch responses to 32 MiB before the existing 100-row and patch text checks. GitHub paths, rename metadata, null nodes, absent patch text and the Swift unavailable description survive projection.
+- verification: Rust 1.91.1 debug and release passed 104 tests each with `--frozen --offline --jobs 1`. The [six new cases](Packages/RustGitHubCore/tests/viewer/http.rs) cover Swift-compatible JSON and request targets, the #43 101-file workload's six requests and 19,195 response bytes, the Swift XPC fixture's patch page 21 and old line 5,500, missing and malformed replies, rejected GraphQL and HTTP responses, bounds, cancellation and lease retirement. The catalog and revision query hashes and two REST query hashes matched the retained Swift native fixture trace. Scoped formatting and `git diff --check` passed. AI Butler run `other-690d8d8a81e6d0bd` retains both profiles and the reference comparison.
+- handoff: Connect the adapter to signed runtime dispatch and its existing transport, then exercise the actual Files view, patch continuation limits, abandonment and traffic. Keep #100 open for the other viewer read projections and permissions, signed request parity and the visible line marker.
+
 ### #81 Profile the first visible selected patch
 
 - owner: `ipavlidakis-bot`

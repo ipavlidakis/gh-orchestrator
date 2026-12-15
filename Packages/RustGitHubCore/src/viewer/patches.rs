@@ -15,6 +15,15 @@ pub struct FilePatch {
     pub patch: Option<String>,
 }
 
+impl FilePatch {
+    /// The Swift viewer's explanation when GitHub omits patch text.
+    pub fn unavailable(&self) -> Option<&'static str> {
+        self.patch
+            .is_none()
+            .then_some("GitHub did not supply a text patch for this file.")
+    }
+}
+
 /// A REST page paired with its validated GraphQL revision.
 #[derive(Debug)]
 pub struct PatchPage {
@@ -51,6 +60,10 @@ pub(super) struct Patches {
 }
 
 impl Patches {
+    pub(super) fn awaits(&self, request: &ViewerRequest) -> bool {
+        request.matches(self.pending.as_ref().map(Pending::request))
+    }
+
     pub fn request(
         &mut self,
         visible: bool,
@@ -157,7 +170,7 @@ impl Patches {
     }
 
     pub fn abandon_request(&mut self, request: &ViewerRequest) {
-        if request.matches(self.pending.as_ref().map(Pending::request)) {
+        if self.awaits(request) {
             self.abandon();
         }
     }
