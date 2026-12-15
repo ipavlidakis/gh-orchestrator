@@ -29,6 +29,8 @@ mod comment;
 mod lifecycle;
 #[path = "viewer_writes/merge.rs"]
 mod merge;
+#[path = "viewer_writes/text.rs"]
+mod text;
 
 const HEAD: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const PATH: &str = "Sources/quoted \"é\".swift";

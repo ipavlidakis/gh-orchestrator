@@ -813,6 +813,15 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - verification: Rust 1.91.1 debug and release each passed 275 core cases with `--frozen --offline --jobs 1` on `819f0be154d9ba8b8345c8c1d73143ae4ffca9dc` / `fa4914c7cff2edcc587048e2e3c72d1726f4155a`. All [six merge cases](Packages/RustGitHubCore/tests/viewer_writes/merge.rs) passed, covering the full summary and three typed mutation POSTs, already applied, stale head/base, action permissions, explicit null auto-merge response, typed denial, one targeted readback and stale peer/lease. Scoped formatting and whitespace passed. AI Butler run `other-3100259dc354515f` retains both logs and request digests. The lane ran 19:39:24–19:40:28 UTC and was released process-clear at 19:40:44 UTC.
 - signed dependency: Exercise the original viewer and its selected launch engine with synthetic GitHub responses. Signed Rust and Swift rollback must both retire old authority, keep a lost outcome unresolved without evidence, and submit at most once.
 
+### #104 Verify PR text and description checkbox edits offline
+
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
+- base: `5044e3a7e1e3999d377cabbfb64f604e3bb5b5fb` / `724fe077138c52fadf8aed3a75b53963224ac283`.
+- scope: `setDescriptionTask` and `updateText` use the exact private Swift `pullRequestWritePreflight` summary without publishing it as a Conversation read. Require GitHub's fresh edit capability and node before checking the bytewise baseline or the already-applied result. For a checkbox, accept the marker's UTF-16 offset in the supplied baseline and preserve every other byte. Match Swift's list markers, block quotes, fenced code, HTML comments and HTML input guard. Return the typed Markdown and HTML payload from the one scoped mutation. On ambiguity, return the original command's uncertainty and let the existing frontend keep its draft and revalidate summary and listing.
+- verification: Pin the write preflight and both exact POSTs. Test Unicode and CRLF offsets, quoted and fenced tasks, hidden comments and HTML input, permission and no-op order, empty titles, missing HTML, stale bytewise title/body, exact result identity and no automatic readback or replay. Run both frozen, offline Rust 1.91.1 core profiles on a short compiler slot.
+- signed dependency: Exercise the existing summary and listing invalidation in both engines after the viewer bridge handoff. Preserve drafts and original command identity when the peer or credential lease retires.
+
 ### #42 Centralize the in-process Swift session and request policy
 
 - owner: `ipavlidakis-bot`

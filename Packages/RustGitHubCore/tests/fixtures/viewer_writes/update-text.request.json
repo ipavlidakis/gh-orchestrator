@@ -1,0 +1,1 @@
+{"query":"mutation PRText($id: ID!, $title: String!, $body: String!) {\n  updatePullRequest(input: {pullRequestId: $id, title: $title, body: $body}) {\n    pullRequest { id title body bodyHTML }\n  }\n}","variables":{"body":"Summary \/ Café\nNext","id":"PR_fixture","title":"  Ready \/ \"Ship\"  "}}
