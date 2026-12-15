@@ -669,10 +669,11 @@ Tuist generation and strict signature verification of the signed Debug app passe
 ### #100 Show the selected line from a signed Rust patch
 
 - owner: `ipavlidakis-bot`
-- status: `in_progress`
+- status: `done`
 - base: `af122c46ade2b2205647a8787982315ef273d5c8` (tree `27f768667e0b4c54e775ed2f2e13da82b509f9d0`)
 - scope: An opt-in variant of the signed Files fixture serves a 2,100-file catalog and its corresponding REST patch pages. The hosted app test uses the real signed Files peer, app adapter, diff model and bundled renderer. It navigates to a seeded LEFT review thread and checks the visible old 5,500, replacement new 5,500 and insertion new 5,501 markers with the renderer's viewport and hit-test rules. Pointer selection must preserve separate draft text and the confirmed diff revision without another HTTP read.
-- verification: The test pins the ordered catalog requests, REST targets and patch responses, and the separate matching revision check for each of the 21 patch pages. It holds page 21 before the renderer mounts and verifies zero additional requests after the page is fetched. Source validation precedes a separately scheduled signed arm64 run.
+- verification: The [signed arm64 hosted test](Tests/GHOrchestratorTests/Backend/BundledRustViewerSelectedLineFixtureTests.swift) passed in 5.443 seconds on `07bda854e0903eb67929e744f74cd225167ccb49` (tree `d6d49609cb430e1ef1865db3408be659bb71710d`). It held page 21 before showing the target, confirmed old 5,500 and new 5,500 and 5,501 in the actual viewport, and used Pierre's pointer selection for old 5,500 and the new insertion at 5,501. Both selections kept their own draft and the same confirmed revision. The trace matched 21 catalog, 21 REST patch and 21 separate revision reads plus the two original dashboard requests. There were zero extra reads after page 21, zero writes and zero Swift fallback. Strict signatures and the app and helper's macOS 15 binary minimum were inspected.
+- evidence: AI Butler run `other-690d8d8a81e6d0bd`, results `viewer-signed-07bda854e090-selected-line`. The bridge archive SHA-256 is `71959157a7adfd57064590f9a33965a48e6007b17f6b1348bdb93600843216d2`. The corrected run began 19:06:16 UTC and the Mini was clear at 19:06:57 UTC.
 - handoff: The hosted test serializes requests because signed Files currently admits one viewer request at a time while the normal app schedules catalog continuation and patches concurrently. This fixture covers rendering, selection and signed page traffic. Full runtime conformance still needs overlapping viewer reads, signed file-viewed and comment reads, and #104's write confirmation and readback scenarios.
 
 ### #81 Profile the first visible selected patch
