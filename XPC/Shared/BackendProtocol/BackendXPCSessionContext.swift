@@ -29,7 +29,7 @@ struct BackendXPCSessionContext: Sendable {
         )
     }
 
-#if BACKEND_NATIVE_PROBE
+#if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_FIXTURE
     func fixtureEndpoint() throws -> URL? {
         try session.material(for: account).fixtureEndpoint
     }

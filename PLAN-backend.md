@@ -2,6 +2,9 @@
 
 ## Decision Log
 
+- 2026-12-15. For #29, import one C ABI operation from a dependency-free Rust 1.91.1 static archive into the signed Swift helper's fixture build. With Xcode 27.2 (27B52), a minimal C import linked at macOS 15.0 on arm64 and x86_64, and the arm64 static and dynamic variants both ran. The dynamic variant added an `@rpath` image and a separate signing and embedding surface. UniFFI still uses a C layer and adds generated Swift and Rust tooling to express a single synchronous call. [Rust linkage](https://doc.rust-lang.org/reference/linkage.html) · [Rust unwind rules](https://doc.rust-lang.org/nomicon/ffi.html) · [UniFFI build steps](https://mozilla.github.io/uniffi-rs/next/swift/xcode.html).
+- The fixture returns typed scalars and UTF-8 views of immutable Rust fixture bytes. Swift copies and validates the views before any suspension and maps status codes to existing typed failures. Rust catches unwinding panics inside the C entry point. The ABI has no retained inputs, allocator exchange, callbacks, or executors. Swift owns the async task and checks cancellation before the call and after the host await. It uses the existing loopback transport through `GitHubClient` to obtain the matching synthetic row's authenticated revision stamp and the catalog publishes and resolves it. For #30, keep asynchronous transport, authentication, coalescing, rate limits and generation checks in Swift, and pass scoped response bytes to bounded Rust processing steps. Disconnect, account replacement, sign-out and generation changes retire the existing Swift request or reference scope. Restart creates a new service incarnation.
+
 - 2026-12-15. Accept the signed Swift XPC backend tested at `7938601986490b4cee95223bb0ad80fdd8ec5a00` as the opt-in production path and the boundary for the Rust pilot. Keep Swift in-process as the default and select the backend only on restart. The signed distribution size increase and fresh-helper forced-loss delay require follow-up before a default change. Hold release publication.
 
 - 2026-12-15. For #49, retain the dashboard and notification deadlines independently within the shared Swift helper. A settings change advances only its affected scope. Preserve the running read, checkpoint and usable data of the unaffected surface. Account replacement retires both scopes. Use private protocol version 2 for the scoped configuration and notification cursor semantics.
@@ -182,6 +185,17 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - **Live lane.** With an authorized isolated account, repeat the read-only scenarios with the same repository set, visibility, PR/head revisions and warm/cold order. Record REST bucket and GraphQL point deltas, throttle or permission events and any changes in inputs. Keep private data out of evidence. Fixture-only mutations remain the write evidence. Report missing live samples, missing macOS or architecture lanes, and any unstable metric as gaps. #49 requires signed compatibility and Swift feature parity before #29. #32 requires the controlled comparisons before changing the Rust scope.
 
 ## Task Board
+
+### #29 Prove the Rust build and Swift adapter inside the XPC service
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- base: `b19991fe81b26877fba88b474fc8918f9cdd9ad0`
+- scope: An offline C ABI fixture, the signed helper build seam, and focused host verification. #30 owns the real dashboard implementation.
+- verification: The bundled signed Mach fixture exercises Rust scalar and UTF-8 values, typed rejection, unwind containment, cancellation and generation replacement while the host read is held, and a lazy Swift review-comment read using the published reference. On macOS 27.2.1, the native test channel is arm64. The universal hardened app and helper have macOS 15.0 deployment targets. Only the fixture helper contains the Rust symbol on both slices. Intel runtime was unavailable.
+- regressions: The regular Swift-only build and hosted verification run with Cargo, rustc and rustup absent from the build environment. The selected native regression lane covers the service runtime, bundled signing and negotiation, protocol and settings lifecycle. The #28 smoke covers 27 steps across 18 scenarios. The ordinary Swift path matches all 11 #41 traffic phases against each of the three retained traces. Those comparisons exercise Swift; the interop fixture uses a single projected Rust row and a synthetic detail response.
+- evidence: AI Butler run `other-d731ee0f355c4c79` retains toolchain, build, signed round-trip, traffic and local package evidence. The local DMGs were signed with Developer ID for a size comparison before notarization. See the [fixture build instructions](XPC/RustDashboardFixture/README.md).
+- handoff: #30 should issue Swift-owned stamps from the pinned host read context for Rust-derived rows, preserving the lease checks before publication and avoiding a second listing or a second HTTP coordinator.
 
 ### #45 Move authenticated refresh scheduling and notification state into the Swift backend
 

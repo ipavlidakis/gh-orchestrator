@@ -4,6 +4,7 @@ import GitHubCore
 /// Composes the backend's shared client independently of physical connections.
 struct BackendXPCServiceRuntime: BackendXPCFeatureRuntime {
     let client: GitHubClient
+    private let dashboardListing: @Sendable (GitHubClient, DashboardListingRequest) async throws -> DashboardListing
     private let catalog: BackendXPCDashboardCatalog
     private let dashboard: BackendXPCDashboardService
     private let viewer: BackendXPCViewerService
@@ -17,13 +18,17 @@ struct BackendXPCServiceRuntime: BackendXPCFeatureRuntime {
         apiBaseURL: URL = URL(string: "https://api.github.com")!,
         graphQLURL: URL = URL(string: "https://api.github.com/graphql")!,
         now: @escaping @Sendable () -> Date = { Date() },
-        metricsRecorder: (any GitHubRequestMetricsRecording)? = nil
+        metricsRecorder: (any GitHubRequestMetricsRecording)? = nil,
+        dashboardListing: @escaping @Sendable (GitHubClient, DashboardListingRequest) async throws -> DashboardListing = {
+            try await $0.loadDashboard($1)
+        }
     ) {
         let client = GitHubClient(
             transport: transport, credentialSource: CredentialSource(), apiBaseURL: apiBaseURL, graphQLURL: graphQLURL,
             now: now, metricsRecorder: metricsRecorder, readPolicy: .standard
         )
         self.client = client
+        self.dashboardListing = dashboardListing
         let catalog = BackendXPCDashboardCatalog(incarnation: incarnation)
         self.catalog = catalog
         let viewer = BackendXPCViewerService(
@@ -91,7 +96,7 @@ struct BackendXPCServiceRuntime: BackendXPCFeatureRuntime {
         case .reviewRequested: .reviewRequested
         case .observed: .observedRepositories([])
         }
-        let listing = try await client.loadDashboard(.init(category: listingCategory, pageSize: 10))
+        let listing = try await dashboardListing(client, .init(category: listingCategory, pageSize: 10))
         return try await catalog.snapshot(listing, category: category, generation: generation)
     }
 
@@ -115,7 +120,7 @@ struct BackendXPCServiceRuntime: BackendXPCFeatureRuntime {
         _ configuration: BackendXPCConfiguration, generation: BackendXPCGeneration
     ) async throws -> BackendXPCDashboardSnapshot {
         do {
-            let listing = try await client.loadDashboard(configuration.dashboardRequest)
+            let listing = try await dashboardListing(client, configuration.dashboardRequest)
             return try await catalog.snapshot(listing, category: configuration.category, generation: generation)
         } catch let error as GitHubAPIClientError {
             throw BackendXPCGitHubFailure.shared(error) ?? .unavailable
