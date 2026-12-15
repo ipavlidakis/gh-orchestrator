@@ -931,10 +931,10 @@ Tuist generation and strict signature verification of the signed Debug app passe
 ### #104 Verify formal review submission and confirmation offline
 
 - owner: `ipavlidakis-bot`
-- status: `in_progress`
+- status: `done`
 - base: `74b2700ab70006ae3b887b2ac446046f28a94557` / `34bb153322eaf5533bc37d76eca84e18f537f69a`.
 - scope: Match Swift's content rules, exact revision and fresh review restrictions. Capture known review IDs and time before submitting one UUID-bearing GraphQL review. Store a bounded original-command receipt on the original viewer and credential. A confirmed receipt is reusable without HTTP. For uncertainty, explicitly read the latest 20 reviews for one qualifying typed result, then the latest 100 thread starts when annotations require exact multiset confirmation.
-- verification: Pin the preflight, event/body/annotation omissions, acknowledgement, both explicit reads, canonical summary and annotation comparisons, restrictions, receipt count and replacement fencing. Run both Rust 1.91.1 frozen, offline core profiles with one job on the approved slot.
+- verification: Rust 1.91.1 debug and release each passed 314 core cases with `--frozen --offline --jobs 1` on `5a041f466ba8fb74580185d13644a5679d0fd748` / `0eb849f06ce9157a9ba3a5bc99e1ca14ed5aab61`. All [eight new cases](Packages/RustGitHubCore/tests/viewer_writes/review.rs) and 65 viewer-write cases passed. The fixtures pin the exact preflight, all three mutations and both explicit reads, optional inputs, restriction order, required typed evidence, original receipt bound, canonical text and annotation comparison, and retired viewer and lease. Scoped formatting and whitespace passed. AI Butler run `other-3100259dc354515f` retains `viewer-review-*` logs and request digests. The lane ran 20:50:39–20:51:52 UTC and was released process-clear at 20:52:05 UTC.
 - signed dependency: Compose the original command and receipt through the shared signed write transport and verify accepted, lost and retired outcomes through Rust and Swift rollback before closing #104.
 
 ### #42 Centralize the in-process Swift session and request policy
