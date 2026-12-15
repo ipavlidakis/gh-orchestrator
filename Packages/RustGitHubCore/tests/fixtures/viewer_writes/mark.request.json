@@ -1,0 +1,1 @@
+{"query":"mutation PRFileViewed($input: MarkFileAsViewedInput!) {\n  action: markFileAsViewed(input: $input) { pullRequest { id baseRefOid headRefOid } }\n}","variables":{"input":{"path":"Sources\/quoted \"é\".swift","pullRequestId":"fixture-pr"}}}

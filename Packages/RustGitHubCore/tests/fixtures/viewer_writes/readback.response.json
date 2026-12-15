@@ -1,0 +1,1 @@
+{"data":{"repository":{"pullRequest":{"id":"fixture-pr","baseRefOid":"fixture-base","headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","changedFiles":2,"files":{"pageInfo":{"hasNextPage":false},"nodes":[{"path":"Sources/quoted \"é\".swift","additions":1,"deletions":0,"changeType":"MODIFIED","viewerViewedState":"VIEWED"}]}}}}}
