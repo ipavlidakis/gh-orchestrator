@@ -771,6 +771,15 @@ Tuist generation and strict signature verification of the signed Debug app passe
 
 - follow-up groups: Lifecycle transitions and issue/review comment editing can reuse the merged fresh reads. Description/text/reviewer edits need the shared Swift PR write preflight semantics. Thread, reaction and delete require issued subject or thread identity and appropriate permissions. Comment creation and reviews require the still-separate recent-comment, selected-line, review receipt and annotation confirmation paths. Merge and auto-merge require fresh merge authority and action-specific state evidence. Each signed path needs proof that the original peer issues at most one POST and that helper/account replacement does not replay it.
 
+### #104 Verify issue and review comment edits offline
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- base: `d6103ac88170d7a406b5b7609925991a2e8b3fcf` / `ee56bcdca5500acc1d28fc619fc4a49e38564df5`.
+- scope: Reuse the file-viewed command receipts and single-submit boundary for `updateComment`. Preflight reads the typed node on its original viewer and compares the canonical Markdown bytes and edit timestamp. An already matching body returns the current comment. Any actual edit requires the fresh update permission and expected version. Issue and review mutations use their separate Swift input and response names and return the full canonical comment. An ambiguous reply tries one fresh read for the same target under the original peer and lease. A missing, different or retired result retains the original command's uncertainty.
+- verification: Rust 1.91.1 debug and release each passed 245 core cases with `--frozen --offline --jobs 1` on `99c92eadb384e6678afe3e2c09978f9a2fc89d07` / `cd3fe9fa65ed909064dc4c8a19bb6e6f71eb753f`. All [seven new edit cases](Packages/RustGitHubCore/tests/viewer_writes/comment.rs) and seven file-viewed cases passed. The comment fixtures pin the exact issue and review preflight and mutation bodies, full typed result, stale Markdown bytes and timestamp, denied permissions, parent/type mismatches, one targeted readback, duplicate IDs across write cases, throttled cancellation routing and retired peer/lease. Scoped formatting and whitespace passed. AI Butler run `other-3100259dc354515f` retains both logs and request digests. The lane ran 19:13:54–19:14:51 UTC and was released process-clear at 19:14:57 UTC.
+- signed dependency: The existing signed viewer Conversation fixture has no editable-comment or file-viewed write route. Wait for the shared bridge handoff before composing both writes and exercising synthetic signed Rust and Swift rollback.
+
 ### #42 Centralize the in-process Swift session and request policy
 
 - owner: `ipavlidakis-bot`

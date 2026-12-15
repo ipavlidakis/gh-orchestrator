@@ -9,6 +9,7 @@ mod viewed;
 
 pub use activity::ViewerActivity;
 pub use comment::{ViewerComment, ViewerCommentKind, ViewerCommentTarget, ViewerCommentVersion};
+pub(crate) use comment::decode_comment;
 pub use lifecycle::{ViewerLifecycleState, ViewerLifecycleStatus};
 pub use reaction::{ViewerReaction, ViewerReactionContent};
 pub use summary::{
@@ -266,7 +267,7 @@ impl ViewerReads {
         )
     }
 
-    fn matches_comment_parent(&self, target: &ViewerCommentTarget) -> bool {
+    pub(crate) fn matches_comment_parent(&self, target: &ViewerCommentTarget) -> bool {
         !target.id.is_empty()
             && self
                 .conversation_reads

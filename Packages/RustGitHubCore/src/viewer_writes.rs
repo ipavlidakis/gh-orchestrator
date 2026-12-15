@@ -1,4 +1,12 @@
-//! Offline policy for marking and unmarking a pull request file as viewed.
+//! Offline policy for scoped pull request viewer writes.
+
+mod comment;
+
+pub use comment::{
+    CommentEditAdmission, CommentEditCommand, CommentEditDispatch, CommentEditFailure,
+    CommentEditMutation, CommentEditNext, CommentEditOutcome, CommentEditPreflight,
+    CommentEditReadback, CommentEditSubmission,
+};
 
 use crate::dashboard::{DashboardAddress, DashboardGeneration};
 use crate::dashboard_details::DashboardScope;
@@ -27,18 +35,30 @@ pub struct FileViewedCommand {
 
 /// Access to the original viewer on the serial runtime. The host gives each
 /// viewer on each physical peer a distinct ID and issues a new ID on rebind.
-pub struct FileViewedScope<'a> {
+pub struct ViewerWriteScope<'a> {
     pub viewer_id: u128,
     pub viewer: &'a mut ViewerReads,
     pub dashboard: DashboardScope<'a>,
 }
 
-/// File-viewed command receipts for the service's current account and
+pub type FileViewedScope<'a> = ViewerWriteScope<'a>;
+
+/// Command receipts for the service's current account and
 /// configuration generation. Keep one ledger across peer/lease replacement
 /// within the same generation. An admitted ID is never reused in this ledger.
-pub struct FileViewedWrites {
+pub struct ViewerWrites {
     generation: DashboardGeneration,
     commands: HashSet<u128>,
+}
+
+pub type FileViewedWrites = ViewerWrites;
+
+/// A command rejected before acquiring authority to send a mutation.
+#[derive(Debug, Eq, PartialEq)]
+pub enum ViewerWriteAdmissionError {
+    DuplicateCommand,
+    CapacityExceeded,
+    StaleViewer(ViewerError),
 }
 
 /// A pre-dispatch failure. No mutation POST has been submitted.
@@ -71,7 +91,7 @@ pub struct FileViewedPreflight {
 /// Credential-free inputs to a single direct POST. Resolve authentication by
 /// `scope` at dispatch and use JSON Accept and Content-Type headers. The host
 /// submits this request at most once through its authenticated write transport.
-pub struct FileViewedPost {
+pub struct ViewerWritePost {
     pub command_id: u128,
     pub scope: ReadScope,
     pub origin: Origin,
@@ -80,17 +100,21 @@ pub struct FileViewedPost {
     pub body: Vec<u8>,
 }
 
+pub type FileViewedPost = ViewerWritePost;
+
 /// The original command after handing its POST to the transport. Keep this
 /// value with that attempt and consume it once, including on transport loss.
 pub struct FileViewedSubmission(Target);
 
 /// A definite upstream denial with no raw GitHub error text.
 #[derive(Debug, Eq, PartialEq)]
-pub enum FileViewedRejection {
+pub enum ViewerWriteRejection {
     HttpStatus(u16),
     RateLimited(RateLimit),
     GraphQlRejected,
 }
+
+pub type FileViewedRejection = ViewerWriteRejection;
 
 /// The result on the original viewer. An acknowledgement confirms GitHub
 /// returned the expected revision. The app separately asks for its original
@@ -104,34 +128,58 @@ pub enum FileViewedOutcome {
 
 struct Target {
     command: FileViewedCommand,
+    viewer: ViewerAuthority,
+}
+
+struct ViewerAuthority {
     viewer_id: u128,
     generation: DashboardGeneration,
     address: DashboardAddress,
     scope: ReadScope,
 }
 
-impl Target {
+impl ViewerAuthority {
     fn check(
         &self,
-        context: FileViewedScope<'_>,
+        context: &mut ViewerWriteScope<'_>,
         reads: &mut ReadCoordinator<impl Clock, impl Transport>,
-    ) -> Result<(), FileViewedPreflightError> {
+    ) -> Result<(), ViewerWriteAdmissionError> {
         if self.viewer_id != context.viewer_id
             || self.generation != context.dashboard.generation
             || self.scope != context.viewer.scope()
             || &self.address != context.viewer.address()
         {
-            return Err(FileViewedPreflightError::StaleViewer(ViewerError::Retired));
+            return Err(ViewerWriteAdmissionError::StaleViewer(ViewerError::Retired));
         }
         context
             .viewer
             .synchronize_conversation(context.dashboard, reads)
-            .map_err(FileViewedPreflightError::StaleViewer)?;
+            .map_err(ViewerWriteAdmissionError::StaleViewer)
+    }
+}
+
+impl Target {
+    fn check(
+        &self,
+        mut context: ViewerWriteScope<'_>,
+        reads: &mut ReadCoordinator<impl Clock, impl Transport>,
+    ) -> Result<(), FileViewedPreflightError> {
+        self.viewer.check(&mut context, reads)?;
         check_file(context.viewer, &self.command)
     }
 }
 
-impl FileViewedWrites {
+impl From<ViewerWriteAdmissionError> for FileViewedPreflightError {
+    fn from(error: ViewerWriteAdmissionError) -> Self {
+        match error {
+            ViewerWriteAdmissionError::DuplicateCommand => Self::DuplicateCommand,
+            ViewerWriteAdmissionError::CapacityExceeded => Self::CapacityExceeded,
+            ViewerWriteAdmissionError::StaleViewer(error) => Self::StaleViewer(error),
+        }
+    }
+}
+
+impl ViewerWrites {
     pub fn new(generation: DashboardGeneration) -> Self {
         Self {
             generation,
@@ -145,40 +193,26 @@ impl FileViewedWrites {
     pub fn begin(
         &mut self,
         command: FileViewedCommand,
-        context: FileViewedScope<'_>,
+        mut context: FileViewedScope<'_>,
         endpoints: &ViewerEndpoints,
         reads: &mut ReadCoordinator<impl Clock, impl Transport>,
     ) -> FileViewedAdmission {
         let mut invalidated = Vec::new();
         let result = (|| {
-            if self.generation != context.dashboard.generation {
-                return Err(FileViewedPreflightError::StaleViewer(ViewerError::Retired));
-            }
-            if self.commands.contains(&command.id) {
-                return Err(FileViewedPreflightError::DuplicateCommand);
-            }
-            if self.commands.len() == WRITE_LIMIT {
-                return Err(FileViewedPreflightError::CapacityExceeded);
-            }
-            let target = Target {
-                command,
-                viewer_id: context.viewer_id,
-                generation: context.dashboard.generation,
-                address: context.viewer.address().clone(),
-                scope: context.viewer.scope(),
-            };
-            target.check(context, reads)?;
+            let viewer = self.check_command(command.id, &mut context, reads)?;
+            check_file(context.viewer, &command)?;
+            let target = Target { command, viewer };
             self.commands.insert(target.command.id);
-            let request = preflight_request(endpoints, &target.address);
-            invalidated = reads.invalidate_authenticated(target.scope, |candidate| {
+            let request = preflight_request(endpoints, &target.viewer.address);
+            invalidated = reads.invalidate_authenticated(target.viewer.scope, |candidate| {
                 candidate.operation == PREFLIGHT
                     && candidate.kind == ReadKind::GraphQl
                     && candidate.origin == request.origin
                     && candidate.target == request.target
-                    && matches_address(candidate.body.as_deref(), &target.address)
+                    && matches_address(candidate.body.as_deref(), &target.viewer.address)
             });
             let subscription = reads
-                .subscribe(target.scope, request)
+                .subscribe(target.viewer.scope, request)
                 .map_err(FileViewedPreflightError::Read)?;
             let post = mutation_request(endpoints, &target);
             Ok(FileViewedPreflight {
@@ -191,6 +225,31 @@ impl FileViewedWrites {
             preflight: result,
             invalidated,
         }
+    }
+
+    fn check_command(
+        &self,
+        id: u128,
+        context: &mut ViewerWriteScope<'_>,
+        reads: &mut ReadCoordinator<impl Clock, impl Transport>,
+    ) -> Result<ViewerAuthority, ViewerWriteAdmissionError> {
+        if self.generation != context.dashboard.generation {
+            return Err(ViewerWriteAdmissionError::StaleViewer(ViewerError::Retired));
+        }
+        if self.commands.contains(&id) {
+            return Err(ViewerWriteAdmissionError::DuplicateCommand);
+        }
+        if self.commands.len() == WRITE_LIMIT {
+            return Err(ViewerWriteAdmissionError::CapacityExceeded);
+        }
+        let viewer = ViewerAuthority {
+            viewer_id: context.viewer_id,
+            generation: context.dashboard.generation,
+            address: context.viewer.address().clone(),
+            scope: context.viewer.scope(),
+        };
+        viewer.check(context, reads)?;
+        Ok(viewer)
     }
 }
 
@@ -210,7 +269,9 @@ impl FileViewedPreflight {
         send: impl FnOnce(FileViewedPost),
     ) -> Result<FileViewedSubmission, FileViewedPreflightError> {
         self.target.check(context, reads)?;
-        if completion.scope != self.target.scope || completion.subscription != self.subscription {
+        if completion.scope != self.target.viewer.scope
+            || completion.subscription != self.subscription
+        {
             return Err(FileViewedPreflightError::UnexpectedCompletion);
         }
         let bytes = completion.result.map_err(FileViewedPreflightError::Read)?;
@@ -255,27 +316,13 @@ impl FileViewedSubmission {
         if self.0.check(context, reads).is_err() {
             return uncertain;
         }
-        let Ok(response) = response else {
-            return uncertain;
-        };
-        if let Some(limit) = response.rate_limit {
-            return FileViewedOutcome::Rejected(FileViewedRejection::RateLimited(limit));
-        }
-        match response.status {
-            408 | 500..=599 => return uncertain,
-            200..=299 => {}
-            status => return FileViewedOutcome::Rejected(FileViewedRejection::HttpStatus(status)),
-        }
-        let Ok(envelope) = json::parse(&response.body, RESPONSE_LIMIT) else {
-            return uncertain;
-        };
-        match graph_ql_errors(&envelope) {
-            Some(Errors::Rejected) => {
-                return FileViewedOutcome::Rejected(FileViewedRejection::GraphQlRejected);
+        let envelope = match mutation_envelope(response) {
+            Ok(data) => data,
+            Err(MutationFailure::Rejected(error)) => {
+                return FileViewedOutcome::Rejected(error);
             }
-            Some(Errors::None) => {}
-            _ => return uncertain,
-        }
+            Err(MutationFailure::Uncertain) => return uncertain,
+        };
         let revision = envelope
             .get("data")
             .and_then(|data| data.get("action"))
@@ -349,11 +396,38 @@ fn mutation_request(endpoints: &ViewerEndpoints, target: &Target) -> FileViewedP
     body.push_str("}}}");
     FileViewedPost {
         command_id: target.command.id,
-        scope: target.scope,
+        scope: target.viewer.scope,
         origin: endpoints.graphql_origin.clone(),
         target: endpoints.graphql_target.clone(),
         operation: MUTATION,
         body: body.into_bytes(),
+    }
+}
+
+enum MutationFailure {
+    Rejected(ViewerWriteRejection),
+    Uncertain,
+}
+
+fn mutation_envelope(
+    response: Result<Response, TransportFailure>,
+) -> Result<Value, MutationFailure> {
+    let response = response.map_err(|_| MutationFailure::Uncertain)?;
+    let rejected = MutationFailure::Rejected;
+    if let Some(limit) = response.rate_limit {
+        return Err(rejected(ViewerWriteRejection::RateLimited(limit)));
+    }
+    match response.status {
+        408 | 500..=599 => return Err(MutationFailure::Uncertain),
+        200..=299 => {}
+        status => return Err(rejected(ViewerWriteRejection::HttpStatus(status))),
+    }
+    let envelope =
+        json::parse(&response.body, RESPONSE_LIMIT).map_err(|_| MutationFailure::Uncertain)?;
+    match graph_ql_errors(&envelope) {
+        Some(Errors::None) => Ok(envelope),
+        Some(Errors::Rejected) => Err(rejected(ViewerWriteRejection::GraphQlRejected)),
+        _ => Err(MutationFailure::Uncertain),
     }
 }
 
