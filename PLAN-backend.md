@@ -509,6 +509,16 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - verification: Rust 1.91.1 debug and release passed 104 tests each with `--frozen --offline --jobs 1`. The [six new cases](Packages/RustGitHubCore/tests/viewer/http.rs) cover Swift-compatible JSON and request targets, the #43 101-file workload's six requests and 19,195 response bytes, the Swift XPC fixture's patch page 21 and old line 5,500, missing and malformed replies, rejected GraphQL and HTTP responses, bounds, cancellation and lease retirement. The catalog and revision query hashes and two REST query hashes matched the retained Swift native fixture trace. Scoped formatting and `git diff --check` passed. AI Butler run `other-690d8d8a81e6d0bd` retains both profiles and the reference comparison.
 - handoff: Connect the adapter to signed runtime dispatch and its existing transport, then exercise the actual Files view, patch continuation limits, abandonment and traffic. Keep #100 open for the other viewer read projections and permissions, signed request parity and the visible line marker.
 
+### #100 Prove signed scoped Rust Files reads
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- base: `ba9b9138333e0bb2c2bd498325af55280d11e0f2` (tree `ab67debba9d8b6c8ba6f80f86abc6dc756a2b430`)
+- scope: The exclusive `rustViewerFilesFixture` capability binds a complete Rust-issued dashboard reference to its signed subscriber, physical peer and generation. ABI v2 tag 14 reuses the dashboard install mode and bounded loopback HTTP effects. Rust decodes Files and validates both the requested and returned patch revision. Swift copies the validated values into the existing v2 Files results and 64 KiB patch chunks scoped to that bind.
+- verification: The [signed hosted Files fixture](Tests/GHOrchestratorTests/Backend/BundledRustViewerFilesFixtureTests.swift) on source `e13235c6c11258026fc3f9bb704789a1f1bc9502` (tree `b4f8b8ba9f8c295ee3f67de3db7b99df3ee85786`) matched the six Swift request representations and 19,195 decoded response bytes. Page 21 returned file 2,100 at old line 5,500 across four chunks. Wrong and replayed offsets, cancelled HTTP and abandoned transfers, a moved base, and same-account peer replacement produced no extra HTTP beyond the admitted requests. Rust recorded 17 entries, 19 attempts, 17 terminals and zero Swift entries.
+- build: Rust 1.91.1 passed 113 core and 18 bridge cases in each profile. Tuist generation, the Developer ID Release arm64 build, six signed hosted fixture suites and 20 signing-denial specimens passed on macOS 27.2.1. Strict deep signature verification passed. Both app and helper report macOS 15.0 deployment targets. The universal Rust archive SHA-256 is `9573c8be672a8517597f979d5ce0ceb49b5127aae705c1665870fe97a27e02c8`. AI Butler run `other-690d8d8a81e6d0bd`, results `rust-bridge.CZGDjIZz`, retains the signed traffic and test results. The Mini lane ran 17:30:44–17:34:50 UTC.
+- handoff: Keep #100 open for the remaining typed viewer reads, permissions and production routing. This slice verified the selected line through signed IPC and patch decoding. The visible renderer marker and macOS 15 runtime remain separate verification gates.
+
 ### #81 Profile the first visible selected patch
 
 - owner: `ipavlidakis-bot`

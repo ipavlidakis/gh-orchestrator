@@ -2,10 +2,16 @@ import Foundation
 
 enum BackendXPCCapability: String, Codable, Hashable, Sendable, CaseIterable {
     case scopedState, dashboard, pullRequests, actions, repositories, readTransfers, lifecycle
-    case rustFixture, rustOAuthFixture, rustDashboardFixture, rustSettingsFixture
+    case rustFixture, rustOAuthFixture, rustDashboardFixture, rustSettingsFixture, rustViewerFilesFixture
 
-    static let rustFixtures: Set<Self> = [.rustFixture, .rustOAuthFixture, .rustDashboardFixture, .rustSettingsFixture]
+    static let rustFixtures: Set<Self> = [.rustFixture, .rustOAuthFixture, .rustDashboardFixture, .rustSettingsFixture, .rustViewerFilesFixture]
     static let ordinary = Set(allCases).subtracting(rustFixtures)
+}
+
+enum BackendXPCRustViewerFilesOperation: Codable, Sendable {
+    case bind(reference: BackendXPCReference, subscription: UUID)
+    case unbind
+    case audit(account: UUID)
 }
 
 struct BackendXPCVersionRange: Codable, Equatable, Sendable {
@@ -59,6 +65,7 @@ enum BackendXPCOperation: Codable, Sendable {
     case rustOAuth(BackendXPCRustOAuthOperation)
     case rustDashboard(BackendXPCRustDashboardOperation)
     case rustSettingsAudit(account: UUID)
+    case rustViewerFiles(BackendXPCRustViewerFilesOperation)
     case readTransferChunk(UUID, offset: Int)
     case refresh(BackendXPCDashboardCategory, generation: BackendXPCGeneration, afterMutation: Bool = false)
     case configure(BackendXPCConfigurationChange, generation: BackendXPCGeneration)
@@ -79,6 +86,7 @@ enum BackendXPCOperation: Codable, Sendable {
         case .rustOAuth: .rustOAuthFixture
         case .rustDashboard: .rustDashboardFixture
         case .rustSettingsAudit: .rustSettingsFixture
+        case .rustViewerFiles: .rustViewerFilesFixture
         case .cancel: nil
         }
     }
@@ -107,6 +115,7 @@ enum BackendXPCOperation: Codable, Sendable {
         case .rustOAuth: "rustOAuthFixture"
         case .rustDashboard: "rustDashboardFixture"
         case .rustSettingsAudit: "rustSettingsAudit"
+        case .rustViewerFiles: "rustViewerFilesFixture"
         case .refresh: "refresh"
         case .configure: "configure"
         case .read: "read"

@@ -1,4 +1,4 @@
-use super::{Bridge, Command, FULL, INVALID, MAX_BODY, MAX_PENDING, OK, Pending, Scope, STALE};
+use super::{Bridge, Command, FULL, INVALID, MAX_BODY, MAX_PENDING, OK, Pending, PendingWork, Scope, STALE};
 use gh_rust_github_core::dashboard::{
     AccessKind, CatalogError, Check, DashboardAddress, DashboardCategory, DashboardGeneration,
     DashboardReference, DashboardRefresh, DashboardSnapshot, ListingCategory, Mergeable, Review,
@@ -17,7 +17,7 @@ impl Bridge {
         if self.wire.borrow().scope != Some(scope) || command.token == 0 {
             return STALE;
         }
-        if self.pending.iter().any(|work| work.dashboard.is_some()) {
+        if self.pending.iter().any(|work| matches!(work.work, PendingWork::Dashboard(_))) {
             return FULL;
         }
         let mut input = Input(bytes);
@@ -57,7 +57,7 @@ impl Bridge {
     fn next_dashboard(&mut self, scope: Scope, token: u64, work: Work, command: &Command) {
         if let Some(request) = work.refresh.request() {
             match self.coordinator.subscribe(work.scope, request) {
-                Ok(subscription) => self.pending.push(Pending { subscription, scope, token, dashboard: Some(work) }),
+                Ok(subscription) => self.pending.push(Pending { subscription, scope, token, work: PendingWork::Dashboard(work) }),
                 Err(error) => self.terminal(scope, token, Err(error), command, false),
             }
         } else {
@@ -121,7 +121,7 @@ impl Bridge {
     }
 }
 
-struct Input<'a>(&'a [u8]);
+pub(super) struct Input<'a>(pub(super) &'a [u8]);
 
 impl<'a> Input<'a> {
     fn read<const N: usize>(&mut self) -> Option<[u8; N]> {
@@ -130,18 +130,18 @@ impl<'a> Input<'a> {
         prefix.try_into().ok()
     }
 
-    fn byte(&mut self) -> Option<u8> {
+    pub(super) fn byte(&mut self) -> Option<u8> {
         self.read::<1>().map(|[value]| value)
     }
 
-    fn text(&mut self) -> Option<&'a str> {
+    pub(super) fn text(&mut self) -> Option<&'a str> {
         let count = u16::from_be_bytes(self.read()?) as usize;
         let (prefix, rest) = self.0.split_at_checked(count)?;
         self.0 = rest;
         std::str::from_utf8(prefix).ok()
     }
 
-    fn generation(&mut self, account: SessionIdentity) -> Option<DashboardGeneration> {
+    pub(super) fn generation(&mut self, account: SessionIdentity) -> Option<DashboardGeneration> {
         Some(DashboardGeneration {
             account,
             configuration: u128::from_be_bytes(self.read()?),
@@ -158,7 +158,7 @@ impl<'a> Input<'a> {
         }
     }
 
-    fn reference(&mut self) -> Option<DashboardReference> {
+    pub(super) fn reference(&mut self) -> Option<DashboardReference> {
         let incarnation = u128::from_be_bytes(self.read()?);
         let account = SessionIdentity(u128::from_be_bytes(self.read()?));
         let generation = self.generation(account)?;

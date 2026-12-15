@@ -58,7 +58,10 @@ final class BackendXPCEndpoint: NSObject, BackendXPCServiceWire, Sendable {
         Task {
             let dashboard = await ordinary.usesRustDashboardFixture
             let settings = await ordinary.usesRustSettingsFixture
-            reply.send(await state.install(installation, on: session, connection: ordinary.id, dashboard: dashboard, settings: settings))
+            let viewerFiles = await ordinary.usesRustViewerFilesFixture
+            reply.send(await state.install(
+                installation, on: session, connection: ordinary.id, dashboard: dashboard, settings: settings, viewerFiles: viewerFiles
+            ))
         }
     }
 

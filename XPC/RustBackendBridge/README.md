@@ -98,6 +98,24 @@ through its existing session broker. Fixture traffic logs contain only
 request phases and status. Device codes and credentials are generated in
 memory for the synthetic exchange.
 
+The exclusive `rustViewerFilesFixture` capability admits the configured
+dashboard checkpoint and the existing viewer v2 Files and patch reads. Binding
+requires the original dashboard subscriber, the complete issued reference and
+its current physical peer and generation. ABI v2 tag 14 reuses the dashboard
+install mode. Bind uses the existing reference envelope. Catalog and patch
+commands carry the current configuration and epoch, followed by the optional
+catalog cursor or the patch page number and expected PR node, base and head.
+Clear cancels the bound logical read and discards any staged REST page.
+
+Rust admits all three requests through the shared read coordinator. It holds a
+REST page until a separate GraphQL revision reply matches the catalog revision
+and then returns the validated representation. This fixture uses the bridge's
+256 KiB HTTP body bound and allows only the configured synthetic loopback
+GraphQL and repository Files paths. Swift converts the validated result to
+the existing wire DTOs and seals each continuation chunk on the original peer.
+Unbind, cancellation, generation changes and peer replacement discard the
+fixture's continuation state.
+
 ## Verify
 
 Use the task's artifact environment and Rust 1.91.1 with both Darwin targets.
@@ -111,7 +129,7 @@ Build for testing with Developer ID signing in Release, `ENABLE_TESTABILITY=YES`
 and `LD_RUNPATH_SEARCH_PATHS='$(inherited) @executable_path/../Frameworks'`, as in
 the hosted dashboard fixture. Run `script/verify_rust_backend_bridge.sh` with the
 generated xctestrun, its DerivedData path and the signing identity. The script
-runs the hosted user, OAuth, raw dashboard, configured dashboard, and Settings
+runs the hosted user, OAuth, raw dashboard, configured dashboard, Settings, and viewer Files
 fixtures and four independently resigned denial specimens against each fixture
 capability. It
 creates an isolated home, owns the loopback server and retains HTTP and Xcode
@@ -129,3 +147,7 @@ bootstrap, configure, refresh and subscription feed. It tests the review-request
 listing, last-good snapshots, equivalent reconnect and cancellation on a scope
 change. Configure starts one Rust refresh, and later explicit refreshes use the
 same owner. Periodic dashboard and notification scheduling belong to #102.
+The viewer Files fixture replays the six-request Swift baseline and verifies
+the later patch's old-line marker across 64 KiB v2 chunks. It rejects stale
+revisions, wrong offsets and continuations after cancellation or peer
+replacement without extra HTTP.

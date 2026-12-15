@@ -220,6 +220,8 @@ actor BackendXPCClient {
         switch (operation, result) {
         case (.rustFixtureRead, .rustFixtureRead(let data)) where data.count <= 256 * 1024: break
         case (.rustFixtureAudit, .rustFixtureAudit), (.rustSettingsAudit, .rustFixtureAudit): break
+        case (.rustViewerFiles(.audit), .rustFixtureAudit),
+             (.rustViewerFiles(.bind), .acknowledged), (.rustViewerFiles(.unbind), .acknowledged): break
         case (.rustDashboard(let operation), .rustDashboard(let result)) where operation.accepts(result): break
         case (.rustOAuth(.takeSession), .rustOAuth(.session)): break
         case (.rustOAuth(.begin), .rustOAuth(.prompt)),
