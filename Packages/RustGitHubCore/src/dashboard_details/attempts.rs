@@ -178,10 +178,10 @@ impl ActionsReads {
     }
 
     /// Begin the separately requested log for this client's completed job.
-    /// The initial read revalidates the run before planning any log effect.
+    /// Use the original job selection even after the workflow advances.
     pub fn start_job_log<C: Clock, T: Transport>(
         &self,
-        reads: &mut ReadCoordinator<C, T>,
+        reads: &ReadCoordinator<C, T>,
         authorities: ActionsScopes<'_>,
         selection: &logs::JobLogSelection,
     ) -> Result<logs::JobLogRead, logs::JobLogError> {

@@ -4,12 +4,8 @@ mod preview;
 
 use super::origin::Pin;
 use super::{ActionsOrigin, ActionsReadError, ActionsReadResult, ActionsScopes};
-use crate::dashboard_details::response::Decoder;
-use crate::dashboard_details::{DetailEndpoints, DetailError, DetailFields};
-use crate::reads::{
-    Clock, Completion, LeaseId, Origin, ReadCoordinator, ReadError, ReadKind, ReadRequest,
-    Subscription, Transport,
-};
+use crate::dashboard_details::DetailEndpoints;
+use crate::reads::{Clock, LeaseId, Origin, ReadCoordinator, Transport};
 use std::fmt;
 use std::sync::Arc;
 
@@ -43,6 +39,7 @@ pub struct JobLogSelection {
     run_id: i64,
     run_attempt: i64,
     job_id: i64,
+    job_attempt: Option<i64>,
 }
 
 impl JobLogSelection {
@@ -67,6 +64,7 @@ impl JobLogSelection {
             run_id: run.id,
             run_attempt: run.attempt,
             job_id: job.id,
+            job_attempt: job.attempt,
         })
     }
 }
@@ -81,20 +79,6 @@ pub enum JobLogError {
     RequestFailed,
     Cancelled,
     Context(ActionsReadError),
-}
-
-impl From<ReadError> for JobLogError {
-    fn from(error: ReadError) -> Self {
-        match error {
-            ReadError::HttpStatus(401 | 403) => Self::AccessDenied,
-            ReadError::HttpStatus(404 | 410) => Self::Unavailable,
-            ReadError::Cancelled => Self::Cancelled,
-            error @ ReadError::RateLimited(_) => {
-                Self::Context(ActionsReadError::Detail(DetailError::Read(error)))
-            }
-            _ => Self::RequestFailed,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -184,15 +168,10 @@ pub enum BoundedLogFailure {
 
 pub enum JobLogProgress {
     BoundedRequest(JobLogRequest),
-    AwaitingRun,
     Finished(Result<JobLogPreview, JobLogError>),
 }
 
 enum State {
-    Verify {
-        subscription: Subscription,
-        preview: Option<JobLogPreview>,
-    },
     Bounded {
         request: JobLogRequest,
         dispatched: bool,
@@ -200,14 +179,10 @@ enum State {
     Finished,
 }
 
-/// One independently lazy operation. Route shared coordinator completions via
-/// `complete_run`, and forward the bounded effects through the existing log
-/// response mechanism. Keep each operation and effect with its original caller.
+/// One independently lazy operation. Keep each operation and effect with
+/// its original caller and use the existing bounded log response mechanism.
 pub struct JobLogRead {
     selection: JobLogSelection,
-    run_confirmation: ReadRequest,
-    api: JobLogRequest,
-    maximum_metadata_bytes: usize,
     state: State,
 }
 
@@ -216,7 +191,7 @@ impl JobLogRead {
         selection: &JobLogSelection,
         issuer: &Issuer,
         endpoints: &DetailEndpoints,
-        reads: &mut ReadCoordinator<C, T>,
+        reads: &ReadCoordinator<C, T>,
         authorities: ActionsScopes<'_>,
     ) -> Result<Self, JobLogError> {
         let Some(lease) = selection.pin.scope.lease() else {
@@ -238,43 +213,30 @@ impl JobLogRead {
             return Err(JobLogError::Unavailable);
         }
         let address = selection.origin.address();
-        let initial = endpoints.repository_read(
-            address,
-            format!("/actions/runs/{}", selection.run_id),
-            "actionsLogVerifyRun",
-        );
-        let run_confirmation = ReadRequest::new(
-            initial.origin.clone(),
-            &initial.target,
-            "actionsLogConfirmRun",
-            ReadKind::Rest,
-            None,
-        )
-        .with_header("Accept", "application/json");
         let api = JobLogRequest(Arc::new(JobLogHttpRequest::Api {
-            origin: initial.origin.clone(),
+            origin: endpoints.rest_origin.clone(),
             target: format!(
                 "{base_path}/repos/{}/{}/actions/jobs/{}/logs",
                 address.owner, address.repository, selection.job_id
             ),
             lease,
         }));
-        let subscription = reads.subscribe(selection.pin.scope, initial)?;
         Ok(Self {
             selection: selection.clone(),
-            run_confirmation,
-            api,
-            maximum_metadata_bytes: endpoints.maximum_response_bytes,
-            state: State::Verify {
-                subscription,
-                preview: None,
+            state: State::Bounded {
+                request: api,
+                dispatched: false,
             },
         })
     }
 
-    pub fn subscription(&self) -> Option<Subscription> {
-        match self.state {
-            State::Verify { subscription, .. } => Some(subscription),
+    /// The pending effect, before its one-time admission.
+    pub fn next_request(&self) -> Option<JobLogRequest> {
+        match &self.state {
+            State::Bounded {
+                request,
+                dispatched: false,
+            } => Some(request.clone()),
             _ => None,
         }
     }
@@ -312,62 +274,11 @@ impl JobLogRead {
         }
     }
 
-    pub fn complete_run<C: Clock, T: Transport>(
-        &mut self,
-        completed: &Completion,
-        reads: &ReadCoordinator<C, T>,
-        authorities: ActionsScopes<'_>,
-        fields: &impl DetailFields,
-    ) -> Option<JobLogProgress> {
-        if self.subscription() != Some(completed.subscription)
-            || self.selection.pin.scope != completed.scope
-        {
-            return None;
-        }
-        let State::Verify { preview, .. } = std::mem::replace(&mut self.state, State::Finished)
-        else {
-            unreachable!()
-        };
-        let verified = self.revalidate(reads, authorities).and_then(|_| {
-            let bytes = completed.result.as_deref().map_err(Clone::clone)?;
-            let decoder = Decoder {
-                fields,
-                max_bytes: self.maximum_metadata_bytes,
-            };
-            let run = decoder
-                .direct_run(bytes)
-                .map_err(|_| JobLogError::RequestFailed)?;
-            if run.value.id != self.selection.run_id
-                || !run.head.eq_ignore_ascii_case(&self.selection.pin.head)
-            {
-                return Err(JobLogError::Context(ActionsReadError::RunChanged));
-            }
-            if run.value.attempt != self.selection.run_attempt {
-                return Err(JobLogError::Context(ActionsReadError::AttemptChanged {
-                    expected: self.selection.run_attempt,
-                    actual: run.value.attempt,
-                }));
-            }
-            Ok(())
-        });
-        Some(match (verified, preview) {
-            (Err(error), _) => JobLogProgress::Finished(Err(error)),
-            (Ok(()), Some(preview)) => JobLogProgress::Finished(Ok(preview)),
-            (Ok(()), None) => {
-                self.state = State::Bounded {
-                    request: self.api.clone(),
-                    dispatched: false,
-                };
-                JobLogProgress::BoundedRequest(self.api.clone())
-            }
-        })
-    }
-
     pub fn complete_bounded<C: Clock, T: Transport>(
         &mut self,
         request: &JobLogRequest,
         response: Result<JobLogResponse<'_>, BoundedLogFailure>,
-        reads: &mut ReadCoordinator<C, T>,
+        reads: &ReadCoordinator<C, T>,
         authorities: ActionsScopes<'_>,
     ) -> Option<JobLogProgress> {
         let State::Bounded {
@@ -395,30 +306,15 @@ impl JobLogRead {
                 };
                 Ok(JobLogProgress::BoundedRequest(storage))
             } else {
-                let preview = storage_preview(response)?;
-                let subscription =
-                    reads.subscribe(self.selection.pin.scope, self.run_confirmation.clone())?;
-                self.state = State::Verify {
-                    subscription,
-                    preview: Some(preview),
-                };
-                Ok(JobLogProgress::AwaitingRun)
+                Ok(JobLogProgress::Finished(Ok(storage_preview(response)?)))
             }
         });
         Some(progress.unwrap_or_else(|error| JobLogProgress::Finished(Err(error))))
     }
 
-    /// Retire the operation and cancel its coordinator subscription. Return
-    /// any bounded effect so the host can cancel that task as well.
-    pub fn cancel<C: Clock, T: Transport>(
-        &mut self,
-        reads: &mut ReadCoordinator<C, T>,
-    ) -> Option<JobLogRequest> {
+    /// Retire the operation and return any sent bounded effect for host cancellation.
+    pub fn cancel(&mut self) -> Option<JobLogRequest> {
         match std::mem::replace(&mut self.state, State::Finished) {
-            State::Verify { subscription, .. } => {
-                reads.cancel(subscription);
-                None
-            }
             State::Bounded {
                 request,
                 dispatched,

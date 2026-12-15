@@ -50,56 +50,10 @@ fn selection(fixture: &mut AttemptFixture) -> JobLogSelection {
         .clone()
 }
 
-fn start(
-    fixture: &mut AttemptFixture,
-    selection: &JobLogSelection,
-) -> Result<JobLogRead, JobLogError> {
-    let AttemptFixture {
-        driver,
-        runtime,
-        viewer,
-        ..
-    } = fixture;
-    driver.start_job_log(
-        &mut runtime.reads,
-        ActionsScopes {
-            dashboard: DashboardScope {
-                catalog: &runtime.catalog,
-                generation: runtime.generation,
-            },
-            viewer: Some(viewer),
-        },
-        selection,
-    )
-}
-
-fn complete_run(
-    fixture: &mut AttemptFixture,
-    log: &mut JobLogRead,
-    index: usize,
-    attempt: i64,
-    operation: &str,
-) -> JobLogProgress {
-    fixture.get(index, operation, RUN);
-    let body = action_run(fixture.head(), attempt);
-    let id = fixture.runtime.traffic.0.borrow().sends[index].attempt;
-    let completions = fixture.runtime.reads.complete(
-        id,
-        Ok(Response {
-            status: 200,
-            body: body.into_bytes(),
-            cache: CacheHeaders::default(),
-            rate_limit: None,
-        }),
-    );
-    let [completed]: [Completion; 1] = completions.try_into().ok().unwrap();
-    log.complete_run(
-        &completed,
-        &fixture.runtime.reads,
-        fixture.scopes(),
-        &Fields,
-    )
-    .unwrap()
+fn start(fixture: &AttemptFixture, selection: &JobLogSelection) -> Result<JobLogRead, JobLogError> {
+    fixture
+        .driver
+        .start_job_log(&fixture.runtime.reads, fixture.scopes(), selection)
 }
 
 fn bounded(progress: JobLogProgress) -> JobLogRequest {
@@ -157,26 +111,12 @@ fn admit(
 }
 
 fn complete_bounded(
-    fixture: &mut AttemptFixture,
+    fixture: &AttemptFixture,
     log: &mut JobLogRead,
     request: &JobLogRequest,
     response: Result<JobLogResponse<'_>, BoundedLogFailure>,
 ) -> Option<JobLogProgress> {
-    let AttemptFixture {
-        runtime, viewer, ..
-    } = fixture;
-    log.complete_bounded(
-        request,
-        response,
-        &mut runtime.reads,
-        ActionsScopes {
-            dashboard: DashboardScope {
-                catalog: &runtime.catalog,
-                generation: runtime.generation,
-            },
-            viewer: Some(viewer),
-        },
-    )
+    log.complete_bounded(request, response, &fixture.runtime.reads, fixture.scopes())
 }
 
 fn redirect(status: u16, location: Option<&str>) -> JobLogResponse<'_> {
@@ -199,22 +139,15 @@ fn body(status: u16, bytes: &[u8], truncated: bool) -> JobLogResponse<'_> {
     }
 }
 
-fn begin(fixture: &mut AttemptFixture, selection: &JobLogSelection) -> (JobLogRead, JobLogRequest) {
-    let index = fixture.sends();
-    let mut log = start(fixture, selection).unwrap();
-    let api = bounded(complete_run(
-        fixture,
-        &mut log,
-        index,
-        3,
-        "actionsLogVerifyRun",
-    ));
+fn begin(fixture: &AttemptFixture, selection: &JobLogSelection) -> (JobLogRead, JobLogRequest) {
+    let log = start(fixture, selection).unwrap();
+    let api = log.next_request().unwrap();
     assert_api(&api);
     (log, api)
 }
 
 fn download(
-    fixture: &mut AttemptFixture,
+    fixture: &AttemptFixture,
     log: &mut JobLogRead,
     api: &JobLogRequest,
     url: &str,
@@ -227,18 +160,15 @@ fn download(
 }
 
 fn finish(
-    fixture: &mut AttemptFixture,
+    fixture: &AttemptFixture,
     log: &mut JobLogRead,
     storage: &JobLogRequest,
     response: JobLogResponse<'_>,
 ) -> JobLogPreview {
     admit(fixture, log, storage).unwrap();
-    let index = fixture.sends();
-    assert!(matches!(
-        complete_bounded(fixture, log, storage, Ok(response)),
-        Some(JobLogProgress::AwaitingRun)
-    ));
-    result(complete_run(fixture, log, index, 3, "actionsLogConfirmRun")).unwrap()
+    let preview = result(complete_bounded(fixture, log, storage, Ok(response)).unwrap()).unwrap();
+    assert!(log.next_request().is_none());
+    preview
 }
 
 #[test]
@@ -253,35 +183,22 @@ fn both_origins_issue_only_lazy_logs_and_reopen_with_a_fresh_signed_url() {
         let details = select(&mut fixture, origin, "completed");
         let selection = details.job_log_selection().unwrap();
         assert_eq!(fixture.sends(), 3);
-        for (index, location) in [
+        for location in [
             STORAGE,
             "https://results-receiver.actions.githubusercontent.com/log?sig=other%2Bfixture",
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let (mut log, api) = begin(&mut fixture, selection);
+        ] {
+            let (mut log, api) = begin(&fixture, selection);
             assert!(
-                complete_bounded(
-                    &mut fixture,
-                    &mut log,
-                    &api,
-                    Ok(redirect(302, Some(location)))
-                )
-                .is_none()
+                complete_bounded(&fixture, &mut log, &api, Ok(redirect(302, Some(location))))
+                    .is_none()
             );
-            let storage = download(&mut fixture, &mut log, &api, location);
+            let storage = download(&fixture, &mut log, &api, location);
             assert!(
-                complete_bounded(
-                    &mut fixture,
-                    &mut log,
-                    &api,
-                    Ok(redirect(302, Some(location)))
-                )
-                .is_none()
+                complete_bounded(&fixture, &mut log, &api, Ok(redirect(302, Some(location))))
+                    .is_none()
             );
             let preview = finish(
-                &mut fixture,
+                &fixture,
                 &mut log,
                 &storage,
                 body(200, b"build complete\n", false),
@@ -297,7 +214,7 @@ fn both_origins_issue_only_lazy_logs_and_reopen_with_a_fresh_signed_url() {
                 log.revalidate(&fixture.runtime.reads, fixture.scopes())
                     .is_ok()
             );
-            assert_eq!(fixture.sends(), 3 + (index + 1) * 2);
+            assert_eq!(fixture.sends(), 3);
         }
     }
 }
@@ -326,9 +243,9 @@ fn pending_job_or_run_only_never_issues_a_log_selection_and_foreign_issuers_expi
     assert_eq!(fixture.sends(), 5);
 
     let issued = selection(&mut fixture);
-    let mut different_client = AttemptFixture::new();
+    let different_client = AttemptFixture::new();
     assert!(matches!(
-        start(&mut different_client, &issued),
+        start(&different_client, &issued),
         Err(JobLogError::Context(ActionsReadError::ExpiredReference))
     ));
     assert_eq!(different_client.sends(), 0);
@@ -349,12 +266,12 @@ fn api_denial_missing_and_non_redirect_statuses_do_not_send_a_download() {
         (500, JobLogError::RequestFailed),
     ] {
         let start = fixture.sends();
-        let (mut log, api) = begin(&mut fixture, &selection);
+        let (mut log, api) = begin(&fixture, &selection);
         admit(&fixture, &mut log, &api).unwrap();
         assert_eq!(
             result(
                 complete_bounded(
-                    &mut fixture,
+                    &fixture,
                     &mut log,
                     &api,
                     Ok(redirect(status, Some(STORAGE)))
@@ -363,7 +280,7 @@ fn api_denial_missing_and_non_redirect_statuses_do_not_send_a_download() {
             ),
             Err(error)
         );
-        assert_eq!(fixture.sends(), start + 1);
+        assert_eq!(fixture.sends(), start);
     }
 }
 
@@ -389,12 +306,11 @@ fn redirect_admission_matches_the_literal_storage_origins_and_keeps_query_bytes(
         Some("https://127.0.0.1/log?sig=x"),
         Some("/relative?sig=x"),
     ] {
-        let (mut log, api) = begin(&mut fixture, &selection);
+        let (mut log, api) = begin(&fixture, &selection);
         admit(&fixture, &mut log, &api).unwrap();
         assert_eq!(
             result(
-                complete_bounded(&mut fixture, &mut log, &api, Ok(redirect(302, location)))
-                    .unwrap()
+                complete_bounded(&fixture, &mut log, &api, Ok(redirect(302, location))).unwrap()
             ),
             Err(JobLogError::RedirectRejected),
             "fixture {location:?}",
@@ -405,10 +321,10 @@ fn redirect_admission_matches_the_literal_storage_origins_and_keeps_query_bytes(
         let location = format!(
             "HTTPS://PRODUCTIOnresultssa{shard}.blob.core.windows.net:443/log?sig=fixture%2b%2F&x=%3D&x=2"
         );
-        let (mut log, api) = begin(&mut fixture, &selection);
-        let storage = download(&mut fixture, &mut log, &api, &location);
+        let (mut log, api) = begin(&fixture, &selection);
+        let storage = download(&fixture, &mut log, &api, &location);
         assert_storage(&storage, &location);
-        assert!(log.cancel(&mut fixture.runtime.reads).is_none());
+        assert!(log.cancel().is_none());
     }
 }
 
@@ -446,14 +362,14 @@ fn storage_failures_are_safe_and_follow_no_second_redirect() {
         ),
     ] {
         let index = fixture.sends();
-        let (mut log, api) = begin(&mut fixture, &selection);
-        let storage = download(&mut fixture, &mut log, &api, STORAGE);
+        let (mut log, api) = begin(&fixture, &selection);
+        let storage = download(&fixture, &mut log, &api, STORAGE);
         admit(&fixture, &mut log, &storage).unwrap();
         assert_eq!(
-            result(complete_bounded(&mut fixture, &mut log, &storage, response).unwrap()),
+            result(complete_bounded(&fixture, &mut log, &storage, response).unwrap()),
             Err(expected)
         );
-        assert_eq!(fixture.sends(), index + 1);
+        assert_eq!(fixture.sends(), index);
     }
 }
 
@@ -509,13 +425,13 @@ fn preview_keeps_64_kib_and_400_lines_at_the_correct_end_with_swift_newlines() {
             Some(JobLogTruncation::End),
         ),
     ] {
-        let (mut log, api) = begin(&mut fixture, &selection);
-        let storage = download(&mut fixture, &mut log, &api, STORAGE);
+        let (mut log, api) = begin(&fixture, &selection);
+        let storage = download(&fixture, &mut log, &api, STORAGE);
         let response = JobLogResponse {
             mime_type: Some("APPLICATION/OCTET-STREAM"),
             ..body(200, bytes, truncated)
         };
-        let preview = finish(&mut fixture, &mut log, &storage, response);
+        let preview = finish(&fixture, &mut log, &storage, response);
         assert!(
             preview.text == expected,
             "bounded text disagreed with the reference"
@@ -523,10 +439,10 @@ fn preview_keeps_64_kib_and_400_lines_at_the_correct_end_with_swift_newlines() {
         assert_eq!(preview.truncation, truncation);
     }
     let complete = (0..400).map(|_| "a\n").collect::<String>();
-    let (mut log, api) = begin(&mut fixture, &selection);
-    let storage = download(&mut fixture, &mut log, &api, STORAGE);
+    let (mut log, api) = begin(&fixture, &selection);
+    let storage = download(&fixture, &mut log, &api, STORAGE);
     let preview = finish(
-        &mut fixture,
+        &fixture,
         &mut log,
         &storage,
         body(200, complete.as_bytes(), false),
@@ -541,52 +457,57 @@ fn preview_keeps_64_kib_and_400_lines_at_the_correct_end_with_swift_newlines() {
 }
 
 #[test]
-fn attempt_change_before_api_and_after_download_never_publishes_a_preview() {
+fn historical_job_reopens_after_the_displayed_attempt_advances_with_two_bounded_legs() {
     let mut fixture = AttemptFixture::new();
     let selection = selection(&mut fixture);
-    let mut log = start(&mut fixture, &selection).unwrap();
-    let stale = JobLogError::Context(ActionsReadError::AttemptChanged {
-        expected: 3,
-        actual: 4,
-    });
-    assert_eq!(
-        result(complete_run(
-            &mut fixture,
-            &mut log,
-            3,
-            4,
-            "actionsLogVerifyRun"
-        )),
-        Err(stale)
-    );
-    assert_eq!(fixture.sends(), 4);
 
-    let (mut log, api) = begin(&mut fixture, &selection);
-    let storage = download(&mut fixture, &mut log, &api, STORAGE);
-    admit(&fixture, &mut log, &storage).unwrap();
-    assert!(matches!(
-        complete_bounded(
-            &mut fixture,
-            &mut log,
-            &storage,
-            Ok(body(200, b"held", false))
-        ),
-        Some(JobLogProgress::AwaitingRun)
-    ));
+    let (mut first, api) = begin(&fixture, &selection);
+    let storage = download(&fixture, &mut first, &api, STORAGE);
     assert_eq!(
-        result(complete_run(
-            &mut fixture,
-            &mut log,
-            5,
-            4,
-            "actionsLogConfirmRun"
-        )),
-        Err(JobLogError::Context(ActionsReadError::AttemptChanged {
-            expected: 3,
-            actual: 4
-        }))
+        finish(
+            &fixture,
+            &mut first,
+            &storage,
+            body(200, b"attempt two", false)
+        )
+        .text,
+        "attempt two"
     );
-    assert_eq!(fixture.sends(), 6);
+    assert_eq!(fixture.sends(), 3);
+
+    fixture
+        .start(
+            fixture.dashboard.clone(),
+            ActionsRead::Details(ActionsTarget::Run(99)),
+        )
+        .unwrap();
+    fixture.get(3, "actionsCheckRun", RUN);
+    let updated = action_run(fixture.head(), 4);
+    assert!(fixture.reply(3, 200, &updated).is_empty());
+    let permission = access(fixture.head(), "READ");
+    let run = only(fixture.graph_access(4, "actionsCheckAccess", &permission));
+    assert!(matches!(
+        run.result,
+        Ok(ActionsReadResult::Details {
+            run: ActionsRunDetails { attempt: 4, .. },
+            ..
+        })
+    ));
+
+    let (mut reopened, api) = begin(&fixture, &selection);
+    let second_url = "https://results-receiver.actions.githubusercontent.com/log?sig=second";
+    let storage = download(&fixture, &mut reopened, &api, second_url);
+    assert_eq!(
+        finish(
+            &fixture,
+            &mut reopened,
+            &storage,
+            body(200, b"attempt two", false)
+        )
+        .text,
+        "attempt two"
+    );
+    assert_eq!(fixture.sends(), 5);
 }
 
 #[test]
@@ -597,27 +518,21 @@ fn replaced_lease_or_retired_viewer_prevents_continuation_and_late_publication()
         .job_log_selection()
         .unwrap()
         .clone();
-    let (mut log, api) = begin(&mut fixture, &viewer_selection);
-    let storage = download(&mut fixture, &mut log, &api, STORAGE);
+    let (mut log, api) = begin(&fixture, &viewer_selection);
+    let storage = download(&fixture, &mut log, &api, STORAGE);
     fixture.viewer.0 = None;
     assert_eq!(
         admit(&fixture, &mut log, &storage),
         Err(JobLogError::Context(ActionsReadError::ExpiredReference))
     );
     assert!(
-        complete_bounded(
-            &mut fixture,
-            &mut log,
-            &storage,
-            Ok(body(200, b"late", false))
-        )
-        .is_none()
+        complete_bounded(&fixture, &mut log, &storage, Ok(body(200, b"late", false))).is_none()
     );
-    assert_eq!(fixture.sends(), 4);
+    assert_eq!(fixture.sends(), 3);
 
     let selection = selection(&mut fixture);
-    let (mut log, api) = begin(&mut fixture, &selection);
-    let storage = download(&mut fixture, &mut log, &api, STORAGE);
+    let (mut log, api) = begin(&fixture, &selection);
+    let storage = download(&fixture, &mut log, &api, STORAGE);
     admit(&fixture, &mut log, &storage).unwrap();
     assert!(
         fixture
@@ -633,18 +548,12 @@ fn replaced_lease_or_retired_viewer_prevents_continuation_and_late_publication()
     let sends = fixture.sends();
     assert_eq!(
         result(
-            complete_bounded(
-                &mut fixture,
-                &mut log,
-                &storage,
-                Ok(body(200, b"late", false))
-            )
-            .unwrap()
+            complete_bounded(&fixture, &mut log, &storage, Ok(body(200, b"late", false))).unwrap()
         ),
         Err(JobLogError::Context(ActionsReadError::ChangedSession))
     );
     assert!(matches!(
-        start(&mut fixture, &selection),
+        start(&fixture, &selection),
         Err(JobLogError::Context(ActionsReadError::ChangedSession))
     ));
     assert_eq!(fixture.sends(), sends);
@@ -654,24 +563,18 @@ fn replaced_lease_or_retired_viewer_prevents_continuation_and_late_publication()
 fn bounded_effects_are_single_use_and_cancellation_drops_the_outstanding_download() {
     let mut fixture = AttemptFixture::new();
     let selection = selection(&mut fixture);
-    let (mut log, api) = begin(&mut fixture, &selection);
-    let storage = download(&mut fixture, &mut log, &api, STORAGE);
+    let (mut log, api) = begin(&fixture, &selection);
+    let storage = download(&fixture, &mut log, &api, STORAGE);
     admit(&fixture, &mut log, &storage).unwrap();
     assert_eq!(
         admit(&fixture, &mut log, &storage),
         Err(JobLogError::Cancelled)
     );
-    assert!(log.cancel(&mut fixture.runtime.reads).is_some());
+    assert!(log.cancel().is_some());
     assert!(
-        complete_bounded(
-            &mut fixture,
-            &mut log,
-            &storage,
-            Ok(body(200, b"late", false))
-        )
-        .is_none()
+        complete_bounded(&fixture, &mut log, &storage, Ok(body(200, b"late", false))).is_none()
     );
-    assert_eq!(fixture.sends(), 4);
+    assert_eq!(fixture.sends(), 3);
 }
 
 #[test]
@@ -704,7 +607,7 @@ fn log_admission_requires_the_existing_https_api_base_without_a_query() {
         let read = access(fixture.head(), "READ");
         let details = only(fixture.graph_access(2, "actionsCheckAccess", &read));
         assert!(matches!(
-            start(&mut fixture, details.job_log_selection().unwrap()),
+            start(&fixture, details.job_log_selection().unwrap()),
             Err(JobLogError::Unavailable)
         ));
         assert_eq!(fixture.sends(), 3);
