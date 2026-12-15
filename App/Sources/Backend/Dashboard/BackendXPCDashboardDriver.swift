@@ -14,6 +14,7 @@ final class BackendXPCDashboardDriver: DashboardRefreshDriving {
     private let settingsChanges: BackendXPCSettingsChanges
     private let onSessionRejected: @MainActor () -> Void
     private var authentication: GitHubAuthenticationState = .signedOut
+    private var appliedAuthenticationRevision = 0
     private var settings: AppSettings?
     private var dashboardScope: UUID?
     private var settingsTask: Task<Void, Never>?
@@ -43,8 +44,10 @@ final class BackendXPCDashboardDriver: DashboardRefreshDriving {
     }
 
     func setAuthenticationState(_ state: GitHubAuthenticationState, settings: AppSettings, onChange: () -> Void) {
-        guard state != authentication else { return }
+        let revision = authenticationRevision.withLock { $0 }
+        guard state != authentication || revision != appliedAuthenticationRevision else { return }
         authentication = state
+        appliedAuthenticationRevision = revision
         self.settings = nil
         dashboardScope = nil
         settingsTask?.cancel()
@@ -78,6 +81,7 @@ final class BackendXPCDashboardDriver: DashboardRefreshDriving {
         dashboardScope = scope
         recoveringConnection = false
         updates?.cancel()
+        onUpdate?(.serviceConnection(.connecting))
         let setup = settingsTask
         updates = Task { [weak self, connection] in
             await setup?.value
@@ -109,7 +113,9 @@ final class BackendXPCDashboardDriver: DashboardRefreshDriving {
         guard isCurrent(revision, dashboardScope: dashboardScope) else { return false }
         do {
             let change = try await feed.synchronize(wait: true)
+            guard isCurrent(revision, dashboardScope: dashboardScope) else { return false }
             recoveringConnection = false
+            onUpdate?(.serviceConnection(nil))
             if case .changed = change,
                let checkpoint = await feed.checkpoint,
                case .dashboard(let snapshot) = await feed.snapshot,
@@ -118,11 +124,11 @@ final class BackendXPCDashboardDriver: DashboardRefreshDriving {
             }
         } catch {
             guard isCurrent(revision, dashboardScope: dashboardScope) else { return false }
+            report(error)
             if case BackendXPCFailure.disconnected = error, !recoveringConnection {
                 recoveringConnection = true
                 return true
             }
-            report(error)
             if case BackendXPCFailure.incompatibleVersion = error { return false }
             do { try await Task.sleep(for: .seconds(1)) }
             catch { return false }
@@ -162,6 +168,10 @@ final class BackendXPCDashboardDriver: DashboardRefreshDriving {
         switch error {
         case BackendXPCFailure.signedOut, XPCSessionControlError.expired, XPCSessionControlError.rejected:
             onSessionRejected()
+        case BackendXPCFailure.disconnected, XPCSessionControlError.unavailable:
+            onUpdate?(.serviceConnection(.reconnecting))
+        case BackendXPCFailure.incompatibleVersion:
+            onUpdate?(.serviceConnection(.incompatibleVersion))
         case is CancellationError, BackendXPCFailure.cancelled:
             onUpdate?(.cancelled)
         default:

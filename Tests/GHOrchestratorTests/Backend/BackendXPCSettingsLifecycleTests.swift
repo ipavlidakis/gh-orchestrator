@@ -33,7 +33,9 @@ final class BackendXPCSettingsLifecycleTests: XCTestCase {
         }
     }
 
-    private func makeFixture(helloGate: HelloGate? = nil) throws -> Fixture {
+    private func makeFixture(
+        helloGate: HelloGate? = nil, authController: (any GitHubAuthControlling)? = nil, serviceIdentityAvailable: Bool = true
+    ) throws -> Fixture {
         let transport = ScopedHTTP()
         let diagnostics = BackendXPCDiagnosticRecorder()
         let incarnation = UUID()
@@ -66,12 +68,18 @@ final class BackendXPCSettingsLifecycleTests: XCTestCase {
         let controller = AppController(
             settingsStore: store, backendSelection: .xpc,
             xpcConnectionFactory: { broker in
-                let connection = XPCBackendConnection(broker: broker, requirement: requirement) {
-                    NSXPCConnection(listenerEndpoint: listener.endpoint)
+                let connection: XPCBackendConnection
+                if serviceIdentityAvailable {
+                    connection = XPCBackendConnection(broker: broker, requirement: requirement) {
+                        NSXPCConnection(listenerEndpoint: listener.endpoint)
+                    }
+                } else {
+                    connection = XPCBackendConnection(peer: nil, broker: broker)
                 }
                 client = connection
                 return connection
             },
+            authController: authController,
             dockIconVisibilityController: RecordingDockIconVisibilityController(),
             startAtLoginController: RecordingStartAtLoginController(), notificationDelivery: delivery,
             startsAutomaticUpdateChecks: false, gitHubTransport: transport, credentialStore: credentials,
@@ -457,6 +465,104 @@ final class BackendXPCSettingsLifecycleTests: XCTestCase {
         XCTAssertEqual(replacementNotificationReads, 2)
         XCTAssertEqual(replacementContext.generation.account, initialContext.generation.account)
         XCTAssertNotEqual(replacementContext.configurationID, initialContext.configurationID)
+    }
+
+    func testSignedServiceRecoveryKeepsTheLatestDashboardUntilItsScopeRetires() async throws {
+        let hello = HelloGate()
+        hello.holdNext()
+        let fixture = try makeFixture(helloGate: hello)
+        defer {
+            hello.release()
+            fixture.close()
+        }
+        let model = fixture.controller.dashboardModel
+
+        try await waitUntil { hello.isHeld }
+        XCTAssertEqual(model.serviceConnection, .connecting)
+        XCTAssertEqual(model.contentState, .idle)
+        XCTAssertNil(model.lastRefreshedAt)
+        hello.release()
+        try await waitUntil { self.title(in: fixture.controller) == "Initial listing" && model.serviceConnection == nil }
+        model.refresh()
+        try await waitUntil { self.title(in: fixture.controller) == "Current listing" && !model.isRefreshing }
+        let latest = try XCTUnwrap(model.lastRefreshedAt)
+
+        hello.holdNext(afterRejecting: 2)
+        await fixture.connection.disconnect()
+        try await waitUntil { hello.isHeld && model.serviceConnection == .reconnecting }
+        XCTAssertEqual(self.title(in: fixture.controller), "Current listing")
+        XCTAssertEqual(model.lastRefreshedAt, latest)
+        XCTAssertNil(model.refreshWarningMessage)
+        let quietAccepts = hello.acceptedConnections
+        hello.release()
+        try await waitUntil { model.serviceConnection == nil }
+        XCTAssertEqual(hello.acceptedConnections, quietAccepts)
+        let quietReadCount = await fixture.transport.listings
+        XCTAssertEqual(quietReadCount, 2)
+        XCTAssertEqual(model.lastRefreshedAt, latest)
+
+        hello.holdNext()
+        await fixture.connection.disconnect()
+        try await waitUntil { hello.isHeld }
+        fixture.store.settings.dashboardPullRequestScope = .reviewRequested
+        try await waitUntil { model.serviceConnection == .connecting }
+        XCTAssertEqual(model.contentState, .idle)
+        XCTAssertNil(model.lastRefreshedAt)
+        let categoryAccepts = hello.acceptedConnections
+        hello.release()
+        try await waitUntil {
+            let listings = await fixture.transport.listings
+            return listings == 3 && model.lastRefreshedAt != nil && model.serviceConnection == nil
+        }
+        XCTAssertEqual(self.title(in: fixture.controller), "Current listing")
+        XCTAssertEqual(hello.acceptedConnections, categoryAccepts)
+
+        hello.holdNext()
+        await fixture.connection.disconnect()
+        try await waitUntil { hello.isHeld && model.serviceConnection == .reconnecting }
+        fixture.controller.authController.signOut()
+        try await waitUntil { model.contentState == .signedOut }
+        hello.release()
+        XCTAssertNil(model.serviceConnection)
+        XCTAssertNil(model.lastRefreshedAt)
+    }
+
+    func testUnavailableServiceShowsItsFailureBeforeTheFirstSubscription() async throws {
+        let fixture = try makeFixture(serviceIdentityAvailable: false)
+        defer { fixture.close() }
+        let model = fixture.controller.dashboardModel
+        let failure = BackendXPCFailure.unavailable.localizedDescription
+        XCTAssertEqual(model.serviceConnection, .connecting)
+        try await waitUntil { model.contentState == .commandFailure(failure) }
+        XCTAssertNil(model.serviceConnection)
+        XCTAssertNil(model.lastRefreshedAt)
+        let listingCount = await fixture.transport.listings
+        XCTAssertEqual(listingCount, 0)
+    }
+
+    func testCoalescedAuthenticationChangeRetiresDashboardEvenWithTheSameVisibleAccount() async throws {
+        let hello = HelloGate()
+        let authentication = MutableAuthController(state: .authenticated(username: "fixture"))
+        let fixture = try makeFixture(helloGate: hello, authController: authentication)
+        defer {
+            hello.release()
+            fixture.close()
+        }
+        let model = fixture.controller.dashboardModel
+        try await waitUntil { self.title(in: fixture.controller) == "Initial listing" }
+        hello.holdNext()
+        await fixture.connection.disconnect()
+        try await waitUntil { hello.isHeld && model.serviceConnection == .reconnecting }
+
+        authentication.state = .authenticated(username: "other")
+        authentication.state = .authenticated(username: "fixture")
+        try await waitUntil { model.serviceConnection == .connecting }
+        XCTAssertEqual(model.authenticationState, .authenticated(username: "fixture"))
+        XCTAssertEqual(model.contentState, .idle)
+        XCTAssertNil(model.lastRefreshedAt)
+
+        hello.release()
+        try await waitUntil { self.title(in: fixture.controller) == "Initial listing" && model.serviceConnection == nil }
     }
 
     private final class HelloGate: Sendable {

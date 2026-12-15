@@ -785,7 +785,7 @@ private final class MutableDashboardDataSource: DashboardDataSource, @unchecked 
 
 @MainActor
 @Observable
-private final class MutableAuthController: GitHubAuthControlling {
+final class MutableAuthController: GitHubAuthControlling {
     var state: GitHubAuthenticationState
     private(set) var signInCount = 0
     private(set) var signOutCount = 0

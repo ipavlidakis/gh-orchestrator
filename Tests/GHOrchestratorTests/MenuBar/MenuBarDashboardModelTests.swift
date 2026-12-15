@@ -425,6 +425,51 @@ final class MenuBarDashboardModelTests: XCTestCase {
         XCTAssertTrue(model.collapsedRepositoryIDs.isEmpty)
     }
 
+    func testServiceRecoveryAndCancellationKeepTheLatestAppliedSnapshot() throws {
+        let store = SettingsStore(storageURL: makeIsolatedStorageURL())
+        store.settings.dashboardPullRequestScope = .mine
+        let driver = DashboardUpdateFixture()
+        let model = MenuBarDashboardModel(
+            settingsStore: store, refreshScheduler: driver, authenticationState: .authenticated(username: "first")
+        )
+        let repository = ObservedRepository(owner: "openai", name: "codex")
+        let first = [RepositorySection(repository: repository, pullRequests: [pullRequest(number: 1)])]
+        let latest = [RepositorySection(repository: repository, pullRequests: [pullRequest(number: 2)])]
+
+        driver.onUpdate?(.serviceConnection(.connecting))
+        XCTAssertEqual(model.serviceConnection, .connecting)
+        XCTAssertEqual(model.contentState, .idle)
+        XCTAssertNil(model.lastRefreshedAt)
+        driver.onUpdate?(.failed("The connection could not prepare the dashboard."))
+        XCTAssertEqual(model.contentState, .commandFailure("The connection could not prepare the dashboard."))
+        XCTAssertNil(model.serviceConnection)
+
+        driver.onUpdate?(.serviceConnection(.connecting))
+        driver.onUpdate?(.serviceConnection(nil))
+        driver.onUpdate?(.loading)
+        driver.onUpdate?(.loaded(.init(sections: first), scope: .mine))
+        driver.onUpdate?(.loading)
+        driver.onUpdate?(.loaded(.init(sections: latest), scope: .mine))
+        let refreshed = try XCTUnwrap(model.lastRefreshedAt)
+
+        driver.onUpdate?(.cancelled)
+        driver.onUpdate?(.serviceConnection(.reconnecting))
+        XCTAssertEqual(model.serviceConnection, .reconnecting)
+        XCTAssertEqual(model.contentState, .loaded(latest))
+        XCTAssertEqual(model.lastRefreshedAt, refreshed)
+        driver.onUpdate?(.failed("The listing could not be updated."))
+        XCTAssertNil(model.serviceConnection)
+        XCTAssertEqual(model.contentState, .loaded(latest))
+        XCTAssertEqual(model.lastRefreshedAt, refreshed)
+
+        model.setAuthenticationState(.authenticated(username: "second"))
+        XCTAssertEqual(model.contentState, .idle)
+        XCTAssertNil(model.serviceConnection)
+        XCTAssertNil(model.lastRefreshedAt)
+        model.setAuthenticationState(.signedOut)
+        XCTAssertEqual(model.contentState, .signedOut)
+    }
+
     func testRefreshKeepsLoadedContentVisibleWhileLoading() async throws {
         let store = SettingsStore(storageURL: makeIsolatedStorageURL())
         store.settings = AppSettings(
@@ -872,6 +917,20 @@ private func pullRequestWithFailedJob(number: Int) -> PullRequestItem {
             )
         ]
     )
+}
+
+@MainActor
+final class DashboardUpdateFixture: DashboardRefreshDriving {
+    let dataSource: any DashboardDataSource = MockDashboardDataSource(sections: [])
+    var onUpdate: (@MainActor (DashboardRefreshScheduler.Update) -> Void)?
+
+    nonisolated func authenticationWillChange() {}
+    nonisolated func settingsDidChange(from old: AppSettings, to new: AppSettings) {}
+    func applySettings(_ settings: AppSettings) {}
+    func setAuthenticationState(_ state: GitHubAuthenticationState, settings: AppSettings, onChange: () -> Void) {
+        onChange()
+    }
+    func refresh(settings: AppSettings, afterMutation: Bool) {}
 }
 
 struct MockDashboardDataSource: DashboardDataSource {
