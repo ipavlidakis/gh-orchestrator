@@ -10,3 +10,4 @@ pub mod scheduling;
 pub mod settings_catalog;
 pub mod settings_insights;
 pub mod viewer;
+pub mod viewer_writes;

@@ -690,6 +690,36 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - normal Debug verification: Tuist generation and all 20 focused tests passed on `cb4450fc809460b18280d942b15d7703e6aa6b09`, with zero skips. The selection included 11 XPC viewer parity cases and nine PR diff cases, including the bundled script invariant, lazy loading, renderer failures, and line and draft handling.
 - evidence: AI Butler run `other-4ab951c0305e4401`, under `results/86-renderer`, retains both signed build and traffic pins, paired raw traces and summaries, the emitted-document comparison, the focused XCTest result, four product-runner cases, four #81 replays, and process snapshots.
 
+### #104 Verify mark and unmark file viewed offline
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- base: `084b6979765affb407691953823468a55eecc2bf` / `d6c52a40da360ab90eee82871d931ab63a7b053d`.
+- scope: Start with `setFileViewed` in both directions. Use the existing fresh diff-revision preflight shape, one direct mutation, and the already merged fresh file-viewed page for the original path and cursor. The flag is private to the authenticated viewer. GitHub enforces access through the pinned credential and its typed reply. The existing preflight exposes no independent permission flag. Preserve the Swift `.acknowledged` receipt and the app-owned separate readback, including after a lost reply. A matching observed flag resolves the displayed state. A differing flag, stale target, or unavailable read leaves an uncertain submission unresolved.
+- verification: Rust 1.91.1 core debug and release each passed 238 tests with `--frozen --offline --jobs 1` on `e5d88ba83de29590ee62b5b0f705d2b5a2aa9726` / `1e58bb9c2dcac923d8d86c8adbfd1daed9f4c387`. All [seven viewer-write tests](Packages/RustGitHubCore/tests/viewer_writes.rs) passed, covering the exact preflight, mark, unmark and opaque-cursor readback POST bodies, targeted invalidation, stale path/revision, typed denial and uncertainty, duplicate IDs and stale peer, subscriber, dashboard and credential. Whitespace and scoped formatting passed. AI Butler run `other-3100259dc354515f` retains both logs and request digests. The compiler lane ran 19:01:44–19:02:46 UTC and was released at 19:02:53 UTC.
+- signed dependency: #97 and signed Conversation reads from #100 have merged. Signed file-viewed readback still needs the Files catalog occurrence, its exact cursor and original peer, and the scoped authenticated write transport. Exercise signed Rust attribution and signed Swift rollback with an ambiguous POST, stale base/head and peer or account replacement before closing #104. This slice changes the offline core and fixtures.
+
+#### Swift operation and confirmation inventory
+
+| Viewer write | Swift result and confirmation path |
+| --- | --- |
+| `setFileViewed` | `.acknowledged` after exact PR node/base/head echo. The app always requests the original cursor's `fileViewed` page while the revision is current. The read invalidates that catalog page only. |
+| `updateLifecycle` | `.lifecycle` after fresh node, previous state and action permission checks. Already applied returns the current status. An unconfirmed write triggers one fresh status read and the app offers another check if needed. |
+| `updateComment` | `.comment` after fresh typed node/parent, update permission and exact Markdown bytes plus edit timestamp. Already matching body returns the current comment. On uncertainty, fresh comment lookup and the app's check compare the submitted body and preserve the draft if unresolved. |
+| `setDescriptionTask` | `.description` after checking edit permission, expected Markdown bytes and a UTF-16 checkbox offset. Already matching body returns current text. Success invalidates summary and listing. There is no separate command confirmation read. |
+| `updateText` | `.text` after checking edit permission, nonblank title and exact previous title/body bytes. Already matching title/body returns current text. Success invalidates summary and listing. The draft stays available on uncertainty. |
+| `requestReviewers` | `.reviewers` after fresh permission/current requests, distinct user IDs and `union: true` for missing requests. Preserves existing user and team requests. Success invalidates summary and listing. There is no separate command confirmation read. |
+| `setResolved` | `.resolution` for the expected thread with its new state and resolve/unresolve permissions. The app uses loaded thread permissions and refreshes threads and listing. There is no separate command confirmation read. |
+| `setReaction` | `.reaction` for the expected subject with updated groups. The app uses the displayed subject and refreshes the affected activity or thread resources. There is no separate command confirmation read. |
+| `deleteComment` | `.acknowledged` after fresh node/type, author and delete-permission checks plus a matching mutation token. Affected activity or thread resources refresh after success. There is no separate command confirmation read. |
+| `addComment` | `.comment` from the PR node. `confirmComment` checks a fresh bounded recent issue-comment read against known IDs, author, exact submitted body, and time. Ambiguous results preserve the draft. |
+| `reply` | `.comment` from the thread node. `confirmComment` uses fresh bounded recent replies for that exact thread and the same new-comment evidence. |
+| `addLineComment` | `.comment` after fresh revision validation, with exact path, commit and selected diff coordinates. `confirmLineComment` checks the recent thread/first-comment evidence against the selection and new-comment baseline. |
+| `submitReview` | `.review` after fresh revision, content and event permission checks plus a matching mutation token and review evidence. `confirmReview` binds the original command, PR, generation and credential to the recent-review match and exact annotation coordinates where present. Missing receipts or ambiguous matches preserve the draft. |
+| `merge` | `.merge` for merge and auto-merge changes after fresh head/base branch, repository methods/state and action permission checks. An unconfirmed write triggers one fresh exact-target state read. The app refreshes the relevant summary/activity/checks/listing resources and retains the confirmation state while unresolved. |
+
+- follow-up groups: Lifecycle transitions and issue/review comment editing can reuse the merged fresh reads. Description/text/reviewer edits need the shared Swift PR write preflight semantics. Thread, reaction and delete require issued subject or thread identity and appropriate permissions. Comment creation and reviews require the still-separate recent-comment, selected-line, review receipt and annotation confirmation paths. Merge and auto-merge require fresh merge authority and action-specific state evidence. Each signed path needs proof that the original peer issues at most one POST and that helper/account replacement does not replay it.
+
 ### #42 Centralize the in-process Swift session and request policy
 
 - owner: `ipavlidakis-bot`
