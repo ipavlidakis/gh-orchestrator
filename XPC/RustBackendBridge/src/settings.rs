@@ -2,6 +2,8 @@ mod codec;
 
 use super::{Bridge, Bytes, Command, FULL, INVALID, MAX_BODY, OK, STALE, Scope};
 use gh_rust_github_core::reads::{Completion, Origin, Partition, ReadError};
+use gh_rust_github_core::dashboard_details::DetailUrlParts;
+use gh_rust_github_core::json::{Value, parse};
 use gh_rust_github_core::settings_catalog::driver::{
     SettingsDriver, SettingsEndpoints, SettingsError, SettingsId, SettingsPlatform,
     SettingsTerminal,
@@ -18,6 +20,10 @@ use std::time::SystemTime;
 pub(super) const MAX_INPUT: usize = 4096;
 pub(super) const MAX_PENDING: usize = 4;
 pub(super) const MAX_ATTEMPTS: usize = 8 * MAX_PENDING;
+
+pub(super) fn dashboard_time_bytes(time: SystemTime) -> Option<[u8; 12]> {
+    codec::time_bytes(time)
+}
 
 const INVALID_REPOSITORY: u32 = 12;
 const HTTP_STATUS: u32 = 13;
@@ -217,6 +223,24 @@ pub(super) struct Platform {
 }
 
 impl Platform {
+    pub(super) fn dashboard_url_parts(&self, value: &str) -> Option<DetailUrlParts> {
+        let bytes = self.text(8, value)?;
+        let parts = parse(bytes.as_bytes(), MAX_BODY).ok()?;
+        let optional_text = |name| parts.get(name).and_then(Value::as_str).map(str::to_owned);
+        let port = match parts.get("port") {
+            Some(value) => Some(u16::try_from(value.as_i64()?).ok()?),
+            None => None,
+        };
+        Some(DetailUrlParts {
+            scheme: optional_text("scheme"),
+            host: optional_text("host"),
+            port,
+            has_user_info: parts.get("hasUserInfo")?.as_bool()?,
+            path: parts.get("path")?.as_str()?.to_owned(),
+            encoded_path: parts.get("encodedPath")?.as_str()?.to_owned(),
+        })
+    }
+
     fn call(
         &self,
         tag: u32,

@@ -23,8 +23,10 @@ final class RustBackendFixture {
         let mode: Mode
         let viewerFiles: Bool
         let actionsLogs: Bool
+        let dashboardDetails: Bool
 
         var supportsViewerBinding: Bool { viewerFiles || mode == .viewerActions || mode == .viewerConversation }
+        var maximumEffects: Int { dashboardDetails ? GH_BRIDGE_MAX_DASHBOARD_DETAILS_ATTEMPTS : mode.maximumEffects }
     }
 
     private struct Waiter {
@@ -37,6 +39,7 @@ final class RustBackendFixture {
         let viewer: (UUID, RustBackendViewerFilesCodec.Reply, BackendXPCGeneration)?
         let actions: (reference: BackendXPCReference, binding: UUID?)?
         let log: (generation: BackendXPCGeneration, binding: UUID?)?
+        let dashboardDetail: (RustBackendDashboardDetailsCodec.Reply, BackendXPCGeneration)?
     }
 
     private struct Effect {
@@ -97,7 +100,7 @@ final class RustBackendFixture {
     func install(
         connection: UUID, account: UUID, session: XPCServiceSession, endpoint: URL,
         dashboard: Bool, settings: Bool, viewerFiles: Bool, dashboardActions: Bool, viewerActions: Bool, actionsLogs: Bool,
-        viewerConversation: Bool
+        viewerConversation: Bool, dashboardDetails: Bool
     ) -> Bool {
         guard let port = XPCSessionMaterial.rustFixturePort(endpoint) else { return false }
         let scope = makeScope(account: account, connection: connection)
@@ -107,8 +110,11 @@ final class RustBackendFixture {
             else if settings { .settings }
             else { dashboard ? .dashboard : .user }
         guard !actionsLogs || (mode == .dashboardActions || mode == .viewerActions) else { return false }
-        let flag = actionsLogs ? UInt64(GH_BRIDGE_ACTIONS_LOG_FIXTURE_FLAG) : 0
-        guard apply(GH_BRIDGE_INSTALL, scope: scope, token: mode.rawValue | flag, code: UInt32(port)) == GH_BRIDGE_OK else { return false }
+        guard !dashboardDetails || mode == .dashboardActions else { return false }
+        var flags: UInt64 = 0
+        if actionsLogs { flags |= UInt64(GH_BRIDGE_ACTIONS_LOG_FIXTURE_FLAG) }
+        if dashboardDetails { flags |= UInt64(GH_BRIDGE_DASHBOARD_DETAILS_FIXTURE_FLAG) }
+        guard apply(GH_BRIDGE_INSTALL, scope: scope, token: mode.rawValue | flags, code: UInt32(port)) == GH_BRIDGE_OK else { return false }
         if lease?.connection != connection {
             logSelections.removeAll()
             viewerBinding = nil
@@ -116,7 +122,7 @@ final class RustBackendFixture {
         }
         lease = Lease(
             connection: connection, account: account, session: session, port: port, scope: scope, mode: mode,
-            viewerFiles: viewerFiles, actionsLogs: actionsLogs
+            viewerFiles: viewerFiles, actionsLogs: actionsLogs, dashboardDetails: dashboardDetails
         )
         drain()
         return isAvailable
@@ -186,6 +192,27 @@ final class RustBackendFixture {
         } catch {
             reply.resume(returning: .failed(error as? BackendXPCFailure ?? .invalidMessage))
         }
+    }
+
+    func submitDashboardDetail(
+        _ read: BackendXPCDashboardRead, generation: BackendXPCGeneration, request: UUID, connection: UUID, reply: Reply
+    ) {
+        guard lease?.dashboardDetails == true else {
+            reply.resume(returning: .failed(.unavailable))
+            return
+        }
+        do {
+            let (code, bytes, result) = try RustBackendDashboardDetailsCodec.encode(read, generation: generation)
+            submit(request: request, connection: connection, tag: GH_BRIDGE_DASHBOARD_DETAILS, code: code, data: bytes,
+                   dashboardDetail: (result, generation), reply: reply)
+        } catch { reply.resume(returning: .failed(error as? BackendXPCFailure ?? .invalidMessage)) }
+    }
+
+    func cancelDashboardDetail() {
+        guard let lease, lease.dashboardDetails,
+              let entry = pending.values.first(where: { $0.dashboardDetail != nil && $0.connection == lease.connection })
+        else { return }
+        _ = cancel(request: entry.request, connection: lease.connection)
     }
 
     func cancelActions() {
@@ -298,7 +325,8 @@ final class RustBackendFixture {
         settings: (RustBackendSettingsCodec.Reply, BackendXPCGeneration, Calendar)? = nil,
         viewer: (UUID, RustBackendViewerFilesCodec.Reply, BackendXPCGeneration)? = nil,
         actions: (reference: BackendXPCReference, binding: UUID?)? = nil,
-        log: (generation: BackendXPCGeneration, binding: UUID?)? = nil, reply: Reply
+        log: (generation: BackendXPCGeneration, binding: UUID?)? = nil,
+        dashboardDetail: (RustBackendDashboardDetailsCodec.Reply, BackendXPCGeneration)? = nil, reply: Reply
     ) {
         guard let lease, lease.connection == connection, isAvailable,
               viewer == nil || lease.supportsViewerBinding else {
@@ -307,6 +335,7 @@ final class RustBackendFixture {
         }
         let mode: Mode = if let actions { actions.binding == nil ? .dashboardActions : .viewerActions }
             else if let log { log.binding == nil ? .dashboardActions : .viewerActions }
+            else if dashboardDetail != nil { .dashboardActions }
             else if lease.mode == .viewerActions && (viewer != nil || dashboard != nil) { .viewerActions }
             else if lease.mode == .viewerConversation && (viewer != nil || dashboard != nil) { .viewerConversation }
             else if dashboard != nil && lease.mode == .dashboardActions { .dashboardActions }
@@ -321,19 +350,24 @@ final class RustBackendFixture {
             reply.resume(returning: .failed(.alreadySubmitted))
             return
         }
-        guard effects.count + logEffects.count < mode.maximumEffects, nextToken < .max else {
+        guard effects.count + logEffects.count < lease.maximumEffects, nextToken < .max else {
             reply.resume(returning: .failed(.capacityExceeded))
             return
         }
         nextToken += 1
         settingsPlatform.calendars[nextToken] = settings?.2
         if actions != nil { settingsPlatform.detailFields.insert(nextToken) }
+        if dashboardDetail != nil {
+            settingsPlatform.detailFields.insert(nextToken)
+            settingsPlatform.dashboardDetailFields.insert(nextToken)
+        }
         if case .checks? = viewer?.1 { settingsPlatform.detailFields.insert(nextToken) }
         if case .conversation? = viewer?.1 { settingsPlatform.detailFields.insert(nextToken) }
         let result = apply(tag, scope: lease.scope, token: nextToken, code: code, body: data)
         guard result == GH_BRIDGE_OK else {
             settingsPlatform.calendars[nextToken] = nil
             settingsPlatform.detailFields.remove(nextToken)
+            settingsPlatform.dashboardDetailFields.remove(nextToken)
             let failure: BackendXPCFailure
             switch Int(result) {
             case GH_BRIDGE_FULL: failure = .capacityExceeded
@@ -345,7 +379,7 @@ final class RustBackendFixture {
         }
         pending[nextToken] = Waiter(
             request: request, connection: connection, account: lease.account, reply: reply, dashboard: dashboard,
-            settings: settings.map { ($0.0, $0.1) }, viewer: viewer, actions: actions, log: log
+            settings: settings.map { ($0.0, $0.1) }, viewer: viewer, actions: actions, log: log, dashboardDetail: dashboardDetail
         )
         drain()
     }
@@ -473,6 +507,7 @@ final class RustBackendFixture {
                     pending[event.token] = nil
                     settingsPlatform.calendars[event.token] = nil
                     settingsPlatform.detailFields.remove(event.token)
+                    settingsPlatform.dashboardDetailFields.remove(event.token)
                     let result = terminal(event: event, waiter: waiter)
                     if waiter.log != nil { buffer.resetBytes(in: 0..<Int(event.count)) }
                     waiter.reply.resume(returning: result)
@@ -501,7 +536,7 @@ final class RustBackendFixture {
         let http = delegate.makeSession()
         do {
             // Reserve a platform slot even for cancellation until its delegate has drained.
-            guard effects.count < lease.mode.maximumEffects, event.value <= data.count,
+            guard effects.count < lease.maximumEffects, event.value <= data.count,
                   let target = String(data: data.prefix(Int(event.value)), encoding: .utf8) else {
                 throw BackendXPCFailure.unavailable
             }
@@ -509,6 +544,9 @@ final class RustBackendFixture {
             let endpoint: URL?
             switch lease.mode {
             case .settings: endpoint = RustBackendSettingsHTTP.url(target: target, post: isPost, port: lease.port)
+            case .dashboardActions where lease.dashboardDetails:
+                endpoint = RustBackendDashboardDetailsCodec.loopbackURL(target: target, post: isPost, port: lease.port)
+                    ?? RustBackendActionsCodec.loopbackURL(target: target, post: isPost, port: lease.port)
             case .dashboardActions, .viewerActions:
                 endpoint = RustBackendActionsCodec.loopbackURL(target: target, post: isPost, port: lease.port)
             case .dashboard where lease.viewerFiles:
@@ -566,7 +604,7 @@ final class RustBackendFixture {
             return
         }
         do {
-            guard effects.count + logEffects.count < lease.mode.maximumEffects else { throw BackendXPCFailure.capacityExceeded }
+            guard effects.count + logEffects.count < lease.maximumEffects else { throw BackendXPCFailure.capacityExceeded }
             let response = try URLSessionGitHubHTTPTransport.startBoundedActionsLogResponse(limit: leg.limit) { http in
                 try lease.session.startFixtureTask(generation: lease.account, id: registration) { material in
                     guard material.accessToken == XPCSessionMaterial.rustFixtureToken, material.tokenType == "Bearer" else {
@@ -601,6 +639,21 @@ final class RustBackendFixture {
 
     private func terminal(event: GHBridgeEvent, waiter: Waiter) -> BackendXPCResult {
         let code = Int(event.code)
+        if let (reply, generation) = waiter.dashboardDetail {
+            switch code {
+            case GH_BRIDGE_SUCCESS:
+                guard let lease, lease.dashboardDetails, lease.connection == waiter.connection, lease.account == waiter.account,
+                      (try? lease.session.checkCurrent(generation: waiter.account)) != nil else { return .failed(.cancelled) }
+                do {
+                    let result = try RustBackendDashboardDetailsCodec.decode(reply, bytes: buffer.prefix(Int(event.count)))
+                    return .read(.dashboard(result), generation: generation)
+                } catch { return .failed(.invalidMessage) }
+            case GH_BRIDGE_DASHBOARD_DETAILS_ERROR:
+                return .failed(RustBackendDashboardDetailsCodec.failure(event.value, bytes: buffer.prefix(Int(event.count))))
+            case GH_BRIDGE_UNAVAILABLE: return .failed(.dashboard(.unavailable))
+            default: break
+            }
+        }
         if let log = waiter.log {
             switch code {
             case GH_BRIDGE_SUCCESS:
@@ -762,6 +815,7 @@ final class RustBackendFixture {
         logSelections.removeAll()
         settingsPlatform.calendars.removeAll()
         settingsPlatform.detailFields.removeAll()
+        settingsPlatform.dashboardDetailFields.removeAll()
         let waiters = pending.values
         pending.removeAll()
         for waiter in waiters { waiter.reply.resume(returning: .failed(.unavailable)) }

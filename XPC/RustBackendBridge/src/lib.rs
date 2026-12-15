@@ -1,5 +1,6 @@
 mod actions;
 mod dashboard;
+mod dashboard_details;
 mod http;
 mod logs;
 mod oauth;
@@ -134,6 +135,7 @@ struct Wire {
     attempts: Vec<WireAttempt>,
     events: VecDeque<Outgoing>,
     settings: bool,
+    dashboard_details: bool,
 }
 
 struct WireTransport(Rc<RefCell<Wire>>);
@@ -143,7 +145,10 @@ impl Transport for WireTransport {
         let mut wire = self.0.borrow_mut();
         let physical = wire.scope.expect("installed scope");
         assert!(scope.lease() == Some(physical.credential().lease));
-        assert!(wire.attempts.len() < if wire.settings { settings::MAX_ATTEMPTS } else { 8 });
+        let capacity = if wire.settings { settings::MAX_ATTEMPTS }
+            else if wire.dashboard_details { dashboard_details::MAX_ATTEMPTS }
+            else { 8 };
+        assert!(wire.attempts.len() < capacity);
         wire.token = wire.token.checked_add(1).expect("attempt identity exhausted");
         let token = wire.token;
         let mut payload = request.target.as_bytes().to_vec();
@@ -219,6 +224,7 @@ pub struct Bridge {
     settings: Option<settings::Runtime>,
     actions: Option<actions::Runtime>,
     logs: Option<logs::Runtime>,
+    details: Option<dashboard_details::Runtime>,
     state: State,
     closed: bool,
     poisoned: bool,
@@ -236,6 +242,7 @@ impl Bridge {
             settings: None,
             actions: None,
             logs: None,
+            details: None,
             state: State::default(), closed: false, poisoned: false,
         }
     }
@@ -250,7 +257,7 @@ impl Bridge {
         if match command.tag {
             7 | logs::COMPLETE => false,
             logs::SUBMIT => !headers.is_empty() || body.len() > MAX_DASHBOARD_INPUT,
-            11 | 12 | 14 | actions::SUBMIT => !headers.is_empty() || body.len() > MAX_DASHBOARD_INPUT,
+            11 | 12 | 14 | actions::SUBMIT | dashboard_details::SUBMIT => !headers.is_empty() || body.len() > MAX_DASHBOARD_INPUT,
             13 => !headers.is_empty() || body.len() > settings::MAX_INPUT,
             _ => !headers.is_empty() || !body.is_empty(),
         } {
@@ -269,7 +276,8 @@ impl Bridge {
             1 => {
                 let Ok(port) = u16::try_from(command.code) else { return INVALID };
                 let enable_logs = command.token & logs::INSTALL_FLAG != 0;
-                let mode = match command.token & !logs::INSTALL_FLAG {
+                let enable_details = command.token & dashboard_details::INSTALL_FLAG != 0;
+                let mode = match command.token & !(logs::INSTALL_FLAG | dashboard_details::INSTALL_FLAG) {
                     0 => Mode::User,
                     1 => Mode::Dashboard,
                     2 if callbacks.is_some() => Mode::Settings,
@@ -282,7 +290,9 @@ impl Bridge {
                     || self.port.is_some_and(|p| p != port)
                     || self.mode.is_some_and(|selected| selected != mode)
                     || self.mode.is_some() && self.logs.is_some() != enable_logs
+                    || self.mode.is_some() && self.details.is_some() != enable_details
                     || enable_logs && !matches!(mode, Mode::DashboardActions | Mode::ViewerActions)
+                    || enable_details && mode != Mode::DashboardActions
                 {
                     return INVALID;
                 }
@@ -305,6 +315,10 @@ impl Bridge {
                 }
                 if enable_logs && self.logs.is_none() {
                     self.logs = Some(logs::Runtime::default());
+                }
+                if enable_details && self.details.is_none() {
+                    self.details = Some(dashboard_details::Runtime::new(port));
+                    self.wire.borrow_mut().dashboard_details = true;
                 }
                 self.wire.borrow_mut().scope = Some(scope);
                 completions
@@ -340,9 +354,13 @@ impl Bridge {
             actions::SUBMIT if matches!(self.mode, Some(Mode::DashboardActions | Mode::ViewerActions)) => return self.submit_actions(command, body),
             logs::SUBMIT if self.logs.is_some() => return self.submit_log(command, body),
             logs::COMPLETE if self.logs.is_some() => return self.complete_log(command, headers, body),
+            dashboard_details::SUBMIT if self.details.is_some() => return self.submit_dashboard_detail(command, body),
             6 if self.mode == Some(Mode::Settings) => return self.cancel_settings(command),
             6 if self.actions.as_ref().is_some_and(|actions| actions.owns(scope, command.token)) => return self.cancel_actions(),
             6 if self.logs.as_ref().is_some_and(|logs| logs.owns(scope, command.token)) => return self.cancel_log(),
+            6 if self.details.as_ref().is_some_and(|details| details.owns(scope, command.token)) => {
+                return self.cancel_dashboard_detail(command);
+            }
             6 => {
                 let Some(pending) = self.pending.iter().find(|p| p.scope == scope && p.token == command.token) else {
                     return STALE;
@@ -428,6 +446,9 @@ impl Bridge {
             }
             if matches!(self.mode, Some(Mode::DashboardActions | Mode::ViewerActions)) {
                 self.finish_actions(&completion, command, overflow, callbacks.expect("Actions platform"));
+            }
+            if self.details.is_some() {
+                self.finish_dashboard_detail(&completion, command, overflow, callbacks.expect("Dashboard details platform"));
             }
             if let Some(index) = self.pending.iter().position(|pending| pending.subscription == completion.subscription) {
                 let pending = self.pending.swap_remove(index);

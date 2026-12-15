@@ -720,3 +720,87 @@ fn actions_log_gate_requires_opt_in_and_the_original_scoped_selection() {
     assert!(bridge.next().is_none());
     assert_eq!(bridge.state().attempts, 7);
 }
+
+#[test]
+fn dashboard_details_requires_opt_in_and_resolves_the_issued_reference_locally() {
+    use gh_rust_github_core::dashboard::DashboardCategory;
+
+    fn fixture() -> Fixture {
+        let id = |low| Id { high: 0, low };
+        let scope = Scope { runtime: id(1), account: id(2), lease: id(3) };
+        let handle = gh_bridge_create(2, size_of::<Command>() as u32, size_of::<Event>() as u32, scope.runtime);
+        assert!(!handle.is_null());
+        Fixture { handle, scope }
+    }
+
+    let legacy = fixture();
+    let send = |tag, token, code, body: &[u8]| settings_command(&legacy, legacy.scope, tag, token, code, body);
+    assert_eq!(send(1, dashboard_details::INSTALL_FLAG | 4, 54321, &[]), INVALID);
+    assert_eq!(send(1, 3, 54321, &[]), OK);
+    assert_eq!(send(1, dashboard_details::INSTALL_FLAG | 3, 54321, &[]), INVALID);
+    assert_eq!(send(dashboard_details::SUBMIT, 1, 1, &[0; 32]), INVALID);
+    assert!(legacy.next().is_none());
+
+    let fixture = fixture();
+    let send = |tag, token, code, body: &[u8]| settings_command(&fixture, fixture.scope, tag, token, code, body);
+    assert_eq!(send(1, dashboard_details::INSTALL_FLAG | 3, 54321, &[]), OK);
+    let listing = dashboard_listing("elsewhere/library");
+    assert_eq!(send(11, 1, 0, &listing), OK);
+    let (page, _) = fixture.next().unwrap();
+    let body = br#"{"data":{"search":{"issueCount":1,"pageInfo":{"hasNextPage":false},"nodes":[{"__typename":"PullRequest","repository":{"nameWithOwner":"elsewhere/library"},"number":2,"title":"Fixture","url":"https://github.com/elsewhere/library/pull/2","isDraft":false,"updatedAt":"2026-10-10T00:00:00Z","headRefOid":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}]}}}"#;
+    assert_eq!(send(7, page.token, 200, body), OK);
+    assert_eq!(fixture.next().unwrap().0.code, 0);
+    assert!(fixture.next().is_none());
+
+    let bridge = unsafe { &*fixture.handle };
+    let row = &bridge.dashboard.last_good(DashboardCategory::Observed).unwrap().rows[0];
+    let reference = row.reference.as_ref().unwrap();
+    let mut bytes = listing[..24].to_vec();
+    bytes.extend(reference.incarnation.to_be_bytes());
+    bytes.extend(reference.generation.account.0.to_be_bytes());
+    bytes.extend(&listing[..24]);
+    bytes.push(2);
+    let occurrence = bytes.len();
+    bytes.extend(reference.id.to_be_bytes());
+    dashboard::text(&mut bytes, "elsewhere").unwrap();
+    dashboard::text(&mut bytes, "library").unwrap();
+    bytes.extend(2i64.to_be_bytes());
+    dashboard::text(&mut bytes, &reference.head).unwrap();
+
+    let mut comments = bytes.clone();
+    comments.extend([8, 4]);
+    let mut forged = comments.clone();
+    forged[occurrence] ^= 0xff;
+    assert_eq!(send(dashboard_details::SUBMIT, 2, 1, &forged), OK);
+    let (rejected, _) = fixture.next().unwrap();
+    assert_eq!((rejected.tag, rejected.token, rejected.code), (3, 2, 9));
+    assert!(fixture.next().is_none());
+
+    assert_eq!(send(dashboard_details::SUBMIT, 3, 1, &comments), OK);
+    let (comment, request) = fixture.next().unwrap();
+    assert_eq!((comment.tag, comment.code), (1, 3));
+    assert_eq!(&request[..comment.value as usize], b"/graphql");
+    assert_eq!(&request[comment.value as usize..], include_bytes!("../../../Packages/RustGitHubCore/tests/fixtures/dashboard_details/comments.json"));
+    assert_eq!(send(7, comment.token, 200, br#"{"data":{"repository":{"pullRequest":{"headRefOid":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","reviewThreads":{"nodes":[]}}}}}"#), OK);
+    let (done, value) = fixture.next().unwrap();
+    assert_eq!((done.tag, done.token, done.code), (3, 3, 0));
+    assert_eq!(value, &[0; 8]);
+
+    bytes.extend([4, 9]);
+    assert_eq!(send(dashboard_details::SUBMIT, 4, 0, &bytes), OK);
+    let (check, check_target) = fixture.next().unwrap();
+    let (status, status_target) = fixture.next().unwrap();
+    assert_eq!(&check_target, b"/repos/elsewhere/library/commits/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/check-runs?per_page=9");
+    assert_eq!(&status_target, b"/repos/elsewhere/library/commits/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/status?per_page=9");
+    assert!(fixture.next().is_none());
+    assert_eq!(send(6, 4, 0, &[]), OK);
+    for expected in [check.token, status.token] {
+        let (abort, _) = fixture.next().unwrap();
+        assert_eq!((abort.tag, abort.token), (2, expected));
+    }
+    let (cancelled, _) = fixture.next().unwrap();
+    assert_eq!((cancelled.tag, cancelled.token, cancelled.code), (3, 4, 1));
+    assert_eq!(send(7, check.token, 200, b"{}"), STALE);
+    assert!(fixture.next().is_none());
+    assert_eq!(fixture.state().attempts, 4);
+}

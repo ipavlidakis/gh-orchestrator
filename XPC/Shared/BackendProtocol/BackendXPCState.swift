@@ -149,7 +149,7 @@ actor BackendXPCState {
     func install(
         _ installation: XPCSessionMaterial.Installation, on session: XPCServiceSession, connection: UUID,
         dashboard: Bool = false, settings: Bool = false, viewerFiles: Bool = false, dashboardActions: Bool = false,
-        viewerActions: Bool = false, actionsLogs: Bool = false, viewerConversation: Bool = false
+        viewerActions: Bool = false, actionsLogs: Bool = false, viewerConversation: Bool = false, dashboardDetails: Bool = false
     ) async -> Bool {
         let account = installation.generation
         let credential = BackendXPCSessionContext(session: session, account: account)
@@ -171,7 +171,7 @@ actor BackendXPCState {
                     connection: connection, account: account, session: session, endpoint: endpoint,
                     dashboard: dashboard || viewerFiles, settings: settings, viewerFiles: viewerFiles,
                     dashboardActions: dashboardActions, viewerActions: viewerActions, actionsLogs: actionsLogs,
-                    viewerConversation: viewerConversation
+                    viewerConversation: viewerConversation, dashboardDetails: dashboardDetails
                 ) == true
                 else { return false }
             }
@@ -279,6 +279,7 @@ actor BackendXPCState {
 #if RUST_BACKEND_BRIDGE
         if let binding = rustViewerBinding { clearRustViewer(binding) }
         rustFixture?.cancelActions()
+        rustFixture?.cancelDashboardDetail()
 #endif
         scopes = scopes.filter { $0.key == .notifications }
         if let diagnostics { scopes[.diagnostics] = ScopeState(snapshot: diagnostics) }
@@ -573,7 +574,7 @@ actor BackendXPCState {
     func dispatchRustFixture(
         _ request: BackendXPCRequest, connection: UUID, dashboard: Bool, settings: Bool = false,
         viewerFiles: Bool = false, dashboardActions: Bool = false, viewerActions: Bool = false, actionsLogs: Bool = false,
-        viewerConversation: Bool = false
+        viewerConversation: Bool = false, dashboardDetails: Bool = false
     ) async -> BackendXPCResult {
         guard let sequence = connections[connection] else { return .failed(.disconnected) }
         let selected = rustFixtureMode(dashboard: dashboard, settings: settings, viewerFiles: viewerFiles,
@@ -594,6 +595,8 @@ actor BackendXPCState {
         do { try checkConnection(connection) }
         catch { return .failed(.signedOut) }
         switch request.operation {
+        case .read(.dashboard(let read), let expected) where dashboardActions && dashboardDetails:
+            return await readRustDashboardDetails(read, expected: expected, request: request.id, connection: connection)
         case .read(.actionsFeature(.jobLog(let selection)), let expected) where actionsLogs && (dashboardActions || viewerActions):
             return await readRustActionsLog(
                 selection, expected: expected, request: request.id, connection: connection, viewer: viewerActions
@@ -681,6 +684,28 @@ actor BackendXPCState {
         default:
             return .failed(.unavailable)
         }
+    }
+
+    private func readRustDashboardDetails(
+        _ read: BackendXPCDashboardRead, expected: BackendXPCGeneration, request: UUID, connection: UUID
+    ) async -> BackendXPCResult {
+        if case .confirmRetry = read { return .failed(.unavailable) }
+        guard expected == generation else { return .failed(.staleGeneration) }
+        guard let rustFixture, let credential = installedConnection?.credential else { return .failed(.signedOut) }
+        guard !consumeCancellation(RequestKey(connection: connection, request: request)) else { return .failed(.cancelled) }
+        do {
+            if configured != nil { try validate(read.reference) }
+            let result = await withCheckedContinuation { reply in
+                rustFixture.submitDashboardDetail(read, generation: expected, request: request, connection: connection, reply: reply)
+            }
+            if case .failed(.signedOut) = result { await reject(credential) }
+            if case .read = result {
+                guard expected == generation else { return .failed(.staleGeneration) }
+                try checkConnection(connection)
+                if configured != nil { try validate(read.reference) }
+            }
+            return result
+        } catch { return .failed(error as? BackendXPCFailure ?? .unavailable) }
     }
 
     private func readRustActionsLog(
