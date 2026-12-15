@@ -68,6 +68,93 @@ impl Fixture {
     }
 }
 
+unsafe extern "C" fn settings_conversion(
+    _: *mut std::ffi::c_void, _: u64, tag: u32, first: Bytes, second: Bytes,
+    _output: *mut u8, _capacity: u32, result: *mut settings::PlatformResult,
+) -> u32 {
+    if tag != 3 { return INVALID; }
+    let first = unsafe { first.view(MAX_BODY).unwrap() };
+    let second = unsafe { second.view(MAX_BODY).unwrap() };
+    let order = match first.cmp(second) { std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1 };
+    unsafe { result.write(settings::PlatformResult { value: order, nanos: 0, count: 0 }); }
+    OK
+}
+
+fn settings_command(fixture: &Fixture, scope: Scope, tag: u32, token: u64, code: u32, body: &[u8]) -> u32 {
+    let command = Command {
+        scope, token, instant_ms: 0, unix_ms: 0, tag, code,
+        headers: Bytes { bytes: std::ptr::null(), count: 0 },
+        body: Bytes { bytes: body.as_ptr(), count: body.len() as u32 },
+    };
+    unsafe { gh_bridge_apply_with_settings(fixture.handle, &command, Some(settings_conversion), std::ptr::null_mut()) }
+}
+
+fn settings_fixture() -> Fixture {
+    let id = |low| Id { high: 0, low };
+    let scope = Scope { runtime: id(1), account: id(2), lease: id(3) };
+    let handle = gh_bridge_create(2, size_of::<Command>() as u32, size_of::<Event>() as u32, scope.runtime);
+    assert!(!handle.is_null());
+    let fixture = Fixture { handle, scope };
+    assert_eq!(fixture.send(1, 2, 54321, &[], &[], 0), INVALID);
+    assert_eq!(settings_command(&fixture, scope, 1, 2, 54321, &[]), OK);
+    fixture
+}
+
+#[test]
+fn settings_effects_coalesce_discovery_and_keep_waiter_and_scope_identity() {
+    let fixture = settings_fixture();
+    let scope = fixture.scope;
+    let send = |tag, token, code, body: &[u8]| settings_command(&fixture, scope, tag, token, code, body);
+    assert_eq!(fixture.send(13, 1, 0, &[], &[1, 0], 0), INVALID);
+    assert_eq!(send(5, 1, 0, &[]), INVALID);
+    assert_eq!(send(11, 1, 0, &dashboard_listing("fixture/project")), INVALID);
+    assert_eq!(send(13, 1, 0, &[1, 0, 0]), INVALID);
+    assert_eq!(send(13, 1, 0, &[1, 0]), OK);
+    let (attempt, target) = fixture.next().unwrap();
+    assert_eq!((attempt.tag, attempt.code), (1, 0));
+    assert_eq!(&target, b"/user/repos?affiliation=owner,collaborator,organization_member&sort=full_name&per_page=100&page=1");
+    assert_eq!(send(13, 2, 0, &[1, 4]), OK);
+    assert!(fixture.next().is_none());
+    assert_eq!(send(6, 1, 0, &[]), OK);
+    let (cancelled, _) = fixture.next().unwrap();
+    assert_eq!((cancelled.tag, cancelled.token, cancelled.code), (3, 1, 1));
+    assert!(fixture.next().is_none());
+    assert_eq!(send(7, attempt.token, 200, br#"[{"full_name":"z/y"},{"full_name":"a/b"}]"#), OK);
+    let (terminal, bytes) = fixture.next().unwrap();
+    assert_eq!((terminal.tag, terminal.token, terminal.code), (3, 2, 0));
+    assert!(terminal.scope == scope);
+    assert_eq!(bytes, b"\x01\x00\x00\x00\x00\x02\x00\x03a/b\x00\x03z/y");
+    assert_eq!(send(13, 3, 0, &[1, 5]), OK);
+    let (unavailable, _) = fixture.next().unwrap();
+    assert_eq!((unavailable.tag, unavailable.token, unavailable.code), (3, 3, 2));
+    assert!(fixture.next().is_none());
+    assert_eq!((fixture.state().entered, fixture.state().attempts, fixture.state().terminal), (3, 1, 3));
+}
+
+#[test]
+fn settings_replacement_aborts_old_subscriber_and_rejects_late_reply() {
+    let fixture = settings_fixture();
+    let old = fixture.scope;
+    assert_eq!(settings_command(&fixture, old, 13, 1, 0, &[1, 0]), OK);
+    let (attempt, _) = fixture.next().unwrap();
+    let next = Scope { account: Id { high: 0, low: 4 }, lease: Id { high: 0, low: 5 }, ..old };
+    assert_eq!(settings_command(&fixture, next, 1, 2, 54321, &[]), OK);
+    let (abort, _) = fixture.next().unwrap();
+    assert_eq!((abort.tag, abort.token), (2, attempt.token));
+    assert!(abort.scope == old);
+    let (cancelled, _) = fixture.next().unwrap();
+    assert_eq!((cancelled.tag, cancelled.token, cancelled.code), (3, 1, 1));
+    assert!(cancelled.scope == old);
+    assert_eq!(settings_command(&fixture, old, 7, attempt.token, 200, b"invalid"), STALE);
+    assert_eq!(settings_command(&fixture, next, 13, 2, 0, &[1, 0]), OK);
+    let (attempt, _) = fixture.next().unwrap();
+    assert!(attempt.scope == next);
+    assert_eq!(settings_command(&fixture, next, 7, attempt.token, 403, br#"{"message":"access denied"}"#), OK);
+    let (failure, _) = fixture.next().unwrap();
+    assert_eq!((failure.tag, failure.token, failure.code, failure.value), (3, 2, 13, 403));
+    assert!(failure.scope == next);
+}
+
 fn dashboard_listing(repository: &str) -> Vec<u8> {
     let mut body = Vec::new();
     body.extend(1u128.to_be_bytes());

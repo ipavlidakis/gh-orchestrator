@@ -42,6 +42,32 @@ pages and commits only after bounded snapshot encoding. Detachment cancels
 work and preserves the same account's committed catalog. Rejection, account
 retirement or a different installed account fences the references.
 
+The exclusive `rustSettingsFixture` capability admits the standard v2
+repository discovery and Settings reads through install mode 2 and bridge
+command 13. It uses the same coordinator, transport effects, cancellation and
+terminal framing as the other signed fixtures. The helper uses the sealed
+synthetic token and translates only the Settings REST and GraphQL targets at
+the installed loopback origin. The ABI permits four logical Settings readers
+and at most 32 concurrent attempts.
+
+Settings buffers start with byte version 1 and a one-byte projection tag.
+Read inputs select discovery, workflow catalog, sampled job names, Insights,
+or the nil and non-nil compatibility cursor paths. Repository input adds a
+length-prefixed UTF-8 repository name. Job names and Insights add a signed
+64-bit workflow ID. Insights adds the optional job selection and the two
+calendar-resolved query bounds. Text lengths are 16-bit. Timestamps use signed
+64-bit epoch seconds and unsigned 32-bit nanoseconds. All integers and float
+bit patterns are big endian. Reply collections use 32-bit counts. Buffers
+are bounded at 4 KiB for input and 256 KiB for replies.
+
+In Settings mode, Swift supplies its serial callback only for the lifetime of
+`gh_bridge_apply_with_settings`. The callback copies strings into owned values,
+applies Foundation date and URL conversions and localized collation, and
+resolves day boundaries with the same calendar used for the query period. The
+Rust driver checks the coordinator's current scope before decode and terminal
+publication. Swift checks the original connection and generation before
+returning the corresponding typed v2 result.
+
 Dashboard buffers use big-endian integers and UUIDs in network byte order.
 Text is prefixed by a 16-bit UTF-8 byte count. Optional fields start with a
 one-byte presence flag. Inputs begin with the current configuration UUID and
@@ -85,8 +111,9 @@ Build for testing with Developer ID signing in Release, `ENABLE_TESTABILITY=YES`
 and `LD_RUNPATH_SEARCH_PATHS='$(inherited) @executable_path/../Frameworks'`, as in
 the hosted dashboard fixture. Run `script/verify_rust_backend_bridge.sh` with the
 generated xctestrun, its DerivedData path and the signing identity. The script
-runs the four hosted fixtures and four independently resigned denial specimens
-against each capability. It
+runs the hosted user, OAuth, raw dashboard, configured dashboard, and Settings
+fixtures and four independently resigned denial specimens against each fixture
+capability. It
 creates an isolated home, owns the loopback server and retains HTTP and Xcode
 evidence. The hosted test checks the positive Rust audit, deliberately trips the
 Swift guard once, and replaces only the verified helper in that test bundle.

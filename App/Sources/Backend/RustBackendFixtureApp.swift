@@ -11,6 +11,7 @@ enum RustBackendFixtureApp {
         case "--expect-rust-fixture-peer-denial": capability = .rustFixture
         case "--expect-rust-oauth-fixture-peer-denial": capability = .rustOAuthFixture
         case "--expect-rust-dashboard-fixture-peer-denial": capability = .rustDashboardFixture
+        case "--expect-rust-settings-fixture-peer-denial": capability = .rustSettingsFixture
         default:
             GHOrchestratorApp.main()
             return

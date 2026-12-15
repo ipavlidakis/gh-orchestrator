@@ -1,6 +1,7 @@
 mod dashboard;
 mod http;
 mod oauth;
+mod settings;
 
 use gh_rust_github_core::reads::*;
 use gh_rust_github_core::dashboard::DashboardCatalog;
@@ -27,6 +28,7 @@ const MAX_DASHBOARD_INPUT: usize = 4096;
 enum Mode {
     User,
     Dashboard,
+    Settings,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -125,6 +127,7 @@ struct Wire {
     token: u64,
     attempts: Vec<WireAttempt>,
     events: VecDeque<Outgoing>,
+    settings: bool,
 }
 
 struct WireTransport(Rc<RefCell<Wire>>);
@@ -134,7 +137,7 @@ impl Transport for WireTransport {
         let mut wire = self.0.borrow_mut();
         let physical = wire.scope.expect("installed scope");
         assert!(scope.lease() == Some(physical.credential().lease));
-        assert!(wire.attempts.len() < 8);
+        assert!(wire.attempts.len() < if wire.settings { settings::MAX_ATTEMPTS } else { 8 });
         wire.token = wire.token.checked_add(1).expect("attempt identity exhausted");
         let token = wire.token;
         let mut payload = request.target.as_bytes().to_vec();
@@ -198,6 +201,7 @@ pub struct Bridge {
     wire: Rc<RefCell<Wire>>,
     pending: Vec<Pending>,
     dashboard: DashboardCatalog,
+    settings: Option<settings::Runtime>,
     state: State,
     closed: bool,
     poisoned: bool,
@@ -211,17 +215,22 @@ impl Bridge {
         Self {
             runtime, port: None, mode: None, timeline, coordinator, wire, pending: Vec::new(),
             dashboard: DashboardCatalog::new(runtime.number()),
+            settings: None,
             state: State::default(), closed: false, poisoned: false,
         }
     }
 
-    fn apply(&mut self, command: &Command, headers: &[u8], body: &[u8]) -> u32 {
+    fn apply(&mut self, command: &Command, headers: &[u8], body: &[u8], callbacks: Option<settings::Callbacks>) -> u32 {
         if command.scope.runtime != self.runtime || self.closed {
             return STALE;
+        }
+        if self.mode == Some(Mode::Settings) && callbacks.is_none() {
+            return INVALID;
         }
         if match command.tag {
             7 => false,
             11 | 12 => !headers.is_empty() || body.len() > MAX_DASHBOARD_INPUT,
+            13 => !headers.is_empty() || body.len() > settings::MAX_INPUT,
             _ => !headers.is_empty() || !body.is_empty(),
         } {
             return INVALID;
@@ -241,6 +250,7 @@ impl Bridge {
                 let mode = match command.token {
                     0 => Mode::User,
                     1 => Mode::Dashboard,
+                    2 if callbacks.is_some() => Mode::Settings,
                     _ => return INVALID,
                 };
                 if port == 0 || scope.account.number() == 0 || scope.lease.number() == 0
@@ -255,6 +265,10 @@ impl Bridge {
                 }
                 self.port = Some(port);
                 self.mode = Some(mode);
+                if mode == Mode::Settings && self.settings.is_none() {
+                    self.settings = Some(settings::Runtime::new(port));
+                    self.wire.borrow_mut().settings = true;
+                }
                 self.wire.borrow_mut().scope = Some(scope);
                 completions
             }
@@ -278,13 +292,15 @@ impl Bridge {
             5 if self.mode == Some(Mode::User) => return self.submit(command),
             11 if self.mode == Some(Mode::Dashboard) => return self.submit_dashboard(command, body),
             12 if self.mode == Some(Mode::Dashboard) => return self.resolve_dashboard(command, body),
+            13 if self.mode == Some(Mode::Settings) => return self.submit_settings(command, body, callbacks.unwrap()),
+            6 if self.mode == Some(Mode::Settings) => return self.cancel_settings(command),
             6 => {
                 let Some(pending) = self.pending.iter().find(|p| p.scope == scope && p.token == command.token) else {
                     return STALE;
                 };
                 self.coordinator.cancel(pending.subscription).into_iter().collect()
             }
-            7 => return self.complete(command, headers, body),
+            7 => return self.complete(command, headers, body, callbacks),
             8 if current == Some(scope) => self.coordinator.wake_retries(),
             8 => return STALE,
             9 => {
@@ -295,7 +311,8 @@ impl Bridge {
             10 => panic!("signed fixture panic control"),
             _ => return INVALID,
         };
-        self.finish(completions, command, false);
+        self.synchronize_settings(command);
+        self.finish(completions, command, false, callbacks);
         OK
     }
 
@@ -319,7 +336,7 @@ impl Bridge {
         OK
     }
 
-    fn complete(&mut self, command: &Command, headers: &[u8], body: &[u8]) -> u32 {
+    fn complete(&mut self, command: &Command, headers: &[u8], body: &[u8], callbacks: Option<settings::Callbacks>) -> u32 {
         let scope = command.scope;
         let Some(index) = self.wire.borrow().attempts.iter()
             .position(|attempt| attempt.scope == scope && attempt.token == command.token)
@@ -339,18 +356,23 @@ impl Bridge {
         };
         let attempt = self.wire.borrow_mut().attempts.swap_remove(index);
         let completions = self.coordinator.complete(attempt.id, response);
-        self.finish(completions, command, command.code == 1);
+        self.finish(completions, command, command.code == 1, callbacks);
         if command.code == 401 {
             self.wire.borrow_mut().scope = None;
             self.dashboard.retire_account(scope.credential().session);
             let rejected = self.coordinator.reject_credentials(scope.credential());
-            self.finish(rejected, command, false);
+            self.synchronize_settings(command);
+            self.finish(rejected, command, false, callbacks);
         }
         OK
     }
 
-    fn finish(&mut self, completions: Vec<Completion>, command: &Command, overflow: bool) {
+    fn finish(&mut self, completions: Vec<Completion>, command: &Command, overflow: bool, callbacks: Option<settings::Callbacks>) {
         for completion in completions {
+            if self.mode == Some(Mode::Settings) {
+                self.finish_settings(&completion, command, overflow, callbacks.expect("Settings platform"));
+                continue;
+            }
             if let Some(index) = self.pending.iter().position(|pending| pending.subscription == completion.subscription) {
                 let pending = self.pending.swap_remove(index);
                 if let Some(work) = pending.dashboard {
@@ -377,6 +399,8 @@ impl Bridge {
                         let code = match limit.kind {
                             LimitKind::Secondary => 6,
                             LimitKind::Primary if self.mode == Some(Mode::Dashboard) => 11,
+                            LimitKind::Primary if self.mode == Some(Mode::Settings)
+                                && (limit.status == 200 || limit.resource.as_deref() == Some("graphql")) => 11,
                             LimitKind::Primary => 5,
                         };
                         (code, command.unix_ms.saturating_add(remaining))
@@ -429,6 +453,18 @@ pub extern "C" fn gh_bridge_create(version: u32, command_size: u32, event_size: 
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn gh_bridge_apply(handle: *mut Bridge, command: *const Command) -> u32 {
+    unsafe { apply_command(handle, command, None) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gh_bridge_apply_with_settings(
+    handle: *mut Bridge, command: *const Command, convert: Option<settings::Conversion>, context: *mut std::ffi::c_void,
+) -> u32 {
+    let callbacks = convert.map(|convert| settings::Callbacks { convert, context });
+    unsafe { apply_command(handle, command, callbacks) }
+}
+
+unsafe fn apply_command(handle: *mut Bridge, command: *const Command, callbacks: Option<settings::Callbacks>) -> u32 {
     if !command.is_aligned() {
         return INVALID;
     }
@@ -436,7 +472,7 @@ pub unsafe extern "C" fn gh_bridge_apply(handle: *mut Bridge, command: *const Co
         let Some(command) = command.as_ref() else { return INVALID };
         let Some(headers) = command.headers.view(MAX_HEADERS) else { return INVALID };
         let Some(body) = command.body.view(MAX_BODY) else { return INVALID };
-        bridge.apply(command, headers, body)
+        bridge.apply(command, headers, body, callbacks)
     }) }
 }
 

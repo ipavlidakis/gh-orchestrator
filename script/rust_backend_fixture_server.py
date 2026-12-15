@@ -8,6 +8,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import rust_backend_dashboard_fixture as dashboard
+import rust_backend_settings_fixture as settings
 
 USER = b'{"login":"signed-rust-fixture"}'
 ETAG = '"signed-fixture-v1"'
@@ -37,11 +38,14 @@ class FixtureServer(ThreadingHTTPServer):
         self.dashboard_mode = "normal"
         self.dashboard_bulk_pages = 0
         self.dashboard_gate = None
+        settings.configure(self)
 
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path == "/user":
+        if settings.handles(self.path):
+            settings.get(self, Gate)
+        elif self.path == "/user":
             with self.server.lock:
                 token = self.server.oauth_token
             if token and self.headers.get("Authorization") == f"Bearer {token}":
@@ -109,7 +113,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         body = self.rfile.read(int(length))
         if self.path == "/graphql":
-            dashboard.handle(self, body)
+            if b"checkRuns(first: 100)" in body:
+                settings.post(self, body)
+            else:
+                dashboard.handle(self, body)
             return
         if self.headers.get("Authorization") or not self.headers.get("Content-Type", "").startswith(
             "application/x-www-form-urlencoded"

@@ -411,6 +411,14 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - credential review: `SettingsDriver::synchronize` takes the coordinator alone and reads its crate-private `retained_authenticated_identity()` accessor. Both profiles passed with the extended fixture, which reuses jobs across an equivalent detach and reconnect, fetches both job sources again after active account replacement with identical run inputs, and checks sign-out and fresh job traffic after detached retirement.
 - handoff: Connect this driver to the runtime's existing transport, timer and coordinator. Synchronize after authenticated generation or lease changes, route by Rust operation ID and the original connection's runtime/account/lease, and recheck caller and read scope before publishing a deferred success. Supply Foundation date and URL conversions, localized catalog collation, case-insensitive job selection and calendar day boundaries. Map compatibility discovery to a single page with `next: nil`. Keep #99 open for bounded signed terminals, Foundation conformance, app routing, and signed traffic and ownership verification.
 
+#### #99 Compile-gated signed Settings route
+
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
+- base: `c980b806509d8e02b7e7bede46b151758ac2ebcc` (tree `a1194ab1198409b24fa5825f32f22a54e78581a0`), advanced from the verified `1cdee2349ae87b4846fa598799098e9ccf3fdfd3` pin after the configured dashboard fixture merged.
+- scope: An exclusive signed Settings fixture uses the existing Rust driver, coordinator, HTTP effects and ABI v2 layouts. Settings adds install mode 2 and a bounded read command under tag 13. Swift provides typed v2 result mapping and synchronous Foundation conversion, collation, and calendar primitives.
+- verification: Check codec bounds and offline effect ownership first. Run the signed loopback Settings fixture and existing signed controls after reserving the Mini. Compare typed results, exact traffic, quota and no-op paths, cancellation, and peer denial.
+
 ### #43 Route the PR viewer through the Swift backend
 
 - owner: `ipavlidakis-bot`

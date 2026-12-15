@@ -215,17 +215,7 @@ impl SettingsDriver {
         completion: &Completion,
         platform: &impl SettingsPlatform,
     ) -> Option<SettingsTerminal> {
-        let (id, index) = self.operations.iter().find_map(|(&id, operation)| {
-            let context = &operation.context;
-            if context.auth.scope != completion.scope {
-                return None;
-            }
-            context
-                .subscriptions
-                .iter()
-                .position(|(subscription, _)| *subscription == completion.subscription)
-                .map(|index| (id, index))
-        })?;
+        let (id, index) = self.issuer(completion)?;
         let Operation { mut context, phase } = self.operations.remove(&id).unwrap();
         let (_, route) = context.subscriptions.swap_remove(index);
         let progress = if reads.is_current(context.auth.scope) {
@@ -238,6 +228,26 @@ impl SettingsDriver {
             Err(SettingsError::Read(ReadError::Cancelled))
         };
         self.continue_or_finish(reads, id, context, progress)
+    }
+
+    /// Identify the operation that issued this subscriber, for hosts that
+    /// supply operation-specific calendar context to `complete`.
+    pub fn operation_for(&self, completion: &Completion) -> Option<SettingsId> {
+        self.issuer(completion).map(|(id, _)| id)
+    }
+
+    fn issuer(&self, completion: &Completion) -> Option<(SettingsId, usize)> {
+        self.operations.iter().find_map(|(&id, operation)| {
+            let context = &operation.context;
+            if context.auth.scope != completion.scope {
+                return None;
+            }
+            context
+                .subscriptions
+                .iter()
+                .position(|(subscription, _)| *subscription == completion.subscription)
+                .map(|index| (id, index))
+        })
     }
 
     /// Cancel one caller and its coordinator subscribers. A shared wire attempt
