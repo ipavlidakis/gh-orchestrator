@@ -369,6 +369,15 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - verification: 47 focused Rust cases passed in each profile on Rust 1.91.1 with `--frozen --offline --jobs 4`, including eight [raw Settings cases](Packages/RustGitHubCore/tests/settings_raw.rs) for malformed fields, nullable shapes, typed failures, positional GraphQL cardinality, fractional dates, integral numbers, and stale admission. The POST body matched independent Foundation fixture bytes. The two #28 dashboard replays passed in both profiles (six request steps and 16 raw steps), retaining the pinned cold/warm request and response digests and 49,863 bytes. Formatting and `git diff --check` passed.
 - handoff: Route byte results through the admitted Settings operation and supply Foundation date/URL conversions, calendar boundaries and collation. The signed driver rechecks scope at dispatch and publication, retires subscriptions and jobs caches as required, maps typed feature outcomes, and verifies exact traffic before closing #99.
 
+#### #99 Offline Rust Settings operation driver
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- base: `8d4b24a49b1a5ab3c75da575d2cee64475dfc605` (tree `6147625e7f233c1b2ac4fb582cf3379a36787b9b`)
+- scope: The [Settings driver](Packages/RustGitHubCore/src/settings_catalog/driver.rs) pins each queued selection to the current authenticated scope. It borrows the shared Rust read coordinator, routes its subscriber completions to the existing catalog and Insights planners, and returns one typed terminal to the issuing caller. Removal retires only that repository's operations. Equivalent credential reconnects retain the Insights job cache, and account replacement drops it.
+- verification: 91 Rust core tests passed in each profile on Rust 1.91.1 with `--frozen --offline --jobs 4`. Seven [Settings effect cases](Packages/RustGitHubCore/tests/settings_driver.rs) assert exact REST requests and GraphQL POST bytes, sampled-job paging, out-of-order run paging and the raw cap, selected-job aggregation, cache reuse, canceled and retired operations, held replies, independent coalesced subscribers, typed throttle, and zero no-op or pre-eligibility HTTP. The transport fixture counts actual attempts per REST and GraphQL bucket. Live quota-header handling, permission precedence, and signed dispatch remain native verification work. Formatting and `git diff --check` passed.
+- handoff: Connect this driver to the runtime's existing transport, timer and coordinator. Synchronize after authenticated generation or lease changes, route by Rust operation ID and the original connection's runtime/account/lease, and recheck caller and read scope before publishing a deferred success. Supply Foundation date and URL conversions, localized catalog collation, case-insensitive job selection and calendar day boundaries. Map compatibility discovery to a single page with `next: nil`. Keep #99 open for bounded signed terminals, Foundation conformance, app routing, and signed traffic and ownership verification.
+
 ### #43 Route the PR viewer through the Swift backend
 
 - owner: `ipavlidakis-bot`

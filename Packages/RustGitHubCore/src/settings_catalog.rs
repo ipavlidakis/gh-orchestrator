@@ -1,5 +1,6 @@
 //! Request planning, paging and read lifetimes for Settings catalogs.
 
+pub mod driver;
 mod jobs;
 pub mod response;
 
