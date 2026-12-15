@@ -591,9 +591,11 @@ Tuist generation and strict signature verification of the signed Debug app passe
 ### #100 Read viewer reviewer lookup and lifecycle status offline
 
 - owner: `ipavlidakis-bot`
-- status: `in_progress`
+- status: `done`
 - base: `175822f5f02c096c5d51aefff5525d77af393628` (tree `aa52b104811a293fae3006ad760988b9fd7921fe`)
-- scope: Read explicit reviewer search pages and lifecycle status through the original viewer and authenticated lease. Replace only the issuing viewer's pending search, and invalidate only the addressed pull request's authenticated lifecycle read before fetching fresh status.
+- scope: Read explicit reviewer search pages and lifecycle status through the original viewer and authenticated lease. Preserve blank queries, opaque cursors, and server-ordered people. A new search cancels only this viewer's prior subscriber. Fresh lifecycle reads invalidate the matching authenticated operation and PR variables, including equivalent repository casing, and return cancelled subscribers even if a throttle prevents admission.
+- verification: Pinned Rust 1.91.1 passed scoped formatting and 203 core plus 19 bridge cases in each frozen, offline profile on `8e8f0696fc7f47094039249c2ca67df587879a6a` (tree `98656d71350ca6e46ae5bc68e92ffcc42ada6d72`). Five [viewer read fixtures](Packages/RustGitHubCore/tests/viewer/leaf_reads.rs) pinned the four Swift POST bodies and covered blank and opaque reviewer paging, replacement, cancellation, typed lifecycle states and permissions, stale results, targeted invalidation and throttle delivery. The recording transport observed only the requested reads. AI Butler run `other-690d8d8a81e6d0bd` retains `viewer-leaf-*` logs and request digests. The Mini lane ran 18:19:17–18:19:56 UTC.
+- handoff: Signed dispatch selects the issuing viewer and peer, verifies the original lease before publication and routes invalidated lifecycle subscribers to their original callers. The app owns reviewer filtering and debounce. File-viewed state, comment/readback paths, reviewer writes, the renderer and signed integration remain separate.
 
 ### #81 Profile the first visible selected patch
 
