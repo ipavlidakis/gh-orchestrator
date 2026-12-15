@@ -26,7 +26,11 @@ struct AppGitHubCredentials: GitHubCredentialSource {
             return
         }
 
-        try store.saveSession(GitHubSession(
+        try store.saveSession(storedSession(from: session))
+    }
+
+    func storedSession(from session: GitHubCore.GitHubSession) -> GitHubSession {
+        GitHubSession(
             accessToken: session.accessToken,
             tokenType: session.tokenType,
             scopes: session.scopes,
@@ -34,6 +38,6 @@ struct AppGitHubCredentials: GitHubCredentialSource {
             accessTokenExpirationDate: session.accessTokenExpirationDate,
             refreshTokenExpirationDate: session.refreshTokenExpirationDate,
             username: session.username
-        ))
+        )
     }
 }
