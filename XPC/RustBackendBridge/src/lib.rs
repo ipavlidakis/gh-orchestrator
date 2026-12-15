@@ -1,3 +1,4 @@
+mod actions;
 mod dashboard;
 mod http;
 mod oauth;
@@ -30,6 +31,7 @@ enum Mode {
     User,
     Dashboard,
     Settings,
+    DashboardActions,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -210,6 +212,7 @@ pub struct Bridge {
     dashboard: DashboardCatalog,
     viewer: Option<viewer::Bound>,
     settings: Option<settings::Runtime>,
+    actions: Option<actions::Runtime>,
     state: State,
     closed: bool,
     poisoned: bool,
@@ -225,6 +228,7 @@ impl Bridge {
             dashboard: DashboardCatalog::new(runtime.number()),
             viewer: None,
             settings: None,
+            actions: None,
             state: State::default(), closed: false, poisoned: false,
         }
     }
@@ -233,12 +237,12 @@ impl Bridge {
         if command.scope.runtime != self.runtime || self.closed {
             return STALE;
         }
-        if self.mode == Some(Mode::Settings) && callbacks.is_none() {
+        if matches!(self.mode, Some(Mode::Settings | Mode::DashboardActions)) && callbacks.is_none() {
             return INVALID;
         }
         if match command.tag {
             7 => false,
-            11 | 12 | 14 => !headers.is_empty() || body.len() > MAX_DASHBOARD_INPUT,
+            11 | 12 | 14 | actions::SUBMIT => !headers.is_empty() || body.len() > MAX_DASHBOARD_INPUT,
             13 => !headers.is_empty() || body.len() > settings::MAX_INPUT,
             _ => !headers.is_empty() || !body.is_empty(),
         } {
@@ -260,6 +264,7 @@ impl Bridge {
                     0 => Mode::User,
                     1 => Mode::Dashboard,
                     2 if callbacks.is_some() => Mode::Settings,
+                    3 if callbacks.is_some() => Mode::DashboardActions,
                     _ => return INVALID,
                 };
                 if port == 0 || scope.account.number() == 0 || scope.lease.number() == 0
@@ -280,6 +285,9 @@ impl Bridge {
                 if mode == Mode::Settings && self.settings.is_none() {
                     self.settings = Some(settings::Runtime::new(port));
                     self.wire.borrow_mut().settings = true;
+                }
+                if mode == Mode::DashboardActions && self.actions.is_none() {
+                    self.actions = Some(actions::Runtime::new(port));
                 }
                 self.wire.borrow_mut().scope = Some(scope);
                 completions
@@ -306,11 +314,13 @@ impl Bridge {
                 self.coordinator.retire_credentials(scope.credential().session)
             }
             5 if self.mode == Some(Mode::User) => return self.submit(command),
-            11 if self.mode == Some(Mode::Dashboard) => return self.submit_dashboard(command, body),
-            12 if self.mode == Some(Mode::Dashboard) => return self.resolve_dashboard(command, body),
+            11 if matches!(self.mode, Some(Mode::Dashboard | Mode::DashboardActions)) => return self.submit_dashboard(command, body),
+            12 if matches!(self.mode, Some(Mode::Dashboard | Mode::DashboardActions)) => return self.resolve_dashboard(command, body),
             13 if self.mode == Some(Mode::Settings) => return self.submit_settings(command, body, callbacks.unwrap()),
             14 if self.mode == Some(Mode::Dashboard) => return self.submit_viewer(command, body),
+            actions::SUBMIT if self.mode == Some(Mode::DashboardActions) => return self.submit_actions(command, body),
             6 if self.mode == Some(Mode::Settings) => return self.cancel_settings(command),
+            6 if self.actions.as_ref().is_some_and(|actions| actions.owns(scope, command.token)) => return self.cancel_actions(),
             6 => {
                 let Some(pending) = self.pending.iter().find(|p| p.scope == scope && p.token == command.token) else {
                     return STALE;
@@ -392,6 +402,9 @@ impl Bridge {
                 self.finish_settings(&completion, command, overflow, callbacks.expect("Settings platform"));
                 continue;
             }
+            if self.mode == Some(Mode::DashboardActions) {
+                self.finish_actions(&completion, command, overflow, callbacks.expect("Actions platform"));
+            }
             if let Some(index) = self.pending.iter().position(|pending| pending.subscription == completion.subscription) {
                 let pending = self.pending.swap_remove(index);
                 match pending.work {
@@ -418,7 +431,7 @@ impl Bridge {
                         let code = match limit.kind {
                             LimitKind::Secondary => 6,
                             LimitKind::Primary if self.mode == Some(Mode::Dashboard) => 11,
-                            LimitKind::Primary if self.mode == Some(Mode::Settings)
+                            LimitKind::Primary if matches!(self.mode, Some(Mode::Settings | Mode::DashboardActions))
                                 && (limit.status == 200 || limit.resource.as_deref() == Some("graphql")) => 11,
                             LimitKind::Primary => 5,
                         };

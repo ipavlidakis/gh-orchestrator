@@ -19,6 +19,26 @@ public struct ActionsCheckDetails: Sendable {
         public let viewerCanRetry: Bool
         /// The run's age or number of attempts has reached a published GitHub retry limit.
         public let retryLimitReached: Bool
+
+        /// Copies the display fields verified by an independent backend.
+        public init(
+            runID: Int, runAttempt: Int, runStatus: String, runConclusion: String?, runURL: URL?,
+            jobID: Int?, jobAttempt: Int?, jobStatus: String?, jobConclusion: String?, jobURL: URL?,
+            viewerCanRetry: Bool, retryLimitReached: Bool
+        ) {
+            self.runID = runID
+            self.runAttempt = runAttempt
+            self.runStatus = runStatus
+            self.runConclusion = runConclusion
+            self.runURL = runURL
+            self.jobID = jobID
+            self.jobAttempt = jobAttempt
+            self.jobStatus = jobStatus
+            self.jobConclusion = jobConclusion
+            self.jobURL = jobURL
+            self.viewerCanRetry = viewerCanRetry
+            self.retryLimitReached = retryLimitReached
+        }
     }
 
     /// The issuing backend's opaque identifier and PR address for an independent selection.

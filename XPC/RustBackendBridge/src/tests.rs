@@ -476,3 +476,63 @@ fn viewer_files_uses_retained_reference_and_cancelled_revision_cannot_publish_st
     assert!(fixture.next().is_none());
     assert_eq!((fixture.state().entered, fixture.state().attempts, fixture.state().terminal), (4, 4, 4));
 }
+
+#[test]
+fn actions_tag_requires_the_exclusive_mode_and_a_live_dashboard_occurrence() {
+    use gh_rust_github_core::dashboard::DashboardCategory;
+
+    fn reference(fixture: &Fixture) -> Vec<u8> {
+        let listing = dashboard_listing("fixture/project");
+        let send = |tag, token, code, body: &[u8]| settings_command(fixture, fixture.scope, tag, token, code, body);
+        assert_eq!(send(11, 1, 0, &listing), OK);
+        let (attempt, _) = fixture.next().unwrap();
+        let body = br#"{"data":{"search":{"issueCount":1,"pageInfo":{"hasNextPage":false},"nodes":[{"__typename":"PullRequest","repository":{"nameWithOwner":"fixture/project"},"number":1,"title":"Fixture","url":"https://github.com/fixture/project/pull/1","isDraft":false,"updatedAt":"2026-10-10T00:00:00Z","headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}}}"#;
+        assert_eq!(send(7, attempt.token, 200, body), OK);
+        assert_eq!(fixture.next().unwrap().0.code, 0);
+        let bridge = unsafe { &*fixture.handle };
+        let row = &bridge.dashboard.last_good(DashboardCategory::Observed).unwrap().rows[0];
+        let reference = row.reference.as_ref().unwrap();
+        let mut bytes = listing[..24].to_vec();
+        bytes.extend(reference.incarnation.to_be_bytes());
+        bytes.extend(reference.generation.account.0.to_be_bytes());
+        bytes.extend(&listing[..24]);
+        bytes.push(2);
+        bytes.extend(reference.id.to_be_bytes());
+        dashboard::text(&mut bytes, "fixture").unwrap();
+        dashboard::text(&mut bytes, "project").unwrap();
+        bytes.extend(1i64.to_be_bytes());
+        dashboard::text(&mut bytes, &reference.head).unwrap();
+        bytes.extend(99i64.to_be_bytes());
+        bytes
+    }
+
+    let dashboard = Fixture::with_mode(1);
+    let valid = reference(&dashboard);
+    assert_eq!(settings_command(&dashboard, dashboard.scope, 15, 2, 0, &valid), INVALID);
+    assert_eq!(settings_command(&dashboard, dashboard.scope, 1, 3, 54321, &[]), INVALID);
+    assert!(dashboard.next().is_none());
+    assert_eq!(dashboard.state().entered, 1);
+
+    let scope = dashboard.scope;
+    let handle = gh_bridge_create(2, size_of::<Command>() as u32, size_of::<Event>() as u32, scope.runtime);
+    assert!(!handle.is_null());
+    let fixture = Fixture { handle, scope };
+    assert_eq!(fixture.send(1, 3, 54321, &[], &[], 0), INVALID);
+    let send = |tag, token, code, body: &[u8]| settings_command(&fixture, scope, tag, token, code, body);
+    assert_eq!(send(1, 3, 54321, &[]), OK);
+    let input = reference(&fixture);
+    assert_eq!(send(14, 2, 0, &input), INVALID);
+    assert_eq!(send(15, 2, 0, &input[..input.len() - 1]), INVALID);
+    assert_eq!(send(15, 2, 0, &input), OK);
+    let (attempt, target) = fixture.next().unwrap();
+    assert_eq!((attempt.tag, attempt.code), (1, 0));
+    assert_eq!(&target, b"/repos/fixture/project/actions/runs/99");
+    assert_eq!(send(6, 2, 0, &[]), OK);
+    let (abort, _) = fixture.next().unwrap();
+    assert_eq!((abort.tag, abort.token), (2, attempt.token));
+    let (cancelled, _) = fixture.next().unwrap();
+    assert_eq!((cancelled.tag, cancelled.token, cancelled.code), (3, 2, 1));
+    assert_eq!(send(7, attempt.token, 200, b"{}"), STALE);
+    assert!(fixture.next().is_none());
+    assert_eq!((fixture.state().entered, fixture.state().attempts, fixture.state().terminal), (2, 2, 2));
+}

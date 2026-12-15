@@ -330,6 +330,15 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - verification: The [ten log fixtures](Packages/RustGitHubCore/tests/dashboard_details/attempts/logs.rs) cover both origins, zero eager logs, two bounded GETs per successful open of a completed job even after the displayed attempt advances, fresh signed links, stale occurrence and lease, denial and expiry, redirect and MIME rejection, 64 KiB and 400-line previews, and cancellation. The frozen offline Rust 1.91.1 debug and release suites include the five lazy #28 steps, with separate 16-step listing replays. AI Butler run `other-7a892dc91598f4ac` retains `logs/actions-logs-swift-parity/`.
 - handoff: Wire dashboard and viewer Actions selections through signed dispatch, deliver the per-peer bounded effects through the existing log response mechanism, and verify exact request, credential isolation, attempt retirement, and ownership with signed loopback fixtures. Coordinate mutation-specific authorization and readback with #103.
 
+### #101 Verify dashboard Actions diagnostics through the signed Rust helper
+
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
+- base: `9ab6eff39390c57976bfdf369b0bac6c7b95b56d`, tree `76fa45a13cae5cd31c61613fb4a30ec3158c1383`
+- scope: An exclusive loopback fixture capability routes v2 dashboard Actions details to the shared Rust read coordinator. Resolve the original listed reference against the Rust dashboard catalog, then verify the job, current run attempt, PR head and viewer permission. Preserve the Swift request shapes and typed failures. Retire held reads on generation or physical lease replacement.
+- verification: Use one signed fixture to compare ordered synthetic request and response traces, no relisting, local stale and forged reference denial, lease retirement, and Rust operation and terminal counts. Build with the pinned Rust toolchain and the project's isolated signed fixture lane.
+- handoff: Wire a caller's scoped viewer Checks authority, then integrate the two separately lazy bounded log legs with credential isolation. Current-attempt job paging retains the offline fixtures. Mutation authorization remains in #103.
+
 ### #79 Profile the Rust dashboard projection offline
 
 - owner: `ipavlidakis-bot`

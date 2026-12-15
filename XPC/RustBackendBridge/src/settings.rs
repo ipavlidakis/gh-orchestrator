@@ -201,7 +201,7 @@ pub(super) struct Callbacks {
 }
 
 impl Callbacks {
-    fn operation(self, token: u64) -> Platform {
+    pub(super) fn operation(self, token: u64) -> Platform {
         Platform {
             callbacks: self,
             token,
@@ -210,7 +210,7 @@ impl Callbacks {
     }
 }
 
-struct Platform {
+pub(super) struct Platform {
     callbacks: Callbacks,
     token: u64,
     failed: Cell<bool>,

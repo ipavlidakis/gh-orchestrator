@@ -58,12 +58,13 @@ actor BackendXPCState {
     private var signedIn = false
     private let runtime: any BackendXPCFeatureRuntime
 #if RUST_BACKEND_BRIDGE
-    private enum FixtureMode { case swift, user, dashboard, settings, viewerFiles }
+    private enum FixtureMode { case swift, user, dashboard, settings, viewerFiles, dashboardActions }
     private var rustFixture: RustBackendFixture?
     private var rustOAuthPeer: (id: UUID, session: XPCServiceSession)?
     private var fixtureMode: FixtureMode?
     private var usesRustFixture: Bool {
         fixtureMode == .user || fixtureMode == .dashboard || fixtureMode == .settings || fixtureMode == .viewerFiles
+            || fixtureMode == .dashboardActions
     }
     private var swiftFixtureEntries: UInt64 = 0
     private struct RustDashboardWork: Equatable {
@@ -144,7 +145,7 @@ actor BackendXPCState {
 
     func install(
         _ installation: XPCSessionMaterial.Installation, on session: XPCServiceSession, connection: UUID,
-        dashboard: Bool = false, settings: Bool = false, viewerFiles: Bool = false
+        dashboard: Bool = false, settings: Bool = false, viewerFiles: Bool = false, dashboardActions: Bool = false
     ) async -> Bool {
         let account = installation.generation
         let credential = BackendXPCSessionContext(session: session, account: account)
@@ -155,14 +156,14 @@ actor BackendXPCState {
                   await self?.reject(BackendXPCSessionContext(session: session, account: account))
               }) else { return false }
 #if RUST_BACKEND_BRIDGE
-        let selected: FixtureMode = viewerFiles ? .viewerFiles : settings ? .settings : dashboard ? .dashboard : .user
+        let selected = rustFixtureMode(dashboard: dashboard, settings: settings, viewerFiles: viewerFiles, dashboardActions: dashboardActions)
         let accepted = try? session.withCurrentFixtureSession(generation: account) { material in
             let mode: FixtureMode = material.rustFixtureEndpoint == nil ? .swift : selected
-            guard (!(dashboard || settings || viewerFiles) || mode == selected), fixtureMode == nil || fixtureMode == mode else { return false }
+            guard (selected == .user || mode == selected), fixtureMode == nil || fixtureMode == mode else { return false }
             if let endpoint = material.rustFixtureEndpoint {
                 guard rustFixture?.install(
                     connection: connection, account: account, session: session, endpoint: endpoint,
-                    dashboard: dashboard || viewerFiles, settings: settings, viewerFiles: viewerFiles
+                    dashboard: dashboard || viewerFiles, settings: settings, viewerFiles: viewerFiles, dashboardActions: dashboardActions
                 ) == true
                 else { return false }
             }
@@ -269,6 +270,7 @@ actor BackendXPCState {
     private func resetFeatures(retaining diagnostics: BackendXPCSnapshot? = nil) {
 #if RUST_BACKEND_BRIDGE
         if let binding = rustViewerBinding { clearRustViewer(binding) }
+        rustFixture?.cancelActions()
 #endif
         scopes = scopes.filter { $0.key == .notifications }
         if let diagnostics { scopes[.diagnostics] = ScopeState(snapshot: diagnostics) }
@@ -520,8 +522,18 @@ actor BackendXPCState {
         return true
     }
 
-    func prepareRustFixture(dashboard: Bool, settings: Bool = false, viewerFiles: Bool = false) -> Bool {
-        let selected: FixtureMode = viewerFiles ? .viewerFiles : settings ? .settings : dashboard ? .dashboard : .user
+    private func rustFixtureMode(dashboard: Bool, settings: Bool, viewerFiles: Bool, dashboardActions: Bool) -> FixtureMode {
+        if dashboardActions { return .dashboardActions }
+        if viewerFiles { return .viewerFiles }
+        if settings { return .settings }
+        return dashboard ? .dashboard : .user
+    }
+
+    func prepareRustFixture(
+        dashboard: Bool, settings: Bool = false, viewerFiles: Bool = false, dashboardActions: Bool = false
+    ) -> Bool {
+        let selected = rustFixtureMode(dashboard: dashboard, settings: settings, viewerFiles: viewerFiles, dashboardActions: dashboardActions)
+        if dashboardActions && !requiresSessionInstallation { return false }
         guard fixtureMode == nil || fixtureMode == selected else { return false }
         if rustFixture == nil {
             rustFixture = RustBackendFixture(
@@ -544,10 +556,11 @@ actor BackendXPCState {
     }
 
     func dispatchRustFixture(
-        _ request: BackendXPCRequest, connection: UUID, dashboard: Bool, settings: Bool = false, viewerFiles: Bool = false
+        _ request: BackendXPCRequest, connection: UUID, dashboard: Bool, settings: Bool = false,
+        viewerFiles: Bool = false, dashboardActions: Bool = false
     ) async -> BackendXPCResult {
         guard let sequence = connections[connection] else { return .failed(.disconnected) }
-        let selected: FixtureMode = viewerFiles ? .viewerFiles : settings ? .settings : dashboard ? .dashboard : .user
+        let selected = rustFixtureMode(dashboard: dashboard, settings: settings, viewerFiles: viewerFiles, dashboardActions: dashboardActions)
         guard fixtureMode == selected, let rustFixture else { return .failed(.signedOut) }
         if case .retireAccount(let account) = request.operation {
             if account == generation.account {
@@ -561,6 +574,18 @@ actor BackendXPCState {
         do { try checkConnection(connection) }
         catch { return .failed(.signedOut) }
         switch request.operation {
+        case .read(.actionsFeature(.details(.dashboard(let reference), let target)), let expected) where dashboardActions:
+            guard expected == generation else { return .failed(.staleGeneration) }
+            guard let installedConnection else { return .failed(.signedOut) }
+            let key = RequestKey(connection: connection, request: request.id)
+            guard !consumeCancellation(key) else { return .failed(.cancelled) }
+            let result = await withCheckedContinuation { reply in
+                rustFixture.submitActions(reference, target: target, generation: expected, request: request.id,
+                                          connection: connection, reply: reply)
+            }
+            if case .failed(.signedOut) = result { await reject(installedConnection.credential) }
+            if case .read = result, expected != generation { return .failed(.staleGeneration) }
+            return result
         case .rustViewerFiles(let operation) where viewerFiles:
             return await dispatchRustViewer(operation, request: request.id, connection: connection)
         case .read(.viewer(let operation), let expected) where viewerFiles:
@@ -618,11 +643,11 @@ actor BackendXPCState {
             return result
         case .cancel(let request):
             if !rustFixture.cancel(request: request, connection: connection) {
-                if (dashboard || viewerFiles), subscriptions[request]?.connection == connection {
+                if (dashboard || viewerFiles || dashboardActions), subscriptions[request]?.connection == connection {
                     if let binding = rustViewerBinding, binding.subscription == request { clearRustViewer(binding) }
                     subscriptions.removeValue(forKey: request)
                     finishWaiting(request, failure: .cancelled)
-                } else if (dashboard || viewerFiles), let subscription = waiters.first(where: {
+                } else if (dashboard || viewerFiles || dashboardActions), let subscription = waiters.first(where: {
                     $0.value.key == RequestKey(connection: connection, request: request)
                 })?.key {
                     finishWaiting(subscription, failure: .cancelled)
@@ -632,7 +657,7 @@ actor BackendXPCState {
             }
             return .acknowledged
         case .configure, .refresh, .subscribe, .next, .unsubscribe:
-            guard dashboard || viewerFiles else { return .failed(.unavailable) }
+            guard dashboard || viewerFiles || dashboardActions else { return .failed(.unavailable) }
             return await dispatchRustDashboardLifecycle(request, connection: connection)
         default:
             return .failed(.unavailable)

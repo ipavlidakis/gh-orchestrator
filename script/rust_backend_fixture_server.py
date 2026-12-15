@@ -7,6 +7,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import rust_backend_actions_fixture as actions
 import rust_backend_dashboard_fixture as dashboard
 import rust_backend_settings_fixture as settings
 import rust_backend_viewer_fixture as viewer
@@ -41,11 +42,14 @@ class FixtureServer(ThreadingHTTPServer):
         self.dashboard_gate = None
         settings.configure(self)
         viewer.configure(self)
+        actions.configure(self)
 
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        if viewer.handles(self.path):
+        if actions.handles(self.path):
+            actions.get(self, Gate)
+        elif viewer.handles(self.path):
             viewer.get(self, Gate)
         elif settings.handles(self.path):
             settings.get(self, Gate)
@@ -117,7 +121,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         body = self.rfile.read(int(length))
         if self.path == "/graphql":
-            if b"query PRViewer(" in body:
+            if b"headRefOid repository { viewerPermission }" in body:
+                actions.respond(self, body)
+            elif b"query PRViewer(" in body:
                 viewer.post(self, body)
             elif b"checkRuns(first: 100)" in body:
                 settings.post(self, body)
