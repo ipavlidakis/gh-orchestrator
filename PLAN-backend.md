@@ -922,10 +922,10 @@ Tuist generation and strict signature verification of the signed Debug app passe
 ### #104 Verify posting and confirming line comments offline
 
 - owner: `ipavlidakis-bot`
-- status: `in_progress`
+- status: `done`
 - base: `7b005e96ff9fe3b11f81f38c835d94808e0b99b0` / `aac6aedf5519325aef1d74b8937da6dcd9551083`.
 - scope: Require the issued diff path and revision and the same fresh node/base/head preflight as file viewed. Submit one `COMMENT` review on the expected head with the exact single-line or range coordinates. Require a typed `COMMENTED` review and its first typed comment. Preserve the command's uncertainty after a lost response. The separate scoped last-25 thread lookup verifies the original selection before applying the existing single known-draft match rule.
-- verification: Pin the preflight, single/same-side/cross-side requests, required response, explicit read and selection/author/body/age/known-ID matches. Cover wrong revision, stale lease and viewer, targeted invalidation, absent or multiple matches and one POST without replay. Run both Rust 1.91.1 frozen, offline core profiles with one job on the approved slot.
+- verification: Rust 1.91.1 debug and release each passed 306 core cases with `--frozen --offline --jobs 1` on `35153bcfd39d4358be71708036242505d6c6bbba` / `1236160830089ab188a0a1a0125a7b0d3b368d54`. All [six new cases](Packages/RustGitHubCore/tests/viewer_writes/line_comment.rs) and 57 viewer-write cases passed. The fixtures cover the shared diff preflight, exact single and range POSTs, typed COMMENTED result, targeted last-25 read, path and coordinate filters, repeated and missing matches, and stale viewer, revision and lease. Scoped formatting and whitespace passed. AI Butler run `other-3100259dc354515f` retains `viewer-line-comment-*` logs and request digests. The lane ran 20:36:48–20:37:55 UTC and was released process-clear at 20:38:11 UTC.
 - signed dependency: Retain the original diff revision in the signed pending attempt and reuse the existing line confirmation wire and draft behavior through both launch engines.
 
 ### #42 Centralize the in-process Swift session and request policy
