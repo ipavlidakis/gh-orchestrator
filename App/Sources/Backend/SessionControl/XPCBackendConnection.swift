@@ -13,6 +13,11 @@ actor XPCBackendConnection: XPCBackendRequesting {
         let configurationID: UUID?
     }
 
+    private struct SessionSetup {
+        let id: UUID
+        let task: Task<Provisioned, Error>
+    }
+
     private struct ContextSetup {
         let id: UUID
         let peer: BackendXPCPeer
@@ -23,7 +28,7 @@ actor XPCBackendConnection: XPCBackendRequesting {
     private let broker: XPCSessionBroker
     private let makeChannel: BackendXPCClient.Factory
     private var provisioned: Provisioned?
-    private var setup: Task<Provisioned, Error>?
+    private var setup: SessionSetup?
     private var context: Context?
     private var contextSetup: ContextSetup?
     private var configuration: BackendXPCConfigurationChange?
@@ -58,7 +63,7 @@ actor XPCBackendConnection: XPCBackendRequesting {
     }
 
     deinit {
-        setup?.cancel()
+        setup?.task.cancel()
         contextSetup?.task.cancel()
     }
 
@@ -204,33 +209,58 @@ actor XPCBackendConnection: XPCBackendRequesting {
     /// Retire the physical connection. The next call must negotiate and provision again.
     func disconnect() async {
         let pending = setup
-        pending?.cancel()
+        pending?.task.cancel()
         contextSetup?.task.cancel()
         contextSetup = nil
-        await client.disconnect()
-        _ = await pending?.result
         provisioned = nil
         context = nil
+        await client.disconnect()
+        _ = await pending?.task.result
     }
 
     private func ready() async throws -> Provisioned {
+        try Task.checkCancellation()
         if let provisioned {
-            if (try? await broker.checkCurrent(provisioned.receipt)) != nil,
-               (try? await client.channel(for: provisioned.peer)) != nil,
-               self.provisioned?.peer == provisioned.peer {
-                return provisioned
+            let receiptIsCurrent = (try? await broker.checkCurrent(provisioned.receipt)) != nil
+            try Task.checkCancellation()
+            if receiptIsCurrent {
+                let peerIsCurrent = (try? await client.channel(for: provisioned.peer)) != nil
+                try Task.checkCancellation()
+                if peerIsCurrent, self.provisioned?.peer == provisioned.peer { return provisioned }
             }
             if self.provisioned?.peer == provisioned.peer { self.provisioned = nil }
         }
-        if let setup { return try await setup.value }
-        let setup = Task { [client, broker] in
+        let pending = setup ?? startSetup()
+        let result = await pending.task.result
+        try Task.checkCancellation()
+        let current = try result.get()
+        guard provisioned?.peer == current.peer else { throw BackendXPCFailure.disconnected }
+        return current
+    }
+
+    private func finishSetup(_ id: UUID, with current: Provisioned?) throws {
+        guard setup?.id == id else { throw BackendXPCFailure.disconnected }
+        if current != nil { try Task.checkCancellation() }
+        provisioned = current
+        setup = nil
+    }
+
+    private func startSetup() -> SessionSetup {
+        let id = UUID()
+        let task = Task { [weak self, client, broker] in
+            var acceptedChannel: (any BackendXPCChannel)?
             do {
-                // An account change retires the broker's channel synchronously, before the
-                // asynchronous transport callback necessarily clears its cached peer.
+                try Task.checkCancellation()
+                // The old broker lease can end before the transport loss callback clears its peer.
                 await client.disconnect()
+                try Task.checkCancellation()
                 let attempt = try await broker.beginConnection()
+                try Task.checkCancellation()
                 let peer = try await client.ready()
-                guard let channel = try await client.channel(for: peer) as? BackendXPCMachConnection else {
+                let accepted = try await client.channel(for: peer)
+                acceptedChannel = accepted
+                try Task.checkCancellation()
+                guard let channel = accepted as? BackendXPCMachConnection else {
                     throw BackendXPCFailure.invalidMessage
                 }
 #if BACKEND_NATIVE_PROBE
@@ -246,18 +276,22 @@ actor XPCBackendConnection: XPCBackendRequesting {
                 guard let receipt = try await broker.provision(on: privateControl, for: attempt) else {
                     throw BackendXPCFailure.signedOut
                 }
-                return Provisioned(peer: peer, receipt: receipt)
+                try await broker.checkCurrent(receipt)
+                guard let self else { throw BackendXPCFailure.disconnected }
+                let current = Provisioned(peer: peer, receipt: receipt)
+                // Publish before any waiter resumes, even when the caller that started setup is gone.
+                try await self.finishSetup(id, with: current)
+                return current
             } catch {
-                await client.disconnect()
+                // Invalidate only the physical channel this setup negotiated.
+                acceptedChannel?.invalidate()
+                try? await self?.finishSetup(id, with: nil)
                 throw error
             }
         }
-        self.setup = setup
-        defer { self.setup = nil }
-        let current = try await setup.value
-        try await broker.checkCurrent(current.receipt)
-        provisioned = current
-        return current
+        let pending = SessionSetup(id: id, task: task)
+        setup = pending
+        return pending
     }
 
 #if BACKEND_NATIVE_PROBE

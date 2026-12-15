@@ -77,28 +77,36 @@ final class BackendXPCFixtureListener: NSObject, NSXPCListenerDelegate, @uncheck
     private let requirement: String
     private let installsSession: Bool
     private let versions: BackendXPCVersionRange
+    private let accept: @Sendable (@escaping @Sendable () -> Void) -> Bool
     var endpoint: NSXPCListenerEndpoint { listener.endpoint }
 
     init(
-        state: BackendXPCState, requirement: String, installsSession: Bool = false, versions: BackendXPCVersionRange = .current
+        state: BackendXPCState, requirement: String, installsSession: Bool = false,
+        versions: BackendXPCVersionRange = .current,
+        accept: @escaping @Sendable (@escaping @Sendable () -> Void) -> Bool = { resume in
+            resume()
+            return true
+        }
     ) {
         self.state = state
         self.requirement = requirement
         self.installsSession = installsSession
         self.versions = versions
+        self.accept = accept
         super.init()
         listener.delegate = self
         listener.resume()
     }
 
     func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
-        if installsSession {
-            BackendXPCEndpoint(state: state, versions: versions).install(on: connection, requirement: requirement)
-        } else {
-            BackendXPCExport(session: BackendXPCServiceConnection(state: state, versions: versions))
-                .install(on: connection, requirement: requirement)
+        accept { [state, installsSession, versions, requirement] in
+            if installsSession {
+                BackendXPCEndpoint(state: state, versions: versions).install(on: connection, requirement: requirement)
+            } else {
+                BackendXPCExport(session: BackendXPCServiceConnection(state: state, versions: versions))
+                    .install(on: connection, requirement: requirement)
+            }
         }
-        return true
     }
 
     func invalidate() { listener.invalidate() }
