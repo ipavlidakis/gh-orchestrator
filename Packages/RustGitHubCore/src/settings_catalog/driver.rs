@@ -6,8 +6,8 @@ use super::{
     CatalogRequestId, CatalogResult, Repository, SettingsCatalog,
 };
 use crate::reads::{
-    Clock, Completion, CredentialScope, Origin, Partition, ReadCoordinator, ReadError, ReadRequest,
-    ReadScope, SessionIdentity, Subscription, Transport,
+    Clock, Completion, Origin, Partition, ReadCoordinator, ReadError, ReadRequest, ReadScope,
+    SessionIdentity, Subscription, Transport,
 };
 use crate::settings_insights::jobs::{JobCache, JobLoader, JobRequest};
 use crate::settings_insights::runs::{InsightsReadError, RunLoader};
@@ -124,33 +124,23 @@ impl SettingsDriver {
     }
 
     /// Synchronize after a coordinator credential or generation change.
-    /// Supply the admitted installation while connected, the retained identity's
-    /// previous installation while detached, and `None` when retired or signed
-    /// out. A live scope requires the same lease. Equivalent reconnects retain
-    /// completed jobs and old logical operations retire with one terminal each.
+    /// The coordinator owns both the active scope and retained cache identity.
+    /// Equivalent reconnects retain completed jobs. Retired logical operations
+    /// each return a cancellation terminal.
     pub fn synchronize<C: Clock, T: Transport>(
         &mut self,
         reads: &mut ReadCoordinator<C, T>,
-        installation: Option<CredentialScope>,
-    ) -> Result<Vec<SettingsTerminal>, SettingsError> {
-        let session = installation.map(|installation| installation.session);
-        let next = match reads.scope(Partition::Authenticated) {
-            Some(scope) => {
-                let installation = installation
-                    .filter(|installation| Some(installation.lease) == scope.lease())
-                    .ok_or(SettingsError::ScopeMismatch)?;
-                Some(Authenticated {
-                    scope,
-                    session: installation.session,
-                })
-            }
-            None => None,
-        };
+    ) -> Vec<SettingsTerminal> {
+        let session = reads.retained_authenticated_identity();
+        let next = reads
+            .scope(Partition::Authenticated)
+            .zip(session)
+            .map(|(scope, session)| Authenticated { scope, session });
         if self.job_cache.as_ref().map(JobCache::session) != session {
             self.job_cache = session.map(JobCache::new);
         }
         if self.auth == next {
-            return Ok(Vec::new());
+            return Vec::new();
         }
         let ids: Vec<_> = self.operations.keys().copied().collect();
         let terminals = ids
@@ -159,7 +149,7 @@ impl SettingsDriver {
             .collect();
         self.auth = next;
         self.catalog.set_scope(next.map(|auth| auth.scope));
-        Ok(terminals)
+        terminals
     }
 
     /// Pin a logical operation to its caller's current authenticated scope.

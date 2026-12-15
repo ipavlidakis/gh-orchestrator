@@ -182,9 +182,7 @@ impl Fixture {
 
     fn install(&mut self, credentials: CredentialScope) -> Vec<SettingsTerminal> {
         self.reads.install_credentials(credentials).unwrap();
-        self.driver
-            .synchronize(&mut self.reads, Some(credentials))
-            .unwrap()
+        self.driver.synchronize(&mut self.reads)
     }
 
     fn scope(&self) -> ReadScope {
@@ -431,13 +429,7 @@ fn insights_observes_graphql_then_rest_and_reuses_jobs_only_for_equivalent_crede
 
     let prior = installation(1, 1);
     assert!(fixture.reads.detach_credentials(prior).is_empty());
-    assert!(
-        fixture
-            .driver
-            .synchronize(&mut fixture.reads, Some(prior))
-            .unwrap()
-            .is_empty()
-    );
+    assert!(fixture.driver.synchronize(&mut fixture.reads).is_empty());
     assert!(fixture.install(installation(1, 2)).is_empty());
     let equivalent = fixture.scope();
     let selection = fixture.start(insights(Some("BUILD")));
@@ -448,19 +440,71 @@ fn insights_observes_graphql_then_rest_and_reuses_jobs_only_for_equivalent_crede
     );
     assert_eq!(fixture.attempts(), 4);
 
-    assert!(fixture.install(installation(2, 3)).is_empty());
+    // Install a new identity while the first account is active and cached.
+    // Settings must derive the identity paired with this new lease internally.
+    let new_account = installation(2, 3);
+    assert!(fixture.install(new_account).is_empty());
     let replacement = fixture.scope();
-    fixture.start(insights(Some("build")));
+    let selection = fixture.start(insights(Some("build")));
     let runs = fixture.wire(4, replacement, "GET", RUN_QUERY, "listWorkflowRuns");
     assert!(fixture.reply(runs, RUNS).is_none());
-    fixture.wire(
+    let checks = fixture.wire(
         5,
         replacement,
         "POST",
         "/api/graphql",
         "batchWorkflowRunChecks",
     );
-    assert_eq!(fixture.attempts(), 6);
+    assert!(fixture.reply(checks, CHECKS).is_none());
+    let jobs = fixture.wire(
+        6,
+        replacement,
+        "GET",
+        "/api/v3/repos/Orbit/App/actions/runs/3/jobs?per_page=100&page=1",
+        "listWorkflowRunJobs",
+    );
+    let terminal = fixture.reply(jobs, br#"{"jobs":[]}"#).unwrap();
+    let fresh = report(terminal, selection, replacement);
+    assert_eq!(fresh.summary.total_count(), 1);
+    assert_eq!(fresh.summary.failure_count, 0);
+
+    // Retirement after a detach drops the retained identity even though the
+    // active scope is already absent. A fresh identity must fetch both sources.
+    assert!(fixture.reads.detach_credentials(new_account).is_empty());
+    assert!(fixture.driver.synchronize(&mut fixture.reads).is_empty());
+    assert!(
+        fixture
+            .reads
+            .retire_credentials(new_account.session)
+            .is_empty()
+    );
+    assert!(fixture.driver.synchronize(&mut fixture.reads).is_empty());
+    assert_eq!(
+        fixture.driver.queue(replacement, insights(Some("build"))),
+        Err(SettingsError::Unauthenticated)
+    );
+    assert_eq!(fixture.attempts(), 7);
+
+    assert!(fixture.install(installation(3, 4)).is_empty());
+    let fresh_scope = fixture.scope();
+    fixture.start(insights(Some("build")));
+    let runs = fixture.wire(7, fresh_scope, "GET", RUN_QUERY, "listWorkflowRuns");
+    assert!(fixture.reply(runs, RUNS).is_none());
+    let checks = fixture.wire(
+        8,
+        fresh_scope,
+        "POST",
+        "/api/graphql",
+        "batchWorkflowRunChecks",
+    );
+    assert!(fixture.reply(checks, CHECKS).is_none());
+    fixture.wire(
+        9,
+        fresh_scope,
+        "GET",
+        "/api/v3/repos/Orbit/App/actions/runs/3/jobs?per_page=100&page=1",
+        "listWorkflowRunJobs",
+    );
 }
 
 #[test]

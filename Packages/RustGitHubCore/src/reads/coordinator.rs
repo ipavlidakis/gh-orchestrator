@@ -129,6 +129,11 @@ impl<C: Clock, T: Transport> ReadCoordinator<C, T> {
         self.scope(scope.partition) == Some(scope)
     }
 
+    /// Cache identity of the authenticated session, including while detached.
+    pub(crate) fn retained_authenticated_identity(&self) -> Option<SessionIdentity> {
+        self.session.retained_identity()
+    }
+
     /// Installs a host-admitted credential after provisioning succeeds.
     /// The host admits installations in connection order and issues fresh
     /// leases. An equivalent session can reuse its cached bodies and throttle state.
