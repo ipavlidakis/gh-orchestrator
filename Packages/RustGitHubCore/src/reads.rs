@@ -37,6 +37,15 @@ pub struct CredentialScope {
     pub lease: LeaseId,
 }
 
+/// An installation the coordinator cannot activate.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum InstallationError {
+    /// The detached lease can no longer admit work.
+    DetachedLease,
+    /// The host must provision a fresh session identity after rejection.
+    RejectedSession,
+}
+
 /// A scope pinned by a workflow. Use it with its issuing coordinator.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ReadScope {

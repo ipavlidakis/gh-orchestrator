@@ -61,7 +61,7 @@ impl Harness {
         let mut core = ReadCoordinator::new(
             FakeClock(Rc::clone(&time)), FakeTransport(Rc::clone(&traffic)), policy,
         );
-        assert!(core.set_credentials(Some(credentials(1, 1))).is_empty());
+        assert!(core.install_credentials(credentials(1, 1)).unwrap().is_empty());
         Self { core, time, traffic }
     }
 
@@ -355,7 +355,7 @@ fn reconnect_retires_old_leases_but_reuses_validators_and_replacement_drops_them
     let old = fixture.auth(rest("/user"));
     let old_scope = fixture.scope(Partition::Authenticated);
 
-    let retired = fixture.core.set_credentials(Some(credentials(1, 2)));
+    let retired = fixture.core.install_credentials(credentials(1, 2)).unwrap();
     expect_one(&retired, old, Err(ReadError::Cancelled));
     assert_eq!(retired[0].scope, old_scope);
     assert!(!fixture.core.is_current(old_scope));
@@ -368,7 +368,7 @@ fn reconnect_retires_old_leases_but_reuses_validators_and_replacement_drops_them
 
     let held = fixture.auth(rest("/user"));
     expect_one(
-        &fixture.core.set_credentials(Some(credentials(2, 3))),
+        &fixture.core.install_credentials(credentials(2, 3)).unwrap(),
         held,
         Err(ReadError::Cancelled),
     );
@@ -384,6 +384,110 @@ fn reconnect_retires_old_leases_but_reuses_validators_and_replacement_drops_them
     let still_public = fixture.subscribe(Partition::Anonymous, rest("/user"));
     assert_eq!(fixture.sent(6).validator, Some(Validator::Etag("public".to_owned())));
     expect_one(&fixture.reply(6, response(304, b"")), still_public, Ok(b"public"));
+}
+
+#[test]
+fn detach_fences_old_scope_through_the_gap_and_preserves_same_account_revalidation() {
+    // BackendXPCState.detach invalidates the physical peer while retaining the account.
+    let mut fixture = Harness::new(ReadPolicy::STANDARD);
+    fixture.seed("/user", b"account", "stable");
+    let old = credentials(1, 1);
+    let old_scope = fixture.scope(Partition::Authenticated);
+    let gap_reply = fixture.auth(rest("/user"));
+    let late_reply = fixture.auth(rest("/other"));
+    let anonymous = fixture.subscribe(Partition::Anonymous, rest("/public"));
+
+    let retired = fixture.core.detach_credentials(old);
+    assert_eq!(retired.len(), 2);
+    expect_one(&retired[..1], gap_reply, Err(ReadError::Cancelled));
+    expect_one(&retired[1..], late_reply, Err(ReadError::Cancelled));
+    assert_eq!(fixture.traffic.borrow().cancels, [fixture.sent(1).attempt, fixture.sent(2).attempt]);
+    assert_eq!(fixture.core.scope(Partition::Authenticated), None);
+    assert!(!fixture.core.is_current(old_scope));
+    assert_eq!(fixture.core.subscribe(old_scope, rest("/user")), Err(ReadError::Cancelled));
+    assert!(matches!(fixture.core.install_credentials(old), Err(InstallationError::DetachedLease)));
+    assert!(fixture.reply(1, response(304, b"")).is_empty());
+    assert!(fixture.core.reject_credentials(old).is_empty());
+    assert_eq!(fixture.sends(), 4);
+
+    let current = credentials(1, 2);
+    fixture.core.install_credentials(current).unwrap();
+    let fresh = fixture.auth(rest("/user"));
+    assert_eq!(fixture.sent(4).scope.lease(), Some(current.lease));
+    assert_eq!(fixture.sent(4).validator, Some(Validator::Etag("stable".to_owned())));
+    assert!(fixture.core.detach_credentials(old).is_empty());
+    assert!(fixture.core.reject_credentials(old).is_empty());
+    assert!(fixture.reply(2, response(401, b"old peer")).is_empty());
+    expect_one(&fixture.reply(4, response(304, b"")), fresh, Ok(b"account"));
+    expect_one(&fixture.reply(3, response(200, b"public")), anonymous, Ok(b"public"));
+
+    // A read invalidation changes its generation, while physical detach still applies.
+    fixture.core.invalidate_partition(Partition::Authenticated);
+    let held = fixture.auth(rest("/user"));
+    expect_one(&fixture.core.detach_credentials(current), held, Err(ReadError::Cancelled));
+}
+
+#[test]
+fn detach_preserves_throttle_eligibility_and_sign_out_retires_detached_account_state() {
+    let mut fixture = Harness::new(ReadPolicy::STANDARD);
+    fixture.seed("/user", b"account", "stable");
+    let old_scope = fixture.scope(Partition::Authenticated);
+    let read = fixture.auth(rest("/throttle"));
+    let limit = throttled(429, LimitKind::Secondary, 60);
+    let expected = ReadError::RateLimited(limit.rate_limit.clone().unwrap());
+    expect_one(&fixture.reply(1, limit), read, Err(expected.clone()));
+    fixture.core.detach_credentials(credentials(1, 1));
+    fixture.now(58);
+    assert_eq!(fixture.core.subscribe(old_scope, rest("/user")), Err(ReadError::Cancelled));
+    fixture.core.install_credentials(credentials(1, 2)).unwrap();
+    let current = fixture.scope(Partition::Authenticated);
+    fixture.now(59);
+    assert_eq!(fixture.core.subscribe(current, graphql()), Err(expected));
+    assert_eq!(fixture.sends(), 2);
+    fixture.now(60);
+    let read = fixture.auth(rest("/user"));
+    assert_eq!(fixture.sent(2).validator, Some(Validator::Etag("stable".to_owned())));
+    expect_one(&fixture.reply(2, response(304, b"")), read, Ok(b"account"));
+
+    fixture.auth(rest("/throttle"));
+    fixture.reply(3, throttled(429, LimitKind::Secondary, 120));
+    fixture.core.detach_credentials(credentials(1, 2));
+    fixture.core.retire_credentials(SessionIdentity(1));
+    fixture.core.install_credentials(credentials(2, 3)).unwrap();
+    let read = fixture.auth(rest("/user"));
+    assert_eq!(fixture.sent(4).validator, None);
+    expect_one(&fixture.reply(4, response(200, b"new")), read, Ok(b"new"));
+}
+
+#[test]
+fn rejection_of_current_installation_retires_account_and_requires_new_identity() {
+    // BackendXPCState.reject checks both credential object and account generation.
+    let mut fixture = Harness::new(ReadPolicy::STANDARD);
+    fixture.seed("/user", b"retired", "retired");
+    let old = credentials(1, 1);
+    fixture.core.detach_credentials(old);
+    let active = credentials(1, 2);
+    fixture.core.install_credentials(active).unwrap();
+    let unauthorized = fixture.auth(rest("/rejected"));
+    let held = fixture.auth(rest("/user"));
+    expect_one(
+        &fixture.reply(1, response(401, b"revoked")),
+        unauthorized,
+        Err(ReadError::HttpStatus(401)),
+    );
+    assert!(fixture.core.reject_credentials(old).is_empty());
+    assert!(fixture.core.is_current(fixture.scope(Partition::Authenticated)));
+    expect_one(&fixture.core.reject_credentials(active), held, Err(ReadError::Cancelled));
+    assert_eq!(fixture.core.scope(Partition::Authenticated), None);
+    assert!(matches!(
+        fixture.core.install_credentials(credentials(1, 3)),
+        Err(InstallationError::RejectedSession),
+    ));
+    fixture.core.install_credentials(credentials(2, 4)).unwrap();
+    let read = fixture.auth(rest("/user"));
+    assert_eq!(fixture.sent(3).validator, None);
+    assert!(fixture.reply(2, response(304, b"")).is_empty());
+    expect_one(&fixture.reply(3, response(200, b"replacement")), read, Ok(b"replacement"));
 }
 
 #[test]
@@ -450,14 +554,14 @@ fn secondary_throttle_spans_read_kinds_and_survives_reconnect_only() {
     expect_one(&fixture.reply(0, limit), subscriber, Err(expected.clone()));
     assert_eq!(fixture.core.subscribe(auth, rest("/user")), Err(expected.clone()));
     fixture.core.invalidate_partition(Partition::Authenticated);
-    fixture.core.set_credentials(Some(credentials(1, 2)));
+    fixture.core.install_credentials(credentials(1, 2)).unwrap();
     assert_eq!(
         fixture.core.subscribe(fixture.scope(Partition::Authenticated), rest("/user")),
         Err(expected),
     );
     assert_eq!(fixture.sends(), 1);
     fixture.subscribe(Partition::Anonymous, rest("/user"));
-    fixture.core.set_credentials(Some(credentials(2, 3)));
+    fixture.core.install_credentials(credentials(2, 3)).unwrap();
     fixture.auth(rest("/user"));
     assert_eq!(fixture.sends(), 3);
 }
@@ -513,7 +617,7 @@ fn cancellation_and_replacement_prevent_pending_retry_sends() {
     let subscriber = fixture.auth(rest("/user"));
     fixture.reply(1, throttled(429, LimitKind::Primary, 2));
     expect_one(
-        &fixture.core.set_credentials(Some(credentials(2, 2))),
+        &fixture.core.install_credentials(credentials(2, 2)).unwrap(),
         subscriber,
         Err(ReadError::Cancelled),
     );

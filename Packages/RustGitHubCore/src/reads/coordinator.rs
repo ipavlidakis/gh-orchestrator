@@ -1,8 +1,9 @@
 use super::cache::{Cache, Entry, Key};
 use super::throttle::Throttles;
 use super::{
-    AttemptId, Clock, Completion, CredentialScope, Partition, ReadError, ReadKind, ReadPolicy,
-    ReadRequest, ReadScope, Response, SessionIdentity, Subscription, Transport, TransportFailure,
+    AttemptId, Clock, Completion, CredentialScope, InstallationError, Partition, ReadError,
+    ReadKind, ReadPolicy, ReadRequest, ReadScope, Response, SessionIdentity, Subscription, Transport,
+    TransportFailure,
 };
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
@@ -11,6 +12,30 @@ use std::time::Duration;
 enum FlightState {
     Sending(AttemptId),
     Waiting(Duration),
+}
+
+#[derive(Clone, Copy)]
+enum Session {
+    SignedOut,
+    Active(CredentialScope),
+    Detached(CredentialScope),
+    Rejected(SessionIdentity),
+}
+
+impl Session {
+    fn active(self) -> Option<CredentialScope> {
+        match self {
+            Self::Active(installation) => Some(installation),
+            _ => None,
+        }
+    }
+
+    fn retained_identity(self) -> Option<SessionIdentity> {
+        match self {
+            Self::Active(installation) | Self::Detached(installation) => Some(installation.session),
+            _ => None,
+        }
+    }
 }
 
 struct Flight {
@@ -58,7 +83,7 @@ pub struct ReadCoordinator<C, T> {
     policy: ReadPolicy,
     cache: Cache,
     throttles: Throttles,
-    credentials: Option<CredentialScope>,
+    session: Session,
     authenticated_generation: u64,
     anonymous_generation: u64,
     next_id: u64,
@@ -75,7 +100,7 @@ impl<C: Clock, T: Transport> ReadCoordinator<C, T> {
             policy,
             cache: Cache::new(policy),
             throttles: Throttles::default(),
-            credentials: None,
+            session: Session::SignedOut,
             authenticated_generation: 0,
             anonymous_generation: 0,
             next_id: 0,
@@ -84,11 +109,11 @@ impl<C: Clock, T: Transport> ReadCoordinator<C, T> {
         }
     }
 
-    /// Returns the active scope. The authenticated scope is absent when signed out.
+    /// Returns the active scope. Authentication requires a live installation.
     pub fn scope(&self, partition: Partition) -> Option<ReadScope> {
         let (generation, lease) = match partition {
             Partition::Authenticated => {
-                (self.authenticated_generation, Some(self.credentials?.lease))
+                (self.authenticated_generation, Some(self.session.active()?.lease))
             }
             Partition::Anonymous => (self.anonymous_generation, None),
         };
@@ -104,31 +129,63 @@ impl<C: Clock, T: Transport> ReadCoordinator<C, T> {
         self.scope(scope.partition) == Some(scope)
     }
 
-    /// Installs the active credential after provisioning succeeds. Reconnects
-    /// with the same cache identity reuse cached bodies and throttle state.
-    /// Returns cancellation completions for work retired by the change.
-    pub fn set_credentials(&mut self, credentials: Option<CredentialScope>) -> Vec<Completion> {
-        let previous = self.credentials;
-        if previous == credentials {
-            return Vec::new();
+    /// Installs a host-admitted credential after provisioning succeeds.
+    /// The host admits installations in connection order and issues fresh
+    /// leases. An equivalent session can reuse its cached bodies and throttle state.
+    pub fn install_credentials(
+        &mut self,
+        installation: CredentialScope,
+    ) -> Result<Vec<Completion>, InstallationError> {
+        match self.session {
+            Session::Active(current) if current == installation => return Ok(Vec::new()),
+            Session::Detached(previous) if previous == installation => {
+                return Err(InstallationError::DetachedLease);
+            }
+            Session::Rejected(session) if session == installation.session => {
+                return Err(InstallationError::RejectedSession);
+            }
+            _ => {}
         }
-        self.credentials = credentials;
-        if previous.map(|value| value.session) == credentials.map(|value| value.session) {
-            return self.cancel_matching(|key| key.partition == Partition::Authenticated);
+        let reused = self.session.retained_identity() == Some(installation.session);
+        self.session = Session::Active(installation);
+        if reused {
+            return Ok(self.cancel_matching(|key| key.partition == Partition::Authenticated));
         }
-        self.throttles.retire_credentials();
-        self.invalidate_partition(Partition::Authenticated)
+        Ok(self.clear_authenticated())
     }
 
-    /// Signs out only if the expected session still owns the credentials.
-    pub fn retire_credentials(&mut self, expected: SessionIdentity) -> Vec<Completion> {
-        if self
-            .credentials
-            .is_some_and(|credentials| credentials.session == expected)
-        {
-            return self.set_credentials(None);
+    /// Disconnects the matching active installation and cancels its reads.
+    /// The account's validators and throttle state remain available to a fresh lease.
+    pub fn detach_credentials(&mut self, expected: CredentialScope) -> Vec<Completion> {
+        if self.session.active() != Some(expected) {
+            return Vec::new();
         }
-        Vec::new()
+        self.session = Session::Detached(expected);
+        self.cancel_matching(|key| key.partition == Partition::Authenticated)
+    }
+
+    /// Applies a host-reported credential rejection only to its active installation.
+    /// A rejected session cannot reconnect with a fresh lease under the same identity.
+    pub fn reject_credentials(&mut self, expected: CredentialScope) -> Vec<Completion> {
+        if self.session.active() != Some(expected) {
+            return Vec::new();
+        }
+        self.session = Session::Rejected(expected.session);
+        self.clear_authenticated()
+    }
+
+    /// Signs out the matching account, including during a detached interval.
+    pub fn retire_credentials(&mut self, expected: SessionIdentity) -> Vec<Completion> {
+        if self.session.retained_identity() != Some(expected) {
+            return Vec::new();
+        }
+        self.session = Session::SignedOut;
+        self.clear_authenticated()
+    }
+
+    fn clear_authenticated(&mut self) -> Vec<Completion> {
+        self.throttles.retire_credentials();
+        self.invalidate_partition(Partition::Authenticated)
     }
 
     /// Advances a partition's generation, discarding validators and in-flight work.

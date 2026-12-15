@@ -7,10 +7,16 @@ the dashboard pilot and has no Cargo dependencies.
 ## Driver contract
 
 - Serialize operations through one `ReadCoordinator` per backend instance.
-  Pin its `ReadScope` for a compound workflow. Install credential scope after
-  provisioning succeeds. Reconnects with equivalent credentials retain the
-  session identity and renew the lease. A credential replacement uses a new
-  session identity. Generate both identifiers independently of credentials.
+  Install host-admitted credentials in connection order after provisioning
+  succeeds. A `CredentialScope` names that physical installation. Pin a
+  `ReadScope` separately for a compound workflow.
+- Detach the matching installation on disconnect to cancel its work and suspend
+  authenticated admission. Reconnect with the retained session identity and a
+  fresh lease to reuse validators and throttle state. Reject a credential only
+  against the installation that received the failure. A current rejection,
+  explicit account retirement, or account replacement clears retained state.
+  Use a fresh session identity for new credentials and generate both identifiers
+  independently of credential material.
 - Pass credential-free feature inputs only. REST reads use GET and GraphQL
   queries use POST. The transport resolves authorization privately from the
   opaque lease and overrides the appropriate conditional header. It disables
