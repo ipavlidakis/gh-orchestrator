@@ -253,6 +253,17 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - evidence: AI Butler run `other-d731ee0f355c4c79` retains toolchain, build, signed round-trip, traffic and local package evidence. The local DMGs were signed with Developer ID for a size comparison before notarization. See the [fixture build instructions](XPC/RustDashboardFixture/README.md).
 - handoff: #30 should issue Swift-owned stamps from the pinned host read context for Rust-derived rows, preserving the lease checks before publication and avoiding a second listing or a second HTTP coordinator.
 
+### #94 Implement the first offline Rust read coordinator slice
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- reference: `7ad5ed264521433ec56fb53d48477adb92a89db4`, tree `5cbf315c1af8acf9f66be82f5f7051dedf866c5a`
+- integration base: `73a366f496494350285e58099ac512a28b8f72a6`, tree `50e3d1351f68cb09d09f32c45c8c224dca2a42c1`
+- scope: An independent Rust library for scoped request identity, bounded conditional REST retention, coalescing, throttle admission and once-only recovery, subscriber cancellation, and credential retirement. The driver accepts typed response metadata and exposes wire attempts, outcomes, and retry deadlines for observation.
+- verification: All 16 deterministic Rust cases passed in debug and release on arm64 with Rust 1.91.1. All 21 selected Swift reference cases passed. Tests covered absent and stale 304s, permission eviction, no-HTTP deferral, subscriber cancellation, and validator reuse across reconnect followed by account replacement. Both standalone Rust test binaries report macOS 15.0 deployment and only system library linkage. Intel and macOS 15 coverage are binary inspection. AI Butler run `other-478b682ff8e4ce40` retains test, build and source evidence.
+- PR #108 review: Active installations and detached accounts have separate lifetimes. Detach and rejection check the physical credential scope independently of read generation. Detach preserves same-account validators and throttle deadlines, while explicit sign-out and current credential rejection retire account state. All 19 Rust cases passed in debug and release, and all 21 selected Swift reference cases passed on the updated main base `eb7956a0b9cd1bb110f8efbc2dc936181e37cdab`.
+- handoff: [#94](https://github.com/ipavlidakis/gh-orchestrator/issues/94) remains open for shared #95 replay and ownership evidence. The future Rust transport owns raw HTTP and GraphQL classification in full Rust mode. See the [driver contract](Packages/RustGitHubCore/README.md) and [full Rust backend plan](PLAN-rust-backend.md).
+
 ### #45 Move authenticated refresh scheduling and notification state into the Swift backend
 
 - status: `done`
