@@ -123,10 +123,16 @@ struct BundledRustViewerWriteFixtureTests {
         #expect(try await fixture.read(fileViewed, first, generation: generation) == .fileViewed(true))
         #expect(try await fixture.write(unmark, first, generation: generation) == .acknowledged)
         #expect(try await fixture.read(fileViewed, first, generation: generation) == .fileViewed(false))
-        guard case .delivery(.events(let invalidations)) = try await first.client.send(
+        let delivery = try await first.client.send(
             .next(subscription: scope.id, after: scope.checkpoint, wait: false), on: first.peer
-        ) else { throw BackendXPCFailure.invalidMessage }
-        #expect(invalidations.count == 2 && invalidations.allSatisfy { $0.update == .snapshot(.invalidation) })
+        )
+        let invalidation = try #require({
+            if case .delivery(.snapshot(let event)) = delivery { return event }
+            return nil
+        }())
+        #expect(invalidation.update == .snapshot(.invalidation))
+        #expect(invalidation.cursor.scope == scope.checkpoint.scope)
+        #expect(invalidation.cursor.revision == scope.checkpoint.revision + 2)
         #expect(try await fixture.trace().map(\.operation) == [
             "file-first", "file-next", "revision-moved", "revision", "mark", "file-next", "revision", "unmark", "file-next"
         ])
