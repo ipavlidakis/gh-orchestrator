@@ -666,6 +666,15 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - evidence: AI Butler run `other-690d8d8a81e6d0bd`, results `viewer-signed-1f9eba55484f-conversation`. The bridge archive SHA-256 is `32aae373d1e0a3753b6aff8734e7648bf80712a644185822c7abc1b9589dfea1`. The corrected signed run began 18:53:33 UTC and the Mini was clear at 18:54:27 UTC.
 - handoff: Signed file-viewed and comment reads need the expected diff revision, exact catalog cursor and file membership or verified comment type and parent, with typed edit version and permissions. The visible renderer still needs the signed late file and line marker. Issue #104 owns targeted confirmation and ambiguous-outcome readbacks with request identity and edit versions sufficient to avoid retrying a mutation with an unknown outcome.
 
+### #100 Show the selected line from a signed Rust patch
+
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
+- base: `af122c46ade2b2205647a8787982315ef273d5c8` (tree `27f768667e0b4c54e775ed2f2e13da82b509f9d0`)
+- scope: An opt-in variant of the signed Files fixture serves a 2,100-file catalog and its corresponding REST patch pages. The hosted app test uses the real signed Files peer, app adapter, diff model and bundled renderer. It navigates to a seeded LEFT review thread and checks the visible old 5,500, replacement new 5,500 and insertion new 5,501 markers with the renderer's viewport and hit-test rules. Pointer selection must preserve separate draft text and the confirmed diff revision without another HTTP read.
+- verification: The test pins the ordered catalog requests, REST targets and patch responses, and the separate matching revision check for each of the 21 patch pages. It holds page 21 before the renderer mounts and verifies zero additional requests after the page is fetched. Source validation precedes a separately scheduled signed arm64 run.
+- handoff: The hosted test serializes requests because signed Files currently admits one viewer request at a time while the normal app schedules catalog continuation and patches concurrently. This fixture covers rendering, selection and signed page traffic. Full runtime conformance still needs overlapping viewer reads, signed file-viewed and comment reads, and #104's write confirmation and readback scenarios.
+
 ### #81 Profile the first visible selected patch
 
 - owner: `ipavlidakis-bot`

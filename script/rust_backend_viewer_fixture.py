@@ -13,6 +13,7 @@ NEXT = (REQUESTS / "catalog-next.request.json").read_bytes()
 REVISION = (REQUESTS / "revision.request.json").read_bytes()
 PATCH_PATH = "/repos/fixture/project/pulls/1/files?per_page=100&page="
 REVISION_FIELDS = {"baseRefOid": "fixture-base", "headRefOid": "fixture-head", "id": "fixture-pr"}
+RENDERER_CURSOR_PREFIX = "renderer-files-"
 
 
 def configure(server):
@@ -35,9 +36,11 @@ def get(handler, gate_type):
         with server.lock:
             data = encode(server.viewer_trace)
         handler.reply(200, data)
-    elif target in ("/viewer/standard", "/viewer/late", "/viewer/moved-base"):
+    elif target in ("/viewer/standard", "/viewer/late", "/viewer/moved-base", "/viewer/selected-line"):
         with server.lock:
             server.viewer_mode = target.rsplit("/", 1)[1]
+            if server.viewer_mode == "selected-line":
+                server.viewer_gate = None
         handler.reply(204)
     elif target == "/viewer/hold":
         with server.lock:
@@ -56,10 +59,16 @@ def get(handler, gate_type):
 def post(handler, request):
     with handler.server.lock:
         mode = handler.server.viewer_mode
+    renderer_page = RENDERER_CATALOG_REQUESTS.get(request) if mode == "selected-line" else None
     if handler.headers.get("Authorization") != "Bearer fixture-token":
         reply(handler, "unauthorized", 401, b"", request)
     elif handler.headers.get("Content-Type") != "application/json" or handler.headers.get("Accept") != "application/json":
         reply(handler, "unexpected-headers", 400, b"", request)
+    elif renderer_page is not None:
+        start = (renderer_page - 1) * 100 + 1
+        end = renderer_page * 100
+        after = f"{RENDERER_CURSOR_PREFIX}{end}" if renderer_page < 21 else None
+        reply(handler, "catalog", 200, encode(catalog(2100, range(start, end + 1), after)), request)
     elif request == CATALOG:
         late = mode != "standard"
         payload = catalog(2100, [2100]) if late else catalog(101, range(1, 101), "catalog-next")
@@ -76,15 +85,15 @@ def post(handler, request):
 
 
 def patch(handler):
+    page = handler.path.removeprefix(PATCH_PATH)
     with handler.server.lock:
         mode = handler.server.viewer_mode
         gate = handler.server.viewer_gate
         if gate is not None:
-            if gate.claimed:
+            if gate.claimed or (mode == "selected-line" and page != "21"):
                 gate = None
             else:
                 gate.claimed = True
-    page = handler.path.removeprefix(PATCH_PATH)
     try:
         if gate is not None:
             gate.arrived.set()
@@ -93,6 +102,8 @@ def patch(handler):
             reply(handler, "unauthorized", 401, b"")
         elif handler.headers.get("Accept") != "application/json":
             reply(handler, "unexpected-headers", 400, b"")
+        elif mode == "selected-line" and page in RENDERER_PATCH_PAGES:
+            reply(handler, "patch", 200, selected_line_page(RENDERER_PATCH_PAGES[page]))
         elif mode == "standard" and page in ("1", "2"):
             numbers = range(1, 101) if page == "1" else [101]
             body = [{"filename": f"File{n}.swift", "sha": f"blob{n}", "patch": "@@ -1 +1 @@\n-old\n+new"} for n in numbers]
@@ -125,6 +136,29 @@ def envelope(fields):
 
 def encode(body):
     return json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":")).replace("/", r"\/").encode()
+
+
+def renderer_catalog_requests():
+    request = json.loads(CATALOG)
+    requests = {CATALOG: 1}
+    for page in range(2, 22):
+        request["variables"]["after"] = f"{RENDERER_CURSOR_PREFIX}{(page - 1) * 100}"
+        requests[encode(request)] = page
+    return requests
+
+
+RENDERER_CATALOG_REQUESTS = renderer_catalog_requests()
+RENDERER_PATCH_PAGES = {str(page): page for page in range(1, 22)}
+
+
+def selected_line_page(page):
+    start = (page - 1) * 100 + 1
+    rows = [{"filename": f"File{number}.swift", "sha": f"blob{number}"} for number in range(start, start + 100)]
+    if page == 21:
+        leading = "".join(f" line {number} of the selected fixture file\n" for number in range(1, 5500))
+        tail = (REQUESTS / "selected-tail.diff").read_text(encoding="utf-8")
+        rows[-1]["patch"] = f"@@ -1,5501 +1,5502 @@\n{leading}{tail}"
+    return encode(rows)
 
 
 def reply(handler, operation, status, body, request=b""):
