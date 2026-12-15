@@ -198,6 +198,7 @@ enum RustBackendSettingsCodec {
 final class RustBackendSettingsPlatform {
     var calendars: [UInt64: Calendar] = [:]
     var detailFields: Set<UInt64> = []
+    var dashboardDetailFields: Set<UInt64> = []
     private let fractional = ISO8601DateFormatter()
     private let wholeSeconds = ISO8601DateFormatter()
 
@@ -215,7 +216,8 @@ final class RustBackendSettingsPlatform {
         let host = Unmanaged<RustBackendSettingsPlatform>.fromOpaque(context).takeUnretainedValue()
         let calendar = host.calendars[token]
         let isDetailField = host.detailFields.contains(token) && [GH_SETTINGS_DATE, GH_SETTINGS_URL].contains(Int(tag))
-        guard calendar != nil || isDetailField, let first = copy(first), let second = copy(second) else { return 2 }
+        let isDashboardParts = tag == GH_DASHBOARD_URL_PARTS && host.dashboardDetailFields.contains(token)
+        guard calendar != nil || isDetailField || isDashboardParts, let first = copy(first), let second = copy(second) else { return 2 }
         if tag == GH_SETTINGS_DAY_START {
             var input = RustBackendSettingsCodec.Input(first)
             guard let calendar, first.count == 12, second.isEmpty, let date = try? input.date() else { return 2 }
@@ -229,6 +231,9 @@ final class RustBackendSettingsPlatform {
         case GH_SETTINGS_URL:
             guard let url = URL(string: text) else { return 1 }
             return write(url.absoluteString, to: output, capacity: capacity, result: result)
+        case GH_DASHBOARD_URL_PARTS where isDashboardParts:
+            guard let parts = RustBackendDashboardDetailsCodec.urlParts(text) else { return 1 }
+            return write(parts, to: output, capacity: capacity, result: result)
         case GH_SETTINGS_NAME_KEY:
             return write(text.lowercased().precomposedStringWithCanonicalMapping, to: output, capacity: capacity, result: result)
         case GH_SETTINGS_REPOSITORY_ORDER, GH_SETTINGS_DISPLAY_ORDER, GH_SETTINGS_JOB_EQUALITY:

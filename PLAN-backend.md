@@ -380,6 +380,15 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - proposed Swift ownership: A dedicated detail codec owns request/result mapping and permits only exact synthetic REST targets on the installed loopback endpoint. Shared connection/setup carries the opt-in flag and state dispatch admits the two dashboard operations and their cancellation. Preserve the completion checks against peer lease and configuration, and revalidate the retained row where Swift holds its snapshot. The shared server adds the existing isolated fixture module behind the synthetic test setup. Bridge and shared Swift routing start after #100's explicit handoff on a fresh merged pin. The separate signed tests preserve the current log and viewer capabilities and cover denial without the new companion.
 - #103 handoff: Reuse scoped dashboard or viewer authority, validated run and job identities, the attempt-specific listing and the generation/lease fences. Verify repository permission and run ID/head/attempt/status immediately before one POST, including completed current-attempt membership for individual jobs and the failed-run eligibility and retry window for failed-job reruns. The current reader's permission snapshot serves display. Its final REST operation uses the normal coordinator policy, so the write path and uncertain-reply path must explicitly use an uncached, validator-free current-run read. Bind the receipt to the command and original scope/selection. A proven upstream acceptance survives a lost XPC acknowledgement. With unknown upstream acceptance allow at most one readback, keep an unrelated attempt unconfirmed, and never replay the POST. On confirmed acceptance invalidate only matching check/run/job reads and the original PR Actions scope. Exercise denial, retired scope, normal acceptance, acknowledgement loss, upstream uncertainty, unrelated attempt and restart rollback in signed fixtures.
 
+### #101 Verify expanded dashboard details through the signed Rust helper
+
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
+- base: `af122c46ade2b2205647a8787982315ef273d5c8`, tree `27f768667e0b4c54e775ed2f2e13da82b509f9d0`
+- scope: An opt-in dashboard Actions fixture routes existing v2 expanded checks and unresolved-review reads through the Rust detail driver and the original dashboard catalog. Keep the synthetic ingress, bridge effect limits, and platform field conversions scoped to this capability.
+- verification: Verify the pinned #28 external and comment traffic, one enriched run/job/step, typed errors, zero eager activity, cancellation, and lease/reference retirement. Run the prior signed fixture controls separately.
+- handoff: #103 owns Actions reruns and lost-reply confirmation. #105 owns selectable runtime and full traced operation parity.
+
 ### #79 Profile the Rust dashboard projection offline
 
 - owner: `ipavlidakis-bot`

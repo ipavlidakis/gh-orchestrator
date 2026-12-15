@@ -4,12 +4,15 @@ enum BackendXPCCapability: String, Codable, Hashable, Sendable, CaseIterable {
     case scopedState, dashboard, pullRequests, actions, repositories, readTransfers, lifecycle
     case rustFixture, rustOAuthFixture, rustDashboardFixture, rustSettingsFixture, rustViewerFilesFixture, rustDashboardActionsFixture
     case rustViewerActionsFixture, rustActionsLogPreviewFixture, rustViewerConversationFixture
+    case rustDashboardDetailsFixture
 
     static let rustFixtures: Set<Self> = [
         .rustFixture, .rustOAuthFixture, .rustDashboardFixture, .rustSettingsFixture, .rustViewerFilesFixture,
         .rustDashboardActionsFixture, .rustViewerActionsFixture, .rustViewerConversationFixture
     ]
-    static let ordinary = Set(allCases).subtracting(rustFixtures).subtracting([.rustActionsLogPreviewFixture])
+    static let ordinary = Set(allCases).subtracting(rustFixtures).subtracting([
+        .rustActionsLogPreviewFixture, .rustDashboardDetailsFixture
+    ])
 }
 
 enum BackendXPCRustViewerFilesOperation: Codable, Sendable {

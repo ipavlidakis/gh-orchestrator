@@ -21,6 +21,9 @@ impl Bridge {
         if self.pending.iter().any(|work| matches!(work.work, PendingWork::Dashboard(_))) {
             return FULL;
         }
+        if self.details.as_ref().is_some_and(|details| details.owns_token(command.token)) {
+            return FULL;
+        }
         let mut input = Input(bytes);
         let Some(generation) = input.generation(scope.credential().session) else { return INVALID };
         let Some(category) = input.category() else { return INVALID };
@@ -102,7 +105,9 @@ impl Bridge {
         if self.wire.borrow().scope != Some(scope) || command.token == 0 {
             return STALE;
         }
-        if self.pending.len() >= MAX_PENDING || self.pending.iter().any(|p| p.token == command.token) {
+        if self.pending.len() >= MAX_PENDING || self.pending.iter().any(|p| p.token == command.token)
+            || self.details.as_ref().is_some_and(|details| details.owns_token(command.token))
+        {
             return FULL;
         }
         let mut input = Input(bytes);

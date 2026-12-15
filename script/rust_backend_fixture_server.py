@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import rust_backend_actions_fixture as actions
 import rust_backend_actions_log_fixture as actions_log
 import rust_backend_dashboard_fixture as dashboard
+import rust_backend_dashboard_details_fixture as dashboard_details
 import rust_backend_settings_fixture as settings
 import rust_backend_viewer_fixture as viewer
 import rust_backend_viewer_actions_fixture as viewer_actions
@@ -47,12 +48,15 @@ class FixtureServer(ThreadingHTTPServer):
         viewer.configure(self)
         actions.configure(self)
         actions_log.configure(self)
+        dashboard_details.configure(self)
         viewer_actions.configure(self)
         viewer_conversation.configure(self)
 
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
+        if dashboard_details.control(self, Gate) or dashboard_details.respond(self, b""):
+            return
         if actions_log.handles(self.path):
             actions_log.get(self, Gate)
         elif self.path == viewer_actions.TRACE:
@@ -133,6 +137,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         body = self.rfile.read(int(length))
         if self.path == "/graphql":
+            if dashboard_details.respond(self, body):
+                return
             if b"headRefOid repository { viewerPermission }" in body:
                 actions.respond(self, body)
             elif b"headRefOid commits(last: 1) { totalCount nodes { commit { statusCheckRollup {" in body:

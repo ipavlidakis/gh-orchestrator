@@ -74,6 +74,10 @@ impl Bridge {
         if actions.work.is_some()
             || self.pending.len() >= MAX_PENDING
             || self.pending.iter().any(|work| work.token == command.token)
+            || self
+                .details
+                .as_ref()
+                .is_some_and(|details| details.owns_token(command.token))
         {
             return FULL;
         }

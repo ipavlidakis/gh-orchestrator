@@ -5,7 +5,9 @@ synthetic wire data only. GETs in the first checks phase may arrive in either
 order. A later phase must wait for the preceding phase to finish.
 """
 
+import hashlib
 import json
+import sys
 from dataclasses import dataclass, replace
 
 from rust_backend_dashboard_fixture import ROOT, TRAFFIC, fixture_bytes
@@ -16,6 +18,7 @@ GOLDENS = ROOT / "Packages/RustGitHubCore/tests/fixtures/dashboard_details"
 COMMIT = "/repos/elsewhere/library/commits/" + "b" * 40
 API = "/repos/elsewhere/library/actions/runs"
 RUN_URL = "https://github.com/elsewhere/library/actions/runs/99"
+CONTROL = "/dashboard-details-fixture/"
 
 
 @dataclass(frozen=True)
@@ -92,6 +95,78 @@ def match(mode, method, target, headers, body):
             if (exchange.method, exchange.target, exchange.request) == (method, target, body):
                 return exchange
     return None
+
+
+def configure(server):
+    server.dashboard_details_mode = None
+    server.dashboard_details_trace = []
+    server.dashboard_details_gate = None
+
+
+def control(handler, gate_type):
+    if not handler.path.startswith(CONTROL):
+        return False
+    server = handler.server
+    action = handler.path.removeprefix(CONTROL)
+    if action == "trace":
+        with server.lock:
+            data = json_bytes(server.dashboard_details_trace)
+        handler.reply(200, data)
+    elif action == "hold-comments":
+        with server.lock:
+            server.dashboard_details_mode = "comments"
+            server.dashboard_details_gate = gate_type()
+        handler.reply(204)
+    elif action in CASES:
+        with server.lock:
+            server.dashboard_details_mode = action
+        handler.reply(204)
+    elif action in ("arrived", "release") and server.dashboard_details_gate is not None:
+        gate = server.dashboard_details_gate
+        if action == "release":
+            gate.released.set()
+        event = gate.arrived if action == "arrived" else gate.finished
+        handler.reply(204 if event.wait(10) else 408)
+    else:
+        handler.reply(404)
+    return True
+
+
+def respond(handler, body):
+    server = handler.server
+    with server.lock:
+        mode = server.dashboard_details_mode
+        if mode is None:
+            return False
+        if handler.command == "POST":
+            if handler.path != "/graphql" or body not in (CONFIRM.request, COMMENTS.request):
+                return False
+        elif not handler.path.startswith((COMMIT + "/", API)):
+            return False
+        exchange = match(mode, handler.command, handler.path, handler.headers, body)
+        gate = server.dashboard_details_gate
+        if exchange is None or exchange.operation != COMMENTS.operation or gate is None or gate.claimed:
+            gate = None
+        else:
+            gate.claimed = True
+        status = exchange.status if exchange else 400
+        response = exchange.response if exchange else b"{}"
+        observation = {
+            "operation": exchange.operation if exchange else "invalid",
+            "method": handler.command, "status": status, "bytes": len(response),
+            "requestSHA256": hashlib.sha256(body).hexdigest(),
+        }
+        server.dashboard_details_trace.append(observation)
+    print(json.dumps(observation), file=sys.stderr, flush=True)
+    if gate is not None:
+        gate.arrived.set()
+        gate.released.wait(10)
+    try:
+        handler.reply(status, response)
+    finally:
+        if gate is not None:
+            gate.finished.set()
+    return True
 
 
 def validate():
