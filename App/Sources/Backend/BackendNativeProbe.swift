@@ -170,6 +170,9 @@ final class BackendNativeProbe {
         case "firstPatch":
             try await firstPatch(in: viewer(in: controller))
             fields = ["files": 101]
+        case "firstPatchProfile":
+            try await firstPatchProfile(in: viewer(in: controller))
+            fields = ["files": 101]
         case "disconnect":
             fields = try await disconnect()
             BackendNativeProbeEvents.emit("useful", scenario: command, fields: fields)
@@ -231,6 +234,25 @@ final class BackendNativeProbe {
         }
         BackendNativeProbeEvents.emit("useful", scenario: "firstPatch")
         try await wait { !diff.loading && diff.files.count == 101 && diff.patches.count == 101 && diff.errors.isEmpty }
+    }
+
+    private func firstPatchProfile(in viewer: PRViewerWindowController) async throws {
+        let model = viewer.model
+        guard let diff = model.diffs, !model.showsDiffs, diff.patches.isEmpty else { throw Failure.missingView }
+        let probe = BackendFirstPatchProbe()
+        diff.firstPatchProbe = probe
+        defer { diff.firstPatchProbe = nil }
+        let selection = diff.selection
+        let draft = diff.commentDraft
+        model.showsDiffs = true
+        try await wait { probe.visiblePath != nil }
+        try await wait {
+            !diff.loading && diff.files.count == 101 && diff.patches.count == 101
+                && diff.errors.isEmpty && diff.renderErrors.isEmpty
+        }
+        guard diff.selectedPath == probe.visiblePath, diff.selection == selection, diff.commentDraft == draft else {
+            throw Failure.patchStateMismatch
+        }
     }
 
     private func dashboardDetail(_ command: String, controller: AppController) async throws {
@@ -318,7 +340,7 @@ final class BackendNativeProbe {
     }
 
     private enum Failure: String, Error {
-        case invalidInputs, invalidCommand, missingView, viewTimedOut, recoveryMismatch
+        case invalidInputs, invalidCommand, missingView, viewTimedOut, recoveryMismatch, patchStateMismatch
     }
 
     private final class Credentials: GitHubCredentialStore {

@@ -270,6 +270,13 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - PR #54 review: Both new gated fixtures failed on `fab7d51cf9c75c132264a65eda7b9d7739243d03` and passed with the correction. A completed viewed write survives staged catalog publication with one mutation and one targeted confirmation read. A reply for a retired base/head clears pending state without changing the replacement catalog or requesting its file page. All 29 focused macOS cases passed, and the 11 traffic scenarios matched the prior PR head and exact base. The same AI Butler run retains the `43-viewed-race-*` evidence.
 - handoff: Ready for milestone lead review. #44 owns the remaining concrete Actions client interfaces and the Actions and Settings migration.
 
+### #81 Profile the first visible selected patch
+
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
+- base: `1ddb1d3e4a38db076fc60fc6402a1b9b6ce783b5`
+- verification: Replay the retained #32 traces, then use the signed loopback probe and existing 101-file PR to time HTTP and IPC, Swift decode and publication, and WebKit through a visible line of the selected file. Check viewer parity and exact phase traffic. Compare matching runs if evidence warrants a viewer change.
+
 ### #42 Centralize the in-process Swift session and request policy
 
 - owner: `ipavlidakis-bot`

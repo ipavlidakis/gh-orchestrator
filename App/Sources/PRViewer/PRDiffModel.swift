@@ -61,6 +61,9 @@ final class PRDiffModel {
     @ObservationIgnored private var catalogCursors: [String: String?] = [:]
     @ObservationIgnored private var viewedConfirmedDuringCatalogLoad: Set<String> = []
     @ObservationIgnored var onLineComment: (@MainActor () -> Void)?
+#if BACKEND_NATIVE_PROBE
+    @ObservationIgnored var firstPatchProbe: BackendFirstPatchProbe?
+#endif
     @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var generation = UUID()
     var isWriting: Bool { !pending.isEmpty || postingComment }
@@ -140,7 +143,13 @@ final class PRDiffModel {
                 var refreshedFiles: [PRDiffFile] = [], refreshedCursors: [String: String?] = [:]
                 var replacesSameRevision = false
                 repeat {
+#if BACKEND_NATIVE_PROBE
+                    firstPatchProbe?.record("patchCatalogFetch", fields: ["first": cursor == nil])
+#endif
                     let page = try await service.diffSnapshot(address, after: cursor)
+#if BACKEND_NATIVE_PROBE
+                    firstPatchProbe?.record("patchCatalogReceived", fields: ["first": cursor == nil])
+#endif
                     try Task.checkCancellation()
                     guard generation == token else { return }
                     let isFirstPage = revision == nil
@@ -169,6 +178,9 @@ final class PRDiffModel {
                     } else {
                         for file in added { catalogCursors.updateValue(cursor, forKey: file.path) }
                         publishFiles(added, replacing: false)
+#if BACKEND_NATIVE_PROBE
+                        firstPatchProbe?.record("patchCatalogPublished", fields: ["files": files.count])
+#endif
                         if isFirstPage {
                             if total == 0 { nextPatchPage = nil }
                             loadMorePatches()
@@ -224,7 +236,13 @@ final class PRDiffModel {
             guard let self else { return }
             do {
                 while wantsPatches, let page = nextPatchPage {
+#if BACKEND_NATIVE_PROBE
+                    firstPatchProbe?.record("patchPageFetch", fields: ["page": page])
+#endif
                     let result = try await service.diffPatches(address, page: page, expected: expected)
+#if BACKEND_NATIVE_PROBE
+                    firstPatchProbe?.record("patchPageReceived", fields: ["page": page])
+#endif
                     try Task.checkCancellation()
                     guard generation == token else { return }
                     guard publishPatches(result) else {
@@ -233,6 +251,13 @@ final class PRDiffModel {
                     }
                     nextPatchPage = result.count == PRDiffPatch.pageSize && page * PRDiffPatch.pageSize < min(total, 3_000) ? page + 1 : nil
                     dataRevision += 1
+#if BACKEND_NATIVE_PROBE
+                    if let firstPatchProbe {
+                        firstPatchProbe.record("patchPagePublished", fields: [
+                            "page": page, "patches": patches.count, "selectedPatch": selectedPatch?.patch != nil
+                        ])
+                    }
+#endif
                 }
                 patchesLoading = false; tasks["Patches"] = nil
             } catch is PullRequestDiffRevisionChanged {

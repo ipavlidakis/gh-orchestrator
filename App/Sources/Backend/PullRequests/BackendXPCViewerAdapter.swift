@@ -142,7 +142,17 @@ struct BackendXPCViewerAdapter: PullRequestDetailLoading, PullRequestDiffLoading
             offset = chunk.nextOffset
         }
         try Task.checkCancellation()
-        return try BackendXPCCodec.decode([PRDiffPatch].self, from: bytes, limit: BackendXPCViewerPatchPage.maximumBytes)
+#if BACKEND_NATIVE_PROBE
+        let isProfiling = BackendNativeProbeEvents.isMeasuringFirstPatch
+        if isProfiling {
+            BackendNativeProbeEvents.emit("patchPageDecode", fields: ["page": page.number, "bytes": bytes.count])
+        }
+#endif
+        let patches = try BackendXPCCodec.decode([PRDiffPatch].self, from: bytes, limit: BackendXPCViewerPatchPage.maximumBytes)
+#if BACKEND_NATIVE_PROBE
+        if isProfiling { BackendNativeProbeEvents.emit("patchPageDecoded", fields: ["page": page.number]) }
+#endif
+        return patches
     }
 
     func invalidateFiles(_ address: PullRequestAddress) async {

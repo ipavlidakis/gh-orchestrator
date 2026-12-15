@@ -17,6 +17,7 @@ enum BackendNativeProbeEvents {
 
     static var fixtureEndpoint: URL? { output.withLock { $0?.endpoint } }
     static var presentedDashboard: BackendXPCCursor? { output.withLock { $0?.dashboard } }
+    static var isMeasuringFirstPatch: Bool { output.withLock { $0?.action == "firstPatchProfile" } }
 
     static func dashboardApplied(_ checkpoint: BackendXPCCursor, rows: Int) {
         output.withLock { $0?.dashboard = checkpoint }

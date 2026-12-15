@@ -12,9 +12,19 @@ struct PRDiffWebView: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(model: model, openBrowser: openBrowser, reviewModel: reviewModel) }
     func makeNSView(context: Context) -> PRDiffChromeView {
+#if BACKEND_NATIVE_PROBE
+        model.firstPatchProbe?.record("patchWebViewCreate")
+#endif
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.userContentController.add(context.coordinator, name: "prDiff")
+#if BACKEND_NATIVE_PROBE
+        if model.firstPatchProbe != nil {
+            configuration.userContentController.addUserScript(WKUserScript(
+                source: BackendFirstPatchProbe.rendererScript, injectionTime: .atDocumentStart, forMainFrameOnly: true
+            ))
+        }
+#endif
         let web = WKWebView(frame: .zero, configuration: configuration)
         web.setValue(false, forKey: "drawsBackground")
         web.underPageBackgroundColor = .clear
@@ -64,6 +74,9 @@ struct PRDiffWebView: NSViewRepresentable {
                   let script = try? String(contentsOf: scriptURL, encoding: .utf8) else { failure("The bundled diff renderer is missing."); return }
             let nonce = UUID().uuidString
             web?.loadHTMLString(html.replacingOccurrences(of: "__NONCE__", with: nonce).replacingOccurrences(of: "__SCRIPT__", with: script.replacingOccurrences(of: "</script", with: "<\\/script", options: .caseInsensitive)), baseURL: nil)
+#if BACKEND_NATIVE_PROBE
+            model.firstPatchProbe?.record("patchWebLoadSubmitted")
+#endif
         }
         func update(dark desiredDark: Bool) {
             let dark = container?.window?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]).map { $0 == .darkAqua } ?? desiredDark
@@ -72,6 +85,10 @@ struct PRDiffWebView: NSViewRepresentable {
             if failed && model.dataRevision != dataRevision { load() }
             guard ready, let web else { return }
             let token = documentID
+#if BACKEND_NATIVE_PROBE
+            let probe = model.firstPatchProbe
+            let bridgePrepareStart = probe == nil ? nil : DispatchTime.now()
+#endif
             do {
                 let nextThreadRevision = reviewModel?.threadRevision ?? 0
                 if changedAppearance || dataRevision != model.dataRevision || threadRevision != nextThreadRevision { container?.updateFiles(model: model, openBrowser: openBrowser, reviewModel: reviewModel) }
@@ -90,12 +107,41 @@ struct PRDiffWebView: NSViewRepresentable {
                         ["id": thread.id, "path": thread.path, "line": thread.isOutdated ? 0 : thread.line ?? 0, "side": thread.diffSide == "LEFT" ? "deletions" : "additions"]
                     }
                     threadRevision = nextThreadRevision
-                    web.callAsyncJavaScript("window.prDiff.setFiles(files, patches, reset); if (threads !== null) window.prDiff.setThreads(threads); window.prDiff.configure(paths, state, options)", arguments: ["files": files, "patches": patches, "reset": reset, "paths": paths, "state": state, "options": options, "threads": threads], in: nil, in: .page) { [weak self] result in self?.check(result, token: token) }
+                    let configure = "window.prDiff.setFiles(files, patches, reset); if (threads !== null) window.prDiff.setThreads(threads); window.prDiff.configure(paths, state, options)"
+                    let payload: [String: Any] = ["files": files, "patches": patches, "reset": reset, "paths": paths, "state": state, "options": options, "threads": threads]
+#if BACKEND_NATIVE_PROBE
+                    var script = configure
+                    var arguments = payload
+                    if let probe, let bridgePrepareStart {
+                        let update = model.dataRevision
+                        let selectedPatch = model.selectedPatch
+                        if let selectedPatch, selectedPatch.patch != nil {
+                            arguments["probeID"] = probe.id
+                            arguments["update"] = update
+                            script = "window.measureFirstPatch(probeID, update, state.selectedPath, () => { \(script) })"
+                        }
+                        probe.record("patchBridgeSubmitted", fields: [
+                            "update": update, "files": sentFiles, "patches": sentPatches,
+                            "selectedPatch": selectedPatch?.patch != nil,
+                            "prepareStartNs": bridgePrepareStart.uptimeNanoseconds
+                        ])
+                    }
+#else
+                    let script = configure
+                    let arguments = payload
+#endif
+                    web.callAsyncJavaScript(script, arguments: arguments, in: nil, in: .page) { [weak self] result in self?.check(result, token: token) }
                 }
             } catch { failure(error.localizedDescription) }
         }
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
             guard message.frameInfo.isMainFrame, ready, let body = message.body as? [String: Any], let kind = body["kind"] as? String else { return }
+#if BACKEND_NATIVE_PROBE
+            if kind == "firstPatchLine" {
+                if let web { model.firstPatchProbe?.receivedLine(body, model: model, web: web) }
+                return
+            }
+#endif
             if kind == "error" { failure(body["message"] as? String ?? "Diff rendering failed."); return }
             if kind == "chrome" {
                 if let data = try? JSONSerialization.data(withJSONObject: body), let chrome = try? JSONDecoder().decode(PRDiffChrome.self, from: data) {
@@ -116,7 +162,12 @@ struct PRDiffWebView: NSViewRepresentable {
             default: break
             }
         }
-        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { ready = true; update(dark: dark) }
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+#if BACKEND_NATIVE_PROBE
+            model.firstPatchProbe?.record("patchWebNavigationFinished")
+#endif
+            ready = true; update(dark: dark)
+        }
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) { decisionHandler(!ready && action.navigationType == .other ? .allow : .cancel) }
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { failure("The diff renderer stopped. Refresh files to retry.") }
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) { failure(error.localizedDescription) }
