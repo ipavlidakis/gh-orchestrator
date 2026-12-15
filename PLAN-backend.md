@@ -383,6 +383,15 @@ Tuist generation and strict signature verification of the signed Debug app passe
 - evidence: AI Butler run `other-c415b2c80f8472d3` retains the sanitized JSONL, fixture digests, comparator checks, package logs and macOS result bundle. The fixture establishes offline semantic and traffic parity. Live quota, native latency, XPC and Rust comparisons remain outside this run.
 - handoff: #49 and #30 can replay the [v1 fixture format](Packages/GitHubCore/Tests/GitHubCoreTests/Fixtures/DashboardParity/README.md) and pass their observations to `./script/verify_dashboard_parity.sh <adapter-output.jsonl>`.
 
+### #95 Build full-backend conformance fixtures
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- base: `7ad5ed264521433ec56fb53d48477adb92a89db4`
+- verification: The [offline Swift runner](script/backend-parity/README.md) verified 27 #28 dashboard steps and 32 conditional-read and throttle steps. Both cold and warm listings matched both pinned ordered request and response digests and 49,863 decoded bytes. Five verifier tests reject 28 negative controls, including changed results, extra requests, altered quota, cancellation and retired-generation leaks, and missing or Swift-attributed Rust ownership evidence.
+- compatibility: One retained Rust pilot dashboard report passed the dashboard comparator. The three retained #41 samples replayed all 11 native traffic phases against one another. Those are historical fixture replays. The new read-policy suite was executed against Swift.
+- handoff: See the [operation coverage map](script/backend-parity/coverage.md) and Rust ownership audit contract. The implementing slices own Rust replay, observer collection and the signed Swift/Rust comparisons. The Swift reference and #28 and #41 tooling remain pinned for these comparisons.
+
 ### #27 Define and wire the in-process Swift dashboard backend boundary
 
 - owner: `ipavlidakis-bot`

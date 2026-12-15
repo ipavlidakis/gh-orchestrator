@@ -1,0 +1,15 @@
+{
+  "swiftReference": "7ad5ed264521433ec56fb53d48477adb92a89db4",
+  "scenario": "observed-100-cold-warm",
+  "steps": ["cold", "warm"],
+  "wireDigests": [
+    {
+      "requestSHA256": "1142032708cdb98e67333470f551c21d4225ce798f10b4abe6137a8599caf40f",
+      "responseSHA256": "ba8ee0a9f8ad30ed490c54b7661a475dc0e6017d7d166d45e7cc74592add4ac7"
+    },
+    {
+      "requestSHA256": "fc371058327f3925fc600059ad37c0f5628f5441b7919438bcc95aba4633fd53",
+      "responseSHA256": "a70f38224dd86cd585b86602e784245ad47972a9528af000992923630d227663"
+    }
+  ]
+}
