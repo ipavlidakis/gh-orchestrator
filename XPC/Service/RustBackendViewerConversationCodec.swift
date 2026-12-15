@@ -5,7 +5,7 @@ import GitHubCore
 /// Projects bytes accepted by the Rust Conversation reader into existing v2 DTOs.
 enum RustBackendViewerConversationCodec {
     enum Reply {
-        case summary, activity, threads, replies, reviewers, lifecycleStatus
+        case summary, activity, threads, replies, reviewers, lifecycleStatus, fileViewed, comment
     }
 
     private struct Envelope<Content: Decodable>: Decodable {
@@ -27,9 +27,10 @@ enum RustBackendViewerConversationCodec {
         struct Repository: Decodable { let assignableUsers: PRConnection<PRReviewer> }
         let repository: Repository
     }
+    private struct Comment: Decodable { let node: PRComment }
 
     static func encode(
-        _ operation: BackendXPCViewerRead.Operation, generation: BackendXPCGeneration
+        _ operation: BackendXPCViewerRead.Operation, generation: BackendXPCGeneration, freshReads: Bool
     ) throws -> (code: UInt32, bytes: Data, reply: Reply) {
         var bytes = Data()
         withUnsafeBytes(of: generation.configuration.uuid) { bytes.append(contentsOf: $0) }
@@ -53,6 +54,18 @@ enum RustBackendViewerConversationCodec {
             return (UInt32(GH_BRIDGE_VIEWER_REVIEWERS), bytes, .reviewers)
         case .lifecycleStatus:
             return (UInt32(GH_BRIDGE_VIEWER_LIFECYCLE_STATUS), bytes, .lifecycleStatus)
+        case .fileViewed(let path, let after, let expected) where freshReads:
+            try append(path, to: &bytes)
+            try appendCursor(after, to: &bytes)
+            try append(expected.id, to: &bytes)
+            try append(expected.baseRefOid, to: &bytes)
+            try append(expected.headRefOid, to: &bytes)
+            return (UInt32(GH_BRIDGE_VIEWER_FILE_VIEWED), bytes, .fileViewed)
+        case .comment(let target) where freshReads:
+            bytes.append(target.kind == .issue ? 0 : 1)
+            try append(target.id, to: &bytes)
+            try append(target.pullRequestID, to: &bytes)
+            return (UInt32(GH_BRIDGE_VIEWER_COMMENT), bytes, .comment)
         default:
             throw BackendXPCFailure.unavailable
         }
@@ -84,6 +97,13 @@ enum RustBackendViewerConversationCodec {
                 return .reviewers(try payload(Reviewers.self).repository.assignableUsers)
             case .lifecycleStatus:
                 return .lifecycleStatus(try payload(PullRequest<PRLifecycleStatus>.self).repository.pullRequest)
+            case .fileViewed:
+                guard bytes.count == 1, let value = bytes.first, value <= 1 else {
+                    throw BackendXPCFailure.invalidMessage
+                }
+                return .fileViewed(value == 1)
+            case .comment:
+                return .comment(try payload(Comment.self).node)
             }
         } catch {
             throw BackendXPCFailure.invalidMessage

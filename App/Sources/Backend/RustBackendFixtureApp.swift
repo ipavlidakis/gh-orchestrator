@@ -24,23 +24,25 @@ enum RustBackendFixtureApp {
                 exit(EXIT_FAILURE)
             }
         }
-        let capability: BackendXPCCapability
+        let capabilities: Set<BackendXPCCapability>
         switch CommandLine.arguments.last {
-        case "--expect-rust-fixture-peer-denial": capability = .rustFixture
-        case "--expect-rust-oauth-fixture-peer-denial": capability = .rustOAuthFixture
-        case "--expect-rust-dashboard-fixture-peer-denial": capability = .rustDashboardFixture
-        case "--expect-rust-settings-fixture-peer-denial": capability = .rustSettingsFixture
-        case "--expect-rust-viewer-files-fixture-peer-denial": capability = .rustViewerFilesFixture
-        case "--expect-rust-dashboard-actions-fixture-peer-denial": capability = .rustDashboardActionsFixture
-        case "--expect-rust-viewer-actions-fixture-peer-denial": capability = .rustViewerActionsFixture
-        case "--expect-rust-viewer-conversation-fixture-peer-denial": capability = .rustViewerConversationFixture
-        case "--expect-rust-scheduler-fixture-peer-denial": capability = .rustSchedulerFixture
+        case "--expect-rust-fixture-peer-denial": capabilities = [.rustFixture]
+        case "--expect-rust-oauth-fixture-peer-denial": capabilities = [.rustOAuthFixture]
+        case "--expect-rust-dashboard-fixture-peer-denial": capabilities = [.rustDashboardFixture]
+        case "--expect-rust-settings-fixture-peer-denial": capabilities = [.rustSettingsFixture]
+        case "--expect-rust-viewer-files-fixture-peer-denial": capabilities = [.rustViewerFilesFixture]
+        case "--expect-rust-dashboard-actions-fixture-peer-denial": capabilities = [.rustDashboardActionsFixture]
+        case "--expect-rust-viewer-actions-fixture-peer-denial": capabilities = [.rustViewerActionsFixture]
+        case "--expect-rust-viewer-conversation-fixture-peer-denial": capabilities = [.rustViewerConversationFixture]
+        case "--expect-rust-viewer-fresh-reads-fixture-peer-denial":
+            capabilities = [.rustViewerConversationFixture, .rustViewerFreshReadsFixture, .pullRequests]
+        case "--expect-rust-scheduler-fixture-peer-denial": capabilities = [.rustSchedulerFixture]
         default:
             GHOrchestratorApp.main()
             return
         }
         guard let identity = XPCPeerIdentity() else { exit(2) }
-        let client = BackendXPCClient(requiredCapabilities: [capability]) { _, onLoss in
+        let client = BackendXPCClient(requiredCapabilities: capabilities) { _, onLoss in
             BackendXPCMachConnection(
                 connection: NSXPCConnection(serviceName: identity.identifier),
                 requirement: identity.requirement,

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Serve the signed bridge's synthetic user and record credential-free HTTP observations."""
 
+import argparse
 import json
 import secrets
 import sys
@@ -16,6 +17,7 @@ import rust_backend_settings_fixture as settings
 import rust_backend_viewer_fixture as viewer
 import rust_backend_viewer_actions_fixture as viewer_actions
 import rust_backend_viewer_conversation_fixture as viewer_conversation
+import rust_backend_viewer_fresh_reads_fixture as viewer_fresh_reads
 
 USER = b'{"login":"signed-rust-fixture"}'
 ETAG = '"signed-fixture-v1"'
@@ -30,7 +32,7 @@ class Gate:
 
 
 class FixtureServer(ThreadingHTTPServer):
-    def __init__(self):
+    def __init__(self, *, fresh_reads=False):
         super().__init__(("127.0.0.1", 0), Handler)
         self.lock = threading.Lock()
         self.trace = []
@@ -47,6 +49,7 @@ class FixtureServer(ThreadingHTTPServer):
         self.dashboard_gate = None
         self.scheduler = None
         self.scheduler_traces = {}
+        self.fresh_reads = fresh_reads
         settings.configure(self)
         viewer.configure(self)
         actions.configure(self)
@@ -54,11 +57,12 @@ class FixtureServer(ThreadingHTTPServer):
         dashboard_details.configure(self)
         viewer_actions.configure(self)
         viewer_conversation.configure(self)
+        viewer_fresh_reads.configure(self)
 
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        if scheduler.control(self, Gate) or scheduler.respond(self, b""):
+        if not self.server.fresh_reads and (scheduler.control(self, Gate) or scheduler.respond(self, b"")):
             return
         if dashboard_details.control(self, Gate) or dashboard_details.respond(self, b""):
             return
@@ -66,6 +70,8 @@ class Handler(BaseHTTPRequestHandler):
             actions_log.get(self, Gate)
         elif self.path == viewer_actions.TRACE:
             viewer_actions.trace(self)
+        elif self.server.fresh_reads and viewer_fresh_reads.handles(self.path):
+            viewer_fresh_reads.get(self, Gate)
         elif viewer_conversation.handles(self.path):
             viewer_conversation.get(self, Gate)
         elif actions.handles(self.path):
@@ -141,7 +147,7 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(400)
             return
         body = self.rfile.read(int(length))
-        if scheduler.respond(self, body):
+        if not self.server.fresh_reads and scheduler.respond(self, body):
             return
         if self.path == "/graphql":
             if dashboard_details.respond(self, body):
@@ -150,6 +156,8 @@ class Handler(BaseHTTPRequestHandler):
                 actions.respond(self, body)
             elif b"headRefOid commits(last: 1) { totalCount nodes { commit { statusCheckRollup {" in body:
                 viewer_actions.post(self, body)
+            elif self.server.fresh_reads and viewer_fresh_reads.handles_post(self, body):
+                viewer_fresh_reads.post(self, body)
             elif viewer_conversation.handles_post(body):
                 viewer_conversation.post(self, body)
             elif b"query PRViewer(" in body:
@@ -286,6 +294,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    with FixtureServer() as server:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--viewer-fresh-reads", action="store_true")
+    args = parser.parse_args()
+    with FixtureServer(fresh_reads=args.viewer_fresh_reads) as server:
         print(f"http://127.0.0.1:{server.server_port}", flush=True)
         server.serve_forever()

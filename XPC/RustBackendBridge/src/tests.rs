@@ -538,6 +538,8 @@ fn conversation_mode_sends_lifecycle_cancellation_to_the_superseded_token() {
     assert_eq!(send(1, 5, 54321, &[]), OK);
     assert_eq!(send(14, 2, 10, generation), STALE);
     assert_eq!(send(14, 2, 1, generation), INVALID);
+    assert_eq!(send(14, 2, 11, generation), INVALID);
+    assert_eq!(send(14, 2, 12, generation), INVALID);
     assert!(fixture.next().is_none());
     let reference = fixture_reference(&fixture);
     assert_eq!(send(14, 2, 0, &reference), OK);
@@ -570,6 +572,60 @@ fn conversation_mode_sends_lifecycle_cancellation_to_the_superseded_token() {
     assert_eq!((terminal.tag, terminal.token, terminal.code), (3, 4, 15));
     assert!(bytes.is_empty() && fixture.next().is_none());
     assert_eq!((fixture.state().entered, fixture.state().attempts, fixture.state().terminal), (4, 3, 4));
+}
+
+#[test]
+fn fresh_viewer_requires_its_install_flag_and_denies_patch_commands() {
+    let dashboard = Fixture::with_mode(1);
+    let scope = dashboard.scope;
+    let handle = gh_bridge_create(2, size_of::<Command>() as u32, size_of::<Event>() as u32, scope.runtime);
+    assert!(!handle.is_null());
+    let fixture = Fixture { handle, scope };
+    let send = |tag, token, code, body: &[u8]| settings_command(&fixture, scope, tag, token, code, body);
+    let flag = viewer::FRESH_READS_INSTALL_FLAG;
+    assert_eq!(send(1, 1 | flag, 54321, &[]), INVALID);
+    assert_eq!(send(1, 6 | flag, 54321, &[]), INVALID);
+    assert_eq!(send(1, 5 | flag, 54321, &[]), OK);
+    assert_eq!(send(1, 5, 54321, &[]), INVALID);
+
+    let reference = fixture_reference(&fixture);
+    let listing_attempts = fixture.state().attempts;
+    assert_eq!(send(14, 2, 0, &reference), OK);
+    assert_eq!(fixture.next().unwrap().0.code, 0);
+    let mut catalog = reference[..24].to_vec();
+    catalog.push(0);
+    let revision = ["PR_fixture", "fixture-base", "fixture-head"];
+    let mut patch = reference[..24].to_vec();
+    patch.push(1);
+    for value in revision {
+        dashboard::text(&mut patch, value).unwrap();
+    }
+    assert_eq!(send(14, 3, 2, &patch), INVALID);
+
+    let mut viewed = reference[..24].to_vec();
+    dashboard::text(&mut viewed, "File1.swift").unwrap();
+    viewed.push(0);
+    for value in revision {
+        dashboard::text(&mut viewed, value).unwrap();
+    }
+    let mut comment = reference[..24].to_vec();
+    comment.push(0);
+    dashboard::text(&mut comment, "IC_fixture_1").unwrap();
+    dashboard::text(&mut comment, "PR_fixture").unwrap();
+    for (token, code, bytes) in [(3, 11, viewed), (4, 12, comment)] {
+        assert_eq!(send(14, token, code, &bytes), OK);
+        let (terminal, bytes) = fixture.next().unwrap();
+        assert_eq!((terminal.tag, terminal.token, terminal.code), (3, token, 10));
+        assert!(bytes.is_empty());
+    }
+    assert!(fixture.next().is_none());
+    assert_eq!(fixture.state().attempts, listing_attempts);
+
+    assert_eq!(send(14, 5, 1, &catalog), OK);
+    let (attempt, request) = fixture.next().unwrap();
+    assert_eq!((attempt.tag, attempt.code), (1, 3));
+    assert_eq!(&request[..attempt.value as usize], b"/graphql");
+    assert_eq!(&request[attempt.value as usize..], include_bytes!("../../../Packages/RustGitHubCore/tests/fixtures/viewer/catalog-first.request.json"));
 }
 
 #[test]

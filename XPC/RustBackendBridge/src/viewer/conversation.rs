@@ -7,7 +7,8 @@ use gh_rust_github_core::dashboard::DashboardGeneration;
 use gh_rust_github_core::dashboard_details::DashboardScope;
 use gh_rust_github_core::reads::{Completion, Origin, ReadError};
 use gh_rust_github_core::viewer::{
-    ViewerConversationRead, ViewerEndpoints, ViewerError, ViewerFreshRead, ViewerReadError,
+    DiffRevision, ViewerCommentKind, ViewerCommentTarget, ViewerConversationRead,
+    ViewerConversationResult, ViewerEndpoints, ViewerError, ViewerFreshRead, ViewerReadError,
 };
 use std::sync::Arc;
 
@@ -17,11 +18,24 @@ const THREADS: u32 = 7;
 const REPLIES: u32 = 8;
 const REVIEWERS: u32 = 9;
 const LIFECYCLE_STATUS: u32 = 10;
+const FILE_VIEWED: u32 = 11;
+const COMMENT: u32 = 12;
+
+pub(super) fn requires_fresh_reads(code: u32) -> bool {
+    matches!(code, FILE_VIEWED | COMMENT)
+}
 
 pub(super) fn handles(code: u32) -> bool {
     matches!(
         code,
-        SUMMARY | ACTIVITY | THREADS | REPLIES | REVIEWERS | LIFECYCLE_STATUS
+        SUMMARY
+            | ACTIVITY
+            | THREADS
+            | REPLIES
+            | REVIEWERS
+            | LIFECYCLE_STATUS
+            | FILE_VIEWED
+            | COMMENT
     )
 }
 
@@ -32,6 +46,12 @@ enum Read<'a> {
     Replies(&'a str, Option<&'a str>),
     Reviewers(&'a str, Option<&'a str>),
     Lifecycle,
+    FileViewed {
+        path: &'a str,
+        after: Option<&'a str>,
+        expected: DiffRevision,
+    },
+    Comment(ViewerCommentTarget),
 }
 
 impl<'a> Read<'a> {
@@ -51,6 +71,24 @@ impl<'a> Read<'a> {
             REPLIES => Self::Replies(input.text()?, cursor(&mut input)?),
             REVIEWERS => Self::Reviewers(input.text()?, cursor(&mut input)?),
             LIFECYCLE_STATUS => Self::Lifecycle,
+            FILE_VIEWED => Self::FileViewed {
+                path: input.text()?,
+                after: cursor(&mut input)?,
+                expected: DiffRevision {
+                    id: input.text()?.into(),
+                    base: input.text()?.into(),
+                    head: input.text()?.into(),
+                },
+            },
+            COMMENT => Self::Comment(ViewerCommentTarget {
+                kind: match input.byte()? {
+                    0 => ViewerCommentKind::Issue,
+                    1 => ViewerCommentKind::Review,
+                    _ => return None,
+                },
+                id: input.text()?.into(),
+                pull_request_id: input.text()?.into(),
+            }),
             _ => return None,
         };
         input.0.is_empty().then_some(read)
@@ -129,17 +167,43 @@ impl Bridge {
             .viewer
             .as_mut()
             .expect("viewer bound through serialized admission");
-        let (subscription, invalidated) = match read {
+        let ViewerFreshRead {
+            subscription,
+            invalidated,
+        } = match read {
             Read::Lifecycle => {
-                let ViewerFreshRead {
-                    subscription,
-                    invalidated,
-                } = bound.reads.subscribe_lifecycle_status(
+                bound
+                    .reads
+                    .subscribe_lifecycle_status(dashboard, &endpoints, &mut self.coordinator)
+            }
+            Read::FileViewed {
+                path,
+                after,
+                expected,
+            } => {
+                let issued = bound.reads.catalog().is_some_and(|catalog| {
+                    catalog.revision == expected
+                        && catalog
+                            .file(path)
+                            .is_some_and(|(_, cursor)| cursor == after)
+                });
+                if !issued {
+                    self.emit_terminal(scope, command.token, 10, 0, Arc::from([]));
+                    return OK;
+                }
+                bound.reads.subscribe_file_viewed(
+                    path,
+                    after,
+                    &expected,
                     dashboard,
                     &endpoints,
                     &mut self.coordinator,
-                );
-                (subscription, invalidated)
+                )
+            }
+            Read::Comment(target) => {
+                bound
+                    .reads
+                    .subscribe_comment(&target, dashboard, &endpoints, &mut self.coordinator)
             }
             read => {
                 let thread;
@@ -161,17 +225,17 @@ impl Bridge {
                     Read::Reviewers(query, after) => {
                         ViewerConversationRead::Reviewers { query, after }
                     }
-                    Read::Lifecycle => unreachable!(),
+                    Read::Lifecycle | Read::FileViewed { .. } | Read::Comment(_) => unreachable!(),
                 };
-                (
-                    bound.reads.subscribe_conversation(
+                ViewerFreshRead {
+                    subscription: bound.reads.subscribe_conversation(
                         selection,
                         dashboard,
                         &endpoints,
                         &mut self.coordinator,
                     ),
-                    Vec::new(),
-                )
+                    invalidated: Vec::new(),
+                }
             }
         };
         // The rejected replacement can still have superseded existing subscribers.
@@ -186,7 +250,9 @@ impl Bridge {
                     reviewers: command.code == REVIEWERS,
                 }),
             }),
-            Err(ViewerReadError::Viewer(ViewerError::InvalidCursor)) => {
+            Err(ViewerReadError::Viewer(
+                ViewerError::InvalidCursor | ViewerError::UnavailableComment,
+            )) => {
                 self.emit_terminal(scope, command.token, 10, 0, Arc::from([]));
             }
             Err(error) => self.viewer_error(command, scope, command.token, error, false, true),
@@ -246,6 +312,9 @@ impl Bridge {
             &mut self.coordinator,
             &platform,
         ) {
+            Ok(ViewerConversationResult::FileViewed(viewed)) => {
+                self.emit_terminal(scope, token, 0, 0, Arc::from([u8::from(viewed)]));
+            }
             Ok(_) => self.emit_terminal(
                 scope,
                 token,

@@ -225,6 +225,7 @@ pub struct Bridge {
     pending: Vec<Pending>,
     dashboard: DashboardCatalog,
     viewer: Option<viewer::Bound>,
+    viewer_fresh_reads: bool,
     settings: Option<settings::Runtime>,
     actions: Option<actions::Runtime>,
     logs: Option<logs::Runtime>,
@@ -244,6 +245,7 @@ impl Bridge {
             runtime, port: None, mode: None, timeline, coordinator, wire, pending: Vec::new(),
             dashboard: DashboardCatalog::new(runtime.number()),
             viewer: None,
+            viewer_fresh_reads: false,
             settings: None,
             actions: None,
             logs: None,
@@ -283,7 +285,8 @@ impl Bridge {
                 let Ok(port) = u16::try_from(command.code) else { return INVALID };
                 let enable_logs = command.token & logs::INSTALL_FLAG != 0;
                 let enable_details = command.token & dashboard_details::INSTALL_FLAG != 0;
-                let mode = match command.token & !(logs::INSTALL_FLAG | dashboard_details::INSTALL_FLAG) {
+                let enable_viewer_fresh_reads = command.token & viewer::FRESH_READS_INSTALL_FLAG != 0;
+                let mode = match command.token & !(logs::INSTALL_FLAG | dashboard_details::INSTALL_FLAG | viewer::FRESH_READS_INSTALL_FLAG) {
                     0 => Mode::User,
                     1 => Mode::Dashboard,
                     2 if callbacks.is_some() => Mode::Settings,
@@ -298,8 +301,10 @@ impl Bridge {
                     || self.mode.is_some_and(|selected| selected != mode)
                     || self.mode.is_some() && self.logs.is_some() != enable_logs
                     || self.mode.is_some() && self.details.is_some() != enable_details
+                    || self.mode.is_some() && self.viewer_fresh_reads != enable_viewer_fresh_reads
                     || enable_logs && !matches!(mode, Mode::DashboardActions | Mode::ViewerActions)
                     || enable_details && mode != Mode::DashboardActions
+                    || enable_viewer_fresh_reads && mode != Mode::ViewerConversation
                 {
                     return INVALID;
                 }
@@ -318,6 +323,7 @@ impl Bridge {
                 }
                 self.port = Some(port);
                 self.mode = Some(mode);
+                self.viewer_fresh_reads = enable_viewer_fresh_reads;
                 if mode == Mode::Settings && self.settings.is_none() {
                     self.settings = Some(settings::Runtime::new(port));
                     self.wire.borrow_mut().settings = true;

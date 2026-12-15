@@ -159,7 +159,7 @@ actor BackendXPCState {
         _ installation: XPCSessionMaterial.Installation, on session: XPCServiceSession, connection: UUID,
         dashboard: Bool = false, settings: Bool = false, viewerFiles: Bool = false, dashboardActions: Bool = false,
         viewerActions: Bool = false, actionsLogs: Bool = false, viewerConversation: Bool = false, dashboardDetails: Bool = false,
-        scheduler: Bool = false
+        viewerFreshReads: Bool = false, scheduler: Bool = false
     ) async -> Bool {
         let account = installation.generation
         let credential = BackendXPCSessionContext(session: session, account: account)
@@ -181,7 +181,8 @@ actor BackendXPCState {
                     connection: connection, account: account, session: session, endpoint: endpoint,
                     dashboard: dashboard || viewerFiles, settings: settings, viewerFiles: viewerFiles,
                     dashboardActions: dashboardActions, viewerActions: viewerActions, actionsLogs: actionsLogs,
-                    viewerConversation: viewerConversation, dashboardDetails: dashboardDetails, scheduler: scheduler
+                    viewerConversation: viewerConversation, dashboardDetails: dashboardDetails,
+                    viewerFreshReads: viewerFreshReads, scheduler: scheduler
                 ) == true
                 else { return false }
             }
@@ -597,7 +598,7 @@ actor BackendXPCState {
         _ request: BackendXPCRequest, connection: UUID, dashboard: Bool, settings: Bool = false,
         viewerFiles: Bool = false, dashboardActions: Bool = false, viewerActions: Bool = false, actionsLogs: Bool = false,
         viewerConversation: Bool = false, dashboardDetails: Bool = false,
-        scheduler: Bool = false
+        viewerFreshReads: Bool = false, scheduler: Bool = false
     ) async -> BackendXPCResult {
         guard let sequence = connections[connection] else { return .failed(.disconnected) }
         let selected = rustFixtureMode(dashboard: dashboard, settings: settings, viewerFiles: viewerFiles,
@@ -634,6 +635,14 @@ actor BackendXPCState {
         case .rustViewerFiles(let operation) where viewerFixture:
             return await dispatchRustViewer(operation, request: request.id, connection: connection)
         case .read(.viewer(let operation), let expected) where viewerFixture:
+            switch operation.operation {
+            case .fileViewed, .comment:
+                guard viewerConversation, viewerFreshReads else { return .failed(.unavailable) }
+            case .files where viewerConversation && !viewerFreshReads, .patchPage where viewerConversation:
+                return .failed(.unavailable)
+            default:
+                break
+            }
             return await readRustViewer(operation, generation: expected, request: request.id, connection: connection)
         case .rustSettingsAudit(let account) where settings:
             guard account == generation.account else { return .failed(.staleGeneration) }
