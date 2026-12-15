@@ -166,7 +166,7 @@ impl RunLoader {
 
     /// Return the admitted runs only after every planned page is received.
     pub fn finish(self) -> Option<WorkflowRuns> {
-        if !self.in_flight.is_empty() || !self.next_pages.is_empty() {
+        if !self.is_finished() {
             return None;
         }
         let retained: Vec<_> = self
@@ -186,6 +186,10 @@ impl RunLoader {
                 .filter_map(WorkflowRun::admit)
                 .collect(),
         })
+    }
+
+    pub(crate) fn is_finished(&self) -> bool {
+        self.in_flight.is_empty() && self.next_pages.is_empty()
     }
 }
 

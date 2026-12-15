@@ -1,0 +1,8 @@
+{
+  "total_count": 3,
+  "workflow_runs": [
+    {"id": 1, "node_id": "WFR_1", "status": "completed", "conclusion": "success", "updated_at": "2026-04-15T12:00:02Z"},
+    {"id": 2.0, "node_id": "WFR/2\"\\\u0001\u00e9", "status": "completed", "conclusion": "success", "updated_at": "2026-04-15T12:00:02Z"},
+    {"id": 3, "node_id": null, "status": "completed", "conclusion": "failure", "updated_at": "2026-04-15T12:00:02Z"}
+  ]
+}

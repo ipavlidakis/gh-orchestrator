@@ -1,0 +1,8 @@
+{
+  "data": {"nodes": [
+    {"checkSuite": {"checkRuns": {"totalCount": 1, "nodes": [
+      {"name": "Build", "status": "COMPLETED", "conclusion": "SUCCESS", "startedAt": "2026-04-15T12:00:00Z", "completedAt": "2026-04-15T12:00:02Z"}
+    ]}}},
+    {"checkSuite": {"checkRuns": {"totalCount": 0, "nodes": []}}}
+  ]}
+}

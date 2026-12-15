@@ -102,6 +102,10 @@ impl JobCache {
         }
     }
 
+    pub(crate) fn session(&self) -> SessionIdentity {
+        self.session
+    }
+
     fn store(&mut self, key: CacheKey, fetch: Arc<JobFetch>) {
         if self.entries.len() >= MAX_CACHE_ENTRIES && !self.entries.contains_key(&key) {
             self.entries.clear();
@@ -387,6 +391,13 @@ impl JobLoader {
             },
             start_of_day,
         ))
+    }
+
+    pub(crate) fn is_finished(&self) -> bool {
+        self.next_batch == self.batches.len()
+            && self.pending_batches.is_empty()
+            && self.rest_queue.is_empty()
+            && self.rest_loading.is_empty()
     }
 
     fn check_cache(&self, cache: &JobCache) -> Result<(), InsightsReadError> {
