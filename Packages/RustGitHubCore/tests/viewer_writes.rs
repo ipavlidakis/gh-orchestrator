@@ -25,6 +25,8 @@ use std::time::{Duration, SystemTime};
 
 #[path = "viewer_writes/comment.rs"]
 mod comment;
+#[path = "viewer_writes/lifecycle.rs"]
+mod lifecycle;
 
 const HEAD: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const PATH: &str = "Sources/quoted \"é\".swift";

@@ -10,7 +10,7 @@ use crate::viewer::http::{
 };
 
 pub(super) const OPERATION: &str = "pullRequestLifecycleStatus";
-pub(super) const FIELDS: &str = "id state isDraft isArchived viewerDidAuthor viewerCanClose viewerCanReopen
+pub(crate) const FIELDS: &str = "id state isDraft isArchived viewerDidAuthor viewerCanClose viewerCanReopen
 repository { mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed autoMergeAllowed viewerPermission }
 autoMergeRequest { mergeMethod }";
 
@@ -42,7 +42,7 @@ pub(super) fn matches(request: &ReadRequest, address: &DashboardAddress) -> bool
     })
 }
 
-pub(super) fn decode(pr: &Value) -> Result<ViewerLifecycleStatus, ViewerReadError> {
+pub(crate) fn decode(pr: &Value) -> Result<ViewerLifecycleStatus, ViewerReadError> {
     Ok(ViewerLifecycleStatus {
         id: field(pr, "id", string)?,
         state: field(pr, "state", |value| match value.as_str()? {

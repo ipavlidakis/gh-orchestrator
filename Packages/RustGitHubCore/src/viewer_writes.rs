@@ -1,11 +1,17 @@
 //! Offline policy for scoped pull request viewer writes.
 
 mod comment;
+mod lifecycle;
 
 pub use comment::{
     CommentEditAdmission, CommentEditCommand, CommentEditDispatch, CommentEditFailure,
     CommentEditMutation, CommentEditNext, CommentEditOutcome, CommentEditPreflight,
     CommentEditReadback, CommentEditSubmission,
+};
+pub use lifecycle::{
+    LifecycleAction, LifecycleAdmission, LifecycleCommand, LifecycleDispatch, LifecycleFailure,
+    LifecycleMutation, LifecycleNext, LifecycleOutcome, LifecyclePreflight, LifecycleReadback,
+    LifecycleSubmission,
 };
 
 use crate::dashboard::{DashboardAddress, DashboardGeneration};
