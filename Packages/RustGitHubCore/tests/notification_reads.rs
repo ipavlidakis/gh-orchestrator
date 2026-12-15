@@ -19,6 +19,8 @@ use std::time::Duration;
 
 #[path = "notification_reads/actions.rs"]
 mod actions;
+#[path = "notification_reads/replay.rs"]
+mod replay;
 
 const REPO: &str = "Example/Project";
 const PEER: CredentialScope = CredentialScope {

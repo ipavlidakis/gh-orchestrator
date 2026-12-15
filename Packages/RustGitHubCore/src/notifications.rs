@@ -1,6 +1,7 @@
 //! Baselines and events for complete typed repository notification signals.
 
 pub mod reader;
+pub mod replay;
 
 use crate::dashboard::Review;
 use crate::reads::SessionIdentity;
