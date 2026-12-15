@@ -645,6 +645,40 @@ fn a_current_queued_mutation_survives_cancellation_or_failure_of_the_listing_it_
 }
 
 #[test]
+fn mutation_confirmed_after_cancellation_queues_while_the_buffered_page_drains() {
+    let mut fixture = Fixture::new();
+    fixture.seed();
+    let canceled = fixture.manual();
+    let revision = fixture.dashboard.checkpoint().revision;
+    let deadline = fixture.scheduler.deadline(Timeline::Dashboard);
+    let buffered = fixture.response(1, 200, &listing("Canceled page", Some("next")), None);
+    assert_eq!(buffered.len(), 1);
+    fixture.cancel(canceled);
+    assert!(!fixture.scheduler.is_active(canceled));
+    assert!(fixture.scheduler.is_pending(canceled));
+    fixture.refresh(FIRST, INITIAL, true);
+    fixture.refresh(FIRST, INITIAL, true);
+    assert_eq!(fixture.sends(), 2);
+
+    fixture.apply(&buffered);
+    fixture.apply(&buffered);
+    assert!(!fixture.scheduler.is_pending(canceled));
+    assert_eq!(fixture.sends(), 3);
+    {
+        let wire = fixture.wire.borrow();
+        assert!(wire.sent[1].2 == wire.sent[2].2);
+    }
+    assert_eq!(fixture.dashboard.checkpoint().revision, revision);
+    assert_eq!(fixture.dashboard.checkpoint().status, &Status::Loading);
+    assert_eq!(fixture.title(), "Last good");
+    fixture.reply(2, 200, &listing("After canceled listing", None), None);
+    fixture.apply(&buffered);
+    assert_eq!(fixture.title(), "After canceled listing");
+    assert_eq!(fixture.sends(), 3);
+    assert_eq!(fixture.scheduler.deadline(Timeline::Dashboard), deadline);
+}
+
+#[test]
 fn a_queued_mutation_still_obeys_coordinator_throttle_eligibility() {
     let mut fixture = Fixture::new();
     fixture.seed();

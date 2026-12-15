@@ -183,6 +183,13 @@ impl Scheduler {
             .is_some_and(|flight| flight.operation == operation && !flight.cancelled)
     }
 
+    /// Checks slot ownership until terminal completion, including canceled work still draining.
+    pub fn is_pending(&self, operation: Operation) -> bool {
+        self.state(operation.timeline)
+            .flight
+            .is_some_and(|flight| flight.operation == operation)
+    }
+
     /// Clears a matching terminal operation and returns whether its result may be published.
     /// A duplicate, canceled or superseded completion cannot affect a replacement.
     pub fn finish(&mut self, operation: Operation) -> bool {

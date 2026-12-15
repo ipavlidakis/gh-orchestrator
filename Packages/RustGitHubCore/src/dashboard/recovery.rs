@@ -209,7 +209,7 @@ impl DashboardRecovery {
             return;
         };
         if let Some(work) = &self.work {
-            if after_mutation && work.scope == scope && scheduler.is_active(work.operation) {
+            if after_mutation && work.scope == scope && scheduler.is_pending(work.operation) {
                 self.refresh_after_current = Some(work.operation);
             }
             return;
