@@ -51,9 +51,11 @@ actor XPCSessionBroker {
     }
 
     /// Call with the result of the app's device flow after it resolves the account identity.
-    func commitAuthorization(_ session: GitHubSession, using authorization: UUID) throws {
+    func commitAuthorization(
+        _ session: GitHubSession, using authorization: UUID, isCurrent: @Sendable () -> Bool = { true }
+    ) throws {
         try checkRunning()
-        guard self.authorization == authorization else { throw CancellationError() }
+        guard self.authorization == authorization, isCurrent() else { throw CancellationError() }
         self.authorization = nil
         guard hasResolvedAccount(session) else { throw XPCSessionControlError.invalidCredential }
         try material(from: session).validate(at: now())

@@ -1,5 +1,7 @@
 //! Device-code poll timing and classification of parsed OAuth replies.
 
+pub mod device;
+
 use std::time::Duration;
 
 /// A provisional attempt's status as determined by its owner.

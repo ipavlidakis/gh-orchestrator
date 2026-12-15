@@ -98,4 +98,50 @@ uint32_t gh_bridge_next(GHBridge *, GHBridgeEvent *, uint8_t *, uint32_t);
 uint32_t gh_bridge_state(GHBridge *, GHBridgeState *);
 void gh_bridge_destroy(GHBridge *);
 
+enum {
+    GH_OAUTH_FIXTURE_VERSION = 1,
+    GH_OAUTH_BUFFER_SIZE = 32 * 1024,
+    GH_OAUTH_ADVANCE = 1,
+    GH_OAUTH_COMPLETE = 2,
+    GH_OAUTH_TAKE_SESSION = 3,
+    GH_OAUTH_HTTP = 1,
+    GH_OAUTH_WAIT = 2,
+    GH_OAUTH_PROMPT = 3,
+    GH_OAUTH_PROGRESS = 4,
+    GH_OAUTH_READY = 5,
+    GH_OAUTH_SESSION = 6,
+    GH_OAUTH_FAILURE = 7,
+    GH_OAUTH_INACTIVE = 8,
+    GH_OAUTH_EXPIRED = 1,
+    GH_OAUTH_ACCESS_DENIED = 2,
+    GH_OAUTH_INVALID_RESPONSE = 3,
+    GH_OAUTH_REJECTED = 4,
+    GH_OAUTH_TRANSPORT_FAILURE = 5
+};
+
+typedef struct GHOAuthFixture GHOAuthFixture;
+typedef struct {
+    uint64_t ticket;
+    uint64_t milliseconds;
+    uint64_t refresh_expiry;
+    uint32_t tag;
+    uint32_t code;
+    uint32_t first, second, third, fourth, fifth;
+} GHOAuthEvent;
+
+// Serial, process-local fixture ABI. Reserve a GH_OAUTH_BUFFER_SIZE private
+// buffer before advancing. Strings are concatenated UTF-8 of the reported
+// lengths. HTTP fields are method, target, form, authorization. PROMPT fields
+// are user code and URL. SESSION fields are access token, type, scopes joined
+// by spaces, login and refresh token. Milliseconds are monotonic: for WAIT
+// they are a wake time; for SESSION they are the access expiration (refresh
+// uses refresh_expiry). UINT64_MAX denotes no expiration. Destroy the
+// handle on retirement and discard any completion carrying an old handle ID.
+GHOAuthFixture *gh_oauth_fixture_create(uint32_t version, uint32_t event_size);
+uint32_t gh_oauth_fixture_step(
+    GHOAuthFixture *, uint32_t command, uint64_t ticket, uint64_t now_ms, uint32_t status,
+    GHBridgeBytes body, GHOAuthEvent *, uint8_t *, uint32_t capacity
+);
+void gh_oauth_fixture_destroy(GHOAuthFixture *);
+
 #endif
