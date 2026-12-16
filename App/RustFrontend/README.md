@@ -58,7 +58,19 @@ Files use the existing virtualized Pierre document and its visible annotation sl
 
 Files search and extension filters apply locally to the loaded catalog and the same ordered file list in Pierre. The sidebar compacts single-child folder chains and lists directories before files. Filtering preserves the selected path, file and directory disclosure, and confirmed viewed state. A resolved exact link reveals its ancestors and clears filters if they would hide its target. The footer keeps the native search field and extension menu outside the scroll viewport.
 
-The Checks slot owns the typed head commit, scoped Actions reference, check rows, page state and retry errors. #187 can attach the shared presenter at `Viewer::checks_panel` using this input. The current slot opens exact provider links. The dashboard Review comments action opens Conversation through the same viewer route. The dashboard supplies a canonical PR URL when it has no exact thread permalink.
+The dashboard Review comments action enters Conversation through the same viewer route without fetching dashboard PR details. The dashboard supplies the canonical PR URL when it has no exact thread permalink. Notification activation can pass its original URL to the same entry point.
+
+### Viewer writes handoff for #186
+
+Use the direct PR window's `ViewerScope` and authority with the existing signed ABI. Add the write dispatch beside `read_viewer` in the macOS backend adapter. The host already accepts `RustFrontendBackendRequest.write(.viewer(BackendXPCViewerWrite), command: UUID)` and returns `written(.viewer(BackendXPCViewerWriteResult))`. The admitted operations are `reply(threadID:body:)`, `setResolved(threadID:resolved:)`, `addLineComment(selection:body:expected:)` and `submitReview(PRReviewSubmission)`. Bind line selections and review annotations to the displayed PR ID and base/head OIDs. The window owns the command ID, draft, focus, pending or uncertain outcome, and acceptance fence for the window, authority and revision. Use the existing read-only `confirmComment`, `confirmLineComment` and `confirmReview` operations and scoped thread/reply reads to reconcile results. Keep ambiguous writes uncertain and preserve the original command identity.
+
+#186 owns the draft and command state, the native composer, and admitting the bundled Pierre selection callbacks in `ViewerWebHost.swift` for current documents. Conversation and Files already have independently scoped thread and reply reads. The browser continues to handle advanced actions listed in the frontend plan.
+
+### Shared Checks handoff for #187
+
+Mount the common presenter in `Viewer::checks_panel`. The viewer supplies `CheckSlot` with head OID, scope-issued `ActionsReference`, check rows and paging. The owning state exposes `Resource::Checks` loading and retry errors. For supported GitHub Actions checks, use `BackendXPCRead.actionsFeature(.details(.viewer(reference), target: ActionsCheckTarget))` on that window's scope and fence results by head, reference and window. The dashboard has its own Actions origin. Preserve exact provider URLs, loaded-row disclosure and independent server paging. #187 owns this panel and its details adapter. Coordinate shared `viewer/view.rs` and `backend.rs` edits with #186.
+
+The read-only viewer's Conversation inspector currently shows aggregate review and thread summaries. The Swift inspector also has individual reviewer and thread rows. The Rust Files tree keeps explicit file selection and disclosure. The Swift tree also follows the visible file as the reader scrolls. These presentation differences are separate from writes and shared failed-check summaries.
 
 ## Live notification settings handoff for #188
 

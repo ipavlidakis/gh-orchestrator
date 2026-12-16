@@ -703,7 +703,10 @@ fn stop_diagnostics(cx: &mut App) {
 pub struct ViewerScope(Scope);
 
 pub fn open_viewer(address: Value, cx: &App) -> Option<ViewerScope> {
-    cx.global::<Shell>().backend.open(json!({"pullRequest":{"_0":address}})).map(ViewerScope)
+    cx.global::<Shell>()
+        .backend
+        .open(json!({"pullRequest":{"_0":address}}))
+        .map(ViewerScope)
 }
 
 pub fn close_viewer(scope: ViewerScope, cx: &App) {
@@ -718,15 +721,26 @@ pub fn read_viewer(
     completion: impl Fn(Result<Value, BackendFailure>, &mut App) + 'static,
     cx: &mut App,
 ) -> bool {
-    cx.global_mut::<Shell>().backend.submit(scope.0, Some(authority), command, move |_, message, cx| {
-        let reply = match message {
-            Message::Success(success) if success.authority == Some(Uuid::from_bytes(authority.0)) => success
-                .reply.pointer("/read/_0/viewer/_0").and_then(|viewer| viewer.get(expected))
-                .and_then(|payload| payload.get("_0")).cloned().ok_or(BackendFailure::Unavailable),
-            Message::Success(_) => Err(BackendFailure::StaleReference),
-            Message::Failure(error) => Err(error),
-            Message::Prompt(_) => return,
-        };
-        completion(reply, cx);
-    }).is_some()
+    cx.global_mut::<Shell>()
+        .backend
+        .submit(scope.0, Some(authority), command, move |_, message, cx| {
+            let reply = match message {
+                Message::Success(success)
+                    if success.authority == Some(Uuid::from_bytes(authority.0)) =>
+                {
+                    success
+                        .reply
+                        .pointer("/read/_0/viewer/_0")
+                        .and_then(|viewer| viewer.get(expected))
+                        .and_then(|payload| payload.get("_0"))
+                        .cloned()
+                        .ok_or(BackendFailure::Unavailable)
+                }
+                Message::Success(_) => Err(BackendFailure::StaleReference),
+                Message::Failure(error) => Err(error),
+                Message::Prompt(_) => return,
+            };
+            completion(reply, cx);
+        })
+        .is_some()
 }
