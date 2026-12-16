@@ -31,7 +31,7 @@ The fixture leaves the shared navigation and credential boundaries in place. Its
 
 ## Hosted macOS 15 smoke
 
-A [fork-only workflow](https://github.com/ipavlidakis-bot/gh-orchestrator/actions/runs/49804771474) uses source `16786d0c3fbebebae06228ac2895ba3dfe849b6b`, before the local change that restores focus after switching an already focused document. The workflow builds the same production-independent Release profile with the upstream runtime shader feature and uses ad hoc signing. The [Intel job](https://github.com/ipavlidakis-bot/gh-orchestrator/actions/runs/49804771474/job/153445866562) passed on native x86_64 macOS 15.8.3 (24H241) with Xcode 16.4 and Rust 1.100.0. It created both live Apple Paravirtual Metal layers and reached the shared hit-testable Pierre marker. The [arm64 job](https://github.com/ipavlidakis-bot/gh-orchestrator/actions/runs/49804771474/job/153445866059) was canceled while queued. The hosted result covers Intel execution and virtualized graphics. Physical interaction, physical Intel graphics and Developer ID evidence require separate runs.
+A [fork-only workflow](https://github.com/ipavlidakis-bot/gh-orchestrator/actions/runs/49804771474) uses source `16786d0c3fbebebae06228ac2895ba3dfe849b6b`, before the local change that restores focus after switching an already focused document. The workflow builds the same production-independent Release profile with the upstream runtime shader feature and uses ad hoc signing. The [Intel job](https://github.com/ipavlidakis-bot/gh-orchestrator/actions/runs/49804771474/job/153445866562) passed on native x86_64 macOS 15.8.3 (24H241) with Xcode 16.4 and Rust 1.100.0. It created both live Apple Paravirtual Metal layers and reached the shared hit-testable Pierre marker. The [arm64 job](https://github.com/ipavlidakis-bot/gh-orchestrator/actions/runs/49804771474/job/153445866059) was canceled while queued. The [exact-source retry](https://github.com/ipavlidakis-bot/gh-orchestrator/actions/runs/49817025910) specified `80c97d6da4db8c792b48ba51dade9b98d5efe900`. Both its Intel and arm64 jobs were canceled while queued. The earlier hosted result covers Intel execution and virtualized graphics. Physical interaction, physical Intel graphics and Developer ID evidence require separate runs.
 
 ## Paired latency on the Mini
 
@@ -56,7 +56,7 @@ The same signed specimens ran five alternating pairs with both documents exercis
 | Hidden physical footprint | 51.31 MiB | 54.70 MiB | +3.48 MiB |
 | Open physical footprint | 57.31 MiB | 145.81 MiB | +88.78 MiB |
 
-Two short unprivileged Metal System Trace recordings attached to the exact signed fixture processes during live document creation. The WebKit logs emitted by the selected PIDs provided GPU, network and content process identities. Both GPU PIDs matched the trace's GPU activity table. The trace also showed GPUI activity for its app PID and separate WindowServer activity. The open-state trace preflight establishes attribution at that moment. The hidden GPU gate remains open.
+Two short unprivileged Metal System Trace recordings attached to the exact signed fixture processes during live document creation. The WebKit logs emitted by the selected PIDs provided GPU, network and content process identities. Both GPU PIDs matched the trace's GPU activity table. The trace also showed GPUI activity for its app PID and separate WindowServer activity. The open-state trace preflight established attribution for the hidden comparison below.
 
 ## Owned footprint and process lifetime
 
@@ -99,11 +99,17 @@ After the quiet GUI slot ended, three alternating build pairs used the exact pro
 
 Disk samples used occupied bytes in the build output, compiler target and task temporary directories at approximately one-second intervals. Build logs, per-pair inputs, source and script hashes, host snapshots and disk samples were retained.
 
+## Hidden GPU
+
+The separate quiet slot began with two unprivileged 60-second preflights. The five formal pairs alternated the exact signed SwiftUI and GPUI specimens. Each opened both WebKit documents, verified the fixture-emitted worker PIDs, closed the viewer and waited 15 seconds before capture. The collector verified executable paths, process start identities and worker exits throughout each trace. Each of the ten traces covered at least 60 seconds and recorded active M5 Pro GPU intervals.
+
+The interval union within the first 60 seconds contained zero observed activity attributable to either fixture app or its owned workers, and zero unlabelled active intervals. Both arms measured 0% attributable activity and the paired overhead was 0 percentage points. The gate passed (1% / +0.5 pp) on the measured host. The separately identified WindowServer activity ranged from 0.0147% to 0.0757%. The distinct System Trace check ended early to release the Mini for physical testing. Cumulative CPU and wakeup counters at worker exit remain unqualified.
+
 ## Remaining qualification
 
 The [owner's December 16 decision](../../PLAN-rust-frontend.md#decision-log) accepts the open-review envelope of this exact signed specimen and selects GPUI for continued qualification. The original 240 MiB absolute and +70 MiB paired test results remain misses. The acceptance covers this specimen and its isolated workload. The integrated release has its own #190 measurements.
 
-The [frozen measurements](../RuneMacOS/RESULTS.md#frozen-performance-protocol) still require independent results for aggregate CPU and wakeups and hidden GPU. Ordinary first-open keyboard and VoiceOver, the remaining lifecycle cases, exact native macOS 15 execution and production dependency clearance also remain open.
+The [frozen measurements](../RuneMacOS/RESULTS.md#frozen-performance-protocol) still require independent results for aggregate hidden CPU and wakeups. Ordinary first-open keyboard and VoiceOver, the remaining lifecycle cases, exact native macOS 15 execution and production dependency clearance also remain open.
 
 The locked Cargo inventory with `runtime-shaders` reports 285 arm64 and 288 x86_64 packages across normal and build dependencies, with license declarations for every package. The Intel build adds `multiversion`, `multiversion-macros` and `target-features`. The declarations cover both build-time and runtime packages and are an input to the transitive notices review.
 
