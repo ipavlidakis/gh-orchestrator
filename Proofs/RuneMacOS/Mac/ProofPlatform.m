@@ -8,6 +8,7 @@ static NSStatusItem *statusItem;
 static __weak NSWindow *dashboard;
 static __weak NSWindow *settings;
 static __weak NSWindow *viewer;
+static __weak NSView *viewerContent;
 static id localMonitor;
 static id globalMonitor;
 static id appearanceObserver;
@@ -209,6 +210,9 @@ void proof_install_status_item(ProofAction action) {
                 if (strcmp(command, "settings-key\n") == 0) {
                     dispatch_async(dispatch_get_main_queue(), ^{ fixtureKey(43, @",", NSEventModifierFlagCommand); });
                 }
+                if (strcmp(command, "enter\n") == 0) {
+                    dispatch_async(dispatch_get_main_queue(), ^{ fixtureKey(36, @"\r", 0); });
+                }
                 if (strcmp(command, "draft-key\n") == 0) {
                     dispatch_async(dispatch_get_main_queue(), ^{ fixtureKey(0, @"a", 0); });
                 }
@@ -267,7 +271,7 @@ void proof_watch_window(void *view, int role) {
     switch (role) {
         case ProofDashboard: dashboard = window; break;
         case ProofPreferences: settings = window; break;
-        case ProofViewer: viewer = window; break;
+        case ProofViewer: viewer = window; viewerContent = (__bridge NSView *)view; break;
     }
     fprintf(stderr, "%llu fixture-window role=%d id=%ld\n",
             clock_gettime_nsec_np(CLOCK_UPTIME_RAW), role, (long)window.windowNumber);
@@ -344,8 +348,15 @@ static bool routeDocumentTab(NSEvent *event) {
             arguments:@{@"backwards": @(backwards)} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:^(id value, NSError *error) {
                 ProofDocument *current = weakDocument;
                 if (current.valid && hasWebResponder(current.web) && (error || [value isEqual:@YES])) {
-                    proof_log(backwards ? "webkit-tab-exit-backward" : "webkit-tab-exit-forward");
-                    [current emit:ProofTabExit start:backwards end:0 first:0 last:0];
+                    if (error) proof_log("webkit-tab-script-error");
+                    // Translate the browser edge into a native responder change. Rust
+                    // selects the neighboring control in its own tab order.
+                    if ([current.web.window makeFirstResponder:viewerContent]) {
+                        proof_log(backwards ? "webkit-tab-exit-backward" : "webkit-tab-exit-forward");
+                        [current emit:ProofTabExit start:backwards end:0 first:0 last:0];
+                    } else {
+                        proof_log("webkit-tab-reclaim-failed");
+                    }
                 }
             }];
         return true;
