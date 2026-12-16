@@ -58,7 +58,7 @@ jobs:
             --output "$archive"
           printf '%s  %s\n' "$TUIST_SHA256" "$archive" | shasum -a 256 -c
           ditto -x -k "$archive" "$tuist_dir"
-          lipo -verify_arch "$TARGET_ARCH" "$tuist_dir/tuist"
+          lipo "$tuist_dir/tuist" -verify_arch "$TARGET_ARCH"
           test "$("$tuist_dir/tuist" version)" = "$TUIST_VERSION"
           printf '%s\n' "$tuist_dir" >> "$GITHUB_PATH"
       - name: Check portable state and macOS frontend
