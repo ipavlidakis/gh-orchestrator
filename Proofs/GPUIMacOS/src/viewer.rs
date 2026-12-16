@@ -3,7 +3,7 @@ use std::cell::Cell;
 use std::time::Duration;
 
 use crate::platform::{self, Document, Editor, Event};
-use crate::{Cancel, Palette, Shell, control, keyboard, quit, row, surface};
+use crate::{BackTab, Cancel, Palette, Shell, Tab, control, keyboard, quit, row, surface};
 
 thread_local! {
     static REVISION: Cell<u64> = const { Cell::new(0) };
@@ -80,6 +80,7 @@ pub struct Viewer {
     diff: Option<Document>,
     selection: Option<String>,
     document_error: bool,
+    focus: FocusHandle,
     review: FocusHandle,
     selected_lines: FocusHandle,
     composer: Option<Composer>,
@@ -96,12 +97,14 @@ impl Viewer {
             diff: None,
             selection: None,
             document_error: false,
-            review: cx.focus_handle(),
-            selected_lines: cx.focus_handle(),
+            focus: cx.focus_handle(),
+            review: cx.focus_handle().tab_stop(true),
+            selected_lines: cx.focus_handle().tab_stop(true),
             composer: None,
             draft: String::new(),
             receipt: false,
         };
+        window.focus(&viewer.focus, cx);
         viewer.select(files, window, cx);
         viewer
     }
@@ -172,6 +175,10 @@ impl Viewer {
         }
         self.receipt = false;
         let editor = Editor::new(&self.draft, window, cx);
+        let input = editor.native();
+        input.reserve_action::<Tab>();
+        input.reserve_action::<BackTab>();
+        input.reserve_action::<Cancel>();
         self.composer = Some(Composer {
             editor,
             return_to,
@@ -367,10 +374,10 @@ impl Render for Viewer {
                     .ok();
             })
         };
-        let root = keyboard(surface(palette), cx);
+        let root = keyboard(surface(palette), &self.focus, cx);
         if let Some(composer) = &self.composer {
             let editor = composer.editor.native();
-            let editor_focus = editor.focus_handle(cx);
+            let editor_focus = editor.focus_handle(cx).tab_stop(true);
             return root
                 .on_action(
                     cx.listener(|viewer, _: &Cancel, window, cx| viewer.dismiss(window, cx, true)),
@@ -393,13 +400,12 @@ impl Render for Viewer {
                                 .child("Submit review"),
                         )
                         .child(
-                            div()
+                            editor
+                                .into_element()
                                 .id("review-input")
                                 .track_focus(&editor_focus)
-                                .tab_stop(true)
                                 .w_full()
-                                .h(px(168.))
-                                .child(editor),
+                                .h(px(168.)),
                         )
                         .when(composer.rejected, |panel| {
                             panel.child("Fixture submission failed. Your draft is still here.")
@@ -463,15 +469,8 @@ impl Render for Viewer {
             self.active_document(),
             |panel, document| {
                 let native = document.native();
-                let focus = native.focus_handle(cx);
-                panel.child(
-                    div()
-                        .id("document")
-                        .track_focus(&focus)
-                        .tab_stop(true)
-                        .size_full()
-                        .child(native),
-                )
+                let focus = native.focus_handle(cx).tab_stop(true);
+                panel.child(native.into_element().id("document").track_focus(&focus))
             },
         ))
         .child(

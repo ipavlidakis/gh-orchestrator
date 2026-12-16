@@ -2,9 +2,9 @@ mod platform;
 mod viewer;
 
 use gpui::{
-    AccessibleAction, App, Bounds, Context, Div, FontWeight, Global, KeyBinding, Render, Rgba,
-    Role, Stateful, TitlebarOptions, Toggled, Window, WindowBackgroundAppearance, WindowBounds,
-    WindowHandle, WindowKind, WindowOptions, actions, div, prelude::*, px, rgb, size,
+    AccessibleAction, App, Bounds, Context, Div, FocusHandle, FontWeight, Global, KeyBinding,
+    Render, Rgba, Role, Stateful, TitlebarOptions, Toggled, Window, WindowBackgroundAppearance,
+    WindowBounds, WindowHandle, WindowKind, WindowOptions, actions, div, prelude::*, px, rgb, size,
 };
 use platform::Event;
 use viewer::Viewer;
@@ -36,7 +36,11 @@ pub fn main() {
         options.window_background = WindowBackgroundAppearance::Blurred;
         let open = cx.open_window(options, |window, cx| {
             platform::watch(window, platform::DASHBOARD);
-            cx.new(|_| Dashboard { more: false })
+            cx.new(|cx| {
+                let focus = cx.focus_handle();
+                window.focus(&focus, cx);
+                Dashboard { more: false, focus }
+            })
         });
         cx.spawn(async move |cx| {
             let dashboard = open.await.expect("open GPUI dashboard");
@@ -106,7 +110,11 @@ fn show_settings(cx: &mut App) {
     let options = window_options(Some("Toolkit Settings"), 820., 620., cx);
     let open = cx.open_window(options, |window, cx| {
         platform::watch(window, platform::PREFERENCES);
-        cx.new(|_| Settings)
+        cx.new(|cx| {
+            let focus = cx.focus_handle();
+            window.focus(&focus, cx);
+            Settings { focus }
+        })
     });
     cx.spawn(async move |cx| {
         let handle = open.await.expect("open GPUI Settings");
@@ -334,14 +342,16 @@ fn control(
         .child(label)
 }
 
-fn keyboard<T: 'static>(root: Div, cx: &Context<T>) -> Stateful<Div> {
+fn keyboard<T: 'static>(root: Div, focus: &FocusHandle, cx: &Context<T>) -> Stateful<Div> {
     root.id("root")
+        .track_focus(focus)
         .on_action(cx.listener(|_, _: &Tab, window, cx| window.focus_next(cx)))
         .on_action(cx.listener(|_, _: &BackTab, window, cx| window.focus_prev(cx)))
 }
 
 struct Dashboard {
     more: bool,
+    focus: FocusHandle,
 }
 
 impl Render for Dashboard {
@@ -354,7 +364,7 @@ impl Render for Dashboard {
         } else {
             root.bg(gpui::transparent_black())
         };
-        keyboard(root, cx)
+        keyboard(root, &self.focus, cx)
             .child(
                 row()
                     .justify_between()
@@ -414,12 +424,14 @@ impl Render for Dashboard {
     }
 }
 
-struct Settings;
+struct Settings {
+    focus: FocusHandle,
+}
 impl Render for Settings {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = Palette::current();
         let saved = cx.global::<Shell>().saved_dock;
-        keyboard(surface(palette), cx)
+        keyboard(surface(palette), &self.focus, cx)
             .child(
                 div()
                     .text_size(px(15.))
