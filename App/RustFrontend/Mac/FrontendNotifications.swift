@@ -215,11 +215,22 @@ extension FrontendNotifications {
         routeFixtureClick(url)
     }
 
+    func fixturePermission(_ allowed: Bool) {
+        guard let fixture = delivery as? FixtureNotificationDelivery else { return }
+        fixture.status = allowed ? .authorized : .denied
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+    }
+
     func routeFixtureClick(_ url: URL) {
         NotificationResponseRouter { url in
             FrontendNotifications.current?.clicked(url)
         }.route(userInfo: [LocalNotificationUserInfo.targetURLKey: url.absoluteString])
     }
+}
+
+@_cdecl("gh_macos_notifications_fixture_permission")
+func ghMacOSNotificationsFixturePermission(_ allowed: Bool) {
+    Task { @MainActor in FrontendNotifications.current?.fixturePermission(allowed) }
 }
 
 @_cdecl("gh_macos_notifications_fixture_probe")

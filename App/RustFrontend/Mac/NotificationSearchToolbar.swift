@@ -27,8 +27,10 @@ private final class NotificationSearchToolbar: NSObject, NSToolbarDelegate, NSSe
         self.window = window
         previous = window.toolbar
         previousStyle = window.toolbarStyle
+        let frame = window.frame
         window.toolbarStyle = .unified
         window.toolbar = toolbar
+        window.setFrame(frame, display: true)
         if let item = toolbar.items.compactMap({ $0 as? NSSearchToolbarItem }).first {
             item.searchField.stringValue = query
         }
@@ -36,8 +38,10 @@ private final class NotificationSearchToolbar: NSObject, NSToolbarDelegate, NSSe
 
     func hide() {
         if let window, window.toolbar === toolbar {
+            let frame = window.frame
             window.toolbar = previous
             window.toolbarStyle = previousStyle
+            window.setFrame(frame, display: true)
         }
         window = nil
         previous = nil
@@ -92,10 +96,15 @@ private final class NotificationSearchToolbar: NSObject, NSToolbarDelegate, NSSe
 func ghMacOSNotificationsToolbar(_ view: UnsafeMutableRawPointer, _ query: UnsafePointer<CChar>?) {
     MainActor.assumeIsolated {
         let view = Unmanaged<NSView>.fromOpaque(view).takeUnretainedValue()
-        if let query, let window = view.window {
-            NotificationSearchToolbar.shared.show(in: window, query: String(cString: query))
-        } else {
-            NotificationSearchToolbar.shared.hide()
+        let search = query.map { String(cString: $0) }
+        // AppKit resizes the content view when the toolbar changes. Allow GPUI to receive
+        // that resize after its current window update has finished.
+        DispatchQueue.main.async { [weak view] in
+            if let search, let window = view?.window {
+                NotificationSearchToolbar.shared.show(in: window, query: search)
+            } else {
+                NotificationSearchToolbar.shared.hide()
+            }
         }
     }
 }

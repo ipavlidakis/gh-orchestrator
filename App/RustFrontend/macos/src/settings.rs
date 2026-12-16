@@ -1,3 +1,4 @@
+mod notification_focus;
 mod notification_host;
 pub(crate) mod notifications;
 #[cfg(feature = "render-fixture")]
@@ -25,6 +26,7 @@ pub struct Settings {
     pane: Pane,
     focus: FocusHandle,
     notifications: notifications::Pane,
+    notification_focus: notification_focus::NotificationFocus,
 }
 
 impl Settings {
@@ -33,6 +35,7 @@ impl Settings {
             pane: Pane::General,
             focus,
             notifications: notifications::Pane::default(),
+            notification_focus: notification_focus::NotificationFocus::default(),
         }
     }
 
@@ -271,7 +274,7 @@ impl Settings {
 }
 
 impl gpui::Render for Settings {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Palette::current();
         let shell = cx.global::<Shell>();
         let general = self.pane == Pane::General;
@@ -286,6 +289,9 @@ impl gpui::Render for Settings {
             .flex_1()
             .h_full()
             .overflow_y_scroll()
+            .when(self.pane == Pane::Notifications, |page| {
+                page.track_scroll(&self.notification_focus.scroll)
+            })
             .px(px(28.))
             .py(px(24.))
             .gap(px(20.))
@@ -324,6 +330,7 @@ impl gpui::Render for Settings {
                 page.child(self.notifications.render(
                     shell.frontend.settings(),
                     &shell.notification_permission,
+                    &self.notification_focus.render(window, cx),
                     p,
                     move |action, cx| {
                         view.update(cx, |settings, cx| settings.notification_action(action, cx))

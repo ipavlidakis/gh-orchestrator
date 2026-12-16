@@ -5,6 +5,9 @@ use gpui::{App, Context, Window};
 
 impl Settings {
     pub(super) fn select_pane(&mut self, pane: Pane, cx: &mut Context<Self>) {
+        if self.pane != pane {
+            self.notification_focus.reset();
+        }
         self.pane = pane;
         let handle = cx.global::<Shell>().settings;
         cx.defer(move |cx| {

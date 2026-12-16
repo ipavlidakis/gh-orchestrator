@@ -1,5 +1,5 @@
-use super::{group, setting_row};
-use crate::ui::{Palette, control, label, toggled};
+use super::{group, notification_focus::Controls, setting_row};
+use crate::ui::{Palette, label, toggled};
 use gh_rust_frontend::settings::{
     NotificationRule, NotificationTrigger, Repository, Settings, SettingsChange,
 };
@@ -293,10 +293,11 @@ impl Pane {
         }
     }
 
-    pub fn render(
+    pub(super) fn render(
         &self,
         settings: &Settings,
         permission: &Permission,
+        controls: &Controls,
         p: Palette,
         action: impl Fn(Action, &mut App) + Clone + 'static,
     ) -> Div {
@@ -309,17 +310,18 @@ impl Pane {
             let remove_key = bind(action.clone(), Action::ConfirmRemoval(remove.clone()));
             let remove_menu = bind(action.clone(), Action::RepositoryMenu(remove.clone()));
             let row = toggled(
-                control(
-                    repo.id(),
-                    repo.full_name(),
-                    p,
-                    bind(action.clone(), Action::Select(repo.clone())),
-                )
-                .flex_1()
-                .justify_start()
-                .when(selected, |row| {
-                    row.bg(p.accent.opacity(0.12)).text_color(p.accent)
-                }),
+                controls
+                    .button(
+                        repo.id(),
+                        repo.full_name(),
+                        p,
+                        bind(action.clone(), Action::Select(repo.clone())),
+                    )
+                    .flex_1()
+                    .justify_start()
+                    .when(selected, |row| {
+                        row.bg(p.accent.opacity(0.12)).text_color(p.accent)
+                    }),
                 selected,
                 Role::RadioButton,
             )
@@ -334,13 +336,14 @@ impl Pane {
             });
             repositories = repositories.child(
                 crate::ui::row().child(row).child(
-                    control(
-                        format!("remove-{}", repo.id()),
-                        "Remove",
-                        p,
-                        bind(action.clone(), Action::ConfirmRemoval(remove)),
-                    )
-                    .aria_label(format!("Remove {}", repo.full_name())),
+                    controls
+                        .button(
+                            format!("remove-{}", repo.id()),
+                            "Remove",
+                            p,
+                            bind(action.clone(), Action::ConfirmRemoval(remove)),
+                        )
+                        .aria_label(format!("Remove {}", repo.full_name())),
                 ),
             );
         }
@@ -353,7 +356,7 @@ impl Pane {
         }
         if !self.query.is_empty() {
             let query = Query::Repositories;
-            repositories = repositories.children(self.status(&query, p, action.clone()));
+            repositories = repositories.children(self.status(&query, controls, p, action.clone()));
             if let Some(Load::Loaded(Catalog::Repositories(rows))) = self.catalogs.get("") {
                 let mut seen = saved_ids;
                 let matches: Vec<_> = rows
@@ -373,20 +376,21 @@ impl Pane {
                 for repo in matches {
                     repositories = repositories.child(
                         setting_row(&repo.full_name(), "", p).child(
-                            control(
-                                format!("add-{}", repo.id()),
-                                "Configure",
-                                p,
-                                bind(action.clone(), Action::Add(repo.clone())),
-                            )
-                            .aria_label(format!("Configure {}", repo.full_name())),
+                            controls
+                                .button(
+                                    format!("add-{}", repo.id()),
+                                    "Configure",
+                                    p,
+                                    bind(action.clone(), Action::Add(repo.clone())),
+                                )
+                                .aria_label(format!("Configure {}", repo.full_name())),
                         ),
                     );
                 }
             }
         }
         crate::ui::column().gap(px(20.))
-            .child(permission_group(permission, p, action.clone()))
+            .child(permission_group(permission, controls, p, action.clone()))
             .child(repositories)
             .when_some(self.confirm_removal.as_ref(), |page, repo| {
                 page.child(setting_row(
@@ -394,11 +398,11 @@ impl Pane {
                     "This removes the saved notification rule and stops watching this repository.",
                     p,
                 ).child(crate::ui::row()
-                    .child(control("cancel-remove", "Cancel", p, bind(action.clone(), Action::CancelRemoval)))
-                    .child(control("confirm-remove", "Remove", p, bind(action.clone(), Action::Remove(repo.clone()))))))
+                    .child(controls.button("cancel-remove", "Cancel", p, bind(action.clone(), Action::CancelRemoval)))
+                    .child(controls.button("confirm-remove", "Remove", p, bind(action.clone(), Action::Remove(repo.clone()))))))
             })
             .when_some(self.selected(settings), |page, repo| {
-                page.child(self.rule(repo, &NotificationRule::for_repository(settings, repo), p, action))
+                page.child(self.rule(repo, &NotificationRule::for_repository(settings, repo), controls, p, action))
             })
     }
 
@@ -406,6 +410,7 @@ impl Pane {
         &self,
         repo: &Repository,
         rule: &NotificationRule,
+        controls: &Controls,
         p: Palette,
         action: impl Fn(Action, &mut App) + Clone + 'static,
     ) -> Div {
@@ -422,6 +427,7 @@ impl Pane {
                 rule.enabled,
                 true,
                 Role::Switch,
+                controls,
                 p,
                 bind(action.clone(), edit(Edit::Watch)),
             )),
@@ -441,17 +447,19 @@ impl Pane {
                 rule.triggers.contains(&trigger),
                 rule.enabled,
                 Role::CheckBox,
+                controls,
                 p,
                 bind(action.clone(), edit(Edit::Trigger(trigger))),
             )));
         }
-        rows.child(self.filters(repo, rule, p, action).ml(px(14.)))
+        rows.child(self.filters(repo, rule, controls, p, action).ml(px(14.)))
     }
 
     fn filters(
         &self,
         repo: &Repository,
         rule: &NotificationRule,
+        controls: &Controls,
         p: Palette,
         action: impl Fn(Action, &mut App) + Clone + 'static,
     ) -> Div {
@@ -468,16 +476,17 @@ impl Pane {
         let summary = |title: &'static str, subtitle: &str, name, expanded, toggle| {
             setting_row(title, subtitle, p).when(rule.enabled, |row| {
                 row.child(
-                    control(
-                        name,
-                        if expanded { "Hide" } else { "Edit" },
-                        p,
-                        bind(action.clone(), toggle),
-                    )
-                    .aria_label(format!(
-                        "{} {title}",
-                        if expanded { "Hide" } else { "Edit" }
-                    )),
+                    controls
+                        .button(
+                            name,
+                            if expanded { "Hide" } else { "Edit" },
+                            p,
+                            bind(action.clone(), toggle),
+                        )
+                        .aria_label(format!(
+                            "{} {title}",
+                            if expanded { "Hide" } else { "Edit" }
+                        )),
                 )
             })
         };
@@ -517,14 +526,14 @@ impl Pane {
                     "Empty selection matches every workflow.",
                     p,
                 )
-                .child(control(
+                .child(controls.button(
                     "all-workflows",
                     "Clear filters",
                     p,
                     edit(Edit::AllWorkflows),
                 )),
             )
-            .children(self.status(&query, p, action.clone()));
+            .children(self.status(&query, controls, p, action.clone()));
         let mut job_rows = group("Job filters", p);
         for (key, name) in names {
             workflow_rows = workflow_rows.child(setting_row(&name, "", p).child(toggle(
@@ -533,11 +542,12 @@ impl Pane {
                 rule.workflows.contains(&key),
                 true,
                 Role::CheckBox,
+                controls,
                 p,
                 edit(Edit::Workflow(key.clone())),
             )));
             job_rows = job_rows.child(toggled(
-                control(
+                controls.button(
                     format!("jobs-{key}"),
                     name,
                     p,
@@ -558,7 +568,7 @@ impl Pane {
                 if let Some(Load::Loaded(Catalog::Jobs(names))) = self.catalogs.get(&query.key()) {
                     jobs.extend(names.iter().map(|job| (normalized(job), job.clone())));
                 }
-                job_rows = job_rows.children(self.status(&query, p, action.clone()));
+                job_rows = job_rows.children(self.status(&query, controls, p, action.clone()));
             }
             let saved = rule
                 .jobs_by_workflow
@@ -574,7 +584,7 @@ impl Pane {
                     "Empty selection matches every job in this workflow.",
                     p,
                 )
-                .child(control(
+                .child(controls.button(
                     "clear-jobs",
                     "Clear filters",
                     p,
@@ -588,6 +598,7 @@ impl Pane {
                     saved.contains(&key),
                     true,
                     Role::CheckBox,
+                    controls,
                     p,
                     edit(Edit::Job(name.clone(), key)),
                 )));
@@ -604,6 +615,7 @@ impl Pane {
     fn status(
         &self,
         query: &Query,
+        controls: &Controls,
         p: Palette,
         action: impl Fn(Action, &mut App) + Clone + 'static,
     ) -> Option<Div> {
@@ -626,12 +638,14 @@ impl Pane {
             None => "Load",
             _ => return text.map(|message| label(message.to_owned(), 11.5, p.secondary)),
         };
-        Some(setting_row(text.unwrap_or(""), "", p).child(control(
-            format!("load-{}", query.key()),
-            button,
-            p,
-            bind(action, Action::Load(query.clone())),
-        )))
+        Some(
+            setting_row(text.unwrap_or(""), "", p).child(controls.button(
+                format!("load-{}", query.key()),
+                button,
+                p,
+                bind(action, Action::Load(query.clone())),
+            )),
+        )
     }
 }
 
@@ -649,6 +663,7 @@ fn toggle(
     on: bool,
     enabled: bool,
     role: Role,
+    controls: &Controls,
     p: Palette,
     action: impl Fn(&mut App) + Clone + 'static,
 ) -> impl IntoElement {
@@ -656,7 +671,8 @@ fn toggle(
     div()
         .when(enabled, |row| {
             row.child(toggled(
-                control(id, text, p, action)
+                controls
+                    .button(id, text, p, action)
                     .aria_label(title.to_owned())
                     .min_w(px(50.)),
                 on,
@@ -674,6 +690,7 @@ fn normalized(name: &str) -> String {
 
 fn permission_group(
     permission: &Permission,
+    controls: &Controls,
     p: Palette,
     action: impl Fn(Action, &mut App) + Clone + 'static,
 ) -> Div {
@@ -706,7 +723,7 @@ fn permission_group(
     group("Permission", p).child(setting_row(title, subtitle, p).when_some(
         button,
         |row, (name, action_value)| {
-            row.child(control(
+            row.child(controls.button(
                 "notification-permission",
                 name,
                 p,
