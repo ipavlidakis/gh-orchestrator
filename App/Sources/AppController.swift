@@ -1,12 +1,19 @@
+import GitHubPublicReleases
+import GitHubCoreModels
 import AppKit
 import Foundation
 import GHOrchestratorCore
+#if !RUST_ONLY_BACKEND
 import GitHubCore
+#endif
 import Observation
 
 @MainActor
 @Observable
 final class AppController {
+#if RUST_ONLY_BACKEND
+    private(set) var rustBackendHandle: UInt64?
+#endif
     let settingsStore: SettingsStore
     let authController: any GitHubAuthControlling
     let dashboardModel: MenuBarDashboardModel
@@ -15,8 +22,8 @@ final class AppController {
     private let notificationPoller: any RepositoryNotificationDriving
     private let backendDiagnostics: BackendXPCDiagnosticsDriver?
     let softwareUpdateModel: SoftwareUpdateModel
-    private(set) var prViewerWindows: [GitHubCore.PullRequestAddress: PRViewerWindowController] = [:]
-    private let makePullRequestService: @MainActor (GitHubCore.PullRequestAddress) -> any PullRequestDetailLoading
+    private(set) var prViewerWindows: [GitHubCoreModels.PullRequestAddress: PRViewerWindowController] = [:]
+    private let makePullRequestService: @MainActor (GitHubCoreModels.PullRequestAddress) -> any PullRequestDetailLoading
     private let dockIconVisibilityController: any DockIconVisibilityControlling
     private let applicationIconController: any ApplicationIconControlling
     private let startAtLoginController: any StartAtLoginControlling
@@ -25,7 +32,45 @@ final class AppController {
     private let notificationSettingsHandlerID: UUID
     private var isSettingsWindowVisible = false
 
-    init(
+#if RUST_ONLY_BACKEND
+    convenience init(applicationIconController: any ApplicationIconControlling) {
+        let store = LegacyOAuthCredentialStore(KeychainGitHubCredentialStore())
+        let configuration: GitHubCoreModels.OAuthAppConfiguration?
+        switch BundleGitHubOAuthConfigurationProvider().configurationResolution() {
+        case .configured(let supplied):
+            configuration = .init(
+                clientID: supplied.clientID, scopes: supplied.scopes,
+                deviceCodeURL: supplied.deviceCodeURL, accessTokenURL: supplied.accessTokenURL
+            )
+        case .notConfigured:
+            configuration = nil
+        }
+        let host = RustFrontendBackendHost.forLaunch(credentials: AppGitHubCredentials(store: store), configuration: configuration)
+        let requestLog = GitHubRequestLogModel()
+        let auth = RustGitHubAuthController(host: host, configured: configuration != nil) {
+            requestLog.discardAuthenticatedRecords()
+        }
+        let frontend = BackendXPCFrontend(connection: host.connection)
+        self.init(
+            settingsStore: SettingsStore(), authController: auth, requestLogModel: requestLog,
+            dockIconVisibilityController: DockIconVisibilityController(), applicationIconController: applicationIconController,
+            startAtLoginController: StartAtLoginController(),
+            makePullRequestService: { frontend.viewerService(address: $0) },
+            settingsService: frontend.settingsService(),
+            dashboardDriver: frontend.dashboardDriver(onSessionRejected: auth.sessionWasRejected),
+            diagnosticsConnection: host.connection,
+            makeNotificationPoller: { delivery in
+                BackendXPCNotificationDriver(
+                    connection: frontend.connection, settingsChanges: frontend.settingsChanges,
+                    authenticationState: auth.state,
+                    onEvents: { events, isCurrent in await delivery.deliver(events) { isCurrent() && auth.isSessionAvailable } }
+                )
+            }
+        )
+        rustBackendHandle = RustFrontendBackendABI.register(host)
+    }
+#else
+    convenience init(
         settingsStore: SettingsStore = SettingsStore(),
         backendSelection: BackendLaunchSelection = .inProcess,
         dashboardEngine: BackendXPCDashboardEngine = .swift,
@@ -42,7 +87,7 @@ final class AppController {
         softwareUpdateInstaller: (any SoftwareUpdateInstalling)? = nil,
         startsAutomaticUpdateChecks: Bool = true,
         prDetailService: (any PullRequestDetailLoading)? = nil,
-        gitHubTransport: any GitHubCore.GitHubHTTPTransport = GitHubCore.URLSessionGitHubHTTPTransport(session: .shared),
+        gitHubTransport: any GitHubCoreModels.GitHubHTTPTransport = GitHubCoreModels.URLSessionGitHubHTTPTransport(session: .shared),
         credentialStore: any GitHubCredentialStore = KeychainGitHubCredentialStore(),
         gitHubConfiguration: any GitHubOAuthConfigurationProviding = BundleGitHubOAuthConfigurationProvider(),
         gitHubNow: @escaping @Sendable () -> Date = { Date() },
@@ -51,21 +96,6 @@ final class AppController {
         }
     ) {
         let resolvedRequestLogModel = requestLogModel ?? GitHubRequestLogModel()
-        let appControllerBox = WeakObjectBox<AppController>()
-        let resolvedNotificationDelivery = notificationDelivery ?? UserNotificationCenterDelivery(
-            responseRouter: NotificationResponseRouter { url in
-                appControllerBox.value?.openURL(url)
-            }
-        )
-
-        self.settingsStore = settingsStore
-        self.requestLogModel = resolvedRequestLogModel
-        self.dockIconVisibilityController = dockIconVisibilityController
-        self.applicationIconController = applicationIconController ?? ApplicationIconController()
-        self.startAtLoginController = startAtLoginController
-        self.notificationDelivery = resolvedNotificationDelivery
-        self.openURLAction = openURL
-
         let xpcSession: (broker: XPCSessionBroker, connection: XPCBackendConnection)?
         if backendSelection == .xpc || backendSelection.usesRustRuntime {
             let rust = backendSelection.usesRustRuntime
@@ -103,7 +133,7 @@ final class AppController {
                 ? resolvedRequestLogModel.discardRetiredSessionRecords : resolvedRequestLogModel.discardAuthenticatedRecords
         )
         let resolvedAuthController = authController ?? GitHubAuthController(backend: backend)
-        self.makePullRequestService = { address in
+        let makePullRequestService: @MainActor (GitHubCoreModels.PullRequestAddress) -> any PullRequestDetailLoading = { address in
             if let prDetailService { return prDetailService }
             if let xpcFrontend { return xpcFrontend.viewerService(address: address) }
             return backend.makePullRequestService()
@@ -117,18 +147,77 @@ final class AppController {
             settingsService = backend.makeSettingsService()
             dashboardDriver = backend.makeDashboardRefreshScheduler(dataSource: dataSource, sleeper: sleeper)
         }
-        let resolvedSoftwareUpdateChecker = softwareUpdateChecker ?? backend.makePublicReleaseChecker(
-            repository: GitHubRepository(
-                owner: AppMetadata.releaseRepositoryOwner,
-                name: AppMetadata.releaseRepositoryName
-            )!
+        self.init(
+            settingsStore: settingsStore, authController: resolvedAuthController, requestLogModel: resolvedRequestLogModel,
+            dockIconVisibilityController: dockIconVisibilityController,
+            applicationIconController: applicationIconController ?? ApplicationIconController(),
+            startAtLoginController: startAtLoginController, notificationDelivery: notificationDelivery,
+            softwareUpdateChecker: softwareUpdateChecker, softwareUpdateInstaller: softwareUpdateInstaller,
+            startsAutomaticUpdateChecks: startsAutomaticUpdateChecks,
+            makePullRequestService: makePullRequestService, settingsService: settingsService, dashboardDriver: dashboardDriver,
+            diagnosticsConnection: xpcSession?.connection,
+            makeNotificationPoller: { delivery in
+                let onEvents: RepositoryNotificationEventHandler = { [weak backend] events, isCurrent in
+                    await delivery.deliver(events) { isCurrent() && backend?.isSessionAvailable == true }
+                }
+                if let xpcFrontend {
+                    return BackendXPCNotificationDriver(
+                        connection: xpcFrontend.connection, settingsChanges: xpcFrontend.settingsChanges,
+                        authenticationState: resolvedAuthController.state, onEvents: onEvents
+                    )
+                }
+                return backend.makeNotificationPoller(
+                    settings: settingsStore.settings, sleeper: sleeper,
+                    authenticationState: resolvedAuthController.state, onEvents: onEvents
+                )
+            },
+            openURL: openURL
+        )
+    }
+#endif
+
+    private init(
+        settingsStore: SettingsStore, authController: any GitHubAuthControlling, requestLogModel: GitHubRequestLogModel,
+        dockIconVisibilityController: any DockIconVisibilityControlling, applicationIconController: any ApplicationIconControlling,
+        startAtLoginController: any StartAtLoginControlling,
+        notificationDelivery: (any LocalNotificationDelivering)? = nil,
+        softwareUpdateChecker: (any SoftwareUpdateChecking)? = nil,
+        softwareUpdateInstaller: (any SoftwareUpdateInstalling)? = nil,
+        startsAutomaticUpdateChecks: Bool = true,
+        makePullRequestService: @escaping @MainActor (GitHubCoreModels.PullRequestAddress) -> any PullRequestDetailLoading,
+        settingsService: any (RepositoryListing & ActionsWorkflowListing & ActionsWorkflowJobListing & ActionsInsightsLoading),
+        dashboardDriver: any DashboardRefreshDriving, diagnosticsConnection: XPCBackendConnection?,
+        makeNotificationPoller: (any LocalNotificationDelivering) -> any RepositoryNotificationDriving,
+        openURL: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
+    ) {
+        let resolvedAuthController = authController
+        let resolvedRequestLogModel = requestLogModel
+        let appControllerBox = WeakObjectBox<AppController>()
+        let resolvedNotificationDelivery = notificationDelivery ?? UserNotificationCenterDelivery(
+            responseRouter: NotificationResponseRouter { url in
+                appControllerBox.value?.openURL(url)
+            }
+        )
+
+        self.settingsStore = settingsStore
+        self.requestLogModel = resolvedRequestLogModel
+        self.dockIconVisibilityController = dockIconVisibilityController
+        self.applicationIconController = applicationIconController
+        self.startAtLoginController = startAtLoginController
+        self.notificationDelivery = resolvedNotificationDelivery
+        self.openURLAction = openURL
+
+        self.makePullRequestService = makePullRequestService
+        let resolvedSoftwareUpdateChecker = softwareUpdateChecker ?? ReleaseUpdateChecker(
+            client: GitHubPublicReleaseClient(metricsRecorder: requestLogModel),
+            repository: GitHubRepository(owner: AppMetadata.releaseRepositoryOwner, name: AppMetadata.releaseRepositoryName)!
         )
         let resolvedSoftwareUpdateInstaller = softwareUpdateInstaller ?? DMGSoftwareUpdateInstaller()
 
         self.authController = resolvedAuthController
-        backendDiagnostics = xpcSession.map {
+        backendDiagnostics = diagnosticsConnection.map {
             BackendXPCDiagnosticsDriver(
-                connection: $0.connection, model: resolvedRequestLogModel, authenticationState: resolvedAuthController.state
+                connection: $0, model: resolvedRequestLogModel, authenticationState: resolvedAuthController.state
             )
         }
         self.dashboardModel = MenuBarDashboardModel(
@@ -185,21 +274,7 @@ final class AppController {
         )
         settingsModelBox.value = resolvedSettingsModel
         self.settingsModel = resolvedSettingsModel
-        let onEvents: RepositoryNotificationPoller.EventHandler = { [weak backend] events, isCurrent in
-            await resolvedNotificationDelivery.deliver(events) { isCurrent() && backend?.isSessionAvailable == true }
-        }
-        let notificationPoller: any RepositoryNotificationDriving
-        if let xpcFrontend {
-            notificationPoller = BackendXPCNotificationDriver(
-                connection: xpcFrontend.connection, settingsChanges: xpcFrontend.settingsChanges,
-                authenticationState: resolvedAuthController.state, onEvents: onEvents
-            )
-        } else {
-            notificationPoller = backend.makeNotificationPoller(
-                settings: settingsStore.settings, sleeper: sleeper,
-                authenticationState: resolvedAuthController.state, onEvents: onEvents
-            )
-        }
+        let notificationPoller = makeNotificationPoller(resolvedNotificationDelivery)
         self.notificationPoller = notificationPoller
         self.notificationSettingsHandlerID = settingsStore.addSettingsChangeHandler { [weak notificationPoller] old, new in
             notificationPoller?.settingsDidChange(from: old, to: new)
@@ -246,7 +321,7 @@ final class AppController {
 
     func openURL(_ url: URL) {
         if settingsStore.settings.pullRequestOpenDestination == .inApp,
-           let address = GitHubCore.PullRequestAddress(url: url, host: "github.com") {
+           let address = GitHubCoreModels.PullRequestAddress(url: url, host: "github.com") {
             let viewer: PRViewerWindowController
             if let existing = prViewerWindows[address] {
                 viewer = existing

@@ -1,5 +1,5 @@
 import Foundation
-import GitHubCore
+import GitHubCoreModels
 
 extension BackendXPCDashboardRow.Checks {
     var rollup: CheckRollupState {

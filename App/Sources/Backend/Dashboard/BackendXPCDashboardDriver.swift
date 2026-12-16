@@ -6,7 +6,7 @@ import Synchronization
 @MainActor
 final class BackendXPCDashboardDriver: DashboardRefreshDriving {
     let dataSource: any DashboardDataSource
-    var onUpdate: (@MainActor (DashboardRefreshScheduler.Update) -> Void)?
+    var onUpdate: (@MainActor (DashboardRefreshUpdate) -> Void)?
 
     private let connection: XPCBackendConnection
     private let projection: BackendXPCDashboardProjection

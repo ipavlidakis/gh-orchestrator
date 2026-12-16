@@ -1,5 +1,5 @@
 import GHOrchestratorCore
-import GitHubCore
+import GitHubCoreModels
 
 extension ObservedRepository {
     init(_ repository: GitHubRepository) {

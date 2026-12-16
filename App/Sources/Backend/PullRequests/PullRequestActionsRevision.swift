@@ -1,4 +1,4 @@
-import GitHubCore
+import GitHubCoreModels
 
 /// The check revision displayed in the viewer, backed by the selected backend's authority.
 enum PullRequestActionsRevision: Hashable, Sendable {

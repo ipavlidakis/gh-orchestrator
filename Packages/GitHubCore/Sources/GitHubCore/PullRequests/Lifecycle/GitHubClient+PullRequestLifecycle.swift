@@ -1,3 +1,4 @@
+import GitHubCoreModels
 extension GitHubClient {
     /// Reads the current lifecycle state directly from GitHub for confirmation.
     public func pullRequestLifecycleStatus(_ address: PullRequestAddress) async throws -> PRLifecycleStatus {

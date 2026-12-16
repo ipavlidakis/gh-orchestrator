@@ -1,5 +1,5 @@
 import Foundation
-import GitHubCore
+import GitHubCoreModels
 
 /// Owns one consumer's feed, optional direct viewer binding, and issued references.
 @MainActor

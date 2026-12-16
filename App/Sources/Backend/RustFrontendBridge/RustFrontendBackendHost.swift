@@ -1,5 +1,5 @@
 import Foundation
-import GitHubCore
+import GitHubCoreModels
 
 /// One host per frontend launch. It owns the bridge scopes and delegates authenticated work
 /// to the app's single signed v2 connection and legacy session broker.
@@ -18,7 +18,7 @@ final class RustFrontendBackendHost {
         }
     }
 
-    private let connection: XPCBackendConnection
+    let connection: XPCBackendConnection
     private let broker: XPCSessionBroker
     private let authorize: Authorize?
     private let operations = RustFrontendBackendOperations()
@@ -39,11 +39,32 @@ final class RustFrontendBackendHost {
     static func production(
         bundle: Bundle = .main, credentials: AppGitHubCredentials, configuration: OAuthAppConfiguration?
     ) throws -> RustFrontendBackendHost {
+        let peer = try productionPeer(in: bundle)
+        return production(peer: peer, credentials: credentials, configuration: configuration)
+    }
+
+    private static func productionPeer(in bundle: Bundle) throws -> XPCPeerIdentity {
         let helperURL = bundle.bundleURL.appending(path: "Contents/XPCServices/GHOrchestratorXPC.xpc")
         guard let peer = XPCPeerIdentity(bundle: bundle), Bundle(url: helperURL)?.bundleIdentifier == peer.identifier else {
             throw RustFrontendBackendFailure.helperUnavailable
         }
+        return peer
+    }
+
+    static func forLaunch(
+        bundle: Bundle = .main, credentials: AppGitHubCredentials, configuration: OAuthAppConfiguration?
+    ) -> RustFrontendBackendHost {
+        production(peer: try? productionPeer(in: bundle), credentials: credentials, configuration: configuration)
+    }
+
+    private static func production(
+        peer: XPCPeerIdentity?, credentials: AppGitHubCredentials, configuration: OAuthAppConfiguration?
+    ) -> RustFrontendBackendHost {
+#if RUST_ONLY_BACKEND
+        let broker = XPCSessionBroker(credentials: credentials)
+#else
         let broker = XPCSessionBroker(credentials: credentials, usesRustGitHub: true)
+#endif
         let connection = XPCBackendConnection(
             peer: peer, broker: broker, requiring: BackendXPCCapability.ordinary.union([.rustGitHub]),
             reportNegotiationFailures: true
@@ -52,7 +73,7 @@ final class RustFrontendBackendHost {
             { showCode in
                 let client = await connection.rustAuthorizationClient(reportNegotiationFailures: true)
                 try Task.checkCancellation()
-                let result = try await RustOAuthFixtureAuthorization(client: client, broker: broker)
+                let result = try await RustOAuthAuthorization(client: client, broker: broker)
                     .authorizeGitHub(configuration: configuration, showCode: showCode)
                 return result.username
             }
@@ -60,6 +81,11 @@ final class RustFrontendBackendHost {
         return RustFrontendBackendHost(connection: connection, broker: broker, authorize: authorize)
     }
 #endif
+
+    func authorizeSession(showCode: @MainActor (String, URL) -> Void) async throws -> String? {
+        guard let authorize else { throw RustFrontendBackendFailure.missingOAuthConfiguration }
+        return try await authorize(showCode)
+    }
 
     func open(_ kind: BackendXPCScope) -> UInt64? {
         guard !closed, sessionOperation == nil, scopes.count < 64, nextScope < UInt64.max else { return nil }
@@ -202,8 +228,7 @@ final class RustFrontendBackendHost {
         for handle in Array(scopes.keys) { close(handle) }
         switch request {
         case .authorize:
-            guard let authorize else { throw RustFrontendBackendFailure.missingOAuthConfiguration }
-            let account = try await authorize { code, url in
+            let account = try await authorizeSession { code, url in
                 operations.prompt(.init(code: code, verificationURL: url), for: operation)
             }
             return .authorized(account: account)

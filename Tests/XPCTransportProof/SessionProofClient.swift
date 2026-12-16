@@ -1,7 +1,7 @@
 #if XPC_SESSION_PROOF
 import Foundation
 import GHOrchestratorCore
-import struct GitHubCore.GitHubSession
+import struct GitHubCoreModels.GitHubSession
 import Security
 import os
 

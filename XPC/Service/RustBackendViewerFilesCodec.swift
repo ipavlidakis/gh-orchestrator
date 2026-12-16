@@ -1,6 +1,6 @@
 #if RUST_BACKEND_BRIDGE
 import Foundation
-import GitHubCore
+import GitHubCoreModels
 
 /// The fixture submits the same scoped viewer read and produces the existing v2 DTO.
 enum RustBackendViewerFilesCodec {
@@ -111,6 +111,7 @@ enum RustBackendViewerFilesCodec {
         return try BackendXPCCodec.encode(patches, limit: BackendXPCViewerPatchPage.maximumBytes)
     }
 
+#if !RUST_ONLY_BACKEND
     static func loopbackURL(target: String, post: Bool, port: UInt16) -> URL? {
         if post {
             guard target == "/graphql" else { return nil }
@@ -121,6 +122,7 @@ enum RustBackendViewerFilesCodec {
         }
         return URL(string: "http://127.0.0.1:\(port)\(target)")
     }
+#endif
 
     private static func append(_ value: String, to bytes: inout Data) throws {
         guard let count = UInt16(exactly: value.utf8.count),

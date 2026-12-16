@@ -3,7 +3,7 @@ import GHOrchestratorCore
 import enum GHOrchestratorCore.CheckRollupState
 import enum GHOrchestratorCore.PullRequestScope
 import struct GHOrchestratorCore.PullRequestItem
-import GitHubCore
+import GitHubCoreModels
 
 struct DashboardFilter: Equatable, Sendable {
     static let `default` = DashboardFilter()
@@ -40,15 +40,15 @@ extension DashboardDataSource {
 
     func loadChecks(for revision: DashboardRevisionReference, verdict: CheckRollupState, settings: AppSettings)
         async throws -> DashboardChecks {
-        throw GitHubCore.GitHubAPIClientError.invalidResponse(message: "Check details are unavailable.")
+        throw GitHubCoreModels.GitHubAPIClientError.invalidResponse(message: "Check details are unavailable.")
     }
 
     func loadComments(for revision: DashboardRevisionReference, settings: AppSettings) async throws -> DashboardComments {
-        throw GitHubCore.GitHubAPIClientError.invalidResponse(message: "Review comments are unavailable.")
+        throw GitHubCoreModels.GitHubAPIClientError.invalidResponse(message: "Review comments are unavailable.")
     }
 
     func rerunDashboardWorkflowJob(for revision: DashboardRevisionReference, runID: Int, jobID: Int) async throws {
-        throw GitHubCore.GitHubAPIClientError.invalidResponse(message: "Dashboard job retries are unavailable.")
+        throw GitHubCoreModels.GitHubAPIClientError.invalidResponse(message: "Dashboard job retries are unavailable.")
     }
 
     func rerunWorkflowJob(repository: ObservedRepository, jobID: Int) async throws {
@@ -106,7 +106,7 @@ struct LiveDashboardDataSource: DashboardDataSource {
     func loadChecks(for revision: DashboardRevisionReference, verdict: CheckRollupState, settings: AppSettings)
         async throws -> DashboardChecks {
         DashboardChecks(try await details.loadDashboardChecks(
-            for: revision, verdict: GitHubCore.CheckRollupState(verdict), queryLimits: queryLimits(for: settings)
+            for: revision, verdict: GitHubCoreModels.CheckRollupState(verdict), queryLimits: queryLimits(for: settings)
         ))
     }
 
@@ -118,8 +118,8 @@ struct LiveDashboardDataSource: DashboardDataSource {
         try await details.rerunDashboardWorkflowJob(for: revision, runID: runID, jobID: jobID)
     }
 
-    private func queryLimits(for settings: AppSettings) -> GitHubCore.PullRequestSnapshotQueryLimits {
-        GitHubCore.PullRequestSnapshotQueryLimits(
+    private func queryLimits(for settings: AppSettings) -> GitHubCoreModels.PullRequestSnapshotQueryLimits {
+        GitHubCoreModels.PullRequestSnapshotQueryLimits(
             searchResultLimit: settings.graphQLSearchResultLimit,
             reviewThreadLimit: settings.graphQLReviewThreadLimit,
             reviewThreadCommentLimit: settings.graphQLReviewThreadCommentLimit,

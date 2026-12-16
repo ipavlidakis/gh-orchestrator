@@ -1,3 +1,5 @@
+import GitHubPublicReleases
+import GitHubCoreModels
 import AppKit
 import Foundation
 import Synchronization
@@ -280,7 +282,7 @@ final class ReleaseUpdateCheckerTests: XCTestCase {
             .init(#"{"id":1,"login":"fixture-user"}"#),
         ])
         let now = Date(timeIntervalSince1970: 1_800_000_000)
-        let checker = checker(transport, credentials: SignedInCredentials(), now: { now })
+        let checker = checker(transport, now: { now })
         let model = makeModel(checker)
         await model.checkForUpdatesNow()
         guard case .failed(let message) = model.state else {
@@ -289,7 +291,11 @@ final class ReleaseUpdateCheckerTests: XCTestCase {
         XCTAssertFalse(message.isEmpty)
         await model.checkForUpdatesNow()
         XCTAssertEqual(model.state, .failed(message))
-        let account = try await checker.client.authenticatedUser()
+        let authenticated = GitHubClient(
+            transport: transport, credentialSource: SignedInCredentials(),
+            apiBaseURL: URL(string: "https://api.example.test")!, now: { now }, readPolicy: .standard
+        )
+        let account = try await authenticated.authenticatedUser()
         XCTAssertEqual(account.login, "fixture-user")
         let requests = await transport.requests
         XCTAssertEqual(requests.map { $0.url?.path }, ["/repos/ipavlidakis/gh-orchestrator/releases/latest", "/user"])
@@ -297,35 +303,22 @@ final class ReleaseUpdateCheckerTests: XCTestCase {
     }
 
     private func checker(
-        _ transport: any GitHubCore.GitHubHTTPTransport,
-        credentials: any GitHubCredentialSource = UnusedCredentials(),
-        metrics: (any GitHubCore.GitHubRequestMetricsRecording)? = nil,
+        _ transport: any GitHubCoreModels.GitHubHTTPTransport,
+        metrics: (any GitHubCoreModels.GitHubRequestMetricsRecording)? = nil,
         now: @escaping @Sendable () -> Date = { Date() }
     ) -> ReleaseUpdateChecker {
         ReleaseUpdateChecker(
-            client: GitHubClient(
-                transport: transport,
-                credentialSource: credentials,
-                apiBaseURL: URL(string: "https://api.example.test")!,
-                graphQLURL: URL(string: "https://api.example.test/graphql")!,
-                now: now,
-                metricsRecorder: metrics,
-                readPolicy: .standard
+            client: GitHubPublicReleaseClient(
+                transport: transport, apiBaseURL: URL(string: "https://api.example.test")!,
+                now: now, metricsRecorder: metrics
             ),
             repository: GitHubRepository(owner: "ipavlidakis", name: "gh-orchestrator")!
         )
     }
 
     private struct SignedInCredentials: GitHubCredentialSource {
-        func loadSession() throws -> GitHubCore.GitHubSession? {
-            return GitHubCore.GitHubSession(accessToken: "fixture-token", tokenType: "Bearer")
-        }
-    }
-
-    private struct UnusedCredentials: GitHubCredentialSource {
-        func loadSession() throws -> GitHubCore.GitHubSession? {
-            XCTFail("A public release request must not read the app's credentials.")
-            return nil
+        func loadSession() throws -> GitHubCoreModels.GitHubSession? {
+            return GitHubCoreModels.GitHubSession(accessToken: "fixture-token", tokenType: "Bearer")
         }
     }
 
@@ -431,7 +424,7 @@ private actor UpdateSleeper: DashboardSleepProviding {
     }
 }
 
-private actor GatedUpdateTransport: GitHubCore.GitHubHTTPTransport {
+private actor GatedUpdateTransport: GitHubCoreModels.GitHubHTTPTransport {
     private let fixture: AppGitHubFixtureTransport
     private let gate = AsyncStream<Void>.makeStream()
     private var isFirst = true

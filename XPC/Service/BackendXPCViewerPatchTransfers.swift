@@ -1,5 +1,5 @@
 import Foundation
-import GitHubCore
+import GitHubCoreModels
 
 /// Retains incomplete patch pages long enough to finish the bounded transfer.
 struct BackendXPCViewerPatchTransfers {

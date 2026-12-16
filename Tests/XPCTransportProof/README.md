@@ -12,7 +12,7 @@ Source the task's AI Butler environment. Use the existing Tuist toolchain, set `
 
 ```bash
 set -o pipefail
-tuist generate --no-open
+TUIST_LEGACY_BACKEND_REFERENCE=1 tuist generate --no-open
 xcodebuild archive -workspace GHOrchestrator.xcworkspace -scheme GHOrchestrator \
   -configuration Release -destination 'generic/platform=macOS' \
   -derivedDataPath "$AGENT_XCODE_DIR/xpc-release-proof" \

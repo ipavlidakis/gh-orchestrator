@@ -1,3 +1,4 @@
+import GitHubCoreModels
 extension GitHubClient {
     /// Runs the offline projector after each authenticated search page. The engine returns the selected
     /// rows and whether to follow the page cursor. The host issues revisions under the original lease.

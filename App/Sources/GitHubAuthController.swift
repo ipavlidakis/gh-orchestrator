@@ -9,6 +9,7 @@ protocol GitHubAuthControlling: AnyObject {
     func signOut()
 }
 
+#if !RUST_ONLY_BACKEND
 @MainActor
 final class GitHubAuthController: GitHubAuthControlling {
     private let backend: SwiftGitHubBackend
@@ -51,6 +52,8 @@ final class GitHubAuthController: GitHubAuthControlling {
         backend.signOut()
     }
 }
+
+#endif
 
 protocol GitHubOAuthConfigurationProviding: Sendable {
     func configurationResolution() -> OAuthAppConfiguration.Resolution

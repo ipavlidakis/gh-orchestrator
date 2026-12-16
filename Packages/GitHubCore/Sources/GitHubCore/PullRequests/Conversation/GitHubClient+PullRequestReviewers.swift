@@ -1,3 +1,4 @@
+import GitHubCoreModels
 extension GitHubClient {
     /// Searches users assignable in the pull request's repository and returns one page of results.
     ///

@@ -1,3 +1,4 @@
+import GitHubCoreModels
 import Foundation
 import GHOrchestratorCore
 import struct GHOrchestratorCore.GitHubSession
@@ -116,7 +117,7 @@ struct XPCSessionControlTests {
         #expect(reconnect.accountGeneration == initial.accountGeneration)
         #expect(try reconnected.material(for: reconnect.accountGeneration).dashboardEngine == .rust)
 
-        let replacement = GitHubCore.GitHubSession(
+        let replacement = GitHubCoreModels.GitHubSession(
             accessToken: UUID().uuidString, tokenType: "Bearer", username: "replacement"
         )
         let authorization = try await broker.beginAuthorization()
@@ -367,7 +368,7 @@ struct XPCSessionControlTests {
         let broker = XPCSessionBroker(credentials: AppGitHubCredentials(store: store))
         let authorization = try await broker.beginAuthorization()
         await broker.cancelAuthorization(authorization)
-        let candidate = GitHubCore.GitHubSession(accessToken: UUID().uuidString, tokenType: "Bearer", username: "next-fixture")
+        let candidate = GitHubCoreModels.GitHubSession(accessToken: UUID().uuidString, tokenType: "Bearer", username: "next-fixture")
         await #expect(throws: CancellationError.self) {
             try await broker.commitAuthorization(candidate, using: authorization)
         }
@@ -630,8 +631,8 @@ struct XPCSessionControlTests {
         XPCSessionBroker(credentials: AppGitHubCredentials(store: ProvisionalOAuthCredentialStore(storage: storage)))
     }
 
-    private func provisionalFixture() -> GitHubCore.GitHubSession {
-        GitHubCore.GitHubSession(accessToken: UUID().uuidString, tokenType: "Bearer", username: "provisional-fixture")
+    private func provisionalFixture() -> GitHubCoreModels.GitHubSession {
+        GitHubCoreModels.GitHubSession(accessToken: UUID().uuidString, tokenType: "Bearer", username: "provisional-fixture")
     }
 
     private func expectInstalled(_ token: String?, by broker: XPCSessionBroker) async throws {

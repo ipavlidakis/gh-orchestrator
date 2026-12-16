@@ -1,5 +1,5 @@
 import Foundation
-import GitHubCore
+import GitHubCoreModels
 
 enum BackendXPCViewerFailure: Codable, Equatable, Sendable {
     case diffRevisionChanged

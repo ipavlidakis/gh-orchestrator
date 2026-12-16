@@ -1,4 +1,4 @@
-import GitHubCore
+import GitHubCoreModels
 
 struct PRCommentEditDraft {
     let target: PRCommentTarget

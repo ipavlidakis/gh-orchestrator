@@ -1,3 +1,4 @@
+import GitHubCoreModels
 import Foundation
 import GHOrchestratorCore
 import struct GHOrchestratorCore.PullRequestItem
@@ -106,8 +107,8 @@ final class DashboardDetailIsolationTests: XCTestCase {
     }
 
     private struct Credential: GitHubCredentialSource {
-        func loadSession() throws -> GitHubCore.GitHubSession? {
-            GitHubCore.GitHubSession(accessToken: "fixture", tokenType: "Bearer")
+        func loadSession() throws -> GitHubCoreModels.GitHubSession? {
+            GitHubCoreModels.GitHubSession(accessToken: "fixture", tokenType: "Bearer")
         }
     }
 
@@ -115,7 +116,7 @@ final class DashboardDetailIsolationTests: XCTestCase {
         func sleep(for _: Duration) async throws { throw CancellationError() }
     }
 
-    private actor Transport: GitHubCore.GitHubHTTPTransport {
+    private actor Transport: GitHubCoreModels.GitHubHTTPTransport {
         private let oldHead = String(repeating: "a", count: 40)
         private let newHead = String(repeating: "b", count: 40)
         private let secondHead = String(repeating: "c", count: 40)

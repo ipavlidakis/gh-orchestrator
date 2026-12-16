@@ -1,6 +1,6 @@
 import Foundation
 #if RUST_BACKEND_BRIDGE
-import GitHubCore
+import GitHubCoreModels
 #endif
 
 /// Owns the service checkpoints, subscriptions and request fences independently of connection lifetime.
@@ -59,15 +59,18 @@ actor BackendXPCState {
     private(set) var generation: BackendXPCGeneration
     private var notificationGeneration: BackendXPCGeneration
     private var signedIn = false
+#if !RUST_ONLY_BACKEND
     private let runtime: any BackendXPCFeatureRuntime
+#endif
 #if RUST_BACKEND_BRIDGE
+#if !RUST_ONLY_BACKEND
     private enum FixtureMode {
         case swift, user, dashboard, settings, viewerFiles, dashboardActions, viewerActions, viewerConversation, scheduler, integrated, production
 
         var isIntegrated: Bool { self == .integrated || self == .production }
         var ownsSchedules: Bool { self == .scheduler || isIntegrated }
     }
-    private var rustFixture: RustBackendFixture?
+    private var rustFixture: RustBackendRuntime?
     private var rustOAuthPeer: (id: UUID, session: XPCServiceSession)?
     private var fixtureMode: FixtureMode?
     private var usesRustFixture: Bool {
@@ -77,6 +80,10 @@ actor BackendXPCState {
     }
     private var swiftFixtureEntries: UInt64 = 0
     private var swiftScheduleTimers: UInt64 = 0
+#else
+    private var rustFixture: RustBackendRuntime?
+    private var rustOAuthPeer: (id: UUID, session: XPCServiceSession)?
+#endif
     private struct RustDashboardWork: Equatable {
         let key: RequestKey
         let generation: BackendXPCGeneration
@@ -114,7 +121,9 @@ actor BackendXPCState {
     private var notificationTimer: Task<Void, Never>?
     private var rejectedAccount: UUID?
     private var notificationRefresh: Task<Void, Never>?
+#if !RUST_ONLY_BACKEND
     private let sleep: @Sendable (Schedule, Duration) async throws -> Void
+#endif
 #if RUST_BACKEND_FIXTURE_APP
     var schedulerReferenceIdle: Bool { refreshing.isEmpty && notificationRefresh == nil }
     var schedulerReferenceNotificationWaiting: Bool {
@@ -133,6 +142,7 @@ actor BackendXPCState {
     private var writes: Set<UUID> = []
     private let writeLimit = 16_384
 
+#if !RUST_ONLY_BACKEND
     init(
         runtime: any BackendXPCFeatureRuntime, historyLimit: Int = 64, requiresSessionInstallation: Bool = false,
         incarnation: UUID = UUID(),
@@ -149,6 +159,18 @@ actor BackendXPCState {
         generation = initialGeneration
         notificationGeneration = initialGeneration
     }
+
+#endif
+#if RUST_ONLY_BACKEND
+    init(incarnation: UUID = UUID()) {
+        self.incarnation = incarnation
+        historyLimit = 64
+        requiresSessionInstallation = true
+        let initialGeneration = BackendXPCGeneration()
+        generation = initialGeneration
+        notificationGeneration = initialGeneration
+    }
+#endif
 
     deinit {
         configurationPreparation?.task.cancel()
@@ -167,6 +189,15 @@ actor BackendXPCState {
         _ installation: XPCSessionMaterial.Installation, on session: XPCServiceSession, connection: UUID,
         capabilities: Set<BackendXPCCapability> = []
     ) async -> Bool {
+#if RUST_ONLY_BACKEND
+#if RUST_BACKEND_BRIDGE
+        guard capabilities == BackendXPCCapability.ordinary.union([.rustGitHub]),
+              let rustFixture else { return false }
+#else
+        return false
+#endif
+#endif
+#if !RUST_ONLY_BACKEND || RUST_BACKEND_BRIDGE
         let account = installation.generation
         let credential = BackendXPCSessionContext(session: session, account: account)
         guard requiresSessionInstallation, account != rejectedAccount,
@@ -176,9 +207,16 @@ actor BackendXPCState {
                   await self?.reject(BackendXPCSessionContext(session: session, account: account))
               }) else { return false }
 #if RUST_BACKEND_BRIDGE
+#if RUST_ONLY_BACKEND
+        let accepted = (try? session.withCurrentSession(generation: account) { material in
+            material.transport == .rustGitHub && rustFixture.installGitHub(
+                connection: connection, account: account, session: session
+            )
+        }) == true
+#else
         let selected = rustFixtureMode(capabilities)
         let integrated = selected.isIntegrated
-        let accepted = try? session.withCurrentFixtureSession(generation: account) { material in
+        let accepted = try? session.withCurrentSession(generation: account) { material in
             let mode: FixtureMode = material.transport == .swift ? .swift : selected
             guard (selected == .user || mode == selected), (mode == .production) == (material.transport == .rustGitHub),
                   fixtureMode == nil || fixtureMode == mode
@@ -211,6 +249,7 @@ actor BackendXPCState {
             fixtureMode = mode
             return true
         }
+#endif
         guard accepted == true else {
             session.invalidate()
             return false
@@ -222,13 +261,18 @@ actor BackendXPCState {
         lastInstallation = sequence
         installedConnection = InstalledConnection(id: connection, credential: credential)
         rejectedAccount = nil
+#if !RUST_ONLY_BACKEND
         let previous = generation.account
+#endif
         replaceAccountGeneration(account: account, signedIn: true)
+#if !RUST_ONLY_BACKEND
 #if RUST_BACKEND_BRIDGE
         if usesRustFixture { return (try? checkConnection(connection)) != nil }
 #endif
         if previous != account { await runtime.retireAccount(previous) }
+#endif
         return (try? checkConnection(connection)) != nil
+#endif
     }
 
     func detach(_ connection: UUID) {
@@ -241,7 +285,9 @@ actor BackendXPCState {
         }
 #endif
         if installedConnection?.id == connection {
+#if !RUST_ONLY_BACKEND
             recordInterruptedDashboard(on: connection)
+#endif
             installedConnection?.credential.session.invalidate()
 #if RUST_BACKEND_BRIDGE
             rustFixture?.detach(connection: connection)
@@ -260,6 +306,7 @@ actor BackendXPCState {
         }
     }
 
+#if !RUST_ONLY_BACKEND
     private func recordInterruptedDashboard(on connection: UUID) {
         interruptedDashboard?.configuredConnection = nil
         // Only a configured read or its replacement owns an interrupted checkpoint.
@@ -273,6 +320,7 @@ actor BackendXPCState {
         )
     }
 
+#endif
     @discardableResult
     func replaceAccountGeneration(account: UUID = UUID(), signedIn: Bool = false) -> BackendXPCGeneration {
         if account == generation.account, signedIn == self.signedIn { return generation }
@@ -291,6 +339,7 @@ actor BackendXPCState {
         return generation
     }
 
+#if !RUST_ONLY_BACKEND
     @discardableResult
     func replaceConfigurationGeneration() async -> BackendXPCGeneration {
         let previous = advanceFeatureGeneration()
@@ -299,6 +348,7 @@ actor BackendXPCState {
         return current
     }
 
+#endif
     private func advanceFeatureGeneration() -> BackendXPCGeneration {
         let previous = generation
 #if RUST_BACKEND_BRIDGE
@@ -394,6 +444,9 @@ actor BackendXPCState {
               generation.account == credential.account else { return }
         rejectedAccount = credential.account
 #if RUST_BACKEND_BRIDGE
+#if RUST_ONLY_BACKEND
+        rustFixture?.detach(connection: installedConnection.id, rejected: true)
+#else
         if usesRustFixture {
             rustFixture?.detach(connection: installedConnection.id, rejected: true)
             detach(installedConnection.id)
@@ -401,9 +454,12 @@ actor BackendXPCState {
             return
         }
 #endif
+#endif
         detach(installedConnection.id)
         replaceAccountGeneration(account: credential.account)
+#if !RUST_ONLY_BACKEND
         await runtime.retireAccount(credential.account)
+#endif
     }
 
     private func scopeState(_ scope: BackendXPCScope) -> ScopeState {
@@ -457,7 +513,7 @@ actor BackendXPCState {
         let id = key.request
         guard subscriptions[id] == nil else { throw BackendXPCFailure.alreadySubmitted }
 #if RUST_BACKEND_BRIDGE
-        if fixtureMode?.ownsSchedules == true, let configuration,
+        if usesRustScheduler, let configuration,
            scope == .dashboard(configuration.category) || scope == .notifications {
             let (checkpoint, batch) = try schedulerDelivery(scope, after: after, connection: key.connection)
             subscriptions[id] = Subscriber(connection: key.connection, scope: scope)
@@ -495,7 +551,7 @@ actor BackendXPCState {
         }
         guard !reference.head.isEmpty else { throw BackendXPCFailure.missingHead }
 #if RUST_BACKEND_BRIDGE
-        if fixtureMode?.isIntegrated == true, let installedConnection {
+        if usesRustScheduler, let installedConnection {
             let (_, batch) = try schedulerDelivery(reference.scope, after: nil, connection: installedConnection.id)
             guard case .snapshot(let event) = batch, case .snapshot(.dashboard(let snapshot)) = event.update,
                   snapshot.rows.contains(where: { $0.reference == reference }) else { throw BackendXPCFailure.staleReference }
@@ -508,6 +564,7 @@ actor BackendXPCState {
         }
     }
 
+#if !RUST_ONLY_BACKEND
     func dispatch(_ request: BackendXPCRequest, connection: UUID) async -> BackendXPCResult {
 #if RUST_BACKEND_BRIDGE
         if usesRustFixture {
@@ -577,7 +634,9 @@ actor BackendXPCState {
         }
     }
 
+#endif
 #if RUST_BACKEND_BRIDGE
+#if !RUST_ONLY_BACKEND
     func prepareRustOAuthFixture(_ id: UUID, session: XPCServiceSession, production: Bool = false) -> Bool {
         let allowedMode = production ? (fixtureMode == nil || fixtureMode == .production || fixtureMode == .swift) : !usesRustFixture
         guard requiresSessionInstallation, connections[id] != nil,
@@ -605,7 +664,7 @@ actor BackendXPCState {
         }
         guard fixtureMode == nil || fixtureMode == selected || canReplaceRuntime(with: selected) else { return false }
         if rustFixture == nil {
-            rustFixture = RustBackendFixture(
+            rustFixture = RustBackendRuntime(
                 incarnation: incarnation,
                 onHTTP: { [weak self] attempt, connection, response in
                     Task { await self?.rustFixtureHTTP(attempt, connection: connection, response: response) }
@@ -621,23 +680,154 @@ actor BackendXPCState {
         return (fixtureMode == .swift && mode == .production) || (fixtureMode == .production && mode == .swift)
     }
 
-    private func rustFixtureHTTP(_ attempt: UInt64, connection: UUID, response: RustBackendHTTPFixture.Response) async {
+#endif
+#if RUST_ONLY_BACKEND
+    func prepareRustOAuth(_ id: UUID, session: XPCServiceSession) -> Bool {
+        guard connections[id] != nil, installedConnection == nil, rustOAuthPeer == nil else { return false }
+        rustOAuthPeer = (id, session)
+        return true
+    }
+
+    func prepareRustRuntime() -> Bool {
+        if rustFixture == nil {
+            rustFixture = RustBackendRuntime(
+                incarnation: incarnation,
+                onHTTP: { [weak self] attempt, connection, response in
+                    Task { await self?.rustFixtureHTTP(attempt, connection: connection, response: response) }
+                },
+                onWake: { [weak self] id in Task { await self?.rustFixtureWake(id) } }
+            )
+        }
+        return rustFixture?.isAvailable == true
+    }
+#endif
+
+    private var hasIntegratedDiagnostics: Bool {
+#if RUST_ONLY_BACKEND
+        true
+#else
+        fixtureMode?.isIntegrated == true
+#endif
+    }
+
+    private var usesRustScheduler: Bool {
+#if RUST_ONLY_BACKEND
+        true
+#else
+        fixtureMode?.ownsSchedules == true
+#endif
+    }
+
+    private func rustFixtureHTTP(_ attempt: UInt64, connection: UUID, response: RustBackendHTTP.Response) async {
         let diagnostic = rustFixture?.completed(attempt: attempt, connection: connection, response: response)
-        if let diagnostic, fixtureMode?.isIntegrated == true, let installedConnection, installedConnection.id == connection {
+        if let diagnostic, hasIntegratedDiagnostics, let installedConnection, installedConnection.id == connection {
             if diagnostic.status == 401 {
                 await reject(installedConnection.credential)
                 return
             }
             try? publish(diagnostic, credential: installedConnection.credential, generation: generation)
         }
-        if fixtureMode?.ownsSchedules == true, installedConnection?.id == connection { finishSchedulerWaiters(connection) }
+        if usesRustScheduler, installedConnection?.id == connection { finishSchedulerWaiters(connection) }
     }
 
     private func rustFixtureWake(_ id: UUID) {
         rustFixture?.wake(id)
-        if fixtureMode?.isIntegrated == true, let installedConnection { finishSchedulerWaiters(installedConnection.id) }
+        if hasIntegratedDiagnostics, let installedConnection { finishSchedulerWaiters(installedConnection.id) }
     }
 
+#if RUST_ONLY_BACKEND
+    func dispatchRustRuntime(
+        _ request: BackendXPCRequest, connection: UUID
+    ) async -> BackendXPCResult {
+        guard let sequence = connections[connection] else { return .failed(.disconnected) }
+        guard let rustFixture else { return .failed(.signedOut) }
+        if case .retireAccount(let account) = request.operation {
+            if account == generation.account {
+                if let installedConnection { detach(installedConnection.id) }
+                lastInstallation = max(lastInstallation, sequence)
+                rustFixture.retire(account: account)
+                replaceAccountGeneration()
+            }
+            return .acknowledged
+        }
+        do { try checkConnection(connection) }
+        catch { return .failed(.signedOut) }
+        switch request.operation {
+        case .write(.dashboard(.rerunJob), let expected), .read(.dashboard(.confirmRetry), let expected):
+            return await dispatchRustActionsWrite(request, generation: expected, connection: connection)
+        case .write(.actionsFeature(.rerunFailedJobs), let expected), .read(.actionsFeature(.confirmRetry), let expected):
+            return await dispatchRustActionsWrite(request, generation: expected, connection: connection)
+        case .read(.dashboard(let read), let expected):
+            return await readRustDashboardDetails(read, expected: expected, request: request.id, connection: connection)
+        case .read(.actionsFeature(.jobLog(let selection)), let expected):
+            guard let viewer = rustFixture.logSelectionUsesViewer(selection) else { return .failed(.expiredReference) }
+            return await readRustActionsLog(
+                selection, expected: expected, request: request.id, connection: connection, viewer: viewer
+            )
+        case .read(.actionsFeature(.details(.dashboard(let reference), let target)), let expected):
+            return await readRustActions(reference, target: target, expected: expected, request: request.id, connection: connection, binding: nil)
+        case .read(.actionsFeature(.details(.viewer(let reference), let target)), let expected):
+            guard reference.scope == .pullRequest(reference.address), let binding = rustViewerBindings[reference.address],
+                  binding.connection == connection else { return .failed(.expiredReference) }
+            return await readRustActions(reference, target: target, expected: expected, request: request.id,
+                                         connection: connection, binding: binding)
+        case .rustViewerFiles(let operation):
+            return await dispatchRustViewer(operation, request: request.id, connection: connection)
+        case .write(.viewer(let operation), let expected):
+            return await writeRustViewer(operation, generation: expected, request: request.id, connection: connection)
+        case .subscribe(.pullRequest(let address), let after):
+            guard let binding = rustViewerBindings[address], binding.connection == connection else { return .failed(.expiredReference) }
+            do {
+                try checkRustViewer(binding)
+                let key = RequestKey(connection: connection, request: request.id)
+                return .subscribed(try subscribe(.pullRequest(address), after: after, key: key))
+            } catch { return .failed(error as? BackendXPCFailure ?? .unavailable) }
+        case .read(.viewer(let operation), let expected):
+            return await readRustViewer(operation, generation: expected, request: request.id, connection: connection)
+        case .subscribe(.repositories, let after):
+            do {
+                return .subscribed(try subscribe(.repositories, after: after, key: RequestKey(connection: connection, request: request.id)))
+            } catch {
+                return .failed(error as? BackendXPCFailure ?? .unavailable)
+            }
+        case .unsubscribe(let id) where subscriptions[id]?.scope == .repositories:
+            if subscriptions[id]?.connection == connection { subscriptions.removeValue(forKey: id) }
+            return .acknowledged
+        case .read(.settings, _), .read(.repositories, _):
+            guard case .read(let operation, let expected) = request.operation,
+                  let installedConnection else { return .failed(.unavailable) }
+            guard expected == generation else { return .failed(.staleGeneration) }
+            let key = RequestKey(connection: connection, request: request.id)
+            guard !consumeCancellation(key) else { return .failed(.cancelled) }
+            let result = await withCheckedContinuation { reply in
+                rustFixture.submitSettings(operation, generation: expected, request: request.id, connection: connection, reply: reply)
+            }
+            if case .failed(.signedOut) = result { await reject(installedConnection.credential) }
+            if case .read = result, expected != generation { return .failed(.staleGeneration) }
+            return result
+        case .cancel(let request):
+            if !rustFixture.cancel(request: request, connection: connection) {
+                if subscriptions[request]?.connection == connection {
+                    if let binding = rustViewerBindings.values.first(where: { $0.subscription == request }) { clearRustViewer(binding) }
+                    subscriptions.removeValue(forKey: request)
+                    finishWaiting(request, failure: .cancelled)
+                } else if let subscription = waiters.first(where: {
+                    $0.value.key == RequestKey(connection: connection, request: request)
+                })?.key {
+                    finishWaiting(subscription, failure: .cancelled)
+                } else {
+                    recordPendingCancellation(request, connection: connection)
+                }
+            }
+            return .acknowledged
+        case .configure, .refresh, .subscribe, .next, .unsubscribe:
+            return await dispatchRustScheduler(request, connection: connection)
+        default:
+            return .failed(.unavailable)
+        }
+    }
+
+#else
     func dispatchRustFixture(
         _ request: BackendXPCRequest, connection: UUID, capabilities: Set<BackendXPCCapability>
     ) async -> BackendXPCResult {
@@ -793,6 +983,8 @@ actor BackendXPCState {
         }
     }
 
+#endif
+
     private func dispatchRustActionsWrite(
         _ request: BackendXPCRequest, generation expected: BackendXPCGeneration, connection: UUID
     ) async -> BackendXPCResult {
@@ -878,7 +1070,7 @@ actor BackendXPCState {
                 return result
             case .subscribe(let scope, let after):
                 switch scope {
-                case .diagnostics where fixtureMode?.isIntegrated == true:
+                case .diagnostics where hasIntegratedDiagnostics:
                     return .subscribed(try subscribe(scope, after: after, key: key))
                 case .dashboard, .notifications, .status:
                     return .subscribed(try subscribe(scope, after: after, key: key))
@@ -898,6 +1090,7 @@ actor BackendXPCState {
                     finishWaiting(id, failure: .cancelled)
                 }
                 return .acknowledged
+#if !RUST_ONLY_BACKEND
             case .rustSchedulerClock(let account, let milliseconds):
                 guard account == generation.account else { throw BackendXPCFailure.staleGeneration }
                 if let milliseconds {
@@ -912,6 +1105,7 @@ actor BackendXPCState {
                     swiftTimers: swiftScheduleTimers + rustFixture.timersCreated, pendingHTTP: rustFixture.schedulerPendingHTTP,
                     notificationWaiting: waiters.keys.contains { subscriptions[$0]?.scope == .notifications }
                 ))
+#endif
             default:
                 throw BackendXPCFailure.unavailable
             }
@@ -1054,6 +1248,10 @@ actor BackendXPCState {
     ) async -> BackendXPCResult {
         guard let rustFixture else { return .failed(.unavailable) }
         switch operation {
+#if RUST_ONLY_BACKEND
+        case .audit, .unbind, .bind:
+            return .failed(.unavailable)
+#else
         case .audit(let account):
             guard account == generation.account else { return .failed(.staleGeneration) }
             return rustFixture.audit(swiftEntries: swiftFixtureEntries)
@@ -1083,8 +1281,11 @@ actor BackendXPCState {
             if case .acknowledged = result { return result }
             clearRustViewer(binding)
             return result
+#endif
         case .bindAddress(let address, let viewer, let expected):
+#if !RUST_ONLY_BACKEND
             guard fixtureMode == .production else { return .failed(.denied) }
+#endif
             guard expected == generation else { return .failed(.staleGeneration) }
             guard !consumeCancellation(RequestKey(connection: connection, request: request)) else { return .failed(.cancelled) }
             let binding = RustViewerBinding(
@@ -1111,7 +1312,9 @@ actor BackendXPCState {
             clearRustViewer(binding)
             return result
         case .closeAddress(let address, let viewer, let expected):
+#if !RUST_ONLY_BACKEND
             guard fixtureMode == .production else { return .failed(.denied) }
+#endif
             if let binding = rustViewerBindings[address], binding.id == viewer,
                binding.connection == connection, binding.generation == expected { clearRustViewer(binding) }
             return .acknowledged
@@ -1168,7 +1371,11 @@ actor BackendXPCState {
         guard expected == generation else { return .failed(.staleGeneration) }
         do {
             try checkConnection(connection)
+#if RUST_ONLY_BACKEND
+            if case .failed(.cancelled) = result { return result }
+#else
             if fixtureMode != .viewerConversation, case .failed(.cancelled) = result { return result }
+#endif
             guard rustViewerBindings[binding.address] == binding else { throw BackendXPCFailure.expiredReference }
             try checkRustViewer(binding)
             return result
@@ -1179,7 +1386,10 @@ actor BackendXPCState {
     }
 
     func currentRustViewer(_ address: BackendXPCAddress, connection: UUID) -> UUID? {
-        guard fixtureMode == .production, let binding = rustViewerBindings[address], binding.connection == connection,
+#if !RUST_ONLY_BACKEND
+        guard fixtureMode == .production else { return nil }
+#endif
+        guard let binding = rustViewerBindings[address], binding.connection == connection,
               (try? checkRustViewer(binding)) != nil else { return nil }
         return binding.id
     }
@@ -1202,6 +1412,7 @@ actor BackendXPCState {
         rustFixture?.clearViewer(binding: binding.id, connection: binding.connection)
     }
 
+#if !RUST_ONLY_BACKEND
     private func dispatchRustDashboardLifecycle(_ request: BackendXPCRequest, connection: UUID) async -> BackendXPCResult {
         let key = RequestKey(connection: connection, request: request.id)
         do {
@@ -1325,6 +1536,8 @@ actor BackendXPCState {
     }
 #endif
 
+#endif
+
     func checkConnection(_ connection: UUID) throws {
         guard connections[connection] != nil else { throw BackendXPCFailure.disconnected }
         guard requiresSessionInstallation else { return }
@@ -1338,6 +1551,7 @@ actor BackendXPCState {
         }
     }
 
+#if !RUST_ONLY_BACKEND
     private func configure(_ change: BackendXPCConfigurationChange, connection: UUID) async throws -> BackendXPCResult {
         if configured?.id != change.id {
             let previous = configured
@@ -1477,6 +1691,7 @@ actor BackendXPCState {
         _ = await dispatch(request, connection: installedConnection.id)
     }
 
+#endif
     private func recordPendingCancellation(_ id: UUID, connection: UUID) {
         var pending = pendingCancellation[connection, default: []]
         if pending.count == 128 { pending.removeFirst() }
@@ -1508,7 +1723,7 @@ actor BackendXPCState {
             waiter.continuation.resume(returning: .failed(failure))
         } else if let subscriber = subscriptions[id] {
 #if RUST_BACKEND_BRIDGE
-            if fixtureMode?.ownsSchedules == true, let configuration,
+            if usesRustScheduler, let configuration,
                subscriber.scope == .notifications || subscriber.scope == .dashboard(configuration.category) {
                 do {
                     let (_, batch) = try schedulerDelivery(subscriber.scope, after: waiter.after, connection: subscriber.connection)
@@ -1525,6 +1740,7 @@ actor BackendXPCState {
         }
     }
 
+#if !RUST_ONLY_BACKEND
     private func perform(
         _ request: BackendXPCRequest, connection: UUID, generation expected: BackendXPCGeneration
     ) async throws -> BackendXPCResult {
@@ -1668,4 +1884,5 @@ actor BackendXPCState {
             return .stale(lastGood: rows, reason: .unavailable)
         }
     }
+#endif
 }

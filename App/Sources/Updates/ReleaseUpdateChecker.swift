@@ -1,9 +1,10 @@
+import GitHubPublicReleases
+import GitHubCoreModels
 import Foundation
 import GHOrchestratorCore
-import GitHubCore
 
 struct ReleaseUpdateChecker: SoftwareUpdateChecking {
-    let client: GitHubClient
+    let client: GitHubPublicReleaseClient
     let repository: GitHubRepository
 
     func checkForUpdates(currentVersion: String) async throws -> SoftwareUpdateCheckResult {
@@ -27,7 +28,7 @@ struct ReleaseUpdateChecker: SoftwareUpdateChecking {
     private func latestRelease() async throws -> GitHubRelease {
         do {
             return try await client.latestPublicRelease(in: repository)
-        } catch let error as GitHubCore.GitHubAPIClientError {
+        } catch let error as GitHubCoreModels.GitHubAPIClientError {
             switch error {
             case .transportFailed(let message):
                 throw SoftwareUpdateCheckError.transportFailed(message)

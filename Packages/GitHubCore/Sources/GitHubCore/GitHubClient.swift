@@ -1,3 +1,4 @@
+import GitHubCoreModels
 import Foundation
 
 /// The entry point for GitHub operations.

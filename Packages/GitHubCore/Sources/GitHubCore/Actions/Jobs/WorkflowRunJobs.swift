@@ -1,3 +1,4 @@
+import GitHubCoreModels
 struct WorkflowRunJobs {
     let client: any GitHubAPIClient
 

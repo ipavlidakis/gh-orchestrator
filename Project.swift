@@ -12,12 +12,21 @@ let rustDevelopmentDirectory = environment["TUIST_RUST_DASHBOARD_DEV_DIR"]
 let nativeProbe = environment["TUIST_BACKEND_NATIVE_PROBE"] == "1"
 let rustBackendFixtureDirectory = environment["TUIST_RUST_BACKEND_FIXTURE_DIR"]
 let rustBackendReleaseDirectory = environment["TUIST_RUST_BACKEND_RELEASE_DIR"]
+let legacyReference = environment["TUIST_LEGACY_BACKEND_REFERENCE"] == "1"
+    || rustHostedFixtureDirectory != nil || rustDevelopmentDirectory != nil
+    || nativeProbe || rustBackendFixtureDirectory != nil
+let admissionTests = environment["TUIST_RUST_BACKEND_ADMISSION_TESTS"] == "1"
+precondition(rustBackendReleaseDirectory == nil || !legacyReference, "Release requires the Rust-only production graph.")
+precondition(!admissionTests || rustBackendReleaseDirectory != nil, "Signed admission tests require the production Rust archive.")
+let productionFlags = legacyReference ? "" : " -DRUST_ONLY_BACKEND"
+let admissionAppFlag = admissionTests ? " -DRUST_ADMISSION_TEST_APP" : ""
+let proofSwiftFlag = legacyReference ? " $(GH_XPC_PROOF_SWIFT_FLAG)" : ""
 let rustBackendDirectory = rustBackendReleaseDirectory ?? rustBackendFixtureDirectory
 let rustNativeProbe = environment["TUIST_RUST_BACKEND_NATIVE_PROBE"] == "1"
 let rustActionsWritesRollback = environment["TUIST_RUST_ACTIONS_WRITES_ROLLBACK"] == "1"
-let rustBackendRuntime = rustBackendReleaseDirectory != nil || environment["TUIST_RUST_BACKEND_RUNTIME"] == "1"
+let rustBackendRuntime = !legacyReference || environment["TUIST_RUST_BACKEND_RUNTIME"] == "1"
 precondition(
-    !rustBackendRuntime || (rustBackendDirectory != nil && !nativeProbe && !rustActionsWritesRollback),
+    !legacyReference || !rustBackendRuntime || (rustBackendDirectory != nil && !nativeProbe && !rustActionsWritesRollback),
     "The Rust runtime requires its bridge archive and a separate build from the native probe and rollback fixtures."
 )
 precondition(
@@ -134,6 +143,129 @@ private enum LocalGitHubOAuthConfiguration {
     }
 }
 
+// Production membership is shared by the app and service only at the typed protocol boundary.
+let protocolSources: [SourceFileGlob] = [
+    "XPC/Shared/BackendProtocol/BackendXPCActionsFeature.swift",
+    "XPC/Shared/BackendProtocol/BackendXPCChannel.swift",
+    "XPC/Shared/BackendProtocol/BackendXPCClient.swift",
+    "XPC/Shared/BackendProtocol/BackendXPCConfiguration.swift",
+    "XPC/Shared/BackendProtocol/BackendXPCDashboardFeature.swift",
+    "XPC/Shared/BackendProtocol/BackendXPCDiagnostic.swift",
+    "XPC/Shared/BackendProtocol/BackendXPCFailure+LocalizedError.swift",
+    "XPC/Shared/BackendProtocol/BackendXPCFeatures.swift",
+    "XPC/Shared/BackendProtocol/BackendXPCMachConnection.swift",
+    "XPC/Shared/BackendProtocol/BackendXPCMessage.swift",
+    "XPC/Shared/BackendProtocol/BackendXPCReadTransfer.swift",
+    "XPC/Shared/BackendProtocol/BackendXPCReplay.swift",
+    "XPC/Shared/BackendProtocol/BackendXPCRustDashboard.swift",
+    "XPC/Shared/BackendProtocol/BackendXPCRustOAuth.swift",
+    "XPC/Shared/BackendProtocol/BackendXPCSeal.swift",
+    "XPC/Shared/BackendProtocol/BackendXPCServiceWire.swift",
+    "XPC/Shared/BackendProtocol/BackendXPCSettingsFeature.swift",
+    "XPC/Shared/BackendProtocol/BackendXPCStateValues.swift",
+    "XPC/Shared/BackendProtocol/BackendXPCSubscriptionClient.swift",
+    "XPC/Shared/BackendProtocol/BackendXPCViewerCheckPage.swift",
+    "XPC/Shared/BackendProtocol/BackendXPCViewerFailure.swift",
+    "XPC/Shared/BackendProtocol/BackendXPCViewerPatchPage.swift",
+    "XPC/Shared/BackendProtocol/BackendXPCViewerRead.swift",
+    "XPC/Shared/BackendProtocol/BackendXPCViewerWrite.swift",
+    "XPC/Shared/BackendProtocol/PRCommentConfirmation.swift",
+    "XPC/Shared/XPCPeerIdentity.swift",
+    "XPC/Shared/SessionControl/RustBackendHTTPRoute.swift",
+    "XPC/Shared/SessionControl/XPCPrivateSessionControl.swift",
+    "XPC/Shared/SessionControl/XPCSessionControlError.swift",
+    "XPC/Shared/SessionControl/XPCSessionMaterial.swift"
+]
+let productionAppSources: [SourceFileGlob] = [
+    "App/Sources/ActionsChecks/**",
+    "App/Sources/MenuBar/**",
+    "App/Sources/MenuCommands/**",
+    "App/Sources/Notifications/**",
+    "App/Sources/PRViewer/**",
+    "App/Sources/Settings/**",
+    "App/Sources/Updates/**",
+    "App/Sources/AppController.swift",
+    "App/Sources/AppMetadata.swift",
+    "App/Sources/ApplicationIconController.swift",
+    "App/Sources/DockIconVisibilityController.swift",
+    "App/Sources/GHOrchestratorApp.swift",
+    "App/Sources/GitHubAuthController.swift",
+    "App/Sources/GitHubRequestLogModel.swift",
+    "App/Sources/MenuBarPlaceholderView.swift",
+    "App/Sources/ObservedRepository+GitHubCore.swift",
+    "App/Sources/SettingsPlaceholderView.swift",
+    "App/Sources/StartAtLoginController.swift",
+    "App/Sources/Backend/Actions/BackendXPCActionsProvider.swift",
+    "App/Sources/Backend/AppGitHubCredentials.swift",
+    "App/Sources/Backend/BackendXPCDiagnosticsDriver.swift",
+    "App/Sources/Backend/BackendXPCFrontend.swift",
+    "App/Sources/Backend/BackendXPCSettingsChanges.swift",
+    "App/Sources/Backend/Dashboard/BackendXPCDashboardDetails.swift",
+    "App/Sources/Backend/Dashboard/BackendXPCDashboardDriver.swift",
+    "App/Sources/Backend/Dashboard/BackendXPCDashboardProjection.swift",
+    "App/Sources/Backend/Dashboard/DashboardDetailLoading.swift",
+    "App/Sources/Backend/Dashboard/DashboardRefreshDriving.swift",
+    "App/Sources/Backend/Dashboard/DashboardRefreshUpdate.swift",
+    "App/Sources/Backend/Notifications/BackendXPCNotificationDriver.swift",
+    "App/Sources/Backend/Notifications/RepositoryNotificationDriving.swift",
+    "App/Sources/Backend/Notifications/RepositoryNotificationSubscription.swift",
+    "App/Sources/Backend/PullRequests/BackendXPCViewerAdapter.swift",
+    "App/Sources/Backend/PullRequests/PRCommentConfirmation+Matching.swift",
+    "App/Sources/Backend/PullRequests/PullRequestActionsRevision.swift",
+    "App/Sources/Backend/PullRequests/PullRequestDetailLoading.swift",
+    "App/Sources/Backend/PullRequests/PullRequestDiffLoading.swift",
+    "App/Sources/Backend/PullRequests/PullRequestDiffRevisionChanged.swift",
+    "App/Sources/Backend/PullRequests/PullRequestLifecycleEditing.swift",
+    "App/Sources/Backend/PullRequests/PullRequestReviewPending.swift",
+    "App/Sources/Backend/PullRequests/PullRequestReviewSubmitting.swift",
+    "App/Sources/Backend/PullRequests/PullRequestViewerCheckPage.swift",
+    "App/Sources/Backend/RustFrontendBridge/RustFrontendBackendABI.swift",
+    "App/Sources/Backend/RustFrontendBridge/RustFrontendBackendHost.swift",
+    "App/Sources/Backend/RustFrontendBridge/RustFrontendBackendMessage.swift",
+    "App/Sources/Backend/RustFrontendBridge/RustFrontendBackendOperations.swift",
+    "App/Sources/Backend/RustFrontendBridge/RustFrontendBackendScope.swift",
+    "App/Sources/Backend/RustGitHubAuthController.swift",
+    "App/Sources/Backend/RustOAuthAuthorization.swift",
+    "App/Sources/Backend/SessionControl/LegacyOAuthCredentialStore.swift",
+    "App/Sources/Backend/SessionControl/ProvisionalOAuthCredentialStore.swift",
+    "App/Sources/Backend/SessionControl/XPCBackendConnection.swift",
+    "App/Sources/Backend/SessionControl/XPCBackendRequestScope.swift",
+    "App/Sources/Backend/SessionControl/XPCBackendRequesting.swift",
+    "App/Sources/Backend/SessionControl/XPCSessionBroker.swift",
+    "App/Sources/Backend/SessionControl/XPCVerifiedSessionConnection.swift",
+    "App/Sources/Backend/Settings/BackendXPCSettingsAdapter.swift"
+]
+let productionServiceSources: [SourceFileGlob] = [
+    "XPC/Shared/SessionControl/XPCServiceSession.swift",
+    "XPC/Shared/BackendProtocol/BackendXPCServiceConnection.swift",
+    "XPC/Shared/BackendProtocol/BackendXPCSessionContext.swift",
+    "XPC/Shared/BackendProtocol/BackendXPCState.swift",
+    "XPC/Service/main.swift",
+    "XPC/Service/BackendXPCListener.swift",
+    "XPC/Service/BackendXPCEndpoint.swift",
+    "XPC/Service/BackendXPCViewerPatchTransfers.swift",
+    "XPC/Service/RustBackendActionsCodec.swift",
+    "XPC/Service/RustBackendActionsLogCodec.swift",
+    "XPC/Service/RustBackendActionsWriteCodec.swift",
+    "XPC/Service/RustBackendDashboardCodec.swift",
+    "XPC/Service/RustBackendDashboardDetailsCodec.swift",
+    "XPC/Service/RustBackendHTTP.swift",
+    "XPC/Service/RustBackendRuntime.swift",
+    "XPC/Service/RustBackendSchedulerCodec.swift",
+    "XPC/Service/RustBackendSettingsCodec.swift",
+    "XPC/Service/RustBackendViewerConversationCodec.swift",
+    "XPC/Service/RustBackendViewerFilesCodec.swift",
+    "XPC/Service/RustBackendViewerWriteCodec.swift",
+    "XPC/Service/RustOAuthTransport.swift",
+    "App/Sources/Backend/PullRequests/PRCommentConfirmation+Matching.swift",
+    "App/Sources/Backend/Notifications/RepositoryNotificationSubscription.swift",
+    "App/Sources/ObservedRepository+GitHubCore.swift"
+]
+let modelDependencies: [TargetDependency] = [
+    .package(product: "GHOrchestratorCore"),
+    .package(product: legacyReference ? "GitHubCore" : "GitHubCoreModels")
+]
+
 let project = Project(
     name: "GHOrchestrator",
     organizationName: "ipavlidakis",
@@ -162,24 +294,21 @@ let project = Project(
                 "GitHubOAuthClientID": .string(gitHubOAuthClientID),
                 "LSMinimumSystemVersion": "$(MACOSX_DEPLOYMENT_TARGET)",
                 "LSUIElement": true,
-                "BackendNativeProbe": .boolean(nativeProbe),
-                "BackendRustNativeProbe": .boolean(rustNativeProbe),
                 "NSHumanReadableCopyright": "Copyright ©. All rights reserved.",
                 "NSPrincipalClass": "NSApplication",
                 "XPCPeerBundleIdentifier": .string(xpcServiceBundleID),
-                "XPCSigningTeamIdentifier": "$(DEVELOPMENT_TEAM)",
+                "XPCSigningTeamIdentifier": "$(DEVELOPMENT_TEAM)"
+            ].merging(legacyReference ? [
+                "BackendNativeProbe": .boolean(nativeProbe),
+                "BackendRustNativeProbe": .boolean(rustNativeProbe),
                 "XPCTransportProof": "$(GH_XPC_PROOF_SWIFT_FLAG)"
-            ]),
-            sources: [
-                "App/Sources/**", "XPC/Shared/**", "Tests/XPCTransportProof/**",
+            ] : [:]) { _, reference in reference }),
+            sources: .sourceFilesList(globs: legacyReference ? [
+                .glob("App/Sources/**", excluding: ["App/Sources/Backend/RustGitHubAuthController.swift"]), "XPC/Shared/**", "Tests/XPCTransportProof/**",
                 .glob("XPC/Service/BackendXPC*.swift", excluding: ["XPC/Service/BackendXPCListener.swift"])
-            ],
+            ] : productionAppSources + protocolSources + (admissionTests ? ["Tests/RustAdmission/AppHost.swift"] : [])),
             resources: ["App/Resources/**"],
-            dependencies: [
-                .package(product: "GHOrchestratorCore"),
-                .package(product: "GitHubCore"),
-                .target(name: xpcServiceName)
-            ],
+            dependencies: modelDependencies + [.package(product: "GitHubPublicReleases"), .target(name: xpcServiceName)],
             settings: .settings(
                 base: [
                     "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
@@ -187,7 +316,7 @@ let project = Project(
                     "MARKETING_VERSION": "1.0.0",
                     "GH_XPC_PROOF_SWIFT_FLAG": "",
                     "OTHER_SWIFT_FLAGS": .string(
-                        "$(inherited) $(GH_XPC_PROOF_SWIFT_FLAG)" + developmentFlags + rustBackendAppFlag
+                        "$(inherited)" + proofSwiftFlag + developmentFlags + rustBackendAppFlag + productionFlags + admissionAppFlag
                             + rustActionsWritesRollbackFlag + rustBackendRuntimeFlag + rustBackendReleaseFlag
                     )
                 ],
@@ -207,7 +336,7 @@ let project = Project(
                 "XPCSigningTeamIdentifier": "$(DEVELOPMENT_TEAM)",
                 "XPCService": ["ServiceType": "Application"]
             ]),
-            sources: [
+            sources: .sourceFilesList(globs: legacyReference ? [
                 "XPC/Service/**", "XPC/Shared/**",
                 "App/Sources/ActionsChecks/ActionsCheckProviding.swift",
                 "App/Sources/Backend/Notifications/RepositoryNotificationDataSource.swift",
@@ -216,8 +345,8 @@ let project = Project(
                 "App/Sources/Backend/PullRequests/PullRequest*.swift",
                 "App/Sources/Backend/Settings/GitHubCoreSettingsService.swift",
                 "App/Sources/ObservedRepository+GitHubCore.swift"
-            ],
-            dependencies: [.package(product: "GitHubCore"), .package(product: "GHOrchestratorCore")],
+            ] : productionServiceSources + protocolSources),
+            dependencies: modelDependencies,
             settings: .settings(
                 base: [
                     "CURRENT_PROJECT_VERSION": "1",
@@ -225,7 +354,7 @@ let project = Project(
                     "GH_XPC_PROOF_SWIFT_FLAG": "",
                     "LD_RUNPATH_SEARCH_PATHS": "$(inherited) @executable_path/../Frameworks",
                     "OTHER_SWIFT_FLAGS": .string(
-                        "$(inherited) $(GH_XPC_PROOF_SWIFT_FLAG)" + developmentFlags + rustBackendServiceFlag
+                        "$(inherited)" + proofSwiftFlag + developmentFlags + rustBackendServiceFlag + productionFlags
                             + rustActionsWritesRollbackFlag + rustBackendRuntimeFlag + rustBackendReleaseFlag
                     ),
                     "SKIP_INSTALL": "YES"
@@ -233,7 +362,8 @@ let project = Project(
                     .merging(rustBackendLinkSettings) { _, bridge in bridge },
                 configurations: signingConfigurations
             )
-        ),
+        )
+    ] + (legacyReference || admissionTests ? [
         .target(
             name: "GHOrchestratorTests",
             destinations: [.mac],
@@ -241,13 +371,11 @@ let project = Project(
             bundleId: "com.ipavlidakis.GHOrchestratorTests",
             deploymentTargets: deploymentTargets,
             infoPlist: .default,
-            sources: .sourceFilesList(globs: ["Tests/GHOrchestratorTests/**"] + rustParitySources),
+            sources: .sourceFilesList(globs: legacyReference
+                ? ["Tests/GHOrchestratorTests/**"] + rustParitySources
+                : ["Tests/RustAdmission/*Tests.swift"]),
             resources: [],
-            dependencies: [
-                .target(name: "GHOrchestrator"),
-                .package(product: "GHOrchestratorCore"),
-                .package(product: "GitHubCore")
-            ],
+            dependencies: [.target(name: "GHOrchestrator"), .package(product: "GitHubPublicReleases")] + modelDependencies,
             settings: rustHostedFixtureDirectory.map { _ in
                 .settings(base: rustFixtureLinkSettings.merging([
                     "OTHER_SWIFT_FLAGS": .string("$(inherited)" + developmentFlags)
@@ -259,5 +387,5 @@ let project = Project(
                 )])
             }
         )
-    ]
+    ] : [])
 )

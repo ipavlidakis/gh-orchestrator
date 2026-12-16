@@ -1,3 +1,4 @@
+import GitHubCoreModels
 struct PullRequestDetailQuery {
     let address: PullRequestAddress
     let after: String?

@@ -1,3 +1,4 @@
+import GitHubCoreModels
 import Foundation
 import protocol GHOrchestratorCore.ActionsInsightsLoading
 import protocol GHOrchestratorCore.ActionsWorkflowJobListing
@@ -25,7 +26,7 @@ final class SwiftGitHubBackend {
     let client: GitHubClient
     private(set) var authentication: Authentication
 
-    private let configuration: GitHubCore.OAuthAppConfiguration?
+    private let configuration: GitHubCoreModels.OAuthAppConfiguration?
     private let credentials: AppGitHubCredentials
     private let now: @Sendable () -> Date
     private let sleep: @Sendable (Duration) async throws -> Void
@@ -65,7 +66,7 @@ final class SwiftGitHubBackend {
         )
         switch configuration {
         case .configured(let configuration):
-            self.configuration = GitHubCore.OAuthAppConfiguration(
+            self.configuration = GitHubCoreModels.OAuthAppConfiguration(
                 clientID: configuration.clientID, scopes: configuration.scopes,
                 deviceCodeURL: configuration.deviceCodeURL, accessTokenURL: configuration.accessTokenURL
             )
@@ -99,7 +100,7 @@ final class SwiftGitHubBackend {
 
     func makeNotificationPoller(
         settings: AppSettings, sleeper: any DashboardSleepProviding, authenticationState: GitHubAuthenticationState,
-        onEvents: @escaping RepositoryNotificationPoller.EventHandler
+        onEvents: @escaping RepositoryNotificationEventHandler
     ) -> RepositoryNotificationPoller {
         RepositoryNotificationPoller(
             settings: settings, dataSource: LiveRepositoryNotificationDataSource(client: client), sleeper: sleeper,
@@ -108,10 +109,6 @@ final class SwiftGitHubBackend {
                 return self.isSessionAvailable
             }, onEvents: onEvents
         )
-    }
-
-    func makePublicReleaseChecker(repository: GitHubRepository) -> ReleaseUpdateChecker {
-        ReleaseUpdateChecker(client: client, repository: repository)
     }
 
     func makeSettingsService() -> any (RepositoryListing & ActionsWorkflowListing & ActionsWorkflowJobListing & ActionsInsightsLoading) {
@@ -136,7 +133,7 @@ final class SwiftGitHubBackend {
                     try Task.checkCancellation()
                     let channel = await xpcSession.connection.rustAuthorizationClient()
                     try Task.checkCancellation()
-                    let session = try await RustOAuthFixtureAuthorization(client: channel, broker: xpcSession.broker)
+                    let session = try await RustOAuthAuthorization(client: channel, broker: xpcSession.broker)
                         .authorizeGitHub(configuration: configuration) { code, uri in
                             self?.authentication = .authorizing(userCode: code, verificationURI: uri)
                             onVerificationRequired(uri)
@@ -223,7 +220,7 @@ final class SwiftGitHubBackend {
     }
 
     private func updateSession(
-        _ session: GitHubCore.GitHubSession?, then next: Authentication, authorization: UUID? = nil
+        _ session: GitHubCoreModels.GitHubSession?, then next: Authentication, authorization: UUID? = nil
     ) {
         let previousUpdate = sessionUpdateTask
         let updateID = UUID()
@@ -272,7 +269,7 @@ final class SwiftGitHubBackend {
         }
     }
 
-    private static func username(in session: GitHubCore.GitHubSession) -> String? {
+    private static func username(in session: GitHubCoreModels.GitHubSession) -> String? {
         let username = session.username?.trimmingCharacters(in: .whitespacesAndNewlines)
         return username?.isEmpty == false ? username : nil
     }
@@ -284,6 +281,6 @@ final class SwiftGitHubBackend {
     }
 
     private struct AnonymousCredentials: GitHubCredentialSource {
-        func loadSession() throws -> GitHubCore.GitHubSession? { nil }
+        func loadSession() throws -> GitHubCoreModels.GitHubSession? { nil }
     }
 }

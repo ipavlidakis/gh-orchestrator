@@ -1,5 +1,5 @@
 import Foundation
-import GitHubCore
+import GitHubCoreModels
 
 enum BackendXPCRustOAuthOperation: Codable, Sendable {
     case begin(attempt: UUID, port: UInt16)
@@ -15,7 +15,7 @@ enum BackendXPCRustOAuthResult: Codable, Equatable, Sendable {
     case progress
     case ready
     // This result is sent only in a sealed takeSession reply on the dedicated fixture peer.
-    case session(GitHubCore.GitHubSession)
+    case session(GitHubCoreModels.GitHubSession)
     case expired
     case accessDenied
     case rejected

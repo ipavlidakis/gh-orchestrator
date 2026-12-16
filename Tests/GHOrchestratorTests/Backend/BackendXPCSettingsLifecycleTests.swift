@@ -1,3 +1,4 @@
+import GitHubCoreModels
 import Foundation
 import GHOrchestratorCore
 import GitHubCore
@@ -947,7 +948,7 @@ final class BackendXPCSettingsLifecycleTests: XCTestCase {
         }
     }
 
-    private actor ScopedHTTP: GitHubCore.GitHubHTTPTransport {
+    private actor ScopedHTTP: GitHubCoreModels.GitHubHTTPTransport {
         private struct GraphQL: Decodable {
             struct Variables: Decodable { let name: String? }
             let query: String

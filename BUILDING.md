@@ -49,7 +49,14 @@ The checked-in manifests are the source of truth. The generated `.xcworkspace` a
 tuist generate --no-open
 ```
 
-Re-run this whenever `Project.swift`, `Workspace.swift`, or package wiring changes.
+Re-run this whenever `Project.swift`, `Workspace.swift`, or package wiring changes. The default source graph uses the same Rust-only admission as the Release graph. Without a bridge archive, the helper offers no Rust capabilities. To build the working GitHub backend, use Rust 1.91.1 with both macOS targets and generate with the archive:
+
+```bash
+./script/build_rust_backend_bridge.sh "$AGENT_WORKSPACE_ARTIFACTS/build/rust-backend"
+TUIST_RUST_BACKEND_RELEASE_DIR="$AGENT_WORKSPACE_ARTIFACTS/build/rust-backend" tuist generate --no-open
+```
+
+Authenticated calls require an app and helper signed for the configured team. See the [backend verification lanes](App/Sources/Backend/RustFrontendBridge/README.md#rust-only-production-graph) for production membership, signing, and the explicit reference graph.
 
 ## 3. Build and Run
 
@@ -91,7 +98,7 @@ The dashboard refreshes on the configured polling interval whether the menu is h
 The repo baseline verification flow is:
 
 ```bash
-tuist generate --no-open
+TUIST_LEGACY_BACKEND_REFERENCE=1 tuist generate --no-open
 swift test --package-path Packages/GHOrchestratorCore
 swift test --package-path Packages/GitHubCore
 xcodebuild test \

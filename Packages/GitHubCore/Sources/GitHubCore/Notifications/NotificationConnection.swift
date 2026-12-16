@@ -1,3 +1,4 @@
+import GitHubCoreModels
 struct NotificationConnection<Node: Decodable>: Decodable {
     let nodes: [Node?]?
     let pageInfo: PRPageInfo

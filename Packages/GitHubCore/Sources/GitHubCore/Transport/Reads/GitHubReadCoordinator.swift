@@ -1,3 +1,5 @@
+import GitHubCoreModels
+import GitHubCoreHTTP
 import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
@@ -12,7 +14,7 @@ actor GitHubReadCoordinator {
     private let executor: GitHubRequestExecutor
     private let policy: GitHubReadPolicy
     private let sleep: @Sendable (Duration) async throws -> Void
-    private var cache: GitHubConditionalReadCache
+    private var cache: GitHubConditionalReadCache<Key>
     private var sessionIdentity: SessionIdentity?
     private var diagnosticSession = GitHubRequestRecord.Session()
     private var generations: [GitHubReadPolicy.Scope: UInt64] = [:]
@@ -228,7 +230,7 @@ actor GitHubReadCoordinator {
     private func resolve(
         _ response: GitHubRequestExecutor.Response,
         for key: Key,
-        previous: GitHubConditionalReadCache.Entry?
+        previous: GitHubConditionalReadCache<Key>.Entry?
     ) throws -> Data {
         let status = response.http.statusCode
         if status == 304, key.kind == .rest {

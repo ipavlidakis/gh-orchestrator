@@ -1,5 +1,5 @@
 import Foundation
-import GitHubCore
+import GitHubCoreModels
 
 /// A viewer window backed by the request facade pinned to its original account.
 struct BackendXPCViewerAdapter: PullRequestDetailLoading, PullRequestDiffLoading,

@@ -1,3 +1,4 @@
+import GitHubCoreModels
 extension NotificationRepositoryReader {
     func workflowFields(first: Int, after: String?) -> String {
         """

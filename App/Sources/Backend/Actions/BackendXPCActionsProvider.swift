@@ -1,5 +1,5 @@
 import Foundation
-import GitHubCore
+import GitHubCoreModels
 
 /// Shares one diagnostics implementation between dashboard and viewer revisions.
 struct BackendXPCActionsProvider<Revision: Sendable>: ActionsCheckProviding {

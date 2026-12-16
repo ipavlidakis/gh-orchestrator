@@ -1,5 +1,5 @@
 import Foundation
-import GitHubCore
+import GitHubCoreModels
 
 /// Preserves the existing dashboard data source and Actions panel contracts.
 struct BackendXPCDashboardDetails: DashboardDetailLoading, ActionsCheckProviding {

@@ -1,3 +1,4 @@
+import GitHubCoreModels
 import Foundation
 import XCTest
 @testable import GHOrchestrator
@@ -174,7 +175,7 @@ final class LiveDashboardDataSourceTests: XCTestCase {
 
     private let repository = ObservedRepository(owner: "openai", name: "codex")
 
-    private func makeDataSource(transport: any GitHubCore.GitHubHTTPTransport) -> LiveDashboardDataSource {
+    private func makeDataSource(transport: any GitHubCoreModels.GitHubHTTPTransport) -> LiveDashboardDataSource {
         let client = GitHubClient(
             transport: transport,
             credentialSource: DashboardFixtureCredentials(),
@@ -318,8 +319,8 @@ final class LiveDashboardDataSourceTests: XCTestCase {
 }
 
 private struct DashboardFixtureCredentials: GitHubCore.GitHubCredentialSource {
-    func loadSession() throws -> GitHubCore.GitHubSession? {
-        GitHubCore.GitHubSession(accessToken: "fixture-token", tokenType: "Bearer")
+    func loadSession() throws -> GitHubCoreModels.GitHubSession? {
+        GitHubCoreModels.GitHubSession(accessToken: "fixture-token", tokenType: "Bearer")
     }
 }
 

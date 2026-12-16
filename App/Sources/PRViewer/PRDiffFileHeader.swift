@@ -1,5 +1,5 @@
 import CryptoKit
-import GitHubCore
+import GitHubCoreModels
 import SwiftUI
 
 struct PRDiffFileHeader: View {

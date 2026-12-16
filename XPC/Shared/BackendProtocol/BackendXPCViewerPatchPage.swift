@@ -1,5 +1,5 @@
 import Foundation
-import GitHubCore
+import GitHubCoreModels
 
 /// One REST page of patches, transferred separately from the paged file catalog.
 struct BackendXPCViewerPatchPage: Codable, Equatable, Sendable {

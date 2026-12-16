@@ -1,5 +1,5 @@
 import Foundation
-import GitHubCore
+import GitHubCoreModels
 
 /// Carries the existing sanitized diagnostic record without credentials or request contents.
 struct BackendXPCDiagnostic: Codable, Equatable, Sendable {

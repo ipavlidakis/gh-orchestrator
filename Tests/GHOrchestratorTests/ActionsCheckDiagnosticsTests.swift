@@ -1,3 +1,4 @@
+import GitHubCoreModels
 import AppKit
 import GHOrchestratorCore
 import struct GHOrchestratorCore.GitHubSession
@@ -221,8 +222,8 @@ final class ActionsCheckDiagnosticsTests: XCTestCase {
     }
 
     private struct Credential: GitHubCredentialSource {
-        func loadSession() throws -> GitHubCore.GitHubSession? {
-            GitHubCore.GitHubSession(accessToken: "fixture", tokenType: "Bearer")
+        func loadSession() throws -> GitHubCoreModels.GitHubSession? {
+            GitHubCoreModels.GitHubSession(accessToken: "fixture", tokenType: "Bearer")
         }
     }
 

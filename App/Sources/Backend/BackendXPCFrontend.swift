@@ -1,5 +1,5 @@
 import Foundation
-import GitHubCore
+import GitHubCoreModels
 
 /// Composes the app's typed XPC adapters without creating a local authenticated request client.
 struct BackendXPCFrontend: Sendable {

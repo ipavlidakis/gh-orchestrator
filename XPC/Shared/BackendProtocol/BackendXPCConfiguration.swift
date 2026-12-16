@@ -1,7 +1,7 @@
 import Foundation
 import GHOrchestratorCore
 import enum GHOrchestratorCore.PullRequestScope
-import GitHubCore
+import GitHubCoreModels
 
 /// Only settings that affect helper scheduling and GitHub requests cross the connection.
 struct BackendXPCConfiguration: Codable, Equatable, Sendable {

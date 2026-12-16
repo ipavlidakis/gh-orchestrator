@@ -1,6 +1,6 @@
 #if RUST_BACKEND_BRIDGE
 import Foundation
-import GitHubCore
+import GitHubCoreModels
 
 /// Projects bytes accepted by the Rust Conversation reader into existing v2 DTOs.
 enum RustBackendViewerConversationCodec {

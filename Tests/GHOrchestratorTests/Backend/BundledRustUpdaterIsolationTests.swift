@@ -1,10 +1,11 @@
+import GitHubCoreModels
 #if RUST_BACKEND_BRIDGE_TESTS
 import Darwin
 import Foundation
 import GHOrchestratorCore
 import struct GHOrchestratorCore.GitHubSession
 import GitHubCore
-import struct GitHubCore.URLSessionGitHubHTTPTransport
+import struct GitHubCoreModels.URLSessionGitHubHTTPTransport
 import Synchronization
 import Testing
 @testable import GHOrchestrator

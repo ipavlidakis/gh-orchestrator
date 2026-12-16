@@ -922,7 +922,7 @@ private func pullRequestWithFailedJob(number: Int) -> PullRequestItem {
 @MainActor
 final class DashboardUpdateFixture: DashboardRefreshDriving {
     let dataSource: any DashboardDataSource = MockDashboardDataSource(sections: [])
-    var onUpdate: (@MainActor (DashboardRefreshScheduler.Update) -> Void)?
+    var onUpdate: (@MainActor (DashboardRefreshUpdate) -> Void)?
 
     nonisolated func authenticationWillChange() {}
     nonisolated func settingsDidChange(from old: AppSettings, to new: AppSettings) {}

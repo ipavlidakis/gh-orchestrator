@@ -1,4 +1,4 @@
-import GitHubCore
+import GitHubCoreModels
 
 protocol PullRequestDiffLoading: Sendable {
     func diffSnapshot(_ address: PullRequestAddress, after: String?) async throws -> PRDiffSnapshot

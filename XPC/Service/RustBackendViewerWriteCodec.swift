@@ -1,6 +1,6 @@
 #if RUST_BACKEND_BRIDGE
 import Foundation
-import GitHubCore
+import GitHubCoreModels
 
 /// Carries the sealed command to Rust and projects accepted Rust values into v2.
 enum RustBackendViewerWriteCodec {

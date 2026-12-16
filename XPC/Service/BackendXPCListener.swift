@@ -1,10 +1,18 @@
 import Foundation
+#if !RUST_ONLY_BACKEND
 import GitHubCore
+#endif
 
 final class BackendXPCListener: NSObject, NSXPCListenerDelegate {
     private let peerIdentity: XPCPeerIdentity
     private let state: BackendXPCState
 
+#if RUST_ONLY_BACKEND
+    init(peerIdentity: XPCPeerIdentity) {
+        self.peerIdentity = peerIdentity
+        state = BackendXPCState()
+    }
+#else
     init(peerIdentity: XPCPeerIdentity) {
         self.peerIdentity = peerIdentity
         let incarnation = UUID()
@@ -49,6 +57,8 @@ final class BackendXPCListener: NSObject, NSXPCListenerDelegate {
         case .rust: try await RustDashboardFixture.load(client, request)
         }
     }
+#endif
+
 #endif
 
     func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {

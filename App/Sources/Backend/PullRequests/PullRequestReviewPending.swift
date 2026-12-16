@@ -1,5 +1,5 @@
 import Foundation
-import GitHubCore
+import GitHubCoreModels
 
 /// The read-only confirmation for a review whose write may have succeeded.
 enum PullRequestReviewPending: LocalizedError, Sendable {

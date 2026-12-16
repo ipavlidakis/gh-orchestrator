@@ -94,7 +94,7 @@ final class DashboardRenderingTests: XCTestCase {
         scheme: ColorScheme,
         mergeable: MergeableState = .mergeable,
         verdict: CheckRollupState = .passing,
-        serviceConnection: DashboardRefreshScheduler.ServiceConnection? = nil,
+        serviceConnection: DashboardServiceConnection? = nil,
         failure: String? = nil
     ) async throws -> NSBitmapImageRep {
         let storageURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

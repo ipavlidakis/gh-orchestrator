@@ -172,7 +172,7 @@ struct BundledRustBackendFixtureTests {
         session.invalidate()
         var constructedTask = false
         #expect(throws: CancellationError.self) {
-            try session.startFixtureTask(generation: account, id: UUID()) { _ in
+            try session.startRequestTask(generation: account, id: UUID()) { _ in
                 constructedTask = true
                 return URLSession.shared.dataTask(with: endpoint.appending(path: "user"))
             }

@@ -3,8 +3,10 @@ import Foundation
 
 /// Keeps the Rust request target relative to the selected authenticated origin.
 enum RustBackendHTTPRoute {
-    case loopback(UInt16)
     case gitHub
+
+#if !RUST_ONLY_BACKEND
+    case loopback(UInt16)
 
     var port: UInt16 {
         switch self {
@@ -13,7 +15,11 @@ enum RustBackendHTTPRoute {
         }
     }
 
-    var usesGitHub: Bool { if case .gitHub = self { true } else { false } }
+#endif
+    var isGitHub: Bool {
+        if case .gitHub = self { return true }
+        return false
+    }
 
     static func gitHubURL(target: String) -> URL? {
         guard target.hasPrefix("/"), !target.hasPrefix("//"),
@@ -63,11 +69,13 @@ enum RustBackendHTTPRoute {
         switch self {
         case .gitHub:
             guard material.transport == .rustGitHub else { throw BackendXPCFailure.denied }
+#if !RUST_ONLY_BACKEND
         case .loopback(let port):
             guard material.transport == .rustLoopback, material.accessToken == XPCSessionMaterial.rustFixtureToken,
                   material.rustFixtureEndpoint.flatMap(XPCSessionMaterial.rustFixturePort) == port else {
                 throw BackendXPCFailure.denied
             }
+#endif
         }
         return "Bearer \(material.accessToken)"
     }

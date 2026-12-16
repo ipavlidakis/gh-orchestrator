@@ -25,8 +25,8 @@ struct BundledRustOAuthTerminalTests {
             channelCount.withLock { $0 += 1 }
             return makeChannel(identity, onLoss: onLoss)
         }
-        await #expect(throws: RustOAuthFixtureAuthorization.ConfigurationError.missing) {
-            try await RustOAuthFixtureAuthorization(client: unconfigured, broker: broker).authorize(at: nil) { _, _ in
+        await #expect(throws: RustOAuthAuthorization.ConfigurationError.missing) {
+            try await RustOAuthAuthorization(client: unconfigured, broker: broker).authorize(at: nil) { _, _ in
                 Issue.record("Missing config presented a device code")
             }
         }
@@ -48,7 +48,7 @@ struct BundledRustOAuthTerminalTests {
             }
             var promptCount = 0
             await #expect(throws: failure) {
-                try await RustOAuthFixtureAuthorization(client: client, broker: broker).authorize(
+                try await RustOAuthAuthorization(client: client, broker: broker).authorize(
                     at: endpoint, onVerifiedPeer: { channel in
                         try #require(channel.isCurrent && channel.physicalConnection.processIdentifier > 0)
                     }

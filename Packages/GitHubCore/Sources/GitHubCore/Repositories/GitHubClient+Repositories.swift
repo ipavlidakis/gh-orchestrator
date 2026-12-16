@@ -1,3 +1,4 @@
+import GitHubCoreModels
 public extension GitHubClient {
     /// Lists the repositories available to the authenticated user across all response pages.
     func listRepositories() async throws -> [GitHubRepository] {

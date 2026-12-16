@@ -1,4 +1,4 @@
-import GitHubCore
+import GitHubCoreModels
 
 struct BackendXPCViewerCheckPage: Codable, Equatable, Sendable {
     let headRefOid: String?

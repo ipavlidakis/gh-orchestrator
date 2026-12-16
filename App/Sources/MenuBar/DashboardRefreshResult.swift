@@ -1,5 +1,5 @@
 import GHOrchestratorCore
-import struct GitHubCore.DashboardRevisionReference
+import struct GitHubCoreModels.DashboardRevisionReference
 
 struct DashboardRefreshResult: Sendable {
     let sections: [RepositorySection]
