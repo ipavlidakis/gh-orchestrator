@@ -114,7 +114,7 @@ final class ViewerInlineReviewCard: NSView {
 #if FRONTEND_RENDER_FIXTURE
     var fixtureAccessibility: String {
         let heading = accessibilityLabel() ?? ""
-        let texts = wrappingLabels.map { $0.accessibilityValue() as? String ?? $0.stringValue }
+        let texts = wrappingLabels.map { $0.accessibilityValue() ?? $0.stringValue }
         return ([heading] + texts).joined(separator: " | ")
     }
 #endif

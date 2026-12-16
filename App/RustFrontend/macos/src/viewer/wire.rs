@@ -240,11 +240,14 @@ pub(super) struct Patch {
 
 pub(super) fn patch_bytes(encoded: &str) -> Option<Vec<u8>> {
     const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    if encoded.is_empty() || encoded.len() > 65_536usize.div_ceil(3) * 4 || encoded.len() % 4 != 0 {
+    if encoded.is_empty()
+        || encoded.len() > 65_536usize.div_ceil(3) * 4
+        || !encoded.len().is_multiple_of(4)
+    {
         return None;
     }
     let mut decoded = Vec::with_capacity(encoded.len() / 4 * 3);
-    let mut chunks = encoded.as_bytes().chunks_exact(4).peekable();
+    let mut chunks = encoded.as_bytes().as_chunks::<4>().0.iter().peekable();
     while let Some(group) = chunks.next() {
         let padded = group.iter().rev().take_while(|byte| **byte == b'=').count();
         if padded > 2 || (padded > 0 && chunks.peek().is_some()) {

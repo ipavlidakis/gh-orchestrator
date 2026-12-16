@@ -41,12 +41,19 @@ private final class ViewerMount {
             })
         }
         keyboardMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, let window = self.root?.window, event.window === window, event.keyCode == 48,
+            guard let self, let window = self.root?.window, event.window === window,
                   event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
                   let document = self.documents[self.visible], let responder = window.firstResponder as? NSView,
-                  responder.isDescendant(of: document.container),
-                  document.advanceFocus(from: responder, backwards: event.modifierFlags.contains(.shift)) else { return event }
-            return nil
+                  responder.isDescendant(of: document.container) else { return event }
+            if event.keyCode == 48, document.advanceFocus(from: responder, backwards: event.modifierFlags.contains(.shift)) {
+                return nil
+            }
+            if [UInt16(36), 49, 76].contains(event.keyCode), !event.modifierFlags.contains(.shift),
+               let button = responder as? NSButton, document.ownsReviewButton(button) {
+                if !event.isARepeat { button.performClick(nil) }
+                return nil
+            }
+            return event
         }
     }
 
@@ -280,6 +287,10 @@ private final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMess
 
     private var reviewControls: [NSButton] {
         inlineCards.values.sorted { $0.frame.maxY > $1.frame.maxY }.flatMap(\.keyboardButtons)
+    }
+
+    func ownsReviewButton(_ button: NSButton) -> Bool {
+        active && ready && !container.isHidden && reviewControls.contains { $0 === button }
     }
 
     func focus(backwards: Bool) -> Bool {
@@ -552,7 +563,12 @@ func ghViewerRetireFileDocument(_ id: UInt64, _ generation: UInt64) {
     MainActor.assumeIsolated {
         guard let mount = ViewerMount.mounts[id],
               mount.documents[1]?.generation == generation else { return }
-        mount.documents.removeValue(forKey: 1)?.retire()
+        guard let document = mount.documents.removeValue(forKey: 1) else { return }
+        if let root = mount.root, let responder = root.window?.firstResponder as? NSView,
+           responder.isDescendant(of: document.container) {
+            root.window?.makeFirstResponder(root)
+        }
+        document.retire()
     }
 }
 
