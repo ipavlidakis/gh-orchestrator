@@ -1,6 +1,7 @@
 #![cfg(target_os = "macos")]
 
 mod backend;
+mod checks;
 mod dashboard;
 #[cfg(feature = "render-fixture")]
 mod fixture;

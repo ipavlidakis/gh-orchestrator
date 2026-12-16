@@ -91,8 +91,13 @@ impl Bridge {
         let Some(read) = decode_read(command.code, input) else {
             return INVALID;
         };
-        let address = (&*reference.address.owner, &*reference.address.repository, reference.address.number);
-        let probe_row = self.mode == Some(crate::Mode::Integrated) && address == ("fixture", "project", 1);
+        let address = (
+            &*reference.address.owner,
+            &*reference.address.repository,
+            reference.address.number,
+        );
+        let probe_row =
+            self.mode == Some(crate::Mode::Integrated) && address == ("fixture", "project", 1);
         if self.origin.scheme() != "https" && !probe_row && address != ("elsewhere", "library", 2) {
             return INVALID;
         }
@@ -308,6 +313,7 @@ fn encode(result: DetailResult) -> Option<Vec<u8>> {
                     }
                 }
             }
+            bytes.push(u8::from(details.is_complete));
         }
         DetailResult::ReviewComments {
             thread_count,
@@ -333,7 +339,7 @@ fn count(bytes: &mut Vec<u8>, value: usize) -> Option<()> {
     Some(())
 }
 
-fn date(bytes: &mut Vec<u8>, value: Option<SystemTime>) -> Option<()> {
+pub(super) fn date(bytes: &mut Vec<u8>, value: Option<SystemTime>) -> Option<()> {
     bytes.push(u8::from(value.is_some()));
     if let Some(value) = value {
         bytes.extend(settings::dashboard_time_bytes(value)?);

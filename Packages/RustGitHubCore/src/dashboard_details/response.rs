@@ -14,6 +14,7 @@ pub(super) struct Decoder<'a, F> {
 
 pub(super) struct CheckRuns {
     pub runs: Vec<CheckRun>,
+    pub total_count: Option<i64>,
 }
 
 pub(super) struct CheckRun {
@@ -24,6 +25,7 @@ pub(super) struct CheckRun {
 pub(super) struct CommitStatuses {
     pub sha: String,
     pub checks: Vec<ExternalCheck>,
+    pub total_count: Option<i64>,
 }
 
 impl<F: DetailFields> Decoder<'_, F> {
@@ -51,7 +53,10 @@ impl<F: DetailFields> Decoder<'_, F> {
                 })
             })
             .collect::<Result<_, _>>()?;
-        Ok(CheckRuns { runs })
+        Ok(CheckRuns {
+            runs,
+            total_count: optional(&response, "total_count", swift_integer)?,
+        })
     }
 
     pub fn statuses(&self, bytes: &[u8]) -> Result<CommitStatuses, DetailError> {
@@ -70,7 +75,11 @@ impl<F: DetailFields> Decoder<'_, F> {
                 })
             })
             .collect::<Result<_, _>>()?;
-        Ok(CommitStatuses { sha, checks })
+        Ok(CommitStatuses {
+            sha,
+            checks,
+            total_count: optional(&response, "total_count", swift_integer)?,
+        })
     }
 
     pub fn confirm(&self, bytes: &[u8], head: &str) -> Result<(), DetailError> {
@@ -114,9 +123,13 @@ impl<F: DetailFields> Decoder<'_, F> {
             .ok_or(DetailError::InvalidResponse("statusCheckRollup"))?;
         let mut runs = Vec::new();
         let mut statuses = Vec::new();
+        let mut is_complete = rollup.is_null();
         if !rollup.is_null() {
             optional(rollup, "state", Value::as_str)?;
             let contexts = required(rollup, "contexts", object)?;
+            if let Some(page) = optional(contexts, "pageInfo", object)? {
+                is_complete = optional(page, "hasNextPage", Value::as_bool)? == Some(false);
+            }
             for node in required(contexts, "nodes", Value::as_array)? {
                 let kind = required(node, "__typename", Value::as_str)?;
                 let suite = optional(node, "checkSuite", object)?;
@@ -178,12 +191,16 @@ impl<F: DetailFields> Decoder<'_, F> {
                             actions_target: None,
                         });
                     }
-                    _ => {}
+                    _ => is_complete = false,
                 }
             }
         }
         require_head(pull, head)?;
-        Ok(CheckContexts { runs, statuses })
+        Ok(CheckContexts {
+            runs,
+            statuses,
+            is_complete,
+        })
     }
 
     pub fn workflow_metadata(

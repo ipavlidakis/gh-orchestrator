@@ -139,6 +139,7 @@ pub(super) struct Thread {
 #[serde(rename_all = "camelCase")]
 pub(super) struct ChecksPage {
     pub head_ref_oid: Option<String>,
+    pub rollup_state: Option<String>,
     pub checks: Page<Check>,
     pub actions_reference: Option<ActionsReference>,
 }

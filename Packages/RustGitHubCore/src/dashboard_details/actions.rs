@@ -30,6 +30,7 @@ pub struct ActionsJobTarget {
 /// Expanded dashboard checks, in the order of the reported check contexts.
 #[derive(Debug, Default, Eq, PartialEq)]
 pub struct CheckDetails {
+    pub is_complete: bool,
     pub workflow_runs: Vec<WorkflowRun>,
     pub external_checks: Vec<ExternalCheck>,
 }
@@ -99,6 +100,7 @@ pub(super) struct WorkflowMetadata {
 
 #[derive(Default)]
 pub(super) struct CheckContexts {
+    pub is_complete: bool,
     pub runs: Vec<CheckContext>,
     pub statuses: Vec<ExternalCheck>,
 }
@@ -158,6 +160,7 @@ pub(super) struct JobPage {
 }
 
 pub(super) struct JobEnrichment {
+    is_complete: bool,
     runs: Vec<RunJobs>,
     external_checks: Vec<ExternalCheck>,
     next_run: usize,
@@ -200,6 +203,7 @@ impl JobEnrichment {
         }
         external_checks.extend(contexts.statuses);
         Self {
+            is_complete: contexts.is_complete,
             remaining: runs.len(),
             runs,
             external_checks,
@@ -258,6 +262,7 @@ impl JobEnrichment {
 
     pub fn finish(&mut self) -> CheckDetails {
         CheckDetails {
+            is_complete: self.is_complete,
             workflow_runs: self.runs.drain(..).map(RunJobs::finish).collect(),
             external_checks: std::mem::take(&mut self.external_checks),
         }

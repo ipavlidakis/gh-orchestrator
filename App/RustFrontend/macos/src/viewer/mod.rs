@@ -1,3 +1,4 @@
+mod actions;
 mod document;
 #[cfg(feature = "render-fixture")]
 pub(super) mod fixture;
@@ -366,4 +367,33 @@ fn drive(id: u64, cx: &mut App) {
 
 fn complete(id: u64, read: Read, result: Result<serde_json::Value, BackendFailure>, cx: &mut App) {
     update(id, cx, move |viewer| viewer.state.complete(read, result));
+}
+
+fn read_actions(id: u64, request: actions::Request, cx: &mut App) {
+    let active = cx.global::<Windows>();
+    let Some(entry) = active.entries.values().find(|entry| entry.id == id) else {
+        return;
+    };
+    match &entry.transport {
+        Transport::Scoped(scope) => {
+            let Some(authority) = active.authority else {
+                return;
+            };
+            let scope = *scope;
+            let pending = request.clone();
+            if !backend::read_viewer_actions(
+                &scope,
+                authority,
+                request.wire(),
+                move |result, cx| {
+                    actions::complete(id, &pending, result, cx);
+                },
+                cx,
+            ) {
+                actions::complete(id, &request, Err(BackendFailure::Unavailable), cx);
+            }
+        }
+        #[cfg(feature = "render-fixture")]
+        Transport::Fixture => fixture::actions(id, request, cx),
+    }
 }

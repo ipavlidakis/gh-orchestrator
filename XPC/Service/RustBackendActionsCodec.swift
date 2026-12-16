@@ -66,11 +66,20 @@ enum RustBackendActionsCodec {
             jobConclusion = try optionalText(&input)
             jobURL = try input.optionalURL()
         }
+        let jobSummary: ActionsCheckDetails.JobSummary?
+        if jobID != nil, input.remaining > 0 {
+            jobSummary = try .init(
+                name: optionalText(&input), startedAt: input.flag() ? input.date() : nil,
+                completedAt: input.flag() ? input.date() : nil, failedStep: optionalText(&input)
+            )
+        } else {
+            jobSummary = nil
+        }
         guard input.remaining == 0 else { throw BackendXPCFailure.invalidMessage }
         let presentation = ActionsCheckDetails.Presentation(
             runID: Int(runID), runAttempt: Int(runAttempt), runStatus: runStatus, runConclusion: runConclusion, runURL: runURL,
             jobID: jobID, jobAttempt: jobAttempt, jobStatus: jobStatus, jobConclusion: jobConclusion, jobURL: jobURL,
-            viewerCanRetry: viewerCanRetry, retryLimitReached: retryLimitReached
+            viewerCanRetry: viewerCanRetry, retryLimitReached: retryLimitReached, jobSummary: jobSummary
         )
         return .details(selection ?? .init(id: UUID(), address: reference.address), presentation)
     }

@@ -1,3 +1,4 @@
+use gh_rust_frontend::checks::CheckStatus;
 use gh_rust_frontend::{dashboard::*, frontend::*, settings::*};
 
 const AUTHORITY: Authority = Authority([41; 16]);
@@ -270,9 +271,10 @@ fn check_reads_are_retired_on_new_reference_limits_and_closed_panel() {
     let third = checks(&update[1..2], 11, 100);
     assert!(matches!(update[2], Effect::SaveSettings { .. }));
     let details = CheckDetails {
+        workflows: Vec::new(),
         entries: vec![CheckEntry {
             name: "Build".into(),
-            verdict: CheckVerdict::Failed,
+            status: CheckStatus::Failed,
             started_at_ms: Some(100),
             finished_at_ms: Some(180),
             context: Some("Build stopped".into()),
@@ -328,6 +330,49 @@ fn check_reads_are_retired_on_new_reference_limits_and_closed_panel() {
     assert!(state.expanded_checks().is_none());
     let reopen = checks(&state.dispatch(Event::DashboardVisibility(true)), 11, 100);
     assert_ne!(reopen, open);
+}
+
+#[test]
+fn stale_details_keep_the_last_read_and_retired_replies_cannot_replace_it() {
+    let (mut state, scope) = dashboard();
+    let pr = row("Example/App", 7, 10);
+    state.dispatch(ready(scope, 0, vec![pr.clone()]));
+    state.dispatch(Event::DashboardVisibility(true));
+    let first = checks(
+        &state.dispatch(Event::ToggleChecks(pr.address.clone())),
+        10,
+        15,
+    );
+    let partial = CheckDetails {
+        workflows: vec![],
+        entries: vec![],
+        is_complete: false,
+    };
+    state.dispatch(Event::ChecksFinished {
+        id: first,
+        result: Ok(partial.clone()),
+    });
+    state.dispatch(failed(scope, 1, BackendFailure::Unavailable));
+    assert_eq!(
+        state.expanded_checks(),
+        Some((
+            &pr.address,
+            &CheckState::Stale {
+                last_good: Some(partial.clone()),
+                error: BackendFailure::Unavailable,
+            }
+        )),
+    );
+    let pending = checks(&state.dispatch(ready(scope, 2, vec![pr.clone()])), 10, 15);
+    state.dispatch(Event::BackendChanged(BackendStatus::Ready(Authority(
+        [16; 16],
+    ))));
+    state.dispatch(Event::ChecksFinished {
+        id: pending,
+        result: Ok(partial),
+    });
+    assert!(state.expanded_checks().is_none());
+    assert!(state.visible_rows().is_empty());
 }
 
 #[test]

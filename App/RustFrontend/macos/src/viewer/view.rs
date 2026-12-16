@@ -631,8 +631,43 @@ impl Viewer {
                 )
             }));
         let checks = &self.state.checks.rows;
-        if checks.paging.loaded && checks.rows.is_empty() {
+        if let Some(state) = self.state.checks.rollup_state.as_deref() {
+            let verdict = gh_rust_frontend::checks::CheckStatus::from_github(state, None);
+            content = content.child(crate::checks::status_line(
+                verdict,
+                format!("Combined checks · {}", verdict.label()),
+                p,
+            ));
+        } else if checks.paging.loaded && checks.rows.is_empty() && checks.paging.next.is_none() {
             content = content.child(ui::label("No checks reported", 14., p.secondary));
+        } else if checks.paging.loaded {
+            content = content.child(ui::label("Combined verdict unavailable", 12.5, p.secondary));
+        }
+        if checks.paging.next.is_some() {
+            content = content.child(crate::checks::incomplete(p));
+        }
+        if self.state.loading(&Resource::Checks) {
+            let text = if checks.paging.loaded {
+                "Updating checks…"
+            } else {
+                "Loading checks…"
+            };
+            content = content.child(ui::label(text, 12.5, p.secondary));
+        }
+        if let Some(error) = self.state.errors.get(&Resource::Checks) {
+            if checks.paging.loaded {
+                content = content.child(crate::checks::stale(p));
+            }
+            content = content
+                .child(ui::label(error.clone(), 12.5, p.warning))
+                .child(ui::control(
+                    "viewer-retry-checks",
+                    "Refresh checks",
+                    p,
+                    move |cx| {
+                        update(id, cx, |view| view.state.refresh());
+                    },
+                ));
         }
         let visible = if self.show_all_checks {
             checks.rows.len()
@@ -640,43 +675,7 @@ impl Viewer {
             checks.rows.len().min(4)
         };
         for (index, check) in checks.rows.iter().take(visible).enumerate() {
-            let result = check.conclusion.as_deref().unwrap_or(&check.status);
-            let (summary, tint) = match result {
-                "SUCCESS" => ("Passed", p.success),
-                "FAILURE" | "TIMED_OUT" | "ACTION_REQUIRED" | "STARTUP_FAILURE" => {
-                    ("Failed", p.danger)
-                }
-                "QUEUED" | "IN_PROGRESS" | "PENDING" | "WAITING" | "REQUESTED" => {
-                    ("Pending", p.warning)
-                }
-                "CANCELLED" => ("Cancelled", p.secondary),
-                "SKIPPED" => ("Skipped", p.secondary),
-                _ => ("Neutral", p.secondary),
-            };
-            let mut row = ui::row()
-                .p_2()
-                .border_b_1()
-                .border_color(p.border)
-                .child(ui::chip(summary, tint))
-                .child(ui::label(check.name.clone(), 14., p.foreground))
-                .child(div().flex_1());
-            if let Some(url) = check.details_url.clone() {
-                let actions = check
-                    .check_suite
-                    .as_ref()
-                    .and_then(|suite| suite.app.as_ref())
-                    .and_then(|app| app.slug.as_deref())
-                    == Some("github-actions");
-                let label = if actions {
-                    "Open Actions on GitHub"
-                } else {
-                    "Open check on GitHub"
-                };
-                row = row.child(ui::control(("viewer-check", index), label, p, move |cx| {
-                    open_browser(&url, cx)
-                }));
-            }
-            content = content.child(row);
+            content = content.child(super::actions::row(&self.state, check, index, id, p));
         }
         if checks.rows.len() > 4 {
             content = content.child(ui::control(

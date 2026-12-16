@@ -244,23 +244,7 @@ pub enum DashboardStatus {
     Failed(BackendFailure),
 }
 
-/// Initial lazy check payload for the shell. #187 owns its final presenter and
-/// the richer mapping shared with the viewer.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CheckDetails {
-    pub entries: Vec<CheckEntry>,
-    pub is_complete: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CheckEntry {
-    pub name: String,
-    pub verdict: CheckVerdict,
-    pub started_at_ms: Option<i64>,
-    pub finished_at_ms: Option<i64>,
-    pub context: Option<String>,
-    pub url: Option<String>,
-}
+pub use crate::checks::{CheckDetails, CheckEntry};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum CheckState {
@@ -269,5 +253,9 @@ pub enum CheckState {
     Unavailable,
     Loading,
     Ready(CheckDetails),
+    Stale {
+        last_good: Option<CheckDetails>,
+        error: BackendFailure,
+    },
     Failed(BackendFailure),
 }

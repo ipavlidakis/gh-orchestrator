@@ -16,6 +16,19 @@ impl<F: DetailFields> Decoder<'_, F> {
         bytes: &[u8],
     ) -> Result<Bound<ActionsJobDetails>, DetailError> {
         let node = self.parse(bytes)?;
+        let steps = optional(&node, "steps", Value::as_array)?.unwrap_or_default();
+        let mut failed_step = None;
+        for step in steps {
+            if matches!(
+                text(step, "conclusion")?.as_deref(),
+                Some("failure" | "timed_out" | "action_required" | "startup_failure")
+            ) {
+                if let Some(name) = text(step, "name")? {
+                    failed_step = Some(name.chars().take(160).collect());
+                    break;
+                }
+            }
+        }
         Ok(Bound {
             head: required(&node, "head_sha", Value::as_str)?.to_owned(),
             value: ActionsJobDetails {
@@ -25,6 +38,10 @@ impl<F: DetailFields> Decoder<'_, F> {
                 status: required(&node, "status", Value::as_str)?.to_owned(),
                 conclusion: text(&node, "conclusion")?,
                 url: self.url(&node, "html_url")?,
+                name: text(&node, "name")?.map(|name| name.chars().take(160).collect()),
+                started_at: self.date(&node, "started_at")?,
+                completed_at: self.date(&node, "completed_at")?,
+                failed_step,
             },
         })
     }

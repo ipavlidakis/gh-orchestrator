@@ -45,6 +45,14 @@ fn empty_page(head: &str) -> String {
     ))
 }
 
+// Keep the recorded Swift requests byte-pinned, with the combined verdict field
+// as the only addition to either Rust request.
+fn with_rollup_state(swift_request: &[u8]) -> String {
+    std::str::from_utf8(swift_request)
+        .unwrap()
+        .replace(r"statusCheckRollup {\n", r"statusCheckRollup {\n  state\n")
+}
+
 #[test]
 fn checks_are_independent_and_match_swift_requests_and_typed_rows() {
     let mut f = Fixture::new();
@@ -60,7 +68,11 @@ fn checks_are_independent_and_match_swift_requests_and_typed_rows() {
         Err(ViewerReadError::Viewer(ViewerError::InvalidCursor))
     );
     let first = subscribe(&mut f, None);
-    assert_post(&f.wire.0.borrow().sent[0].1, "pullRequestChecks", FIRST);
+    assert_post(
+        &f.wire.0.borrow().sent[0].1,
+        "pullRequestChecks",
+        with_rollup_state(FIRST).as_bytes(),
+    );
     assert_eq!(
         f.viewer
             .subscribe_checks(None, GENERATION, &f.endpoints, &mut f.reads),
@@ -108,7 +120,11 @@ fn checks_are_independent_and_match_swift_requests_and_typed_rows() {
 
     subscribe(&mut f, Some("checks-next"));
     f.viewer.cancel_checks(first, &mut f.reads);
-    assert_post(&f.wire.0.borrow().sent[1].1, "pullRequestChecks", NEXT);
+    assert_post(
+        &f.wire.0.borrow().sent[1].1,
+        "pullRequestChecks",
+        with_rollup_state(NEXT).as_bytes(),
+    );
     let page = complete(&mut f, 200, empty_page(UPPER_HEAD)).unwrap();
     assert_eq!(page.actions_reference, Some(origin));
     assert!(!page.has_next_page);
