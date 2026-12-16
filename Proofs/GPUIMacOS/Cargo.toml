@@ -1,0 +1,20 @@
+[package]
+name = "gho-gpui-macos-proof"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+gpui = { git = "https://github.com/zed-industries/gpui", rev = "531fd5df2f7fb9c6f8406f885c5254dfa5755ba9", default-features = false }
+gpui_platform = { git = "https://github.com/zed-industries/gpui", rev = "531fd5df2f7fb9c6f8406f885c5254dfa5755ba9", default-features = false }
+raw-window-handle = "0.6.2"
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+
+[features]
+runtime-shaders = ["gpui_platform/runtime_shaders"]
