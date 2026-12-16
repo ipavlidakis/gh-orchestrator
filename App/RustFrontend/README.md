@@ -1,0 +1,45 @@
+# Portable Rust frontend
+
+This workspace is the state and settings handoff from #181 to #184. It uses Rust 1.99.1 (rustc revision 58cf8f9c3), edition 2024 and a dependency-free lockfile. #184 owns changes to the workspace for the qualified toolkit and the app entry point.
+
+## Shell contract
+
+- Open the stock Application Support path in `settings::SETTINGS_PATH`, decode its bytes with `SettingsDocument::decode`, and give the document to `Frontend::new`. Use `SettingsDocument::new` only for an absent file. Surface file read or decode errors and keep the original file available for recovery.
+- Deliver `Event`s and dispatch the returned `Effect`s in order on one frontend executor. Use the exposed backend and dashboard states, last-good flag, filtered repository sections, available repositories, expanded checks and settings to render. Send visibility changes from actual platform events. Dashboard visibility only affects lazy checks. The backend owns cadence, including polling while the panel is hidden.
+- Keep one writer for the file. On `SaveSettings`, atomically replace the file with the exact bytes supplied. Report `SettingsSaved` with the same request ID once the replacement succeeds or fails. The reducer coalesces later edits while a save is in flight. Failed writes leave the latest state dirty and visible and can be retried with `RetrySave`. Use the platform's filesystem primitives for replacement. Apply launch-at-login and updater preferences through their owning services.
+- Apply `DismissDashboard` before `ShowSettings`, and report the count of actual visible Settings and viewer windows to update Dock visibility. Use the saved preference for opening listed PRs. `OpenViewer` uses the direct address and original URL. The shell validates browser targets at the host boundary. `OpenGitHub` is for explicit actions with the exact target supplied by the owning presentation. #185 owns classification of arbitrary permalinks and scoped viewer state. #187 owns the final checks presenter and mapping.
+
+## Signed backend mapping for #184
+
+| Portable side | #182 native C ABI v1 and typed v2 mapping |
+| --- | --- |
+| `BackendChanged` | Publish `Ready` only after admission of the required production signed Rust capability. Map not-configured, signed-out, prompt, failure and reconnect separately. The trusted session adapter owns start/cancel/sign-out and late-token fencing. The only displayed OAuth payload is the user code and verification URL. |
+| `Authority` | The opaque 16 UUID bytes in canonical order from capability admission. Keep the UUID on quiet same-helper reconnect. Rotate it when the session or helper is replaced and discard callbacks from retired authority. The native adapter owns signing, provisioning, native handle lifetimes, connection and generation fences, replay and replacement decisions. |
+| `WatchDashboard` | Open the authored or review-requested dashboard scope, configure the global category, search limit and cadence, then synchronize its feed. Capture the typed saved repositories and notification rules from `Frontend::settings()` when dispatching configuration. Preserve those values and the native notification lifecycle. `FeedId` identifies the frontend subscription incarnation. Associate the backend handle and assign increasing frontend feed sequences after native cursor validation. Never relabel an old callback with the latest feed ID or authority. |
+| `DashboardUpdate` | Convert empty/ready/partial into `Ready` with the scoped rows and warnings. Loading, stale and throttled carry same-scope last-good rows, and throttling maps the quota bucket and retry time to `BackendFailure::RateLimited`. The frontend can seed from a valid last-good baseline and preserves its current usable rows during loading and failure. Send `DashboardEnded` for a terminal feed failure. A quiet successful replay produces no extra refresh. |
+| `RefreshDashboard` and `ReadChecks` | Echo the monotonic `RequestId` in exactly one terminal completion per admitted operation. Refresh applies to the matching feed. Lazy checks use the issuing scope, authority and opaque 16 row-reference UUID bytes plus the saved check limit. Resolve the original v2 reference and verdict in the bridge. Return presentation-safe typed errors and times in Unix milliseconds. |
+| `Cancel` and `StopDashboard` | Cancel a request by ID or close the corresponding scope and retire its scoped references. Already queued callbacks may still arrive. The reducer checks the original operation and scope before applying them. The host still releases every operation and callback. Keep direct viewer addresses separate and retain original v2 command identity for uncertain writes. |
+
+`FeedId` and `RequestId` come from one monotonic reducer sequence. The executor retains the association to native handles. Sort and repository focus are local presentation changes. They produce no backend search or configuration. Changing category clears the visible snapshot and issues a new scope even when returning to the same category later.
+
+## Stock settings format
+
+Input and output are UTF-8 JSON objects at `GHOrchestrator/settings.json`, with the 0.7.0 camel-case keys and raw enum strings. The document validates active preferences, normalizes repository identity and notification filters, migrates `all` to `reviewRequested`, and clamps polling to 15–900 seconds and Diagnostics values to 1–100 (1–20 for comments per thread). Missing values use 0.7.0 defaults, including Browser. Empty repository configuration and discovered focus are independent. Saving overlays owned edits and the category migration on the loaded object. Unknown values and deferred Insights survive unrelated writes semantically, including opaque number literals and nested fields. Object order and whitespace may change. The stock `GitHubBackend` selector lives separately in UserDefaults, outside the settings writer's input.
+
+## Fixture verification on macOS
+
+Use task-owned Cargo and SwiftPM output directories. With Rust 1.99.1 on `PATH` and the artifact environment loaded, run the suite.
+
+```sh
+cd App/RustFrontend
+cargo fmt --all -- --check
+cargo clippy --all-targets --locked --offline -- -D warnings
+cargo test --locked --offline
+./tests/verify_stock_settings.sh
+```
+
+The last command builds the exact stock `GHOrchestratorCore` from tag 0.7.0 (`ad2170f499fcd23a7313a3c1f333291bb5c0f1e8`) in isolated SwiftPM scratch. Its oracle reads synthetic JSON on stdin and returns stock-coded JSON on stdout. It checks defaults, discovery, and a configured stock → Rust edit → stock round trip. The Rust fixtures separately verify opaque fields survive edits. Installed rollback and native shell behavior are verified by the later signed work orders.
+
+## Windows and Linux seams
+
+A port supplies a tray and window/lifecycle host, focus and appearance events, native browser launch and login registration. It also supplies a backend host and IPC, private credential storage (Windows Credential Manager or a Linux Secret Service provider), bounded HTTP for the owning runtimes, notifications with activation, and a separately qualified isolated webview/document host. Settings path resolution and replacement are host responsibilities. The same reducer, settings document and typed effects cross those boundaries.

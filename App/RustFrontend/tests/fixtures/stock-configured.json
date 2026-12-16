@@ -1,0 +1,53 @@
+{
+  "observedRepositories": [
+    {"owner": "Example", "name": "App"},
+    {"owner": "example", "name": "app"},
+    {"owner": "Example", "name": "Tools"}
+  ],
+  "dashboardPullRequestScope": "reviewRequested",
+  "dashboardFocusedRepositoryID": "EXAMPLE/DISCOVERED",
+  "pullRequestSortOrder": "createdNewestFirst",
+  "repositorySortOrder": "nameDescending",
+  "pullRequestOpenDestination": "inApp",
+  "pollingIntervalSeconds": 9999,
+  "hideDockIcon": true,
+  "startAtLogin": true,
+  "automaticallyCheckForUpdates": false,
+  "graphQLSearchResultLimit": 0,
+  "graphQLReviewThreadLimit": 101,
+  "graphQLReviewThreadCommentLimit": 99,
+  "graphQLCheckContextLimit": 0,
+  "actionsInsightsSelection": {
+    "repositoryID": "Example/App",
+    "workflowID": 42,
+    "workflowName": "CI",
+    "includesAllJobs": true,
+    "period": "last90Days",
+    "futureChartOption": {"line": "🧪"}
+  },
+  "actionsInsightsSelectionsByRepositoryID": {
+    "example/tools": {
+      "repositoryID": "example/tools",
+      "workflowID": 18,
+      "workflowName": "Release",
+      "jobName": "Package",
+      "period": "last7Days"
+    }
+  },
+  "repositoryNotificationSettings": [
+    {
+      "repositoryID": " EXAMPLE/APP ",
+      "enabled": true,
+      "enabledTriggers": ["pullRequestCreated", "approval", "changesRequested", "newUnresolvedReviewComment", "workflowRunCompleted", "workflowJobCompleted", "approval"],
+      "workflowNameFilters": ["  CI", "ci", "Release ", ""],
+      "workflowJobNameFiltersByWorkflowName": {" CI ": [" Build", "build", " Unit tests "], "Release": []}
+    },
+    {"repositoryID": "example/app", "enabled": false},
+    {"repositoryID": "outside/repo", "enabled": true}
+  ],
+  "GitHubBackend": "in-process",
+  "futureSetting": {
+    "selection": ["\uD83E\uDDEA", true, null, 184467440737095516160, -3.50e+004],
+    "name": "future \"settings\" \\ directory"
+  }
+}
