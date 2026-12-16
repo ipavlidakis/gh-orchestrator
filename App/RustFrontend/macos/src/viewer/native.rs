@@ -11,6 +11,7 @@ unsafe extern "C" {
         callback: unsafe extern "C" fn(u64, i32, u64, *const c_char),
     );
     fn gh_viewer_retire(view: *mut c_void, id: u64);
+    fn gh_viewer_retire_file_document(id: u64, generation: u64);
     fn gh_viewer_layout(view: *mut c_void, id: u64, section: i32, x: f64, y: f64, w: f64, h: f64);
     fn gh_viewer_document(
         view: *mut c_void,
@@ -31,6 +32,10 @@ pub(super) fn install(window: &Window, id: u64) {
 
 pub(super) fn retire(window: &Window, id: u64) {
     unsafe { gh_viewer_retire(platform::view(window), id) };
+}
+
+pub(super) fn retire_file_document(id: u64, generation: u64) {
+    unsafe { gh_viewer_retire_file_document(id, generation) };
 }
 
 pub(super) fn show(window: &Window) {
@@ -124,6 +129,13 @@ unsafe extern "C" fn event(id: u64, section: i32, generation: u64, json: *const 
                 if let Some(thread) = value["id"].as_str() {
                     update(id, cx, |viewer| {
                         viewer.state.next(Resource::Replies(thread.to_owned()))
+                    });
+                }
+            }
+            "file-replies" => {
+                if let Some(thread) = value["id"].as_str() {
+                    update(id, cx, |viewer| {
+                        viewer.state.next(Resource::FileReplies(thread.to_owned()));
                     });
                 }
             }

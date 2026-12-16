@@ -20,6 +20,8 @@ pub(super) enum Resource {
     Activity,
     Threads,
     Replies(String),
+    FileThreads,
+    FileReplies(String),
     Checks,
     Files,
     Patch,
@@ -43,8 +45,8 @@ impl Read {
         match &self.resource {
             Resource::Summary => ("summary", json!({})),
             Resource::Activity => ("activity", cursor),
-            Resource::Threads => ("threads", cursor),
-            Resource::Replies(id) => {
+            Resource::Threads | Resource::FileThreads => ("threads", cursor),
+            Resource::Replies(id) | Resource::FileReplies(id) => {
                 let mut fields = cursor;
                 fields["threadID"] = json!(id);
                 ("replies", fields)
@@ -175,6 +177,9 @@ pub(super) struct State {
     pub activity: List<Activity>,
     pub threads: List<Thread>,
     pub replies: BTreeMap<String, List<Comment>>,
+    pub file_threads: List<Thread>,
+    pub file_replies: BTreeMap<String, List<Comment>>,
+    refresh_file_threads: bool,
     pub checks: CheckSlot,
     pub files: List<File>,
     pub changed_files: usize,
@@ -183,6 +188,7 @@ pub(super) struct State {
     pub selected: Option<FileFocus>,
     pub comment_focus: Option<String>,
     pub navigation: u64,
+    pub comment_navigation: u64,
     pub file_document: u64,
     pub conversation_version: u64,
     pub files_version: u64,
@@ -219,6 +225,9 @@ impl State {
             activity: List::default(),
             threads: List::default(),
             replies: BTreeMap::new(),
+            file_threads: List::default(),
+            file_replies: BTreeMap::new(),
+            refresh_file_threads: false,
             checks: CheckSlot::new(),
             files: List::default(),
             changed_files: 0,
@@ -227,6 +236,7 @@ impl State {
             selected: None,
             comment_focus: None,
             navigation: 0,
+            comment_navigation: 0,
             file_document: 1,
             conversation_version: 1,
             files_version: 1,
@@ -291,6 +301,7 @@ impl State {
                 if !self.files.paging.loaded {
                     self.queue(Resource::Files, None);
                 }
+                self.load_file_threads();
                 self.load_selected_patch();
             }
         }
@@ -324,6 +335,10 @@ impl State {
             }
             Section::Files => {
                 self.files.begin_refresh();
+                self.refresh_file_threads = true;
+                self.active.retain(|resource, _| {
+                    !matches!(resource, Resource::FileThreads | Resource::FileReplies(_))
+                });
                 self.patch_refresh_pages = self.patch_pages;
                 self.patch_replacement.clear();
                 self.replacement_bytes = 0;
@@ -336,6 +351,33 @@ impl State {
         }
     }
 
+    fn load_file_threads(&mut self) {
+        if self.section != Section::Files || self.revision.is_none() || self.files.refresh.is_some()
+        {
+            return;
+        }
+        if std::mem::take(&mut self.refresh_file_threads) {
+            self.file_threads.begin_refresh();
+            self.restart(Resource::FileThreads);
+            let paged: Vec<_> = self
+                .file_replies
+                .iter_mut()
+                .filter_map(|(id, list)| {
+                    if list.count <= 1 {
+                        return None;
+                    }
+                    list.begin_refresh();
+                    Some(id.clone())
+                })
+                .collect();
+            for id in paged {
+                self.restart(Resource::FileReplies(id));
+            }
+        } else if !self.file_threads.paging.loaded {
+            self.queue(Resource::FileThreads, None);
+        }
+    }
+
     pub fn loading(&self, resource: &Resource) -> bool {
         self.active.contains_key(resource)
     }
@@ -344,8 +386,19 @@ impl State {
         let paging = match &resource {
             Resource::Activity => &self.activity.paging,
             Resource::Threads => &self.threads.paging,
-            Resource::Replies(id) => {
-                let Some(list) = self.replies.get(id) else {
+            Resource::FileThreads if self.revision.is_some() && self.files.refresh.is_none() => {
+                &self.file_threads.paging
+            }
+            Resource::Replies(id) | Resource::FileReplies(id) => {
+                let replies = if matches!(resource, Resource::FileReplies(_)) {
+                    if self.files.refresh.is_some() || self.revision.is_none() {
+                        return;
+                    }
+                    &self.file_replies
+                } else {
+                    &self.replies
+                };
+                let Some(list) = replies.get(id) else {
                     return;
                 };
                 &list.paging
@@ -367,6 +420,9 @@ impl State {
 
     pub fn drain(&mut self) -> Vec<Read> {
         std::mem::take(&mut self.order)
+            .into_iter()
+            .filter(|read| self.active.get(&read.resource) == Some(&read.ticket))
+            .collect()
     }
 
     fn restart(&mut self, resource: Resource) {
@@ -390,6 +446,9 @@ impl State {
         }
         self.serial += 1;
         self.errors.remove(&resource);
+        if matches!(resource, Resource::FileReplies(_)) {
+            self.files_version += 1;
+        }
         self.active.insert(resource.clone(), self.serial);
         self.order.push(Read {
             resource,
@@ -504,6 +563,13 @@ impl State {
                 match &read.resource {
                     Resource::Activity => self.activity.fail(),
                     Resource::Threads => self.threads.fail(),
+                    Resource::FileThreads => self.file_threads.fail(),
+                    Resource::FileReplies(id) => {
+                        if let Some(list) = self.file_replies.get_mut(id) {
+                            list.fail();
+                        }
+                        self.files_version += 1;
+                    }
                     Resource::Replies(id) => {
                         if let Some(list) = self.replies.get_mut(id) {
                             list.fail();
@@ -562,30 +628,52 @@ impl State {
                     .activity
                     .accept(decode(value)?, first, PAGE_LIMIT, |row| row.id.clone());
             }
-            Resource::Threads => {
-                let next = self
-                    .threads
-                    .accept(decode(value)?, first, PAGE_LIMIT, |row| row.id.clone())?;
+            Resource::Threads | Resource::FileThreads => {
+                let (threads, replies, version) = if read.resource == Resource::FileThreads {
+                    (
+                        &mut self.file_threads,
+                        &mut self.file_replies,
+                        &mut self.files_version,
+                    )
+                } else {
+                    (
+                        &mut self.threads,
+                        &mut self.replies,
+                        &mut self.conversation_version,
+                    )
+                };
+                let replacement = first || threads.refresh.is_some();
+                let next =
+                    threads.accept(decode(value)?, first, PAGE_LIMIT, |row| row.id.clone())?;
                 if next.is_none() {
                     let current: BTreeSet<_> =
-                        self.threads.rows.iter().map(|thread| &thread.id).collect();
-                    self.replies.retain(|id, _| current.contains(id));
-                    for thread in &self.threads.rows {
-                        let list = self.replies.entry(thread.id.clone()).or_default();
-                        if !list.paging.loaded || (first && list.count <= 1) {
+                        threads.rows.iter().map(|thread| &thread.id).collect();
+                    replies.retain(|id, _| current.contains(id));
+                    for thread in &threads.rows {
+                        let list = replies.entry(thread.id.clone()).or_default();
+                        if !list.paging.loaded || (replacement && list.count <= 1) {
                             list.accept(thread.comments.clone(), true, PAGE_LIMIT, |row| {
                                 row.id.clone()
                             })?;
                         }
                     }
-                    self.conversation_version += 1;
+                    *version += 1;
                 }
                 return Ok(next);
             }
-            Resource::Replies(id) => {
-                if let Some(list) = self.replies.get_mut(id) {
-                    self.conversation_version += 1;
-                    return list.accept(decode(value)?, first, PAGE_LIMIT, |row| row.id.clone());
+            Resource::Replies(id) | Resource::FileReplies(id) => {
+                let (replies, version) = if matches!(read.resource, Resource::FileReplies(_)) {
+                    (&mut self.file_replies, &mut self.files_version)
+                } else {
+                    (&mut self.replies, &mut self.conversation_version)
+                };
+                if let Some(list) = replies.get_mut(id) {
+                    let more =
+                        list.accept(decode(value)?, first, PAGE_LIMIT, |row| row.id.clone())?;
+                    if more.is_none() {
+                        *version += 1;
+                    }
+                    return Ok(more);
                 }
             }
             Resource::Checks => {
@@ -663,6 +751,7 @@ impl State {
                         });
                     }
                     self.files_version += 1;
+                    self.load_file_threads();
                     self.load_selected_patch();
                 }
                 return Ok(next);
@@ -674,7 +763,21 @@ impl State {
 
     fn reset_files(&mut self) {
         self.files = List::default();
-        self.active.remove(&Resource::Patch);
+        self.file_threads = List::default();
+        self.file_replies.clear();
+        self.refresh_file_threads = false;
+        self.active.retain(|resource, _| {
+            !matches!(
+                resource,
+                Resource::Patch | Resource::FileThreads | Resource::FileReplies(_)
+            )
+        });
+        self.errors.retain(|resource, _| {
+            !matches!(
+                resource,
+                Resource::Patch | Resource::FileThreads | Resource::FileReplies(_)
+            )
+        });
         self.patch_transfer = None;
         self.patches.clear();
         self.patch_pages = 0;
@@ -775,7 +878,7 @@ impl State {
                     });
                 if let Some(id) = found {
                     self.comment_focus = Some(id);
-                    self.navigation += 1;
+                    self.comment_navigation += 1;
                     self.pending = None;
                 } else {
                     let mut resources = vec![Resource::Activity, Resource::Threads];

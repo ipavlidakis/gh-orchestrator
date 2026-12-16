@@ -261,7 +261,7 @@ impl Viewer {
                 &[Resource::Summary, Resource::Activity, Resource::Threads][..]
             }
             Section::Checks => &[Resource::Checks][..],
-            Section::Files => &[Resource::Files, Resource::Patch][..],
+            Section::Files => &[Resource::Files, Resource::FileThreads, Resource::Patch][..],
         };
         let mut statuses = Vec::new();
         for resource in resources {
@@ -271,11 +271,11 @@ impl Viewer {
                 let text = match resource {
                     Resource::Summary => "Loading pull request…",
                     Resource::Activity => "Loading activity…",
-                    Resource::Threads => "Loading threads…",
+                    Resource::Threads | Resource::FileThreads => "Loading threads…",
                     Resource::Checks => "Loading checks…",
                     Resource::Files => "Loading changed files…",
                     Resource::Patch => "Loading diff…",
-                    Resource::Replies(_) => "Loading replies…",
+                    Resource::Replies(_) | Resource::FileReplies(_) => "Loading replies…",
                 };
                 statuses.push(ui::label(text, 12., p.secondary));
             }
@@ -647,6 +647,16 @@ impl Viewer {
                 move |cx| update(id, cx, |view| view.state.next(Resource::Files)),
             ));
         }
+        if self.state.file_threads.paging.next.is_some()
+            || self.state.errors.contains_key(&Resource::FileThreads)
+        {
+            sidebar = sidebar.child(ui::control(
+                "viewer-file-threads",
+                "Load more review threads",
+                p,
+                move |cx| update(id, cx, |view| view.state.next(Resource::FileThreads)),
+            ));
+        }
         div()
             .id("viewer-file-tree")
             .w(px(260.))
@@ -658,10 +668,20 @@ impl Viewer {
     }
 
     fn send_documents(&mut self, window: &Window) {
+        if let Some(sent) = self.files_sent
+            && sent.stamp.0 != self.state.file_document
+        {
+            native::retire_file_document(self.id, sent.stamp.0);
+            self.files_sent = None;
+        }
         let (dark, _) = platform::appearance();
         match self.state.section {
             Section::Conversation => {
-                let stamp = (self.state.conversation_version, self.state.navigation, dark);
+                let stamp = (
+                    self.state.conversation_version,
+                    self.state.comment_navigation,
+                    dark,
+                );
                 if self.conversation_sent != Some(stamp) {
                     native::document(
                         window,

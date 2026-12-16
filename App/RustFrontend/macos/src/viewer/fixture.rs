@@ -149,9 +149,9 @@ pub(super) fn response(read: &Read) -> Value {
             )],
             None,
         ),
-        Resource::Threads => page(
+        Resource::Threads | Resource::FileThreads => page(
             vec![json!({
-                "id":"thread-3","path":"Sources/Branches.swift","line":2,"isResolved":false,"isOutdated":false,
+                "id":"thread-3","path":"Sources/Branches.swift","line":2,"diffSide":"RIGHT","isResolved":false,"isOutdated":false,
                 "comments":page(vec![{
                     let mut row = comment("thread-root","discussion_r3","Can we keep the branch name in the cached snapshot?", "fixture-reviewer",819_124_500.0);
                     row["pullRequestReview"] = json!({"id":"review-7"});
@@ -160,7 +160,7 @@ pub(super) fn response(read: &Read) -> Value {
             })],
             None,
         ),
-        Resource::Replies(_) if first => page(
+        Resource::Replies(_) | Resource::FileReplies(_) if first => page(
             vec![comment(
                 "thread-root",
                 "discussion_r3",
@@ -170,7 +170,7 @@ pub(super) fn response(read: &Read) -> Value {
             )],
             Some("reply-2"),
         ),
-        Resource::Replies(_) => page(
+        Resource::Replies(_) | Resource::FileReplies(_) => page(
             vec![comment(
                 "thread-reply",
                 "discussion_r9",

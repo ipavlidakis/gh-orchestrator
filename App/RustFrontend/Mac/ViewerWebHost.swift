@@ -45,7 +45,7 @@ private final class ViewerMount {
                   event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
                   let document = self.documents[self.visible], let responder = window.firstResponder as? NSView,
                   responder.isDescendant(of: document.container),
-                  document.advanceFocus(backwards: event.modifierFlags.contains(.shift)) else { return event }
+                  document.advanceFocus(from: responder, backwards: event.modifierFlags.contains(.shift)) else { return event }
             return nil
         }
     }
@@ -59,11 +59,11 @@ private final class ViewerMount {
         documents.removeAll()
     }
 
-    func document(section: Int32, generation: UInt64) -> ViewerDocument? {
+    func document(section: Int32, generation: UInt64, baseURL: URL?) -> ViewerDocument? {
         guard let root else { return nil }
         if let document = documents[section], document.generation == generation { return document }
         documents.removeValue(forKey: section)?.retire()
-        let document = ViewerDocument(mount: self, section: section, generation: generation)
+        let document = ViewerDocument(mount: self, section: section, generation: generation, baseURL: baseURL)
         documents[section] = document
         root.addSubview(document.container, positioned: .above, relativeTo: nil)
         document.container.isHidden = section != visible
@@ -126,6 +126,8 @@ private final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMess
     let container = NSView()
     private(set) var web: WKWebView!
     private var navigation: WKNavigation?
+    private let baseURL: URL?
+    private var admittedDocumentNavigation = false
     private var active = true
     private var ready = false
     private var appliedTheme: Bool?
@@ -136,13 +138,18 @@ private final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMess
     private var collapsed: Set<String> = []
     private var textPatches: Set<String> = []
     private var preparedDiffs: Set<String> = []
+    private var inlineReviews: [String: ViewerInlineReview] = [:]
+    private var inlineCards: [String: ViewerInlineReviewCard] = [:]
+    private var inlineHeights: [String: CGFloat] = [:]
+    private var visibleReviewSlots: [[String: Any]] = []
 
     var channel: String { section == 0 ? "prViewer" : "prDiff" }
 
-    init(mount: ViewerMount, section: Int32, generation: UInt64) {
+    init(mount: ViewerMount, section: Int32, generation: UInt64, baseURL: URL?) {
         self.mount = mount
         self.section = section
         self.generation = generation
+        self.baseURL = baseURL
         super.init()
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
@@ -175,7 +182,7 @@ private final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMess
         // Documents never use the authenticated GitHub transport. Block remote
         // media and images so supplied HTML cannot make requests of its own.
         html = html.replacingOccurrences(of: "img-src https: data:; media-src https:", with: "img-src data:; media-src 'none'")
-        navigation = web.loadHTMLString(html, baseURL: nil)
+        navigation = web.loadHTMLString(html, baseURL: baseURL)
     }
 
     func retire() {
@@ -237,6 +244,13 @@ private final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMess
             if patch["patch"] is String { textPatches.insert(filename) }
             else { textPatches.remove(filename) }
         }
+        if let values = payload["threadCards"], let data = try? JSONSerialization.data(withJSONObject: values),
+           let reviews = try? JSONDecoder().decode([ViewerInlineReview].self, from: data) {
+            inlineReviews = [:]
+            for review in reviews { inlineReviews[review.id] = review }
+            inlineHeights = inlineHeights.filter { inlineReviews[$0.key] != nil }
+            updateInlineReviews(visibleReviewSlots)
+        }
         let state = payload["state"] as? [String: Any] ?? [:]
         collapsed = Set(state["collapsed"] as? [String] ?? [])
         let paths = Set(payload["paths"] as? [String] ?? [])
@@ -264,15 +278,41 @@ private final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMess
             """, args: arguments)
     }
 
+    private var reviewControls: [NSButton] {
+        inlineCards.values.sorted { $0.frame.maxY > $1.frame.maxY }.flatMap(\.keyboardButtons)
+    }
+
     func focus(backwards: Bool) -> Bool {
-        guard active, ready, !container.isHidden, let window = web.window,
-              window.makeFirstResponder(web) else { return false }
+        guard active, ready, !container.isHidden, let window = web.window else { return false }
+        if backwards, let last = reviewControls.last {
+            return window.makeFirstResponder(last)
+        }
+        return focusWeb(backwards: backwards)
+    }
+
+    private func focusWeb(backwards: Bool) -> Bool {
+        guard web.window?.makeFirstResponder(web) == true else { return false }
         call("window.ghoFocusDocument(backwards)", args: ["backwards": backwards])
         return true
     }
 
-    func advanceFocus(backwards: Bool) -> Bool {
+    func advanceFocus(from responder: NSView, backwards: Bool) -> Bool {
         guard active, ready, !container.isHidden else { return false }
+        if section == 1, let window = container.window {
+            let controls = reviewControls
+            if let index = controls.firstIndex(where: { $0 === responder }) {
+                let next = index + (backwards ? -1 : 1)
+                if controls.indices.contains(next) {
+                    return window.makeFirstResponder(controls[next])
+                }
+                if backwards { return focusWeb(backwards: true) }
+                emit(["kind": "focus-forward"])
+                return true
+            }
+            if !backwards, let first = controls.first, responder.isDescendant(of: web) {
+                return window.makeFirstResponder(first)
+            }
+        }
         call("window.ghoAdvanceFocus(backwards)", args: ["backwards": backwards])
         return true
     }
@@ -320,8 +360,10 @@ private final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMess
            let url = Self.safeURL(url) {
             emit(["kind": "link", "url": url])
         }
-        let initialDocument = !ready && action.navigationType == .other
-            && action.targetFrame?.isMainFrame == true && action.request.url?.absoluteString == "about:blank"
+        let initialDocument = !admittedDocumentNavigation && action.navigationType == .other
+            && action.targetFrame?.isMainFrame == true
+            && (action.request.url == baseURL || action.request.url?.absoluteString == "about:blank")
+        if initialDocument { admittedDocumentNavigation = true }
         decisionHandler(active && initialDocument ? .allow : .cancel)
     }
 
@@ -336,8 +378,62 @@ private final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMess
             if let id = value["id"] as? String { emit(["kind": kind, "id": id]) }
         case (1, "chrome"):
             updateHeaders(value["headers"] as? [[String: Any]] ?? [])
+            visibleReviewSlots = value["threads"] as? [[String: Any]] ?? []
+            updateInlineReviews(visibleReviewSlots)
         case (1, "error"): fail()
         default: break
+        }
+    }
+
+    private func updateInlineReviews(_ slots: [[String: Any]]) {
+        var visible = Set<String>()
+        for slot in slots.prefix(128) {
+            guard let id = slot["id"] as? String, let path = slot["path"] as? String,
+                  let review = inlineReviews[id], path == review.path,
+                  let x = slot["x"] as? Double, x.isFinite,
+                  let y = slot["y"] as? Double, y.isFinite,
+                  let width = slot["width"] as? Double, width.isFinite, width > 0, width < 20_000,
+                  let height = slot["height"] as? Double, height.isFinite, height > 0, height <= 100_000 else { continue }
+            let rect = NSRect(x: x, y: container.bounds.height - y - height, width: width, height: height)
+            guard rect.intersects(container.bounds) else { continue }
+            visible.insert(id)
+            let fileLevel = slot["fileLevel"] as? Bool == true
+            let card: ViewerInlineReviewCard
+            if let mounted = inlineCards[id], mounted.review == review, mounted.fileLevel == fileLevel {
+                card = mounted
+            } else {
+                let previous = inlineCards.removeValue(forKey: id)
+                let priorFocus = previous?.keyboardButtons.first(where: { $0 === container.window?.firstResponder })?.tag
+                previous?.removeFromSuperview()
+                card = ViewerInlineReviewCard(
+                    review: review, fileLevel: fileLevel,
+                    openURL: { [weak self] raw in
+                        guard let self, inlineReviews[id] == review, let url = Self.safeURL(raw) else { return }
+                        emit(["kind": "browser", "url": url])
+                    },
+                    loadMore: { [weak self] in
+                        guard let self, inlineReviews[id] == review else { return }
+                        emit(["kind": "file-replies", "id": review.threadId])
+                    },
+                    scroll: { [weak self] event in self?.web.scrollWheel(with: event) }
+                )
+                container.addSubview(card, positioned: .above, relativeTo: web)
+                inlineCards[id] = card
+                if let priorFocus, let control = card.keyboardButtons.first(where: { $0.tag == priorFocus }) {
+                    container.window?.makeFirstResponder(control)
+                }
+            }
+            let cardWidth = min(rect.width, container.bounds.width / 2)
+            guard cardWidth > 24 else { continue }
+            let measured = card.measure(width: cardWidth)
+            card.frame = NSRect(x: rect.minX, y: rect.maxY - measured, width: cardWidth, height: measured)
+            if measured.isFinite, measured <= 100_000, inlineHeights[id] != measured {
+                inlineHeights[id] = measured
+                call("window.prDiff.setThreadHeight(id, height)", args: ["id": id, "height": measured])
+            }
+        }
+        for id in Set(inlineCards.keys).subtracting(visible) {
+            inlineCards.removeValue(forKey: id)?.removeFromSuperview()
         }
     }
 
@@ -442,6 +538,15 @@ func ghViewerRetire(_ root: UnsafeMutableRawPointer, _ id: UInt64) {
     MainActor.assumeIsolated { ViewerMount.mounts.removeValue(forKey: id)?.retire() }
 }
 
+@_cdecl("gh_viewer_retire_file_document")
+func ghViewerRetireFileDocument(_ id: UInt64, _ generation: UInt64) {
+    MainActor.assumeIsolated {
+        guard let mount = ViewerMount.mounts[id],
+              mount.documents[1]?.generation == generation else { return }
+        mount.documents.removeValue(forKey: 1)?.retire()
+    }
+}
+
 @_cdecl("gh_viewer_layout")
 func ghViewerLayout(_ root: UnsafeMutableRawPointer, _ id: UInt64, _ section: Int32, _ x: Double, _ y: Double, _ width: Double, _ height: Double) {
     MainActor.assumeIsolated { ViewerMount.mounts[id]?.layout(section: section, x: x, y: y, width: width, height: height) }
@@ -452,7 +557,8 @@ func ghViewerDocument(_ root: UnsafeMutableRawPointer, _ id: UInt64, _ section: 
     MainActor.assumeIsolated {
         let data = Data(String(cString: json).utf8)
         guard let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
-        ViewerMount.mounts[id]?.document(section: section, generation: generation)?.update(payload)
+        let baseURL = (payload["baseURL"] as? String).flatMap(URL.init(string:))
+        ViewerMount.mounts[id]?.document(section: section, generation: generation, baseURL: baseURL)?.update(payload)
     }
 }
 
@@ -505,7 +611,7 @@ func ghViewerFixtureReport(_ root: UnsafeMutableRawPointer) {
             let children = web.accessibilityChildren()?.count ?? 0
             let accessibility = "viewer AX WebKit role=\(role) children=\(children)\n"
             try? FileHandle.standardError.write(contentsOf: Data(accessibility.utf8))
-            web.evaluateJavaScript("document.activeElement?.tagName + ':' + (document.activeElement?.textContent || '').trim().slice(0, 60)") { answer, _ in
+            web.evaluateJavaScript("document.activeElement?.tagName + ':' + (document.activeElement?.id || document.activeElement?.getAttribute('aria-label') || '').slice(0, 60)") { answer, _ in
                 let focus = "viewer DOM focus=\(answer as? String ?? "none")\n"
                 try? FileHandle.standardError.write(contentsOf: Data(focus.utf8))
             }

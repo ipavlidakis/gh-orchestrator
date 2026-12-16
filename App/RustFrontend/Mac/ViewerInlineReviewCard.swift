@@ -1,0 +1,141 @@
+import AppKit
+
+struct ViewerInlineReview: Decodable, Equatable {
+    struct Comment: Decodable, Equatable {
+        let author: String
+        let time: String
+        let body: String
+        let url: String
+    }
+
+    let id: String
+    let threadId: String
+    let path: String
+    let title: String
+    let coordinates: String
+    let comments: [Comment]
+    let hasMore: Bool
+    let loading: Bool
+    let error: String?
+}
+
+/// A native overlay for a mounted Pierre annotation slot. The payload supplies
+/// its scope, text, line context and paging state.
+@MainActor
+final class ViewerInlineReviewCard: NSView {
+    let review: ViewerInlineReview
+    let fileLevel: Bool
+    private let stack = NSStackView()
+    private var wrappingLabels: [NSTextField] = []
+    private var buttons: [NSButton] = []
+    var keyboardButtons: [NSButton] { buttons.filter(\.isEnabled) }
+    private var openURL: (String) -> Void
+    private var loadMore: () -> Void
+    private var scroll: (NSEvent) -> Void
+
+    init(
+        review: ViewerInlineReview, fileLevel: Bool,
+        openURL: @escaping (String) -> Void, loadMore: @escaping () -> Void,
+        scroll: @escaping (NSEvent) -> Void
+    ) {
+        self.review = review
+        self.fileLevel = fileLevel
+        self.openURL = openURL
+        self.loadMore = loadMore
+        self.scroll = scroll
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = 8
+        layer?.borderWidth = 0.5
+        applyAppearance()
+        setAccessibilityElement(false)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel(review.coordinates.isEmpty ? review.title : "\(review.title), \(review.coordinates)")
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 8
+        addSubview(stack)
+
+        let title = [review.title, review.coordinates].filter { !$0.isEmpty }.joined(separator: "  ·  ")
+        append(title, color: .secondaryLabelColor, font: .systemFont(ofSize: 12, weight: .medium))
+        if fileLevel && !review.coordinates.isEmpty {
+            append("The original line is outside the available diff.", color: .secondaryLabelColor, font: .systemFont(ofSize: 11))
+        }
+        for (index, comment) in review.comments.enumerated() {
+            let metadata = [comment.author, comment.time].filter { !$0.isEmpty }.joined(separator: "  ·  ")
+            let author = NSTextField(labelWithString: metadata)
+            author.font = .systemFont(ofSize: 12, weight: .semibold)
+            let browser = NSButton(title: "↗", target: self, action: #selector(openComment(_:)))
+            browser.tag = index
+            buttons.append(browser)
+            browser.isBordered = false
+            browser.toolTip = "Open comment on GitHub"
+            browser.setAccessibilityLabel("Open comment on GitHub")
+            let row = NSStackView(views: [author, browser])
+            row.spacing = 10
+            stack.addArrangedSubview(row)
+            let body = append(comment.body, color: .labelColor, font: .systemFont(ofSize: 13))
+            if let formatted = try? AttributedString(
+                markdown: comment.body, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+            ) {
+                body.attributedStringValue = NSAttributedString(formatted)
+            }
+        }
+        if review.hasMore || review.error != nil || review.loading {
+            let button = NSButton(
+                title: review.loading ? "Loading replies…" : review.error == nil ? "Load more replies" : "Retry replies",
+                target: self, action: #selector(loadReplies)
+            )
+            button.tag = -1
+            buttons.append(button)
+            button.isEnabled = !review.loading
+            button.controlSize = .small
+            stack.addArrangedSubview(button)
+        }
+        if let error = review.error {
+            append(error, color: .secondaryLabelColor, font: .systemFont(ofSize: 11))
+        }
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    private func applyAppearance() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
+            layer?.borderColor = NSColor.separatorColor.cgColor
+        }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyAppearance()
+    }
+
+    override func scrollWheel(with event: NSEvent) { scroll(event) }
+
+    @discardableResult
+    private func append(_ text: String, color: NSColor, font: NSFont) -> NSTextField {
+        let field = NSTextField(wrappingLabelWithString: text)
+        field.textColor = color
+        field.font = font
+        field.isSelectable = true
+        stack.addArrangedSubview(field)
+        wrappingLabels.append(field)
+        return field
+    }
+
+    func measure(width: CGFloat) -> CGFloat {
+        let bodyWidth = max(1, width - 24)
+        for label in wrappingLabels { label.preferredMaxLayoutWidth = bodyWidth }
+        let height = ceil(stack.fittingSize.height)
+        stack.frame = NSRect(x: 12, y: 12, width: bodyWidth, height: height)
+        return height + 24
+    }
+
+    @objc private func openComment(_ sender: NSButton) {
+        guard review.comments.indices.contains(sender.tag) else { return }
+        openURL(review.comments[sender.tag].url)
+    }
+
+    @objc private func loadReplies() { loadMore() }
+}

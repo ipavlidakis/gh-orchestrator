@@ -166,11 +166,122 @@ pub(super) fn conversation(state: &State, dark: bool) -> Value {
         })
     });
     rows.extend(events.into_iter().map(|(_, _, row)| row));
-    json!({"rows":rows,"focus":state.comment_focus,"navigation":state.navigation,"dark":dark})
+    json!({
+        "rows":rows,
+        "baseURL":conversation_url,
+        "focus":state.comment_focus,
+        "navigation":state.comment_navigation,
+        "dark":dark,
+    })
 }
 
 fn login(actor: Option<&Actor>) -> &str {
     actor.map_or("Deleted user", |actor| actor.login.as_str())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InlineCard<'a> {
+    id: String,
+    thread_id: &'a str,
+    path: &'a str,
+    title: &'static str,
+    coordinates: String,
+    comments: Vec<InlineComment<'a>>,
+    has_more: bool,
+    loading: bool,
+    error: Option<&'a str>,
+}
+
+#[derive(Serialize)]
+struct InlineComment<'a> {
+    author: &'a str,
+    time: String,
+    body: &'a str,
+    url: &'a str,
+}
+
+fn inline_threads<'a>(
+    state: &'a State,
+    paths: &[String],
+    format_time: impl Fn(f64) -> String,
+) -> (Vec<Value>, Vec<InlineCard<'a>>) {
+    let paths: std::collections::BTreeSet<_> = paths.iter().map(String::as_str).collect();
+    let mut annotations = Vec::new();
+    let mut cards = Vec::new();
+    for thread in &state.file_threads.rows {
+        if !paths.contains(thread.path.as_str()) {
+            continue;
+        }
+        let Some(list) = state.file_replies.get(&thread.id) else {
+            continue;
+        };
+        if list.rows.is_empty() {
+            continue;
+        }
+        let id = format!("file-thread:{}", thread.id);
+        let side = match thread.diff_side.as_deref() {
+            Some("LEFT") => Some(("deletions", "Old")),
+            Some("RIGHT") => Some(("additions", "New")),
+            _ => None,
+        };
+        let line = thread
+            .line
+            .filter(|_| !thread.is_outdated && side.is_some())
+            .unwrap_or_default();
+        annotations.push(json!({
+            "id": id, "path": thread.path, "line": line,
+            "side": side.map_or("additions", |side| side.0),
+        }));
+        let coordinates = thread.line.or(thread.original_line).zip(side).map_or_else(
+            String::new,
+            |(line, (_, end))| {
+                let start_side = match thread.start_diff_side.as_deref() {
+                    Some("LEFT") => "Old",
+                    Some("RIGHT") => "New",
+                    _ => end,
+                };
+                match thread
+                    .start_line
+                    .filter(|&start| start != line || start_side != end)
+                {
+                    Some(start) if start_side != end => {
+                        format!("{start_side} line {start} – {end} line {line}")
+                    }
+                    Some(start) => format!("{end} lines {start}–{line}"),
+                    None => format!("{end} line {line}"),
+                }
+            },
+        );
+        let resource = super::state::Resource::FileReplies(thread.id.clone());
+        cards.push(InlineCard {
+            id,
+            thread_id: &thread.id,
+            path: &thread.path,
+            title: if thread.is_outdated {
+                "Outdated conversation"
+            } else if thread.is_resolved {
+                "Resolved conversation"
+            } else {
+                "Conversation"
+            },
+            coordinates,
+            comments: list
+                .rows
+                .iter()
+                .map(|comment| InlineComment {
+                    author: login(comment.author.as_ref()),
+                    time: format_time(comment.created_at),
+                    body: &comment.body,
+                    url: &comment.url,
+                })
+                .collect(),
+            has_more: list.paging.next.is_some(),
+            loading: state.loading(&resource),
+            error: state.errors.get(&resource).map(String::as_str),
+        });
+    }
+    (annotations, cards)
 }
 
 pub(super) struct FileChanges {
@@ -194,6 +305,8 @@ pub(super) fn files(
             "side": if lines.left { "deletions" } else { "additions" }
         }))
     });
+    let (mut threads, cards) = inline_threads(state, paths, super::native::relative_time);
+    threads.extend(target.iter().cloned());
     let collapsed: Vec<_> = state
         .files
         .rows
@@ -206,7 +319,8 @@ pub(super) fn files(
         "patches": &state.patches[changes.patch_offset..],
         "paths": paths,
         "reset": changes.reset,
-        "threads": target.as_ref().map_or_else(Vec::new, |target| vec![target.clone()]),
+        "threads": threads,
+        "threadCards": cards,
         "state": {
             "collapsed": collapsed,
             "selectedPath": state.selected.as_ref().map(|selection| &selection.path),
@@ -216,4 +330,77 @@ pub(super) fn files(
         },
         "options": {"style":style,"wraps":wraps,"dark":dark}
     })
+}
+
+#[cfg(all(test, feature = "render-fixture"))]
+mod tests {
+    use super::*;
+    use crate::viewer::{fixture::response, state::Resource};
+    use gh_rust_frontend::viewer::Link;
+
+    #[test]
+    fn inline_review_and_replies_bind_to_file_side_line_and_catalog_revision() {
+        let mut state = State::new(
+            Link::parse("https://github.com/octo-labs/workbench/pull/42/files").unwrap(),
+        );
+        let initial = state.drain();
+        assert!(
+            initial
+                .iter()
+                .all(|read| matches!(read.resource, Resource::Summary | Resource::Files))
+        );
+        for read in initial {
+            let value = response(&read);
+            state.complete(read, Ok(value));
+        }
+        let paths = vec!["Sources/Branches.swift".to_owned()];
+        let reads = state.drain();
+        let scoped_threads = reads
+            .iter()
+            .find(|read| read.resource == Resource::FileThreads)
+            .unwrap();
+        let value = response(scoped_threads);
+        state.complete(scoped_threads.clone(), Ok(value));
+        let (annotations, cards) = inline_threads(&state, &paths, |_| "recently".into());
+        assert_eq!(
+            annotations,
+            vec![json!({
+                "id": "file-thread:thread-3",
+                "path": "Sources/Branches.swift",
+                "line": 2,
+                "side": "additions"
+            })]
+        );
+        assert_eq!(cards[0].coordinates, "New line 2");
+        assert_eq!(
+            cards[0].comments[0].body,
+            "Can we keep the branch name in the cached snapshot?"
+        );
+        assert!(cards[0].has_more);
+        assert!(state.threads.rows.is_empty());
+
+        state.next(Resource::FileReplies("thread-3".into()));
+        let pending_reply = state.drain().pop().unwrap();
+        assert_eq!(pending_reply.after.as_deref(), Some("reply-2"));
+        let value = response(&pending_reply);
+        state.complete(pending_reply.clone(), Ok(value.clone()));
+        let (_, cards) = inline_threads(&state, &paths, |_| "recently".into());
+        assert_eq!(cards[0].comments.len(), 2);
+        assert!(!cards[0].has_more);
+
+        state.refresh();
+        let summary = state
+            .drain()
+            .into_iter()
+            .find(|read| read.resource == Resource::Summary)
+            .unwrap();
+        let mut new_revision = response(&summary);
+        new_revision["headRefOid"] = json!("d7eaebdb9ec839e6afc56afe438b07cdc41350a5");
+        state.complete(summary, Ok(new_revision));
+        state.complete(pending_reply, Ok(value));
+        state.complete(scoped_threads.clone(), Ok(response(scoped_threads)));
+        let (annotations, cards) = inline_threads(&state, &paths, |_| "recently".into());
+        assert!(annotations.is_empty());
+        assert!(cards.is_empty());
+    }
 }
