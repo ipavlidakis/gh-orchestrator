@@ -129,8 +129,8 @@ enum RustBackendDashboardCodec {
         withUnsafeBytes(of: value.uuid) { bytes.append(contentsOf: $0) }
     }
 
-    static func append(_ value: String, to bytes: inout Data) throws {
-        guard let count = UInt16(exactly: value.utf8.count), bytes.count + 2 + Int(count) <= GH_BRIDGE_MAX_DASHBOARD_INPUT
+    static func append(_ value: String, to bytes: inout Data, limit: Int = GH_BRIDGE_MAX_DASHBOARD_INPUT) throws {
+        guard let count = UInt16(exactly: value.utf8.count), bytes.count + 2 + Int(count) <= limit
         else { throw BackendXPCFailure.capacityExceeded }
         append(count, to: &bytes)
         bytes.append(contentsOf: value.utf8)

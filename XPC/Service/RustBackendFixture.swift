@@ -792,6 +792,8 @@ final class RustBackendFixture {
                 endpoint = RustBackendActionsCodec.loopbackURL(target: target, post: isPost, port: lease.port)
             case .dashboard where lease.viewerFiles:
                 endpoint = RustBackendViewerFilesCodec.loopbackURL(target: target, post: isPost, port: lease.port)
+            case .scheduler where !isPost && Self.schedulerFixtureREST.contains(target):
+                endpoint = URL(string: "http://127.0.0.1:\(lease.port)" + target)
             case .viewerConversation, .scheduler:
                 endpoint = isPost && target == "/graphql" ? URL(string: "http://127.0.0.1:\(lease.port)/graphql") : nil
             case .dashboard: endpoint = target == "/graphql" ? URL(string: "http://127.0.0.1:\(lease.port)/graphql") : nil
@@ -801,7 +803,10 @@ final class RustBackendFixture {
                 ? RustBackendActionsWriteCodec.coordinatedURL(target: target, port: lease.port) : nil) else { throw BackendXPCFailure.unavailable }
             let payload = data.dropFirst(Int(event.value))
             var request = lease.route.usesGitHub ? RustBackendHTTPRoute.request(to: url) : URLRequest(url: url)
-            if !lease.route.usesGitHub && (lease.mode == .settings || lease.mode == .dashboardActions || lease.supportsViewerBinding) {
+            if !lease.route.usesGitHub && (
+                lease.mode == .settings || lease.mode == .dashboardActions || lease.supportsViewerBinding ||
+                (lease.mode == .scheduler && !isPost)
+            ) {
                 request.setValue("application/json", forHTTPHeaderField: "Accept")
             }
             switch Int(event.code) {
@@ -846,6 +851,11 @@ final class RustBackendFixture {
             else { onHTTP(token, connection, .init(code: UInt32(GH_BRIDGE_HTTP_FAILURE))) }
         }
     }
+
+    private static let schedulerFixtureREST: Set<String> = [
+        "/repos/Example/Project/actions/runs/10",
+        "/repos/Example/Project/actions/runs/10/attempts/2/jobs",
+    ]
 
     private func startActionsWrite(event: GHBridgeEvent, data: Data) {
         guard let lease, lease.actionsWrites, Self.equal(lease.scope.lease, event.scope.lease),
