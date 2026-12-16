@@ -262,7 +262,7 @@ bool gh_macos_symbol(const char *name, uint32_t color, uint8_t *pixels) {
         [NSImageSymbolConfiguration configurationWithPointSize:26 weight:NSFontWeightMedium]];
     CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
     CGContextRef bitmap = CGBitmapContextCreate(pixels, 32, 32, 8, 128, space,
-        kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+        (CGBitmapInfo)kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
     CGColorSpaceRelease(space);
     if (!bitmap) return false;
     NSGraphicsContext *context = [NSGraphicsContext graphicsContextWithCGContext:bitmap flipped:NO];
