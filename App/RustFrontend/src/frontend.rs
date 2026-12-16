@@ -5,7 +5,7 @@ use crate::{
     dashboard::{
         Authority, BackendFailure, CheckDetails, CheckState, DashboardReference, DashboardRow,
         DashboardScope, DashboardSnapshot, DashboardStatus, FeedId, PullRequestAddress,
-        RepositorySection, RequestId, sort_rows, sort_sections,
+        RepositorySection, RequestId, compare_numbered_names, sort_rows, sort_sections,
     },
     settings::{
         OpenDestination, Repository, SETTINGS_PATH, Settings, SettingsChange, SettingsDocument,
@@ -105,6 +105,11 @@ pub enum Event {
     },
     OpenSettings,
     OpenPullRequest(PullRequestAddress),
+    /// Open Conversation or an exact permalink already available to the caller.
+    OpenReviewComments {
+        address: PullRequestAddress,
+        thread_url: Option<String>,
+    },
     /// An explicit GitHub action, carrying an exact trusted destination.
     OpenGitHub(String),
 }
@@ -195,6 +200,14 @@ impl Frontend {
     }
 
     pub fn visible_sections(&self) -> Vec<RepositorySection<'_>> {
+        self.visible_sections_with(compare_numbered_names)
+    }
+
+    /// Projects the same filtered rows using the host's natural name ordering.
+    pub fn visible_sections_with(
+        &self,
+        compare_names: impl Fn(&str, &str) -> std::cmp::Ordering + Copy,
+    ) -> Vec<RepositorySection<'_>> {
         let mut groups = BTreeMap::<String, RepositorySection<'_>>::new();
         for row in self.filtered_rows() {
             let repository = &row.address.repository;
@@ -209,9 +222,17 @@ impl Frontend {
         }
         let mut sections: Vec<_> = groups.into_values().collect();
         for section in &mut sections {
-            sort_rows(&mut section.rows, self.settings().pull_request_sort);
+            sort_rows(
+                &mut section.rows,
+                self.settings().pull_request_sort,
+                compare_names,
+            );
         }
-        sort_sections(&mut sections, self.settings().repository_sort);
+        sort_sections(
+            &mut sections,
+            self.settings().repository_sort,
+            compare_names,
+        );
         sections
     }
 
@@ -333,19 +354,33 @@ impl Frontend {
                 effects.push(Effect::ShowSettings);
             }
             Event::OpenPullRequest(address) => {
-                if let Some(row) = self.filtered_rows().find(|row| row.address == address) {
-                    effects.push(match self.settings().open_destination {
-                        OpenDestination::Browser => Effect::OpenBrowser(row.url.clone()),
-                        OpenDestination::InApp => Effect::OpenViewer {
-                            address: row.address.clone(),
-                            original_url: row.url.clone(),
-                        },
-                    });
-                }
+                effects.extend(self.pull_request_route(&address, None));
+            }
+            Event::OpenReviewComments {
+                address,
+                thread_url,
+            } => {
+                effects.extend(self.pull_request_route(&address, thread_url));
             }
             Event::OpenGitHub(url) => effects.push(Effect::OpenBrowser(url)),
         }
         effects
+    }
+
+    fn pull_request_route(
+        &self,
+        address: &PullRequestAddress,
+        thread_url: Option<String>,
+    ) -> Option<Effect> {
+        let row = self.filtered_rows().find(|row| &row.address == address)?;
+        let original_url = thread_url.unwrap_or_else(|| row.url.clone());
+        Some(match self.settings().open_destination {
+            OpenDestination::Browser => Effect::OpenBrowser(original_url),
+            OpenDestination::InApp => Effect::OpenViewer {
+                address: row.address.clone(),
+                original_url,
+            },
+        })
     }
 
     fn next_id(&mut self) -> u64 {

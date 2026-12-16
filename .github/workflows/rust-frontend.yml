@@ -1,0 +1,81 @@
+name: Rust frontend
+
+on:
+  pull_request:
+    paths:
+      - 'App/RustFrontend/**'
+      - 'App/Sources/Backend/RustFrontendBridge/**'
+      - 'App/Sources/Backend/SessionControl/**'
+      - 'Packages/GHOrchestratorCore/**'
+      - 'Packages/GitHubCore/**'
+      - 'Project.swift'
+      - 'XPC/**'
+      - 'script/build_rust_frontend.sh'
+      - '.github/workflows/rust-frontend.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-frontend-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '15.0'
+      TUIST_GH_ORCHESTRATOR_GITHUB_CLIENT_ID: ''
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install pinned frontend Rust
+        working-directory: App/RustFrontend
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
+          cargo --version
+      - name: Install pinned Tuist binary
+        env:
+          TUIST_VERSION: '4.158.2'
+          TUIST_SHA256: '97ec33ffe4c82c75d631b423b10838eae6dbc4ba34e4770f18f62a554931f728'
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: |
+          tuist_dir="$RUNNER_TEMP/tuist-$TUIST_VERSION"
+          archive="$tuist_dir/tuist.zip"
+          mkdir -p "$tuist_dir"
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://github.com/tuist/tuist/releases/download/$TUIST_VERSION/tuist.zip" \
+            --output "$archive"
+          printf '%s  %s\n' "$TUIST_SHA256" "$archive" | shasum -a 256 -c
+          ditto -x -k "$archive" "$tuist_dir"
+          lipo "$tuist_dir/tuist" -verify_arch "$TARGET_ARCH"
+          test "$("$tuist_dir/tuist" version)" = "$TUIST_VERSION"
+          printf '%s\n' "$tuist_dir" >> "$GITHUB_PATH"
+      - name: Check portable state and macOS frontend
+        working-directory: App/RustFrontend
+        run: |
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/rust-frontend-cargo"
+          cargo fmt --all -- --check
+          cargo test --locked -p gh_rust_frontend -p gh_macos_frontend
+          cargo clippy --locked -p gh_rust_frontend -p gh_macos_frontend --all-targets -- -D warnings
+      - name: Build unsigned application
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: |
+          ./script/build_rust_frontend.sh "$RUNNER_TEMP/frontend-archive" Debug "$TARGET_ARCH"
+          TUIST_RUST_FRONTEND_DIR="$RUNNER_TEMP/frontend-archive" tuist generate --no-open
+          xcodebuild build -workspace GHOrchestrator.xcworkspace -scheme GHOrchestrator \
+            -destination "platform=macOS,arch=$TARGET_ARCH" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -resultBundlePath "$RUNNER_TEMP/RustFrontend.xcresult" \
+            CODE_SIGNING_ALLOWED=NO

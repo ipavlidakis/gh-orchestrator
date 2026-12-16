@@ -81,12 +81,16 @@ pub struct DashboardRow {
     pub reference: Option<DashboardReference>,
 }
 
-pub(crate) fn sort_rows(rows: &mut [&DashboardRow], sort: PullRequestSort) {
+pub(crate) fn sort_rows(
+    rows: &mut [&DashboardRow],
+    sort: PullRequestSort,
+    compare_names: impl Fn(&str, &str) -> Ordering,
+) {
     rows.sort_by(|left, right| {
         use std::cmp::Ordering::{Equal, Greater, Less};
         let newest_first = sort == PullRequestSort::CreatedNewestFirst;
         if sort == PullRequestSort::Title {
-            return compare_numbered_names(&left.title, &right.title)
+            return compare_names(&left.title, &right.title)
                 .then_with(|| right.address.number.cmp(&left.address.number));
         }
         let by_date = match (left.created_at_ms, right.created_at_ms) {
@@ -112,7 +116,11 @@ pub struct RepositorySection<'a> {
     pub rows: Vec<&'a DashboardRow>,
 }
 
-pub(crate) fn sort_sections(sections: &mut [RepositorySection<'_>], sort: RepositorySort) {
+pub(crate) fn sort_sections(
+    sections: &mut [RepositorySection<'_>],
+    sort: RepositorySort,
+    compare_names: impl Fn(&str, &str) -> Ordering,
+) {
     let updated = |section: &RepositorySection<'_>| {
         section
             .rows
@@ -125,16 +133,16 @@ pub(crate) fn sort_sections(sections: &mut [RepositorySection<'_>], sort: Reposi
             RepositorySort::ModifiedNewestFirst => updated(right).cmp(&updated(left)),
             RepositorySort::ModifiedOldestFirst => updated(left).cmp(&updated(right)),
             RepositorySort::NameAscending => {
-                compare_numbered_names(left.repository.name(), right.repository.name())
+                compare_names(left.repository.name(), right.repository.name())
             }
             RepositorySort::NameDescending => {
-                compare_numbered_names(right.repository.name(), left.repository.name())
+                compare_names(right.repository.name(), left.repository.name())
             }
             RepositorySort::TeamAscending => {
-                compare_numbered_names(left.repository.owner(), right.repository.owner())
+                compare_names(left.repository.owner(), right.repository.owner())
             }
             RepositorySort::TeamDescending => {
-                compare_numbered_names(right.repository.owner(), left.repository.owner())
+                compare_names(right.repository.owner(), left.repository.owner())
             }
         };
         by_setting.then_with(|| left.repository.id().cmp(&right.repository.id()))
@@ -142,7 +150,7 @@ pub(crate) fn sort_sections(sections: &mut [RepositorySection<'_>], sort: Reposi
 }
 
 /// Portable case-insensitive ordering with numeric comparison of ASCII digit runs.
-fn compare_numbered_names(left: &str, right: &str) -> Ordering {
+pub(crate) fn compare_numbered_names(left: &str, right: &str) -> Ordering {
     let left_lower = left.to_lowercase();
     let right_lower = right.to_lowercase();
     let (mut left, mut right) = (left_lower.as_bytes(), right_lower.as_bytes());
