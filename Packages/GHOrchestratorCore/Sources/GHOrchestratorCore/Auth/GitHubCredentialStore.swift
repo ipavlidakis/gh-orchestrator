@@ -155,33 +155,51 @@ protocol KeychainPublicationDataStore: KeychainDataStore {
 
 struct SecurityKeychainDataStore: KeychainPublicationDataStore {
     func image(service: String, account: String) throws -> KeychainPublicationImage? {
-        var query = keychainQuery(service: service, account: account)
-        query[kSecReturnPersistentRef as String] = true
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitAll
+        try Self.image(matching: keychainQuery(service: service, account: account))
+    }
+
+    static func image(matching identity: [String: Any]) throws -> KeychainPublicationImage? {
+        var referenceQuery = identity
+        referenceQuery[kSecReturnPersistentRef as String] = true
+        referenceQuery[kSecMatchLimit as String] = kSecMatchLimitAll
         var result: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        let status = SecItemCopyMatching(referenceQuery as CFDictionary, &result)
         if status == errSecItemNotFound { return nil }
         guard status == errSecSuccess else {
             throw GitHubCredentialStoreError.keychainFailure(operation: "read", status: status)
         }
-        guard let matches = result as? [[String: Any]], matches.count == 1, let match = matches.first,
-              let reference = match[kSecValuePersistentRef as String] as? Data,
-              let data = match[kSecValueData as String] as? Data else {
+        guard let references = result as? [Data], references.count == 1, let reference = references.first else {
             throw GitHubCredentialStoreError.publicationConflict
         }
+
+        var dataQuery = identity
+        dataQuery[kSecMatchItemList as String] = [reference]
+        dataQuery[kSecMatchLimit as String] = kSecMatchLimitOne
+        dataQuery[kSecReturnData as String] = true
+        var password: CFTypeRef?
+        let readStatus = SecItemCopyMatching(dataQuery as CFDictionary, &password)
+        guard readStatus == errSecSuccess else {
+            throw GitHubCredentialStoreError.keychainFailure(operation: "read", status: readStatus)
+        }
+        guard let data = password as? Data else { throw GitHubCredentialStoreError.publicationConflict }
         return KeychainPublicationImage(reference: reference, data: data)
     }
 
     func publish(_ data: Data, replacing reference: Data?, service: String, account: String) throws {
-        var query = keychainQuery(service: service, account: account)
+        let identity = keychainQuery(service: service, account: account)
+        try Self.publish(data, replacing: reference, matching: identity, creating: identity)
+    }
+
+    static func publish(_ data: Data, replacing reference: Data?, matching: [String: Any], creating: [String: Any]) throws {
         let status: OSStatus
         if let reference {
+            var query = matching
             query[kSecMatchItemList as String] = [reference]
             status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
         } else {
-            query[kSecValueData as String] = data
-            status = SecItemAdd(query as CFDictionary, nil)
+            var item = creating
+            item[kSecValueData as String] = data
+            status = SecItemAdd(item as CFDictionary, nil)
         }
         guard status == errSecSuccess else {
             throw GitHubCredentialStoreError.keychainFailure(operation: "publish", status: status)
