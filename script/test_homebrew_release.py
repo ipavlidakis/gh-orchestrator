@@ -68,9 +68,19 @@ args = sys.argv[1:]
 tool = pathlib.Path(sys.argv[0]).name
 state_path = pathlib.Path(os.environ["RELEASE_TEST_STATE"])
 state = json.loads(state_path.read_text()) if state_path.exists() else []
-if tool == "xcodebuild":
+if tool == "build_rust_backend_bridge.sh":
+    bridge = pathlib.Path(args[0])
+    bridge.mkdir(parents=True)
+    (bridge / "libgh_rust_backend_bridge.a").write_bytes(b"test archive")
+elif tool == "tuist":
+    bridge = pathlib.Path(os.environ["TUIST_RUST_BACKEND_RELEASE_DIR"])
+    assert (bridge / "libgh_rust_backend_bridge.a").is_file()
+elif tool == "xcodebuild":
+    assert "ARCHS=arm64 x86_64" in args
     archive = pathlib.Path(args[args.index("-archivePath") + 1])
     (archive / "Products/Applications/GHOrchestrator.app").mkdir(parents=True)
+elif tool == "plutil":
+    print(os.environ["TUIST_GH_ORCHESTRATOR_GITHUB_CLIENT_ID"], end="")
 elif tool == "hdiutil":
     pathlib.Path(args[-1]).write_bytes(b"test DMG")
 elif tool == "curl":
@@ -100,7 +110,8 @@ elif tool == "curl":
     print(status, end="")
 ''')
                 fake.chmod(0o755)
-                for name in ["tuist", "xcodebuild", "codesign", "ditto", "hdiutil", "curl"]:
+                (script.parent / "build_rust_backend_bridge.sh").symlink_to(fake)
+                for name in ["tuist", "xcodebuild", "codesign", "ditto", "hdiutil", "plutil", "curl"]:
                     (tools / name).symlink_to(fake)
                 config = root / "release.json"
                 config.write_text(json.dumps({"draft": case == "draft", "createRelease": True, "upload": True, "appleDeveloperTeamID": "TEST", "appleDeveloperIDApplication": "TEST", "githubOAuthClientID": "TEST", "githubToken": "TEST"}))

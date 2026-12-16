@@ -142,6 +142,7 @@ The first final signed build exposed a missing helper framework runpath. The cor
 ### Ship Rust as the default in 0.7.0
 
 - owner: `ipavlidakis-bot`
-- status: `in_progress`
+- status: `done` for the release source.
 - scope: Make the signed Rust backend the default for packaged releases, retain the Swift restart choices, and publish 0.7.0 build 58.
-- verification: Check the release selection and signed negotiation, disabled fixture routes, signed universal archive and application, DMG notarization and public asset checksum, and Homebrew publication.
+- verification: Two signed arm64 release-profile tests passed with synthetic credentials. They exercised the launch default and overrides, fixture peer rejection, the production OAuth handshake, sealed Rust session admission and Swift restoration. Both Homebrew automation tests passed, including mocked release upload order and the universal packaging profile.
+- distribution: Verify the universal release archive, notarized DMG, public checksum and Homebrew workflow before completing publication.
