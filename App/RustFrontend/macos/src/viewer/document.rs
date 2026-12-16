@@ -306,6 +306,10 @@ pub(super) struct FileChanges {
     pub patch_offset: usize,
 }
 
+pub(super) fn can_comment(state: &State) -> bool {
+    state.writes.phase().is_none() && state.review_allowed(super::review::Event::Comment)
+}
+
 pub(super) fn files(
     state: &State,
     paths: &[String],
@@ -337,7 +341,7 @@ pub(super) fn files(
         "reset": changes.reset,
         "threads": threads,
         "threadCards": cards,
-        "canComment": state.writes.phase().is_none() && state.review_allowed(super::review::Event::Comment),
+        "canComment": can_comment(state),
         "state": {
             "collapsed": collapsed,
             "selectedPath": state.selected.as_ref().map(|selection| &selection.path),
