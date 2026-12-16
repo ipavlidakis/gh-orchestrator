@@ -240,7 +240,7 @@ impl Dashboard {
     fn listing(&self, p: Palette, cx: &Context<Self>) -> Div {
         let shell = cx.global::<Shell>();
         let frontend = &shell.frontend;
-        let sections = frontend.visible_sections();
+        let sections = frontend.visible_sections_with(platform::compare_names);
         let empty = sections.is_empty();
         let warning = match frontend.dashboard_status() {
             DashboardStatus::Loading => Some(("Refreshing pull requests…".into(), p.secondary)),

@@ -5,7 +5,7 @@ use crate::{
     dashboard::{
         Authority, BackendFailure, CheckDetails, CheckState, DashboardReference, DashboardRow,
         DashboardScope, DashboardSnapshot, DashboardStatus, FeedId, PullRequestAddress,
-        RepositorySection, RequestId, sort_rows, sort_sections,
+        RepositorySection, RequestId, compare_numbered_names, sort_rows, sort_sections,
     },
     settings::{
         OpenDestination, Repository, SETTINGS_PATH, Settings, SettingsChange, SettingsDocument,
@@ -195,6 +195,14 @@ impl Frontend {
     }
 
     pub fn visible_sections(&self) -> Vec<RepositorySection<'_>> {
+        self.visible_sections_with(compare_numbered_names)
+    }
+
+    /// Projects the same filtered rows using the host's natural name ordering.
+    pub fn visible_sections_with(
+        &self,
+        compare_names: impl Fn(&str, &str) -> std::cmp::Ordering + Copy,
+    ) -> Vec<RepositorySection<'_>> {
         let mut groups = BTreeMap::<String, RepositorySection<'_>>::new();
         for row in self.filtered_rows() {
             let repository = &row.address.repository;
@@ -209,9 +217,17 @@ impl Frontend {
         }
         let mut sections: Vec<_> = groups.into_values().collect();
         for section in &mut sections {
-            sort_rows(&mut section.rows, self.settings().pull_request_sort);
+            sort_rows(
+                &mut section.rows,
+                self.settings().pull_request_sort,
+                compare_names,
+            );
         }
-        sort_sections(&mut sections, self.settings().repository_sort);
+        sort_sections(
+            &mut sections,
+            self.settings().repository_sort,
+            compare_names,
+        );
         sections
     }
 

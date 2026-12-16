@@ -1,6 +1,7 @@
 use gpui::{App, AsyncApp, Window};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::cell::RefCell;
+use std::cmp::Ordering;
 use std::ffi::{CString, c_char, c_void};
 
 thread_local! {
@@ -20,6 +21,7 @@ unsafe extern "C" {
     fn gh_macos_open_url(url: *const c_char);
     fn gh_macos_copy(text: *const c_char);
     fn gh_macos_symbol(name: *const c_char, color: u32, pixels: *mut u8) -> bool;
+    fn gh_macos_compare_names(left: *const c_char, right: *const c_char) -> i32;
     fn gh_macos_set_login(enabled: bool);
 }
 
@@ -52,6 +54,13 @@ pub fn symbol(name: &str, color: u32) -> Option<gpui::RenderImage> {
     }
     let buffer = image::RgbaImage::from_raw(32, 32, pixels)?;
     Some(gpui::RenderImage::new([image::Frame::new(buffer)]))
+}
+
+pub fn compare_names(left: &str, right: &str) -> Ordering {
+    let (Ok(first), Ok(second)) = (CString::new(left), CString::new(right)) else {
+        return left.cmp(right);
+    };
+    unsafe { gh_macos_compare_names(first.as_ptr(), second.as_ptr()) }.cmp(&0)
 }
 
 extern "C" fn native_event(event: i32) {

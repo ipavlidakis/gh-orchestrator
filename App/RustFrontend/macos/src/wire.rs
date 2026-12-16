@@ -323,7 +323,7 @@ struct Entry {
     name: String,
     status: String,
     conclusion: Option<String>,
-    #[serde(alias = "htmlURL")]
+    #[serde(rename = "detailsURL")]
     details_url: Option<String>,
     started_at: Option<f64>,
     completed_at: Option<f64>,
@@ -394,4 +394,65 @@ pub struct Diagnostic {
 pub struct RateLimit {
     pub remaining: u32,
     pub resource: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn native_partial_dashboard_projects_opaque_handles_and_foundation_dates() {
+        let address = json!({"owner": "example", "repository": "repo", "number": 42});
+        let native_row = json!({
+            "address": address, "title": "Synthetic pull request", "isDraft": false,
+            "createdAt": 3.25, "url": "https://github.com/example/repo/pull/42",
+            "checks": "successful", "review": "approved", "mergeability": "mergeable"
+        });
+        let handles = serde_json::from_value::<Vec<Reference>>(json!([
+            {"address": address, "handle": "00010203-0405-0607-0809-0A0B0C0D0E0F"}
+        ]))
+        .unwrap();
+        let snapshot = serde_json::from_value::<Snapshot>(json!({"partial": {
+            "_0": [native_row], "warnings": [{"address": address, "message": "A check was withheld"}]
+        }})).unwrap().portable(&handles);
+        let Some(DashboardSnapshot::Ready { rows, warnings }) = snapshot else {
+            panic!("expected a usable partial dashboard");
+        };
+        assert_eq!(
+            rows[0].reference,
+            Some(DashboardReference([
+                0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15
+            ]))
+        );
+        assert_eq!(rows[0].created_at_ms, Some(978_307_203_250));
+        assert_eq!(rows[0].verdict, CheckVerdict::Passed);
+        assert_eq!(warnings[0].address.as_ref(), Some(&rows[0].address));
+    }
+
+    #[test]
+    fn failed_job_keeps_the_attempt_and_fragment_from_the_native_reply() {
+        let target = "https://github.com/example/repo/actions/runs/918/attempts/2#step:4:21";
+        let details = serde_json::from_value::<Details>(json!({
+            "workflowRuns": [{
+                "name": "Build and test", "status": "completed", "conclusion": "failure",
+                "detailsURL": "https://github.com/example/repo/actions/runs/918",
+                "jobs": [{
+                    "name": "macOS", "status": "completed", "conclusion": "failure",
+                    "startedAt": 1.0, "completedAt": 26.0, "detailsURL": target
+                }]
+            }],
+            "externalChecks": []
+        }))
+        .unwrap()
+        .portable();
+        let entry = &details.entries[0];
+        assert_eq!(entry.url.as_deref(), Some(target));
+        assert_eq!(entry.verdict, CheckVerdict::Failed);
+        assert_eq!(entry.context.as_deref(), Some("Build and test"));
+        assert_eq!(
+            entry.finished_at_ms.unwrap() - entry.started_at_ms.unwrap(),
+            25_000
+        );
+    }
 }

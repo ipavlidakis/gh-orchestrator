@@ -1,6 +1,19 @@
-# Portable Rust frontend
+# Rust frontend
 
-This workspace is the state and settings handoff from #181 to #184. It uses Rust 1.99.1 (rustc revision 58cf8f9c3), edition 2024 and a dependency-free lockfile. #184 owns changes to the workspace for the qualified toolkit and the app entry point.
+The portable reducer and stock settings codec have no third-party dependencies. The provisional macOS app member uses Rust 1.100.0 and GPUI 0.3.0 at `531fd5df2f7fb9c6f8406f885c5254dfa5755ba9`, with default features disabled for both GPUI crates and macOS `font-kit` and `runtime_shaders` enabled. The backend archive keeps its separate Rust 1.91.1 toolchain. Issue #180 gates toolkit adoption and merge.
+
+## macOS app and rendering fixture
+
+The regular Tuist app target runs the GPUI shell with the native signed-v2 host. Generate with the backend archive for a production-shaped build. The Xcode build phase builds the Rust frontend for its requested `ARCHS` with the pinned compiler. To supply an already built frontend archive, set `TUIST_RUST_FRONTEND_DIR` to its absolute directory before generating. Signed backend reference and admission test profiles keep their own app entry.
+
+```sh
+script/build_rust_frontend.sh "$AGENT_WORKSPACE_ARTIFACTS/build/frontend-archive" Release arm64 x86_64
+TUIST_RUST_FRONTEND_DIR="$AGENT_WORKSPACE_ARTIFACTS/build/frontend-archive" \
+  TUIST_RUST_BACKEND_RELEASE_DIR="$AGENT_WORKSPACE_ARTIFACTS/build/rust-backend" \
+  tuist generate --no-open
+```
+
+The separate `render-fixture` feature supports synthetic window captures. Build the macOS crate with that feature, set `TUIST_RUST_FRONTEND_DIR` to the resulting archive directory and generate with `TUIST_RUST_FRONTEND_RENDER_FIXTURE=1`. This profile uses a distinct bundle identifier and requires `GHO_FRONTEND_FIXTURE_DIRECTORY` for its settings and readbacks. It uses the same Rust views with synthetic reducer events and logs outbound browser actions. Use the regular app and signed helper for transport and private session evidence.
 
 ## Shell contract
 
@@ -22,7 +35,7 @@ This workspace is the state and settings handoff from #181 to #184. It uses Rust
 
 `FeedId` and `RequestId` come from one monotonic reducer sequence. The executor retains the association to native handles. Sort and repository focus are local presentation changes. They produce no backend search or configuration. Changing category clears the visible snapshot and issues a new scope even when returning to the same category later.
 
-The portable name comparator orders ASCII digit runs numerically and lowercases text for comparison. Equal titles use descending PR number, and equal repository or team sort keys use ascending normalized repository ID. The #184 presentation is the seam for matching macOS `localizedStandardCompare` exactly, including locale-specific case, accents, punctuation, and digit formatting.
+The portable name comparator orders ASCII digit runs numerically and lowercases text for comparison. The macOS shell supplies Foundation's `localizedStandardCompare` for its name sorts. Equal titles use descending PR number, and equal repository or team sort keys use ascending normalized repository ID.
 
 ## Live notification settings handoff for #188
 
@@ -34,13 +47,13 @@ Input and output are UTF-8 JSON objects at `GHOrchestrator/settings.json`, with 
 
 ## Fixture verification on macOS
 
-Use task-owned Cargo and SwiftPM output directories. With Rust 1.99.1 on `PATH` and the artifact environment loaded, run the suite.
+Use task-owned Cargo and SwiftPM output directories. With Rust 1.100.0 on `PATH` and the artifact environment loaded, run the suite.
 
 ```sh
 cd App/RustFrontend
 cargo fmt --all -- --check
-cargo clippy --all-targets --locked --offline -- -D warnings
-cargo test --locked --offline
+cargo clippy -p gh_rust_frontend -p gh_macos_frontend --all-targets --locked -- -D warnings
+cargo test -p gh_rust_frontend -p gh_macos_frontend --locked
 ./tests/verify_stock_settings.sh
 ```
 

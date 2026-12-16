@@ -282,6 +282,12 @@ bool gh_macos_symbol(const char *name, uint32_t color, uint8_t *pixels) {
     return true;
 }
 
+int32_t gh_macos_compare_names(const char *left, const char *right) {
+    NSString *first = [NSString stringWithUTF8String:left];
+    NSString *second = [NSString stringWithUTF8String:right];
+    return (int32_t)[first localizedStandardCompare:second];
+}
+
 #if FRONTEND_RENDER_FIXTURE
 void gh_macos_fixture_status(void) {
     [platform.statusItem.button performClick:nil];

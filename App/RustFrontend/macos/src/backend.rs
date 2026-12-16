@@ -22,6 +22,7 @@ pub struct Backend {
     auth: Option<(Request, Auth)>,
     reads: BTreeMap<u64, Request>,
     dashboard: Option<Feed>,
+    applying_configuration: bool,
     diagnostics: Option<Scope>,
     notification_scope: Uuid,
 }
@@ -30,6 +31,7 @@ struct Feed {
     portable: DashboardScope,
     native: Scope,
     sequence: u64,
+    configuration: Option<Value>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -63,6 +65,7 @@ impl Backend {
             auth: None,
             reads: BTreeMap::new(),
             dashboard: None,
+            applying_configuration: false,
             diagnostics: None,
             notification_scope: Uuid::new_v4(),
         }
@@ -287,7 +290,7 @@ fn session_message(id: Request, message: Message, cx: &mut App) {
     }
     dispatch(Event::BackendChanged(status), cx);
     if let Some(scope) = quiet_scope {
-        synchronize(scope, false, cx);
+        resume_dashboard(scope, cx);
     }
     if matches!(
         cx.global::<Shell>().frontend.backend_status(),
@@ -331,12 +334,6 @@ pub fn watch(scope: DashboardScope, search_limit: u8, polling_seconds: u16, cx: 
         end(scope, BackendFailure::Unavailable, cx);
         return;
     };
-    shell.backend.dashboard = Some(Feed {
-        portable: scope,
-        native,
-        sequence: 0,
-    });
-
     let settings = shell.frontend.settings();
     let repositories: Vec<_> = settings
         .repositories
@@ -371,23 +368,64 @@ pub fn watch(scope: DashboardScope, search_limit: u8, polling_seconds: u16, cx: 
             }
         }}
     });
-    let accepted = shell.backend.submit(
+    shell.backend.dashboard = Some(Feed {
+        portable: scope,
+        native,
+        sequence: 0,
+        configuration: Some(configure),
+    });
+    resume_dashboard(scope, cx);
+}
+
+fn resume_dashboard(scope: DashboardScope, cx: &mut App) {
+    let backend = &mut cx.global_mut::<Shell>().backend;
+    let Some(feed) = &backend.dashboard else {
+        return;
+    };
+    if feed.portable != scope || backend.applying_configuration {
+        return;
+    }
+    let Some(configuration) = feed.configuration.clone() else {
+        // Same-helper replay retains the acknowledged configuration and feed.
+        synchronize(scope, false, cx);
+        return;
+    };
+    // The host serializes configuration against its admitted physical context.
+    // Let an existing operation finish before sending the most recent scope.
+    let accepted = backend.submit(
         ROOT_SCOPE,
         Some(scope.authority),
-        configure,
-        move |_, reply, cx| {
-            if native_scope(scope, cx).is_none() {
-                return;
-            }
-            match reply {
-                Message::Success(_) => synchronize(scope, false, cx),
-                Message::Failure(error) => end(scope, error, cx),
-                Message::Prompt(_) => {}
-            }
-        },
+        configuration,
+        move |_, reply, cx| configured(scope, reply, cx),
     );
-    if accepted.is_none() {
+    if accepted.is_some() {
+        backend.applying_configuration = true;
+    } else {
         end(scope, BackendFailure::Unavailable, cx);
+    }
+}
+
+fn configured(scope: DashboardScope, reply: Message, cx: &mut App) {
+    if matches!(reply, Message::Prompt(_)) {
+        return;
+    }
+    let backend = &mut cx.global_mut::<Shell>().backend;
+    backend.applying_configuration = false;
+    let Some(feed) = &mut backend.dashboard else {
+        return;
+    };
+    let current = feed.portable;
+    if scope != current {
+        resume_dashboard(current, cx);
+        return;
+    }
+    match reply {
+        Message::Success(_) => {
+            feed.configuration = None;
+            synchronize(scope, false, cx);
+        }
+        Message::Failure(error) => end(scope, error, cx),
+        Message::Prompt(_) => unreachable!(),
     }
 }
 

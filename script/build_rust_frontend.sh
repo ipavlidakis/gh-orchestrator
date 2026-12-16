@@ -11,6 +11,9 @@ shift 2
 cd -- "$(dirname -- "$0")/../App/RustFrontend"
 
 frontend_cargo="${GH_FRONTEND_CARGO:-cargo}"
+if [[ "$frontend_cargo" == cargo ]] && ! command -v cargo >/dev/null 2>&1 && [[ -x "$HOME/.cargo/bin/cargo" ]]; then
+    frontend_cargo="$HOME/.cargo/bin/cargo"
+fi
 if [[ $("$frontend_cargo" --version) != "cargo 1.100.0 "* ]]; then
     echo "The frontend requires Rust 1.100.0. Install the pinned toolchain or set GH_FRONTEND_CARGO to its Cargo executable." >&2
     exit 1

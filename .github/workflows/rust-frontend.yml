@@ -51,7 +51,7 @@ jobs:
         run: |
           export CARGO_TARGET_DIR="$RUNNER_TEMP/rust-frontend-cargo"
           cargo fmt --all -- --check
-          cargo test --locked
+          cargo test --locked -p gh_rust_frontend -p gh_macos_frontend
           cargo clippy --locked -p gh_rust_frontend -p gh_macos_frontend --all-targets -- -D warnings
       - name: Build unsigned application
         env:
