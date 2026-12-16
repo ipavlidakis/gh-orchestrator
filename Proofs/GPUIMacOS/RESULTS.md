@@ -22,7 +22,7 @@ The exact signed GPUI arm64 executable opened both GPUI windows with an Apple M5
 | Area | Observed result and evidence boundary |
 | --- | --- |
 | Dashboard and Settings | On the 1× desktop the app-owned click invoked the real status button. Its rectangle was (1317, 1051, 22, 28). The dashboard reached key at (1108, 895, 440, 152) on open and reopen. App-queued Escape dismissed it. App-queued Command-comma and More opened visible Settings. Physical first-click, external click dismissal, mixed-scale displays, Spaces and prior app focus restoration remain open. |
-| First-open activation | A raw executable launch and an ordinary LaunchServices launch each produced a visible regular viewer after the app-owned request, while the app remained inactive and no app key window was reported. A second LaunchServices open after the regular window existed granted activation and AppKit key events. That separate run is the scope of the regular-window input results below. Physical first-open keyboard behavior remains open. |
+| First-open activation | A raw GPUI executable launch and an ordinary LaunchServices launch each produced a visible regular viewer after the app-owned request, while the app remained inactive and no app key window was reported. In the later matched LaunchServices comparison, both fixtures reached useful Pierre before status activation. Each first app-owned status action activated the app and made the dashboard key. A separate status-button-to-review run on each fixture exercised the dashboard review button and opened Conversation, then rendered Files. The driver recorded no regular-window key responder in either first-open route. A second LaunchServices open after the GPUI viewer existed granted activation and AppKit key events for the separate input results below. Physical first-open keyboard behavior remains open. |
 | WebKit documents | Both shared nonpersistent document views rendered. The Conversation fixture link was denied by its navigation delegate. After explicit reactivation, app-queued Tab and Shift-Tab crossed the GPUI/WebKit boundary in both directions for each document. Queued drags selected old lines 1–2 and new lines 1–3. System clipboard readback and live VoiceOver remain open. |
 | Review and close | After the shared Conversation Reply action, AppKit reported `AXTextArea` with label “Review comment.” A queued key entered a draft. The synthetic first attempt was rejected and preserved input/focus. Retry recorded its receipt and restored Conversation focus. Two callbacks after revision change and one after close were rejected. Closing the last viewer with saved Dock Off hid the Dock application. Saved Dock On and overlapping close/order-out cases require separate verification. |
 | Appearance | The opt-in GPUI frame readback and WK snapshots captured synthetic light and dark states at original 1× size. Dashboard and Settings frames measured 440 × 152 and 820 × 620. Viewer shells measured 960 × 640 with 932 × 514 native document snapshots. The GPUI readback excludes system blur, chrome, the native editor and WebKit content. Screen capture stayed unavailable under current permissions. Actual Reduce Transparency and macOS 15 appearance remain open. |
@@ -31,10 +31,80 @@ The fixture leaves the shared navigation and credential boundaries in place. Its
 
 ## Hosted macOS 15 smoke
 
-A [fork-only workflow](https://github.com/ipavlidakis-bot/gh-orchestrator/actions/runs/49804771474) uses source `16786d0c3fbebebae06228ac2895ba3dfe849b6b`, before the local change that restores focus after switching an already focused document. The workflow builds the same production-independent Release profile with the upstream runtime shader feature and uses ad hoc signing. The [Intel job](https://github.com/ipavlidakis-bot/gh-orchestrator/actions/runs/49804771474/job/153445866562) passed on native x86_64 macOS 15.8.3 (24H241) with Xcode 16.4 and Rust 1.100.0. It created both live Apple Paravirtual Metal layers and reached the shared hit-testable Pierre marker. The [arm64 job](https://github.com/ipavlidakis-bot/gh-orchestrator/actions/runs/49804771474/job/153445866059) was queued at the time of this record. The hosted result covers Intel execution and virtualized graphics. Physical interaction, physical Intel graphics and Developer ID evidence require separate runs.
+A [fork-only workflow](https://github.com/ipavlidakis-bot/gh-orchestrator/actions/runs/49804771474) uses source `16786d0c3fbebebae06228ac2895ba3dfe849b6b`, before the local change that restores focus after switching an already focused document. The workflow builds the same production-independent Release profile with the upstream runtime shader feature and uses ad hoc signing. The [Intel job](https://github.com/ipavlidakis-bot/gh-orchestrator/actions/runs/49804771474/job/153445866562) passed on native x86_64 macOS 15.8.3 (24H241) with Xcode 16.4 and Rust 1.100.0. It created both live Apple Paravirtual Metal layers and reached the shared hit-testable Pierre marker. The [arm64 job](https://github.com/ipavlidakis-bot/gh-orchestrator/actions/runs/49804771474/job/153445866059) was canceled while queued. The hosted result covers Intel execution and virtualized graphics. Physical interaction, physical Intel graphics and Developer ID evidence require separate runs.
+
+## Paired latency on the Mini
+
+The staged signed executables passed hash and signature rechecks before the comparison. The Mini ran both arms on arm64 at 1× in light appearance. Each workload used 30 alternating pairs with the byte-matched Rune driver, shared fixture and synthetic settings. The warm interval measures the app-owned request to AppKit's native key-window marker. The fresh interval measures viewer request to the shared visible, hit-testable Pierre marker. Each fresh observation launches a new process and retains shared operating-system caches.
+
+| Workload, in ms | SwiftUI p50 / p95 / range | GPUI p50 / p95 / range | Paired GPUI minus SwiftUI p95 / maximum absolute | Gate |
+| --- | --- | --- | --- | --- |
+| Warm reopen | 1.104 / 1.231 / 0.839–1.286 | 0.815 / 1.852 / 0.629–1.859 | +0.701 / 0.731 | Pass (120 / +40 ms) |
+| Fresh useful diff | 299.542 / 323.373 / 223.477–329.073 | 285.471 / 334.709 / 231.699–339.667 | +88.098 / 90.922 | Pass (1,500 / +250 ms) |
+
+Starting from the process launch includes dashboard startup, GPUI's runtime shader preparation and the shared driver's 200 ms pacing. The supplementary launch-to-useful medians and p95s were 575.516 and 594.131 ms for SwiftUI and 577.590 and 630.032 ms for GPUI. Launch-to-dashboard-prewarmed p95 was 74.270 ms for SwiftUI and 92.044 ms for GPUI. These supplemental intervals include any startup shader cost incurred in the fresh process with shared OS caches.
+
+## Paired app-process resource diagnostics
+
+The same signed specimens ran five alternating pairs with both documents exercised. The collector sampled `proc_pid_rusage` once per second during a 10-second open interval starting at useful diff, then for 60 seconds after closing the viewer and waiting 15 seconds. Each sample verified the app executable path and process start identity. These observations cover the app PID. The separate owned-worker capture uses the aggregate qualification scope.
+
+| Metric | SwiftUI maximum | GPUI maximum | Largest paired GPUI minus SwiftUI |
+| --- | ---: | ---: | ---: |
+| Hidden CPU, percentage of one core | 0.00481% | 0.00663% | +0.00228 pp |
+| Hidden package idle wakeups per second | 0 | 0.0167 | +0.0167 |
+| Hidden interrupt wakeups per second | 0.4333 | 0.7499 | +0.3499 |
+| Hidden physical footprint | 51.31 MiB | 54.70 MiB | +3.48 MiB |
+| Open physical footprint | 57.31 MiB | 145.81 MiB | +88.78 MiB |
+
+Two short unprivileged Metal System Trace recordings attached to the exact signed fixture processes during live document creation. The WebKit logs emitted by the selected PIDs provided GPU, network and content process identities. Both GPU PIDs matched the trace's GPU activity table. The trace also showed GPUI activity for its app PID and separate WindowServer activity. The open-state trace preflight establishes attribution at that moment. The hidden GPU gate remains open.
+
+## Owned footprint and process lifetime
+
+The five alternating owned-process pairs used the same specimen and workload, with 10 seconds open and 60 seconds hidden after 15 seconds of quiet. WebKit logs emitted by the exact fixture PID identified its GPU worker, network worker and two content workers. The collector verified each worker's executable path and start identity before collecting `proc_pid_rusage` counters. At each one-second tick it summed footprint across the app and its live owned workers. The logs retained each component's counters and timestamp. One attempt at pair three stopped on a worker-exit race. Its raw observations were retained and the pair was rerun in the same order and window lengths after the collector was corrected to record a lost process identity during exit.
+
+| Metric | SwiftUI range | GPUI range | Paired GPUI minus SwiftUI | Gate |
+| --- | ---: | ---: | ---: | --- |
+| Hidden peak owned footprint | 59.61–60.72 MiB | 64.13–64.86 MiB | +3.78 to +5.25 MiB | Pass (80 / +35 MiB) |
+| Open peak owned footprint | 238.93–249.55 MiB | 332.13–341.00 MiB | +89.52 to +100.28 MiB | Fail in all five pairs (240 / +70 MiB) |
+
+SwiftUI exceeded 240 MiB in three of five pairs. The open-footprint gate uses the existing GPUI absolute and paired caps. The owned GPU process exited inside the hidden windows before the final cumulative counters could be read. Aggregate hidden CPU and wakeups remain unqualified. The footprint samples retain process presence and identity across the window, including confirmed worker exits.
+
+The largest paired open difference was pair four. Both peaks occurred near the useful diff marker. The GPUI peak was sampled 2.58 ms after the marker and the SwiftUI peak 2.51 ms after its marker.
+
+| Contributor at the aligned peaks | SwiftUI MiB | GPUI MiB |
+| --- | ---: | ---: |
+| App | 56.05 | 145.83 |
+| WebKit GPU | 84.45 | 93.78 |
+| WebKit Networking | 5.67 | 5.72 |
+| WebKit content worker 1 | 11.45 | 13.69 |
+| WebKit content worker 2 | 83.10 | 81.99 |
+| Total | 240.72 | 341.00 |
+
+In that pair the GPUI app was still 145.72 MiB at the one-second tick and had fallen to 71.49 MiB by the two-second tick while the viewer remained open. The total decreased to 149.33 MiB, with worker memory also falling in both fixtures. A short early preflight saw 335.47 MiB for GPUI and 237.89 MiB for SwiftUI. An earlier diagnostic that started after 2 seconds saw approximately 145 MiB and 130 MiB. The formal series preserves the opening transient and the steady open observations.
+
+The pinned macOS backend creates a CAMetalLayer renderer and render pipelines when it creates a window. The fixture creates one viewer on first open, reuses it when switching documents, and shares the nonpersistent WebKit host with SwiftUI. The open-state trace recorded nine pairs of vertex and fragment compilations for the exact GPUI app PID during viewer creation. Its Metal resource table recorded three app texture allocations totaling 5.78 MiB. Those events identify live renderer work and cover only the recorded resources. A 960 × 640 BGRA8 drawable is about 2.34 MiB at 1×. The layer's drawable count has little room to address a 101 MiB absolute miss.
+
+Removing the observed 74.34 MiB app-side transient from the worst paired peak would leave 266.67 MiB against the 240 MiB cap. Substituting the smaller matched SwiftUI app process at the same GPUI worker peak would leave 251.22 MiB. The pinned offline-shader mode can change the way the library is loaded. It still creates the render pipelines at window creation, and the trace does not establish a footprint reduction from that mode. The required Xcode `MetalToolchain` component was unavailable. The diagnosis found no supported change with a defensible path to both limits under the same workload. The signed specimen and collection windows were kept fixed.
+
+## Separate build trials
+
+After the quiet GUI slot ended, three alternating build pairs used the exact proof source and Xcode 27.2 (27B52). Cargo dependencies were warmed and network access was disabled for Cargo. Each clean build started with an empty task-owned output and compiler target, used the same two architecture slices, and used six Cargo build jobs. Each incremental build reused its clean arm's files and changed the same dashboard title from “Needs my review” to “Authored by me.” In the isolated trial copies the build scripts reused the output directory so the Swift module cache and Cargo target could survive the incremental command. Developer ID signing was measured separately from build time.
+
+| Metric | SwiftUI range | GPUI range | Largest paired GPUI minus SwiftUI | Gate |
+| --- | ---: | ---: | ---: | --- |
+| Clean build | 6.491–7.827 s | 60.038–61.747 s | +53.920 s | Pass (240 / +180 s) |
+| Incremental build | 2.289–2.445 s | 18.256–18.498 s | +16.135 s | Pass (30 / +20 s) |
+| Peak added disk during clean build | 0.136 GiB | 1.528 GiB | +1.392 GiB | Pass (2.5 / +2 GiB) |
+| Peak added disk during incremental build | 0.0007–0.0009 GiB | 0.0035–0.0161 GiB | +0.0154 GiB | Pass (2.5 / +2 GiB) |
+
+Disk samples used occupied bytes in the build output, compiler target and task temporary directories at approximately one-second intervals. Build logs, per-pair inputs, source and script hashes, host snapshots and disk samples were retained.
 
 ## Remaining qualification
 
-Use the [frozen measurements](../RuneMacOS/RESULTS.md#frozen-performance-protocol) and keep the result of each required gate independent. The first Mini slot established package size and focused interaction. Formal A/B measurements are pending for 30 warm pairs, 30 fresh-diff pairs, five paired 60-second idle windows, owned footprint and GPU attribution, and three matched build trials. The checked shared fresh-diff proxy starts at viewer request, after dashboard prewarm. Retain the additional process-launch-to-useful interval so the initial runtime shader compile is visible. The hidden and open app-only measurements can be retained as diagnostic values if worker identity is unresolved.
+The [owner's December 16 decision](../../PLAN-rust-frontend.md#decision-log) accepts the open-review envelope of this exact signed specimen and selects GPUI for continued qualification. The original 240 MiB absolute and +70 MiB paired test results remain misses. The acceptance covers this specimen and its isolated workload. The integrated release has its own #190 measurements.
+
+The [frozen measurements](../RuneMacOS/RESULTS.md#frozen-performance-protocol) still require independent results for aggregate CPU and wakeups and hidden GPU. Ordinary first-open keyboard and VoiceOver, the remaining lifecycle cases, exact native macOS 15 execution and production dependency clearance also remain open.
+
+The locked Cargo inventory with `runtime-shaders` reports 285 arm64 and 288 x86_64 packages across normal and build dependencies, with license declarations for every package. The Intel build adds `multiversion`, `multiversion-macros` and `target-features`. The declarations cover both build-time and runtime packages and are an input to the transitive notices review.
 
 Tuist generation, locked universal builds, format and whitespace checks passed. The baseline project launch helper stops matching app processes. The isolated fixture tests used task-owned processes and left the resident app running.
