@@ -437,7 +437,8 @@ impl Render for Viewer {
         )
         .child(
             row()
-                .pb(px(10.))
+                // Keep the viewport at 932 × 514 points for the shared control.
+                .pb(px(1.))
                 .child(
                     button("Conversation", "conversation", |viewer, window, cx| {
                         viewer.select(false, window, cx)

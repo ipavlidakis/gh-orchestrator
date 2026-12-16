@@ -63,9 +63,22 @@ bool gpui_proof_hide_dashboard(void *view) {
 
 void gpui_proof_show_window(void *view) {
     NSWindow *window = [(__bridge NSView *)view window];
-    if (!window.isVisible) [window center];
-    [window makeKeyAndOrderFront:nil];
+    if (!window.isVisible) {
+        [window center];
+        [window orderFront:nil];
+    }
+    if (NSApp.activationPolicy != NSApplicationActivationPolicyRegular) {
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+        proof_log("dock-show");
+    }
     [NSApp activate];
+    [window makeKeyAndOrderFront:nil];
+    // Switching out of accessory mode can complete after the first key request.
+    __weak NSWindow *pending = window;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSWindow *visible = pending;
+        if (visible.isVisible && !visible.isKeyWindow) [visible makeKeyAndOrderFront:nil];
+    });
 }
 
 static CAMetalLayer *metalLayer(CALayer *layer) {
