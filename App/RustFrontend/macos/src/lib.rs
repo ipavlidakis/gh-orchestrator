@@ -8,6 +8,7 @@ mod platform;
 mod settings;
 mod storage;
 mod ui;
+mod updater;
 mod viewer;
 mod wire;
 
@@ -40,6 +41,14 @@ struct Shell {
 }
 
 impl Global for Shell {}
+
+#[cfg(feature = "render-fixture")]
+impl Shell {
+    fn synthetic_fixture(cx: &App) -> bool {
+        cx.global::<Self>().synthetic
+            || std::env::var_os("GHO_FRONTEND_FIXTURE_DIRECTORY").is_some()
+    }
+}
 
 /// Runs the app's single GPUI/AppKit loop on the main thread. The settings path
 /// is borrowed only for this call and copied before GPUI takes control.
@@ -76,8 +85,16 @@ pub unsafe extern "C" fn gh_macos_frontend_run(host: u64, configured: bool, path
         platform::install(cx);
         viewer::install(cx);
         platform::set_dock(cx.global::<Shell>().frontend.dock_visible());
+        updater::start(
+            cx.global::<Shell>()
+                .frontend
+                .settings()
+                .automatically_check_for_updates,
+            cx,
+        );
         cx.on_app_quit(|cx| {
             cx.global::<Shell>().backend.shutdown();
+            updater::stop(cx);
             async {}
         })
         .detach();
@@ -245,11 +262,16 @@ fn sync_settings_visibility(cx: &mut App) {
 fn dispatch(event: Event, cx: &mut App) {
     let shell = cx.global_mut::<Shell>();
     let previous_login = shell.frontend.settings().start_at_login;
+    let previous_updates = shell.frontend.settings().automatically_check_for_updates;
     let session_changed = matches!(event, Event::BackendChanged(_));
     let effects = shell.frontend.dispatch(event);
     let login = shell.frontend.settings().start_at_login;
+    let updates = shell.frontend.settings().automatically_check_for_updates;
     if previous_login != login {
         platform::set_login(login);
+    }
+    if previous_updates != updates {
+        updater::set_automatic(updates, cx);
     }
     for effect in effects {
         #[cfg(feature = "render-fixture")]
