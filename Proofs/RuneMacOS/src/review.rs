@@ -232,14 +232,11 @@ impl Viewer {
             platform::TAB_EXIT
                 if self.composer.is_none() && event.source == self.surface as i32 =>
             {
-                let target = if event.values[0] != 0 {
-                    "review"
-                } else if self.surface == Surface::Files && self.selection.is_some() {
-                    "review-lines"
-                } else {
-                    "replace"
+                let slot = match self.surface {
+                    Surface::Conversation => &self.conversation.slot,
+                    Surface::Files => &self.files.slot,
                 };
-                tx.focus(target, true);
+                slot.tabbed_out(event.values[0] != 0);
             }
             platform::USEFUL_DIFF => platform::log(c"useful-diff"),
             platform::DOCUMENT_ERROR => {
