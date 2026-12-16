@@ -1,4 +1,5 @@
 #if RUST_BACKEND_BRIDGE_TESTS
+import Darwin
 import Foundation
 import GHOrchestratorCore
 import struct GHOrchestratorCore.GitHubSession
@@ -35,7 +36,15 @@ struct BundledRustUpdaterIsolationTests {
         await #expect(throws: BackendXPCFailure.signedOut) {
             _ = try await runtime.client.send(.rustFixtureRead(account: account), on: runtime.peer)
         }
-        try await checkAssets(updater: updater, installer: installer)
+        // The helper has negotiated a signed peer but cannot answer while suspended.
+        // Use the ordinary public adapters without waiting for any XPC reply.
+        do {
+            let helper = runtime.channel.physicalConnection.processIdentifier
+            try BundledRustBackendFixtureTests.verifyFixtureHelper(helper)
+            try #require(kill(helper, SIGSTOP) == 0)
+            defer { #expect(kill(helper, SIGCONT) == 0) }
+            try await checkAssets(updater: updater, installer: installer)
+        }
 
         try await runtime.install(account, endpoint: endpoint)
         for _ in 0..<2 {

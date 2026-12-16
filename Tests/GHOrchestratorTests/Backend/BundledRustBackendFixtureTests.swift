@@ -144,6 +144,11 @@ struct BundledRustBackendFixtureTests {
 
     /// Call with the PID of a peer verified by the signed fixture handshake.
     static func stopFixtureHelper(_ pid: Int32) throws {
+        try verifyFixtureHelper(pid)
+        try #require(kill(pid, SIGKILL) == 0)
+    }
+
+    static func verifyFixtureHelper(_ pid: Int32) throws {
         try #require(pid > 0 && pid != ProcessInfo.processInfo.processIdentifier)
         let expected = Bundle.main.bundleURL
             .appending(path: "Contents/XPCServices/GHOrchestratorXPC.xpc/Contents/MacOS/GHOrchestratorXPC")
@@ -154,7 +159,6 @@ struct BundledRustBackendFixtureTests {
         let bytes = path.prefix(while: { $0 != 0 }).map { UInt8(bitPattern: $0) }
         let actual = URL(fileURLWithPath: String(decoding: bytes, as: UTF8.self)).resolvingSymlinksInPath()
         try #require(actual == expected)
-        try #require(kill(pid, SIGKILL) == 0)
     }
 
     private func verifyInvalidationWinsTaskStart(_ endpoint: URL) throws {
