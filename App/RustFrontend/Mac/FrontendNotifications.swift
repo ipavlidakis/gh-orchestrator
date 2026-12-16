@@ -51,7 +51,9 @@ final class FrontendNotifications: NSObject {
                 do {
                     if case .changed(let occurrences) = try await feed.synchronize(wait: true),
                        !occurrences.isEmpty, let cursor = await feed.checkpoint {
-                        await self?.receive(occurrences, cursor: cursor, scope: scope, connection: connection)
+                        await self?.receive(occurrences, cursor: cursor, scope: scope) {
+                            await connection.isCurrentNotificationPeer(cursor)
+                        }
                     }
                 } catch BackendXPCFailure.incompatibleVersion {
                     break
@@ -89,18 +91,18 @@ final class FrontendNotifications: NSObject {
 
     private func receive(
         _ occurrences: [BackendXPCNotification], cursor: BackendXPCCursor,
-        scope: UUID, connection: XPCBackendConnection
+        scope: UUID, peerIsCurrent: @MainActor () async -> Bool
     ) async {
         guard isCurrent(scope, cursor), await delivery.authorizationStatus().allowsDelivery else { return }
         for occurrence in occurrences {
-            guard isCurrent(scope, cursor), await connection.isCurrentNotificationPeer(cursor),
+            guard isCurrent(scope, cursor), await peerIsCurrent(),
                   isCurrent(scope, cursor) else { return }
             if let event = occurrence.event { try? await delivery.deliver(event) }
         }
     }
 
     private func isCurrent(_ scope: UUID, _ cursor: BackendXPCCursor) -> Bool {
-        !Task.isCancelled && activeScope == scope && cursor.generation.configuration == scope
+        !Task.isCancelled && cursor.scope == .notifications && activeScope == scope && cursor.generation.configuration == scope
     }
 
     @objc private func didBecomeActive() { refreshPermission() }
@@ -123,7 +125,7 @@ final class FrontendNotifications: NSObject {
 
 @_cdecl("gh_macos_notifications_listen")
 func ghMacOSNotificationsListen(_ callback: @escaping FrontendNotifications.Callback) {
-    MainActor.assumeIsolated {
+    _ = MainActor.assumeIsolated {
         // Queue the initial permission and cold-click callbacks outside GPUI's installation turn.
         Task { FrontendNotifications.current?.listen(callback) }
     }
@@ -151,3 +153,77 @@ func ghMacOSNotificationsSystemSettings() {
     }
 #endif
 }
+
+#if FRONTEND_RENDER_FIXTURE
+@MainActor
+final class FixtureNotificationDelivery: LocalNotificationDelivering {
+    var status = LocalNotificationAuthorizationStatus.notDetermined
+    private(set) var posted: [String] = []
+
+    func authorizationStatus() async -> LocalNotificationAuthorizationStatus { status }
+
+    func requestAuthorization() async throws -> LocalNotificationAuthorizationStatus {
+        status = .authorized
+        return status
+    }
+
+    func deliver(_ event: RepositoryNotificationEvent) async throws { posted.append(event.id) }
+    func deliverPreview(_ event: RepositoryNotificationEvent) async throws {}
+}
+#endif
+
+#if FRONTEND_RENDER_FIXTURE
+extension FrontendNotifications {
+    func probe() async {
+        guard let fixture = delivery as? FixtureNotificationDelivery,
+              let url = URL(string: "https://github.com/fixture/project/pull/42?from=alert#discussion_r123")
+        else { return }
+        let status = fixture.status
+        let scope = UUID()
+        let oldScope = UUID()
+        let address = BackendXPCAddress(owner: "fixture", repository: "project", number: 42)
+        let event = RepositoryNotificationEvent(
+            trigger: .newUnresolvedReviewComment, repository: ObservedRepository(owner: "fixture", name: "project"),
+            pullRequestNumber: 42, pullRequestTitle: "Synthetic review", pullRequestURL: url, targetURL: url
+        )
+        let occurrence = BackendXPCNotification(
+            id: UUID(), address: address, kind: .unresolvedReviewComment, occurredAt: Date(), event: event
+        )
+        let cursor = BackendXPCCursor(
+            incarnation: UUID(), generation: .init(configuration: scope), scope: .notifications, revision: 1
+        )
+        let before = fixture.posted.count
+
+        activate(scope)
+        fixture.status = .denied
+        await receive([occurrence], cursor: cursor, scope: scope) { true }
+        fixture.status = .authorized
+        await receive([occurrence], cursor: cursor, scope: oldScope) { true }
+        await receive([occurrence], cursor: cursor, scope: scope) { false }
+        let fencesBlocked = fixture.posted.count == before
+        await receive([occurrence], cursor: cursor, scope: scope) {
+            self.activate(nil)
+            return true
+        }
+        let inFlightBlocked = fixture.posted.count == before
+        activate(scope)
+        await receive([occurrence], cursor: cursor, scope: scope) { true }
+        activate(nil)
+        fixture.status = status
+        let outcome = "notification probe fences=\(fencesBlocked) in-flight=\(inFlightBlocked) posted=\(fixture.posted.count - before)\n"
+        FileHandle.standardError.write(Data(outcome.utf8))
+        routeFixtureClick(url)
+    }
+
+    func routeFixtureClick(_ url: URL) {
+        NotificationResponseRouter { url in
+            FrontendNotifications.current?.clicked(url)
+        }.route(userInfo: [LocalNotificationUserInfo.targetURLKey: url.absoluteString])
+    }
+}
+
+@_cdecl("gh_macos_notifications_fixture_probe")
+func ghMacOSNotificationsFixtureProbe() {
+    Task { @MainActor in await FrontendNotifications.current?.probe() }
+}
+#endif

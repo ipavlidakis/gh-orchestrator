@@ -99,3 +99,33 @@ func ghMacOSNotificationsToolbar(_ view: UnsafeMutableRawPointer, _ query: Unsaf
         }
     }
 }
+
+@MainActor
+private final class NotificationRepositoryMenu: NSObject {
+    let repository: String
+
+    init(repository: String) {
+        self.repository = repository
+    }
+
+    func show() {
+        let menu = NSMenu()
+        let remove = NSMenuItem(title: "Remove", action: #selector(removeRepository), keyEquivalent: "")
+        remove.target = self
+        menu.addItem(remove)
+        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+    }
+
+    @objc private func removeRepository() {
+        Task { FrontendNotifications.current?.send(5, repository) }
+    }
+}
+
+@_cdecl("gh_macos_notifications_repository_menu")
+func ghMacOSNotificationsRepositoryMenu(_ repository: UnsafePointer<CChar>) {
+    let name = String(cString: repository)
+    Task { @MainActor in
+        let menu = NotificationRepositoryMenu(repository: name)
+        withExtendedLifetime(menu) { menu.show() }
+    }
+}

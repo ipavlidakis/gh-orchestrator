@@ -96,6 +96,8 @@ pub struct Pane {
     selection: Option<String>,
     confirm_removal: Option<Repository>,
     job_workflow: Option<String>,
+    showing_workflows: bool,
+    showing_jobs: bool,
     catalogs: BTreeMap<String, Load>,
     sequence: u64,
 }
@@ -160,6 +162,9 @@ pub enum Action {
     CancelRemoval,
     Remove(Repository),
     SelectWorkflow(String),
+    ToggleWorkflows,
+    ToggleJobs,
+    RepositoryMenu(Repository),
     Edit(Repository, Edit),
 }
 
@@ -204,6 +209,14 @@ impl Pane {
                         .cloned()
                         .collect(),
                 ));
+            }
+            Action::ToggleWorkflows => {
+                self.showing_workflows = !self.showing_workflows;
+                return None;
+            }
+            Action::ToggleJobs => {
+                self.showing_jobs = !self.showing_jobs;
+                return None;
             }
             Action::SelectWorkflow(name) => {
                 self.job_workflow = Some(name);
@@ -294,7 +307,7 @@ impl Pane {
             let selected = selection.as_ref() == Some(&repo.id());
             let remove = repo.clone();
             let remove_key = bind(action.clone(), Action::ConfirmRemoval(remove.clone()));
-            let remove_menu = remove_key.clone();
+            let remove_menu = bind(action.clone(), Action::RepositoryMenu(remove.clone()));
             let row = toggled(
                 control(
                     repo.id(),
@@ -452,11 +465,40 @@ impl Pane {
         } else {
             format!("{} workflow filters", rule.jobs_by_workflow.len())
         };
-        let summaries = crate::ui::column()
-            .child(setting_row("Workflow filters", &workflow_summary, p))
-            .child(setting_row("Job filters", &job_summary, p));
-        if !rule.enabled {
-            return summaries;
+        let summary = |title: &'static str, subtitle: &str, name, expanded, toggle| {
+            setting_row(title, subtitle, p).when(rule.enabled, |row| {
+                row.child(
+                    control(
+                        name,
+                        if expanded { "Hide" } else { "Edit" },
+                        p,
+                        bind(action.clone(), toggle),
+                    )
+                    .aria_label(format!(
+                        "{} {title}",
+                        if expanded { "Hide" } else { "Edit" }
+                    )),
+                )
+            })
+        };
+        let workflows_summary = summary(
+            "Workflow filters",
+            &workflow_summary,
+            "show-workflows",
+            self.showing_workflows,
+            Action::ToggleWorkflows,
+        );
+        let jobs_summary = summary(
+            "Job filters",
+            &job_summary,
+            "show-jobs",
+            self.showing_jobs,
+            Action::ToggleJobs,
+        );
+        if !rule.enabled || (!self.showing_workflows && !self.showing_jobs) {
+            return crate::ui::column()
+                .child(workflows_summary)
+                .child(jobs_summary);
         }
         let edit = |edit| bind(action.clone(), Action::Edit(repo.clone(), edit));
         let query = Query::Workflows(repo.clone());
@@ -552,9 +594,11 @@ impl Pane {
             }
         }
         crate::ui::column()
-            .gap(px(12.))
-            .child(workflow_rows)
-            .child(job_rows)
+            .gap(px(8.))
+            .child(workflows_summary)
+            .when(self.showing_workflows, |page| page.child(workflow_rows))
+            .child(jobs_summary)
+            .when(self.showing_jobs, |page| page.child(job_rows))
     }
 
     fn status(
@@ -670,4 +714,33 @@ fn permission_group(
             ))
         },
     ))
+}
+
+#[cfg(feature = "render-fixture")]
+pub fn fixture_catalog(query: &Query) -> Catalog {
+    match query {
+        Query::Repositories => Catalog::Repositories(vec![
+            Repository::parse("fixture/project").unwrap(),
+            Repository::parse("fixture/tools").unwrap(),
+        ]),
+        Query::Workflows(_) => Catalog::Workflows(vec![
+            Workflow {
+                id: 101,
+                name: "Build and test".into(),
+                path: ".github/workflows/test.yml".into(),
+                state: "active".into(),
+                html_url: None,
+                badge_url: None,
+            },
+            Workflow {
+                id: 102,
+                name: "Publish artifacts".into(),
+                path: ".github/workflows/publish.yml".into(),
+                state: "active".into(),
+                html_url: None,
+                badge_url: None,
+            },
+        ]),
+        Query::Jobs(_, _) => Catalog::Jobs(vec!["Compile".into(), "Unit tests".into()]),
+    }
 }

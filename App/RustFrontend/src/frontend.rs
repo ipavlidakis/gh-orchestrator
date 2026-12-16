@@ -112,6 +112,7 @@ pub enum Event {
     },
     /// An explicit GitHub action, carrying an exact trusted destination.
     OpenGitHub(String),
+    NotificationClicked(String),
 }
 
 struct Feed {
@@ -368,6 +369,9 @@ impl Frontend {
                 effects.extend(self.pull_request_route(&address, thread_url));
             }
             Event::OpenGitHub(url) => effects.push(Effect::OpenBrowser(url)),
+            Event::NotificationClicked(url) => {
+                effects.extend(notification_route(self.settings().open_destination, url));
+            }
         }
         effects
     }
@@ -657,4 +661,21 @@ impl Frontend {
             }
         }
     }
+}
+
+/// Keep the system notification's original URL even when no dashboard has loaded.
+fn notification_route(destination: OpenDestination, url: String) -> Option<Effect> {
+    let (scheme, _) = url.split_once("://")?;
+    if !scheme.eq_ignore_ascii_case("https") {
+        return None;
+    }
+    if destination == OpenDestination::InApp
+        && let Some(link) = crate::viewer::Link::parse(&url)
+    {
+        return Some(Effect::OpenViewer {
+            address: link.address,
+            original_url: url,
+        });
+    }
+    Some(Effect::OpenBrowser(url))
 }
