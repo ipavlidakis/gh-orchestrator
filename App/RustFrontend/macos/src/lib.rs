@@ -283,7 +283,9 @@ fn dispatch(event: Event, cx: &mut App) {
     }
     if let Some(previous) = previous_settings
         && backend::record_notification_settings(&previous, cx)
-        && !effects.iter().any(|effect| matches!(effect, Effect::WatchDashboard { .. }))
+        && !effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::WatchDashboard { .. }))
     {
         backend::reconfigure_notifications(cx);
     }
