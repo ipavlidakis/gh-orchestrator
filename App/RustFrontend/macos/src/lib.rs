@@ -170,9 +170,7 @@ fn resize_dashboard(height: f32, window: &mut gpui::Window, cx: &mut App) {
     let shell = cx.global_mut::<Shell>();
     if shell.dashboard_height != height {
         shell.dashboard_height = height;
-        if platform::visible(window) {
-            platform::dashboard(window, true, height, false);
-        }
+        platform::resize_dashboard(window, height);
     }
 }
 

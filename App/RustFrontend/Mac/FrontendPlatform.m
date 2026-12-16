@@ -8,12 +8,15 @@ enum { StatusClick = 1, OpenSettings, DismissDashboard, AppearanceChanged, Windo
 @property (weak) NSWindow *dashboard;
 @property (weak) NSRunningApplication *previousApp;
 @property (weak) NSWindow *previousWindow;
+@property (weak) NSWindow *settings;
 @property id localMonitor;
 @property id globalMonitor;
 @property NSArray *settingsObservers;
 @property id appearanceObserver;
 @property (nonatomic) void (*event)(int32_t);
 @end
+
+static void *settingsVisibilityContext = &settingsVisibilityContext;
 
 @implementation GHOFrontendPlatform
 
@@ -72,6 +75,9 @@ enum { StatusClick = 1, OpenSettings, DismissDashboard, AppearanceChanged, Windo
 - (void)observeSettings:(NSWindow *)window {
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
     for (id observer in self.settingsObservers) [center removeObserver:observer];
+    [self.settings removeObserver:self forKeyPath:@"visible" context:settingsVisibilityContext];
+    self.settings = window;
+    [window addObserver:self forKeyPath:@"visible" options:NSKeyValueObservingOptionNew context:settingsVisibilityContext];
     __weak GHOFrontendPlatform *host = self;
     NSMutableArray *observers = [NSMutableArray array];
     for (NSNotificationName name in @[NSWindowDidChangeOcclusionStateNotification,
@@ -82,6 +88,15 @@ enum { StatusClick = 1, OpenSettings, DismissDashboard, AppearanceChanged, Windo
             usingBlock:^(NSNotification *note) { [host send:WindowVisibility]; }]];
     }
     self.settingsObservers = observers;
+}
+
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object
+                       change:(NSDictionary<NSKeyValueChangeKey, id> *)change context:(void *)context {
+    if (context == settingsVisibilityContext) {
+        [self send:WindowVisibility];
+    } else {
+        [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
+    }
 }
 @end
 
@@ -131,31 +146,11 @@ bool gh_macos_visible(void *view) {
     return window.isVisible && !window.isMiniaturized;
 }
 
-bool gh_macos_dashboard(void *view, bool show, double height, bool restoreFocus) {
-    NSWindow *window = windowFor(view);
-    if (!show) {
-        bool wasVisible = window.isVisible;
-        [window orderOut:nil];
-        if (wasVisible && restoreFocus && NSApp.isActive) {
-            if (platform.previousWindow.isVisible) {
-                [platform.previousWindow makeKeyWindow];
-            } else if (platform.previousApp.processIdentifier != NSProcessInfo.processInfo.processIdentifier) {
-                [platform.previousApp activateWithOptions:0];
-            }
-        }
-        platform.previousApp = nil;
-        platform.previousWindow = nil;
-        return false;
-    }
-
+static void placeDashboard(NSWindow *window, double height) {
     NSStatusBarButton *button = platform.statusItem.button;
     NSWindow *owner = button.window;
     NSScreen *screen = owner.screen;
-    if (!screen) return false;
-    if (!window.isVisible) {
-        platform.previousApp = NSWorkspace.sharedWorkspace.frontmostApplication;
-        platform.previousWindow = NSApp.keyWindow;
-    }
+    if (!screen) return;
     NSRect buttonRect = [owner convertRectToScreen:[button convertRect:button.bounds toView:nil]];
     NSRect work = screen.visibleFrame;
     CGFloat width = 440;
@@ -166,8 +161,41 @@ bool gh_macos_dashboard(void *view, bool show, double height, bool restoreFocus)
         [window setContentSize:NSMakeSize(width, height)];
     }
     [window setFrameTopLeftPoint:NSMakePoint(x, top)];
-    if (!window.isVisible) [window makeKeyAndOrderFront:nil];
-    return window.isVisible;
+    [window.contentView setNeedsDisplay:YES];
+}
+
+void gh_macos_resize_dashboard(void *view, double height) {
+    // Let GPUI receive AppKit's resize notification on a fresh main-queue turn.
+    __weak NSWindow *pending = windowFor(view);
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (pending) placeDashboard(pending, height);
+    });
+}
+
+bool gh_macos_dashboard(void *view, bool show, double height, bool restoreFocus) {
+    NSWindow *window = windowFor(view);
+    if (show) {
+        if (!platform.statusItem.button.window.screen) return false;
+        if (!window.isVisible) {
+            platform.previousApp = NSWorkspace.sharedWorkspace.frontmostApplication;
+            platform.previousWindow = NSApp.keyWindow;
+            [window makeKeyAndOrderFront:nil];
+        }
+        gh_macos_resize_dashboard(view, height);
+        return window.isVisible;
+    }
+    bool wasVisible = window.isVisible;
+    [window orderOut:nil];
+    if (wasVisible && restoreFocus && NSApp.isActive) {
+        if (platform.previousWindow.isVisible) {
+            [platform.previousWindow makeKeyWindow];
+        } else if (platform.previousApp.processIdentifier != NSProcessInfo.processInfo.processIdentifier) {
+            [platform.previousApp activateWithOptions:0];
+        }
+    }
+    platform.previousApp = nil;
+    platform.previousWindow = nil;
+    return false;
 }
 
 void gh_macos_show_settings(void *view) {
@@ -178,12 +206,15 @@ void gh_macos_show_settings(void *view) {
 
 void gh_macos_activate_settings(void *view) {
     NSWindow *window = windowFor(view);
-    [NSApp activate];
-    [window makeKeyAndOrderFront:nil];
     __weak NSWindow *pending = window;
     dispatch_async(dispatch_get_main_queue(), ^{
         NSWindow *visible = pending;
-        if (visible.isVisible && !visible.isKeyWindow) [visible makeKeyAndOrderFront:nil];
+        if (!visible.isVisible) return;
+        [NSApp activate];
+        [visible makeKeyAndOrderFront:nil];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (pending.isVisible && !pending.isKeyWindow) [pending makeKeyAndOrderFront:nil];
+        });
     });
 }
 
@@ -238,9 +269,10 @@ void gh_macos_fixture_order_out(void *view) {
 }
 
 void gh_macos_fixture_focus(void) {
-    fprintf(stderr, "focus key=%s dock=%s responder=%s\n",
+    fprintf(stderr, "focus key=%s dock=%s responder=%s active=%d settings-visible=%d settings-can-key=%d\n",
         NSApp.keyWindow.title.UTF8String ?: "",
         NSApp.activationPolicy == NSApplicationActivationPolicyRegular ? "visible" : "hidden",
-        NSStringFromClass(NSApp.keyWindow.firstResponder.class).UTF8String ?: "");
+        NSStringFromClass(NSApp.keyWindow.firstResponder.class).UTF8String ?: "",
+        NSApp.isActive, platform.settings.isVisible, platform.settings.canBecomeKeyWindow);
 }
 #endif

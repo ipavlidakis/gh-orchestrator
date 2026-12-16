@@ -11,6 +11,7 @@ unsafe extern "C" {
     fn gh_macos_install(event: extern "C" fn(i32));
     fn gh_macos_watch(view: *mut c_void, dashboard: bool);
     fn gh_macos_dashboard(view: *mut c_void, show: bool, height: f64, restore_focus: bool) -> bool;
+    fn gh_macos_resize_dashboard(view: *mut c_void, height: f64);
     fn gh_macos_visible(view: *mut c_void) -> bool;
     fn gh_macos_show_settings(view: *mut c_void);
     fn gh_macos_activate_settings(view: *mut c_void);
@@ -63,6 +64,10 @@ pub fn visible(window: &Window) -> bool {
 
 pub fn dashboard(window: &Window, show: bool, height: f32, restore_focus: bool) -> bool {
     unsafe { gh_macos_dashboard(view(window), show, height.into(), restore_focus) }
+}
+
+pub fn resize_dashboard(window: &Window, height: f32) {
+    unsafe { gh_macos_resize_dashboard(view(window), height.into()) };
 }
 
 pub fn show_settings(window: &Window) {
