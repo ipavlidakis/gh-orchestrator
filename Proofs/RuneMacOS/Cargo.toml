@@ -1,0 +1,8 @@
+[package]
+name = "gho-rune-macos-proof"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune.git", rev = "3df660729c109cf99639c77c81ec41cd802db042", default-features = false, features = ["accessibility", "embedded-sans", "macos-standard-menus", "metal-backend", "metal-wgsl-compiler"] }

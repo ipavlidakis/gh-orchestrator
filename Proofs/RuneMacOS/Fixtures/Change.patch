@@ -1,0 +1,8 @@
+@@ -1,4 +1,5 @@
+-old fixture one
+-old fixture two
++new fixture one
++new fixture two
++new fixture three
+ unchanged fixture four
+ unchanged fixture five
