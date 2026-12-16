@@ -16,6 +16,8 @@ use std::time::Duration;
 
 unsafe extern "C" {
     fn gh_macos_fixture_status();
+    fn gh_macos_notifications_fixture_probe();
+    fn gh_macos_notifications_fixture_permission(allowed: bool);
     fn gh_macos_fixture_key(key: u16, modifiers: u32);
     fn gh_macos_fixture_click(dashboard: bool, x: f64, y: f64);
     fn gh_macos_fixture_focus();
@@ -69,6 +71,10 @@ fn drive(command: &str, cx: &mut App) {
     }
     match command.trim() {
         "status" => unsafe { gh_macos_fixture_status() },
+        "notifications-pane" => crate::settings::fixture_select(cx),
+        "notification-probe" => unsafe { gh_macos_notifications_fixture_probe() },
+        "notification-denied" => unsafe { gh_macos_notifications_fixture_permission(false) },
+        "notification-allowed" => unsafe { gh_macos_notifications_fixture_permission(true) },
         "settings-shortcut" => unsafe { gh_macos_fixture_key(43, 1) },
         "tab" => unsafe { gh_macos_fixture_key(48, 0) },
         "back-tab" => unsafe { gh_macos_fixture_key(48, 2) },

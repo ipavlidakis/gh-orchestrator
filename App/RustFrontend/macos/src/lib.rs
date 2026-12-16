@@ -5,6 +5,7 @@ mod checks;
 mod dashboard;
 #[cfg(feature = "render-fixture")]
 mod fixture;
+mod notifications;
 mod platform;
 mod settings;
 mod storage;
@@ -36,6 +37,7 @@ struct Shell {
     dashboard: Option<WindowHandle<dashboard::Dashboard>>,
     settings: Option<WindowHandle<settings::Settings>>,
     opening_settings: bool,
+    notification_permission: settings::notifications::Permission,
     dashboard_height: f32,
     #[cfg(feature = "render-fixture")]
     synthetic: bool,
@@ -72,6 +74,7 @@ pub unsafe extern "C" fn gh_macos_frontend_run(host: u64, configured: bool, path
             dashboard: None,
             settings: None,
             opening_settings: false,
+            notification_permission: settings::notifications::Permission::default(),
             dashboard_height: 152.,
             #[cfg(feature = "render-fixture")]
             synthetic: host == 0,
@@ -85,6 +88,7 @@ pub unsafe extern "C" fn gh_macos_frontend_run(host: u64, configured: bool, path
         ]);
         platform::install(cx);
         viewer::install(cx);
+        notifications::install();
         platform::set_dock(cx.global::<Shell>().frontend.dock_visible());
         updater::start(
             cx.global::<Shell>()
@@ -264,7 +268,10 @@ fn dispatch(event: Event, cx: &mut App) {
     let shell = cx.global_mut::<Shell>();
     let previous_login = shell.frontend.settings().start_at_login;
     let previous_updates = shell.frontend.settings().automatically_check_for_updates;
+    let previous_settings =
+        matches!(event, Event::ChangeSettings(_)).then(|| shell.frontend.settings().clone());
     let session_changed = matches!(event, Event::BackendChanged(_));
+    let previous_backend = session_changed.then(|| shell.frontend.backend_status().clone());
     let effects = shell.frontend.dispatch(event);
     let login = shell.frontend.settings().start_at_login;
     let updates = shell.frontend.settings().automatically_check_for_updates;
@@ -273,6 +280,17 @@ fn dispatch(event: Event, cx: &mut App) {
     }
     if previous_updates != updates {
         updater::set_automatic(updates, cx);
+    }
+    if let Some(previous) = previous_settings
+        && backend::record_notification_settings(&previous, cx)
+        && !effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::WatchDashboard { .. }))
+    {
+        backend::reconfigure_notifications(cx);
+    }
+    if let Some(previous) = previous_backend {
+        settings::notification_session_changed(previous, cx);
     }
     for effect in effects {
         #[cfg(feature = "render-fixture")]

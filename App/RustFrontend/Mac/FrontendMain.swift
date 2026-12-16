@@ -11,6 +11,11 @@ enum FrontendMain {
             fatalError("Set the isolated frontend fixture directory.")
         }
         let settings = URL(filePath: directory).appending(path: "settings.json")
+        FrontendNotifications.current = FrontendNotifications(connection: nil, delivery: FixtureNotificationDelivery())
+        if let target = ProcessInfo.processInfo.environment["GHO_FRONTEND_FIXTURE_NOTIFICATION_URL"],
+           let url = URL(string: target) {
+            FrontendNotifications.current?.routeFixtureClick(url)
+        }
 #if FRONTEND_LOOPBACK_FIXTURE
         LoopbackFrontendFixture.run(settings: settings)
 #else
@@ -31,6 +36,7 @@ enum FrontendMain {
         let credentials = AppGitHubCredentials(store: LegacyOAuthCredentialStore(KeychainGitHubCredentialStore()))
         let host = RustFrontendBackendHost.forLaunch(credentials: credentials, configuration: configuration)
         let handle = RustFrontendBackendABI.register(host)
+        FrontendNotifications.current = FrontendNotifications(connection: host.connection)
         let settings = URL.applicationSupportDirectory.appending(path: "GHOrchestrator/settings.json")
         settings.path.withCString { gh_macos_frontend_run(handle, configuration != nil, $0) }
 #endif

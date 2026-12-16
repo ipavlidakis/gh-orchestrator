@@ -756,3 +756,35 @@ fn scoped_baseline_can_seed_rows_and_cancelling_poll_restores_partial_status() {
         &DashboardStatus::Fresh { warnings }
     );
 }
+
+#[test]
+fn notification_clicks_keep_the_exact_destination_even_before_dashboard_load() {
+    let mut frontend = Frontend::new(SettingsDocument::new());
+    let comment = "https://github.com/fixture/project/pull/42?from=alert#discussion_r123";
+    assert_eq!(
+        frontend.dispatch(Event::NotificationClicked(comment.into())),
+        vec![Effect::OpenBrowser(comment.into())]
+    );
+    frontend.dispatch(Event::ChangeSettings(SettingsChange::OpenDestination(
+        OpenDestination::InApp,
+    )));
+    let effects = frontend.dispatch(Event::NotificationClicked(comment.into()));
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::OpenViewer { address, original_url }]
+            if address.number == 42 && address.repository.id() == "fixture/project" && original_url == comment
+    ));
+    let job = "https://github.com/fixture/project/actions/runs/99/attempts/2#step:4:2";
+    let unsupported = "https://github.com/fixture/project/pull/42/conflicts?from=alert#exact";
+    for url in [job, unsupported] {
+        assert_eq!(
+            frontend.dispatch(Event::NotificationClicked(url.into())),
+            vec![Effect::OpenBrowser(url.into())]
+        );
+    }
+    assert!(
+        frontend
+            .dispatch(Event::NotificationClicked("file:///example".into()))
+            .is_empty()
+    );
+}

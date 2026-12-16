@@ -1,8 +1,8 @@
-use crate::{Shell, dispatch, platform, wire};
+use crate::{Shell, dispatch, notifications, platform, settings, ui, wire};
 use gh_rust_frontend::{
     dashboard::{Authority, BackendFailure, DashboardReference, DashboardScope, RequestId},
     frontend::{BackendStatus, Event},
-    settings::{Category, NotificationTrigger},
+    settings::{Category, Settings},
 };
 use gpui::App;
 use serde::Deserialize;
@@ -24,14 +24,16 @@ pub struct Backend {
     dashboard: Option<Feed>,
     applying_configuration: bool,
     diagnostics: Option<Scope>,
-    notification_scope: Uuid,
+    notifications: notifications::Schedule,
 }
 
 struct Feed {
     portable: DashboardScope,
     native: Scope,
     sequence: u64,
-    configuration: Option<Value>,
+    dashboard_id: Uuid,
+    configuration: Option<notifications::Configuration>,
+    synchronizing: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -67,7 +69,7 @@ impl Backend {
             dashboard: None,
             applying_configuration: false,
             diagnostics: None,
-            notification_scope: Uuid::new_v4(),
+            notifications: notifications::Schedule::default(),
         }
     }
 
@@ -188,6 +190,7 @@ pub fn cancel_sign_in(cx: &mut App) {
 
 pub fn sign_out(cx: &mut App) {
     if cx.global::<Shell>().backend.auth.is_none() {
+        notifications::activate(None);
         session(Auth::SignOut, cx);
     }
 }
@@ -324,7 +327,33 @@ fn category(category: Category) -> &'static str {
     }
 }
 
-pub fn watch(scope: DashboardScope, search_limit: u8, polling_seconds: u16, cx: &mut App) {
+pub fn record_notification_settings(previous: &Settings, cx: &mut App) -> bool {
+    let shell = cx.global_mut::<Shell>();
+    let current = shell.frontend.settings();
+    let changed = shell.backend.notifications.record(previous, current);
+    if changed {
+        notifications::activate(None);
+    }
+    changed || current.repositories != previous.repositories
+}
+
+pub fn reconfigure_notifications(cx: &mut App) {
+    let shell = cx.global_mut::<Shell>();
+    let Some(feed) = &mut shell.backend.dashboard else {
+        return;
+    };
+    let scope = feed.portable;
+    feed.configuration = Some(shell.backend.notifications.configuration(
+        shell.frontend.settings(),
+        feed.dashboard_id,
+        category(scope.category),
+    ));
+    if matches!(shell.frontend.backend_status(), BackendStatus::Ready(_)) {
+        resume_dashboard(scope, cx);
+    }
+}
+
+pub fn watch(scope: DashboardScope, _search_limit: u8, _polling_seconds: u16, cx: &mut App) {
     let shell = cx.global_mut::<Shell>();
     let category = category(scope.category);
     let Some(native) = shell
@@ -334,45 +363,19 @@ pub fn watch(scope: DashboardScope, search_limit: u8, polling_seconds: u16, cx: 
         end(scope, BackendFailure::Unavailable, cx);
         return;
     };
-    let settings = shell.frontend.settings();
-    let repositories: Vec<_> = settings
-        .repositories
-        .iter()
-        .map(|repo| {
-            json!({
-                "owner": repo.owner(), "name": repo.name()
-            })
-        })
-        .collect();
-    let rules: Vec<_> = settings.notification_rules.iter().map(|rule| {
-        let triggers: Vec<_> = rule.triggers.iter().map(|trigger| match trigger {
-            NotificationTrigger::PullRequestCreated => "pullRequestCreated",
-            NotificationTrigger::Approval => "approval",
-            NotificationTrigger::ChangesRequested => "changesRequested",
-            NotificationTrigger::NewUnresolvedReviewComment => "newUnresolvedReviewComment",
-            NotificationTrigger::WorkflowRunCompleted => "workflowRunCompleted",
-            NotificationTrigger::WorkflowJobCompleted => "workflowJobCompleted",
-        }).collect();
-        json!({
-            "repositoryID": rule.repository_id, "enabled": rule.enabled, "enabledTriggers": triggers,
-            "workflowNameFilters": rule.workflows, "workflowJobNameFiltersByWorkflowName": rule.jobs_by_workflow
-        })
-    }).collect();
-    let configure = json!({
-        "configure": { "_0": {
-            "id": Uuid::new_v4(), "dashboardScope": Uuid::new_v4(),
-            "notificationScope": shell.backend.notification_scope, "retiredNotificationScopes": [],
-            "configuration": {
-                "category": category, "repositories": repositories, "notifications": rules,
-                "pageSize": search_limit, "interval": polling_seconds
-            }
-        }}
-    });
+    let dashboard_id = Uuid::new_v4();
+    let configuration = shell.backend.notifications.configuration(
+        shell.frontend.settings(),
+        dashboard_id,
+        category,
+    );
     shell.backend.dashboard = Some(Feed {
         portable: scope,
         native,
         sequence: 0,
-        configuration: Some(configure),
+        dashboard_id,
+        configuration: Some(configuration),
+        synchronizing: false,
     });
     resume_dashboard(scope, cx);
 }
@@ -395,8 +398,8 @@ fn resume_dashboard(scope: DashboardScope, cx: &mut App) {
     let accepted = backend.submit(
         ROOT_SCOPE,
         Some(scope.authority),
-        configuration,
-        move |_, reply, cx| configured(scope, reply, cx),
+        configuration.request.clone(),
+        move |_, reply, cx| configured(scope, &configuration, reply, cx),
     );
     if accepted.is_some() {
         backend.applying_configuration = true;
@@ -405,27 +408,86 @@ fn resume_dashboard(scope: DashboardScope, cx: &mut App) {
     }
 }
 
-fn configured(scope: DashboardScope, reply: Message, cx: &mut App) {
+fn configured(
+    scope: DashboardScope,
+    configuration: &notifications::Configuration,
+    reply: Message,
+    cx: &mut App,
+) {
     if matches!(reply, Message::Prompt(_)) {
         return;
     }
     let backend = &mut cx.global_mut::<Shell>().backend;
     backend.applying_configuration = false;
+    if matches!(backend.auth, Some((_, Auth::SignOut))) {
+        return;
+    }
     let Some(feed) = &mut backend.dashboard else {
         return;
     };
     let current = feed.portable;
-    if scope != current {
-        resume_dashboard(current, cx);
-        return;
-    }
+    let latest = scope == current
+        && feed
+            .configuration
+            .as_ref()
+            .is_some_and(|pending| pending.request == configuration.request);
     match reply {
         Message::Success(_) => {
-            feed.configuration = None;
-            synchronize(scope, false, cx);
+            let activate = backend.notifications.acknowledge(configuration);
+            if latest {
+                feed.configuration = None;
+                notifications::activate(activate);
+            }
+            resume_dashboard(current, cx);
         }
-        Message::Failure(error) => end(scope, error, cx),
+        Message::Failure(error) if latest => end(current, error, cx),
+        Message::Failure(_) => resume_dashboard(current, cx),
         Message::Prompt(_) => unreachable!(),
+    }
+}
+
+pub fn notification_catalog(
+    query: settings::notifications::Query,
+    completion: impl Fn(Result<settings::notifications::Catalog, String>, &mut App) + Clone + 'static,
+    cx: &mut App,
+) {
+    #[cfg(feature = "render-fixture")]
+    if cx.global::<Shell>().synthetic {
+        completion(Ok(settings::notifications::fixture_catalog(&query)), cx);
+        return;
+    }
+    let shell = cx.global_mut::<Shell>();
+    let BackendStatus::Ready(authority) = *shell.frontend.backend_status() else {
+        completion(
+            Err("Sign in to GitHub to load repositories and workflows.".into()),
+            cx,
+        );
+        return;
+    };
+    let backend = &mut shell.backend;
+    let Some(scope) = backend.open(json!({"repositories": {}})) else {
+        completion(Err(ui::failure(&BackendFailure::Unavailable)), cx);
+        return;
+    };
+    if backend
+        .submit(scope, Some(authority), query.request(), {
+            let completion = completion.clone();
+            move |_, message, cx| {
+                let result = match message {
+                    Message::Success(reply) => query
+                        .decode(&reply.reply)
+                        .ok_or_else(|| ui::failure(&malformed())),
+                    Message::Failure(error) => Err(ui::failure(&error)),
+                    Message::Prompt(_) => return,
+                };
+                cx.global::<Shell>().backend.close(scope);
+                completion(result, cx);
+            }
+        })
+        .is_none()
+    {
+        backend.close(scope);
+        completion(Err(ui::failure(&BackendFailure::Unavailable)), cx);
     }
 }
 
@@ -478,7 +540,13 @@ fn synchronize(scope: DashboardScope, wait: bool, cx: &mut App) {
     let Some(native) = native_scope(scope, cx) else {
         return;
     };
-    let accepted = cx.global_mut::<Shell>().backend.submit(
+    let backend = &mut cx.global_mut::<Shell>().backend;
+    let feed = backend.dashboard.as_mut().expect("current feed");
+    if feed.synchronizing {
+        return;
+    }
+    feed.synchronizing = true;
+    let accepted = backend.submit(
         native,
         Some(scope.authority),
         json!({ "synchronize": { "wait": wait } }),
@@ -486,6 +554,15 @@ fn synchronize(scope: DashboardScope, wait: bool, cx: &mut App) {
             if native_scope(scope, cx).is_none() {
                 return;
             }
+            if matches!(message, Message::Prompt(_)) {
+                return;
+            }
+            cx.global_mut::<Shell>()
+                .backend
+                .dashboard
+                .as_mut()
+                .expect("current feed")
+                .synchronizing = false;
             match message {
                 Message::Success(reply) => {
                     let change = &reply.reply["feed"];
@@ -545,6 +622,12 @@ fn synchronize(scope: DashboardScope, wait: bool, cx: &mut App) {
         },
     );
     if accepted.is_none() {
+        cx.global_mut::<Shell>()
+            .backend
+            .dashboard
+            .as_mut()
+            .expect("current feed")
+            .synchronizing = false;
         end(scope, BackendFailure::Unavailable, cx);
     }
 }
