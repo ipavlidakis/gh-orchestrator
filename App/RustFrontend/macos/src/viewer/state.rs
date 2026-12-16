@@ -686,6 +686,10 @@ impl State {
                     let more =
                         list.accept(decode(value)?, first, PAGE_LIMIT, |row| row.id.clone())?;
                     if more.is_none() {
+                        // A locally acknowledged reply may be newer than the next page.
+                        list.rows.sort_by(|first, second| {
+                            first.created_at.total_cmp(&second.created_at)
+                        });
                         *version += 1;
                     }
                     return Ok(more);

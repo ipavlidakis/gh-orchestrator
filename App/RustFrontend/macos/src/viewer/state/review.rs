@@ -184,23 +184,26 @@ impl State {
         self.writes.complete(attempt.id, &outcome);
         match (outcome, &attempt.action) {
             (Confirmed::Comment(comment), Action::Reply { thread, .. }) => {
-                for replies in [&mut self.replies, &mut self.file_replies] {
-                    if let Some(list) = replies.get_mut(thread)
-                        && !list.rows.iter().any(|row| row.id == comment.id)
-                    {
-                        list.rows.push(comment.clone());
-                    }
-                }
-                // A reply read that started before the acknowledgement must not replace it.
-                for resource in [
-                    Resource::Replies(thread.clone()),
-                    Resource::FileReplies(thread.clone()),
+                // Reads issued before the receipt cannot replace the confirmed reply.
+                self.retire_review_thread_reads();
+                for (resource, replies) in [
+                    (Resource::Replies(thread.clone()), &mut self.replies),
+                    (
+                        Resource::FileReplies(thread.clone()),
+                        &mut self.file_replies,
+                    ),
                 ] {
                     self.active.remove(&resource);
-                    self.order.retain(|read| read.resource != resource);
+                    if let Some(list) = replies.get_mut(thread) {
+                        list.fail();
+                        if !list.rows.iter().any(|row| row.id == comment.id) {
+                            list.rows.push(comment.clone());
+                        }
+                    }
                 }
             }
             (Confirmed::Resolution(value), Action::Resolve { .. }) => {
+                self.retire_review_thread_reads();
                 for thread in self
                     .threads
                     .rows
@@ -214,6 +217,8 @@ impl State {
                 }
             }
             (Confirmed::Review(review), Action::Review(submission)) => {
+                self.active.remove(&Resource::Activity);
+                self.activity.fail();
                 if !self.activity.rows.iter().any(|row| row.id == review.id) {
                     self.activity.rows.push(review);
                 }
@@ -231,6 +236,13 @@ impl State {
         }
         self.conversation_version += 1;
         self.files_version += 1;
+    }
+
+    fn retire_review_thread_reads(&mut self) {
+        self.active.remove(&Resource::Threads);
+        self.active.remove(&Resource::FileThreads);
+        self.threads.fail();
+        self.file_threads.fail();
     }
 
     fn reload_review_threads(&mut self) {

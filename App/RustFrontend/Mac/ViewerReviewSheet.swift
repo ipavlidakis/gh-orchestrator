@@ -90,8 +90,18 @@ final class ViewerReviewSheet: NSObject, NSTextViewDelegate {
         submit.keyEquivalent = "\r"
         submit.keyEquivalentModifierMask = [.command]
         submit.bezelColor = .controlAccentColor
-        let header = NSStackView(views: [cancel, NSView(), title, NSView(), submit])
-        header.distribution = .gravityAreas
+        let header = NSView()
+        for control in [cancel, title, submit] {
+            control.translatesAutoresizingMaskIntoConstraints = false
+            header.addSubview(control)
+            control.centerYAnchor.constraint(equalTo: header.centerYAnchor).isActive = true
+        }
+        NSLayoutConstraint.activate([
+            cancel.leadingAnchor.constraint(equalTo: header.leadingAnchor),
+            title.centerXAnchor.constraint(equalTo: header.centerXAnchor),
+            submit.trailingAnchor.constraint(equalTo: header.trailingAnchor),
+            header.heightAnchor.constraint(equalToConstant: 28),
+        ])
         addFullWidth(header)
         caption.lineBreakMode = .byTruncatingMiddle
         caption.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
@@ -122,7 +132,7 @@ final class ViewerReviewSheet: NSObject, NSTextViewDelegate {
             annotations.alignment = .leading
             annotations.spacing = 8
             annotations.translatesAutoresizingMaskIntoConstraints = false
-            let document = NSView()
+            let document = ReviewAnnotationsView()
             document.addSubview(annotations)
             document.translatesAutoresizingMaskIntoConstraints = false
             annotationScroll.documentView = document
@@ -348,4 +358,8 @@ private final class ReviewTextView: NSTextView {
                                                             .foregroundColor: NSColor.placeholderTextColor])
         }
     }
+}
+
+private final class ReviewAnnotationsView: NSView {
+    override var isFlipped: Bool { true }
 }
