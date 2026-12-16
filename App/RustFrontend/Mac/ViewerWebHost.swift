@@ -500,6 +500,15 @@ private final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMess
         return result
     }
 
+#if FRONTEND_RENDER_FIXTURE
+    var fixtureAccessibility: [String] {
+        let cardReports = inlineCards.values.map { "viewer AX inline \($0.fixtureAccessibility)" }
+        let focused = container.window?.firstResponder as? NSButton
+        let control = focused.map { "viewer AX focused control=\($0.accessibilityLabel() ?? $0.title)" }
+        return cardReports + [control].compactMap { $0 }
+    }
+#endif
+
     private static let focusBridge = """
         (() => {
           const elements = () => [...document.querySelectorAll('a[href],button,summary,[tabindex]')]
@@ -606,7 +615,10 @@ func ghViewerFixtureReport(_ root: UnsafeMutableRawPointer) {
         let report = "viewer native title=\(title) number=\(window.windowNumber) content=\(Int(content.width))x\(Int(content.height)) scale=\(scale) responder=\(responder)\n"
         try? FileHandle.standardError.write(contentsOf: Data(report.utf8))
         if let mount = ViewerMount.mounts.values.first(where: { $0.root === view }),
-           let web = mount.documents[mount.visible]?.web {
+           let document = mount.documents[mount.visible], let web = document.web {
+            for line in document.fixtureAccessibility {
+                try? FileHandle.standardError.write(contentsOf: Data((line + "\n").utf8))
+            }
             let role = web.accessibilityRole()?.rawValue ?? "none"
             let children = web.accessibilityChildren()?.count ?? 0
             let accessibility = "viewer AX WebKit role=\(role) children=\(children)\n"
@@ -614,6 +626,22 @@ func ghViewerFixtureReport(_ root: UnsafeMutableRawPointer) {
             web.evaluateJavaScript("document.activeElement?.tagName + ':' + (document.activeElement?.id || document.activeElement?.getAttribute('aria-label') || '').slice(0, 60)") { answer, _ in
                 let focus = "viewer DOM focus=\(answer as? String ?? "none")\n"
                 try? FileHandle.standardError.write(contentsOf: Data(focus.utf8))
+            }
+        }
+    }
+}
+
+@_cdecl("gh_viewer_fixture_space")
+func ghViewerFixtureSpace(_ root: UnsafeMutableRawPointer) {
+    MainActor.assumeIsolated {
+        let view = Unmanaged<NSView>.fromOpaque(root).takeUnretainedValue()
+        guard let window = view.window, window.isKeyWindow else { return }
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            if let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
+                                           timestamp: ProcessInfo.processInfo.systemUptime,
+                                           windowNumber: window.windowNumber, context: nil,
+                                           characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49) {
+                NSApp.postEvent(event, atStart: false)
             }
         }
     }

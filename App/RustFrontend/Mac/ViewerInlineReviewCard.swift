@@ -111,6 +111,14 @@ final class ViewerInlineReviewCard: NSView {
         applyAppearance()
     }
 
+#if FRONTEND_RENDER_FIXTURE
+    var fixtureAccessibility: String {
+        let heading = accessibilityLabel() ?? ""
+        let texts = wrappingLabels.map { $0.accessibilityValue() as? String ?? $0.stringValue }
+        return ([heading] + texts).joined(separator: " | ")
+    }
+#endif
+
     override func scrollWheel(with event: NSEvent) { scroll(event) }
 
     @discardableResult

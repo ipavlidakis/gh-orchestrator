@@ -215,3 +215,11 @@ pub(super) fn fixture_close(window: &Window) {
     }
     unsafe { gh_viewer_fixture_close(platform::view(window)) };
 }
+
+#[cfg(feature = "render-fixture")]
+pub(super) fn fixture_space(window: &Window) {
+    unsafe extern "C" {
+        fn gh_viewer_fixture_space(view: *mut c_void);
+    }
+    unsafe { gh_viewer_fixture_space(platform::view(window)) };
+}

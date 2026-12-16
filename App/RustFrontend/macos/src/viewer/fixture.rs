@@ -8,6 +8,10 @@ use gpui::App;
 use serde_json::{Value, json};
 use std::time::Duration;
 
+thread_local! {
+    static REVISED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 pub(in crate::viewer) fn record(kind: &str, value: &str) {
     eprintln!("viewer {kind} {value}");
 }
@@ -35,6 +39,18 @@ pub(crate) fn command(line: &str, cx: &mut App) -> bool {
         .map(|entry| entry.id)
         .collect();
     match line {
+        "viewer-rotate-head" => with_last(&ids, cx, |id, cx| {
+            REVISED.set(true);
+            record("fixture", "head changed");
+            update(id, cx, |view| view.state.refresh());
+        }),
+        "viewer-space" => with_last(&ids, cx, |id, cx| {
+            if let Some(window) = handle(id, cx) {
+                window
+                    .update(cx, |_, window, _| native::fixture_space(window))
+                    .ok();
+            }
+        }),
         "viewer-report" => {
             record("window-count", &ids.len().to_string());
             for id in ids {
@@ -87,7 +103,16 @@ pub(super) fn submit(id: u64, read: Read, cx: &mut App) {
         "viewer read id={id} resource={:?} after={:?} offset={}",
         read.resource, read.after, read.offset
     );
-    let response = response(&read);
+    let mut response = response(&read);
+    if REVISED.get() {
+        match read.resource {
+            Resource::Summary | Resource::Files | Resource::Checks => {
+                response["headRefOid"] = json!("d7eaebdb9ec839e6afc56afe438b07cdc41350a5");
+            }
+            Resource::FileThreads => response = page(Vec::new(), None),
+            _ => {}
+        }
+    }
     cx.spawn(async move |cx| {
         cx.background_executor()
             .timer(Duration::from_millis(if read.after.is_some() {
