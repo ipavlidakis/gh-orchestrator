@@ -2,10 +2,13 @@
 
 ## Purpose
 - This repo builds `GHOrchestrator`, a Tuist-managed macOS 15+ menu-bar app.
-- Keep the app target thin. It owns UI, settings binding, lifecycle signals, browser launch, native notifications, and session persistence policy. Local Swift packages handle GitHub requests and shared app logic.
-- Use Swift, Tuist, SwiftPM, Apple frameworks, and direct GitHub HTTP APIs. The user-authorized @pierre/diffs renderer may be bundled locally with its required dependencies and build tooling; do not add other third-party dependencies.
+- Use Swift and Rust, Tuist, SwiftPM, Cargo, Apple frameworks, and direct GitHub HTTP APIs. Keep platform integration thin and use the owning runtime for feature policy.
+- The user-authorized @pierre/diffs renderer may be bundled locally with its required dependencies and build tooling. The [Rust frontend plan](PLAN-rust-frontend.md#toolkit-proof-and-dependency-exception) authorizes Rune-first evaluation at the reviewed pin and production adoption after qualification of the revision, compiler, enabled features, lock and transitive notices. GPUI evaluation requires a recorded failure of a required Rune toolkit gate. Other third-party dependencies require owner approval.
 
 ## Architecture Boundaries
+
+### Current Swift frontend and 0.7.0 runtime
+
 - App target:
   - SwiftUI scenes, views, and observable UI state.
   - Settings UX and launch-time wiring.
@@ -29,7 +32,13 @@
   - Prefer value types, `Codable`, and explicit mappers over ad hoc dictionaries.
   - Keep failures visible and actionable, especially for missing OAuth configuration, unauthenticated sessions, and API or auth failures.
 
-One `GitHubClient` owns authenticated feature requests for the selected backend per launch. Public release reads use an independent anonymous partition. Keep `GitHubCore` independent of app targets, platform services, and sibling packages. Supply credentials, endpoints, transport, and time through its interface. See [the GitHub integration plan](PLAN-github-integration.md).
+0.7.0 defaults to signed Rust XPC with selectable Swift in-process and Swift XPC routes at restart. Ordinary source builds default to in-process Swift. One selected runtime owns authenticated requests per launch. Public release reads use an independent anonymous partition. Keep `GitHubCore` independent of app targets, platform services, and sibling packages. Supply credentials, endpoints, transport, and time through its interface. See [the GitHub integration plan](PLAN-github-integration.md) and [the Rust backend release decision](PLAN-rust-backend.md#ship-rust-as-the-default-in-070).
+
+### Next stable release
+
+- Ship one Rust frontend and one signed Rust GitHub runtime on macOS 15+ for Apple Silicon and Intel. Rust owns UI composition, state, flows, settings policy and GitHub feature policy. The portable state and typed effects define the [Windows/Linux path](PLAN-rust-frontend.md#windows-and-linux-path).
+- Require the production Rust capability through the typed signed v2 boundary. Retire both Swift authenticated runtimes, their selector paths and proof entry points from the shipping graph. The candidate ignores old selectors and preserves the saved override for signed 0.7.0 reinstall.
+- Thin Swift/ObjC adapters may provide signing and XPC, private Keychain/session provisioning, bounded HTTP and C ABI transport, codecs, diagnostics transport, and macOS services such as windowing, WebKit hosting, browser launch, login registration, notifications and installation primitives. Keep credentials inside the trusted boundary, and keep public updater policy and its anonymous request context independent of the authenticated runtime. See [runtime and platform boundary](PLAN-rust-frontend.md#runtime-and-platform-boundary).
 
 ## GitHubCore style
 
@@ -41,6 +50,7 @@ One `GitHubClient` owns authenticated feature requests for the selected backend 
 
 ## UI Design
 - `DESIGN.md` is the implementation contract for UI: tokens, shared components, popover and Settings layout, icon generation, and how to verify visuals. Read it before adding or changing any view, and keep it aligned with the design canvas and the code.
+- For each UI PR, link necessary redacted, task-owned PNGs in AgentArtifacts for the lead, with the candidate SHA and fixture details. Match fixture, appearance and window size before and after where applicable. Report keyboard and VoiceOver results separately. See [UI verification](DESIGN.md#verifying-ui-changes).
 
 ## Project skills
 
