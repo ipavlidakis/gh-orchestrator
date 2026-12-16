@@ -56,7 +56,7 @@ impl Controls<'_> {
             .handles
             .borrow_mut()
             .entry(id.clone())
-            .or_insert_with(|| self.cx.focus_handle())
+            .or_insert_with(|| self.cx.focus_handle().tab_stop(true))
             .clone();
         let scroll = self.focus.scroll.clone();
         control(id, title, p, action).track_focus(&handle).when(
