@@ -523,6 +523,51 @@ fn preferences_route_exact_links_and_dock_tracks_real_window_visibility() {
 }
 
 #[test]
+fn review_comments_preserve_the_destination_without_dashboard_reads() {
+    let (mut state, scope) = dashboard();
+    let mut listed = row("Example/App", 1, 10);
+    listed.reference = None;
+    assert!(state.dispatch(Event::DashboardVisibility(true)).is_empty());
+    assert!(
+        state
+            .dispatch(ready(scope, 0, vec![listed.clone()]))
+            .is_empty()
+    );
+    assert!(state.expanded_checks().is_none());
+
+    let exact = format!("{}/files?diff=split#discussion_r42", listed.url);
+    let activate = |thread_url| Event::OpenReviewComments {
+        address: listed.address.clone(),
+        thread_url,
+    };
+    assert_eq!(
+        state.dispatch(activate(None)),
+        [Effect::OpenBrowser(listed.url.clone())]
+    );
+    assert_eq!(
+        state.dispatch(activate(Some(exact.clone()))),
+        [Effect::OpenBrowser(exact.clone())]
+    );
+
+    state.dispatch(Event::ChangeSettings(SettingsChange::OpenDestination(
+        OpenDestination::InApp,
+    )));
+    for (thread_url, original_url) in [(None, listed.url.clone()), (Some(exact.clone()), exact)] {
+        assert_eq!(
+            state.dispatch(activate(thread_url)),
+            [Effect::OpenViewer {
+                address: listed.address.clone(),
+                original_url,
+            }]
+        );
+    }
+
+    assert!(state.expanded_checks().is_none());
+    assert!(state.dispatch(ready(scope, 1, vec![])).is_empty());
+    assert!(state.dispatch(activate(None)).is_empty());
+}
+
+#[test]
 fn saved_sort_orders_apply_to_sections_and_rows_without_backend_work() {
     let (mut state, scope) = dashboard();
     state.dispatch(ready(

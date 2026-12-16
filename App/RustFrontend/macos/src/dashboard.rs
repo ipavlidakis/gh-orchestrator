@@ -525,6 +525,7 @@ pub fn auth_panel(shell: &Shell, p: Palette, settings: bool) -> Option<Div> {
 fn pull_request(pr: &DashboardRow, checks: Option<&CheckState>, p: Palette) -> impl IntoElement {
     let title_address = pr.address.clone();
     let check_address = pr.address.clone();
+    let review_address = pr.address.clone();
     let (verdict, tint) = verdict(pr.verdict, p);
     let review = match pr.review {
         ReviewVerdict::None => ("No reviews", p.secondary),
@@ -569,15 +570,32 @@ fn pull_request(pr: &DashboardRow, checks: Option<&CheckState>, p: Palette) -> i
                 .child(chip(review.0, review.1))
                 .child(chip(conflicts.0, conflicts.1)),
         )
-        .child(toggled(
-            control("checks", verdict, p, move |cx| {
-                dispatch(Event::ToggleChecks(check_address.clone()), cx)
-            })
-            .justify_start()
-            .text_color(tint),
-            checks.is_some(),
-            Role::Button,
-        ))
+        .child(
+            row()
+                .child(toggled(
+                    control("checks", verdict, p, move |cx| {
+                        dispatch(Event::ToggleChecks(check_address.clone()), cx)
+                    })
+                    .flex_1()
+                    .justify_start()
+                    .text_color(tint),
+                    checks.is_some(),
+                    Role::Button,
+                ))
+                .child(
+                    control("review-comments", "Review comments", p, move |cx| {
+                        dispatch(
+                            Event::OpenReviewComments {
+                                address: review_address.clone(),
+                                thread_url: None,
+                            },
+                            cx,
+                        )
+                    })
+                    .aria_label(format!("Review comments on {}", pr.title))
+                    .role(Role::Link),
+                ),
+        )
         .when_some(checks, |card, checks| card.child(check_details(checks, p)))
 }
 

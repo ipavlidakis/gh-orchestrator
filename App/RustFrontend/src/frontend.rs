@@ -105,6 +105,11 @@ pub enum Event {
     },
     OpenSettings,
     OpenPullRequest(PullRequestAddress),
+    /// Open Conversation or an exact permalink already available to the caller.
+    OpenReviewComments {
+        address: PullRequestAddress,
+        thread_url: Option<String>,
+    },
     /// An explicit GitHub action, carrying an exact trusted destination.
     OpenGitHub(String),
 }
@@ -349,19 +354,33 @@ impl Frontend {
                 effects.push(Effect::ShowSettings);
             }
             Event::OpenPullRequest(address) => {
-                if let Some(row) = self.filtered_rows().find(|row| row.address == address) {
-                    effects.push(match self.settings().open_destination {
-                        OpenDestination::Browser => Effect::OpenBrowser(row.url.clone()),
-                        OpenDestination::InApp => Effect::OpenViewer {
-                            address: row.address.clone(),
-                            original_url: row.url.clone(),
-                        },
-                    });
-                }
+                effects.extend(self.pull_request_route(&address, None));
+            }
+            Event::OpenReviewComments {
+                address,
+                thread_url,
+            } => {
+                effects.extend(self.pull_request_route(&address, thread_url));
             }
             Event::OpenGitHub(url) => effects.push(Effect::OpenBrowser(url)),
         }
         effects
+    }
+
+    fn pull_request_route(
+        &self,
+        address: &PullRequestAddress,
+        thread_url: Option<String>,
+    ) -> Option<Effect> {
+        let row = self.filtered_rows().find(|row| &row.address == address)?;
+        let original_url = thread_url.unwrap_or_else(|| row.url.clone());
+        Some(match self.settings().open_destination {
+            OpenDestination::Browser => Effect::OpenBrowser(original_url),
+            OpenDestination::InApp => Effect::OpenViewer {
+                address: row.address.clone(),
+                original_url,
+            },
+        })
     }
 
     fn next_id(&mut self) -> u64 {
