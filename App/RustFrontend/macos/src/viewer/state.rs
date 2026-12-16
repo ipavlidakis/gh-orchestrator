@@ -918,3 +918,6 @@ fn contains_lines(patch: &str, target: Lines) -> bool {
         })
         .any(|range| range.contains(&target.first) && range.contains(&target.last))
 }
+
+#[cfg(all(test, feature = "render-fixture"))]
+mod tests;

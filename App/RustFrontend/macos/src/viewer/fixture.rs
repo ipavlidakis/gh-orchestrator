@@ -13,6 +13,17 @@ pub(in crate::viewer) fn record(kind: &str, value: &str) {
 }
 
 pub(crate) fn command(line: &str, cx: &mut App) -> bool {
+    if line == "viewer-preference-in-app" {
+        crate::dispatch(
+            gh_rust_frontend::frontend::Event::ChangeSettings(
+                gh_rust_frontend::settings::SettingsChange::OpenDestination(
+                    gh_rust_frontend::settings::OpenDestination::InApp,
+                ),
+            ),
+            cx,
+        );
+        return true;
+    }
     if let Some(url) = line.strip_prefix("viewer-open ") {
         route(url, cx);
         return true;

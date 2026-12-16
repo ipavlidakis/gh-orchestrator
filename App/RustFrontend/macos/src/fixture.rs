@@ -245,6 +245,9 @@ fn capture_window(window: &Window, path: PathBuf) {
 pub fn apply(effect: &Effect, cx: &mut App) -> bool {
     match effect {
         Effect::WatchDashboard { scope, .. } => {
+            if std::env::var_os("GHO_FRONTEND_VIEWER_ONLY").is_some() {
+                return true;
+            }
             let scope = *scope;
             cx.defer(move |cx| {
                 dispatch(

@@ -150,7 +150,12 @@ fn open(link: Link, cx: &mut App) {
     let pending = cx.open_window(options, move |window, cx| {
         native::install(window, id);
         cx.new(|cx| {
-            let viewer = Viewer::new(id, State::new(link), cx.focus_handle(), cx.focus_handle());
+            let viewer = Viewer::new(
+                id,
+                State::new(link),
+                cx.focus_handle(),
+                cx.focus_handle().tab_stop(true),
+            );
             viewer.install_focus(window, cx);
             viewer
         })
