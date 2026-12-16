@@ -3,6 +3,13 @@ import Foundation
 /// Holds one consumer's checkpoint across physical reconnects. Call `synchronize` to establish a
 /// baseline, then use `wait: true` to receive new state without a GitHub read or a busy poll.
 actor BackendXPCSubscriptionClient {
+    struct State: Codable, Sendable {
+        let checkpoint: BackendXPCCursor
+        let snapshot: BackendXPCSnapshot?
+        let notifications: [BackendXPCNotification]
+        let changed: Bool
+    }
+
     private let client: BackendXPCClient
     private let ready: @Sendable () async throws -> BackendXPCPeer
     private var replay: BackendXPCReplay
@@ -22,12 +29,33 @@ actor BackendXPCSubscriptionClient {
     var snapshot: BackendXPCSnapshot? { replay.snapshot }
     var checkpoint: BackendXPCCursor? { replay.cursor }
 
+    func synchronizeState(wait: Bool, on peer: BackendXPCPeer) async throws -> State {
+        let (outcome, checkpoint, snapshot) = try await synchronize(wait: wait, on: peer)
+        switch outcome {
+        case .kept: return State(checkpoint: checkpoint, snapshot: snapshot, notifications: [], changed: false)
+        case .changed(let notifications):
+            return State(checkpoint: checkpoint, snapshot: snapshot, notifications: notifications, changed: true)
+        case .resyncRequired: throw BackendXPCFailure.invalidMessage
+        }
+    }
+
     func synchronize(wait: Bool = false) async throws -> BackendXPCReplay.Applied {
+        try await synchronize(wait: wait, on: nil).0
+    }
+
+    private func synchronize(
+        wait: Bool, on pinnedPeer: BackendXPCPeer?
+    ) async throws -> (BackendXPCReplay.Applied, BackendXPCCursor, BackendXPCSnapshot?) {
         guard !closed else { throw BackendXPCFailure.cancelled }
         guard !busy else { throw BackendXPCFailure.alreadySubmitted }
         busy = true
         defer { busy = false }
-        let peer = try await ready()
+        let peer: BackendXPCPeer
+        if let pinnedPeer {
+            peer = pinnedPeer
+        } else {
+            peer = try await ready()
+        }
         guard !closed else { throw BackendXPCFailure.cancelled }
         let delivery: BackendXPCDelivery
 #if BACKEND_NATIVE_PROBE
@@ -54,6 +82,7 @@ actor BackendXPCSubscriptionClient {
         guard outcome != .resyncRequired, let cursor = candidate.cursor else { throw BackendXPCFailure.invalidMessage }
         try await client.observe(cursor, from: peer)
         guard !closed else { throw BackendXPCFailure.cancelled }
+        try Task.checkCancellation()
 #if BACKEND_NATIVE_PROBE
         let retainedDashboard = previousPeer?.incarnation == peer.incarnation
             && previousPeer?.connectionID != peer.connectionID
@@ -65,7 +94,7 @@ actor BackendXPCSubscriptionClient {
             BackendNativeProbeEvents.dashboardResubscribed(feed: ObjectIdentifier(self), peer: peer, checkpoint: cursor)
         }
 #endif
-        return outcome
+        return (outcome, cursor, candidate.snapshot)
     }
 
     private func next(_ id: UUID, after: BackendXPCCursor?, wait: Bool, peer: BackendXPCPeer) async throws -> BackendXPCDelivery {

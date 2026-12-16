@@ -1,6 +1,18 @@
 import Foundation
 import GitHubCore
 
+extension BackendXPCDashboardRow.Checks {
+    var rollup: CheckRollupState {
+        switch self {
+        case .missing: .none
+        case .withheld: .unavailable
+        case .pending: .pending
+        case .successful: .passing
+        case .failed: .failing
+        }
+    }
+}
+
 struct BackendXPCDashboardQueryLimits: Codable, Equatable, Sendable {
     let searchResultLimit: Int
     let reviewThreadLimit: Int

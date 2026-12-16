@@ -3,6 +3,7 @@ import Foundation
 
 /// Connects lazily. Feature calls are never automatically repeated after connection loss.
 actor BackendXPCClient {
+    struct MissingRequiredCapabilities: Error {}
     typealias Factory = @Sendable (_ connectionID: UUID, _ onLoss: @escaping @Sendable () -> Void) throws -> any BackendXPCChannel
 
     private struct Verified: Sendable {
@@ -20,6 +21,7 @@ actor BackendXPCClient {
     private let versions: BackendXPCVersionRange
     private let capabilities: Set<BackendXPCCapability>
     private let requiredCapabilities: Set<BackendXPCCapability>
+    private let distinguishMissingCapabilities: Bool
     private var connection: Connection?
     private var observedGeneration: (incarnation: UUID, value: BackendXPCGeneration)?
     private var stopped = false
@@ -28,12 +30,14 @@ actor BackendXPCClient {
         versions: BackendXPCVersionRange = .current,
         capabilities: Set<BackendXPCCapability> = BackendXPCCapability.ordinary,
         requiredCapabilities: Set<BackendXPCCapability> = [],
+        distinguishMissingCapabilities: Bool = false,
         factory: @escaping Factory
     ) {
         self.factory = factory
         self.versions = versions
         self.capabilities = capabilities.union(requiredCapabilities)
         self.requiredCapabilities = requiredCapabilities
+        self.distinguishMissingCapabilities = distinguishMissingCapabilities
     }
 
     deinit { connection?.channel.invalidate() }
@@ -67,7 +71,7 @@ actor BackendXPCClient {
                 nonce: UUID(), versions: versions, capabilities: capabilities.map(\.rawValue).sorted(),
                 publicKey: privateKey.publicKey.rawRepresentation
             )
-            let verification = Task { [requiredCapabilities] in
+            let verification = Task { [requiredCapabilities, distinguishMissingCapabilities] in
                 let encoded = try BackendXPCCodec.encode(hello, limit: BackendXPCCodec.maximumHelloBytes)
 #if BACKEND_NATIVE_PROBE
                 BackendNativeProbeEvents.ipc("appToService", "hello", encoded.count)
@@ -85,7 +89,10 @@ actor BackendXPCClient {
                 guard Set(reply.capabilities).isSubset(of: hello.capabilities), let publicKey = reply.publicKey else {
                     throw BackendXPCFailure.invalidMessage
                 }
-                guard requiredCapabilities.isSubset(of: enabled) else { throw BackendXPCFailure.unavailable }
+                guard requiredCapabilities.isSubset(of: enabled) else {
+                    if distinguishMissingCapabilities { throw MissingRequiredCapabilities() }
+                    throw BackendXPCFailure.unavailable
+                }
                 return Verified(peer: BackendXPCPeer(
                     connectionID: id, incarnation: reply.incarnation, version: version, capabilities: enabled
                 ), seal: try BackendXPCSeal(
