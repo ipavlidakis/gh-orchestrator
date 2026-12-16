@@ -77,8 +77,9 @@ struct RustAdmissionTests {
             let privateSession = XPCVerifiedSessionConnection(
                 id: peer.connectionID, verifiedConnection: channel.physicalConnection, isCurrent: { channel.isCurrent }
             )
-            await #expect(throws: XPCSessionControlError.rejected) { try await privateSession.prepare() }
             await #expect(throws: BackendXPCFailure.unavailable) { try await client.send(.cancel(UUID()), on: peer) }
+            // The private client deliberately invalidates this channel on a failed offer.
+            await #expect(throws: XPCSessionControlError.rejected) { try await privateSession.prepare() }
             await client.shutdown()
         }
         let obsolete = client(identity, offering: required, versions: .init(minimum: 1, maximum: 1))
