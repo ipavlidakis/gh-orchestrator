@@ -1,0 +1,397 @@
+#import <AppKit/AppKit.h>
+#import <WebKit/WebKit.h>
+#import <time.h>
+#import "ProofPlatform.h"
+
+static ProofAction applicationAction;
+static NSStatusItem *statusItem;
+static __weak NSWindow *dashboard;
+static __weak NSWindow *settings;
+static __weak NSWindow *viewer;
+static id localMonitor;
+static id globalMonitor;
+static id appearanceObserver;
+static NSMutableArray *windowObservers;
+static bool savedDock;
+static bool dockRefreshQueued;
+
+void proof_log(const char *event) {
+    fprintf(stderr, "%llu %s\n", clock_gettime_nsec_np(CLOCK_UPTIME_RAW), event);
+}
+
+static void sendAction(int action) {
+    if (applicationAction) applicationAction(action, 0, 0, 0, 0, 0, 0);
+}
+
+static bool showing(NSWindow *window) {
+    return window.isVisible && !window.isMiniaturized;
+}
+
+static void refreshDock(void) {
+    dockRefreshQueued = false;
+    bool visible = savedDock || showing(settings) || showing(viewer);
+    NSApplicationActivationPolicy policy = visible ? NSApplicationActivationPolicyRegular : NSApplicationActivationPolicyAccessory;
+    if (NSApp.activationPolicy != policy) {
+        [NSApp setActivationPolicy:policy];
+        proof_log(visible ? "dock-show" : "dock-hide");
+    }
+}
+
+static void scheduleDockRefresh(void) {
+    if (dockRefreshQueued) return;
+    dockRefreshQueued = true;
+    dispatch_async(dispatch_get_main_queue(), ^{ refreshDock(); });
+}
+
+void proof_sync_dock(bool saved) {
+    savedDock = saved;
+    scheduleDockRefresh();
+}
+
+@interface ProofStatusTarget : NSObject
+@end
+@implementation ProofStatusTarget
+- (void)clicked:(id)sender {
+    proof_log("status-click");
+    sendAction(ProofStatus);
+}
+@end
+static ProofStatusTarget *statusTarget;
+
+void proof_install_status_item(ProofAction action) {
+    NSCAssert(NSThread.isMainThread, @"AppKit is main-thread only");
+    NSApplication *app = NSApplication.sharedApplication;
+    applicationAction = action;
+    windowObservers = [NSMutableArray array];
+    statusItem = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
+    statusTarget = [ProofStatusTarget new];
+    NSStatusBarButton *button = statusItem.button;
+    button.target = statusTarget;
+    button.action = @selector(clicked:);
+    button.image = [NSImage imageWithSystemSymbolName:@"arrow.triangle.branch"
+                             accessibilityDescription:@"GHOrchestrator toolkit fixture"];
+    button.image.template = YES;
+    [button setAccessibilityIdentifier:@"gho-toolkit-fixture-status"];
+    [button setAccessibilityLabel:@"GHOrchestrator toolkit fixture"];
+    NSWorkspace *workspace = NSWorkspace.sharedWorkspace;
+    appearanceObserver = [workspace.notificationCenter
+        addObserverForName:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil
+        queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) { sendAction(ProofAppearance); }];
+
+    NSEventMask click = NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown;
+    globalMonitor = [NSEvent addGlobalMonitorForEventsMatchingMask:click handler:^(NSEvent *event) {
+        if (showing(dashboard)) sendAction(ProofDismiss);
+    }];
+    localMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:click | NSEventMaskKeyDown handler:^NSEvent *(NSEvent *event) {
+        if (event.type == NSEventTypeKeyDown) {
+            NSEventModifierFlags modifiers = event.modifierFlags & (NSEventModifierFlagCommand |
+                NSEventModifierFlagControl | NSEventModifierFlagOption | NSEventModifierFlagShift);
+            if (modifiers == NSEventModifierFlagCommand && [event.charactersIgnoringModifiers isEqualToString:@","]) {
+                sendAction(ProofSettings);
+                return nil;
+            }
+            if (event.keyCode == 53 && showing(dashboard) && (event.window == dashboard || app.keyWindow == dashboard)) {
+                sendAction(ProofDismiss);
+                return nil;
+            }
+        } else if (showing(dashboard) && event.window != dashboard && event.window != statusItem.button.window) {
+            sendAction(ProofDismiss);
+        }
+        return event;
+    }];
+    proof_log("status-installed");
+    if (getenv("GHO_PROOF_DRIVER")) {
+        // Driver commands only affect this fixture process. Never drive global input here.
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+            char command[32];
+            while (fgets(command, sizeof(command), stdin)) {
+                int event = 0;
+                if (strcmp(command, "open\n") == 0) event = ProofDriveOpen;
+                if (strcmp(command, "conversation\n") == 0) event = ProofDriveConversation;
+                if (strcmp(command, "review\n") == 0) event = ProofDriveReview;
+                if (strcmp(command, "replace\n") == 0) event = ProofDriveReplace;
+                if (strcmp(command, "capture\n") == 0) event = ProofDriveCapture;
+                if (strcmp(command, "settings\n") == 0) event = ProofSettings;
+                if (strcmp(command, "status\n") == 0) {
+                    dispatch_async(dispatch_get_main_queue(), ^{ [statusItem.button performClick:nil]; });
+                }
+                if (strcmp(command, "dismiss\n") == 0) event = ProofDismiss;
+                if (strcmp(command, "files\n") == 0) event = ProofDriveFiles;
+                if (strcmp(command, "close\n") == 0) event = ProofDriveClose;
+                if (strcmp(command, "quit\n") == 0) event = ProofDriveQuit;
+                if (event) dispatch_async(dispatch_get_main_queue(), ^{
+                    if (event == ProofDriveOpen) proof_log("dashboard-requested");
+                    sendAction(event);
+                });
+                if (event == ProofDriveQuit) break;
+            }
+        });
+    }
+}
+
+void proof_remove_status_item(void) {
+    applicationAction = NULL;
+    if (localMonitor) [NSEvent removeMonitor:localMonitor];
+    if (globalMonitor) [NSEvent removeMonitor:globalMonitor];
+    if (appearanceObserver) [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:appearanceObserver];
+    for (id observer in windowObservers) [NSNotificationCenter.defaultCenter removeObserver:observer];
+    [windowObservers removeAllObjects];
+    if (statusItem) [NSStatusBar.systemStatusBar removeStatusItem:statusItem];
+    statusItem = nil;
+}
+
+ProofAnchor proof_dashboard_anchor(double width, double height) {
+    NSStatusBarButton *button = statusItem.button;
+    NSWindow *owner = button.window;
+    NSScreen *screen = owner.screen;
+    NSScreen *primary = NSScreen.screens.firstObject;
+    if (!screen || !primary) return (ProofAnchor){0, 0, false};
+    NSRect buttonRect = [owner convertRectToScreen:[button convertRect:button.bounds toView:nil]];
+    NSRect work = screen.visibleFrame;
+    double x = MIN(MAX(NSMidX(buttonRect) - width / 2, NSMinX(work)), MAX(NSMinX(work), NSMaxX(work) - width));
+    double top = MAX(MIN(NSMinY(buttonRect) - 4, NSMaxY(work)), NSMinY(work) + height);
+    fprintf(stderr, "%llu anchor button=(%.1f,%.1f,%.1f,%.1f) panel=(%.1f,%.1f) scale=%.2f\n",
+            clock_gettime_nsec_np(CLOCK_UPTIME_RAW), NSMinX(buttonRect), NSMinY(buttonRect),
+            NSWidth(buttonRect), NSHeight(buttonRect), x, top, screen.backingScaleFactor);
+    return (ProofAnchor){x - NSMinX(primary.frame), NSMaxY(primary.frame) - top, true};
+}
+
+void proof_watch_window(void *view, int role) {
+    NSWindow *window = [(__bridge NSView *)view window];
+    if (!window) return;
+    switch (role) {
+        case ProofDashboard: dashboard = window; break;
+        case ProofPreferences: settings = window; break;
+        case ProofViewer: viewer = window; break;
+    }
+    fprintf(stderr, "%llu fixture-window role=%d id=%ld\n",
+            clock_gettime_nsec_np(CLOCK_UPTIME_RAW), role, (long)window.windowNumber);
+    for (NSNotificationName name in @[NSWindowDidChangeOcclusionStateNotification,
+         NSWindowDidBecomeKeyNotification, NSWindowDidResignKeyNotification,
+         NSWindowDidMiniaturizeNotification, NSWindowDidDeminiaturizeNotification,
+         NSWindowWillCloseNotification]) {
+        id observer = [NSNotificationCenter.defaultCenter addObserverForName:name object:window
+            queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+                NSWindow *observed = note.object;
+                if (role == ProofDashboard && [note.name isEqualToString:NSWindowDidBecomeKeyNotification]) {
+                    NSRect frame = observed.frame;
+                    fprintf(stderr, "%llu dashboard-key frame=(%.1f,%.1f,%.1f,%.1f) scale=%.2f active=%d\n",
+                            clock_gettime_nsec_np(CLOCK_UPTIME_RAW), NSMinX(frame), NSMinY(frame),
+                            NSWidth(frame), NSHeight(frame), observed.backingScaleFactor, NSApp.isActive);
+                }
+                scheduleDockRefresh();
+            }];
+        [windowObservers addObject:observer];
+    }
+    scheduleDockRefresh();
+}
+
+bool proof_dark(void) {
+    return [[NSApp.effectiveAppearance bestMatchFromAppearancesWithNames:
+        @[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]] isEqualToString:NSAppearanceNameDarkAqua];
+}
+
+bool proof_reduce_transparency(void) {
+    return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency;
+}
+
+@interface ProofDocument : NSObject <WKNavigationDelegate, WKScriptMessageHandler>
+@property(nonatomic) WKWebView *web;
+@property(nonatomic) WKNavigation *initialNavigation;
+@property(nonatomic) int kind;
+@property(nonatomic) uint64_t revision;
+@property(nonatomic) ProofAction action;
+@property(nonatomic) bool ready;
+@property(nonatomic) bool initialAllowed;
+@property(nonatomic) bool valid;
+- (void)emit:(int)event start:(int)start end:(int)end first:(int)first last:(int)last;
+- (void)invalidate;
+@end
+
+static const char *handlerNames[] = {"proofDocument", "prDiff"};
+
+@implementation ProofDocument
+- (void)emit:(int)event start:(int)start end:(int)end first:(int)first last:(int)last {
+    if (self.valid && self.action) self.action(event, self.kind, self.revision, start, end, first, last);
+}
+
+- (void)invalidate {
+    if (!self.valid) return;
+    self.valid = false;
+    self.web.navigationDelegate = nil;
+    [self.web stopLoading];
+    for (size_t i = 0; i < sizeof(handlerNames) / sizeof(*handlerNames); i++) {
+        [self.web.configuration.userContentController removeScriptMessageHandlerForName:@(handlerNames[i])];
+    }
+    [self.web removeFromSuperview];
+    self.web = nil;
+    self.initialNavigation = nil;
+    proof_log("document-detached");
+}
+
+- (void)webView:(WKWebView *)web decidePolicyForNavigationAction:(WKNavigationAction *)action
+    decisionHandler:(void (^)(WKNavigationActionPolicy))decision {
+    BOOL initial = self.valid && !self.initialAllowed && web == self.web &&
+        action.targetFrame.isMainFrame && action.navigationType == WKNavigationTypeOther &&
+        [action.request.URL.absoluteString isEqualToString:@"about:blank"];
+    if (initial) self.initialAllowed = true;
+    else proof_log("navigation-cancelled");
+    decision(initial ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
+}
+
+- (void)webView:(WKWebView *)web didFinishNavigation:(WKNavigation *)navigation {
+    if (!self.valid || web != self.web || navigation != self.initialNavigation) return;
+    self.ready = true;
+    if (self.kind != ProofFiles) return;
+
+    NSURL *patchURL = [NSBundle.mainBundle URLForResource:@"Change" withExtension:@"patch"];
+    NSString *patch = patchURL ? [NSString stringWithContentsOfURL:patchURL encoding:NSUTF8StringEncoding error:NULL] : nil;
+    if (!patch) {
+        [self emit:ProofDocumentError start:0 end:0 first:0 last:0];
+        return;
+    }
+    NSDictionary *arguments = @{@"files": @[@{@"path": @"fixture.txt", @"changeType": @"MODIFIED", @"additions": @3, @"deletions": @2}],
+        @"patches": @[@{@"filename": @"fixture.txt", @"patch": patch, @"sha": @"fixture-blob"}],
+        @"state": @{@"collapsed": @[], @"selectedPath": @"fixture.txt", @"navigationRevision": @1, @"focus": @NO},
+        @"options": @{@"style": @"unified", @"wraps": @NO, @"dark": @(proof_dark())}};
+    __weak ProofDocument *weakDocument = self;
+    [web callAsyncJavaScript:@"prDiff.setFiles(files, patches, true); prDiff.configure(['fixture.txt'], state, options); proofFirstUsefulDiff();"
+        arguments:arguments inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:^(id value, NSError *error) {
+            if (error) [weakDocument emit:ProofDocumentError start:0 end:0 first:0 last:0];
+        }];
+}
+
+- (void)webView:(WKWebView *)web didFailNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+    if (web == self.web && navigation == self.initialNavigation)
+        [self emit:ProofDocumentError start:0 end:0 first:0 last:0];
+}
+
+- (void)webView:(WKWebView *)web didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+    [self webView:web didFailNavigation:navigation withError:error];
+}
+
+- (void)webViewWebContentProcessDidTerminate:(WKWebView *)web {
+    if (web == self.web) [self emit:ProofDocumentError start:0 end:0 first:0 last:0];
+}
+
+static int readSide(id side) {
+    if ([side isEqual:@"deletions"]) return 1;
+    if ([side isEqual:@"additions"]) return 2;
+    return 0;
+}
+
+- (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message {
+    if (!self.valid || !self.ready || !message.frameInfo.isMainFrame || message.webView != self.web ||
+        ![message.body isKindOfClass:NSDictionary.class]) return;
+    NSDictionary *body = message.body;
+    NSString *kind = body[@"kind"];
+    if ([message.name isEqualToString:@"proofDocument"]) {
+        int event = 0;
+        if ([kind isEqual:@"reply"] && self.kind == ProofConversation) event = ProofReply;
+        if ([kind isEqual:@"useful-diff"] && self.kind == ProofFiles) event = ProofUsefulDiff;
+        if ([kind isEqual:@"diff-timeout"] && self.kind == ProofFiles) event = ProofDocumentError;
+        if (event) [self emit:event start:0 end:0 first:0 last:0];
+        return;
+    }
+    if (self.kind != ProofFiles || ![message.name isEqualToString:@"prDiff"]) return;
+    if ([kind isEqual:@"clear-selection"]) [self emit:ProofClearSelection start:0 end:0 first:0 last:0];
+    if ([kind isEqual:@"error"] || [kind isEqual:@"file-error"])
+        [self emit:ProofDocumentError start:0 end:0 first:0 last:0];
+    if ([kind isEqual:@"selection"] && [body[@"path"] isEqual:@"fixture.txt"] &&
+        [body[@"start"] isKindOfClass:NSNumber.class] && [body[@"end"] isKindOfClass:NSNumber.class]) {
+        int first = readSide(body[@"side"]);
+        int last = body[@"endSide"] ? readSide(body[@"endSide"]) : first;
+        [self emit:ProofSelection start:[body[@"start"] intValue] end:[body[@"end"] intValue] first:first last:last];
+    }
+}
+@end
+
+void *proof_make_document(int kind, uint64_t revision, ProofAction action) {
+    NSCAssert(NSThread.isMainThread, @"WebKit is main-thread only");
+    ProofDocument *document = [ProofDocument new];
+    document.kind = kind;
+    document.revision = revision;
+    document.action = action;
+    document.valid = true;
+
+    WKWebViewConfiguration *config = [WKWebViewConfiguration new];
+    config.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
+    [config.userContentController addScriptMessageHandler:document name:@"proofDocument"];
+    if (kind == ProofFiles) [config.userContentController addScriptMessageHandler:document name:@"prDiff"];
+    WKWebView *web = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:config];
+    document.web = web;
+    web.navigationDelegate = document;
+    [web setAccessibilityLabel:kind == ProofConversation ? @"Pull request conversation" : @"Pull request file diffs"];
+    web.underPageBackgroundColor = NSColor.textBackgroundColor;
+
+    NSString *name = kind == ProofConversation ? @"Conversation" : @"PRDiff";
+    NSURL *htmlURL = [NSBundle.mainBundle URLForResource:name withExtension:@"html"];
+    NSString *html = htmlURL ? [NSString stringWithContentsOfURL:htmlURL encoding:NSUTF8StringEncoding error:NULL] : nil;
+    NSString *nonce = NSUUID.UUID.UUIDString;
+    if (html && kind == ProofFiles) {
+        NSURL *rendererURL = [NSBundle.mainBundle URLForResource:@"PRDiff" withExtension:@"js"];
+        NSURL *probeURL = [NSBundle.mainBundle URLForResource:@"PierreProbe" withExtension:@"js"];
+        NSString *renderer = rendererURL ? [NSString stringWithContentsOfURL:rendererURL encoding:NSUTF8StringEncoding error:NULL] : nil;
+        NSString *probe = probeURL ? [NSString stringWithContentsOfURL:probeURL encoding:NSUTF8StringEncoding error:NULL] : nil;
+        html = renderer && probe ? [html stringByReplacingOccurrencesOfString:@"__SCRIPT__"
+            withString:[@[renderer, probe] componentsJoinedByString:@"\n"]] : nil;
+    }
+    if (html) {
+        html = [html stringByReplacingOccurrencesOfString:@"__NONCE__" withString:nonce];
+        document.initialNavigation = [web loadHTMLString:html baseURL:nil];
+    } else {
+        dispatch_async(dispatch_get_main_queue(), ^{ [document emit:ProofDocumentError start:0 end:0 first:0 last:0]; });
+    }
+    proof_log(kind == ProofFiles ? "files-document-created" : "conversation-document-created");
+    return (__bridge_retained void *)document;
+}
+
+void *proof_document_view(void *handle) {
+    return (__bridge void *)((__bridge ProofDocument *)handle).web;
+}
+
+void proof_attach_document(void *handle, void *parent) {
+    WKWebView *web = ((__bridge ProofDocument *)handle).web;
+    NSView *host = (__bridge NSView *)parent;
+    web.frame = host.bounds;
+    web.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    [host addSubview:web];
+}
+
+void proof_hold_document_callback(void *handle) {
+    ProofDocument *document = (__bridge ProofDocument *)handle;
+    uint64_t revision = document.revision;
+    int kind = document.kind;
+    ProofAction action = document.action;
+    // Leave one WebKit completion pending. Its immutable old revision survives invalidation.
+    [document.web callAsyncJavaScript:@"await new Promise(resolve => setTimeout(resolve, 750)); return true;"
+        arguments:@{} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:^(id value, NSError *error) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 750 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+                proof_log("held-document-completion");
+                if (action) action(ProofDeferred, kind, revision, 0, 0, 0, 0);
+            });
+        }];
+}
+
+void proof_release_document(void *handle) {
+    ProofDocument *document = CFBridgingRelease(handle);
+    [document invalidate];
+}
+
+void proof_capture_document(void *handle) {
+    ProofDocument *document = (__bridge ProofDocument *)handle;
+    const char *path = getenv("GHO_PROOF_SHOTS");
+    if (!path || !document.web.window) return;
+    NSString *directory = @(path);
+    NSString *filename = document.kind == ProofFiles ? @"pierre-document.png" : @"conversation-document.png";
+    [document.web takeSnapshotWithConfiguration:nil completionHandler:^(NSImage *image, NSError *error) {
+        NSData *tiff = image.TIFFRepresentation;
+        NSBitmapImageRep *bitmap = tiff ? [NSBitmapImageRep imageRepWithData:tiff] : nil;
+        NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+        if ([png writeToFile:[directory stringByAppendingPathComponent:filename] atomically:YES]) {
+            proof_log("captured-webkit-document");
+        } else {
+            proof_log("webkit-capture-failed");
+        }
+    }];
+}

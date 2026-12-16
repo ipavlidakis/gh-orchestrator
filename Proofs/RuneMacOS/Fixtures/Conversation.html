@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-__NONCE__'; style-src 'unsafe-inline'; connect-src 'none'; img-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="color-scheme" content="light dark">
+<style>
+body { margin: 14px; color: CanvasText; background: Canvas; font: 13px -apple-system, system-ui; }
+h1 { font-size: 15px; margin: 0 0 8px; }
+article { border: 1px solid GrayText; border-radius: 8px; padding: 10px; }
+p { margin: 6px 0 12px; }
+:focus-visible { outline: 2px solid Highlight; outline-offset: 3px; }
+</style></head>
+<body><main aria-label="Pull request conversation">
+<h1>Add a fixture line</h1>
+<article aria-label="Fixture review">
+<strong>Fixture reviewer</strong>
+<p>Keep the old and new lines available for review.</p>
+<button type="button" id="reply">Reply to fixture review</button>
+</article>
+</main>
+<script nonce="__NONCE__">
+document.getElementById('reply').addEventListener('click', () =>
+    window.webkit.messageHandlers.proofDocument.postMessage({kind: 'reply'}));
+</script></body></html>
