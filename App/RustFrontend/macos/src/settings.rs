@@ -31,6 +31,11 @@ impl Settings {
         focus_first(&self.focus, window, cx);
     }
 
+    pub fn show_general(&mut self, cx: &mut Context<Self>) {
+        self.pane = Pane::General;
+        cx.notify();
+    }
+
     fn sidebar(&self, p: Palette, cx: &Context<Self>) -> Div {
         column()
             .w(px(212.))
@@ -291,7 +296,13 @@ impl gpui::Render for Settings {
                     ))
                 },
             )
-            .when(general, |page| page.child(Self::general(shell, p)))
+            .when(general, |page| {
+                page.child(Self::general(shell, p))
+                    .child(crate::updater::settings_panel(
+                        cx.global::<crate::updater::Updates>(),
+                        p,
+                    ))
+            })
             .when(self.pane == Pane::Account, |page| {
                 page.child(
                     group("Account", p)
@@ -320,14 +331,14 @@ fn separator(p: Palette) -> Div {
     div().h(px(1.)).bg(p.border)
 }
 
-fn group(title: &str, p: Palette) -> Div {
+pub(crate) fn group(title: &str, p: Palette) -> Div {
     column()
         .gap_2()
         .child(label(title.to_uppercase(), 12., p.secondary).font_weight(FontWeight::SEMIBOLD))
         .child(div().h(px(1.)).bg(p.border))
 }
 
-fn setting_row(title: &str, subtitle: &str, p: Palette) -> Div {
+pub(crate) fn setting_row(title: &str, subtitle: &str, p: Palette) -> Div {
     let title: SharedString = title.to_owned().into();
     let subtitle: SharedString = subtitle.to_owned().into();
     row()

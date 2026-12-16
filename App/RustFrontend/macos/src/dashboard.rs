@@ -230,6 +230,14 @@ impl Dashboard {
                         retry(cx);
                     })
                 })
+                .when(crate::updater::has_update(cx), |menu| {
+                    menu.child(control(
+                        "update",
+                        "Update…",
+                        p,
+                        crate::updater::open_settings,
+                    ))
+                })
                 .child(control("settings", "Settings…", p, |cx| {
                     dispatch(Event::OpenSettings, cx)
                 }))

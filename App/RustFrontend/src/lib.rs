@@ -6,4 +6,5 @@ pub mod checks;
 pub mod dashboard;
 pub mod frontend;
 pub mod settings;
+pub mod updater;
 pub mod viewer;
