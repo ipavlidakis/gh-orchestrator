@@ -67,6 +67,8 @@ fn button<S: 'static>(
     row()
         .key(key)
         .role("button")
+        .focusable(true)
+        .press_on_return()
         .tab_always(true)
         .on_focus_change_any(move |focused, _| {
             if focused && std::env::var_os("GHO_PROOF_DRIVER").is_some() {
