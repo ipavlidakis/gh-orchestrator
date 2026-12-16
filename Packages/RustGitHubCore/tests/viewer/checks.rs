@@ -48,13 +48,9 @@ fn empty_page(head: &str) -> String {
 // Keep the recorded Swift requests byte-pinned, with the combined verdict field
 // as the only addition to either Rust request.
 fn with_rollup_state(swift_request: &[u8]) -> String {
-    std::str::from_utf8(swift_request).unwrap().replace(
-        r"statusCheckRollup {
-",
-        r"statusCheckRollup {
-  state
-",
-    )
+    std::str::from_utf8(swift_request)
+        .unwrap()
+        .replace(r"statusCheckRollup {\n", r"statusCheckRollup {\n  state\n")
 }
 
 #[test]

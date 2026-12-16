@@ -481,6 +481,30 @@ fn checks_revalidate_both_rest_inputs_and_confirm_head_before_publication() {
 }
 
 #[test]
+fn dashboard_coverage_requires_totals_for_both_rest_collections() {
+    let corpus = Corpus::new();
+    for (count, complete) in [(Some(1), true), (Some(2), false), (None, false)] {
+        let mut fixture = Fixture::new();
+        let row = fixture.list(&corpus, REVIEW);
+        let head = &row.reference.as_ref().unwrap().head;
+        fixture.start(&row, DetailRead::Checks { verdict: row.checks, context_limit: 1 }).unwrap();
+        assert!(fixture.reply(0, 200, br#"{"total_count":0,"check_runs":[]}"#).is_empty());
+        let count = count.map_or(String::new(), |n| format!(r#""total_count":{n},"#));
+        let statuses = format!(
+            r#"{{{count}"sha":"{head}","statuses":[{{"context":"External CI","state":"failure"}}]}}"#
+        );
+        assert!(fixture.reply(1, 200, statuses.as_bytes()).is_empty());
+        let confirm = format!(r#"{{"data":{{"repository":{{"pullRequest":{{"headRefOid":"{head}"}}}}}}}}"#);
+        let terminal = fixture.reply(2, 200, confirm.as_bytes());
+        let Ok(DetailResult::Checks(details)) = &terminal[0].result else {
+            panic!("expected displayable external checks");
+        };
+        assert_eq!(details.is_complete, complete);
+        assert_eq!(details.external_checks[0].name, "External CI");
+    }
+}
+
+#[test]
 fn permissions_use_bounded_fallback_but_a_learned_throttle_sends_no_http() {
     let corpus = Corpus::new();
     let mut fixture = Fixture::new();
