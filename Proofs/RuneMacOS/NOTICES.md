@@ -8,7 +8,7 @@ Rune defaults are disabled. The fixture enables `accessibility`, `embedded-sans`
 - The objc2 source notice was identical at the resolved framework revision [7b1abfd750a2cacaea71d6a56ecfb83cb7de560b](https://github.com/madsmtm/objc2/blob/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md), the objc2 revision [d7d2fa23ceaa5e6096c923b081040e5d81b3b9df](https://github.com/madsmtm/objc2/blob/d7d2fa23ceaa5e6096c923b081040e5d81b3b9df/LICENSE.md), [block2 b4167b582b2f75f9a1be75495c41b765344fd03c](https://github.com/madsmtm/objc2/blob/b4167b582b2f75f9a1be75495c41b765344fd03c/LICENSE.md), and [objc2-encode 8d214f5477365ffcbcbb7de058c86ed9a518efb7](https://github.com/madsmtm/objc2/blob/8d214f5477365ffcbcbb7de058c86ed9a518efb7/LICENSE.md). The notice describes the SDK-derived bindings. [Taffy 0.15.1 MIT notice](https://github.com/DioxusLabs/taffy/blob/0064bd54cbe38bf1d8bcd6ec6ab0704d45fb048a/LICENSE).
 - The shared fixture uses the checked-in Pierre renderer and ships its complete existing [renderer notice](../../App/Resources/PRDiff-LICENSE.txt). PRDiff.js SHA-256 `cf351315b3323c6cf960ac877b3609e44e4fe6dc585cb929f741928c37ff8523`.
 
-This record identifies enabled proof dependencies for #184. It does not record approval for production adoption. Review the full notices and dependency qualification before distributing production artifacts.
+This publication record identifies the dependencies bundled or enabled for the isolated #180 Rune proof. Production distribution requires its own dependency qualification and complete notices.
 
 ## Active package licenses
 
