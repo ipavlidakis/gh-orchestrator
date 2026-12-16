@@ -1,4 +1,6 @@
-use super::{Object, Value, array, boolean, field, object, string};
+use super::{
+    Object, Repository, Settings, SettingsChange, Value, array, boolean, field, object, string,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 macro_rules! triggers {
@@ -14,7 +16,11 @@ macro_rules! triggers {
             }
 
             fn encode(self) -> Value {
-                Value::String(match self { $(Self::$variant => $value,)+ }.into())
+                Value::String(self.as_str().into())
+            }
+
+            pub fn as_str(self) -> &'static str {
+                match self { $(Self::$variant => $value,)+ }
             }
         }
     };
@@ -39,6 +45,116 @@ pub struct NotificationRule {
 }
 
 impl NotificationRule {
+    pub fn for_repository(settings: &Settings, repository: &Repository) -> Self {
+        let repository_id = repository.id();
+        settings
+            .notification_rules
+            .iter()
+            .find(|rule| rule.repository_id == repository_id)
+            .cloned()
+            .unwrap_or_else(|| Self {
+                repository_id,
+                enabled: false,
+                triggers: NotificationTrigger::ALL.into(),
+                workflows: Vec::new(),
+                jobs_by_workflow: BTreeMap::new(),
+            })
+    }
+
+    pub fn edit(
+        settings: &Settings,
+        repository: &Repository,
+        edit: impl FnOnce(&mut Self),
+    ) -> Option<SettingsChange> {
+        if !settings
+            .repositories
+            .iter()
+            .any(|saved| saved.id() == repository.id())
+        {
+            return None;
+        }
+        let mut rule = Self::for_repository(settings, repository);
+        edit(&mut rule);
+        rule.normalize();
+        let mut rules = settings.notification_rules.clone();
+        if let Some(saved) = rules
+            .iter_mut()
+            .find(|saved| saved.repository_id == rule.repository_id)
+        {
+            *saved = rule;
+        } else {
+            rules.push(rule);
+        }
+        Some(SettingsChange::NotificationRules(rules))
+    }
+
+    pub fn toggle_workflow(&mut self, workflow: &str) {
+        toggle_name(&mut self.workflows, workflow);
+    }
+
+    pub fn toggle_job(&mut self, workflow: &str, job: &str) {
+        toggle_name(
+            self.jobs_by_workflow
+                .entry(filter_name(workflow))
+                .or_default(),
+            job,
+        );
+    }
+
+    pub fn clear_jobs(&mut self, workflow: &str) {
+        self.jobs_by_workflow.remove(&filter_name(workflow));
+    }
+
+    /// Signals that must seed again, including removals coalesced before a configure.
+    pub fn retired_scopes(
+        previous: &Settings,
+        next: &Settings,
+    ) -> BTreeSet<(String, NotificationTrigger)> {
+        let active: BTreeMap<_, _> = next
+            .notification_rules
+            .iter()
+            .filter(|rule| rule.enabled)
+            .map(|rule| (rule.repository_id.as_str(), rule))
+            .collect();
+        let mut retired = BTreeSet::new();
+        for rule in previous
+            .notification_rules
+            .iter()
+            .filter(|rule| rule.enabled)
+        {
+            for &trigger in &rule.triggers {
+                let retained = active.get(rule.repository_id.as_str()).is_some_and(|next| {
+                    next.triggers.contains(&trigger) && rule.same_filters(next, trigger)
+                });
+                if !retained {
+                    retired.insert((rule.repository_id.clone(), trigger));
+                }
+            }
+        }
+        retired
+    }
+
+    fn same_filters(&self, other: &Self, trigger: NotificationTrigger) -> bool {
+        use NotificationTrigger::*;
+        let same_names = |left: &[String], right: &[String]| {
+            left.len() == right.len() && left.iter().all(|name| right.contains(name))
+        };
+        match trigger {
+            WorkflowRunCompleted => same_names(&self.workflows, &other.workflows),
+            WorkflowJobCompleted => {
+                same_names(&self.workflows, &other.workflows)
+                    && self.jobs_by_workflow.len() == other.jobs_by_workflow.len()
+                    && self.jobs_by_workflow.iter().all(|(workflow, jobs)| {
+                        other
+                            .jobs_by_workflow
+                            .get(workflow)
+                            .is_some_and(|other| same_names(jobs, other))
+                    })
+            }
+            _ => true,
+        }
+    }
+
     pub(super) fn decode(value: &Value) -> Option<Self> {
         let fields = object(value)?;
         Some(Self {
@@ -133,7 +249,81 @@ fn normalized_names(values: Vec<String>) -> Vec<String> {
     let mut seen = BTreeSet::new();
     values
         .into_iter()
-        .map(|value| value.trim().to_lowercase())
+        .map(|value| filter_name(&value))
         .filter(|value| !value.is_empty() && seen.insert(value.clone()))
         .collect()
+}
+
+fn filter_name(name: &str) -> String {
+    name.trim().to_lowercase()
+}
+
+fn toggle_name(names: &mut Vec<String>, name: &str) {
+    let name = filter_name(name);
+    if let Some(index) = names.iter().position(|saved| *saved == name) {
+        names.remove(index);
+    } else if !name.is_empty() {
+        names.push(name);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::SettingsDocument;
+
+    #[test]
+    fn edits_keep_stock_defaults_and_normalize_each_workflows_jobs() {
+        let repository = Repository::parse("Fixture/Project").unwrap();
+        let mut document = SettingsDocument::new();
+        assert!(NotificationRule::edit(document.settings(), &repository, |_| {}).is_none());
+        document.apply(SettingsChange::Repositories(vec![repository.clone()]));
+        let edit = NotificationRule::edit(document.settings(), &repository, |rule| {
+            assert_eq!(rule.triggers, NotificationTrigger::ALL.into());
+            rule.enabled = true;
+            rule.toggle_workflow("   Build  ");
+            rule.toggle_job("Build", " Test ");
+            rule.toggle_job(" Deploy ", " Upload ");
+            rule.toggle_job(" DEPLOY", "UPload");
+        })
+        .unwrap();
+        document.apply(edit);
+        let reopened = SettingsDocument::decode(&document.encode()).unwrap();
+        let saved = NotificationRule::for_repository(reopened.settings(), &repository);
+        assert!(saved.enabled);
+        assert_eq!(saved.repository_id, "fixture/project");
+        assert_eq!(saved.workflows, ["build"]);
+        assert_eq!(
+            saved.jobs_by_workflow,
+            BTreeMap::from([("build".into(), vec!["test".into()])])
+        );
+    }
+
+    #[test]
+    fn retires_changed_signal_only_and_records_removal_before_readd() {
+        let repo = Repository::parse("Fixture/Project").unwrap();
+        let mut document = SettingsDocument::new();
+        document.apply(SettingsChange::Repositories(vec![repo.clone()]));
+        let update =
+            NotificationRule::edit(document.settings(), &repo, |rule| rule.enabled = true).unwrap();
+        document.apply(update);
+        let previous = document.settings().clone();
+        let update = NotificationRule::edit(document.settings(), &repo, |rule| {
+            rule.toggle_job("Build", "Test")
+        })
+        .unwrap();
+        document.apply(update);
+        assert_eq!(
+            NotificationRule::retired_scopes(&previous, document.settings()),
+            [(repo.id(), NotificationTrigger::WorkflowJobCompleted)].into()
+        );
+
+        let edited = document.settings().clone();
+        document.apply(SettingsChange::Repositories(vec![]));
+        let retired = NotificationRule::retired_scopes(&edited, document.settings());
+        document.apply(SettingsChange::Repositories(vec![repo.clone()]));
+        assert_eq!(retired.len(), 6);
+        assert!(!NotificationRule::for_repository(document.settings(), &repo).enabled);
+        assert!(document.settings().notification_rules.is_empty());
+    }
 }

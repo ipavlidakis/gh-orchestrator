@@ -1,0 +1,101 @@
+import AppKit
+
+/// The notification pane supplies the search and refresh actions. AppKit supplies search focus and toolbar placement.
+@MainActor
+private final class NotificationSearchToolbar: NSObject, NSToolbarDelegate, NSSearchFieldDelegate {
+    private static let searchID = NSToolbarItem.Identifier("NotificationRepositorySearch")
+    private static let refreshID = NSToolbarItem.Identifier("NotificationRepositoryRefresh")
+    static let shared = NotificationSearchToolbar()
+
+    private weak var window: NSWindow?
+    private var previous: NSToolbar?
+    private var previousStyle: NSWindow.ToolbarStyle = .automatic
+    private let toolbar = NSToolbar(identifier: "NotificationSettings")
+    private var initialQuery = ""
+
+    override init() {
+        super.init()
+        toolbar.delegate = self
+        toolbar.allowsUserCustomization = false
+        toolbar.displayMode = .iconOnly
+    }
+
+    func show(in window: NSWindow, query: String) {
+        guard self.window !== window else { return }
+        hide()
+        initialQuery = query
+        self.window = window
+        previous = window.toolbar
+        previousStyle = window.toolbarStyle
+        window.toolbarStyle = .unified
+        window.toolbar = toolbar
+        if let item = toolbar.items.compactMap({ $0 as? NSSearchToolbarItem }).first {
+            item.searchField.stringValue = query
+        }
+    }
+
+    func hide() {
+        if let window, window.toolbar === toolbar {
+            window.toolbar = previous
+            window.toolbarStyle = previousStyle
+        }
+        window = nil
+        previous = nil
+    }
+
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [.flexibleSpace, Self.refreshID, Self.searchID]
+    }
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        toolbarAllowedItemIdentifiers(toolbar)
+    }
+
+    func toolbar(
+        _ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier,
+        willBeInsertedIntoToolbar flag: Bool
+    ) -> NSToolbarItem? {
+        switch identifier {
+        case Self.searchID:
+            let item = NSSearchToolbarItem(itemIdentifier: identifier)
+            item.label = "Search repositories"
+            item.searchField.placeholderString = item.label
+            item.searchField.setAccessibilityLabel(item.label)
+            item.searchField.delegate = self
+            item.searchField.stringValue = initialQuery
+            return item
+        case Self.refreshID:
+            let item = NSToolbarItem(itemIdentifier: identifier)
+            item.label = "Refresh repositories"
+            item.toolTip = item.label
+            item.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: item.label)
+            item.target = self
+            item.action = #selector(refreshRepositories)
+            return item
+        default:
+            return nil
+        }
+    }
+
+    func controlTextDidChange(_ notification: Notification) {
+        guard let field = notification.object as? NSSearchField else { return }
+        let query = field.stringValue
+        Task { FrontendNotifications.current?.send(3, query) }
+    }
+
+    @objc private func refreshRepositories() {
+        Task { FrontendNotifications.current?.send(4, "") }
+    }
+}
+
+@_cdecl("gh_macos_notifications_toolbar")
+func ghMacOSNotificationsToolbar(_ view: UnsafeMutableRawPointer, _ query: UnsafePointer<CChar>?) {
+    MainActor.assumeIsolated {
+        let view = Unmanaged<NSView>.fromOpaque(view).takeUnretainedValue()
+        if let query, let window = view.window {
+            NotificationSearchToolbar.shared.show(in: window, query: String(cString: query))
+        } else {
+            NotificationSearchToolbar.shared.hide()
+        }
+    }
+}
