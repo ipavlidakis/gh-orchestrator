@@ -85,6 +85,10 @@ pub unsafe extern "C" fn gh_macos_frontend_run(host: u64, configured: bool, path
             open_dashboard(cx);
             return;
         }
+        #[cfg(feature = "render-fixture")]
+        if std::env::var_os("GHO_FRONTEND_FIXTURE_DIRECTORY").is_some() {
+            fixture::start_driver(cx);
+        }
         backend::start(cx);
         open_dashboard(cx);
     });

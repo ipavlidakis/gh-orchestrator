@@ -11,7 +11,11 @@ enum FrontendMain {
             fatalError("Set the isolated frontend fixture directory.")
         }
         let settings = URL(filePath: directory).appending(path: "settings.json")
+#if FRONTEND_LOOPBACK_FIXTURE
+        LoopbackFrontendFixture.run(settings: settings)
+#else
         settings.path.withCString { gh_macos_frontend_run(0, false, $0) }
+#endif
 #else
         let configuration: GitHubCoreModels.OAuthAppConfiguration?
         switch BundleGitHubOAuthConfigurationProvider().configurationResolution() {

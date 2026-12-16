@@ -245,7 +245,11 @@ void gh_macos_open_url(const char *raw) {
     NSString *scheme = parts.scheme.lowercaseString;
     if (([scheme isEqualToString:@"https"] || [scheme isEqualToString:@"http"]) &&
         parts.host.length && !parts.user && !parts.password && parts.URL) {
+#if FRONTEND_RENDER_FIXTURE
+        fprintf(stderr, "browser target %s\n", raw);
+#else
         [NSWorkspace.sharedWorkspace openURL:parts.URL];
+#endif
     }
 }
 
@@ -289,6 +293,16 @@ int32_t gh_macos_compare_names(const char *left, const char *right) {
 }
 
 #if FRONTEND_RENDER_FIXTURE
+#if FRONTEND_LOOPBACK_FIXTURE
+extern void gh_macos_loopback_control(int32_t operation);
+#endif
+
+void gh_macos_fixture_control(int32_t operation) {
+#if FRONTEND_LOOPBACK_FIXTURE
+    gh_macos_loopback_control(operation);
+#endif
+}
+
 void gh_macos_fixture_status(void) {
     [platform.statusItem.button performClick:nil];
 }

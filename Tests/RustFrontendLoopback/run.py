@@ -1,0 +1,294 @@
+#!/usr/bin/env python3
+"""Drive the signed, credential-free GHOrchestrator app and its bundled helper."""
+
+import argparse
+import ctypes
+from dataclasses import replace
+from http.client import HTTPConnection
+import json
+import os
+from pathlib import Path
+import plistlib
+import re
+import signal
+import subprocess
+import sys
+import threading
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "script"))
+from rust_backend_fixture_server import FixtureServer, dashboard, dashboard_details
+
+IDENTIFIER = "com.ipavlidakis.GHOrchestrator.FrontendLoopbackFixture"
+APP = "Contents/MacOS/GHOrchestrator"
+HELPER = "Contents/XPCServices/GHOrchestratorXPC.xpc"
+ROUTE = "https://github.com/elsewhere/library/actions/runs/99/attempts/2#step:2:1"
+TEAM = "UBW6JB7T2F"
+
+
+def check(ok, description):
+    if not ok:
+        raise RuntimeError(description)
+
+
+def bundle_info(bundle):
+    with (bundle / "Contents/Info.plist").open("rb") as stream:
+        return plistlib.load(stream)
+
+
+def preflight(bundle, artifact_root, require_signature=True):
+    check(bundle.is_relative_to(artifact_root), "Use a task-owned bundle under AgentArtifacts")
+    for item, name, peer in (
+        (bundle, IDENTIFIER, IDENTIFIER + ".Backend"),
+        (bundle / HELPER, IDENTIFIER + ".Backend", IDENTIFIER),
+    ):
+        info = bundle_info(item)
+        check(info["CFBundleIdentifier"] == name, f"Unexpected identifier for {item}")
+        check(info["XPCPeerBundleIdentifier"] == peer, f"Unexpected peer identifier for {item}")
+        check(info["XPCSigningTeamIdentifier"] == TEAM, f"Unexpected team for {item}")
+        if require_signature:
+            subprocess.run(
+                ["codesign", "--verify", "--strict", "-R",
+                 f'anchor apple generic and identifier "{name}" and certificate leaf[subject.OU] = "{TEAM}"',
+                 str(item)], check=True,
+            )
+    check(bundle_info(bundle).get("GitHubOAuthClientID", "") == "", "Fixture includes an OAuth client ID")
+
+
+def configure_corpus():
+    # Keep the parity case's page size through both categories so changing the
+    # category is the only settings edit. Serve a synthetic exact link from
+    # the external check to exercise its route across the native bridge.
+    original = dashboard.select_page
+
+    def select(server, gate, mode, size, variables):
+        if size == 8 and variables == dashboard.AUTHORED["variables"]:
+            size = 2
+        return original(server, gate, mode, size, variables)
+
+    dashboard.select_page = select
+    statuses = json.loads(dashboard_details.STATUSES.response)
+    statuses["statuses"][0]["target_url"] = ROUTE
+    exchange = replace(dashboard_details.STATUSES, response=dashboard_details.json_bytes(statuses))
+    dashboard_details.CASES["external"] = (
+        (dashboard_details.CHECK_RUNS, exchange), (dashboard_details.CONFIRM,),
+    )
+
+
+class Scenario:
+    def __init__(self, path, bundle, server):
+        self.path = path
+        self.bundle = bundle
+        self.server = server
+        self.log = path / "app.stderr.log"
+        self.log.touch()
+        self.input = path / "input"
+        os.mkfifo(self.input, 0o600)
+        self.fd = os.open(self.input, os.O_RDWR | os.O_NONBLOCK)
+
+    def launch(self, mode):
+        endpoint = f"http://127.0.0.1:{self.server.server_port}"
+        settings = {
+            "dashboardPullRequestScope": "reviewRequested",
+            "graphQLSearchResultLimit": 8, "graphQLCheckContextLimit": 9,
+            "pollingIntervalSeconds": 60, "hideDockIcon": True,
+        }
+        (self.path / "settings.json").write_text(json.dumps(settings))
+        argv = ["/usr/bin/open", "-n", "-a", str(self.bundle), "--stdin", str(self.input),
+                "--stderr", str(self.log), "--stdout", str(self.path / "app.stdout.log")]
+        for key, value in {
+            "GHO_FRONTEND_FIXTURE_DIRECTORY": str(self.path),
+            "GHO_FRONTEND_LOOPBACK_URL": endpoint,
+            "GHO_FRONTEND_LOOPBACK_AUTH": mode,
+        }.items():
+            argv += ["--env", f"{key}={value}"]
+        print("Fixture launch requested", flush=True)
+        subprocess.run(argv, check=True, timeout=15)
+
+    def send(self, command):
+        os.write(self.fd, (command + "\n").encode())
+
+    def request(self, target):
+        conn = HTTPConnection("127.0.0.1", self.server.server_port, timeout=4)
+        try:
+            conn.request("GET", "/" + target)
+            response = conn.getresponse()
+            check(response.status in (200, 204), f"Fixture endpoint returned {response.status}: {target}")
+            body = response.read()
+            return json.loads(body) if body else None
+        finally:
+            conn.close()
+
+    def find(self, prefix, start=0, predicate=lambda _: True, command=None, timeout=12):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if command:
+                self.send(command)
+            for line in self.log.read_text(errors="replace").splitlines()[start:]:
+                if line.startswith(prefix):
+                    value = line[len(prefix):]
+                    if predicate(value):
+                        return value
+            time.sleep(0.18)
+        raise TimeoutError(f"Timed out waiting for {prefix.strip()}; see {self.log}")
+
+    def mark(self):
+        return len(self.log.read_text(errors="replace").splitlines())
+
+    def state(self, **expected):
+        def matches(line):
+            state = json.loads(line)
+            return all(state[key] == value for key, value in expected.items())
+
+        value = self.find("loopback state ", self.mark(), matches, "report")
+        return json.loads(value)
+
+    def audit(self, **expected):
+        def fields(line):
+            return dict(field.split("=", 1) for field in line.split())
+
+        def matches(line):
+            return all(fields(line)[key] == str(value) for key, value in expected.items())
+
+        mark = self.mark()
+        self.send("audit")
+        return fields(self.find("loopback audit ", mark, matches))
+
+    def close(self):
+        if self.log.stat().st_size:
+            try:
+                self.send("quit")
+                time.sleep(0.8)
+            finally:
+                # Match the full on-disk executable before signalling any PID.
+                for match in re.finditer(r"^loopback (audit|started) pid=(\d+)", self.log.read_text(), re.M):
+                    expected = self.bundle / (APP if match[1] == "started" else HELPER + "/Contents/MacOS/GHOrchestratorXPC")
+                    path = ctypes.create_string_buffer(4096)
+                    pid = int(match[2])
+                    if ctypes.CDLL("/usr/lib/libproc.dylib").proc_pidpath(pid, path, len(path)) > 0:
+                        if Path(os.fsdecode(path.value)).resolve() == expected.resolve():
+                            os.kill(pid, signal.SIGTERM)
+        os.close(self.fd)
+
+
+def run(scenario, mode):
+    scenario.request("dashboard-details-fixture/external")
+    scenario.launch(mode)
+    if not scenario.state()["visible"]:
+        scenario.send("status")
+    scenario.state(visible=True)
+    if mode == "sign-in":
+        scenario.state(backend="signed-out")
+        scenario.send("sign-in")
+        scenario.state(backend="prompt")
+    before = scenario.state(backend="ready", listing="fresh", category="reviewRequested", checks="collapsed")
+    check(before["rows"][0] == "elsewhere/library#2", "Expected exact review check subject")
+    check(scenario.request("dashboard-details-fixture/trace") == [], "Checks fetched before expansion")
+    scenario.send("checks")
+    scenario.state(checks="ready")
+    scenario.send("open-check")
+    scenario.find("browser target ", predicate=lambda target: target == ROUTE)
+    details = scenario.request("dashboard-details-fixture/trace")
+    check({d["operation"] for d in details} == {
+        "dashboardCheckRuns", "dashboardCommitStatuses", "dashboardConfirmHead",
+    } and all(d["status"] == 200 for d in details), "Unexpected lazy checks traffic")
+
+    scenario.send("authored")
+    authored = scenario.state(category="authored", listing="fresh", checks="collapsed")
+    check(set(authored["rows"]) == {"elsewhere/library#1", "fixture/project#1"}, "Wrong authored dashboard rows")
+    traffic = scenario.request("dashboard/trace")
+    scenario.send("focus-repo")
+    focused = scenario.state(focus="elsewhere/library")
+    check(focused["rows"] == ["elsewhere/library#1"] and focused["savedRepositories"] == 0,
+          "The filter must be local and leave observed repositories alone")
+    check(scenario.request("dashboard/trace") == traffic, "Local filter fetched the provider")
+    scenario.send("clear-filter")
+    scenario.state(focus=None)
+
+    audit = scenario.audit(swift=0)
+    check(int(audit["attempts"]) > 0, "Expected Rust dashboard activity")
+    mark = scenario.mark()
+    scenario.send("disconnect")
+    scenario.find("loopback disconnected ", mark)
+    quiet = scenario.state(backend="ready", authority=authored["authority"], listing="fresh")
+    check(quiet["rows"] == authored["rows"], "Quiet reconnect lost the last dashboard")
+    replay = scenario.audit(pid=audit["pid"], incarnation=audit["incarnation"], attempts=audit["attempts"], swift=0)
+    check(replay["connection"] != audit["connection"], "Physical XPC receipt did not rotate")
+    check(scenario.request("dashboard/trace") == traffic, "Quiet reconnect fetched the provider")
+
+    mark = scenario.mark()
+    scenario.send("replace-helper")
+    scenario.find("loopback retired ", mark)
+    end = time.monotonic() + 15
+    while True:
+        restored = scenario.state(backend="ready", listing="fresh")
+        if restored["authority"] != before["authority"]:
+            break
+        check(time.monotonic() < end, "Helper replacement kept the old authority")
+    fresh = scenario.audit(swift=0)
+    check(restored["rows"] == authored["rows"] and fresh["pid"] != audit["pid"]
+          and fresh["incarnation"] != audit["incarnation"], "Replacement did not rebuild the Rust feed")
+
+    if not restored["visible"]:
+        scenario.send("status")
+    scenario.state(visible=True)
+    scenario.send("escape")
+    scenario.state(visible=False, settingsVisible=False, dockVisible=False)
+    scenario.send("short-poll")
+    time.sleep(2)
+    offscreen_count = len(scenario.request("dashboard/trace"))
+    deadline = time.monotonic() + 20
+    while len(scenario.request("dashboard/trace")) <= offscreen_count:
+        check(time.monotonic() < deadline, "Dashboard polling stopped when offscreen")
+        time.sleep(0.25)
+    scenario.state(visible=False)
+    scenario.send("status")
+    scenario.state(visible=True)
+    scenario.send("settings-shortcut")
+    scenario.state(visible=False, settingsVisible=True, dockVisible=True)
+    scenario.send("order-out")
+    scenario.state(settingsVisible=False, dockVisible=False)
+    print(f"PASS {mode}: typed reads, exact route, scoped reconnect/replacement, hidden polling, and window lifecycle")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bundle", type=Path, required=True)
+    parser.add_argument("--artifacts", type=Path, required=True, help="A new scenario output directory")
+    parser.add_argument("--mode", choices=("restore", "sign-in"), default="restore")
+    parser.add_argument("--inspect-unsigned", action="store_true", help="Inspect metadata and HTTP only")
+    args = parser.parse_args()
+    root = Path.home() / "Library/Developer/AgentArtifacts"
+    bundle, path = args.bundle.resolve(), args.artifacts.resolve()
+    check(path.is_relative_to(root) and path != root, "Use a new scenario path under AgentArtifacts")
+    preflight(bundle, root, require_signature=not args.inspect_unsigned)
+    configure_corpus()
+    with FixtureServer(integrated_oauth=True) as server:
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            if args.inspect_unsigned:
+                conn = HTTPConnection("127.0.0.1", server.server_port, timeout=4)
+                try:
+                    conn.request("GET", "/dashboard/trace")
+                    response = conn.getresponse()
+                    check(response.status == 200 and json.load(response) == [], "Fixture trace unavailable")
+                finally:
+                    conn.close()
+                print("PASS unsigned inspection: distinct bundle IDs, expected team metadata and loopback corpus")
+                return
+            path.mkdir(mode=0o700)
+            scenario = Scenario(path, bundle, server)
+            try:
+                run(scenario, args.mode)
+            finally:
+                scenario.close()
+                for target in ("dashboard/trace", "dashboard-details-fixture/trace", "oauth/trace"):
+                    (path / (target.replace("/", "-") + ".json")).write_text(json.dumps(scenario.request(target), indent=2))
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+if __name__ == "__main__":
+    main()

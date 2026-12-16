@@ -1,9 +1,9 @@
-use crate::{Shell, dispatch, platform, ui::now_ms};
+use crate::{Shell, backend, dispatch, platform, ui::now_ms};
 use gh_rust_frontend::{
     dashboard::{
-        Authority, BackendFailure, CheckDetails, CheckEntry, CheckVerdict, DashboardReference,
-        DashboardRow, DashboardScope, DashboardSnapshot, Mergeability, PullRequestAddress,
-        ReviewVerdict,
+        Authority, BackendFailure, CheckDetails, CheckEntry, CheckState, CheckVerdict,
+        DashboardReference, DashboardRow, DashboardScope, DashboardSnapshot, DashboardStatus,
+        Mergeability, PullRequestAddress, ReviewVerdict,
     },
     frontend::{BackendStatus, Effect, Event},
     settings::{Category, Repository, SettingsChange},
@@ -19,6 +19,7 @@ unsafe extern "C" {
     fn gh_macos_fixture_click(dashboard: bool, x: f64, y: f64);
     fn gh_macos_fixture_focus();
     fn gh_macos_fixture_order_out(view: *mut std::ffi::c_void);
+    fn gh_macos_fixture_control(operation: i32);
 }
 
 pub fn start(cx: &mut App) {
@@ -27,6 +28,10 @@ pub fn start(cx: &mut App) {
         Event::BackendChanged(BackendStatus::Ready(Authority([1; 16]))),
         cx,
     );
+    start_driver(cx);
+}
+
+pub fn start_driver(cx: &App) {
     let (send, receive) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         for line in io::stdin().lock().lines().map_while(Result::ok) {
@@ -80,10 +85,27 @@ fn drive(command: &str, cx: &mut App) {
             cx,
         ),
         "focus-repo" => dispatch(
-            Event::ChangeSettings(SettingsChange::Focus(Some(repository("workbench")))),
+            Event::ChangeSettings(SettingsChange::Focus(
+                cx.global::<Shell>()
+                    .frontend
+                    .available_repositories()
+                    .into_iter()
+                    .next(),
+            )),
             cx,
         ),
         "clear-filter" => dispatch(Event::ChangeSettings(SettingsChange::Focus(None)), cx),
+        "short-poll" => dispatch(
+            Event::ChangeSettings(SettingsChange::PollingSeconds(15)),
+            cx,
+        ),
+        "refresh" => dispatch(Event::Refresh, cx),
+        "sign-in" => backend::sign_in(cx),
+        "cancel-sign-in" => backend::cancel_sign_in(cx),
+        "report" => report(cx),
+        "audit" => unsafe { gh_macos_fixture_control(1) },
+        "disconnect" => unsafe { gh_macos_fixture_control(2) },
+        "replace-helper" => unsafe { gh_macos_fixture_control(3) },
         "checks" => {
             if let Some(address) = cx
                 .global::<Shell>()
@@ -115,6 +137,70 @@ fn drive(command: &str, cx: &mut App) {
         "quit" => cx.quit(),
         _ => {}
     }
+}
+
+fn report(cx: &mut App) {
+    let shell = cx.global::<Shell>();
+    let dashboard = shell.dashboard;
+    let settings = shell.settings;
+    let dashboard_visible = dashboard
+        .and_then(|window| {
+            window
+                .update(cx, |_, window, _| platform::visible(window))
+                .ok()
+        })
+        .unwrap_or(false);
+    let settings_visible = settings
+        .and_then(|window| {
+            window
+                .update(cx, |_, window, _| platform::visible(window))
+                .ok()
+        })
+        .unwrap_or(false);
+    let frontend = &cx.global::<Shell>().frontend;
+    let (state, authority) = match frontend.backend_status() {
+        BackendStatus::Starting => ("starting", None),
+        BackendStatus::NotConfigured => ("not-configured", None),
+        BackendStatus::SignedOut => ("signed-out", None),
+        BackendStatus::Authorizing { user_code, .. } if !user_code.is_empty() => ("prompt", None),
+        BackendStatus::Authorizing { .. } => ("authorizing", None),
+        BackendStatus::Ready(authority) => ("ready", Some(authority)),
+        BackendStatus::Reconnecting(authority) => ("reconnecting", Some(authority)),
+        BackendStatus::Failed(_) => ("failed", None),
+    };
+    let listing = match frontend.dashboard_status() {
+        DashboardStatus::Idle => "idle",
+        DashboardStatus::Loading => "loading",
+        DashboardStatus::Fresh { warnings } if !warnings.is_empty() => "partial",
+        DashboardStatus::Fresh { .. } => "fresh",
+        DashboardStatus::Failed(BackendFailure::RateLimited { .. }) => "rate-limited",
+        DashboardStatus::Failed(_) => "failed",
+    };
+    let checks = match frontend.expanded_checks().map(|(_, state)| state) {
+        None | Some(CheckState::Collapsed) => "collapsed",
+        Some(CheckState::Loading) => "loading",
+        Some(CheckState::Ready(_)) => "ready",
+        Some(CheckState::Failed(_)) => "failed",
+        Some(CheckState::Unavailable) => "unavailable",
+    };
+    let rows = frontend
+        .visible_rows()
+        .into_iter()
+        .map(|row| format!("{}#{}", row.address.repository.id(), row.address.number))
+        .collect::<Vec<_>>();
+    eprintln!(
+        "loopback state {}",
+        serde_json::json!({
+            "backend": state, "listing": listing, "checks": checks, "rows": rows,
+            "authority": authority.map(|authority| uuid::Uuid::from_bytes(authority.0)),
+            "category": match frontend.settings().category { Category::Authored => "authored", Category::ReviewRequested => "reviewRequested" },
+            "savedRepositories": frontend.settings().repositories.len(),
+            "focus": frontend.settings().focus,
+            "visible": dashboard_visible,
+            "settingsVisible": settings_visible,
+            "dockVisible": frontend.dock_visible(),
+        })
+    );
 }
 
 fn capture(cx: &mut App) {

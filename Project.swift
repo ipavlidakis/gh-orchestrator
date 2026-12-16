@@ -1,12 +1,14 @@
 import Foundation
 import ProjectDescription
 
-let gitHubOAuthClientID = LocalGitHubOAuthConfiguration.clientID
-let appBundleID = "com.ipavlidakis.GHOrchestrator"
+let environment = ProcessInfo.processInfo.environment
+let frontendLoopbackFixture = environment["TUIST_RUST_FRONTEND_LOOPBACK_FIXTURE"] == "1"
+let appBundleID = frontendLoopbackFixture
+    ? "com.ipavlidakis.GHOrchestrator.FrontendLoopbackFixture"
+    : "com.ipavlidakis.GHOrchestrator"
 let xpcServiceName = "GHOrchestratorXPC"
 let xpcServiceBundleID = "\(appBundleID).Backend"
 let deploymentTargets = DeploymentTargets.macOS("15.0")
-let environment = ProcessInfo.processInfo.environment
 let rustHostedFixtureDirectory = environment["TUIST_RUST_DASHBOARD_FIXTURE_DIR"]
 let rustDevelopmentDirectory = environment["TUIST_RUST_DASHBOARD_DEV_DIR"]
 let nativeProbe = environment["TUIST_BACKEND_NATIVE_PROBE"] == "1"
@@ -16,9 +18,15 @@ let legacyReference = environment["TUIST_LEGACY_BACKEND_REFERENCE"] == "1"
     || rustHostedFixtureDirectory != nil || rustDevelopmentDirectory != nil
     || nativeProbe || rustBackendFixtureDirectory != nil
 let admissionTests = environment["TUIST_RUST_BACKEND_ADMISSION_TESTS"] == "1"
-let rustFrontend = !legacyReference && !admissionTests
+let rustFrontend = frontendLoopbackFixture || (!legacyReference && !admissionTests)
 let rustFrontendDirectory = environment["TUIST_RUST_FRONTEND_DIR"]
 let frontendRenderFixture = environment["TUIST_RUST_FRONTEND_RENDER_FIXTURE"] == "1"
+let frontendFixtureDriver = frontendRenderFixture || frontendLoopbackFixture
+let gitHubOAuthClientID = frontendFixtureDriver ? "" : LocalGitHubOAuthConfiguration.clientID
+precondition(!frontendLoopbackFixture || (rustBackendFixtureDirectory != nil && rustFrontendDirectory != nil
+    && !frontendRenderFixture && !admissionTests && !nativeProbe
+    && environment["TUIST_RUST_BACKEND_RUNTIME"] == "1"),
+    "The signed loopback profile requires the isolated backend and frontend fixture archives.")
 let frontendArchiveDirectory = rustFrontendDirectory ?? "$(DERIVED_FILE_DIR)/rust-frontend"
 precondition(rustFrontendDirectory == nil || rustFrontend, "The frontend archive is used by the Rust app target.")
 precondition(!frontendRenderFixture || (rustFrontend && rustFrontendDirectory != nil && rustBackendReleaseDirectory == nil),
@@ -250,7 +258,6 @@ let admissionAppSources: [SourceFileGlob] = [
 ]
 let rustFrontendAppSources: [SourceFileGlob] = [
     "App/RustFrontend/Mac/**",
-    "App/Sources/GitHubAuthController.swift",
     "App/Sources/StartAtLoginController.swift",
     "App/Sources/Backend/AppGitHubCredentials.swift",
     "App/Sources/Backend/RustFrontendBridge/*.swift",
@@ -265,13 +272,19 @@ let rustFrontendAppSources: [SourceFileGlob] = [
     "App/Sources/Backend/Notifications/RepositoryNotificationSubscription.swift",
     "App/Sources/ObservedRepository+GitHubCore.swift"
 ]
+let rustFrontendEntrySources: [SourceFileGlob] = frontendLoopbackFixture ? [
+    "Tests/RustFrontendLoopback/LoopbackFrontendFixture.swift",
+    "XPC/Shared/BackendProtocol/BackendXPCDashboardEngine.swift"
+] : ["App/Sources/GitHubAuthController.swift"]
 let rustFrontendLinkSettings: SettingsDictionary = rustFrontend ? [
     "SWIFT_OBJC_BRIDGING_HEADER": "$(SRCROOT)/App/RustFrontend/Mac/FrontendPlatform.h",
     "LIBRARY_SEARCH_PATHS": .array(["$(inherited)", frontendArchiveDirectory]),
     "OTHER_LDFLAGS": "$(inherited) -lgh_macos_frontend -liconv -framework ApplicationServices -framework CoreVideo -framework Carbon -framework CoreText -framework Security -framework UserNotifications -framework QuartzCore -framework CoreGraphics -framework UniformTypeIdentifiers -framework Metal",
     "ENABLE_USER_SCRIPT_SANDBOXING": "NO",
     "CLANG_ENABLE_OBJC_ARC": "YES",
-    "GCC_PREPROCESSOR_DEFINITIONS": frontendRenderFixture ? "$(inherited) FRONTEND_RENDER_FIXTURE=1" : "$(inherited)"
+    "GCC_PREPROCESSOR_DEFINITIONS": .string("$(inherited)"
+        + (frontendFixtureDriver ? " FRONTEND_RENDER_FIXTURE=1" : "")
+        + (frontendLoopbackFixture ? " FRONTEND_LOOPBACK_FIXTURE=1" : ""))
 ] : [:]
 let productionServiceSources: [SourceFileGlob] = [
     "XPC/Shared/SessionControl/XPCServiceSession.swift",
@@ -341,10 +354,10 @@ let project = Project(
                 "BackendRustNativeProbe": .boolean(rustNativeProbe),
                 "XPCTransportProof": "$(GH_XPC_PROOF_SWIFT_FLAG)"
             ] : [:]) { _, reference in reference }),
-            sources: .sourceFilesList(globs: legacyReference ? [
+            sources: .sourceFilesList(globs: rustFrontend ? rustFrontendAppSources + rustFrontendEntrySources + protocolSources : legacyReference ? [
                 .glob("App/Sources/**", excluding: ["App/Sources/Backend/RustGitHubAuthController.swift"]), "XPC/Shared/**", "Tests/XPCTransportProof/**",
                 .glob("XPC/Service/BackendXPC*.swift", excluding: ["XPC/Service/BackendXPCListener.swift"])
-            ] : (rustFrontend ? rustFrontendAppSources : admissionAppSources + ["Tests/RustAdmission/AppHost.swift"]) + protocolSources),
+            ] : admissionAppSources + ["Tests/RustAdmission/AppHost.swift"] + protocolSources),
             resources: ["App/Resources/**"],
             scripts: rustFrontend && rustFrontendDirectory == nil ? [
                 .pre(
@@ -364,7 +377,8 @@ let project = Project(
                     "OTHER_SWIFT_FLAGS": .string(
                         "$(inherited)" + proofSwiftFlag + developmentFlags + rustBackendAppFlag + productionFlags + admissionAppFlag
                             + rustActionsWritesRollbackFlag + rustBackendRuntimeFlag + rustBackendReleaseFlag
-                            + (frontendRenderFixture ? " -DFRONTEND_RENDER_FIXTURE" : "")
+                            + (frontendFixtureDriver ? " -DFRONTEND_RENDER_FIXTURE" : "")
+                            + (frontendLoopbackFixture ? " -DFRONTEND_LOOPBACK_FIXTURE" : "")
                     )
                 ].merging(rustFrontendLinkSettings) { _, frontend in frontend },
                 configurations: signingConfigurations
@@ -410,7 +424,7 @@ let project = Project(
                 configurations: signingConfigurations
             )
         )
-    ] + (legacyReference || admissionTests ? [
+    ] + ((legacyReference && !frontendLoopbackFixture) || admissionTests ? [
         .target(
             name: "GHOrchestratorTests",
             destinations: [.mac],
