@@ -1,9 +1,9 @@
-#if RUST_BACKEND_FIXTURE_APP
+#if RUST_BACKEND_FIXTURE_APP || RUST_BACKEND_RUNTIME
 import Foundation
 import GitHubCore
 
-/// Handles the signed fixture's app-side presentation and legacy session commit.
-/// The fixture client is dedicated to one authorization and retired on exit.
+/// Handles app-side device code presentation and commits the legacy session.
+/// The signed client is dedicated to one authorization and retired on exit.
 struct RustOAuthFixtureAuthorization {
     enum ConfigurationError: Error, Equatable {
         case missing
@@ -12,6 +12,7 @@ struct RustOAuthFixtureAuthorization {
     let client: BackendXPCClient
     let broker: XPCSessionBroker
 
+#if RUST_BACKEND_FIXTURE_APP
     @MainActor
     func authorize(
         at endpoint: URL?, onVerifiedPeer: @MainActor (BackendXPCMachConnection) throws -> Void = { _ in },
@@ -24,6 +25,7 @@ struct RustOAuthFixtureAuthorization {
             onVerifiedPeer: onVerifiedPeer, showCode: showCode
         )
     }
+#endif
 
 #if RUST_BACKEND_RUNTIME
     @MainActor

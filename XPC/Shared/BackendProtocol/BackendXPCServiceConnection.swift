@@ -72,6 +72,7 @@ actor BackendXPCServiceConnection {
             }
         }
 #endif
+#if !RUST_BACKEND_RELEASE
         if production.isEmpty, fixtures == [.rustOAuthFixture], let session, await state.prepareRustOAuthFixture(id, session: session) {
             oauthRoute = .loopback
             oauthFixture = RustOAuthFixture(session: session)
@@ -112,6 +113,7 @@ actor BackendXPCServiceConnection {
                 enabled.insert(.rustViewerWritesFixture)
             }
         }
+#endif
 #endif
         guard !closed else { return nil }
         if (fixtures.isEmpty && production.isEmpty) || !enabled.isEmpty {

@@ -11,12 +11,19 @@ let rustHostedFixtureDirectory = environment["TUIST_RUST_DASHBOARD_FIXTURE_DIR"]
 let rustDevelopmentDirectory = environment["TUIST_RUST_DASHBOARD_DEV_DIR"]
 let nativeProbe = environment["TUIST_BACKEND_NATIVE_PROBE"] == "1"
 let rustBackendFixtureDirectory = environment["TUIST_RUST_BACKEND_FIXTURE_DIR"]
+let rustBackendReleaseDirectory = environment["TUIST_RUST_BACKEND_RELEASE_DIR"]
+let rustBackendDirectory = rustBackendReleaseDirectory ?? rustBackendFixtureDirectory
 let rustNativeProbe = environment["TUIST_RUST_BACKEND_NATIVE_PROBE"] == "1"
 let rustActionsWritesRollback = environment["TUIST_RUST_ACTIONS_WRITES_ROLLBACK"] == "1"
-let rustBackendRuntime = environment["TUIST_RUST_BACKEND_RUNTIME"] == "1"
+let rustBackendRuntime = rustBackendReleaseDirectory != nil || environment["TUIST_RUST_BACKEND_RUNTIME"] == "1"
 precondition(
-    !rustBackendRuntime || (rustBackendFixtureDirectory != nil && !nativeProbe && !rustActionsWritesRollback),
-    "The Rust runtime requires its bridge archive and a separate build from the native and rollback fixtures."
+    !rustBackendRuntime || (rustBackendDirectory != nil && !nativeProbe && !rustActionsWritesRollback),
+    "The Rust runtime requires its bridge archive and a separate build from the native probe and rollback fixtures."
+)
+precondition(
+    rustBackendReleaseDirectory == nil || (rustBackendFixtureDirectory == nil &&
+        rustHostedFixtureDirectory == nil && rustDevelopmentDirectory == nil && !rustNativeProbe),
+    "Generate the shipping Rust app without fixture profiles."
 )
 precondition(
     rustBackendFixtureDirectory == nil || (rustHostedFixtureDirectory == nil && rustDevelopmentDirectory == nil
@@ -54,12 +61,12 @@ let rustFixtureLinkSettings: SettingsDictionary = rustFixtureDirectory.map { dir
         "SWIFT_OBJC_BRIDGING_HEADER": "$(SRCROOT)/XPC/RustDashboardFixture/DashboardFixture.h"
     ]
 } ?? [:]
-let rustBackendLinkSettings: SettingsDictionary = rustBackendFixtureDirectory.map { directory in
+let rustBackendLinkSettings: SettingsDictionary = rustBackendDirectory.map { directory in
     precondition(
         directory.hasPrefix("/") && FileManager.default.fileExists(
             atPath: directory + "/libgh_rust_backend_bridge.a"
         ),
-        "Build the Rust backend fixture archive before generating the fixture project."
+        "Build the Rust bridge archive before generating the project."
     )
     return [
         "LIBRARY_SEARCH_PATHS": .array(["$(inherited)", directory]),
@@ -68,10 +75,11 @@ let rustBackendLinkSettings: SettingsDictionary = rustBackendFixtureDirectory.ma
     ]
 } ?? [:]
 let rustBackendAppFlag = rustBackendFixtureDirectory == nil ? "" : " -DRUST_BACKEND_FIXTURE_APP"
-let rustBackendServiceFlag = rustBackendFixtureDirectory == nil ? "" : " -DRUST_BACKEND_BRIDGE"
+let rustBackendServiceFlag = rustBackendDirectory == nil ? "" : " -DRUST_BACKEND_BRIDGE"
 let rustBackendTestFlag = rustBackendFixtureDirectory == nil ? "" : " -DRUST_BACKEND_BRIDGE_TESTS"
 let rustActionsWritesRollbackFlag = rustActionsWritesRollback ? " -DRUST_ACTIONS_WRITES_ROLLBACK_FIXTURE" : ""
 let rustBackendRuntimeFlag = rustBackendRuntime ? " -DRUST_BACKEND_RUNTIME" : ""
+let rustBackendReleaseFlag = rustBackendReleaseDirectory == nil ? "" : " -DRUST_BACKEND_RELEASE"
 let rustParitySources: [SourceFileGlob] = rustHostedFixtureDirectory == nil ? [] : [
     "XPC/Service/RustDashboardFixture.swift",
     "Packages/GitHubCore/Tests/GitHubCoreTests/PullRequests/DashboardParity*.swift",
@@ -104,7 +112,8 @@ private enum LocalGitHubOAuthConfiguration {
             return localClientID
         }
 
-        return ProcessInfo.processInfo.environment["GH_ORCHESTRATOR_GITHUB_CLIENT_ID"] ?? ""
+        return ProcessInfo.processInfo.environment["TUIST_GH_ORCHESTRATOR_GITHUB_CLIENT_ID"]
+            ?? ProcessInfo.processInfo.environment["GH_ORCHESTRATOR_GITHUB_CLIENT_ID"] ?? ""
     }()
 
     private static func readPayload(from url: URL) -> Payload? {
@@ -178,7 +187,8 @@ let project = Project(
                     "MARKETING_VERSION": "1.0.0",
                     "GH_XPC_PROOF_SWIFT_FLAG": "",
                     "OTHER_SWIFT_FLAGS": .string(
-                        "$(inherited) $(GH_XPC_PROOF_SWIFT_FLAG)" + developmentFlags + rustBackendAppFlag + rustActionsWritesRollbackFlag + rustBackendRuntimeFlag
+                        "$(inherited) $(GH_XPC_PROOF_SWIFT_FLAG)" + developmentFlags + rustBackendAppFlag
+                            + rustActionsWritesRollbackFlag + rustBackendRuntimeFlag + rustBackendReleaseFlag
                     )
                 ],
                 configurations: signingConfigurations
@@ -215,7 +225,8 @@ let project = Project(
                     "GH_XPC_PROOF_SWIFT_FLAG": "",
                     "LD_RUNPATH_SEARCH_PATHS": "$(inherited) @executable_path/../Frameworks",
                     "OTHER_SWIFT_FLAGS": .string(
-                        "$(inherited) $(GH_XPC_PROOF_SWIFT_FLAG)" + developmentFlags + rustBackendServiceFlag + rustActionsWritesRollbackFlag + rustBackendRuntimeFlag
+                        "$(inherited) $(GH_XPC_PROOF_SWIFT_FLAG)" + developmentFlags + rustBackendServiceFlag
+                            + rustActionsWritesRollbackFlag + rustBackendRuntimeFlag + rustBackendReleaseFlag
                     ),
                     "SKIP_INSTALL": "YES"
                 ].merging(rustFixtureLinkSettings) { _, fixture in fixture }
@@ -241,8 +252,11 @@ let project = Project(
                 .settings(base: rustFixtureLinkSettings.merging([
                     "OTHER_SWIFT_FLAGS": .string("$(inherited)" + developmentFlags)
                 ]) { _, fixture in fixture })
-            } ?? rustBackendFixtureDirectory.map { _ in
-                .settings(base: ["OTHER_SWIFT_FLAGS": .string("$(inherited)" + rustBackendTestFlag + rustActionsWritesRollbackFlag + rustBackendRuntimeFlag)])
+            } ?? rustBackendDirectory.map { _ in
+                .settings(base: ["OTHER_SWIFT_FLAGS": .string(
+                    "$(inherited)" + rustBackendTestFlag + rustActionsWritesRollbackFlag
+                        + rustBackendRuntimeFlag + rustBackendReleaseFlag
+                )])
             }
         )
     ]

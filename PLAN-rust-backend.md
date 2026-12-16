@@ -2,6 +2,7 @@
 
 ## Decision Log
 
+- 2026-12-16. The owner selected the signed Rust XPC backend as the default in the 0.7.0 release. Explicit launch overrides can select Swift. Source builds can still generate without Rust. Published builds exclude loopback fixture negotiation and fixture app entry points.
 - 2026-12-15. The owner authorized development toward full parity under [#93](https://github.com/ipavlidakis/gh-orchestrator/issues/93). Keep the Rust backend restart-selectable in opted-in development builds during migration. Swift XPC is the primary behavioral and performance reference. Swift in-process is the secondary reference and the existing default and rollback path. A default change and release publication each require an owner decision. [Swift backend history](PLAN-backend.md)
 - 2026-12-15. Rust owns authenticated backend behavior and the OAuth network flow. Swift retains the signed Mach endpoint, versioned app wire, Keychain, browser/UI, settings persistence, native notification delivery and Apple framework adapters such as URLSession. One selected backend owns authenticated requests, cache and throttle policy, schedules and mutations. Keep the existing app-side anonymous updater, including public release and asset fetches, update scheduling, verification and installation. Its transport and rate state stay independent of the authenticated backend.
 - 2026-12-16. Use the same negotiated capability set for sealed session installation and request dispatch. Keep the isolated fixture modes available as controls. Introduce full runtime selection separately after its authenticated and signed-out routes have a single owner.
@@ -137,3 +138,10 @@ The final runtime source is `298a219eafbc8d8563cf7a58d824bde6ec2556ba`, tree `64
 | Public updater | The final signed fixture performed anonymous release and asset reads while the verified task-owned helper was suspended, during an authenticated throttle and after sign-out. It checked credential and cookie isolation, separate quota, and valid and corrupt checksums at the installer boundary. See `results/105-final-signed-recheck/updater`. |
 
 The first final signed build exposed a missing helper framework runpath. The corrected Tuist target embeds that path, and the final signed tests passed with it. The arm64 app and helper passed strict signature checks and both declare macOS 15.0 deployment. Native execution used macOS 27.2.1 arm64. The bridge archive contains both Darwin slices. The approved verification scope uses fixtures and injected credentials. Deployed-binary rollback, physical Keychain ACLs, further performance qualification and release approval stay outside this acceptance record.
+
+### Ship Rust as the default in 0.7.0
+
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
+- scope: Make the signed Rust backend the default for packaged releases, retain the Swift restart choices, and publish 0.7.0 build 58.
+- verification: Check the release selection and signed negotiation, disabled fixture routes, signed universal archive and application, DMG notarization and public asset checksum, and Homebrew publication.

@@ -33,7 +33,7 @@
 - App target: SwiftUI macOS app with `MenuBarExtra` and `Settings` scenes.
 - The app owns UI state, settings binding, lifecycle signals, browser launch, native notifications, and installation. The in-process Swift backend owns the authenticated dashboard and notification schedules and uses one `GitHubClient` with Keychain persistence and request metrics. [Backend ownership](PLAN-backend.md#compatibility-and-ownership)
 - `GitHubCore` owns GitHub requests and exposes typed operations. `GHOrchestratorCore` supplies Keychain, app models, aggregation, and notification rules. [Package boundary](PLAN-github-integration.md#package-boundary)
-- [#93](https://github.com/ipavlidakis/gh-orchestrator/issues/93) authorizes development toward a restart-selectable Rust backend behind the signed XPC boundary. Swift remains the default and rollback path. The app retains the independent anonymous updater. [Rust backend decisions](PLAN-rust-backend.md#decision-log)
+- The 0.7.0 release defaults to the signed Rust XPC backend. Swift remains selectable at restart. The app retains the independent anonymous updater. [Rust backend decisions](PLAN-rust-backend.md#decision-log)
 
 ## Active Feature Plans
 - Target-branch conflict badges in the dashboard and conflict details in the viewer's Merge status sidebar are tracked in `PLAN-pr-viewer.md` (PV11); conflict-free status is required for the dashboard's ready count.
@@ -1632,6 +1632,7 @@
 - Keep failures user-visible and actionable, especially around GitHub login, missing OAuth configuration, and API or auth errors.
 
 ## Decision Log
+- 2026-12-16: The owner approved the Rust default and publication of 0.7.0. [Release task](PLAN-rust-backend.md#ship-rust-as-the-default-in-070)
 - 2026-12-14: The milestone 1 decision to run without a companion service applied through 0.6.0. Milestone 2 targets one bundled Swift XPC backend after signed macOS 15+ upgrade, rollback, and parity checks. Swift stays the default. The Rust trial is limited to collapsed dashboard reads inside that Swift service. The current wiring is still in-process. [Backend decisions and gates](PLAN-backend.md)
 - 2026-12-14: The GitHub rewrite starts with a standalone SwiftPM library product and target named `GitHubCore`. The app and future CLIs supply dependencies and configuration explicitly. Clients use typed GitHub operations through the package's public interface. [Package boundary](PLAN-github-integration.md#package-boundary)
 - 2026-10-12: T75 adds the native PR viewer's Conversation and Files changed to the website, README screenshots and silent video. Use fictional review data and full-width viewer captures; keep the existing menu-bar and Settings scenes.
