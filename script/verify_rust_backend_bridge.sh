@@ -22,6 +22,46 @@ settings="$run/home/Library/Application Support/GHOrchestrator"
 mkdir -p "$settings" "$run/tmp"
 printf '%s\n' '{"automaticallyCheckForUpdates":false,"startAtLogin":false}' > "$settings/settings.json"
 
+if [[ "${GH_VERIFY_RUST_FRONTEND_BRIDGE:-0}" == 1 ]]; then
+    run_frontend_tests() {
+        local name="$1" count="$2"
+        shift 2
+        TEST_RUNNER_CFFIXED_USER_HOME="$run/home" TEST_RUNNER_TMPDIR="$run/tmp" \
+            TEST_RUNNER_GH_RUST_FRONTEND_HOSTED_FIXTURE=1 \
+            xcodebuild test-without-building -xctestrun "$test_run" -derivedDataPath "$derived" \
+            -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO -jobs 4 \
+            "$@" -resultBundlePath "$run/$name.xcresult" 2>&1 | tee "$run/$name-xcodebuild.log" | xcsift
+        xcrun xcresulttool get test-results summary --path "$run/$name.xcresult" > "$run/$name-summary.json"
+        jq -e --argjson count "$count" '.totalTestCount == $count and .passedTests == $count' "$run/$name-summary.json" >/dev/null
+    }
+
+    run_frontend_tests frontend-bridge-production 6 \
+        -only-testing:GHOrchestratorTests/RustFrontendBackendOperationsTests \
+        -only-testing:GHOrchestratorTests/BundledRustFrontendProductionBridgeTests
+
+    python3 -B "$root/script/rust_backend_fixture_server.py" > "$run/server.url" 2> "$run/traffic.jsonl" &
+    server_pid=$!
+    python3 -B "$root/Tests/OAuthKeychainProof/oauth_terminal_server.py" --integrated-oauth \
+        > "$run/oauth.url" 2> "$run/oauth-traffic.jsonl" &
+    oauth_pid=$!
+    python3 -B "$root/script/rust_backend_fixture_server.py" --actions-writes \
+        > "$run/writes.url" 2> "$run/writes-traffic.jsonl" &
+    writes_pid=$!
+    trap 'kill "$server_pid" "$oauth_pid" "$writes_pid" 2>/dev/null || true; wait "$server_pid" "$oauth_pid" "$writes_pid" 2>/dev/null || true' EXIT
+    for (( attempt = 0; attempt < 50; attempt++ )); do
+        [[ -s "$run/server.url" && -s "$run/oauth.url" && -s "$run/writes.url" ]] && break
+        sleep 0.1
+    done
+    read -r endpoint < "$run/server.url"
+    read -r oauth_endpoint < "$run/oauth.url"
+    read -r writes_endpoint < "$run/writes.url"
+    TEST_RUNNER_GH_RUST_BACKEND_FIXTURE_URL="$endpoint" \
+        TEST_RUNNER_GH_RUST_OAUTH_TERMINAL_FIXTURE_URL="$oauth_endpoint" \
+        TEST_RUNNER_GH_RUST_ACTIONS_WRITES_FIXTURE_URL="$writes_endpoint" \
+        run_frontend_tests frontend-bridge-loopback 3 -only-testing:GHOrchestratorTests/BundledRustFrontendBridgeTests
+    exit 0
+fi
+
 actions_writes="${GH_VERIFY_RUST_ACTIONS_WRITES:-0}"
 viewer_writes="${GH_VERIFY_RUST_VIEWER_WRITES:-0}"
 integrated="${GH_VERIFY_RUST_INTEGRATED:-0}"

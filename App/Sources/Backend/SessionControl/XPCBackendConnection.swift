@@ -12,6 +12,7 @@ actor XPCBackendConnection: XPCBackendRequesting {
         let generation: BackendXPCGeneration
         let configurationID: UUID?
         var peer: BackendXPCPeer { session.peer }
+        var username: String? { session.receipt.username }
     }
 
     private struct SessionSetup {
@@ -35,9 +36,15 @@ actor XPCBackendConnection: XPCBackendRequesting {
     private var contextSetup: ContextSetup?
     private var configuration: BackendXPCConfigurationChange?
 
-    init(peer: XPCPeerIdentity?, broker: XPCSessionBroker, requiring capabilities: Set<BackendXPCCapability> = []) {
+    init(
+        peer: XPCPeerIdentity?, broker: XPCSessionBroker, requiring capabilities: Set<BackendXPCCapability> = [],
+        reportNegotiationFailures: Bool = false
+    ) {
         if let peer {
-            self.init(broker: broker, requirement: peer.requirement, requiring: capabilities) {
+            self.init(
+                broker: broker, requirement: peer.requirement, requiring: capabilities,
+                reportNegotiationFailures: reportNegotiationFailures
+            ) {
                 NSXPCConnection(serviceName: peer.identifier)
             }
         } else {
@@ -47,13 +54,17 @@ actor XPCBackendConnection: XPCBackendRequesting {
 
     init(
         broker: XPCSessionBroker, requirement: String, requiring capabilities: Set<BackendXPCCapability> = [],
+        reportNegotiationFailures: Bool = false,
         makeConnection: @escaping @Sendable () -> NSXPCConnection
     ) {
-        self.init(broker: broker, requiring: capabilities) { [weak broker] id, onLoss in
+        self.init(
+            broker: broker, requiring: capabilities, reportNegotiationFailures: reportNegotiationFailures
+        ) { [weak broker] id, onLoss in
             BackendXPCMachConnection(
                 connection: makeConnection(),
                 requirement: requirement,
-                interface: NSXPCInterface(with: BackendXPCServiceWire.self)
+                interface: NSXPCInterface(with: BackendXPCServiceWire.self),
+                reportSigningRejection: reportNegotiationFailures
             ) { [weak broker] in
                 onLoss()
                 Task { await broker?.connectionEnded(id) }
@@ -62,13 +73,15 @@ actor XPCBackendConnection: XPCBackendRequesting {
     }
 
     private init(
-        broker: XPCSessionBroker, requiring capabilities: Set<BackendXPCCapability>,
+        broker: XPCSessionBroker, requiring capabilities: Set<BackendXPCCapability>, reportNegotiationFailures: Bool = false,
         makeChannel: @escaping BackendXPCClient.Factory
     ) {
         self.broker = broker
         self.makeChannel = makeChannel
         requiredCapabilities = capabilities
-        client = BackendXPCClient(requiredCapabilities: capabilities, factory: makeChannel)
+        client = BackendXPCClient(
+            requiredCapabilities: capabilities, distinguishMissingCapabilities: reportNegotiationFailures, factory: makeChannel
+        )
     }
 
 #if RUST_BACKEND_FIXTURE_APP
@@ -138,6 +151,13 @@ actor XPCBackendConnection: XPCBackendRequesting {
         }
     }
 
+    /// Validate the receipt and physical peer captured by the native frontend.
+    func checkCurrent(_ context: Context) async throws {
+        try await broker.checkCurrent(context.session.receipt)
+        guard provisioned?.peer == context.peer else { throw BackendXPCFailure.disconnected }
+        try Task.checkCancellation()
+    }
+
     private func finishContext(_ setup: ContextSetup) async throws {
         do {
             let prepared = try await setup.task.value
@@ -160,7 +180,13 @@ actor XPCBackendConnection: XPCBackendRequesting {
     }
 
     func refreshDashboard(_ category: BackendXPCDashboardCategory, afterMutation: Bool) async throws {
-        let context = try await requestContext()
+        try await refreshDashboard(category, afterMutation: afterMutation, in: requestContext())
+    }
+
+    func refreshDashboard(
+        _ category: BackendXPCDashboardCategory, afterMutation: Bool, in context: Context
+    ) async throws {
+        try await broker.checkCurrent(context.session.receipt)
         _ = try await client.send(
             .refresh(category, generation: context.generation, afterMutation: afterMutation), on: context.session.peer
         )
@@ -257,9 +283,12 @@ actor XPCBackendConnection: XPCBackendRequesting {
     }
 
 #if RUST_BACKEND_RUNTIME
-    func rustAuthorizationClient() async -> BackendXPCClient {
+    func rustAuthorizationClient(reportNegotiationFailures: Bool = false) async -> BackendXPCClient {
         await disconnect()
-        return BackendXPCClient(capabilities: [], requiredCapabilities: [.rustGitHubOAuth], factory: makeChannel)
+        return BackendXPCClient(
+            capabilities: [], requiredCapabilities: [.rustGitHubOAuth],
+            distinguishMissingCapabilities: reportNegotiationFailures, factory: makeChannel
+        )
     }
 #endif
 
@@ -274,6 +303,16 @@ actor XPCBackendConnection: XPCBackendRequesting {
               channel.isCurrent else { throw BackendXPCFailure.disconnected }
         try await broker.checkCurrent(current.receipt)
         return (status, current.receipt, channel)
+    }
+
+    func frontendFixtureAudit() async throws -> BackendXPCRustFixtureAudit {
+        let current = try await requestContext()
+        guard current.peer.capabilities.contains(.rustIntegratedFixture),
+              case .rustFixtureAudit(let audit) = try await client.send(
+                  .rustFixtureAudit(account: current.generation.account), on: current.peer
+              ) else { throw BackendXPCFailure.unavailable }
+        try await checkCurrent(current)
+        return audit
     }
 #endif
 

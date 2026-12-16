@@ -10,6 +10,8 @@ protocol BackendXPCWire {
 }
 
 final class BackendXPCMachConnection: BackendXPCChannel, @unchecked Sendable {
+    struct SigningRejected: Error {}
+
     private final class Reply: Sendable {
         private struct State {
             var continuation: CheckedContinuation<Data, Error>?
@@ -41,6 +43,7 @@ final class BackendXPCMachConnection: BackendXPCChannel, @unchecked Sendable {
 
     private let connection: NSXPCConnection
     private let timeout: Duration
+    private let reportSigningRejection: Bool
     private let current = OSAllocatedUnfairLock(initialState: true)
 
     var isCurrent: Bool { current.withLock { $0 } }
@@ -56,10 +59,12 @@ final class BackendXPCMachConnection: BackendXPCChannel, @unchecked Sendable {
         requirement: String,
         interface: NSXPCInterface = NSXPCInterface(with: BackendXPCWire.self),
         timeout: Duration = .seconds(15),
+        reportSigningRejection: Bool = false,
         onLoss: @escaping @Sendable () -> Void
     ) {
         self.connection = connection
         self.timeout = timeout
+        self.reportSigningRejection = reportSigningRejection
         connection.setCodeSigningRequirement(requirement)
         connection.remoteObjectInterface = interface
         let current = self.current
@@ -105,8 +110,15 @@ final class BackendXPCMachConnection: BackendXPCChannel, @unchecked Sendable {
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 guard reply.install(continuation) else { return }
-                guard let proxy = connection.remoteObjectProxyWithErrorHandler({ _ in
-                    reply.finish(.failure(BackendXPCFailure.disconnected))
+                guard let proxy = connection.remoteObjectProxyWithErrorHandler({ [reportSigningRejection] error in
+                    let underlying = error as NSError
+                    let failure: any Error = if reportSigningRejection &&
+                        underlying.domain == NSCocoaErrorDomain && underlying.code == 4102 {
+                        SigningRejected()
+                    } else {
+                        BackendXPCFailure.disconnected
+                    }
+                    reply.finish(.failure(failure))
                 }) as? BackendXPCWire else {
                     reply.finish(.failure(BackendXPCFailure.disconnected))
                     return

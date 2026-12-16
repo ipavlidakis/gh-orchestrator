@@ -61,17 +61,10 @@ private extension DashboardListing.Row {
         case .conflicting: .conflicting
         case .mergeable: .mergeable
         }
-        let checks: CheckRollupState = switch row.checks {
-        case .missing: .none
-        case .withheld: .unavailable
-        case .pending: .pending
-        case .successful: .passing
-        case .failed: .failing
-        }
         self.init(
             revision: revision, title: row.title, url: row.url, authorLogin: row.author, isDraft: row.isDraft,
             createdAt: row.createdAt, updatedAt: row.updatedAt ?? .distantPast,
-            reviewStatus: review, mergeable: mergeable, checkRollupState: checks
+            reviewStatus: review, mergeable: mergeable, checkRollupState: row.checks.rollup
         )
     }
 }

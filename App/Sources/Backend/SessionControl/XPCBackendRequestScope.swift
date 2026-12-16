@@ -8,6 +8,7 @@ actor XPCBackendRequestScope: XPCBackendRequesting {
     private var account: UUID?
     private var bound: XPCBackendConnection.Context?
     private var binding: (context: XPCBackendConnection.Context, work: Task<Void, Error>)?
+    private var closed = false
 
     init(connection: XPCBackendConnection, address: BackendXPCAddress? = nil) {
         self.connection = connection
@@ -31,7 +32,11 @@ actor XPCBackendRequestScope: XPCBackendRequesting {
     }
 
     private func context() async throws -> XPCBackendConnection.Context {
-        let context = try await connection.requestContext()
+        try await bind(to: connection.requestContext())
+    }
+
+    func bind(to context: XPCBackendConnection.Context) async throws -> XPCBackendConnection.Context {
+        guard !closed else { throw BackendXPCFailure.expiredReference }
         if let account, account != context.generation.account { throw BackendXPCFailure.staleGeneration }
         account = context.generation.account
         if let address, context.peer.capabilities.contains(.rustGitHub), !matches(bound, context) {
@@ -52,6 +57,18 @@ actor XPCBackendRequestScope: XPCBackendRequesting {
         }
         try Task.checkCancellation()
         return context
+    }
+
+    func close() async {
+        closed = true
+        let pending = binding
+        let last = pending?.context ?? bound
+        binding = nil
+        bound = nil
+        // Let an admitted bind settle before closing it. Otherwise a late bind can
+        // recreate the viewer after the close has reached the service.
+        _ = await pending?.work.result
+        if let address, let last { await connection.closeViewer(address: address, viewer: viewer, in: last) }
     }
 
     private func matches(_ existing: XPCBackendConnection.Context?, _ current: XPCBackendConnection.Context) -> Bool {

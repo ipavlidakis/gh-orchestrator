@@ -1,4 +1,5 @@
 #if RUST_BACKEND_FIXTURE_APP
+import AppKit
 import Foundation
 
 /// Runs the signing specimens through the real bundled helper before normal app startup.
@@ -6,6 +7,14 @@ import Foundation
 enum RustBackendFixtureApp {
     @MainActor
     static func main() async {
+        if ProcessInfo.processInfo.environment["GH_RUST_FRONTEND_HOSTED_FIXTURE"] == "1" {
+            // XCTest supplies its own signed XPC composition and fixture stores. Start
+            // AppKit for the hosted test bundle without constructing the product controller.
+            let application = NSApplication.shared
+            application.setActivationPolicy(.prohibited)
+            application.run()
+            return
+        }
         if CommandLine.arguments.dropFirst().first == "--oauth-keychain-fixture" {
             do {
                 try await RustOAuthAppAcceptance.run(Array(CommandLine.arguments.dropFirst(2)))

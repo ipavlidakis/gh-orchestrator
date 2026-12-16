@@ -13,6 +13,7 @@ actor XPCSessionBroker {
     struct Receipt: Equatable, Sendable {
         let connectionID: UUID
         let accountGeneration: UUID
+        let username: String?
         fileprivate let expiresAt: Date?
     }
 
@@ -171,7 +172,8 @@ actor XPCSessionBroker {
             try check(attempt: attempt)
             try material.validate(at: now())
             let receipt = Receipt(
-                connectionID: candidate.id, accountGeneration: attempt.accountGeneration, expiresAt: material.expiresAt
+                connectionID: candidate.id, accountGeneration: attempt.accountGeneration, username: saved.username,
+                expiresAt: material.expiresAt
             )
             self.receipt = receipt
             return receipt
