@@ -1,0 +1,1026 @@
+use super::{
+    document, native, open_browser,
+    sidebar::{Node, Sidebar},
+    state::{Resource, State},
+    update,
+};
+use crate::{
+    BackTab, Tab, platform,
+    ui::{self, Palette},
+};
+use gh_rust_frontend::viewer::{Link, Section};
+use gpui::{
+    App, Context, Div, FocusHandle, Role, ScrollHandle, Stateful, Window, canvas, div, prelude::*,
+    px,
+};
+
+pub(super) struct Viewer {
+    pub id: u64,
+    pub state: State,
+    focus: FocusHandle,
+    document_focus: FocusHandle,
+    footer_focus: FocusHandle,
+    conversation_document: u64,
+    backwards: bool,
+    returning: bool,
+    conversation_sent: Option<(u64, u64, bool)>,
+    files_sent: Option<FilesSent>,
+    pub sidebar: Sidebar,
+    sidebar_scroll: ScrollHandle,
+    reveal_file: bool,
+    reviews_expanded: bool,
+    threads_expanded: bool,
+    show_sidebar: bool,
+    show_all_checks: bool,
+    style: &'static str,
+    wraps: bool,
+}
+
+#[derive(Clone, Copy)]
+struct FilesSent {
+    stamp: (u64, u64, u64, u64, bool),
+    data_epochs: (u64, u64),
+    files: usize,
+    patches: usize,
+}
+
+impl Viewer {
+    pub fn new(
+        id: u64,
+        state: State,
+        focus: FocusHandle,
+        document_focus: FocusHandle,
+        footer_focus: FocusHandle,
+    ) -> Self {
+        Self {
+            id,
+            state,
+            focus,
+            document_focus,
+            footer_focus,
+            conversation_document: 1,
+            backwards: false,
+            returning: false,
+            conversation_sent: None,
+            files_sent: None,
+            sidebar: Sidebar::default(),
+            sidebar_scroll: ScrollHandle::new(),
+            reveal_file: false,
+            reviews_expanded: true,
+            threads_expanded: true,
+            show_sidebar: true,
+            show_all_checks: false,
+            style: "unified",
+            wraps: false,
+        }
+    }
+
+    pub fn install_focus(&self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.on_focus(&self.document_focus, window, |view, window, _| {
+            if !view.returning {
+                native::focus(window, view.id, view.section_number(), view.backwards);
+            }
+        })
+        .detach();
+        cx.on_focus(&self.footer_focus, window, |view, _, _| {
+            if !view.returning {
+                native::focus_footer(view.id, view.backwards);
+            }
+        })
+        .detach();
+    }
+
+    pub fn focus(&self, window: &mut Window, cx: &mut App) {
+        native::focus_native(window);
+        ui::focus_first(&self.focus, window, cx);
+    }
+
+    pub fn return_focus(
+        &mut self,
+        backwards: bool,
+        footer: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.returning = true;
+        self.backwards = backwards;
+        let focus = if footer {
+            &self.footer_focus
+        } else {
+            &self.document_focus
+        };
+        window.focus(focus, cx);
+        if backwards {
+            window.focus_prev(cx);
+        } else {
+            window.focus_next(cx);
+        }
+        self.returning = false;
+    }
+
+    pub fn present(&mut self, link: Link, cx: &mut Context<Self>) {
+        self.state.present(link);
+        cx.notify();
+    }
+
+    pub fn resolve_link(&mut self) -> Option<String> {
+        let navigation = self.state.navigation;
+        let fallback = self.state.resolve(native::digest);
+        if self.state.navigation != navigation
+            && let Some(file) = &self.state.selected
+        {
+            self.sidebar.reveal_link(&file.path);
+            self.reveal_file = true;
+            self.sidebar.visible_file = Some(file.path.clone());
+        }
+        fallback
+    }
+
+    pub fn follow_visible_file(&mut self, path: &str) -> bool {
+        if self.sidebar.follow_visible(path) {
+            self.reveal_file = true;
+            return true;
+        }
+        false
+    }
+
+    pub fn shows_file_sidebar(&self) -> bool {
+        self.state.section == Section::Files && self.show_sidebar
+    }
+
+    pub fn accepts(&self, section: i32, generation: u64) -> bool {
+        self.section_number() == section
+            && match section {
+                0 => self.conversation_document == generation,
+                1 => self.state.file_document == generation,
+                _ => false,
+            }
+    }
+
+    fn section_number(&self) -> i32 {
+        match self.state.section {
+            Section::Conversation => 0,
+            Section::Files => 1,
+            Section::Checks => -1,
+        }
+    }
+
+    fn refresh(&mut self) {
+        if self.state.renderer_error.is_some() {
+            match self.state.section {
+                Section::Conversation => {
+                    self.conversation_document += 1;
+                    self.conversation_sent = None;
+                }
+                Section::Files => {
+                    self.state.file_document += 1;
+                    self.files_sent = None;
+                }
+                Section::Checks => {}
+            }
+        }
+        self.state.refresh();
+    }
+
+    fn toolbar(&self, p: Palette) -> Div {
+        let id = self.id;
+        let mut toolbar = ui::row()
+            .gap_3()
+            .px_4()
+            .py_2()
+            .border_b_1()
+            .border_color(p.border);
+        if self.state.section != Section::Checks {
+            toolbar = toolbar.child(ui::toggled(
+                ui::control("viewer-sidebar", "Sidebar", p, move |cx| {
+                    update(id, cx, |view| {
+                        view.show_sidebar = !view.show_sidebar;
+                        view.reveal_file |= view.shows_file_sidebar();
+                    });
+                }),
+                self.show_sidebar,
+                Role::Button,
+            ));
+        }
+        let status = self.state.summary.as_ref().map(|summary| {
+            if summary.is_draft {
+                ("Draft", p.secondary)
+            } else {
+                match summary.state.as_str() {
+                    "OPEN" => ("Open", p.success),
+                    "MERGED" => ("Merged", p.accent),
+                    "CLOSED" => ("Closed", p.danger),
+                    _ => ("Pull request", p.secondary),
+                }
+            }
+        });
+        toolbar = toolbar
+            .children(status.map(|(status, color)| ui::chip(status, color)))
+            .child(ui::label(
+                format!(
+                    "{} #{}",
+                    self.state.link.address.repository.full_name(),
+                    self.state.link.address.number
+                ),
+                13.,
+                p.foreground,
+            ));
+        let mut sections = ui::row().gap_1();
+        for (element, text, section) in [
+            ("viewer-conversation", "Conversation", Section::Conversation),
+            ("viewer-checks", "Checks", Section::Checks),
+            ("viewer-files", "Files changed", Section::Files),
+        ] {
+            let selected = section == self.state.section;
+            let mut button = ui::toggled(
+                ui::control(element, text, p, move |cx| {
+                    update(id, cx, |view| {
+                        view.state.select_section(section);
+                    });
+                }),
+                selected,
+                Role::Tab,
+            );
+            if selected {
+                button = button.bg(p.accent.opacity(0.13));
+            }
+            sections = sections.child(button);
+        }
+        let url = self.state.link.github_url(self.state.section);
+        let mut actions = ui::row()
+            .gap_2()
+            .child(ui::control("viewer-refresh", "Refresh", p, move |cx| {
+                update(id, cx, Self::refresh)
+            }))
+            .child(ui::control("viewer-browser", "Open GitHub", p, move |cx| {
+                open_browser(&url, cx)
+            }));
+        if self.state.section == Section::Files {
+            let style = if self.style == "split" {
+                "Unified diff"
+            } else {
+                "Split diff"
+            };
+            actions = actions
+                .child(ui::control("viewer-diff-style", style, p, move |cx| {
+                    update(id, cx, |view| {
+                        view.style = if view.style == "split" {
+                            "unified"
+                        } else {
+                            "split"
+                        };
+                        view.state.files_version += 1;
+                    });
+                }))
+                .child(ui::toggled(
+                    ui::control("viewer-wrap", "Wrap lines", p, move |cx| {
+                        update(id, cx, |view| {
+                            view.wraps = !view.wraps;
+                            view.state.files_version += 1;
+                        });
+                    }),
+                    self.wraps,
+                    Role::Button,
+                ));
+        }
+        toolbar.child(sections).child(div().flex_1()).child(actions)
+    }
+
+    fn doc_panel(&self) -> Div {
+        let id = self.id;
+        let section = self.section_number();
+        let label = if section == 0 {
+            "Pull request summary and activity"
+        } else {
+            "Pull request file diffs"
+        };
+        div().flex_1().min_w_0().min_h_0().child(
+            div()
+                .id("viewer-document")
+                .track_focus(&self.document_focus)
+                .tab_stop(true)
+                .role(Role::Group)
+                .aria_label(label)
+                .size_full()
+                .child(
+                    canvas(
+                        |_, _, _| {},
+                        move |bounds, (), window, _| {
+                            native::layout(window, id, section, bounds);
+                        },
+                    )
+                    .size_full(),
+                ),
+        )
+    }
+
+    fn status(&self, p: Palette) -> Div {
+        let resources = match self.state.section {
+            Section::Conversation => {
+                &[Resource::Summary, Resource::Activity, Resource::Threads][..]
+            }
+            Section::Checks => &[Resource::Checks][..],
+            Section::Files => &[Resource::Files, Resource::FileThreads, Resource::Patch][..],
+        };
+        let mut statuses = Vec::new();
+        for resource in resources {
+            if let Some(error) = self.state.errors.get(resource) {
+                statuses.push(ui::label(error.clone(), 12., p.danger));
+            } else if self.state.loading(resource) {
+                let text = match resource {
+                    Resource::Summary => "Loading pull request…",
+                    Resource::Activity => "Loading activity…",
+                    Resource::Threads | Resource::FileThreads => "Loading threads…",
+                    Resource::Checks => "Loading checks…",
+                    Resource::Files => "Loading changed files…",
+                    Resource::Patch => "Loading diff…",
+                    Resource::Replies(_) | Resource::FileReplies(_) => "Loading replies…",
+                };
+                statuses.push(ui::label(text, 12., p.secondary));
+            }
+        }
+        if let Some(error) = &self.state.renderer_error {
+            statuses.push(ui::label(error.clone(), 12., p.danger));
+        }
+        if statuses.is_empty() {
+            div()
+        } else {
+            ui::row().flex_wrap().px_4().py_1().children(statuses)
+        }
+    }
+
+    fn conversation_sidebar(&self, p: Palette) -> impl IntoElement {
+        let id = self.id;
+        let mut content = ui::column().p_4();
+        if let Some(summary) = &self.state.summary {
+            content = content.child(ui::label("Changes", 14., p.secondary)).child(
+                ui::row()
+                    .child(ui::label(format!("+{}", summary.additions), 13., p.success))
+                    .child(ui::label(format!("−{}", summary.deletions), 13., p.danger))
+                    .children(
+                        summary
+                            .changed_files
+                            .map(|count| ui::label(format!("{count} files"), 13., p.foreground)),
+                    ),
+            );
+        }
+        content = content
+            .child(self.reviews_inspector(p))
+            .child(self.threads_inspector(p))
+            .child(ui::label("Checks", 14., p.secondary))
+            .child(ui::control(
+                "viewer-show-checks",
+                "View checks",
+                p,
+                move |cx| update(id, cx, |view| view.state.select_section(Section::Checks)),
+            ));
+        if let Some(summary) = &self.state.summary {
+            content = content.child(ui::label("Merge status", 14., p.secondary));
+            content = content.child(ui::label(
+                match summary.mergeable.as_str() {
+                    "CONFLICTING" => "Merge conflicts",
+                    "MERGEABLE" => "No merge conflicts",
+                    _ => "Checking merge status",
+                },
+                13.,
+                p.foreground,
+            ));
+            if summary.mergeable == "CONFLICTING" {
+                let url = format!(
+                    "{}/conflicts",
+                    self.state.link.canonical_url(Section::Conversation)
+                );
+                content = content.child(ui::control(
+                    "viewer-conflicts",
+                    "Resolve conflicts on GitHub",
+                    p,
+                    move |cx| open_browser(&url, cx),
+                ));
+            }
+        }
+        div()
+            .id("viewer-inspector")
+            .w(px(320.))
+            .flex_none()
+            .border_l_1()
+            .border_color(p.border)
+            .overflow_y_scroll()
+            .child(content)
+    }
+
+    fn reviews_inspector(&self, p: Palette) -> Div {
+        let id = self.id;
+        let mut group = ui::column().gap_1().child(
+            ui::control("viewer-inspector-reviews", "Reviews", p, move |cx| {
+                update(id, cx, |view| {
+                    view.reviews_expanded = !view.reviews_expanded
+                });
+            })
+            .justify_start()
+            .aria_expanded(self.reviews_expanded),
+        );
+        if !self.reviews_expanded {
+            return group;
+        }
+        let summary = self.state.summary.as_ref();
+        if let Some(decision) = summary.and_then(|summary| summary.review_decision.as_deref()) {
+            let text = match decision {
+                "APPROVED" => "Approved",
+                "CHANGES_REQUESTED" => "Changes requested",
+                "REVIEW_REQUIRED" => "Review required",
+                _ => "No review decision",
+            };
+            group = group.child(ui::label(text, 12., p.secondary));
+        }
+        let requests = summary.and_then(|summary| summary.review_requests.as_ref());
+        let pr = self.state.link.canonical_url(Section::Conversation);
+        for request in requests.into_iter().flat_map(|page| &page.nodes) {
+            let Some(reviewer) = &request.requested_reviewer else {
+                continue;
+            };
+            if reviewer.kind.as_deref() == Some("Team") {
+                let url = pr.clone();
+                group = group.child(
+                    ui::control(
+                        gpui::SharedString::from(format!("viewer-request:{}", request.id)),
+                        "Team review requested",
+                        p,
+                        move |cx| open_browser(&url, cx),
+                    )
+                    .justify_start(),
+                );
+            } else if let Some(login) = &reviewer.login {
+                group = group.child(
+                    ui::row()
+                        .gap_2()
+                        .justify_between()
+                        .child(ui::label(login.clone(), 13., p.foreground).truncate())
+                        .child(ui::label("Requested", 12., p.secondary)),
+                );
+            }
+        }
+        if requests.is_some_and(|page| page.page_info.has_next_page) {
+            group = group.child(ui::control(
+                "viewer-more-reviewers",
+                "More reviewers on GitHub",
+                p,
+                move |cx| open_browser(&pr, cx),
+            ));
+        }
+        let reviews = super::inspector::latest_reviews(&self.state.activity.rows, requests);
+        if reviews.is_empty() && requests.is_none_or(|page| page.nodes.is_empty()) {
+            group = group.child(ui::label("No loaded reviews", 12., p.secondary));
+        }
+        for review in reviews {
+            let author = review
+                .author
+                .as_ref()
+                .map_or("Deleted user", |actor| actor.login.as_str());
+            let (status, color) = match review.state.as_deref() {
+                Some("APPROVED") => ("Approved", p.success),
+                Some("CHANGES_REQUESTED") => ("Changes requested", p.danger),
+                Some("DISMISSED") => ("Dismissed", p.secondary),
+                _ => ("Reviewed", p.secondary),
+            };
+            let target = review.id.clone();
+            group = group.child(
+                ui::control(
+                    gpui::SharedString::from(format!("viewer-inspector-review:{target}")),
+                    author.to_owned(),
+                    p,
+                    move |cx| focus_conversation(id, &target, cx),
+                )
+                .justify_between()
+                .gap_1()
+                .aria_label(format!("Go to {author}'s review. {status}"))
+                .child(ui::label(status, 11., color)),
+            );
+        }
+        group
+    }
+
+    fn threads_inspector(&self, p: Palette) -> Div {
+        let id = self.id;
+        let mut group = ui::column().gap_1().child(
+            ui::control("viewer-inspector-threads", "Threads", p, move |cx| {
+                update(id, cx, |view| {
+                    view.threads_expanded = !view.threads_expanded
+                });
+            })
+            .justify_start()
+            .aria_expanded(self.threads_expanded),
+        );
+        if !self.threads_expanded {
+            return group;
+        }
+        if self.state.threads.rows.is_empty() {
+            return group.child(ui::label("No loaded review threads", 12., p.secondary));
+        }
+        for thread in &self.state.threads.rows {
+            let Some(comment) = self
+                .state
+                .replies
+                .get(&thread.id)
+                .and_then(|list| list.rows.first())
+            else {
+                continue;
+            };
+            let status = if thread.is_outdated {
+                "Outdated"
+            } else if thread.is_resolved {
+                "Resolved"
+            } else {
+                "Open"
+            };
+            let title = comment
+                .body
+                .lines()
+                .next()
+                .filter(|line| !line.trim().is_empty())
+                .unwrap_or(&thread.path);
+            let title = native::thread_title(title);
+            let target = comment.id.clone();
+            group = group.child(
+                ui::control(
+                    gpui::SharedString::from(format!("viewer-inspector-thread:{}", thread.id)),
+                    title,
+                    p,
+                    move |cx| focus_conversation(id, &target, cx),
+                )
+                .flex_col()
+                .items_start()
+                .py_1()
+                .truncate()
+                .aria_label(format!(
+                    "Go to {} thread in {}",
+                    status.to_lowercase(),
+                    thread.path
+                ))
+                .child(
+                    ui::label(format!("{status} · {}", thread.path), 11., p.secondary).truncate(),
+                ),
+            );
+        }
+        group
+    }
+
+    fn conversation_controls(&self, p: Palette) -> Div {
+        let id = self.id;
+        let url = self.state.link.canonical_url(Section::Conversation);
+        let mut controls = ui::row().px_4().py_2().child(ui::control(
+            "viewer-comment-browser",
+            "New comment on GitHub",
+            p,
+            move |cx| open_browser(&url, cx),
+        ));
+        if self.state.activity.paging.next.is_some()
+            || self.state.errors.contains_key(&Resource::Activity)
+        {
+            controls = controls.child(ui::control(
+                "viewer-more-activity",
+                "Load activity",
+                p,
+                move |cx| update(id, cx, |view| view.state.next(Resource::Activity)),
+            ));
+        }
+        if self.state.threads.paging.next.is_some()
+            || self.state.errors.contains_key(&Resource::Threads)
+        {
+            controls = controls.child(ui::control(
+                "viewer-more-threads",
+                "Load threads",
+                p,
+                move |cx| update(id, cx, |view| view.state.next(Resource::Threads)),
+            ));
+        }
+        if let Some((thread, _)) =
+            self.state
+                .errors
+                .iter()
+                .find_map(|(resource, error)| match resource {
+                    Resource::Replies(thread) => Some((thread.clone(), error)),
+                    _ => None,
+                })
+        {
+            controls = controls.child(ui::control(
+                "viewer-retry-replies",
+                "Retry replies",
+                p,
+                move |cx| {
+                    let thread = thread.clone();
+                    update(id, cx, |view| view.state.next(Resource::Replies(thread)));
+                },
+            ));
+        }
+        controls
+    }
+
+    fn checks_panel(&self, p: Palette) -> impl IntoElement {
+        let id = self.id;
+        let mut content = ui::column()
+            .p_5()
+            .gap_3()
+            .max_w(px(840.))
+            .w_full()
+            .child(ui::label("Checks", 21., p.foreground))
+            .children(self.state.checks.head.as_ref().map(|head| {
+                ui::label(
+                    format!("Commit {}", head.chars().take(7).collect::<String>()),
+                    12.,
+                    p.secondary,
+                )
+            }));
+        let checks = &self.state.checks.rows;
+        if checks.paging.loaded && checks.rows.is_empty() {
+            content = content.child(ui::label("No checks reported", 14., p.secondary));
+        }
+        let visible = if self.show_all_checks {
+            checks.rows.len()
+        } else {
+            checks.rows.len().min(4)
+        };
+        for (index, check) in checks.rows.iter().take(visible).enumerate() {
+            let result = check.conclusion.as_deref().unwrap_or(&check.status);
+            let (summary, tint) = match result {
+                "SUCCESS" => ("Passed", p.success),
+                "FAILURE" | "TIMED_OUT" | "ACTION_REQUIRED" | "STARTUP_FAILURE" => {
+                    ("Failed", p.danger)
+                }
+                "QUEUED" | "IN_PROGRESS" | "PENDING" | "WAITING" | "REQUESTED" => {
+                    ("Pending", p.warning)
+                }
+                "CANCELLED" => ("Cancelled", p.secondary),
+                "SKIPPED" => ("Skipped", p.secondary),
+                _ => ("Neutral", p.secondary),
+            };
+            let mut row = ui::row()
+                .p_2()
+                .border_b_1()
+                .border_color(p.border)
+                .child(ui::chip(summary, tint))
+                .child(ui::label(check.name.clone(), 14., p.foreground))
+                .child(div().flex_1());
+            if let Some(url) = check.details_url.clone() {
+                let actions = check
+                    .check_suite
+                    .as_ref()
+                    .and_then(|suite| suite.app.as_ref())
+                    .and_then(|app| app.slug.as_deref())
+                    == Some("github-actions");
+                let label = if actions {
+                    "Open Actions on GitHub"
+                } else {
+                    "Open check on GitHub"
+                };
+                row = row.child(ui::control(("viewer-check", index), label, p, move |cx| {
+                    open_browser(&url, cx)
+                }));
+            }
+            content = content.child(row);
+        }
+        if checks.rows.len() > 4 {
+            content = content.child(ui::control(
+                "viewer-check-disclosure",
+                if self.show_all_checks {
+                    "Show fewer checks"
+                } else {
+                    "Show more checks"
+                },
+                p,
+                move |cx| update(id, cx, |view| view.show_all_checks = !view.show_all_checks),
+            ));
+        }
+        if checks.paging.next.is_some() {
+            content = content.child(ui::control(
+                "viewer-more-checks",
+                "Load more checks",
+                p,
+                move |cx| {
+                    update(id, cx, |view| {
+                        view.show_all_checks = true;
+                        view.state.next(Resource::Checks);
+                    })
+                },
+            ));
+        }
+        div()
+            .id("viewer-checks-panel")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .child(div().flex().justify_center().child(content))
+    }
+
+    fn file_tree(&mut self, p: Palette) -> impl IntoElement {
+        let id = self.id;
+        let mut sidebar = ui::column().p_3().gap_1().child(ui::label(
+            format!(
+                "{} of {} files · {} viewed",
+                self.sidebar.paths.len(),
+                self.state.changed_files,
+                self.sidebar.viewed
+            ),
+            13.,
+            p.secondary,
+        ));
+        let visible = self
+            .sidebar
+            .visible_file
+            .as_deref()
+            .or_else(|| self.state.selected.as_ref().map(|file| file.path.as_str()));
+        let mut rows = Vec::new();
+        let mut visible_index = None;
+        self.tree_rows(
+            &mut rows,
+            &self.sidebar.tree,
+            0,
+            p,
+            visible,
+            &mut visible_index,
+        );
+        sidebar = sidebar.children(rows);
+        if std::mem::take(&mut self.reveal_file)
+            && let Some(index) = visible_index
+        {
+            self.sidebar_scroll.scroll_to_item(index + 1);
+        }
+        if self.sidebar.paths.is_empty() && !self.state.files.rows.is_empty() {
+            sidebar = sidebar.child(ui::label("No matching files", 12., p.secondary));
+        }
+        if let Some(selection) = &self.state.selected {
+            let url = native::digest(&selection.path).map_or_else(
+                || self.state.link.canonical_url(Section::Files),
+                |digest| self.state.link.github_file_url(&digest),
+            );
+            sidebar = sidebar.child(ui::control(
+                "viewer-viewed-browser",
+                "Manage viewed on GitHub",
+                p,
+                move |cx| open_browser(&url, cx),
+            ));
+        }
+        if self.state.files.paging.next.is_some() {
+            sidebar = sidebar.child(ui::control(
+                "viewer-more-files",
+                "Load more files",
+                p,
+                move |cx| update(id, cx, |view| view.state.next(Resource::Files)),
+            ));
+        }
+        if self.state.file_threads.paging.next.is_some()
+            || self.state.errors.contains_key(&Resource::FileThreads)
+        {
+            sidebar = sidebar.child(ui::control(
+                "viewer-file-threads",
+                "Load more review threads",
+                p,
+                move |cx| update(id, cx, |view| view.state.next(Resource::FileThreads)),
+            ));
+        }
+        let controls = serde_json::to_value(self.sidebar.controls()).unwrap_or_default();
+        div()
+            .flex()
+            .flex_col()
+            .w(px(260.))
+            .flex_none()
+            .border_r_1()
+            .border_color(p.border)
+            .child(
+                sidebar
+                    .id(("viewer-file-tree", self.sidebar.epoch()))
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.sidebar_scroll),
+            )
+            .child(
+                div()
+                    .id("viewer-file-footer")
+                    .track_focus(&self.footer_focus)
+                    .tab_stop(true)
+                    .h(px(48.))
+                    .flex_none()
+                    .border_t_1()
+                    .border_color(p.border)
+                    .child(
+                        canvas(
+                            |_, _, _| {},
+                            move |bounds, (), _, _| {
+                                native::layout_file_footer(id, bounds, &controls);
+                            },
+                        )
+                        .size_full(),
+                    ),
+            )
+    }
+
+    fn tree_rows(
+        &self,
+        rows: &mut Vec<Stateful<Div>>,
+        nodes: &[Node],
+        depth: usize,
+        p: Palette,
+        visible: Option<&str>,
+        visible_index: &mut Option<usize>,
+    ) {
+        let id = self.id;
+        let row_palette = Palette {
+            border: p.foreground.opacity(0.),
+            ..p
+        };
+        for node in nodes {
+            let row = match node {
+                Node::Folder {
+                    chain,
+                    name,
+                    children,
+                } => {
+                    let expanded = self.sidebar.expanded(chain);
+                    let title = format!("{}  {name}", if expanded { "⌄" } else { "›" });
+                    let key = gpui::SharedString::from(format!("viewer-folder:{}", chain[0]));
+                    let target = chain.clone();
+                    rows.push(
+                        ui::control(key, title, row_palette, move |cx| {
+                            update(id, cx, |view| view.sidebar.toggle(&target));
+                        })
+                        .aria_label(name.clone())
+                        .aria_expanded(expanded)
+                        .ml(px(depth as f32 * 12.))
+                        .min_h(px(22.))
+                        .justify_start()
+                        .truncate(),
+                    );
+                    if expanded {
+                        self.tree_rows(rows, children, depth + 1, p, visible, visible_index);
+                    }
+                    continue;
+                }
+                Node::File(index) => &self.state.files.rows[*index],
+            };
+            let path = row.path.clone();
+            let viewed = row.viewer_viewed_state == "VIEWED";
+            let name = path.rsplit('/').next().unwrap_or(&path);
+            let name = gpui::SharedString::from(name.to_owned());
+            let selected = visible == Some(path.as_str());
+            if selected {
+                *visible_index = Some(rows.len());
+            }
+            let key = gpui::SharedString::from(format!("viewer-file:{path}"));
+            let mut button = ui::control(key, name, row_palette, move |cx| {
+                update(id, cx, |view| {
+                    view.follow_visible_file(&path);
+                    view.state.focus_file(path.clone());
+                });
+            })
+            .aria_selected(selected)
+            .aria_value(if viewed { "Viewed" } else { "Unviewed" })
+            .ml(px(depth as f32 * 12.))
+            .min_h(px(22.))
+            .justify_between()
+            .gap_1()
+            .truncate()
+            .children(viewed.then(|| ui::icon("eye.fill", p.foreground)).flatten());
+            if selected {
+                button = button.bg(p.accent.opacity(0.13));
+            }
+            rows.push(button);
+        }
+    }
+
+    fn send_documents(&mut self, window: &Window) {
+        if let Some(sent) = self.files_sent
+            && sent.stamp.0 != self.state.file_document
+        {
+            native::retire_file_document(self.id, sent.stamp.0);
+            self.files_sent = None;
+            self.sidebar.visible_file = None;
+        }
+        let (dark, _) = platform::appearance();
+        match self.state.section {
+            Section::Conversation => {
+                let stamp = (
+                    self.state.conversation_version,
+                    self.state.comment_navigation,
+                    dark,
+                );
+                if self.conversation_sent != Some(stamp) {
+                    native::document(
+                        window,
+                        self.id,
+                        0,
+                        self.conversation_document,
+                        &document::conversation(&self.state, dark),
+                    );
+                    self.conversation_sent = Some(stamp);
+                }
+            }
+            Section::Files => {
+                let stamp = (
+                    self.state.file_document,
+                    self.state.files_version,
+                    self.state.navigation,
+                    self.sidebar.epoch(),
+                    dark,
+                );
+                if self.files_sent.is_none_or(|sent| sent.stamp != stamp) {
+                    let data_epochs = (self.state.file_data_epoch, self.state.patch_data_epoch);
+                    let files = self.state.files.rows.len();
+                    let patches = self.state.patches.len();
+                    let incremental = self.files_sent.filter(|sent| {
+                        sent.stamp.0 == stamp.0
+                            && sent.data_epochs == data_epochs
+                            && sent.files <= files
+                            && sent.patches <= patches
+                    });
+                    let changes = document::FileChanges {
+                        reset: incremental.is_none(),
+                        file_offset: incremental.map_or(0, |sent| sent.files),
+                        patch_offset: incremental.map_or(0, |sent| sent.patches),
+                    };
+                    native::document(
+                        window,
+                        self.id,
+                        1,
+                        self.state.file_document,
+                        &document::files(
+                            &self.state,
+                            &self.sidebar.paths,
+                            dark,
+                            changes,
+                            self.style,
+                            self.wraps,
+                        ),
+                    );
+                    self.files_sent = Some(FilesSent {
+                        stamp,
+                        data_epochs,
+                        files,
+                        patches,
+                    });
+                }
+            }
+            Section::Checks => {}
+        }
+    }
+}
+
+impl gpui::Render for Viewer {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = Palette::current();
+        if self.state.section == Section::Files {
+            self.sidebar.refresh(
+                &self.state.files.rows,
+                self.state.file_data_epoch,
+                platform::compare_names,
+            );
+        }
+        if !self.shows_file_sidebar() {
+            native::hide_file_footer(self.id);
+        }
+        self.send_documents(window);
+        let mut body = ui::column()
+            .size_full()
+            .gap_0()
+            .bg(p.background)
+            .text_color(p.foreground)
+            .child(self.toolbar(p))
+            .child(self.status(p));
+        match self.state.section {
+            Section::Conversation => {
+                let mut split = div().flex().flex_1().min_h_0().child(self.doc_panel());
+                if self.show_sidebar {
+                    split = split.child(self.conversation_sidebar(p));
+                }
+                body = body.child(split).child(self.conversation_controls(p));
+            }
+            Section::Checks => {
+                native::layout(window, self.id, -1, Default::default());
+                body = body.child(self.checks_panel(p));
+            }
+            Section::Files => {
+                let mut split = div().flex().flex_1().min_h_0();
+                if self.show_sidebar {
+                    split = split.child(self.file_tree(p));
+                }
+                body = body.child(split.child(self.doc_panel()));
+            }
+        }
+        body.id("viewer-root")
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|viewer, _: &Tab, window, cx| {
+                viewer.backwards = false;
+                window.focus_next(cx);
+            }))
+            .on_action(cx.listener(|viewer, _: &BackTab, window, cx| {
+                viewer.backwards = true;
+                window.focus_prev(cx);
+            }))
+    }
+}
+
+fn focus_conversation(id: u64, target: &str, cx: &mut App) {
+    update(id, cx, |view| {
+        view.state.comment_focus = Some(target.to_owned());
+        view.state.comment_navigation += 1;
+    });
+}

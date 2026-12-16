@@ -8,6 +8,7 @@ mod platform;
 mod settings;
 mod storage;
 mod ui;
+mod viewer;
 mod wire;
 
 use gh_rust_frontend::frontend::{Effect, Event, Frontend};
@@ -73,6 +74,7 @@ pub unsafe extern "C" fn gh_macos_frontend_run(host: u64, configured: bool, path
             KeyBinding::new("escape", Dismiss, None),
         ]);
         platform::install(cx);
+        viewer::install(cx);
         platform::set_dock(cx.global::<Shell>().frontend.dock_visible());
         cx.on_app_quit(|cx| {
             cx.global::<Shell>().backend.shutdown();
@@ -236,12 +238,14 @@ fn sync_settings_visibility(cx: &mut App) {
                 .ok()
         })
         .unwrap_or(false);
-    dispatch(Event::UtilityWindowsVisible(usize::from(visible)), cx);
+    let count = usize::from(visible) + viewer::window_count(cx);
+    dispatch(Event::UtilityWindowsVisible(count), cx);
 }
 
 fn dispatch(event: Event, cx: &mut App) {
     let shell = cx.global_mut::<Shell>();
     let previous_login = shell.frontend.settings().start_at_login;
+    let session_changed = matches!(event, Event::BackendChanged(_));
     let effects = shell.frontend.dispatch(event);
     let login = shell.frontend.settings().start_at_login;
     if previous_login != login {
@@ -269,7 +273,7 @@ fn dispatch(event: Event, cx: &mut App) {
             Effect::Cancel(id) => backend::cancel(id, cx),
             Effect::SaveSettings { id, json, .. } => storage::save(id, json, cx),
             Effect::OpenBrowser(url) => platform::open_url(&url),
-            Effect::OpenViewer { original_url, .. } => open_viewer(&original_url),
+            Effect::OpenViewer { original_url, .. } => viewer::route(&original_url, cx),
             Effect::DismissDashboard => {
                 if let Some(handle) = cx.global::<Shell>().dashboard {
                     handle
@@ -284,10 +288,8 @@ fn dispatch(event: Event, cx: &mut App) {
             Effect::SetDockVisible(visible) => platform::set_dock(visible),
         }
     }
+    if session_changed {
+        viewer::session_changed(cx);
+    }
     cx.refresh_windows();
-}
-
-fn open_viewer(original_url: &str) {
-    // #185 supplies the Rust viewer and consumes the original scoped address.
-    platform::open_url(original_url);
 }

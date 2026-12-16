@@ -37,6 +37,41 @@ The separate `render-fixture` feature supports synthetic window captures. Build 
 
 The portable name comparator orders ASCII digit runs numerically and lowercases text for comparison. The macOS shell supplies Foundation's `localizedStandardCompare` for its name sorts. Equal titles use descending PR number, and equal repository or team sort keys use ascending normalized repository ID.
 
+## Scoped read-only PR viewer
+
+The saved Browser/In App preference applies to PR links. Browser is the fresh default. In App reuses one resizable window per normalized GitHub repository and PR number. It can bind a direct PR scope without a dashboard row or handle.
+
+| HTTPS GitHub route | In-app destination |
+| --- | --- |
+| `/{owner}/{repository}/pull/{number}` | Conversation |
+| PR root with `#issuecomment-<id>`, `#discussion_r<id>` or `#pullrequestreview-<id>` | The comment or review and its containing conversation |
+| PR root plus `/checks` | Checks slot |
+| PR root plus `/files` | Files |
+| `/files#diff-<SHA-256 of UTF-8 path>` | Selected file header |
+| File digest with `L<line>`, `R<line>` or a same-side range such as `R2-R5` | Confirmed patch location on that side |
+
+Opaque queries and the original path, casing and fragment are retained for browser fallback. Unsupported subpages, unsupported anchor formats and exhausted or unavailable targets use that original URL. Explicit browser actions use their specific GitHub destination. New comments use the PR root, viewed state uses the Files destination with the selected file anchor, and conflicts use the PR conflicts page.
+
+The window owns its direct signed v2 scope. Conversation, Checks and Files page independently. Refresh keeps the last successful loaded prefix until its replacement arrives. Conversation open and refresh issue zero patch reads. Files load the bounded catalog and demand patch pages. The patch cap is 30 REST pages and 16 MiB of retained data. Signed patch chunks carry their page, revision and offset. A changed base or head retires the patch data, inline File threads and old document generation. Closing the window or changing account authority retires the scope.
+
+Files use the existing virtualized Pierre document and its visible annotation slots. The native host supplies a read-only card with the loaded thread and paged replies. Outdated or unavailable line locations use file-level slots. Conversation uses the separate bundled virtualized document. Both WebKit hosts are nonpersistent, render credential-free payloads, and admit callbacks only for the current document generation. The Rust viewer owns open and paging actions. VoiceOver qualification uses the actual running app.
+
+Files search and extension filters apply locally to the loaded catalog and the same ordered file list in Pierre. The sidebar compacts single-child folder chains and lists directories before files. Filtering preserves the selected path, file and directory disclosure, and confirmed viewed state. A resolved exact link reveals its ancestors and clears filters if they would hide its target. The footer keeps the native search field and extension menu outside the scroll viewport.
+
+The dashboard Review comments action enters Conversation through the same viewer route without fetching dashboard PR details. The dashboard supplies the canonical PR URL when it has no exact thread permalink. Notification activation can pass its original URL to the same entry point.
+
+### Viewer writes handoff for #186
+
+Use the direct PR window's `ViewerScope` and authority with the existing signed ABI. Add the write dispatch beside `read_viewer` in the macOS backend adapter. The host already accepts `RustFrontendBackendRequest.write(.viewer(BackendXPCViewerWrite), command: UUID)` and returns `written(.viewer(BackendXPCViewerWriteResult))`. The admitted operations are `reply(threadID:body:)`, `setResolved(threadID:resolved:)`, `addLineComment(selection:body:expected:)` and `submitReview(PRReviewSubmission)`. Bind line selections and review annotations to the displayed PR ID and base/head OIDs. The window owns the command ID, draft, focus, pending or uncertain outcome, and acceptance fence for the window, authority and revision. Use the existing read-only `confirmComment`, `confirmLineComment` and `confirmReview` operations and scoped thread/reply reads to reconcile results. Keep ambiguous writes uncertain and preserve the original command identity.
+
+#186 owns the draft and command state, the native composer, and admitting the bundled Pierre selection callbacks in `ViewerWebHost.swift` for current documents. Conversation and Files already have independently scoped thread and reply reads. The browser continues to handle advanced actions listed in the frontend plan.
+
+### Shared Checks handoff for #187
+
+Mount the common presenter in `Viewer::checks_panel`. The viewer supplies `CheckSlot` with head OID, scope-issued `ActionsReference`, check rows and paging. The owning state exposes `Resource::Checks` loading and retry errors. For supported GitHub Actions checks, use `BackendXPCRead.actionsFeature(.details(.viewer(reference), target: ActionsCheckTarget))` on that window's scope and fence results by head, reference and window. The dashboard has its own Actions origin. Preserve exact provider URLs, loaded-row disclosure and independent server paging. #187 owns this panel and its details adapter. Coordinate shared `viewer/view.rs` and `backend.rs` edits with #186.
+
+The Conversation inspector lists pending reviewers, the latest loaded review per author, and each loaded thread. Selecting a review or thread focuses its existing Conversation document row. The Files sidebar follows the first visible file in the diff and opens its ancestors. Reading position is separate from explicit file selection, so scroll tracking issues no reads and does not change the active route or diff disclosure.
+
 ## Live notification settings handoff for #188
 
 #188 owns dispatching each effective repository or watch-rule change to the signed runtime in reducer event order. Compare the effective repository membership and normalized rules before and after each accepted settings edit, and capture the resulting configuration for that transition. Use a separate typed backend configuration dispatch from the asynchronous settings writer. `WatchDashboard` supplies subscription configuration, while repository and rule edits can leave that feed running. A `SaveSettings` effect or `SettingsSaved` acknowledgement can represent several edits. For example, removing and immediately re-adding a repository must deliver the removal and then the re-add so the runtime retires the old watch and establishes a fresh baseline.

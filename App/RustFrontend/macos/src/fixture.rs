@@ -56,6 +56,9 @@ pub fn start_driver(cx: &App) {
 }
 
 fn drive(command: &str, cx: &mut App) {
+    if cx.global::<Shell>().synthetic && crate::viewer::fixture::command(command.trim_end(), cx) {
+        return;
+    }
     let fields = command.split_whitespace().collect::<Vec<_>>();
     if let ["click", role @ ("dashboard" | "settings"), x, y] = fields.as_slice()
         && let (Ok(x), Ok(y)) = (x.parse::<f64>(), y.parse::<f64>())
@@ -242,6 +245,9 @@ fn capture_window(window: &Window, path: PathBuf) {
 pub fn apply(effect: &Effect, cx: &mut App) -> bool {
     match effect {
         Effect::WatchDashboard { scope, .. } => {
+            if std::env::var_os("GHO_FRONTEND_VIEWER_ONLY").is_some() {
+                return true;
+            }
             let scope = *scope;
             cx.defer(move |cx| {
                 dispatch(
@@ -281,10 +287,7 @@ pub fn apply(effect: &Effect, cx: &mut App) -> bool {
                 is_complete: true,
             }) }, cx));
         }
-        Effect::OpenBrowser(url)
-        | Effect::OpenViewer {
-            original_url: url, ..
-        } => eprintln!("browser target {url}"),
+        Effect::OpenBrowser(url) => eprintln!("browser target {url}"),
         _ => return false,
     }
     true
