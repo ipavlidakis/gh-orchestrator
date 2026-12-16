@@ -294,7 +294,6 @@ fn surface(palette: Palette) -> Div {
         .flex_col()
         .gap_2()
         .p(px(14.))
-        .font_family(".AppleSystemUIFont")
         .text_size(px(12.5))
         .text_color(palette.foreground)
         .bg(palette.background)

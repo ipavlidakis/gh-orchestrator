@@ -430,7 +430,7 @@ impl Render for Viewer {
         root.child(
             div()
                 .flex_none()
-                .h(px(20.))
+                .h(px(18.))
                 .text_size(px(14.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child("Add a fixture line"),

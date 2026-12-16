@@ -23,6 +23,7 @@ void gpui_proof_watch(void *view, int role) {
     window.tabbingMode = NSWindowTabbingModeDisallowed;
     if (role == ProofDashboard && [window isKindOfClass:NSPanel.class]) {
         NSPanel *panel = (NSPanel *)window;
+        [panel setContentSize:NSMakeSize(440., 152.)];
         panel.title = @"Toolkit dashboard";
         panel.titleVisibility = NSWindowTitleHidden;
         panel.titlebarAppearsTransparent = YES;
@@ -31,6 +32,10 @@ void gpui_proof_watch(void *view, int role) {
         panel.hidesOnDeactivate = NO;
         panel.movable = NO;
         panel.collectionBehavior = NSWindowCollectionBehaviorMoveToActiveSpace | NSWindowCollectionBehaviorFullScreenAuxiliary;
+    } else if (role == ProofPreferences) {
+        [window setContentSize:NSMakeSize(820., 620.)];
+    } else if (role == ProofViewer) {
+        [window setContentSize:NSMakeSize(960., 640.)];
     }
     proof_watch_window(view, role);
 }
