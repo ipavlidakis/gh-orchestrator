@@ -3,7 +3,7 @@
 ## Purpose
 - This repo builds `GHOrchestrator`, a Tuist-managed macOS 15+ menu-bar app.
 - Use Swift and Rust, Tuist, SwiftPM, Cargo, Apple frameworks, and direct GitHub HTTP APIs. Keep platform integration thin and use the owning runtime for feature policy.
-- The user-authorized @pierre/diffs renderer may be bundled locally with its required dependencies and build tooling. The [Rust frontend plan](PLAN-rust-frontend.md#toolkit-proof-and-dependency-exception) authorizes Rune-first evaluation at the reviewed pin and production adoption after qualification of the revision, compiler, enabled features, lock and transitive notices. GPUI evaluation requires a recorded failure of a required Rune toolkit gate. Other third-party dependencies require owner approval.
+- The user-authorized @pierre/diffs renderer may be bundled locally with its required dependencies and build tooling. The [Rust frontend plan](PLAN-rust-frontend.md#toolkit-proof-and-dependency-exception) records the Rune-first proof and the owner's acceptance of pinned GPUI for feature implementation. The plan retains the integrated release and distribution requirements. Other third-party dependencies require owner approval.
 
 ## Architecture Boundaries
 
