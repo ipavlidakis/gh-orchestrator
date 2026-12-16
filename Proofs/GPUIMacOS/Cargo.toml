@@ -18,3 +18,4 @@ strip = "symbols"
 
 [features]
 runtime-shaders = ["gpui_platform/runtime_shaders"]
+visual-readback = ["gpui_platform/test-support"]

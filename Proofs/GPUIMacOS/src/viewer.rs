@@ -289,6 +289,14 @@ impl Viewer {
             platform::DRIVE_REPLACE => return self.replace(window, cx),
             platform::DRIVE_REVIEW => return self.compose(ReturnTo::Review, window, cx),
             platform::DRIVE_CAPTURE => {
+                let file = if self.composer.is_some() {
+                    "gpui-composer.png"
+                } else if self.files {
+                    "gpui-viewer-files.png"
+                } else {
+                    "gpui-viewer-conversation.png"
+                };
+                crate::capture_frame(window, file);
                 if self.composer.is_none() {
                     if let Some(document) = self.active_document() {
                         document.capture();

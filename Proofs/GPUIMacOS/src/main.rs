@@ -190,6 +190,16 @@ fn handle(event: Event, cx: &mut App) {
         platform::DRIVE_FILES => show_viewer(true, cx),
         platform::DRIVE_CONVERSATION => show_viewer(false, cx),
         platform::DRIVE_QUIT => quit(cx),
+        platform::DRIVE_CAPTURE => {
+            capture_shell(cx);
+            let viewer = cx.global::<Shell>().viewer;
+            if let Some(viewer) = viewer {
+                viewer
+                    .update(cx, |viewer, window, cx| viewer.event(event, window, cx))
+                    .ok();
+            }
+        }
+
         _ => {
             let viewer = cx.global::<Shell>().viewer;
             let handled = viewer.is_some_and(|viewer| {
@@ -204,6 +214,45 @@ fn handle(event: Event, cx: &mut App) {
             }
         }
     }
+}
+
+fn capture_shell(cx: &mut App) {
+    let shell = cx.global::<Shell>();
+    let (dashboard, settings) = (shell.dashboard, shell.settings);
+    dashboard
+        .update(cx, |_, window, _| {
+            capture_frame(window, "gpui-dashboard.png")
+        })
+        .ok();
+    if let Some(settings) = settings {
+        settings
+            .update(cx, |_, window, _| {
+                capture_frame(window, "gpui-settings.png")
+            })
+            .ok();
+    }
+}
+
+fn capture_frame(window: &Window, name: &'static str) {
+    #[cfg(feature = "visual-readback")]
+    if let Some(folder) = std::env::var_os("GHO_PROOF_SHOTS") {
+        if platform::visible(window) {
+            let path = std::path::Path::new(&folder).join(name);
+            match window.render_to_image() {
+                Ok(image) => match image.save(path) {
+                    Ok(()) => eprintln!(
+                        "gpui-frame-captured {name} {}x{}",
+                        image.width(),
+                        image.height()
+                    ),
+                    Err(error) => eprintln!("gpui-frame-write-failed {name}: {error}"),
+                },
+                Err(error) => eprintln!("gpui-frame-readback-failed {name}: {error}"),
+            }
+        }
+    }
+    #[cfg(not(feature = "visual-readback"))]
+    let _ = (window, name);
 }
 
 #[derive(Clone, Copy)]
