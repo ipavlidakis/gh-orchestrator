@@ -134,6 +134,8 @@ private final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMess
     private var fileHeaders: [String: FileHeader] = [:]
     private var headerButtons: [String: NSButton] = [:]
     private var collapsed: Set<String> = []
+    private var textPatches: Set<String> = []
+    private var preparedDiffs: Set<String> = []
 
     var channel: String { section == 0 ? "prViewer" : "prDiff" }
 
@@ -216,20 +218,50 @@ private final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMess
             }
             call("window.prConversation.setRows(rows); if (focus !== null) window.prConversation.focus(focus)", args: arguments)
         } else {
-            if payload["reset"] as? Bool == true { fileHeaders.removeAll() }
-            for value in payload["files"] as? [[String: Any]] ?? [] {
-                if let header = FileHeader(value) { fileHeaders[header.path] = header }
-            }
-            if let state = payload["state"] as? [String: Any] {
-                collapsed = Set(state["collapsed"] as? [String] ?? [])
-            }
-            call("""
-                window.prDiff.setFiles(files, patches, reset);
-                window.prDiff.setThreads(threads);
-                window.prDiff.setThreadHeight('viewer-permalink', 1);
-                window.prDiff.configure(paths, state, options);
-                """, args: payload)
+            flushFiles(payload)
         }
+    }
+
+    private func flushFiles(_ payload: [String: Any]) {
+        let known = Set(fileHeaders.keys)
+        let reset = payload["reset"] as? Bool == true
+        if reset {
+            fileHeaders.removeAll()
+            textPatches.removeAll()
+        }
+        for value in payload["files"] as? [[String: Any]] ?? [] {
+            if let header = FileHeader(value) { fileHeaders[header.path] = header }
+        }
+        for patch in payload["patches"] as? [[String: Any]] ?? [] {
+            guard let filename = patch["filename"] as? String else { continue }
+            if patch["patch"] is String { textPatches.insert(filename) }
+            else { textPatches.remove(filename) }
+        }
+        let state = payload["state"] as? [String: Any] ?? [:]
+        collapsed = Set(state["collapsed"] as? [String] ?? [])
+        let paths = Set(payload["paths"] as? [String] ?? [])
+        let expanded = textPatches.intersection(paths).subtracting(collapsed)
+        let nextDiffs = reset ? expanded : preparedDiffs.intersection(paths).union(expanded)
+        // Pierre's prepared layout belongs to one item type. Release it before
+        // a catalog placeholder at the same path becomes a text diff.
+        let transitioned = !known.intersection(paths).isDisjoint(with: nextDiffs.symmetricDifference(preparedDiffs))
+        preparedDiffs = nextDiffs
+        let navigation = state["navigationRevision"] as? UInt64
+        let navigate = navigation != navigationRevision
+        navigationRevision = navigation
+        var arguments = payload
+        arguments["transitioned"] = transitioned
+        arguments["navigate"] = navigate
+        call("""
+            const viewport = document.getElementById('diffs');
+            const saved = viewport.scrollTop;
+            if (transitioned) window.prDiff.configure([], {...state, focus:false, threadID:null}, options);
+            window.prDiff.setFiles(files, patches, reset);
+            window.prDiff.setThreads(threads);
+            window.prDiff.setThreadHeight('viewer-permalink', 1);
+            window.prDiff.configure(paths, navigate ? state : {...state, focus:false, threadID:null}, options);
+            if (transitioned && !navigate) viewport.scrollTop = saved;
+            """, args: arguments)
     }
 
     func focus(backwards: Bool) -> Bool {
