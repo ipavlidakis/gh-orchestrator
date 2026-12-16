@@ -5,3 +5,4 @@
 pub mod dashboard;
 pub mod frontend;
 pub mod settings;
+pub mod viewer;
