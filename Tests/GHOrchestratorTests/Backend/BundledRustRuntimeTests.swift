@@ -1,4 +1,4 @@
-#if RUST_BACKEND_RUNTIME
+#if RUST_BACKEND_RUNTIME && !RUST_BACKEND_RELEASE
 import Foundation
 import struct GHOrchestratorCore.GitHubSession
 import Testing

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0 (Build 58) - 2026-12-16
+
+- The app now uses the Rust backend by default for GitHub sign-in, dashboard refresh, repository notifications, Settings, pull requests, and Actions.
+- Existing GitHub sessions and settings carry over. To switch back to Swift, quit the app and run `defaults write com.ipavlidakis.GHOrchestrator GitHubBackend -string in-process`, then reopen it. Remove the override with `defaults delete com.ipavlidakis.GHOrchestrator GitHubBackend` to return to the default.
+
+Requires macOS 15 or later.
+
+[Full list of changes since 0.6.0](https://github.com/ipavlidakis/gh-orchestrator/compare/0.6.0...0.7.0)
+
 ## 0.6.0 (Build 57) - 2026-12-14
 
 - The menu-bar dashboard loads lightweight PR summaries first and fetches detailed checks, Actions jobs, and unresolved comments when you expand a PR. Shared reads and conditional refreshes reduce repeat GitHub requests.

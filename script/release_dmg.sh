@@ -212,8 +212,12 @@ ensure_clean_worktree() {
 }
 
 ensure_workspace() {
+  local bridge="$OUTPUT_DIR/rust-bridge"
+  run "$SCRIPT_DIR/build_rust_backend_bridge.sh" "$bridge"
+  export TUIST_GH_ORCHESTRATOR_GITHUB_CLIENT_ID="$GH_ORCHESTRATOR_GITHUB_CLIENT_ID"
   run env -u TUIST_RUST_DASHBOARD_DEV_DIR -u TUIST_RUST_DASHBOARD_FIXTURE_DIR -u TUIST_RUST_BACKEND_FIXTURE_DIR \
-    -u TUIST_BACKEND_NATIVE_PROBE tuist generate --no-open
+    -u TUIST_BACKEND_NATIVE_PROBE -u TUIST_RUST_BACKEND_NATIVE_PROBE -u TUIST_RUST_ACTIONS_WRITES_ROLLBACK \
+    TUIST_RUST_BACKEND_RELEASE_DIR="$bridge" tuist generate --no-open
 }
 
 load_config() {
@@ -277,6 +281,8 @@ preflight() {
 
   if [[ -z "$OUTPUT_DIR" ]]; then
     OUTPUT_DIR="$REPO_ROOT/build/release/${VERSION}-${BUILD_NUMBER}"
+  elif [[ "$OUTPUT_DIR" != /* ]]; then
+    OUTPUT_DIR="$PWD/$OUTPUT_DIR"
   fi
 
   if [[ "$UPLOAD_RELEASE" == true ]]; then
@@ -528,7 +534,6 @@ done
 load_config "$CONFIG_PATH"
 preflight
 ensure_clean_worktree
-ensure_workspace
 
 ARCHIVE_PATH="$OUTPUT_DIR/$APP_NAME.xcarchive"
 STAGING_DIR="$OUTPUT_DIR/dmg-root"
@@ -542,6 +547,8 @@ if [[ "$DRY_RUN" == false ]]; then
   mkdir -p "$OUTPUT_DIR"
 fi
 
+ensure_workspace
+
 run xcodebuild \
   archive \
   -workspace "$WORKSPACE_PATH" \
@@ -554,10 +561,16 @@ run xcodebuild \
   CODE_SIGN_IDENTITY="$APPLE_DEVELOPER_ID_APPLICATION" \
   MARKETING_VERSION="$VERSION" \
   CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
-  GH_ORCHESTRATOR_GITHUB_CLIENT_ID="$GH_ORCHESTRATOR_GITHUB_CLIENT_ID"
+  "ARCHS=arm64 x86_64" \
+  ONLY_ACTIVE_ARCH=NO
 
 if [[ "$DRY_RUN" == false && ! -d "$APP_PATH" ]]; then
   die "archived app bundle not found at $APP_PATH"
+fi
+
+if [[ "$DRY_RUN" == false ]]; then
+  archived_client_id="$(plutil -extract GitHubOAuthClientID raw "$APP_PATH/Contents/Info.plist")"
+  [[ "$archived_client_id" == "$GH_ORCHESTRATOR_GITHUB_CLIENT_ID" ]] || die "archived OAuth client ID does not match release configuration"
 fi
 
 run codesign --verify --deep --strict --verbose=2 "$APP_PATH"
