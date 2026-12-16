@@ -119,6 +119,11 @@ final class RustFrontendBackendHost {
         guard expectedAuthority == nil || expectedAuthority == authority?.token else {
             throw BackendXPCFailure.staleGeneration
         }
+        switch request {
+        case .configure, .refresh, .dashboardChecks, .read, .write:
+            guard expectedAuthority != nil else { throw BackendXPCFailure.invalidMessage }
+        default: break
+        }
         let context = try await connection.requestContext()
         try await connection.checkCurrent(context)
         try scope?.checkAccount(context.generation.account)
@@ -135,7 +140,7 @@ final class RustFrontendBackendHost {
             )
         case .configure(let configuration):
             guard scope == nil else { throw BackendXPCFailure.invalidMessage }
-            try await connection.configure(configuration)
+            try await connection.configure(configuration, in: context)
             reply = .acknowledged
         case .refresh(let category, let afterMutation):
             guard scope?.kind == .dashboard(category) else { throw BackendXPCFailure.invalidMessage }
@@ -145,14 +150,14 @@ final class RustFrontendBackendHost {
             guard let scope else { throw BackendXPCFailure.invalidMessage }
             reply = .feed(try await scope.synchronize(wait: wait, in: context))
         case .dashboardChecks(let reference, let limit):
-            guard let scope, expectedAuthority != nil else { throw BackendXPCFailure.invalidMessage }
+            guard let scope else { throw BackendXPCFailure.invalidMessage }
             let read = try scope.dashboardChecks(reference: reference, limit: limit)
             reply = .read(try await scope.read(.dashboard(read), in: context))
         case .read(let read):
-            guard let scope, expectedAuthority != nil else { throw BackendXPCFailure.invalidMessage }
+            guard let scope else { throw BackendXPCFailure.invalidMessage }
             reply = .read(try await scope.read(read, in: context))
         case .write(let write, let command):
-            guard let scope, expectedAuthority != nil else { throw BackendXPCFailure.invalidMessage }
+            guard let scope else { throw BackendXPCFailure.invalidMessage }
             let (bound, revision) = try await scope.prepare(write, command: command, in: context)
             guard scope.revision == revision else { throw BackendXPCFailure.staleReference }
             try operations.beginWrite(operation)

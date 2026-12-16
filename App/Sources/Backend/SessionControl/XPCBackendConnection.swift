@@ -35,6 +35,8 @@ actor XPCBackendConnection: XPCBackendRequesting {
     private var context: Context?
     private var contextSetup: ContextSetup?
     private var configuration: BackendXPCConfigurationChange?
+    private var configurationAccount: UUID?
+    private var scopedConfiguration: (id: UUID, peer: BackendXPCPeer)?
 
     init(
         peer: XPCPeerIdentity?, broker: XPCSessionBroker, requiring capabilities: Set<BackendXPCCapability> = [],
@@ -123,13 +125,17 @@ actor XPCBackendConnection: XPCBackendRequesting {
             try Task.checkCancellation()
             let current = try await ready()
             let cached = context.flatMap { $0.session.peer == current.peer ? $0 : nil }
-            if let cached, cached.configurationID == configuration?.id { return cached }
+            if let configurationAccount, configurationAccount != current.receipt.accountGeneration {
+                configuration = nil
+                self.configurationAccount = nil
+            }
+            let desired = configuration
+            if let cached, cached.configurationID == desired?.id { return cached }
             if let contextSetup, contextSetup.peer == current.peer {
                 try await finishContext(contextSetup)
                 continue
             }
             contextSetup?.task.cancel()
-            let desired = configuration
             let id = UUID()
             let task = Task {
                 let generation: BackendXPCGeneration
@@ -176,7 +182,43 @@ actor XPCBackendConnection: XPCBackendRequesting {
 
     func configure(_ configuration: BackendXPCConfigurationChange) async throws {
         self.configuration = configuration
+        configurationAccount = nil
         _ = try await requestContext()
+    }
+
+    /// Apply a frontend transition on its admitted physical context. Only an acknowledged
+    /// transition is eligible for replay, and only for the account that acknowledged it.
+    func configure(_ change: BackendXPCConfigurationChange, in admitted: Context) async throws {
+        try await checkCurrent(admitted)
+        guard matchesConfiguration(admitted) else { throw BackendXPCFailure.staleGeneration }
+        guard scopedConfiguration?.peer != admitted.peer, contextSetup == nil else {
+            throw BackendXPCFailure.alreadySubmitted
+        }
+        let id = UUID()
+        scopedConfiguration = (id, admitted.peer)
+        defer {
+            if scopedConfiguration?.id == id {
+                scopedConfiguration = nil
+                // The helper may have accepted the change before its reply was lost.
+                // Re-read status before using this physical connection again.
+                if matchesConfiguration(admitted) { context = nil }
+            }
+        }
+        let result = try await client.send(.configure(change, generation: admitted.generation), on: admitted.peer)
+        guard case .configured(let checkpoint) = result else { throw BackendXPCFailure.invalidMessage }
+        try await client.observe(checkpoint, from: admitted.peer)
+        try await checkCurrent(admitted)
+        try Task.checkCancellation()
+        guard scopedConfiguration?.id == id, matchesConfiguration(admitted) else { throw BackendXPCFailure.staleGeneration }
+        configuration = change
+        configurationAccount = admitted.generation.account
+        context = Context(session: admitted.session, generation: checkpoint.generation, configurationID: change.id)
+        scopedConfiguration = nil
+    }
+
+    private func matchesConfiguration(_ admitted: Context) -> Bool {
+        context?.peer == admitted.peer && context?.generation == admitted.generation &&
+            context?.configurationID == admitted.configurationID
     }
 
     func refreshDashboard(_ category: BackendXPCDashboardCategory, afterMutation: Bool) async throws {
@@ -278,6 +320,7 @@ actor XPCBackendConnection: XPCBackendRequesting {
         contextSetup = nil
         provisioned = nil
         context = nil
+        scopedConfiguration = nil
         await client.disconnect()
         _ = await pending?.task.result
     }

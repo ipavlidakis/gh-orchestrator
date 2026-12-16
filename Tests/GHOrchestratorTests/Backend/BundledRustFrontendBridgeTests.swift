@@ -32,11 +32,24 @@ struct BundledRustFrontendBridgeTests {
         let pid = original.channel.physicalConnection.processIdentifier
         try BundledRustBackendFixtureTests.verifyFixtureHelper(pid)
 
-        _ = try await client.request(.configure(.init(
+        let applied = BackendXPCConfigurationChange(
             id: UUID(), dashboardScope: UUID(), notificationScope: UUID(),
             configuration: .init(AppSettings(dashboardPullRequestScope: .reviewRequested, graphQLSearchResultLimit: 8)),
             retiredNotificationScopes: []
-        )))
+        )
+        _ = try await client.request(.configure(applied), authority: authority)
+        let rejected = BackendXPCConfigurationChange(
+            id: UUID(), dashboardScope: UUID(), notificationScope: UUID(),
+            configuration: .init(AppSettings(dashboardPullRequestScope: .mine, graphQLSearchResultLimit: 2)),
+            retiredNotificationScopes: []
+        )
+        let pinned = try await connection.requestContext()
+        let cancelledConfigure = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            try await connection.configure(rejected, in: pinned)
+        }
+        await #expect(throws: CancellationError.self) { try await cancelledConfigure.value }
+        #expect(try await connection.requestContext().configurationID == applied.id)
         let scope = try client.open(.dashboard(.reviewRequested))
         let (first, row) = try await findRow(client, scope: scope)
         let reference = try #require(row.reference)
@@ -69,6 +82,7 @@ struct BundledRustFrontendBridgeTests {
         let initialAudit = try await connection.frontendFixtureAudit()
         #expect(initialAudit.swiftEntries == 0 && initialAudit.attempts > 0)
         await connection.disconnect()
+        await #expect(throws: CancellationError.self) { try await connection.configure(rejected, in: pinned) }
         let quiet = try await client.request(.synchronize(wait: false), scope: scope)
         guard case .feed(let replay) = quiet.reply else { throw BackendXPCFailure.invalidMessage }
         #expect(quiet.authority == authority && !replay.changed && replay.checkpoint == first.checkpoint)
@@ -88,6 +102,7 @@ struct BundledRustFrontendBridgeTests {
         let newStatus = try await client.request(.status)
         let newAuthority = try #require(newStatus.authority)
         #expect(newAuthority != authority)
+        #expect(try await connection.requestContext().configurationID == applied.id)
         let fresh = try await connection.oauthFixtureStatus()
         let replacementPID = fresh.channel.physicalConnection.processIdentifier
         #expect(replacementPID != pid)
@@ -106,6 +121,16 @@ struct BundledRustFrontendBridgeTests {
             .dashboardChecks(reference: reference.id, limit: 9), scope: scope, authority: newAuthority
         ) == .backend(.expiredReference))
         client.close(scope)
+        _ = try await client.request(.signOut)
+        let beforeAccountChange = try await traffic(endpoint)
+        try store.saveSession(GitHubSession(
+            accessToken: XPCSessionMaterial.rustFixtureToken, tokenType: "Bearer", username: "fixture-replacement"
+        ))
+        let replacementAccount = try await client.request(.status)
+        #expect(replacementAccount.authority != newAuthority)
+        #expect(try await connection.requestContext().configurationID == nil)
+        #expect(try await traffic(endpoint) == beforeAccountChange)
+        #expect(await client.failure(.configure(rejected), authority: newAuthority) == .backend(.staleGeneration))
         _ = try await client.request(.signOut)
     }
 
@@ -132,7 +157,7 @@ struct BundledRustFrontendBridgeTests {
                 dashboardPullRequestScope: .mine, pollingIntervalSeconds: 60, graphQLSearchResultLimit: 2
             )),
             retiredNotificationScopes: []
-        )))
+        )), authority: authority)
         let scope = try client.open(.dashboard(.authored))
         let (_, row) = try await findRow(client, scope: scope, owner: "fixture")
         let reference = try #require(row.reference)
