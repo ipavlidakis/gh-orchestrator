@@ -86,7 +86,7 @@ struct Dashboard {
 fn dashboard_view(state: &Dashboard, cx: &mut Cx<Dashboard>) -> El {
     let palette = Palette::new(cx.system_dark());
     let mut body = surface(palette).radius(12.0).border(1.0, palette.border);
-    if !platform::reduced_transparency() {
+    if !platform::reduced_transparency() && std::env::var_os("GHO_PROOF_FLAT").is_none() {
         body = body
             .system_material(SystemMaterial::Popover)
             .fill(Color::TRANSPARENT);
@@ -323,7 +323,10 @@ extern "C" fn native_action(
         }),
         platform::DRIVE_CLOSE => with_shell(|shell| {
             if let Some(viewer) = &shell.viewer {
-                viewer.close();
+                viewer.update(|viewer, tx| {
+                    viewer.hold();
+                    tx.close_window();
+                });
             }
         }),
         platform::DRIVE_QUIT => with_shell(|shell| {

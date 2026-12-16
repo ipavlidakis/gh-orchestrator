@@ -115,6 +115,7 @@ pub struct Viewer {
     composer: Option<ComposerOrigin>,
     draft: TextEdit,
     pending: bool,
+    next_attempt: u64,
     rejected: bool,
     document_error: bool,
     receipt: bool,
@@ -131,6 +132,7 @@ impl Viewer {
             composer: None,
             draft: TextEdit::new(""),
             pending: false,
+            next_attempt: 0,
             rejected: false,
             document_error: false,
             receipt: false,
@@ -166,7 +168,7 @@ impl Viewer {
         self.load_active();
     }
 
-    fn hold(&mut self) {
+    pub fn hold(&mut self) {
         if let Some(document) = &self.conversation.document {
             document.hold_callback();
         }
@@ -242,8 +244,10 @@ impl Viewer {
             Surface::Conversation => &self.conversation.document,
             Surface::Files => &self.files.document,
         };
-        if let Some(document) = doc {
-            document.capture();
+        if self.composer.is_none() {
+            if let Some(document) = doc {
+                document.capture();
+            }
         }
         let name = if self.composer.is_some() {
             "rune-composer.png"
@@ -285,13 +289,18 @@ impl Viewer {
             return;
         }
         self.pending = true;
+        self.next_attempt += 1;
+        let attempt = self.next_attempt;
         let allow = self.rejected;
         let handle = crate::with_shell(|shell| shell.viewer.clone());
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(250));
             if let Some(handle) = handle {
                 handle.update_if(move |viewer, tx| {
-                    if viewer.revision != Some(revision) || !viewer.pending {
+                    if viewer.revision != Some(revision)
+                        || !viewer.pending
+                        || viewer.next_attempt != attempt
+                    {
                         platform::log(c"stale-fixture-receipt-rejected");
                         return false;
                     }

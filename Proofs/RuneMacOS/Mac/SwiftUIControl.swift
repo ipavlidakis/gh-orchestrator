@@ -283,6 +283,7 @@ private struct ControlViewer: View {
                 Spacer()
                 Button("Review") { model.composing = true }
             }
+            .padding(.bottom, 9) // Match the Rune arm’s document viewport at 960 × 640.
             if let document = model.document {
                 DocumentView(document: document).id(ObjectIdentifier(document))
             } else {

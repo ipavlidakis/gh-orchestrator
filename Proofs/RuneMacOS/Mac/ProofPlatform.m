@@ -58,6 +58,48 @@ void proof_sync_dock(bool saved) {
 @end
 static ProofStatusTarget *statusTarget;
 
+static void fixtureKey(unsigned short key, NSString *characters, NSEventModifierFlags modifiers) {
+    NSWindow *window = NSApp.keyWindow;
+    if (window != dashboard && window != settings && window != viewer) return;
+    if (!window) return;
+    proof_log("app-queued-key");
+    for (NSNumber *type in @[@(NSEventTypeKeyDown), @(NSEventTypeKeyUp)]) {
+        NSEvent *event = [NSEvent keyEventWithType:type.unsignedIntegerValue
+            location:NSZeroPoint modifierFlags:modifiers timestamp:NSProcessInfo.processInfo.systemUptime
+            windowNumber:window.windowNumber context:nil characters:characters
+            charactersIgnoringModifiers:characters isARepeat:NO keyCode:key];
+        [NSApp postEvent:event atStart:NO];
+    }
+}
+
+static void fixtureClick(int role, double x, double y) {
+    NSWindow *window = role == ProofDashboard ? dashboard : role == ProofPreferences ? settings : viewer;
+    NSView *view = window.contentView;
+    if (!showing(window) || x < 0 || y < 0 || x >= NSWidth(view.bounds) || y >= NSHeight(view.bounds))
+        return;
+    NSPoint fromTop = NSMakePoint(x, view.isFlipped ? y : NSHeight(view.bounds) - y);
+    NSPoint point = [view convertPoint:fromTop toView:nil];
+    proof_log("app-queued-mouse");
+    for (NSNumber *type in @[@(NSEventTypeMouseMoved), @(NSEventTypeLeftMouseDown), @(NSEventTypeLeftMouseUp)]) {
+        NSEvent *event = [NSEvent mouseEventWithType:type.unsignedIntegerValue
+            location:point modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime
+            windowNumber:window.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1.0];
+        [NSApp postEvent:event atStart:NO];
+    }
+}
+
+static void reportFixtureFocus(void) {
+    NSWindow *window = NSApp.keyWindow;
+    if (!window || (window != dashboard && window != settings && window != viewer)) return;
+    id focused = [NSApp accessibilityFocusedUIElement];
+    NSString *role = [focused respondsToSelector:@selector(accessibilityRole)] ? [focused accessibilityRole] : nil;
+    NSString *label = [focused respondsToSelector:@selector(accessibilityLabel)] ? [focused accessibilityLabel] : nil;
+    NSString *title = [focused respondsToSelector:@selector(accessibilityTitle)] ? [focused accessibilityTitle] : nil;
+    fprintf(stderr, "%llu fixture-focus responder=%s role=%s label=%s title=%s\n",
+            clock_gettime_nsec_np(CLOCK_UPTIME_RAW), NSStringFromClass(window.firstResponder.class).UTF8String,
+            (role ?: @"").UTF8String, (label ?: @"").UTF8String, (title ?: @"").UTF8String);
+}
+
 void proof_install_status_item(ProofAction action) {
     NSCAssert(NSThread.isMainThread, @"AppKit is main-thread only");
     NSApplication *app = NSApplication.sharedApplication;
@@ -103,7 +145,7 @@ void proof_install_status_item(ProofAction action) {
     if (getenv("GHO_PROOF_DRIVER")) {
         // Driver commands only affect this fixture process. Never drive global input here.
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-            char command[32];
+            char command[64];
             while (fgets(command, sizeof(command), stdin)) {
                 int event = 0;
                 if (strcmp(command, "open\n") == 0) event = ProofDriveOpen;
@@ -119,6 +161,26 @@ void proof_install_status_item(ProofAction action) {
                 if (strcmp(command, "files\n") == 0) event = ProofDriveFiles;
                 if (strcmp(command, "close\n") == 0) event = ProofDriveClose;
                 if (strcmp(command, "quit\n") == 0) event = ProofDriveQuit;
+                if (strcmp(command, "tab\n") == 0) {
+                    dispatch_async(dispatch_get_main_queue(), ^{ fixtureKey(48, @"\t", 0); });
+                }
+                if (strcmp(command, "backtab\n") == 0) {
+                    dispatch_async(dispatch_get_main_queue(), ^{ fixtureKey(48, @"\t", NSEventModifierFlagShift); });
+                }
+                if (strcmp(command, "escape\n") == 0) {
+                    dispatch_async(dispatch_get_main_queue(), ^{ fixtureKey(53, @"\x1b", 0); });
+                }
+                if (strcmp(command, "settings-key\n") == 0) {
+                    dispatch_async(dispatch_get_main_queue(), ^{ fixtureKey(43, @",", NSEventModifierFlagCommand); });
+                }
+                if (strcmp(command, "focus\n") == 0) {
+                    dispatch_async(dispatch_get_main_queue(), ^{ reportFixtureFocus(); });
+                }
+                int role = 0;
+                double x = 0, y = 0;
+                if (sscanf(command, "click %d %lf %lf", &role, &x, &y) == 3 && role >= ProofDashboard && role <= ProofViewer) {
+                    dispatch_async(dispatch_get_main_queue(), ^{ fixtureClick(role, x, y); });
+                }
                 if (event) dispatch_async(dispatch_get_main_queue(), ^{
                     if (event == ProofDriveOpen) proof_log("dashboard-requested");
                     sendAction(event);
