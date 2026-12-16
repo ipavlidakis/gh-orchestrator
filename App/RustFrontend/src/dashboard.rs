@@ -1,6 +1,7 @@
 //! Portable projections of the signed backend's dashboard and check data.
 
 use crate::settings::{Category, PullRequestSort, Repository, RepositorySort};
+use std::cmp::Ordering;
 
 /// Host-issued identity of the verified session and helper incarnation.
 /// Stable across a quiet reconnect to the same helper and account.
@@ -85,10 +86,7 @@ pub(crate) fn sort_rows(rows: &mut [&DashboardRow], sort: PullRequestSort) {
         use std::cmp::Ordering::{Equal, Greater, Less};
         let newest_first = sort == PullRequestSort::CreatedNewestFirst;
         if sort == PullRequestSort::Title {
-            return left
-                .title
-                .to_lowercase()
-                .cmp(&right.title.to_lowercase())
+            return compare_numbered_names(&left.title, &right.title)
                 .then_with(|| right.address.number.cmp(&left.address.number));
         }
         let by_date = match (left.created_at_ms, right.created_at_ms) {
@@ -126,29 +124,60 @@ pub(crate) fn sort_sections(sections: &mut [RepositorySection<'_>], sort: Reposi
         let by_setting = match sort {
             RepositorySort::ModifiedNewestFirst => updated(right).cmp(&updated(left)),
             RepositorySort::ModifiedOldestFirst => updated(left).cmp(&updated(right)),
-            RepositorySort::NameAscending => left
-                .repository
-                .name()
-                .to_lowercase()
-                .cmp(&right.repository.name().to_lowercase()),
-            RepositorySort::NameDescending => right
-                .repository
-                .name()
-                .to_lowercase()
-                .cmp(&left.repository.name().to_lowercase()),
-            RepositorySort::TeamAscending => left
-                .repository
-                .owner()
-                .to_lowercase()
-                .cmp(&right.repository.owner().to_lowercase()),
-            RepositorySort::TeamDescending => right
-                .repository
-                .owner()
-                .to_lowercase()
-                .cmp(&left.repository.owner().to_lowercase()),
+            RepositorySort::NameAscending => {
+                compare_numbered_names(left.repository.name(), right.repository.name())
+            }
+            RepositorySort::NameDescending => {
+                compare_numbered_names(right.repository.name(), left.repository.name())
+            }
+            RepositorySort::TeamAscending => {
+                compare_numbered_names(left.repository.owner(), right.repository.owner())
+            }
+            RepositorySort::TeamDescending => {
+                compare_numbered_names(right.repository.owner(), left.repository.owner())
+            }
         };
         by_setting.then_with(|| left.repository.id().cmp(&right.repository.id()))
     });
+}
+
+/// Portable case-insensitive ordering with numeric comparison of ASCII digit runs.
+fn compare_numbered_names(left: &str, right: &str) -> Ordering {
+    let left_lower = left.to_lowercase();
+    let right_lower = right.to_lowercase();
+    let (mut left, mut right) = (left_lower.as_bytes(), right_lower.as_bytes());
+    while let (Some((&first_left, left_tail)), Some((&first_right, right_tail))) =
+        (left.split_first(), right.split_first())
+    {
+        let order = if first_left.is_ascii_digit() && first_right.is_ascii_digit() {
+            let (left_digits, left_rest) = numeric_prefix(left);
+            let (right_digits, right_rest) = numeric_prefix(right);
+            (left, right) = (left_rest, right_rest);
+            // Length and digits give the numeric order without an integer size limit.
+            left_digits
+                .len()
+                .cmp(&right_digits.len())
+                .then_with(|| left_digits.cmp(right_digits))
+        } else {
+            (left, right) = (left_tail, right_tail);
+            first_left.cmp(&first_right)
+        };
+        if order != Ordering::Equal {
+            return order;
+        }
+    }
+    left.len().cmp(&right.len())
+}
+
+fn numeric_prefix(bytes: &[u8]) -> (&[u8], &[u8]) {
+    let (digits, suffix) = bytes.split_at(
+        bytes
+            .iter()
+            .take_while(|byte| byte.is_ascii_digit())
+            .count(),
+    );
+    let padding = digits.iter().take_while(|byte| **byte == b'0').count();
+    (&digits[padding..], suffix)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

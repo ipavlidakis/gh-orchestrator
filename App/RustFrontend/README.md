@@ -22,6 +22,12 @@ This workspace is the state and settings handoff from #181 to #184. It uses Rust
 
 `FeedId` and `RequestId` come from one monotonic reducer sequence. The executor retains the association to native handles. Sort and repository focus are local presentation changes. They produce no backend search or configuration. Changing category clears the visible snapshot and issues a new scope even when returning to the same category later.
 
+The portable name comparator orders ASCII digit runs numerically and lowercases text for comparison. Equal titles use descending PR number, and equal repository or team sort keys use ascending normalized repository ID. The #184 presentation is the seam for matching macOS `localizedStandardCompare` exactly, including locale-specific case, accents, punctuation, and digit formatting.
+
+## Live notification settings handoff for #188
+
+#188 owns dispatching each effective repository or watch-rule change to the signed runtime in reducer event order. Compare the effective repository membership and normalized rules before and after each accepted settings edit, and capture the resulting configuration for that transition. Use a separate typed backend configuration dispatch from the asynchronous settings writer. `WatchDashboard` supplies subscription configuration, while repository and rule edits can leave that feed running. A `SaveSettings` effect or `SettingsSaved` acknowledgement can represent several edits. For example, removing and immediately re-adding a repository must deliver the removal and then the re-add so the runtime retires the old watch and establishes a fresh baseline.
+
 ## Stock settings format
 
 Input and output are UTF-8 JSON objects at `GHOrchestrator/settings.json`, with the 0.7.0 camel-case keys and raw enum strings. The document validates active preferences, normalizes repository identity and notification filters, migrates `all` to `reviewRequested`, and clamps polling to 15–900 seconds and Diagnostics values to 1–100 (1–20 for comments per thread). Missing values use 0.7.0 defaults, including Browser. Empty repository configuration and discovered focus are independent. Saving overlays owned edits and the category migration on the loaded object. Unknown values and deferred Insights survive unrelated writes semantically, including opaque number literals and nested fields. Object order and whitespace may change. The stock `GitHubBackend` selector lives separately in UserDefaults, outside the settings writer's input.

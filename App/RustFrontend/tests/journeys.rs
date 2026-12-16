@@ -556,6 +556,74 @@ fn saved_sort_orders_apply_to_sections_and_rows_without_backend_work() {
 }
 
 #[test]
+fn dashboard_sorts_numbered_titles_repositories_and_teams() {
+    let (mut state, scope) = dashboard();
+    let mut fix_ten = row("Team2/repo2", 1, 10);
+    fix_ten.title = "Fix 10".into();
+    let mut fix_two = row("Team2/repo2", 2, 20);
+    fix_two.title = "Fix 2".into();
+    let mut fix_two_again = row("Team2/repo2", 3, 30);
+    fix_two_again.title = "fix 02".into();
+    state.dispatch(ready(
+        scope,
+        0,
+        vec![
+            fix_ten,
+            fix_two,
+            fix_two_again,
+            row("Team2/repo10", 4, 40),
+            row("Team10/repo2", 5, 50),
+        ],
+    ));
+
+    let sections = state.visible_sections();
+    let repo_two = sections
+        .iter()
+        .find(|section| section.repository.id() == "team2/repo2")
+        .expect("listed repository");
+    assert_eq!(
+        repo_two
+            .rows
+            .iter()
+            .map(|row| row.address.number)
+            .collect::<Vec<_>>(),
+        [3, 2, 1]
+    );
+
+    for (sort, expected) in [
+        (
+            RepositorySort::NameAscending,
+            ["team10/repo2", "team2/repo2", "team2/repo10"],
+        ),
+        (
+            RepositorySort::NameDescending,
+            ["team2/repo10", "team10/repo2", "team2/repo2"],
+        ),
+        (
+            RepositorySort::TeamAscending,
+            ["team2/repo10", "team2/repo2", "team10/repo2"],
+        ),
+        (
+            RepositorySort::TeamDescending,
+            ["team10/repo2", "team2/repo10", "team2/repo2"],
+        ),
+    ] {
+        let effects = state.dispatch(Event::ChangeSettings(SettingsChange::RepositorySort(sort)));
+        assert!(
+            effects
+                .iter()
+                .all(|effect| matches!(effect, Effect::SaveSettings { .. }))
+        );
+        let ids = state
+            .visible_sections()
+            .iter()
+            .map(|section| section.repository.id())
+            .collect::<Vec<_>>();
+        assert_eq!(ids, expected);
+    }
+}
+
+#[test]
 fn scoped_baseline_can_seed_rows_and_cancelling_poll_restores_partial_status() {
     let (mut state, scope) = dashboard();
     let listed = row("Example/App", 1, 10);
