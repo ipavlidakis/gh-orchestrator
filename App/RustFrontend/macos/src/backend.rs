@@ -696,3 +696,37 @@ fn stop_diagnostics(cx: &mut App) {
     }
     shell.diagnostics.clear();
 }
+
+/// Only the shell's allocator submits ABI requests. Each viewer keeps its own
+/// scope and completion tickets, independent of dashboard request bookkeeping.
+#[derive(Clone, Copy)]
+pub struct ViewerScope(Scope);
+
+pub fn open_viewer(address: Value, cx: &App) -> Option<ViewerScope> {
+    cx.global::<Shell>().backend.open(json!({"pullRequest":{"_0":address}})).map(ViewerScope)
+}
+
+pub fn close_viewer(scope: ViewerScope, cx: &App) {
+    cx.global::<Shell>().backend.close(scope.0);
+}
+
+pub fn read_viewer(
+    scope: &ViewerScope,
+    authority: Authority,
+    command: Value,
+    expected: &'static str,
+    completion: impl Fn(Result<Value, BackendFailure>, &mut App) + 'static,
+    cx: &mut App,
+) -> bool {
+    cx.global_mut::<Shell>().backend.submit(scope.0, Some(authority), command, move |_, message, cx| {
+        let reply = match message {
+            Message::Success(success) if success.authority == Some(Uuid::from_bytes(authority.0)) => success
+                .reply.pointer("/read/_0/viewer/_0").and_then(|viewer| viewer.get(expected))
+                .and_then(|payload| payload.get("_0")).cloned().ok_or(BackendFailure::Unavailable),
+            Message::Success(_) => Err(BackendFailure::StaleReference),
+            Message::Failure(error) => Err(error),
+            Message::Prompt(_) => return,
+        };
+        completion(reply, cx);
+    }).is_some()
+}

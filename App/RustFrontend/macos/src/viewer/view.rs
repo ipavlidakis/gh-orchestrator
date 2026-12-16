@@ -1,0 +1,437 @@
+use super::{document, native, open_browser, state::{Resource, State}, update};
+use crate::{BackTab, Tab, platform, ui::{self, Palette}};
+use gh_rust_frontend::viewer::{Link, Section};
+use gpui::{
+    App, Context, Div, FocusHandle, Role, Window, canvas, div, prelude::*, px,
+};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub(super) struct Viewer {
+    pub id: u64,
+    pub state: State,
+    pub thread_file: Option<String>,
+    focus: FocusHandle,
+    document_focus: FocusHandle,
+    conversation_document: u64,
+    backwards: bool,
+    returning: bool,
+    conversation_sent: Option<(u64, u64, bool)>,
+    files_sent: Option<(u64, u64, u64, bool)>,
+    open_folders: BTreeSet<String>,
+    known_folders: BTreeSet<String>,
+    show_sidebar: bool,
+    show_all_checks: bool,
+    style: &'static str,
+    wraps: bool,
+}
+
+impl Viewer {
+    pub fn new(id: u64, state: State, focus: FocusHandle, document_focus: FocusHandle) -> Self {
+        Self {
+            id, state, thread_file: None, focus, document_focus,
+            conversation_document: 1, backwards: false, returning: false,
+            conversation_sent: None, files_sent: None, open_folders: BTreeSet::new(),
+            known_folders: BTreeSet::new(), show_sidebar: true, show_all_checks: false,
+            style: "unified", wraps: false,
+        }
+    }
+
+    pub fn install_focus(&self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.on_focus(&self.document_focus, window, |view, window, _| {
+            if !view.returning {
+                native::focus(window, view.id, view.section_number(), view.backwards);
+            }
+        }).detach();
+    }
+
+    pub fn focus(&self, window: &mut Window, cx: &mut App) {
+        ui::focus_first(&self.focus, window, cx);
+    }
+
+    pub fn return_focus(&mut self, backwards: bool, window: &mut Window, cx: &mut App) {
+        self.returning = true;
+        window.focus(&self.document_focus, cx);
+        if backwards { window.focus_prev(cx); } else { window.focus_next(cx); }
+        self.returning = false;
+    }
+
+    pub fn present(&mut self, link: Link, cx: &mut Context<Self>) {
+        self.thread_file = None;
+        self.state.present(link);
+        cx.notify();
+    }
+
+    pub fn accepts(&self, section: i32, generation: u64) -> bool {
+        self.section_number() == section && match section {
+            0 => self.conversation_document == generation,
+            1 => self.state.file_document == generation,
+            _ => false,
+        }
+    }
+
+    fn section_number(&self) -> i32 {
+        match self.state.section {
+            Section::Conversation => 0,
+            Section::Files => 1,
+            Section::Checks => -1,
+        }
+    }
+
+    fn refresh(&mut self) {
+        if self.state.renderer_error.is_some() {
+            match self.state.section {
+                Section::Conversation => {
+                    self.conversation_document += 1;
+                    self.conversation_sent = None;
+                }
+                Section::Files => {
+                    self.state.file_document += 1;
+                    self.files_sent = None;
+                }
+                Section::Checks => {}
+            }
+        }
+        self.state.refresh();
+    }
+
+    fn toolbar(&self, p: Palette) -> Div {
+        let id = self.id;
+        let mut toolbar = ui::row().gap_3().px_4().py_2().border_b_1().border_color(p.border);
+        if self.state.section != Section::Checks {
+            toolbar = toolbar.child(ui::toggled(
+                ui::control("viewer-sidebar", "Sidebar", p, move |cx| {
+                    update(id, cx, |view| view.show_sidebar = !view.show_sidebar);
+                }), self.show_sidebar, Role::Button,
+            ));
+        }
+        let status = self.state.summary.as_ref().map(|summary| {
+            if summary.is_draft { ("Draft", p.secondary) } else { match summary.state.as_str() {
+                "OPEN" => ("Open", p.success),
+                "MERGED" => ("Merged", p.accent),
+                "CLOSED" => ("Closed", p.danger),
+                _ => ("Pull request", p.secondary),
+            } }
+        });
+        toolbar = toolbar.children(status.map(|(status, color)| ui::chip(status, color)))
+            .child(ui::label(format!("{} #{}", self.state.link.address.repository.full_name(),
+                self.state.link.address.number), 13., p.foreground));
+        let mut sections = ui::row().gap_1();
+        for (element, text, section) in [
+            ("viewer-conversation", "Conversation", Section::Conversation),
+            ("viewer-checks", "Checks", Section::Checks),
+            ("viewer-files", "Files changed", Section::Files),
+        ] {
+            let selected = section == self.state.section;
+            let mut button = ui::toggled(ui::control(element, text, p, move |cx| {
+                update(id, cx, |view| {
+                    view.thread_file = None;
+                    view.state.select_section(section);
+                });
+            }), selected, Role::Tab);
+            if selected { button = button.bg(p.accent.opacity(0.13)); }
+            sections = sections.child(button);
+        }
+        let url = self.state.link.github_url(self.state.section);
+        let mut actions = ui::row().gap_2()
+            .child(ui::control("viewer-refresh", "Refresh", p, move |cx| update(id, cx, Self::refresh)))
+            .child(ui::control("viewer-browser", "Open GitHub", p, move |cx| open_browser(&url, cx)));
+        if self.state.section == Section::Files {
+            let style = if self.style == "split" { "Unified diff" } else { "Split diff" };
+            actions = actions.child(ui::control("viewer-diff-style", style, p, move |cx| {
+                update(id, cx, |view| {
+                    view.style = if view.style == "split" { "unified" } else { "split" };
+                    view.state.files_version += 1;
+                });
+            })).child(ui::toggled(ui::control("viewer-wrap", "Wrap lines", p, move |cx| {
+                update(id, cx, |view| {
+                    view.wraps = !view.wraps;
+                    view.state.files_version += 1;
+                });
+            }), self.wraps, Role::Button));
+        }
+        toolbar.child(sections).child(div().flex_1()).child(actions)
+    }
+
+    fn doc_panel(&self) -> Div {
+        let id = self.id;
+        let section = self.section_number();
+        let label = if section == 0 { "Pull request summary and activity" } else { "Pull request file diffs" };
+        div().flex_1().min_w_0().min_h_0()
+            .child(div().id("viewer-document")
+                .track_focus(&self.document_focus).tab_stop(true).role(Role::Group).aria_label(label)
+                .size_full()
+                .child(canvas(|_, _, _| {}, move |bounds, (), window, _| {
+                    native::layout(window, id, section, bounds);
+                }).size_full()))
+    }
+
+    fn status(&self, p: Palette) -> Div {
+        let resources = match self.state.section {
+            Section::Conversation => &[Resource::Summary, Resource::Activity, Resource::Threads][..],
+            Section::Checks => &[Resource::Checks][..],
+            Section::Files => &[Resource::Files, Resource::Patch][..],
+        };
+        let mut statuses = Vec::new();
+        for resource in resources {
+            if let Some(error) = self.state.errors.get(resource) {
+                statuses.push(ui::label(error.clone(), 12., p.danger));
+            } else if self.state.loading(resource) {
+                let text = match resource {
+                    Resource::Summary => "Loading pull request…",
+                    Resource::Activity => "Loading activity…",
+                    Resource::Threads => "Loading threads…",
+                    Resource::Checks => "Loading checks…",
+                    Resource::Files => "Loading changed files…",
+                    Resource::Patch => "Loading diff…",
+                    Resource::Replies(_) => "Loading replies…",
+                };
+                statuses.push(ui::label(text, 12., p.secondary));
+            }
+        }
+        if let Some(error) = &self.state.renderer_error {
+            statuses.push(ui::label(error.clone(), 12., p.danger));
+        }
+        if statuses.is_empty() { div() } else { ui::row().flex_wrap().px_4().py_1().children(statuses) }
+    }
+
+    fn conversation_sidebar(&self, p: Palette) -> impl IntoElement {
+        let id = self.id;
+        let mut content = ui::column().p_4();
+        if let Some(summary) = &self.state.summary {
+            content = content
+                .child(ui::label("Changes", 14., p.secondary))
+                .child(ui::row().child(ui::label(format!("+{}", summary.additions), 13., p.success))
+                    .child(ui::label(format!("−{}", summary.deletions), 13., p.danger))
+                    .children(summary.changed_files.map(|count| ui::label(format!("{count} files"), 13., p.foreground))))
+                .child(ui::label("Reviews", 14., p.secondary))
+                .child(ui::label(match summary.review_decision.as_deref() {
+                    Some("APPROVED") => "Approved",
+                    Some("CHANGES_REQUESTED") => "Changes requested",
+                    Some("REVIEW_REQUIRED") => "Review required",
+                    _ => "No review decision",
+                }, 13., p.foreground));
+        }
+        content = content.child(ui::label("Threads", 14., p.secondary))
+            .child(ui::label(format!("{} open", self.state.threads.rows.iter()
+                .filter(|thread| !thread.is_resolved && !thread.is_outdated).count()), 13., p.foreground))
+            .child(ui::label("Checks", 14., p.secondary))
+            .child(ui::control("viewer-show-checks", "View checks", p, move |cx| update(id, cx, |view| view.state.select_section(Section::Checks))));
+        if let Some(summary) = &self.state.summary {
+            content = content.child(ui::label("Merge status", 14., p.secondary));
+            content = content.child(ui::label(match summary.mergeable.as_str() {
+                "CONFLICTING" => "Merge conflicts",
+                "MERGEABLE" => "No merge conflicts",
+                _ => "Checking merge status",
+            }, 13., p.foreground));
+            if summary.mergeable == "CONFLICTING" {
+                let url = format!("{}/conflicts", self.state.link.github_url(Section::Conversation).split(['?', '#']).next().unwrap_or(""));
+                content = content.child(ui::control("viewer-conflicts", "Resolve conflicts on GitHub", p, move |cx| open_browser(&url, cx)));
+            }
+        }
+        div().id("viewer-inspector").w(px(320.)).flex_none().border_l_1().border_color(p.border)
+            .overflow_y_scroll().child(content)
+    }
+
+    fn conversation_controls(&self, p: Palette) -> Div {
+        let id = self.id;
+        let mut controls = ui::row().px_4().py_2();
+        if self.state.activity.paging.next.is_some() || self.state.errors.contains_key(&Resource::Activity) {
+            controls = controls.child(ui::control("viewer-more-activity", "Load activity", p, move |cx|
+                update(id, cx, |view| view.state.next(Resource::Activity))));
+        }
+        if self.state.threads.paging.next.is_some() || self.state.errors.contains_key(&Resource::Threads) {
+            controls = controls.child(ui::control("viewer-more-threads", "Load threads", p, move |cx|
+                update(id, cx, |view| view.state.next(Resource::Threads))));
+        }
+        if let Some((thread, _)) = self.state.errors.iter().find_map(|(resource, error)| match resource {
+            Resource::Replies(thread) => Some((thread.clone(), error)),
+            _ => None,
+        }) {
+            controls = controls.child(ui::control("viewer-retry-replies", "Retry replies", p, move |cx| {
+                let thread = thread.clone();
+                update(id, cx, |view| view.state.next(Resource::Replies(thread)));
+            }));
+        }
+        controls
+    }
+
+    fn checks_panel(&self, p: Palette) -> impl IntoElement {
+        let id = self.id;
+        let mut content = ui::column().p_5().gap_3().max_w(px(840.)).w_full()
+            .child(ui::label("Checks", 21., p.foreground))
+            .children(self.state.checks.head.as_ref().map(|head| ui::label(
+                format!("Commit {}", head.chars().take(7).collect::<String>()), 12., p.secondary,
+            )));
+        let checks = &self.state.checks.rows;
+        if checks.paging.loaded && checks.rows.is_empty() {
+            content = content.child(ui::label("No checks reported", 14., p.secondary));
+        }
+        let visible = if self.show_all_checks { checks.rows.len() } else { checks.rows.len().min(4) };
+        for (index, check) in checks.rows.iter().take(visible).enumerate() {
+            let result = check.conclusion.as_deref().unwrap_or(&check.status);
+            let (summary, tint) = match result {
+                "SUCCESS" => ("Passed", p.success),
+                "FAILURE" | "TIMED_OUT" | "ACTION_REQUIRED" | "STARTUP_FAILURE" => ("Failed", p.danger),
+                "QUEUED" | "IN_PROGRESS" | "PENDING" | "WAITING" | "REQUESTED" => ("Pending", p.warning),
+                "CANCELLED" => ("Cancelled", p.secondary),
+                "SKIPPED" => ("Skipped", p.secondary),
+                _ => ("Neutral", p.secondary),
+            };
+            let mut row = ui::row().p_2().border_b_1().border_color(p.border)
+                .child(ui::chip(summary, tint))
+                .child(ui::label(check.name.clone(), 14., p.foreground))
+                .child(div().flex_1());
+            if let Some(url) = check.details_url.clone() {
+                let actions = check.check_suite.as_ref().and_then(|suite| suite.app.as_ref())
+                    .and_then(|app| app.slug.as_deref()) == Some("github-actions");
+                let label = if actions { "Open Actions on GitHub" } else { "Open check on GitHub" };
+                row = row.child(ui::control(("viewer-check", index), label, p, move |cx| open_browser(&url, cx)));
+            }
+            content = content.child(row);
+        }
+        if checks.rows.len() > 4 {
+            content = content.child(ui::control("viewer-check-disclosure",
+                if self.show_all_checks { "Show fewer checks" } else { "Show more checks" }, p, move |cx|
+                update(id, cx, |view| view.show_all_checks = !view.show_all_checks)));
+        }
+        if checks.paging.next.is_some() {
+            content = content.child(ui::control("viewer-more-checks", "Load more checks", p, move |cx|
+                update(id, cx, |view| {
+                    view.show_all_checks = true;
+                    view.state.next(Resource::Checks);
+                })));
+        }
+        div().id("viewer-checks-panel").flex_1().min_h_0().overflow_y_scroll()
+            .child(div().flex().justify_center().child(content))
+    }
+
+    fn file_tree(&mut self, paths: &[String], p: Palette) -> impl IntoElement {
+        let id = self.id;
+        let viewed = self.state.files.rows.iter().filter(|file| file.viewer_viewed_state == "VIEWED").count();
+        let mut sidebar = ui::column().p_3().gap_1()
+            .child(ui::label(format!("{viewed} viewed · {} files", self.state.changed_files), 13., p.secondary));
+        let files = self.state.files.rows.iter().map(|file| (file.path.as_str(), file)).collect::<BTreeMap<_, _>>();
+        let mut present_folders = BTreeSet::new();
+        for path in paths {
+            let components: Vec<_> = path.split('/').collect();
+            let folders = components.len().saturating_sub(1);
+            let mut hidden = false;
+            for depth in 1..=folders {
+                let folder = components[..depth].join("/");
+                if self.known_folders.insert(folder.clone()) {
+                    self.open_folders.insert(folder.clone());
+                }
+                let expanded = self.open_folders.contains(&folder);
+                if present_folders.insert(folder.clone()) && !hidden {
+                    let display = components[depth - 1];
+                    let title = format!("{}  {display}", if expanded { "⌄" } else { "›" });
+                    sidebar = sidebar.child(ui::toggled(ui::control(gpui::SharedString::from(format!("viewer-folder:{folder}")),
+                        title, p, move |cx| {
+                            let folder = folder.clone();
+                            update(id, cx, |view| {
+                                if !view.open_folders.remove(&folder) { view.open_folders.insert(folder); }
+                            });
+                        }), expanded, Role::Button).ml(px((depth - 1) as f32 * 12.)).justify_start());
+                }
+                hidden |= !expanded;
+                if hidden { break; }
+            }
+            if hidden { continue; }
+            let Some(file) = files.get(path.as_str()) else { continue };
+            let target = path.clone();
+            let selected = self.state.selected.as_ref().is_some_and(|selection| &selection.path == path);
+            let name = components.last().copied().unwrap_or(path);
+            let title = if file.viewer_viewed_state == "VIEWED" { format!("◉  {name}") } else { name.to_owned() };
+            let mut button = ui::toggled(ui::control(gpui::SharedString::from(format!("viewer-file:{path}")),
+                title, p, move |cx| {
+                    let path = target.clone();
+                    update(id, cx, |view| view.state.focus_file(path));
+                }), selected, Role::Button).ml(px(folders as f32 * 12.)).justify_start()
+                .overflow_hidden().whitespace_nowrap();
+            if selected { button = button.bg(p.accent.opacity(0.13)); }
+            sidebar = sidebar.child(button);
+        }
+        if self.state.files.paging.next.is_some() {
+            sidebar = sidebar.child(ui::control("viewer-more-files", "Load more files", p, move |cx|
+                update(id, cx, |view| view.state.next(Resource::Files))));
+        }
+        div().id("viewer-file-tree").w(px(260.)).flex_none().border_r_1().border_color(p.border)
+            .overflow_y_scroll().child(sidebar)
+    }
+
+    fn send_documents(&mut self, window: &Window, paths: &[String]) {
+        let (dark, _) = platform::appearance();
+        match self.state.section {
+            Section::Conversation => {
+                let stamp = (self.state.conversation_version, self.state.navigation, dark);
+                if self.conversation_sent != Some(stamp) {
+                    native::document(window, self.id, 0, self.conversation_document, &document::conversation(&self.state, dark));
+                    self.conversation_sent = Some(stamp);
+                }
+            }
+            Section::Files => {
+                let stamp = (self.state.file_document, self.state.files_version, self.state.navigation, dark);
+                if self.files_sent != Some(stamp) {
+                    native::document(window, self.id, 1, self.state.file_document,
+                        &document::files(&self.state, paths, dark, true, 0, 0, self.style, self.wraps));
+                    self.files_sent = Some(stamp);
+                }
+            }
+            Section::Checks => {}
+        }
+    }
+}
+
+impl gpui::Render for Viewer {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(path) = self.thread_file.clone()
+            && self.state.files.rows.iter().any(|file| file.path == path)
+        {
+            self.thread_file = None;
+            self.state.focus_file(path);
+            let id = self.id;
+            cx.defer(move |cx| super::drive(id, cx));
+        }
+        let p = Palette::current();
+        let mut paths: Vec<_> = self.state.files.rows.iter().map(|file| file.path.clone()).collect();
+        paths.sort_by(|first, second| compare_paths(first, second));
+        self.send_documents(window, &paths);
+        let mut body = ui::column().size_full().gap_0().bg(p.background).text_color(p.foreground)
+            .child(self.toolbar(p)).child(self.status(p));
+        match self.state.section {
+            Section::Conversation => {
+                let mut split = div().flex().flex_1().min_h_0().child(self.doc_panel());
+                if self.show_sidebar { split = split.child(self.conversation_sidebar(p)); }
+                body = body.child(split).child(self.conversation_controls(p));
+            }
+            Section::Checks => {
+                native::layout(window, self.id, -1, Default::default());
+                body = body.child(self.checks_panel(p));
+            }
+            Section::Files => {
+                let mut split = div().flex().flex_1().min_h_0();
+                if self.show_sidebar { split = split.child(self.file_tree(&paths, p)); }
+                body = body.child(split.child(self.doc_panel()));
+            }
+        }
+        body.id("viewer-root").track_focus(&self.focus)
+            .on_action(cx.listener(|viewer, _: &Tab, window, cx| {
+                viewer.backwards = false;
+                window.focus_next(cx);
+            }))
+            .on_action(cx.listener(|viewer, _: &BackTab, window, cx| {
+                viewer.backwards = true;
+                window.focus_prev(cx);
+            }))
+    }
+}
+
+fn compare_paths(first: &str, second: &str) -> std::cmp::Ordering {
+    let (mut first, mut second) = (first.split('/').peekable(), second.split('/').peekable());
+    while let (Some(left), Some(right)) = (first.next(), second.next()) {
+        let order = second.peek().is_some().cmp(&first.peek().is_some())
+            .then_with(|| platform::compare_names(left, right)).then_with(|| left.cmp(right));
+        if order.is_ne() { return order; }
+    }
+    std::cmp::Ordering::Equal
+}

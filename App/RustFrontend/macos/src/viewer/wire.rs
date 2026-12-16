@@ -1,0 +1,261 @@
+use gh_rust_frontend::dashboard::PullRequestAddress;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+pub(super) fn address(address: &PullRequestAddress) -> Value {
+    json!({
+        "owner": address.repository.owner(),
+        "repository": address.repository.name(),
+        "number": address.number
+    })
+}
+
+pub(super) fn request(address: &PullRequestAddress, tag: &str, fields: Value) -> Value {
+    json!({"read":{"_0":{"viewer":{"_0":{
+        "address": self::address(address),
+        "operation": {tag: fields}
+    }}}}})
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Page<T> {
+    pub nodes: Vec<T>,
+    pub page_info: PageInfo,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct PageInfo {
+    pub has_next_page: bool,
+    pub end_cursor: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Actor {
+    pub login: String,
+    pub url: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Summary {
+    pub id: Option<String>,
+    pub title: String,
+    pub body: String,
+    #[serde(rename = "bodyHTML")]
+    pub body_html: Option<String>,
+    pub author: Option<Actor>,
+    pub head_ref_name: String,
+    pub base_ref_name: String,
+    pub head_ref_oid: Option<String>,
+    pub base_ref_oid: Option<String>,
+    pub state: String,
+    pub is_draft: bool,
+    pub additions: u32,
+    pub deletions: u32,
+    pub changed_files: Option<u32>,
+    pub mergeable: String,
+    pub review_decision: Option<String>,
+}
+
+impl Summary {
+    pub fn revision(&self) -> Option<Revision> {
+        Some(Revision {
+            id: self.id.clone()?,
+            base_ref_oid: self.base_ref_oid.clone()?,
+            head_ref_oid: self.head_ref_oid.clone()?,
+        })
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Activity {
+    pub id: String,
+    pub kind: String,
+    pub body: String,
+    #[serde(rename = "bodyHTML")]
+    pub body_html: Option<String>,
+    pub url: Option<String>,
+    pub created_at: f64,
+    pub author: Option<Actor>,
+    pub state: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Comment {
+    pub id: String,
+    pub body: String,
+    #[serde(rename = "bodyHTML")]
+    pub body_html: Option<String>,
+    pub url: String,
+    pub created_at: f64,
+    pub author: Option<Actor>,
+    pub pull_request_review: Option<Review>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub(super) struct Review {
+    pub id: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Thread {
+    pub id: String,
+    pub path: String,
+    pub line: Option<u32>,
+    pub is_resolved: bool,
+    pub is_outdated: bool,
+    pub comments: Page<Comment>,
+}
+
+/// Signed v2 viewer Checks slot input. Keep the scope-issued reference and
+/// head together; #187 can attach the Actions presenter to this same slot.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ChecksPage {
+    pub head_ref_oid: Option<String>,
+    pub checks: Page<Check>,
+    pub actions_reference: Option<ActionsReference>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Check {
+    pub id: Option<String>,
+    pub name: String,
+    pub status: String,
+    pub conclusion: Option<String>,
+    pub details_url: Option<String>,
+    pub check_suite: Option<CheckSuite>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub(super) struct CheckSuite {
+    pub app: Option<CheckApp>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub(super) struct CheckApp {
+    pub slug: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub(super) struct Address {
+    pub owner: String,
+    pub repository: String,
+    pub number: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ActionsReference {
+    pub incarnation: Uuid,
+    pub generation: Generation,
+    pub scope: CheckScope,
+    pub id: Uuid,
+    pub address: Address,
+    pub head: String,
+    pub base: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub(super) struct Generation {
+    pub account: Uuid,
+    pub configuration: Uuid,
+    pub epoch: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) enum CheckScope {
+    PullRequest(PullRequestScope),
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub(super) struct PullRequestScope {
+    #[serde(rename = "_0")]
+    pub address: Address,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Revision {
+    pub id: String,
+    pub base_ref_oid: String,
+    pub head_ref_oid: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Catalog {
+    #[serde(flatten)]
+    pub revision: Revision,
+    pub changed_files: usize,
+    pub files: Page<File>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct File {
+    pub path: String,
+    pub additions: u32,
+    pub deletions: u32,
+    pub change_type: String,
+    pub viewer_viewed_state: String,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub(super) struct PatchPage {
+    pub id: Uuid,
+    pub number: usize,
+    pub revision: Revision,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct PatchChunk {
+    pub page: PatchPage,
+    pub bytes: String,
+    pub next_offset: Option<usize>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub(super) struct Patch {
+    pub filename: String,
+    pub previous_filename: Option<String>,
+    pub sha: String,
+    pub patch: Option<String>,
+    pub unavailable: Option<String>,
+}
+
+pub(super) fn patch_bytes(encoded: &str) -> Option<Vec<u8>> {
+    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    if encoded.is_empty() || encoded.len() > 65_536usize.div_ceil(3) * 4 || encoded.len() % 4 != 0 {
+        return None;
+    }
+    let mut decoded = Vec::with_capacity(encoded.len() / 4 * 3);
+    let mut chunks = encoded.as_bytes().chunks_exact(4).peekable();
+    while let Some(group) = chunks.next() {
+        let padded = group.iter().rev().take_while(|byte| **byte == b'=').count();
+        if padded > 2 || (padded > 0 && chunks.peek().is_some()) {
+            return None;
+        }
+        let mut word = 0u32;
+        for (index, byte) in group.iter().enumerate() {
+            let code = if index < 4 - padded {
+                ALPHABET.iter().position(|candidate| candidate == byte)? as u32
+            } else {
+                0
+            };
+            word = (word << 6) | code;
+        }
+        decoded.extend_from_slice(&word.to_be_bytes()[1..4 - padded]);
+    }
+    (decoded.len() <= 65_536).then_some(decoded)
+}
