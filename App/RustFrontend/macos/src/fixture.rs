@@ -15,7 +15,7 @@ use std::time::Duration;
 
 unsafe extern "C" {
     fn gh_macos_fixture_status();
-    fn gh_macos_fixture_settings_shortcut();
+    fn gh_macos_fixture_key(key: u16, modifiers: u32);
     fn gh_macos_fixture_click(dashboard: bool, x: f64, y: f64);
     fn gh_macos_fixture_focus();
     fn gh_macos_fixture_order_out(view: *mut std::ffi::c_void);
@@ -60,7 +60,11 @@ fn drive(command: &str, cx: &mut App) {
     }
     match command.trim() {
         "status" => unsafe { gh_macos_fixture_status() },
-        "settings-shortcut" => unsafe { gh_macos_fixture_settings_shortcut() },
+        "settings-shortcut" => unsafe { gh_macos_fixture_key(43, 1) },
+        "tab" => unsafe { gh_macos_fixture_key(48, 0) },
+        "back-tab" => unsafe { gh_macos_fixture_key(48, 2) },
+        "enter" => unsafe { gh_macos_fixture_key(36, 0) },
+        "escape" => unsafe { gh_macos_fixture_key(53, 0) },
         "focus" => unsafe { gh_macos_fixture_focus() },
         "order-out" => {
             if let Some(window) = cx.global::<Shell>().settings {

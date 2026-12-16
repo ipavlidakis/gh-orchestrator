@@ -260,12 +260,12 @@ bool gh_macos_symbol(const char *name, uint32_t color, uint8_t *pixels) {
     if (!image) return false;
     image = [image imageWithSymbolConfiguration:
         [NSImageSymbolConfiguration configurationWithPointSize:26 weight:NSFontWeightMedium]];
-    NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
-        pixelsWide:32 pixelsHigh:32 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
-        isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bitmapFormat:NSBitmapFormatAlphaNonpremultiplied
-        bytesPerRow:128 bitsPerPixel:32];
-    NSGraphicsContext *context = [NSGraphicsContext graphicsContextWithBitmapImageRep:bitmap];
-    if (!context) return false;
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef bitmap = CGBitmapContextCreate(pixels, 32, 32, 8, 128, space,
+        kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(space);
+    if (!bitmap) return false;
+    NSGraphicsContext *context = [NSGraphicsContext graphicsContextWithCGContext:bitmap flipped:NO];
     [NSGraphicsContext saveGraphicsState];
     NSGraphicsContext.currentContext = context;
     CGFloat scale = MIN(30 / image.size.width, 30 / image.size.height);
@@ -273,12 +273,11 @@ bool gh_macos_symbol(const char *name, uint32_t color, uint8_t *pixels) {
     NSRect target = NSMakeRect((32 - size.width) / 2, (32 - size.height) / 2, size.width, size.height);
     [image drawInRect:target];
     [NSGraphicsContext restoreGraphicsState];
-    const uint8_t *data = bitmap.bitmapData;
+    CGContextRelease(bitmap);
     for (size_t index = 0; index < 32 * 32 * 4; index += 4) {
         pixels[index] = color & 0xff;
         pixels[index + 1] = (color >> 8) & 0xff;
         pixels[index + 2] = (color >> 16) & 0xff;
-        pixels[index + 3] = data[index + 3];
     }
     return true;
 }
@@ -288,13 +287,17 @@ void gh_macos_fixture_status(void) {
     [platform.statusItem.button performClick:nil];
 }
 
-void gh_macos_fixture_settings_shortcut(void) {
+void gh_macos_fixture_key(uint16_t key, uint32_t modifiers) {
     NSWindow *window = NSApp.keyWindow;
     if (!window) return;
+    unichar character = key == 43 ? ',' : key == 48 ? '\t' : key == 36 ? '\r' : 0x1b;
+    NSString *characters = [NSString stringWithCharacters:&character length:1];
+    NSEventModifierFlags flags = (modifiers & 1 ? NSEventModifierFlagCommand : 0)
+        | (modifiers & 2 ? NSEventModifierFlagShift : 0);
     NSEvent *event = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
-        modifierFlags:NSEventModifierFlagCommand timestamp:NSProcessInfo.processInfo.systemUptime
-        windowNumber:window.windowNumber context:nil characters:@"," charactersIgnoringModifiers:@","
-        isARepeat:NO keyCode:43];
+        modifierFlags:flags timestamp:NSProcessInfo.processInfo.systemUptime
+        windowNumber:window.windowNumber context:nil characters:characters charactersIgnoringModifiers:characters
+        isARepeat:NO keyCode:key];
     [NSApp postEvent:event atStart:NO];
 }
 
