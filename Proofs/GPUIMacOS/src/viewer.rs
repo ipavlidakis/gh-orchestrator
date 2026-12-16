@@ -113,6 +113,9 @@ impl Viewer {
         if self.composer.is_some() {
             return;
         }
+        if self.files != files && self.document_has_focus(window, cx) {
+            window.focus(&self.focus, cx);
+        }
         self.files = files;
         if files {
             platform::log(c"files-requested");
@@ -137,6 +140,11 @@ impl Viewer {
         }
     }
 
+    fn document_has_focus(&self, window: &Window, cx: &Context<Self>) -> bool {
+        self.active_document()
+            .is_some_and(|document| document.native().focus_handle(cx).is_focused(window))
+    }
+
     fn hold_callbacks(&self) {
         for document in [&self.conversation, &self.diff].into_iter().flatten() {
             document.hold_callback();
@@ -157,6 +165,9 @@ impl Viewer {
     fn replace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.composer.is_some() {
             return;
+        }
+        if self.document_has_focus(window, cx) {
+            window.focus(&self.focus, cx);
         }
         self.hold_callbacks();
         self.revision = Some(next_revision());
