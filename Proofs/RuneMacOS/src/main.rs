@@ -7,10 +7,20 @@ use rune::{
     RunOptions, SystemMaterial, TextStyle, Tx, WindowOptions, WindowSpec, col, el, row, text,
 };
 use std::cell::RefCell;
+use std::sync::OnceLock;
 
 const DASHBOARD: (f32, f32) = (440.0, 152.0);
 const SETTINGS: (f32, f32) = (820.0, 620.0);
 const VIEWER: (f32, f32) = (960.0, 640.0);
+
+fn fixture_appearance() -> ColorScheme {
+    static APPEARANCE: OnceLock<ColorScheme> = OnceLock::new();
+    *APPEARANCE.get_or_init(|| match std::env::var("GHO_PROOF_APPEARANCE").as_deref() {
+        Ok("dark") => ColorScheme::Dark,
+        Ok("light") => ColorScheme::Light,
+        _ => ColorScheme::System,
+    })
+}
 
 #[derive(Clone, Copy)]
 struct Palette {
@@ -22,7 +32,12 @@ struct Palette {
 }
 
 impl Palette {
-    fn new(dark: bool) -> Self {
+    fn new(system_dark: bool) -> Self {
+        let dark = match fixture_appearance() {
+            ColorScheme::Dark => true,
+            ColorScheme::Light => false,
+            ColorScheme::System => system_dark,
+        };
         let gray = |value| Color::srgb_u8(value, value, value);
         if dark {
             Self {
@@ -366,11 +381,7 @@ extern "C" fn native_action(
 
 fn main() {
     let smoke = std::env::args().any(|arg| arg == "--metal-smoke");
-    let appearance = match std::env::var("GHO_PROOF_APPEARANCE").as_deref() {
-        Ok("dark") => ColorScheme::Dark,
-        Ok("light") => ColorScheme::Light,
-        _ => ColorScheme::System,
-    };
+    let appearance = fixture_appearance();
     rune::run_windows_with(RunOptions { accessory: true }, move |_| {
         let dashboard = App::new(AppSpec::new(
             "Toolkit dashboard",
