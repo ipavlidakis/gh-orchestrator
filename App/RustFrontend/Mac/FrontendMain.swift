@@ -1,0 +1,43 @@
+import Foundation
+import GHOrchestratorCore
+import GitHubCoreModels
+
+@main
+enum FrontendMain {
+    @MainActor
+    static func main() {
+#if FRONTEND_RENDER_FIXTURE
+        guard let directory = ProcessInfo.processInfo.environment["GHO_FRONTEND_FIXTURE_DIRECTORY"], directory.hasPrefix("/") else {
+            fatalError("Set the isolated frontend fixture directory.")
+        }
+        let settings = URL(filePath: directory).appending(path: "settings.json")
+        settings.path.withCString { gh_macos_frontend_run(0, false, $0) }
+#else
+        let configuration: GitHubCoreModels.OAuthAppConfiguration?
+        switch BundleGitHubOAuthConfigurationProvider().configurationResolution() {
+        case .configured(let supplied):
+            configuration = .init(
+                clientID: supplied.clientID, scopes: supplied.scopes,
+                deviceCodeURL: supplied.deviceCodeURL, accessTokenURL: supplied.accessTokenURL
+            )
+        case .notConfigured:
+            configuration = nil
+        }
+
+        let credentials = AppGitHubCredentials(store: LegacyOAuthCredentialStore(KeychainGitHubCredentialStore()))
+        let host = RustFrontendBackendHost.forLaunch(credentials: credentials, configuration: configuration)
+        let handle = RustFrontendBackendABI.register(host)
+        let settings = URL.applicationSupportDirectory.appending(path: "GHOrchestrator/settings.json")
+        settings.path.withCString { gh_macos_frontend_run(handle, configuration != nil, $0) }
+#endif
+    }
+}
+
+@_cdecl("gh_macos_set_login")
+func ghMacOSSetLogin(_ enabled: Bool) {
+#if !FRONTEND_RENDER_FIXTURE
+    MainActor.assumeIsolated {
+        try? StartAtLoginController().setStartAtLoginEnabled(enabled)
+    }
+#endif
+}

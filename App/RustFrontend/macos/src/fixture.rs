@@ -1,0 +1,274 @@
+use crate::{Shell, dispatch, platform, ui::now_ms};
+use gh_rust_frontend::{
+    dashboard::{
+        Authority, BackendFailure, CheckDetails, CheckEntry, CheckVerdict, DashboardReference,
+        DashboardRow, DashboardScope, DashboardSnapshot, Mergeability, PullRequestAddress,
+        ReviewVerdict,
+    },
+    frontend::{BackendStatus, Effect, Event},
+    settings::{Category, Repository, SettingsChange},
+};
+use gpui::{App, Window};
+use std::io::{self, BufRead};
+use std::path::PathBuf;
+use std::time::Duration;
+
+unsafe extern "C" {
+    fn gh_macos_fixture_status();
+    fn gh_macos_fixture_settings_shortcut();
+    fn gh_macos_fixture_focus();
+    fn gh_macos_fixture_order_out(view: *mut std::ffi::c_void);
+}
+
+pub fn start(cx: &mut App) {
+    cx.global_mut::<Shell>().account = Some("fixture-maintainer".into());
+    dispatch(
+        Event::BackendChanged(BackendStatus::Ready(Authority([1; 16]))),
+        cx,
+    );
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in io::stdin().lock().lines().map_while(Result::ok) {
+            if send.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor()
+                .timer(Duration::from_millis(50))
+                .await;
+            match receive.try_recv() {
+                Ok(command) => cx.update(|cx| drive(&command, cx)),
+                Err(std::sync::mpsc::TryRecvError::Empty) => (),
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
+            }
+        }
+    })
+    .detach();
+}
+
+fn drive(command: &str, cx: &mut App) {
+    match command.trim() {
+        "status" => unsafe { gh_macos_fixture_status() },
+        "settings-shortcut" => unsafe { gh_macos_fixture_settings_shortcut() },
+        "focus" => unsafe { gh_macos_fixture_focus() },
+        "order-out" => {
+            if let Some(window) = cx.global::<Shell>().settings {
+                window
+                    .update(cx, |_, window, _| unsafe {
+                        gh_macos_fixture_order_out(platform::view(window))
+                    })
+                    .ok();
+            }
+        }
+        "review" => dispatch(
+            Event::ChangeSettings(SettingsChange::Category(Category::ReviewRequested)),
+            cx,
+        ),
+        "focus-repo" => dispatch(
+            Event::ChangeSettings(SettingsChange::Focus(Some(repository("workbench")))),
+            cx,
+        ),
+        "clear-filter" => dispatch(Event::ChangeSettings(SettingsChange::Focus(None)), cx),
+        "checks" => {
+            if let Some(address) = cx
+                .global::<Shell>()
+                .frontend
+                .visible_rows()
+                .first()
+                .map(|row| row.address.clone())
+            {
+                dispatch(Event::ToggleChecks(address), cx);
+            }
+        }
+        "open-check" => {
+            let url = cx
+                .global::<Shell>()
+                .frontend
+                .expanded_checks()
+                .and_then(|(_, state)| {
+                    if let gh_rust_frontend::dashboard::CheckState::Ready(details) = state {
+                        details.entries.first().and_then(|entry| entry.url.clone())
+                    } else {
+                        None
+                    }
+                });
+            if let Some(url) = url {
+                dispatch(Event::OpenGitHub(url), cx);
+            }
+        }
+        "capture" => capture(cx),
+        "quit" => cx.quit(),
+        _ => {}
+    }
+}
+
+fn capture(cx: &mut App) {
+    let Some(directory) = std::env::var_os("GHO_FRONTEND_FIXTURE_DIRECTORY") else {
+        return;
+    };
+    let folder = PathBuf::from(directory);
+    let shell = cx.global::<Shell>();
+    let (dashboard, settings) = (shell.dashboard, shell.settings);
+    if let Some(window) = dashboard {
+        window
+            .update(cx, |_, window, _| {
+                capture_window(window, folder.join("dashboard.png"))
+            })
+            .ok();
+    }
+    if let Some(window) = settings {
+        window
+            .update(cx, |_, window, _| {
+                capture_window(window, folder.join("settings.png"))
+            })
+            .ok();
+    }
+}
+
+fn capture_window(window: &Window, path: PathBuf) {
+    if !platform::visible(window) {
+        return;
+    }
+    match window.render_to_image() {
+        Ok(image) => match image.save(path) {
+            Ok(()) => eprintln!("frame captured {}x{}", image.width(), image.height()),
+            Err(error) => eprintln!("frame could not be written: {error}"),
+        },
+        Err(error) => eprintln!("frame capture failed: {error}"),
+    }
+}
+
+pub fn apply(effect: &Effect, cx: &mut App) -> bool {
+    match effect {
+        Effect::WatchDashboard { scope, .. } => {
+            let scope = *scope;
+            cx.defer(move |cx| {
+                dispatch(
+                    Event::DashboardUpdate {
+                        scope,
+                        sequence: 1,
+                        snapshot: snapshot(scope),
+                    },
+                    cx,
+                )
+            });
+        }
+        Effect::StopDashboard(_) | Effect::Cancel(_) => (),
+        Effect::RefreshDashboard { id, .. } => {
+            let id = *id;
+            cx.defer(move |cx| {
+                dispatch(
+                    Event::RefreshFinished {
+                        id,
+                        result: Err(BackendFailure::Unavailable),
+                    },
+                    cx,
+                )
+            });
+        }
+        Effect::ReadChecks { id, .. } => {
+            let id = *id;
+            cx.defer(move |cx| dispatch(Event::ChecksFinished { id, result: Ok(CheckDetails {
+                entries: vec![CheckEntry {
+                    name: "macOS · unit tests".into(),
+                    verdict: CheckVerdict::Failed,
+                    started_at_ms: Some(now_ms() - 150_000),
+                    finished_at_ms: Some(now_ms() - 105_000),
+                    context: Some("Build and test".into()),
+                    url: Some("https://github.com/octo-labs/workbench/actions/runs/918/attempts/2#step:4:21".into()),
+                }],
+                is_complete: true,
+            }) }, cx));
+        }
+        Effect::OpenBrowser(url)
+        | Effect::OpenViewer {
+            original_url: url, ..
+        } => eprintln!("browser target {url}"),
+        _ => return false,
+    }
+    true
+}
+
+fn repository(name: &str) -> Repository {
+    Repository::new("octo-labs", name).expect("fixture repository")
+}
+
+fn snapshot(scope: DashboardScope) -> DashboardSnapshot {
+    let rows = match scope.category {
+        Category::Authored => vec![
+            pull_request(
+                "workbench",
+                42,
+                "Cache branch metadata for offline review",
+                "fixture-maintainer",
+                CheckVerdict::Failed,
+                ReviewVerdict::Required,
+                11,
+            ),
+            pull_request(
+                "desktop-kit",
+                17,
+                "Respect system appearance for settings",
+                "fixture-maintainer",
+                CheckVerdict::Passed,
+                ReviewVerdict::Approved,
+                24,
+            ),
+        ],
+        Category::ReviewRequested => vec![
+            pull_request(
+                "workbench",
+                56,
+                "Improve failed-check context in the dashboard",
+                "fixture-contributor",
+                CheckVerdict::Failed,
+                ReviewVerdict::Required,
+                7,
+            ),
+            pull_request(
+                "workbench",
+                54,
+                "Simplify the release artifact inventory",
+                "fixture-reviewer",
+                CheckVerdict::Pending,
+                ReviewVerdict::Required,
+                32,
+            ),
+        ],
+    };
+    DashboardSnapshot::Ready {
+        rows,
+        warnings: vec![],
+    }
+}
+
+fn pull_request(
+    repo: &str,
+    number: u64,
+    title: &str,
+    author: &str,
+    verdict: CheckVerdict,
+    review: ReviewVerdict,
+    age: i64,
+) -> DashboardRow {
+    let time = now_ms();
+    DashboardRow {
+        address: PullRequestAddress {
+            repository: repository(repo),
+            number,
+        },
+        title: title.into(),
+        url: format!("https://github.com/octo-labs/{repo}/pull/{number}"),
+        author: Some(author.into()),
+        is_draft: false,
+        created_at_ms: Some(time - (age + 600) * 60_000),
+        updated_at_ms: Some(time - age * 60_000),
+        review,
+        mergeability: Mergeability::Mergeable,
+        verdict,
+        reference: Some(DashboardReference([number as u8; 16])),
+    }
+}

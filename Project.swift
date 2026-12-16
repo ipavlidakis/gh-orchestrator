@@ -16,6 +16,19 @@ let legacyReference = environment["TUIST_LEGACY_BACKEND_REFERENCE"] == "1"
     || rustHostedFixtureDirectory != nil || rustDevelopmentDirectory != nil
     || nativeProbe || rustBackendFixtureDirectory != nil
 let admissionTests = environment["TUIST_RUST_BACKEND_ADMISSION_TESTS"] == "1"
+let rustFrontend = !legacyReference && !admissionTests
+let rustFrontendDirectory = environment["TUIST_RUST_FRONTEND_DIR"]
+let frontendRenderFixture = environment["TUIST_RUST_FRONTEND_RENDER_FIXTURE"] == "1"
+let frontendArchiveDirectory = rustFrontendDirectory ?? "$(DERIVED_FILE_DIR)/rust-frontend"
+precondition(rustFrontendDirectory == nil || rustFrontend, "The frontend archive is used by the Rust app target.")
+precondition(!frontendRenderFixture || (rustFrontend && rustFrontendDirectory != nil && rustBackendReleaseDirectory == nil),
+    "The rendering fixture uses its own frontend archive and has no production backend.")
+if let directory = rustFrontendDirectory {
+    precondition(
+        directory.hasPrefix("/") && FileManager.default.fileExists(atPath: directory + "/libgh_macos_frontend.a"),
+        "Build the frontend archive before selecting an external archive directory."
+    )
+}
 precondition(rustBackendReleaseDirectory == nil || !legacyReference, "Release requires the Rust-only production graph.")
 precondition(!admissionTests || rustBackendReleaseDirectory != nil, "Signed admission tests require the production Rust archive.")
 let productionFlags = legacyReference ? "" : " -DRUST_ONLY_BACKEND"
@@ -176,7 +189,7 @@ let protocolSources: [SourceFileGlob] = [
     "XPC/Shared/SessionControl/XPCSessionControlError.swift",
     "XPC/Shared/SessionControl/XPCSessionMaterial.swift"
 ]
-let productionAppSources: [SourceFileGlob] = [
+let admissionAppSources: [SourceFileGlob] = [
     "App/Sources/ActionsChecks/**",
     "App/Sources/MenuBar/**",
     "App/Sources/MenuCommands/**",
@@ -235,6 +248,31 @@ let productionAppSources: [SourceFileGlob] = [
     "App/Sources/Backend/SessionControl/XPCVerifiedSessionConnection.swift",
     "App/Sources/Backend/Settings/BackendXPCSettingsAdapter.swift"
 ]
+let rustFrontendAppSources: [SourceFileGlob] = [
+    "App/RustFrontend/Mac/**",
+    "App/Sources/GitHubAuthController.swift",
+    "App/Sources/StartAtLoginController.swift",
+    "App/Sources/Backend/AppGitHubCredentials.swift",
+    "App/Sources/Backend/RustFrontendBridge/*.swift",
+    "App/Sources/Backend/RustOAuthAuthorization.swift",
+    "App/Sources/Backend/SessionControl/LegacyOAuthCredentialStore.swift",
+    "App/Sources/Backend/SessionControl/ProvisionalOAuthCredentialStore.swift",
+    "App/Sources/Backend/SessionControl/XPCBackendConnection.swift",
+    "App/Sources/Backend/SessionControl/XPCBackendRequestScope.swift",
+    "App/Sources/Backend/SessionControl/XPCBackendRequesting.swift",
+    "App/Sources/Backend/SessionControl/XPCSessionBroker.swift",
+    "App/Sources/Backend/SessionControl/XPCVerifiedSessionConnection.swift",
+    "App/Sources/Backend/Notifications/RepositoryNotificationSubscription.swift",
+    "App/Sources/ObservedRepository+GitHubCore.swift"
+]
+let rustFrontendLinkSettings: SettingsDictionary = rustFrontend ? [
+    "SWIFT_OBJC_BRIDGING_HEADER": "$(SRCROOT)/App/RustFrontend/Mac/FrontendPlatform.h",
+    "LIBRARY_SEARCH_PATHS": .array(["$(inherited)", frontendArchiveDirectory]),
+    "OTHER_LDFLAGS": "$(inherited) -lgh_macos_frontend -liconv -framework ApplicationServices -framework CoreVideo -framework Carbon -framework CoreText -framework Security -framework UserNotifications -framework QuartzCore -framework CoreGraphics -framework UniformTypeIdentifiers -framework Metal",
+    "ENABLE_USER_SCRIPT_SANDBOXING": "NO",
+    "CLANG_ENABLE_OBJC_ARC": "YES",
+    "GCC_PREPROCESSOR_DEFINITIONS": frontendRenderFixture ? "$(inherited) FRONTEND_RENDER_FIXTURE=1" : "$(inherited)"
+] : [:]
 let productionServiceSources: [SourceFileGlob] = [
     "XPC/Shared/SessionControl/XPCServiceSession.swift",
     "XPC/Shared/BackendProtocol/BackendXPCServiceConnection.swift",
@@ -278,7 +316,7 @@ let project = Project(
             name: "GHOrchestrator",
             destinations: [.mac],
             product: .app,
-            bundleId: appBundleID,
+            bundleId: frontendRenderFixture ? "\(appBundleID).FrontendRenderFixture" : appBundleID,
             deploymentTargets: deploymentTargets,
             infoPlist: .dictionary([
                 "CFBundleDevelopmentRegion": "$(DEVELOPMENT_LANGUAGE)",
@@ -306,9 +344,17 @@ let project = Project(
             sources: .sourceFilesList(globs: legacyReference ? [
                 .glob("App/Sources/**", excluding: ["App/Sources/Backend/RustGitHubAuthController.swift"]), "XPC/Shared/**", "Tests/XPCTransportProof/**",
                 .glob("XPC/Service/BackendXPC*.swift", excluding: ["XPC/Service/BackendXPCListener.swift"])
-            ] : productionAppSources + protocolSources + (admissionTests ? ["Tests/RustAdmission/AppHost.swift"] : [])),
+            ] : (rustFrontend ? rustFrontendAppSources : admissionAppSources + ["Tests/RustAdmission/AppHost.swift"]) + protocolSources),
             resources: ["App/Resources/**"],
-            dependencies: modelDependencies + [.package(product: "GitHubPublicReleases"), .target(name: xpcServiceName)],
+            scripts: rustFrontend && rustFrontendDirectory == nil ? [
+                .pre(
+                    script: #""$SRCROOT/script/build_rust_frontend.sh" "$DERIVED_FILE_DIR/rust-frontend" "$CONFIGURATION" $ARCHS"#,
+                    name: "Build Rust frontend",
+                    basedOnDependencyAnalysis: false
+                )
+            ] : [],
+            dependencies: modelDependencies + (rustFrontend ? [] : [.package(product: "GitHubPublicReleases")])
+                + [.target(name: xpcServiceName)],
             settings: .settings(
                 base: [
                     "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
@@ -318,8 +364,9 @@ let project = Project(
                     "OTHER_SWIFT_FLAGS": .string(
                         "$(inherited)" + proofSwiftFlag + developmentFlags + rustBackendAppFlag + productionFlags + admissionAppFlag
                             + rustActionsWritesRollbackFlag + rustBackendRuntimeFlag + rustBackendReleaseFlag
+                            + (frontendRenderFixture ? " -DFRONTEND_RENDER_FIXTURE" : "")
                     )
-                ],
+                ].merging(rustFrontendLinkSettings) { _, frontend in frontend },
                 configurations: signingConfigurations
             )
         ),

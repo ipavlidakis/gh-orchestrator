@@ -1,0 +1,246 @@
+#import "FrontendPlatform.h"
+#import <AppKit/AppKit.h>
+
+enum { StatusClick = 1, OpenSettings, DismissDashboard, AppearanceChanged, WindowVisibility };
+
+@interface GHOFrontendPlatform : NSObject
+@property NSStatusItem *statusItem;
+@property (weak) NSWindow *dashboard;
+@property (weak) NSRunningApplication *previousApp;
+@property (weak) NSWindow *previousWindow;
+@property id localMonitor;
+@property id globalMonitor;
+@property NSArray *settingsObservers;
+@property id appearanceObserver;
+@property (nonatomic) void (*event)(int32_t);
+@end
+
+@implementation GHOFrontendPlatform
+
+- (void)send:(int32_t)event {
+    // Native notifications can occur while GPUI is updating a window.
+    dispatch_async(dispatch_get_main_queue(), ^{ self.event(event); });
+}
+
+- (void)statusClicked:(id)sender {
+    [self send:StatusClick];
+}
+
+- (void)start {
+    self.statusItem = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
+    NSStatusBarButton *button = self.statusItem.button;
+    NSImage *icon = [NSBundle.mainBundle imageForResource:@"MenuBarIcon"];
+    icon.template = YES;
+    button.image = icon;
+    button.imagePosition = NSImageOnly;
+    button.target = self;
+    button.action = @selector(statusClicked:);
+    button.toolTip = @"GHOrchestrator";
+    button.accessibilityLabel = @"GHOrchestrator";
+    button.accessibilityIdentifier = @"gho-status-item";
+
+    __weak GHOFrontendPlatform *host = self;
+    NSEventMask clicks = NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown;
+    self.globalMonitor = [NSEvent addGlobalMonitorForEventsMatchingMask:clicks handler:^(NSEvent *event) {
+        if (host.dashboard.isVisible) [host send:DismissDashboard];
+    }];
+    self.localMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:clicks | NSEventMaskKeyDown
+        handler:^NSEvent *(NSEvent *event) {
+            NSWindow *dashboard = host.dashboard;
+            if (event.type == NSEventTypeKeyDown) {
+                NSEventModifierFlags modifiers = event.modifierFlags & (NSEventModifierFlagCommand |
+                    NSEventModifierFlagControl | NSEventModifierFlagOption | NSEventModifierFlagShift);
+                if (modifiers == NSEventModifierFlagCommand &&
+                    [event.charactersIgnoringModifiers isEqualToString:@","]) {
+                    [host send:OpenSettings];
+                    return nil;
+                }
+                if (event.keyCode == 53 && dashboard.isVisible && event.window == dashboard) {
+                    [host send:DismissDashboard];
+                    return nil;
+                }
+            } else if (dashboard.isVisible && event.window != dashboard && event.window != host.statusItem.button.window) {
+                [host send:DismissDashboard];
+            }
+            return event;
+        }];
+    self.appearanceObserver = [NSWorkspace.sharedWorkspace.notificationCenter
+        addObserverForName:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil
+        queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) { [host send:AppearanceChanged]; }];
+}
+
+- (void)observeSettings:(NSWindow *)window {
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    for (id observer in self.settingsObservers) [center removeObserver:observer];
+    __weak GHOFrontendPlatform *host = self;
+    NSMutableArray *observers = [NSMutableArray array];
+    for (NSNotificationName name in @[NSWindowDidChangeOcclusionStateNotification,
+         NSWindowDidBecomeKeyNotification, NSWindowDidResignKeyNotification,
+         NSWindowDidMiniaturizeNotification, NSWindowDidDeminiaturizeNotification,
+         NSWindowWillCloseNotification]) {
+        [observers addObject:[center addObserverForName:name object:window queue:NSOperationQueue.mainQueue
+            usingBlock:^(NSNotification *note) { [host send:WindowVisibility]; }]];
+    }
+    self.settingsObservers = observers;
+}
+@end
+
+static GHOFrontendPlatform *platform;
+
+static NSWindow *windowFor(void *view) {
+    return [(__bridge NSView *)view window];
+}
+
+void gh_macos_install(void (*event)(int32_t)) {
+#if FRONTEND_RENDER_FIXTURE
+    NSString *appearance = NSProcessInfo.processInfo.environment[@"GHO_FRONTEND_FIXTURE_APPEARANCE"];
+    if ([appearance isEqualToString:@"dark"]) NSApp.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+    if ([appearance isEqualToString:@"light"]) NSApp.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
+#endif
+    platform = [GHOFrontendPlatform new];
+    platform.event = event;
+    [platform start];
+}
+
+void gh_macos_watch(void *view, bool dashboard) {
+    NSWindow *window = windowFor(view);
+    window.tabbingMode = NSWindowTabbingModeDisallowed;
+    if (dashboard && [window isKindOfClass:NSPanel.class]) {
+        NSPanel *panel = (NSPanel *)window;
+        platform.dashboard = panel;
+        panel.title = @"GHOrchestrator Dashboard";
+        panel.titleVisibility = NSWindowTitleHidden;
+        panel.titlebarAppearsTransparent = YES;
+        [panel standardWindowButton:NSWindowCloseButton].hidden = YES;
+        panel.becomesKeyOnlyIfNeeded = NO;
+        panel.hidesOnDeactivate = NO;
+        panel.movable = NO;
+        panel.collectionBehavior = NSWindowCollectionBehaviorMoveToActiveSpace | NSWindowCollectionBehaviorFullScreenAuxiliary;
+    } else {
+        window.titleVisibility = NSWindowTitleHidden;
+        [platform observeSettings:window];
+    }
+#if FRONTEND_RENDER_FIXTURE
+    fprintf(stderr, "window role=%s id=%ld scale=%.2f\n", dashboard ? "dashboard" : "settings",
+        (long)window.windowNumber, window.backingScaleFactor);
+#endif
+}
+
+bool gh_macos_visible(void *view) {
+    NSWindow *window = windowFor(view);
+    return window.isVisible && !window.isMiniaturized;
+}
+
+bool gh_macos_dashboard(void *view, bool show, double height, bool restoreFocus) {
+    NSWindow *window = windowFor(view);
+    if (!show) {
+        bool wasVisible = window.isVisible;
+        [window orderOut:nil];
+        if (wasVisible && restoreFocus && NSApp.isActive) {
+            if (platform.previousWindow.isVisible) {
+                [platform.previousWindow makeKeyWindow];
+            } else if (platform.previousApp.processIdentifier != NSProcessInfo.processInfo.processIdentifier) {
+                [platform.previousApp activateWithOptions:0];
+            }
+        }
+        platform.previousApp = nil;
+        platform.previousWindow = nil;
+        return false;
+    }
+
+    NSStatusBarButton *button = platform.statusItem.button;
+    NSWindow *owner = button.window;
+    NSScreen *screen = owner.screen;
+    if (!screen) return false;
+    if (!window.isVisible) {
+        platform.previousApp = NSWorkspace.sharedWorkspace.frontmostApplication;
+        platform.previousWindow = NSApp.keyWindow;
+    }
+    NSRect buttonRect = [owner convertRectToScreen:[button convertRect:button.bounds toView:nil]];
+    NSRect work = screen.visibleFrame;
+    CGFloat width = 440;
+    height = MIN(height, NSHeight(work));
+    CGFloat x = MIN(MAX(NSMidX(buttonRect) - width / 2, NSMinX(work)), MAX(NSMinX(work), NSMaxX(work) - width));
+    CGFloat top = MAX(MIN(NSMinY(buttonRect) - 4, NSMaxY(work)), NSMinY(work) + height);
+    if (!NSEqualSizes(window.contentView.frame.size, NSMakeSize(width, height))) {
+        [window setContentSize:NSMakeSize(width, height)];
+    }
+    [window setFrameTopLeftPoint:NSMakePoint(x, top)];
+    if (!window.isVisible) [window makeKeyAndOrderFront:nil];
+    return window.isVisible;
+}
+
+void gh_macos_show_settings(void *view) {
+    NSWindow *window = windowFor(view);
+    if (window.isMiniaturized) [window deminiaturize:nil];
+    if (!window.isVisible) [window orderFront:nil];
+}
+
+void gh_macos_activate_settings(void *view) {
+    NSWindow *window = windowFor(view);
+    [NSApp activate];
+    [window makeKeyAndOrderFront:nil];
+    __weak NSWindow *pending = window;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSWindow *visible = pending;
+        if (visible.isVisible && !visible.isKeyWindow) [visible makeKeyAndOrderFront:nil];
+    });
+}
+
+void gh_macos_set_dock(bool visible) {
+    NSApplicationActivationPolicy desired = visible ? NSApplicationActivationPolicyRegular : NSApplicationActivationPolicyAccessory;
+    if (NSApp.activationPolicy != desired) [NSApp setActivationPolicy:desired];
+}
+
+uint32_t gh_macos_appearance(void) {
+    bool dark = [[NSApp.effectiveAppearance bestMatchFromAppearancesWithNames:
+        @[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]] isEqualToString:NSAppearanceNameDarkAqua];
+    bool solid = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency;
+    if (@available(macOS 26, *)) {} else { solid = true; }
+#if FRONTEND_RENDER_FIXTURE
+    solid |= [NSProcessInfo.processInfo.environment[@"GHO_FRONTEND_FIXTURE_SOLID"] isEqualToString:@"1"];
+#endif
+    return (dark ? 1 : 0) | (solid ? 2 : 0);
+}
+
+void gh_macos_open_url(const char *raw) {
+    NSString *text = [NSString stringWithUTF8String:raw];
+    NSURLComponents *parts = [NSURLComponents componentsWithString:text];
+    NSString *scheme = parts.scheme.lowercaseString;
+    if (([scheme isEqualToString:@"https"] || [scheme isEqualToString:@"http"]) &&
+        parts.host.length && !parts.user && !parts.password && parts.URL) {
+        [NSWorkspace.sharedWorkspace openURL:parts.URL];
+    }
+}
+
+void gh_macos_copy(const char *text) {
+    [NSPasteboard.generalPasteboard clearContents];
+    [NSPasteboard.generalPasteboard setString:[NSString stringWithUTF8String:text] forType:NSPasteboardTypeString];
+}
+
+#if FRONTEND_RENDER_FIXTURE
+void gh_macos_fixture_status(void) {
+    [platform.statusItem.button performClick:nil];
+}
+
+void gh_macos_fixture_settings_shortcut(void) {
+    NSWindow *window = NSApp.keyWindow;
+    if (!window) return;
+    NSEvent *event = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+        modifierFlags:NSEventModifierFlagCommand timestamp:NSProcessInfo.processInfo.systemUptime
+        windowNumber:window.windowNumber context:nil characters:@"," charactersIgnoringModifiers:@","
+        isARepeat:NO keyCode:43];
+    [NSApp postEvent:event atStart:NO];
+}
+
+void gh_macos_fixture_order_out(void *view) {
+    [windowFor(view) orderOut:nil];
+}
+
+void gh_macos_fixture_focus(void) {
+    fprintf(stderr, "focus key=%s dock=%s responder=%s\n",
+        NSApp.keyWindow.title.UTF8String ?: "",
+        NSApp.activationPolicy == NSApplicationActivationPolicyRegular ? "visible" : "hidden",
+        NSStringFromClass(NSApp.keyWindow.firstResponder.class).UTF8String ?: "");
+}
+#endif
