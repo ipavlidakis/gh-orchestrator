@@ -1,5 +1,5 @@
 import Foundation
-import GitHubCore
+import GitHubCoreModels
 
 struct BackendXPCViewerRead: Codable, Equatable, Sendable {
     let address: BackendXPCAddress

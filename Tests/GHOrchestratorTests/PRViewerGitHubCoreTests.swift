@@ -1,3 +1,4 @@
+import GitHubCoreModels
 import Foundation
 import GitHubCore
 import XCTest
@@ -24,7 +25,7 @@ final class PRViewerGitHubCoreTests: XCTestCase {
         let displayed = try await oldViewer.summary(address)
 
         // The generation changes even if the replacement has the same bearer value.
-        let replacement = GitHubCore.GitHubSession(accessToken: "fixture-token", tokenType: "Bearer", username: "new-fixture")
+        let replacement = GitHubCoreModels.GitHubSession(accessToken: "fixture-token", tokenType: "Bearer", username: "new-fixture")
         try await backend.client.replaceAuthenticatedSession(with: replacement) { _ in
             try store.saveSession(.init(
                 accessToken: "fixture-token", tokenType: "Bearer", username: "new-fixture"
@@ -492,8 +493,8 @@ final class PRViewerGitHubCoreTests: XCTestCase {
 }
 
 struct PRViewerFixtureCredentials: GitHubCredentialSource {
-    func loadSession() throws -> GitHubCore.GitHubSession? {
-        GitHubCore.GitHubSession(accessToken: "fixture-token", tokenType: "Bearer")
+    func loadSession() throws -> GitHubCoreModels.GitHubSession? {
+        GitHubCoreModels.GitHubSession(accessToken: "fixture-token", tokenType: "Bearer")
     }
 }
 

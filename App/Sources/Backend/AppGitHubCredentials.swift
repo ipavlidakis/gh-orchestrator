@@ -1,14 +1,14 @@
 import GHOrchestratorCore
 import struct GHOrchestratorCore.GitHubSession
-import GitHubCore
+import GitHubCoreModels
 
 /// Keeps GitHubCore sessions compatible with the app's existing Keychain entry.
 struct AppGitHubCredentials: GitHubCredentialSource {
     let store: any GitHubCredentialStore
 
-    func loadSession() throws -> GitHubCore.GitHubSession? {
+    func loadSession() throws -> GitHubCoreModels.GitHubSession? {
         try store.loadSession().map { session in
-            GitHubCore.GitHubSession(
+            GitHubCoreModels.GitHubSession(
                 accessToken: session.accessToken,
                 tokenType: session.tokenType,
                 scopes: session.scopes,
@@ -20,7 +20,7 @@ struct AppGitHubCredentials: GitHubCredentialSource {
         }
     }
 
-    func replaceSession(_ session: GitHubCore.GitHubSession?) throws {
+    func replaceSession(_ session: GitHubCoreModels.GitHubSession?) throws {
         guard let session else {
             try store.deleteSession()
             return
@@ -29,7 +29,7 @@ struct AppGitHubCredentials: GitHubCredentialSource {
         try store.saveSession(storedSession(from: session))
     }
 
-    func storedSession(from session: GitHubCore.GitHubSession) -> GitHubSession {
+    func storedSession(from session: GitHubCoreModels.GitHubSession) -> GitHubSession {
         GitHubSession(
             accessToken: session.accessToken,
             tokenType: session.tokenType,

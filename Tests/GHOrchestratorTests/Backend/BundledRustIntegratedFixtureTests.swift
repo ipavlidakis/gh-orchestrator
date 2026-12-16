@@ -27,7 +27,7 @@ struct BundledRustIntegratedFixtureTests {
             )
         }
         var preAuthenticationChannel: BackendXPCMachConnection?
-        try await RustOAuthFixtureAuthorization(client: preAuthentication, broker: broker).authorize(
+        try await RustOAuthAuthorization(client: preAuthentication, broker: broker).authorize(
             at: endpoint, onVerifiedPeer: { preAuthenticationChannel = $0 }
         ) { code, url in
             #expect(code == "TEST-OAUTH")

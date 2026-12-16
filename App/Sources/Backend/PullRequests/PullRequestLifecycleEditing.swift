@@ -1,4 +1,4 @@
-import GitHubCore
+import GitHubCoreModels
 
 protocol PullRequestLifecycleEditing: Sendable {
     func lifecycleStatus(_ address: PullRequestAddress) async throws -> PRLifecycleStatus

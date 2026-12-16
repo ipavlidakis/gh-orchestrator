@@ -1,3 +1,5 @@
+import GitHubCoreHTTP
+import GitHubCoreModels
 import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking

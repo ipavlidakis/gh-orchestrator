@@ -4,12 +4,18 @@ import Foundation
 /// The private encrypted payload contains only the material needed to make an authenticated request.
 struct XPCSessionMaterial: Sendable {
     enum Transport: Equatable, Sendable {
-        case swift, rustLoopback, rustGitHub
+#if !RUST_ONLY_BACKEND
+        case swift, rustLoopback
+#endif
+        case rustGitHub
     }
 
     let accessToken: String
     let tokenType: String
     let expiresAt: Date?
+#if RUST_ONLY_BACKEND
+    var transport: Transport { .rustGitHub }
+#else
     var dashboardEngine: BackendXPCDashboardEngine = .swift
     var rustFixtureEndpoint: URL? = nil
     var usesRustGitHub = false
@@ -32,6 +38,7 @@ struct XPCSessionMaterial: Sendable {
 #endif
         return port
     }
+#endif
 #if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_HOSTED_FIXTURE || RUST_ACTIONS_WRITES_ROLLBACK_FIXTURE
     var fixtureEndpoint: URL? = nil
 #endif
@@ -42,6 +49,11 @@ struct XPCSessionMaterial: Sendable {
               !tokenType.isEmpty, tokenType.utf8.count <= 64,
               tokenType.wholeMatch(of: /[A-Za-z][A-Za-z0-9._~+\/-]*/) != nil
         else { throw XPCSessionControlError.invalidCredential }
+#if RUST_ONLY_BACKEND
+        guard tokenType == "Bearer", accessToken != "fixture-token" else {
+            throw XPCSessionControlError.invalidCredential
+        }
+#else
         if let rustFixtureEndpoint {
             guard Self.rustFixturePort(rustFixtureEndpoint) != nil,
                   tokenType == "Bearer", accessToken == Self.rustFixtureToken, dashboardEngine == .swift else {
@@ -54,10 +66,11 @@ struct XPCSessionMaterial: Sendable {
                 throw XPCSessionControlError.invalidCredential
             }
         }
+#endif
         if let expiresAt, !expiresAt.timeIntervalSinceReferenceDate.isFinite || expiresAt <= now {
             throw XPCSessionControlError.expired
         }
-#if !RUST_DASHBOARD_FIXTURE
+#if !RUST_ONLY_BACKEND && !RUST_DASHBOARD_FIXTURE
         guard dashboardEngine == .swift else { throw XPCSessionControlError.rejected }
 #endif
 #if RUST_ACTIONS_WRITES_ROLLBACK_FIXTURE
@@ -117,9 +130,16 @@ struct XPCSessionMaterial: Sendable {
         )
         let payload = try JSONDecoder().decode(Payload.self, from: recipient.open(installation.ciphertext))
         self.init(accessToken: payload.accessToken, tokenType: payload.tokenType, expiresAt: payload.expiresAt)
+#if RUST_ONLY_BACKEND
+        guard payload.usesRustGitHub == true, payload.rustFixtureEndpoint == nil,
+              payload.dashboardEngine == nil || payload.dashboardEngine == "swift" else {
+            throw XPCSessionControlError.rejected
+        }
+#else
         dashboardEngine = payload.dashboardEngine ?? .swift
         rustFixtureEndpoint = payload.rustFixtureEndpoint
         usesRustGitHub = payload.usesRustGitHub == true
+#endif
 #if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_HOSTED_FIXTURE || RUST_ACTIONS_WRITES_ROLLBACK_FIXTURE
         fixtureEndpoint = payload.fixtureEndpoint
 #endif
@@ -133,7 +153,11 @@ struct XPCSessionMaterial: Sendable {
         let accessToken: String
         let tokenType: String
         let expiresAt: Date?
+#if RUST_ONLY_BACKEND
+        let dashboardEngine: String?
+#else
         let dashboardEngine: BackendXPCDashboardEngine?
+#endif
         let rustFixtureEndpoint: URL?
         let usesRustGitHub: Bool?
 #if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_HOSTED_FIXTURE || RUST_ACTIONS_WRITES_ROLLBACK_FIXTURE
@@ -144,9 +168,15 @@ struct XPCSessionMaterial: Sendable {
             accessToken = material.accessToken
             tokenType = material.tokenType
             expiresAt = material.expiresAt
+#if RUST_ONLY_BACKEND
+            dashboardEngine = nil
+            rustFixtureEndpoint = nil
+            usesRustGitHub = true
+#else
             dashboardEngine = material.dashboardEngine == .swift ? nil : material.dashboardEngine
             rustFixtureEndpoint = material.rustFixtureEndpoint
             usesRustGitHub = material.usesRustGitHub ? true : nil
+#endif
 #if BACKEND_NATIVE_PROBE || RUST_DASHBOARD_HOSTED_FIXTURE || RUST_ACTIONS_WRITES_ROLLBACK_FIXTURE
             fixtureEndpoint = material.fixtureEndpoint
 #endif

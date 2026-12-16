@@ -1,3 +1,4 @@
+import GitHubCoreModels
 import Foundation
 
 /// Decoded inputs for the fixture dashboard projector. The host retains the GraphQL values and credential lease.

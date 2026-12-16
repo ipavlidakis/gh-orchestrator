@@ -1,3 +1,4 @@
+import GitHubCoreModels
 import XCTest
 @testable import GHOrchestrator
 import struct GHOrchestratorCore.ObservedRepository
@@ -73,7 +74,7 @@ final class GitHubCoreSettingsServiceTests: XCTestCase {
         do {
             _ = try await service.listWorkflows(repository: repository)
             XCTFail("Expected a workflow request failure")
-        } catch GitHubCore.ActionsWorkflowListError.requestFailed(let address, let message, let underlying) {
+        } catch GitHubCoreModels.ActionsWorkflowListError.requestFailed(let address, let message, let underlying) {
             XCTAssertEqual(address.fullName, repository.fullName)
             XCTAssertEqual(message, "Actions access denied")
             XCTAssertEqual(underlying, .requestFailed(statusCode: 403, message: message))
@@ -100,8 +101,8 @@ final class GitHubCoreSettingsServiceTests: XCTestCase {
 }
 
 struct SettingsFixtureCredentials: GitHubCredentialSource {
-    func loadSession() throws -> GitHubCore.GitHubSession? {
-        GitHubCore.GitHubSession(accessToken: "fixture-token", tokenType: "Bearer")
+    func loadSession() throws -> GitHubCoreModels.GitHubSession? {
+        GitHubCoreModels.GitHubSession(accessToken: "fixture-token", tokenType: "Bearer")
     }
 }
 

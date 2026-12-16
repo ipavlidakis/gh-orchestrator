@@ -1,3 +1,4 @@
+import GitHubCoreModels
 extension GitHubClient: DashboardBackend {
     /// Loads collapsed rows using the client's shared credentials and search policy.
     public func loadDashboard(_ request: DashboardListingRequest) async throws -> DashboardListing {
@@ -6,7 +7,8 @@ extension GitHubClient: DashboardBackend {
         let result = try await listDashboardPullRequests(
             for: search.repositories, scope: search.scope, queryLimits: search.limits
         )
-        let rows = try result.snapshots.flatMap(\.pullRequests).map { snapshot in
+        let matches: [PullRequestSnapshotItem] = result.snapshots.flatMap { $0.pullRequests }
+        let rows = try matches.map { snapshot in
             guard let revision = snapshot.dashboardRevision else {
                 throw PullRequestSnapshotServiceError.invalidResponse(message: "Invalid pull request number in dashboard row.")
             }

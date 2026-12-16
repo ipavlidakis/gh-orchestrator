@@ -1,3 +1,4 @@
+import GitHubCoreModels
 import Foundation
 import GHOrchestratorCore
 import struct GHOrchestratorCore.ActionsInsightsDashboard
@@ -88,8 +89,8 @@ struct GitHubCoreSettingsService: RepositoryListing, ActionsWorkflowListing, Act
         return address
     }
 
-    private func gitHubWorkflow(from workflow: ActionsWorkflowItem) -> GitHubCore.ActionsWorkflowItem {
-        GitHubCore.ActionsWorkflowItem(
+    private func gitHubWorkflow(from workflow: ActionsWorkflowItem) -> GitHubCoreModels.ActionsWorkflowItem {
+        GitHubCoreModels.ActionsWorkflowItem(
             id: workflow.id,
             name: workflow.name,
             path: workflow.path,
@@ -107,7 +108,7 @@ struct GitHubCoreSettingsService: RepositoryListing, ActionsWorkflowListing, Act
 }
 
 private extension ActionsInsightsPeriod {
-    var gitHubPeriod: GitHubCore.ActionsInsightsPeriod {
+    var gitHubPeriod: GitHubCoreModels.ActionsInsightsPeriod {
         switch self {
         case .previousMonth: .previousMonth
         case .last7Days: .last7Days

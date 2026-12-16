@@ -246,7 +246,7 @@ struct BundledRustFrontendBridgeTests {
             let preAuth = BackendXPCClient(capabilities: [], requiredCapabilities: [.rustOAuthFixture]) { _, onLoss in
                 BackendXPCMachConnection(peer: identity, onLoss: onLoss)
             }
-            try await RustOAuthFixtureAuthorization(client: preAuth, broker: broker).authorize(at: endpoint, showCode: showCode)
+            try await RustOAuthAuthorization(client: preAuth, broker: broker).authorize(at: endpoint, showCode: showCode)
             return try image.legacySession()?.username
         }
         let client = BridgeClient(host)

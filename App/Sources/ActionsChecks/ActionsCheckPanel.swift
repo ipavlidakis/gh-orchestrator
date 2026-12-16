@@ -1,4 +1,4 @@
-import GitHubCore
+import GitHubCoreModels
 import SwiftUI
 
 struct ActionsCheckPanel: View {

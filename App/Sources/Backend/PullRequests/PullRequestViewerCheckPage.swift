@@ -1,4 +1,4 @@
-import GitHubCore
+import GitHubCoreModels
 
 struct PullRequestViewerCheckPage: Sendable {
     let headRefOid: String?

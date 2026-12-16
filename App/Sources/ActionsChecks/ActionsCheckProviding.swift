@@ -1,4 +1,4 @@
-import GitHubCore
+import GitHubCoreModels
 
 protocol ActionsCheckProviding<Revision>: Sendable {
     associatedtype Revision: Sendable

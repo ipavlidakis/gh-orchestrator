@@ -1,3 +1,4 @@
+import GitHubCoreModels
 struct DashboardCommitConnection: Decodable {
     let nodes: [Node?]?
 

@@ -1,4 +1,4 @@
-import GitHubCore
+import GitHubCoreModels
 
 struct BackendXPCViewerWrite: Codable, Equatable, Sendable {
     let address: BackendXPCAddress

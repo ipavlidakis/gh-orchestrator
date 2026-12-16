@@ -68,7 +68,7 @@ struct BundledRustOAuthFixtureTests {
         #expect(try await client.send(.rustOAuth(.retire(attempt: replacement)), on: peer) == .acknowledged)
 
         var presented = false
-        try await RustOAuthFixtureAuthorization(client: client, broker: broker).authorize(at: endpoint) { code, url in
+        try await RustOAuthAuthorization(client: client, broker: broker).authorize(at: endpoint) { code, url in
             presented = true
             #expect(code == "TEST-OAUTH")
             #expect(url == endpoint.appending(path: "activate"))

@@ -1,4 +1,4 @@
-import GitHubCore
+import GitHubCoreModels
 
 protocol PullRequestDetailLoading: Sendable {
     func summary(_ address: PullRequestAddress) async throws -> PRSummary

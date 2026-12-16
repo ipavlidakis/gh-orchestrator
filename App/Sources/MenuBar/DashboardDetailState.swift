@@ -1,5 +1,5 @@
 import GHOrchestratorCore
-import enum GitHubCore.ActionsCheckTarget
+import enum GitHubCoreModels.ActionsCheckTarget
 
 enum DashboardDetailState<Value: Equatable>: Equatable {
     case unloaded

@@ -1,3 +1,4 @@
+#if !RUST_ONLY_BACKEND
 import Foundation
 
 /// A launch-only choice for the dashboard read inside the bundled helper.
@@ -13,3 +14,4 @@ enum BackendXPCDashboardEngine: String, Codable, Sendable {
 #endif
     }
 }
+#endif

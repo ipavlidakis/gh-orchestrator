@@ -1,3 +1,4 @@
+import GitHubCoreModels
 actor ActionsRetryCoordinator {
     struct Key: Hashable, Sendable {
         let generation: UInt64

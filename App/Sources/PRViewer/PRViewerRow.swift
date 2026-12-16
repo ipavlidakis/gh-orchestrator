@@ -1,5 +1,5 @@
 import Foundation
-import GitHubCore
+import GitHubCoreModels
 
 struct PRViewerRow: Encodable, Sendable {
     let id: String

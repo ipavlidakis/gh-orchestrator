@@ -1,5 +1,5 @@
 import Foundation
-import GitHubCore
+import GitHubCoreModels
 
 enum BackendXPCActionsOrigin: Codable, Equatable, Sendable {
     case dashboard(BackendXPCReference)

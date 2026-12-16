@@ -6,7 +6,10 @@ import os
 /// The listener must call `invalidate()` on interruption, invalidation and shutdown.
 final class XPCServiceSession: Sendable {
     enum OAuthRoute: Equatable, Sendable {
-        case loopback, gitHub
+#if !RUST_ONLY_BACKEND
+        case loopback
+#endif
+        case gitHub
     }
 
     private struct PendingOffer {
@@ -55,7 +58,13 @@ final class XPCServiceSession: Sendable {
     deinit { invalidate() }
 
     /// Call from a signing-gated generic handshake handler after validating the handshake.
-    func authorizeHandshake(transport: XPCSessionMaterial.Transport = .swift, rustOAuth: OAuthRoute? = nil) {
+#if !RUST_ONLY_BACKEND
+    func authorizeHandshake(rustOAuth: OAuthRoute? = nil) {
+        authorizeHandshake(transport: .swift, rustOAuth: rustOAuth)
+    }
+#endif
+
+    func authorizeHandshake(transport: XPCSessionMaterial.Transport, rustOAuth: OAuthRoute? = nil) {
         state.withLock {
             guard case .awaitingHandshake = $0.phase else { return }
             $0.phase = rustOAuth.map(Phase.rustOAuth) ?? .verified(transport: transport)
@@ -175,14 +184,14 @@ final class XPCServiceSession: Sendable {
         }
     }
 
-    func cancelRustOAuthFixtureTask(_ id: UUID) {
+    func cancelRustOAuthTask(_ id: UUID) {
         let cancel = state.withLock { $0.operations.removeValue(forKey: id) }
         cancel?()
     }
 
     /// Serializes the actual task start with connection loss and expiry.
     @discardableResult
-    func startFixtureTask(
+    func startRequestTask(
         generation: UUID, id: UUID, makeTask: (XPCSessionMaterial) throws -> URLSessionDataTask
     ) throws -> URLSessionDataTask {
         try state.withLock { state in
@@ -194,11 +203,11 @@ final class XPCServiceSession: Sendable {
         }
     }
 
-    func finishFixtureTask(_ id: UUID) {
+    func finishRequestTask(_ id: UUID) {
         state.withLock { _ = $0.operations.removeValue(forKey: id) }
     }
 
-    func withCurrentFixtureSession<Value>(
+    func withCurrentSession<Value>(
         generation: UUID, _ action: (XPCSessionMaterial) throws -> Value
     ) throws -> Value {
         try state.withLock { state in

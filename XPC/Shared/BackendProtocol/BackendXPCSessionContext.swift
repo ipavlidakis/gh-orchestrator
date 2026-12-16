@@ -1,5 +1,7 @@
 import Foundation
+#if !RUST_ONLY_BACKEND
 import GitHubCore
+#endif
 
 /// The service's credential source can read material only from the operation's physical session.
 struct BackendXPCSessionContext: Sendable {
@@ -8,16 +10,21 @@ struct BackendXPCSessionContext: Sendable {
 
     let session: XPCServiceSession
     let account: UUID
+#if !RUST_ONLY_BACKEND
     let lease: GitHubCredentialSnapshot.Lease
+#endif
 
     init(session: XPCServiceSession, account: UUID) {
         self.session = session
         self.account = account
+#if !RUST_ONLY_BACKEND
         lease = GitHubCredentialSnapshot.Lease {
             (try? session.checkCurrent(generation: account)) != nil
         }
+#endif
     }
 
+#if !RUST_ONLY_BACKEND
     func snapshot() throws -> GitHubCredentialSnapshot {
         try GitHubCredentialSnapshot(session: loadSession(), cacheIdentity: account, lease: lease)
     }
@@ -28,6 +35,8 @@ struct BackendXPCSessionContext: Sendable {
             accessToken: material.accessToken, tokenType: material.tokenType, accessTokenExpirationDate: material.expiresAt
         )
     }
+
+#endif
 
 #if RUST_DASHBOARD_FIXTURE
     func dashboardEngine() throws -> BackendXPCDashboardEngine {

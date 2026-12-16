@@ -1,3 +1,4 @@
+import GitHubCoreModels
 import Foundation
 import GHOrchestratorCore
 import struct GHOrchestratorCore.PullRequestItem
@@ -206,10 +207,10 @@ final class GitHubRequestBaselineTests: XCTestCase {
         func sleep(for _: Duration) async throws { throw CancellationError() }
     }
 
-    private actor Recorder: GitHubCore.GitHubRequestMetricsRecording {
-        private var requests: [GitHubCore.GitHubRequestRecord] = []
+    private actor Recorder: GitHubCoreModels.GitHubRequestMetricsRecording {
+        private var requests: [GitHubCoreModels.GitHubRequestRecord] = []
 
-        func record(_ request: GitHubCore.GitHubRequestRecord) async {
+        func record(_ request: GitHubCoreModels.GitHubRequestRecord) async {
             requests.append(request)
         }
 
@@ -256,7 +257,7 @@ final class GitHubRequestBaselineTests: XCTestCase {
             let transportMs: Double
             let quota: Quota
 
-            init(_ record: GitHubCore.GitHubRequestRecord) throws {
+            init(_ record: GitHubCoreModels.GitHubRequestRecord) throws {
                 operation = try XCTUnwrap(record.operation)
                 statusCode = try XCTUnwrap(record.statusCode)
                 decodedResponseBytes = try XCTUnwrap(record.decodedResponseBytes)
@@ -277,7 +278,7 @@ final class GitHubRequestBaselineTests: XCTestCase {
             let used: Int
             let resetEpochSeconds: Int
 
-            init(_ rateLimit: GitHubCore.GitHubRateLimitStatus) {
+            init(_ rateLimit: GitHubCoreModels.GitHubRateLimitStatus) {
                 resource = rateLimit.resource
                 unit = resource == "graphql" ? "points" : "requests"
                 limit = rateLimit.limit

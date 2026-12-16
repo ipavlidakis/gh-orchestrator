@@ -1,6 +1,6 @@
 #if RUST_BACKEND_BRIDGE
 import Foundation
-import GitHubCore
+import GitHubCoreModels
 
 enum RustBackendDashboardDetailsCodec {
     enum Reply { case checks, comments }
@@ -70,6 +70,7 @@ enum RustBackendDashboardDetailsCodec {
         }
     }
 
+#if !RUST_ONLY_BACKEND
     static func loopbackURL(target: String, post: Bool, port: UInt16) -> URL? {
         let head = String(repeating: "b", count: 40)
         let repo = "/repos/elsewhere/library"
@@ -98,6 +99,7 @@ enum RustBackendDashboardDetailsCodec {
             return nil
         }
     }
+#endif
 
     private struct URLParts: Encodable {
         let scheme: String?

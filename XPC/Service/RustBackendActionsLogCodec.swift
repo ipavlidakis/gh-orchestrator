@@ -1,6 +1,6 @@
 #if RUST_BACKEND_BRIDGE
 import Foundation
-import GitHubCore
+import GitHubCoreModels
 
 /// Admits the bounded API request and the separate anonymous storage request.
 enum RustBackendActionsLogCodec {
@@ -19,8 +19,10 @@ enum RustBackendActionsLogCodec {
             case .api: RustBackendHTTPRoute.gitHubActionsTarget(target, resource: "jobs", suffix: "logs")
             case .storage: URLSessionGitHubHTTPTransport.actionsLogStorageURL(target)
             }
+#if !RUST_ONLY_BACKEND
         case .loopback(let port):
             url = loopbackURL(leg: leg, target: target, port: port)
+#endif
         }
         guard let url else { return nil }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
@@ -36,6 +38,7 @@ enum RustBackendActionsLogCodec {
         return request
     }
 
+#if !RUST_ONLY_BACKEND
     private static func loopbackURL(leg: Leg, target: String, port: UInt16) -> URL? {
         let path: String
         switch leg {
@@ -56,7 +59,8 @@ enum RustBackendActionsLogCodec {
         return URL(string: "http://127.0.0.1:\(port)\(path)")
     }
 
-    static func response(_ value: ActionsLogHTTPResponse, leg: Leg) -> RustBackendHTTPFixture.Response {
+#endif
+    static func response(_ value: ActionsLogHTTPResponse, leg: Leg) -> RustBackendHTTP.Response {
         var headers = Data([value.isTruncated ? 1 : 0])
         do {
             try append(leg == .api ? value.response.value(forHTTPHeaderField: "Location") : nil, to: &headers)

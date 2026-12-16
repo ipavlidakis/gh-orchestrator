@@ -1,5 +1,5 @@
 import AppKit
-import GitHubCore
+import GitHubCoreModels
 import Observation
 
 @MainActor

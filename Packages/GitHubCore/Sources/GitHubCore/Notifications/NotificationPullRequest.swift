@@ -1,3 +1,4 @@
+import GitHubCoreModels
 import Foundation
 
 /// Pull request identity and the requested review, comment, and Actions data.

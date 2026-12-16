@@ -1,3 +1,4 @@
+import GitHubCoreModels
 import Foundation
 import Synchronization
 import XCTest
@@ -140,7 +141,7 @@ final class GitHubAuthControllerTests: XCTestCase {
     }
 
     func testBackendPreservesTypedDenialAndServerExpiration() async throws {
-        let denial = GitHubCore.GitHubDeviceAuthorizationError.accessDenied(description: nil, documentationURL: nil)
+        let denial = GitHubCoreModels.GitHubDeviceAuthorizationError.accessDenied(description: nil, documentationURL: nil)
         for (errorCode, expected) in [("access_denied", denial), ("expired_token", .expiredToken)] {
             let transport = AppGitHubFixtureTransport([
                 .init(Self.deviceAuthorization),
@@ -156,7 +157,7 @@ final class GitHubAuthControllerTests: XCTestCase {
             guard case .failed(let error) = backend.authentication else {
                 return XCTFail("Expected a typed device authorization error.")
             }
-            XCTAssertEqual(error as? GitHubCore.GitHubDeviceAuthorizationError, expected)
+            XCTAssertEqual(error as? GitHubCoreModels.GitHubDeviceAuthorizationError, expected)
             XCTAssertNil(try store.loadSession())
         }
     }
@@ -178,7 +179,7 @@ final class GitHubAuthControllerTests: XCTestCase {
         backend.startSignIn { _ in }
         await waitUntil("local expiry") {
             if case .failed(let error) = backend.authentication {
-                return error as? GitHubCore.GitHubDeviceAuthorizationError == .expiredToken
+                return error as? GitHubCoreModels.GitHubDeviceAuthorizationError == .expiredToken
             }
             return false
         }
@@ -222,7 +223,7 @@ final class GitHubAuthControllerTests: XCTestCase {
         do {
             _ = try await client.authenticatedUser()
             XCTFail("Expected a signed-out client to reject an authenticated request.")
-        } catch let error as GitHubCore.GitHubAPIClientError {
+        } catch let error as GitHubCoreModels.GitHubAPIClientError {
             XCTAssertEqual(error, .missingSession)
         }
         let headers = await transport.accountAuthorizationHeaders
@@ -269,11 +270,11 @@ final class GitHubAuthControllerTests: XCTestCase {
 
     private func controller(
         clientID: String? = "abc123",
-        transport: any GitHubCore.GitHubHTTPTransport,
+        transport: any GitHubCoreModels.GitHubHTTPTransport,
         store: AppGitHubFixtureCredentialStore = AppGitHubFixtureCredentialStore(),
         urlOpener: RecordingURLOpener = RecordingURLOpener(),
         sleep: @escaping @Sendable (Duration) async throws -> Void = { _ in },
-        recorder: (any GitHubCore.GitHubRequestMetricsRecording)? = nil
+        recorder: (any GitHubCoreModels.GitHubRequestMetricsRecording)? = nil
     ) -> GitHubAuthController {
         GitHubAuthController(
             backend: backend(clientID: clientID, transport: transport, store: store, sleep: sleep, recorder: recorder),
@@ -283,11 +284,11 @@ final class GitHubAuthControllerTests: XCTestCase {
 
     private func backend(
         clientID: String? = "abc123",
-        transport: any GitHubCore.GitHubHTTPTransport,
+        transport: any GitHubCoreModels.GitHubHTTPTransport,
         store: any GitHubCredentialStore = AppGitHubFixtureCredentialStore(),
         now: @escaping @Sendable () -> Date = { Date() },
         sleep: @escaping @Sendable (Duration) async throws -> Void = { _ in },
-        recorder: (any GitHubCore.GitHubRequestMetricsRecording)? = nil
+        recorder: (any GitHubCoreModels.GitHubRequestMetricsRecording)? = nil
     ) -> SwiftGitHubBackend {
         SwiftGitHubBackend(
             configuration: OAuthAppConfiguration.resolve(clientID: clientID),
@@ -318,7 +319,7 @@ final class GitHubAuthControllerTests: XCTestCase {
     """
     nonisolated private static let token = #"{"access_token":"access-token","token_type":"bearer","scope":"repo"}"#
 
-    private actor DelayedAccountTransport: GitHubCore.GitHubHTTPTransport {
+    private actor DelayedAccountTransport: GitHubCoreModels.GitHubHTTPTransport {
         private var heldToken: String
         private var account: CheckedContinuation<String, Never>?
         private(set) var accountAuthorizationHeaders: [String] = []
@@ -370,10 +371,10 @@ final class GitHubAuthControllerTests: XCTestCase {
         }
     }
 
-    private actor RecordingAuthMetrics: GitHubCore.GitHubRequestMetricsRecording {
+    private actor RecordingAuthMetrics: GitHubCoreModels.GitHubRequestMetricsRecording {
         private(set) var lastOperation: String?
 
-        func record(_ request: GitHubCore.GitHubRequestRecord) async {
+        func record(_ request: GitHubCoreModels.GitHubRequestRecord) async {
             lastOperation = request.operation
         }
     }

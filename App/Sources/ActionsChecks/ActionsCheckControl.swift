@@ -1,4 +1,4 @@
-import GitHubCore
+import GitHubCoreModels
 import SwiftUI
 
 struct ActionsCheckControl<Revision: Sendable>: View {

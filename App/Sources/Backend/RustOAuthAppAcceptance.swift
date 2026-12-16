@@ -3,7 +3,7 @@ import Darwin
 import Foundation
 import struct GHOrchestratorCore.GitHubSession
 import struct GHOrchestratorCore.OAuthAppConfiguration
-import protocol GitHubCore.GitHubHTTPTransport
+import protocol GitHubCoreModels.GitHubHTTPTransport
 import Security
 import Synchronization
 
@@ -142,7 +142,7 @@ enum RustOAuthAppAcceptance {
     ) async throws {
         var promptMatches = false
         do {
-            try await RustOAuthFixtureAuthorization(client: client, broker: broker).authorize(
+            try await RustOAuthAuthorization(client: client, broker: broker).authorize(
                 at: endpoint, onVerifiedPeer: verifyHelper
             ) { code, url in
                 promptMatches = code == "TEST-OAUTH" && url == endpoint.appending(path: "activate")

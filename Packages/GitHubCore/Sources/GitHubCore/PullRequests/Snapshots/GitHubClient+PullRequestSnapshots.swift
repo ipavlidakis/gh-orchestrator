@@ -1,3 +1,4 @@
+import GitHubCoreModels
 extension GitHubClient {
     /// Lists open pull requests with their checks and review information, grouped by repository.
     ///

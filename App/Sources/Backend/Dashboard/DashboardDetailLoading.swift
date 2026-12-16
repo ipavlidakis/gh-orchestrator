@@ -1,4 +1,4 @@
-import GitHubCore
+import GitHubCoreModels
 
 /// Resolves dashboard details and commands using the references issued by the listing service.
 protocol DashboardDetailLoading: Sendable {
@@ -13,6 +13,10 @@ protocol DashboardDetailLoading: Sendable {
     func rerunDashboardWorkflowJob(for reference: DashboardRevisionReference, runID: Int, jobID: Int) async throws
 }
 
+#if !RUST_ONLY_BACKEND
+import GitHubCore
+
 extension GitHubClient: DashboardDetailLoading, ActionsCheckProviding {
     typealias Revision = DashboardRevisionReference
 }
+#endif

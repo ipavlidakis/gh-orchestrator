@@ -4,11 +4,9 @@ import Synchronization
 
 @MainActor
 final class RepositoryNotificationPoller: RepositoryNotificationDriving {
-    typealias EventHandler = @MainActor ([RepositoryNotificationEvent], _ isCurrent: @MainActor () -> Bool) async -> Void
-
     private let dataSource: any RepositoryNotificationDataSource
     private let sleeper: any DashboardSleepProviding
-    private let onEvents: EventHandler
+    private let onEvents: RepositoryNotificationEventHandler
     private let evaluator = RepositoryNotificationEventEvaluator()
     private let isSessionAvailable: @MainActor () -> Bool
     private let authenticationGeneration = Mutex(0)
@@ -31,7 +29,7 @@ final class RepositoryNotificationPoller: RepositoryNotificationDriving {
         sleeper: any DashboardSleepProviding,
         authenticationState: GitHubAuthenticationState,
         isSessionAvailable: @escaping @MainActor () -> Bool = { true },
-        onEvents: @escaping EventHandler
+        onEvents: @escaping RepositoryNotificationEventHandler
     ) {
         self.configuration = Configuration(settings)
         self.dataSource = dataSource

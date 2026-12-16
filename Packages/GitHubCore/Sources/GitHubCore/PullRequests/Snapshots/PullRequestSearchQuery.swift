@@ -1,3 +1,4 @@
+import GitHubCoreModels
 struct PullRequestSearchQuery {
     let limits: PullRequestSnapshotQueryLimits
     let scope: PullRequestScope

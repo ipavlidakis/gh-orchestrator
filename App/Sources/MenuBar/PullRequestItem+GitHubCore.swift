@@ -8,10 +8,10 @@ import struct GHOrchestratorCore.ObservedRepository
 import struct GHOrchestratorCore.PullRequestItem
 import struct GHOrchestratorCore.UnresolvedReviewCommentItem
 import struct GHOrchestratorCore.WorkflowRunItem
-import GitHubCore
+import GitHubCoreModels
 
 extension PullRequestItem {
-    init(_ row: GitHubCore.DashboardListing.Row, repository: ObservedRepository) {
+    init(_ row: GitHubCoreModels.DashboardListing.Row, repository: ObservedRepository) {
         self.init(
             repository: repository,
             number: row.revision.address.number,
@@ -35,7 +35,7 @@ extension PullRequestItem {
         !isDraft && reviewStatus == .approved && checkRollupState == .passing && mergeable == .mergeable
     }
 
-    init(_ item: GitHubCore.PullRequestItem) {
+    init(_ item: GitHubCoreModels.PullRequestItem) {
         self.init(
             repository: ObservedRepository(item.repository),
             number: item.number,
@@ -57,7 +57,7 @@ extension PullRequestItem {
 }
 
 private extension ReviewStatus {
-    init(_ status: GitHubCore.ReviewStatus) {
+    init(_ status: GitHubCoreModels.ReviewStatus) {
         self = switch status {
         case .none: .none
         case .reviewRequired: .reviewRequired
@@ -68,7 +68,7 @@ private extension ReviewStatus {
 }
 
 private extension MergeableState {
-    init(_ state: GitHubCore.MergeableState) {
+    init(_ state: GitHubCoreModels.MergeableState) {
         self = switch state {
         case .conflicting: .conflicting
         case .mergeable: .mergeable
@@ -78,7 +78,7 @@ private extension MergeableState {
 }
 
 private extension CheckRollupState {
-    init(_ state: GitHubCore.CheckRollupState) {
+    init(_ state: GitHubCoreModels.CheckRollupState) {
         self = switch state {
         case .none: .none
         case .unavailable: .unavailable
@@ -90,7 +90,7 @@ private extension CheckRollupState {
 }
 
 private extension UnresolvedReviewCommentItem {
-    init(_ comment: GitHubCore.UnresolvedReviewCommentItem) {
+    init(_ comment: GitHubCoreModels.UnresolvedReviewCommentItem) {
         self.init(
             url: comment.url,
             authorLogin: comment.authorLogin,
@@ -103,7 +103,7 @@ private extension UnresolvedReviewCommentItem {
 }
 
 private extension ExternalCheckItem {
-    init(_ check: GitHubCore.ExternalCheckItem) {
+    init(_ check: GitHubCoreModels.ExternalCheckItem) {
         self.init(
             name: check.name,
             status: check.status,
@@ -115,7 +115,7 @@ private extension ExternalCheckItem {
 }
 
 private extension WorkflowRunItem {
-    init(_ run: GitHubCore.WorkflowRunItem) {
+    init(_ run: GitHubCoreModels.WorkflowRunItem) {
         self.init(
             id: run.id,
             name: run.name,
@@ -128,7 +128,7 @@ private extension WorkflowRunItem {
 }
 
 private extension ActionJobItem {
-    init(_ job: GitHubCore.ActionJobItem) {
+    init(_ job: GitHubCoreModels.ActionJobItem) {
         self.init(
             id: job.id,
             name: job.name,
@@ -144,7 +144,7 @@ private extension ActionJobItem {
 }
 
 private extension ActionStepItem {
-    init(_ step: GitHubCore.ActionStepItem) {
+    init(_ step: GitHubCoreModels.ActionStepItem) {
         self.init(
             number: step.number,
             name: step.name,
@@ -158,7 +158,7 @@ private extension ActionStepItem {
 }
 
 
-extension GitHubCore.CheckRollupState {
+extension GitHubCoreModels.CheckRollupState {
     init(_ state: CheckRollupState) {
         switch state {
         case .none: self = .none
@@ -171,7 +171,7 @@ extension GitHubCore.CheckRollupState {
 }
 
 extension DashboardChecks {
-    init(_ details: GitHubCore.DashboardCheckDetails) {
+    init(_ details: GitHubCoreModels.DashboardCheckDetails) {
         let actions = details.externalChecks.enumerated().compactMap { index, check in
             check.actionsTarget.map { (index, $0) }
         }
@@ -184,7 +184,7 @@ extension DashboardChecks {
 }
 
 extension DashboardComments {
-    init(_ detail: GitHubCore.DashboardReviewComments) {
+    init(_ detail: GitHubCoreModels.DashboardReviewComments) {
         self.init(threadCount: detail.threadCount, comments: detail.comments.map { comment in
             UnresolvedReviewCommentItem(
                 url: comment.url, authorLogin: comment.authorLogin, bodyText: comment.bodyText,

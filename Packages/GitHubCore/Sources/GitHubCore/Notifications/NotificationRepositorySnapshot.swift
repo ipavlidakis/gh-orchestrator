@@ -1,3 +1,4 @@
+import GitHubCoreModels
 /// One repository's open pull requests and coverage for the requested signals.
 public struct NotificationRepositorySnapshot: Sendable {
     /// Whether a caller can use the result to replace its last complete baseline.

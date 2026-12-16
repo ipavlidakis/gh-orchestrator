@@ -1,4 +1,4 @@
-import GitHubCore
+import GitHubCoreModels
 
 protocol PullRequestReviewSubmitting: Sendable {
     func submitReview(_ address: PullRequestAddress, request: PRReviewSubmission) async throws -> PRActivity

@@ -1,6 +1,6 @@
 import Foundation
 import struct GHOrchestratorCore.GitHubSession
-import GitHubCore
+import GitHubCoreModels
 
 /// Serializes legacy Keychain changes and private session provisioning for the XPC composition.
 /// The backing store must be app-owned and exclusive to this runtime for the duration of a launch.
@@ -18,8 +18,10 @@ actor XPCSessionBroker {
     }
 
     private let credentials: AppGitHubCredentials
+#if !RUST_ONLY_BACKEND
     private let dashboardEngine: BackendXPCDashboardEngine
     private let usesRustGitHub: Bool
+#endif
     private let now: @Sendable () -> Date
 #if RUST_BACKEND_FIXTURE_APP
     private var dashboardFixtureEndpoint: URL?
@@ -32,6 +34,12 @@ actor XPCSessionBroker {
     private var stopped = false
     private(set) var accountGeneration = UUID()
 
+#if RUST_ONLY_BACKEND
+    init(credentials: AppGitHubCredentials, now: @escaping @Sendable () -> Date = { Date() }) {
+        self.credentials = credentials
+        self.now = now
+    }
+#else
     init(
         credentials: AppGitHubCredentials, dashboardEngine: BackendXPCDashboardEngine = .swift,
         usesRustGitHub: Bool = false,
@@ -42,6 +50,8 @@ actor XPCSessionBroker {
         self.usesRustGitHub = usesRustGitHub
         self.now = now
     }
+
+#endif
 
 #if RUST_BACKEND_FIXTURE_APP
     init(credentials: AppGitHubCredentials, dashboardFixtureEndpoint: URL) throws {
@@ -71,8 +81,9 @@ actor XPCSessionBroker {
         self.authorization = nil
     }
 
+#if !RUST_ONLY_BACKEND
     /// Call with the result of the app's device flow after it resolves the account identity.
-    func commitAuthorization(_ session: GitHubCore.GitHubSession, using authorization: UUID) throws {
+    func commitAuthorization(_ session: GitHubCoreModels.GitHubSession, using authorization: UUID) throws {
         try checkRunning()
         guard self.authorization == authorization else { throw CancellationError() }
         self.authorization = nil
@@ -81,10 +92,11 @@ actor XPCSessionBroker {
         try replaceSession(with: session)
     }
 
+#endif
     /// Commits a session offered by the exact peer that completed provisional authorization.
     /// The backing store must support staging, publication and exact receipt readback.
     func commitProvisionalAuthorization(
-        _ session: GitHubCore.GitHubSession, using authorization: UUID, isCurrent: @Sendable () -> Bool
+        _ session: GitHubCoreModels.GitHubSession, using authorization: UUID, isCurrent: @Sendable () -> Bool
     ) throws {
         try checkRunning()
         guard self.authorization == authorization else { throw CancellationError() }
@@ -204,7 +216,7 @@ actor XPCSessionBroker {
         retireConnection()
     }
 
-    private func replaceSession(with session: GitHubCore.GitHubSession?) throws {
+    private func replaceSession(with session: GitHubCoreModels.GitHubSession?) throws {
         // Retire the runtime before changing persistence. A failed write must never make
         // a previously signed-out or superseded account eligible for new provisioning.
         beginPersistence()
@@ -256,15 +268,15 @@ actor XPCSessionBroker {
         guard self.attempt == attempt, connection?.isCurrent() == true else { throw CancellationError() }
     }
 
-    private func material(from session: GitHubCore.GitHubSession) -> XPCSessionMaterial {
+    private func material(from session: GitHubCoreModels.GitHubSession) -> XPCSessionMaterial {
         let tokenType = session.tokenType.trimmingCharacters(in: .whitespacesAndNewlines)
-        var material = XPCSessionMaterial(
-            accessToken: session.accessToken,
-            tokenType: tokenType.caseInsensitiveCompare("Bearer") == .orderedSame ? "Bearer" : tokenType,
-            expiresAt: session.accessTokenExpirationDate
-        )
+#if RUST_ONLY_BACKEND
+        let material = sessionMaterial(from: session, tokenType: tokenType)
+#else
+        var material = sessionMaterial(from: session, tokenType: tokenType)
         material.dashboardEngine = dashboardEngine
         material.usesRustGitHub = usesRustGitHub
+
 #if RUST_BACKEND_FIXTURE_APP
         material.rustFixtureEndpoint = dashboardFixtureEndpoint
 #endif
@@ -275,10 +287,19 @@ actor XPCSessionBroker {
             material.fixtureEndpoint = BackendNativeProbeEvents.fixtureEndpoint
         }
 #endif
+#endif
         return material
     }
 
-    private func hasResolvedAccount(_ session: GitHubCore.GitHubSession) -> Bool {
+    private func sessionMaterial(from session: GitHubCoreModels.GitHubSession, tokenType: String) -> XPCSessionMaterial {
+        XPCSessionMaterial(
+            accessToken: session.accessToken,
+            tokenType: tokenType.caseInsensitiveCompare("Bearer") == .orderedSame ? "Bearer" : tokenType,
+            expiresAt: session.accessTokenExpirationDate
+        )
+    }
+
+    private func hasResolvedAccount(_ session: GitHubCoreModels.GitHubSession) -> Bool {
         session.username?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
     }
 }

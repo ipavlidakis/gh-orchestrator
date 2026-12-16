@@ -1,5 +1,5 @@
 import Foundation
-import GitHubCore
+import GitHubCoreModels
 
 /// App-local ABI messages. The native host alone turns these into sealed, signed v2 requests.
 enum RustFrontendBackendRequest: Codable, Sendable {

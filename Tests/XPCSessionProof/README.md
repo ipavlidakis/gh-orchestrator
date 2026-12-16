@@ -14,7 +14,7 @@ NSXPC code signing checks incoming messages. The private control requests a one-
 
 ## Host proof
 
-Use the [#46 archive procedure](../XPCTransportProof/README.md) with a fresh result and archive name and both Swift flags on the command line. The proof compiles into the signed app and embedded helper. The regular app configuration continues to use the in-process backend.
+Use the [#46 archive procedure](../XPCTransportProof/README.md) with a fresh result and archive name and both Swift flags on the command line. The proof compiles into the signed app and embedded helper. Generate the explicit Swift reference graph as instructed in the #46 procedure.
 
 ```bash
 GH_XPC_PROOF_SWIFT_FLAG=-DXPC_TRANSPORT_PROOF \

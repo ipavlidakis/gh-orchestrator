@@ -1,6 +1,6 @@
 #if RUST_BACKEND_BRIDGE
 import Foundation
-import GitHubCore
+import GitHubCoreModels
 
 /// Copies the bridge's verified read values into the existing Actions presentation.
 enum RustBackendActionsCodec {
@@ -75,6 +75,7 @@ enum RustBackendActionsCodec {
         return .details(selection ?? .init(id: UUID(), address: reference.address), presentation)
     }
 
+#if !RUST_ONLY_BACKEND
     static func loopbackURL(target: String, post: Bool, port: UInt16) -> URL? {
         if post {
             guard target == "/graphql" else { return nil }
@@ -87,6 +88,7 @@ enum RustBackendActionsCodec {
         }
         return URL(string: "http://127.0.0.1:\(port)\(target)")
     }
+#endif
 
     private static func optionalText(_ input: inout RustBackendSettingsCodec.Input) throws -> String? {
         try input.flag() ? input.text() : nil

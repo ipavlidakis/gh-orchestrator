@@ -7,13 +7,13 @@ import Synchronization
 final class BackendXPCNotificationDriver: RepositoryNotificationDriving {
     private let connection: XPCBackendConnection
     private let settingsChanges: BackendXPCSettingsChanges
-    private let onEvents: RepositoryNotificationPoller.EventHandler
+    private let onEvents: RepositoryNotificationEventHandler
     private let revision = Mutex(0)
     private var updates: Task<Void, Never>?
 
     init(
         connection: XPCBackendConnection, settingsChanges: BackendXPCSettingsChanges, authenticationState: GitHubAuthenticationState,
-        onEvents: @escaping RepositoryNotificationPoller.EventHandler
+        onEvents: @escaping RepositoryNotificationEventHandler
     ) {
         self.connection = connection
         self.settingsChanges = settingsChanges

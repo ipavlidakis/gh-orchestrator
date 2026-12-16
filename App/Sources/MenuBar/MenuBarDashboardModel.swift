@@ -1,8 +1,8 @@
 import Foundation
 import GHOrchestratorCore
 import Observation
-import enum GitHubCore.DashboardDetailError
-import struct GitHubCore.DashboardRevisionReference
+import enum GitHubCoreModels.DashboardDetailError
+import struct GitHubCoreModels.DashboardRevisionReference
 
 @MainActor
 @Observable
@@ -74,7 +74,7 @@ final class MenuBarDashboardModel {
     var retryErrorMessagesByJobID: [Int: String] = [:]
     var refreshWarningMessage: String?
     private(set) var accessWarningMessage: String?
-    private(set) var serviceConnection: DashboardRefreshScheduler.ServiceConnection?
+    private(set) var serviceConnection: DashboardServiceConnection?
     var lastRefreshedAt: Date?
 
     var isRefreshing: Bool {
@@ -128,6 +128,7 @@ final class MenuBarDashboardModel {
         return refreshWarningMessage != nil
     }
 
+#if !RUST_ONLY_BACKEND
     convenience init(
         settingsStore: SettingsStore = SettingsStore(),
         dataSource: any DashboardDataSource,
@@ -140,6 +141,8 @@ final class MenuBarDashboardModel {
             authenticationState: authenticationState
         )
     }
+
+#endif
 
     init(
         settingsStore: SettingsStore,
@@ -273,7 +276,7 @@ final class MenuBarDashboardModel {
         refreshScheduler.refresh(settings: settingsStore.settings)
     }
 
-    private func applyRefreshUpdate(_ update: DashboardRefreshScheduler.Update) {
+    private func applyRefreshUpdate(_ update: DashboardRefreshUpdate) {
         switch update {
         case .serviceConnection(let connection):
             guard serviceConnection != connection else { return }

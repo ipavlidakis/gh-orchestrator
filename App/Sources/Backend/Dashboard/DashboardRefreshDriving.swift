@@ -3,7 +3,7 @@ import GHOrchestratorCore
 @MainActor
 protocol DashboardRefreshDriving: AnyObject, Sendable {
     var dataSource: any DashboardDataSource { get }
-    var onUpdate: (@MainActor (DashboardRefreshScheduler.Update) -> Void)? { get set }
+    var onUpdate: (@MainActor (DashboardRefreshUpdate) -> Void)? { get set }
     nonisolated func authenticationWillChange()
     nonisolated func settingsDidChange(from old: AppSettings, to new: AppSettings)
     func applySettings(_ settings: AppSettings)

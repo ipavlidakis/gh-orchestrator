@@ -126,7 +126,7 @@ enum RustBackendActionsWriteCodec {
         case access = 0, current = 1, confirmation = 2, mutation = 3
 
         func request(target: String, payload: Data, route: RustBackendHTTPRoute) -> URLRequest? {
-            if route.usesGitHub {
+            if route.isGitHub {
                 let url: URL?
                 switch self {
                 case .access:
@@ -141,6 +141,9 @@ enum RustBackendActionsWriteCodec {
                 guard let url else { return nil }
                 return configure(RustBackendHTTPRoute.request(to: url), payload: payload)
             }
+#if RUST_ONLY_BACKEND
+            return nil
+#else
             let prefix = "/repos/fixture/project/actions/"
             switch self {
             case .access:
@@ -157,6 +160,7 @@ enum RustBackendActionsWriteCodec {
                 ? "application/vnd.github+json" : "application/json"
             request.setValue(accept, forHTTPHeaderField: "Accept")
             return configure(request, payload: payload)
+#endif
         }
 
         private func configure(_ base: URLRequest, payload: Data) -> URLRequest {
@@ -177,7 +181,7 @@ enum RustBackendActionsWriteCodec {
             _ request: URLRequest, http: URLSession, session: XPCServiceSession,
             account: UUID, registration: UUID, route: RustBackendHTTPRoute, markStarted: () throws -> Void
         ) throws {
-            try session.startFixtureTask(generation: account, id: registration) { material in
+            try session.startRequestTask(generation: account, id: registration) { material in
                 var outgoing = request
                 outgoing.setValue(try route.authorization(material), forHTTPHeaderField: "Authorization")
                 let task = http.dataTask(with: outgoing)
@@ -193,6 +197,7 @@ enum RustBackendActionsWriteCodec {
         }
     }
 
+#if !RUST_ONLY_BACKEND
     static func coordinatedURL(target: String, port: UInt16) -> URL? {
         let prefix = "/repos/fixture/project/actions/runs/99/attempts/"
         guard target.hasPrefix(prefix) else { return nil }
@@ -202,6 +207,8 @@ enum RustBackendActionsWriteCodec {
         else { return nil }
         return URL(string: "http://127.0.0.1:\(port)\(target)")
     }
+
+#endif
 
     private static func append(_ value: Int, to bytes: inout Data) {
         withUnsafeBytes(of: Int64(value).bigEndian) { bytes.append(contentsOf: $0) }

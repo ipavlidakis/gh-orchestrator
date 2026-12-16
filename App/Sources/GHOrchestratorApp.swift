@@ -2,7 +2,7 @@ import AppKit
 import GHOrchestratorCore
 import SwiftUI
 
-#if !XPC_TRANSPORT_PROOF && !RUST_BACKEND_FIXTURE_APP
+#if !XPC_TRANSPORT_PROOF && !RUST_BACKEND_FIXTURE_APP && !RUST_ADMISSION_TEST_APP
 @main
 #endif
 struct GHOrchestratorApp: App {
@@ -15,6 +15,8 @@ struct GHOrchestratorApp: App {
 #if BACKEND_NATIVE_PROBE
         let probe = BackendNativeProbe.launch()
         let controller = probe.makeController(applicationIconController: applicationIconController)
+#elseif RUST_ONLY_BACKEND
+        let controller = AppController(applicationIconController: applicationIconController)
 #else
         let controller = AppController(
             backendSelection: BackendLaunchSelection.forLaunch(), dashboardEngine: .forLaunch(),

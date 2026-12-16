@@ -1,5 +1,5 @@
 import Foundation
-import GitHubCore
+import GitHubCoreModels
 
 /// Projects the current service snapshot into the existing frontend listing and revision contracts.
 actor BackendXPCDashboardProjection: DashboardBackend {

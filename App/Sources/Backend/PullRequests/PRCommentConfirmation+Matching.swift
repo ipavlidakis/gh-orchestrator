@@ -1,5 +1,5 @@
 import Foundation
-import GitHubCore
+import GitHubCoreModels
 
 extension PRCommentConfirmation {
     func match(in comments: [PRComment]) -> PRComment? {

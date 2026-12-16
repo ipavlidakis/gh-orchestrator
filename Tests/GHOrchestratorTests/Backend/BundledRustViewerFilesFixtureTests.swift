@@ -1,10 +1,11 @@
+import GitHubCoreModels
 #if RUST_BACKEND_BRIDGE_TESTS
 import Foundation
 import GHOrchestratorCore
 import GitHubCore
-import struct GitHubCore.PRDiffPatch
-import struct GitHubCore.PRDiffRevision
-import struct GitHubCore.PRDiffSnapshot
+import struct GitHubCoreModels.PRDiffPatch
+import struct GitHubCoreModels.PRDiffRevision
+import struct GitHubCoreModels.PRDiffSnapshot
 import Testing
 @testable import GHOrchestrator
 

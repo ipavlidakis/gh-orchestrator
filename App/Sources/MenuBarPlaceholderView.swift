@@ -1,8 +1,8 @@
 import AppKit
 import GHOrchestratorCore
-import enum GitHubCore.ActionsCheckTarget
-import struct GitHubCore.DashboardRevisionReference
-import struct GitHubCore.GitHubRateLimitStatus
+import enum GitHubCoreModels.ActionsCheckTarget
+import struct GitHubCoreModels.DashboardRevisionReference
+import struct GitHubCoreModels.GitHubRateLimitStatus
 import SwiftUI
 
 @MainActor

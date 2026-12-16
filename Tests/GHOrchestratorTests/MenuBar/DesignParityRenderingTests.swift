@@ -1,7 +1,7 @@
 import AppKit
 import GHOrchestratorCore
-import struct GitHubCore.GitHubRateLimitStatus
-import struct GitHubCore.GitHubRequestRecord
+import struct GitHubCoreModels.GitHubRateLimitStatus
+import struct GitHubCoreModels.GitHubRequestRecord
 import SwiftUI
 import Vision
 import XCTest

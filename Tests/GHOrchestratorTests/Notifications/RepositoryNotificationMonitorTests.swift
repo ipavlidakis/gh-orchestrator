@@ -1,3 +1,4 @@
+import GitHubCoreModels
 import Foundation
 import GHOrchestratorCore
 import struct GHOrchestratorCore.GitHubSession
@@ -486,7 +487,7 @@ actor NotificationPollingSleeper: DashboardSleepProviding {
 }
 
 private struct FixtureNotificationCredentials: GitHubCredentialSource {
-    func loadSession() throws -> GitHubCore.GitHubSession? {
+    func loadSession() throws -> GitHubCoreModels.GitHubSession? {
         .init(accessToken: "fixture-token", tokenType: "Bearer")
     }
 }
@@ -508,7 +509,7 @@ private final class DelayedSignOutCredentialStore: GitHubCredentialStore {
     func finishDeletion() { ready.signal() }
 }
 
-private actor NotificationTransitionTransport: GitHubCore.GitHubHTTPTransport {
+private actor NotificationTransitionTransport: GitHubCoreModels.GitHubHTTPTransport {
     enum Phase { case baseline, changed, recovered }
 
     private var phase = Phase.baseline

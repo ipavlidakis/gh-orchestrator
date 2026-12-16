@@ -1,3 +1,4 @@
+import GitHubCoreModels
 extension GitHubClient {
     /// Loads the pull request summary with a page of checks for its current head commit.
     ///

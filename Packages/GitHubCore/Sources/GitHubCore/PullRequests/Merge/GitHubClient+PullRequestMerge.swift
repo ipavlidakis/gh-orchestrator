@@ -1,3 +1,4 @@
+import GitHubCoreModels
 extension GitHubClient {
     /// Merges the pull request or enables or disables auto-merge as specified by the request.
     ///

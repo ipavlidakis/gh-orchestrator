@@ -50,7 +50,10 @@ actor XPCBackendConnection: XPCBackendRequesting {
                 NSXPCConnection(serviceName: peer.identifier)
             }
         } else {
-            self.init(broker: broker, requiring: capabilities) { _, _ in throw BackendXPCFailure.unavailable }
+            self.init(broker: broker, requiring: capabilities) { _, _ in
+                if reportNegotiationFailures { throw RustFrontendBackendFailure.helperUnavailable }
+                throw BackendXPCFailure.unavailable
+            }
         }
     }
 
