@@ -49,7 +49,7 @@ def preflight(bundle, artifact_root, require_signature=True):
         if require_signature:
             subprocess.run(
                 ["codesign", "--verify", "--strict", "-R",
-                 f'anchor apple generic and identifier "{name}" and certificate leaf[subject.OU] = "{TEAM}"',
+                 f'=anchor apple generic and identifier "{name}" and certificate leaf[subject.OU] = "{TEAM}"',
                  str(item)], check=True,
             )
     check(bundle_info(bundle).get("GitHubOAuthClientID", "") == "", "Fixture includes an OAuth client ID")
@@ -124,7 +124,7 @@ class Scenario:
         while time.monotonic() < deadline:
             if command:
                 self.send(command)
-            for line in self.log.read_text(errors="replace").splitlines()[start:]:
+            for line in self.lines()[start:]:
                 if line.startswith(prefix):
                     value = line[len(prefix):]
                     if predicate(value):
@@ -132,8 +132,11 @@ class Scenario:
             time.sleep(0.18)
         raise TimeoutError(f"Timed out waiting for {prefix.strip()}; see {self.log}")
 
+    def lines(self):
+        return self.log.read_text(errors="replace").split("\n")[:-1]
+
     def mark(self):
-        return len(self.log.read_text(errors="replace").splitlines())
+        return len(self.lines())
 
     def state(self, **expected):
         def matches(line):
@@ -167,7 +170,10 @@ class Scenario:
                     pid = int(match[2])
                     if ctypes.CDLL("/usr/lib/libproc.dylib").proc_pidpath(pid, path, len(path)) > 0:
                         if Path(os.fsdecode(path.value)).resolve() == expected.resolve():
-                            os.kill(pid, signal.SIGTERM)
+                            try:
+                                os.kill(pid, signal.SIGKILL)
+                            except ProcessLookupError:
+                                pass
         os.close(self.fd)
 
 
@@ -181,7 +187,7 @@ def run(scenario, mode):
         scenario.state(backend="signed-out")
         scenario.send("sign-in")
         scenario.state(backend="prompt")
-    before = scenario.state(backend="ready", listing="fresh", category="reviewRequested", checks="collapsed")
+    before = scenario.state(backend="ready", listing="partial", category="reviewRequested", checks="collapsed")
     check(before["rows"][0] == "elsewhere/library#2", "Expected exact review check subject")
     check(scenario.request("dashboard-details-fixture/trace") == [], "Checks fetched before expansion")
     scenario.send("checks")
@@ -193,7 +199,9 @@ def run(scenario, mode):
         "dashboardCheckRuns", "dashboardCommitStatuses", "dashboardConfirmHead",
     } and all(d["status"] == 200 for d in details), "Unexpected lazy checks traffic")
 
-    scenario.send("authored")
+    scenario.send("click dashboard 105 27")
+    time.sleep(0.35)
+    scenario.send("click dashboard 76 72")
     authored = scenario.state(category="authored", listing="fresh", checks="collapsed")
     check(set(authored["rows"]) == {"elsewhere/library#1", "fixture/project#1"}, "Wrong authored dashboard rows")
     traffic = scenario.request("dashboard/trace")

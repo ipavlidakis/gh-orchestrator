@@ -72,7 +72,7 @@ enum LoopbackFrontendFixture {
                 record("loopback disconnected pid=\(pid)")
             case 3:
                 // The path check above prevents the fixture from targeting any resident helper.
-                guard kill(pid, SIGTERM) == 0 else { throw BackendXPCFailure.unavailable }
+                guard kill(pid, SIGKILL) == 0 else { throw BackendXPCFailure.unavailable }
                 self.keepAlive = nil
                 await connection.disconnect()
                 record("loopback retired pid=\(pid)")

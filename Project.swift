@@ -317,6 +317,146 @@ let modelDependencies: [TargetDependency] = [
     .package(product: legacyReference ? "GitHubCore" : "GitHubCoreModels")
 ]
 
+let appSources: [SourceFileGlob]
+if rustFrontend {
+    appSources = rustFrontendAppSources + rustFrontendEntrySources + protocolSources
+} else if legacyReference {
+    appSources = [
+        .glob("App/Sources/**", excluding: ["App/Sources/Backend/RustGitHubAuthController.swift"]),
+        "XPC/Shared/**",
+        "Tests/XPCTransportProof/**",
+        .glob("XPC/Service/BackendXPC*.swift", excluding: ["XPC/Service/BackendXPCListener.swift"])
+    ]
+} else {
+    appSources = admissionAppSources + ["Tests/RustAdmission/AppHost.swift"] + protocolSources
+}
+let appDependencies: [TargetDependency] = modelDependencies
+    + (rustFrontend ? [] : [.package(product: "GitHubPublicReleases")])
+    + [.target(name: xpcServiceName)]
+let appSwiftFlags = [
+    "$(inherited)", proofSwiftFlag, developmentFlags, rustBackendAppFlag, productionFlags, admissionAppFlag,
+    rustActionsWritesRollbackFlag, rustBackendRuntimeFlag, rustBackendReleaseFlag,
+    frontendFixtureDriver ? " -DFRONTEND_RENDER_FIXTURE" : "",
+    frontendLoopbackFixture ? " -DFRONTEND_LOOPBACK_FIXTURE" : ""
+].joined()
+
+let appTarget: Target = .target(
+    name: "GHOrchestrator",
+    destinations: [.mac],
+    product: .app,
+    bundleId: frontendRenderFixture ? "\(appBundleID).FrontendRenderFixture" : appBundleID,
+    deploymentTargets: deploymentTargets,
+    infoPlist: .dictionary([
+        "CFBundleDevelopmentRegion": "$(DEVELOPMENT_LANGUAGE)",
+        "CFBundleExecutable": "$(EXECUTABLE_NAME)",
+        "CFBundleIconFile": "",
+        "CFBundleIconName": "AppIcon",
+        "CFBundleIdentifier": "$(PRODUCT_BUNDLE_IDENTIFIER)",
+        "CFBundleInfoDictionaryVersion": "6.0",
+        "CFBundleName": "$(PRODUCT_NAME)",
+        "CFBundlePackageType": "APPL",
+        "CFBundleShortVersionString": "$(MARKETING_VERSION)",
+        "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
+        "GitHubOAuthClientID": .string(gitHubOAuthClientID),
+        "LSMinimumSystemVersion": "$(MACOSX_DEPLOYMENT_TARGET)",
+        "LSUIElement": true,
+        "NSHumanReadableCopyright": "Copyright ©. All rights reserved.",
+        "NSPrincipalClass": "NSApplication",
+        "XPCPeerBundleIdentifier": .string(xpcServiceBundleID),
+        "XPCSigningTeamIdentifier": "$(DEVELOPMENT_TEAM)"
+    ].merging(legacyReference ? [
+        "BackendNativeProbe": .boolean(nativeProbe),
+        "BackendRustNativeProbe": .boolean(rustNativeProbe),
+        "XPCTransportProof": "$(GH_XPC_PROOF_SWIFT_FLAG)"
+    ] : [:]) { _, reference in reference }),
+    sources: .sourceFilesList(globs: appSources),
+    resources: ["App/Resources/**"],
+    scripts: rustFrontend && rustFrontendDirectory == nil ? [
+        .pre(
+            script: #""$SRCROOT/script/build_rust_frontend.sh" "$DERIVED_FILE_DIR/rust-frontend" "$CONFIGURATION" $ARCHS"#,
+            name: "Build Rust frontend",
+            basedOnDependencyAnalysis: false
+        )
+    ] : [],
+    dependencies: appDependencies,
+    settings: .settings(
+        base: [
+            "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
+            "CURRENT_PROJECT_VERSION": "1",
+            "MARKETING_VERSION": "1.0.0",
+            "GH_XPC_PROOF_SWIFT_FLAG": "",
+            "OTHER_SWIFT_FLAGS": .string(appSwiftFlags)
+        ].merging(rustFrontendLinkSettings) { _, frontend in frontend },
+        configurations: signingConfigurations
+    )
+)
+
+let backendTarget: Target = .target(
+    name: xpcServiceName,
+    destinations: [.mac],
+    product: .xpc,
+    bundleId: xpcServiceBundleID,
+    deploymentTargets: deploymentTargets,
+    infoPlist: .extendingDefault(with: [
+        "CFBundleShortVersionString": "$(MARKETING_VERSION)",
+        "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
+        "XPCPeerBundleIdentifier": .string(appBundleID),
+        "XPCSigningTeamIdentifier": "$(DEVELOPMENT_TEAM)",
+        "XPCService": ["ServiceType": "Application"]
+    ]),
+    sources: .sourceFilesList(globs: legacyReference ? [
+        "XPC/Service/**", "XPC/Shared/**",
+        "App/Sources/ActionsChecks/ActionsCheckProviding.swift",
+        "App/Sources/Backend/Notifications/RepositoryNotificationDataSource.swift",
+        "App/Sources/Backend/Notifications/RepositoryNotificationSubscription.swift",
+        "App/Sources/Backend/PullRequests/PRCommentConfirmation+Matching.swift",
+        "App/Sources/Backend/PullRequests/PullRequest*.swift",
+        "App/Sources/Backend/Settings/GitHubCoreSettingsService.swift",
+        "App/Sources/ObservedRepository+GitHubCore.swift"
+    ] : productionServiceSources + protocolSources),
+    dependencies: modelDependencies,
+    settings: .settings(
+        base: [
+            "CURRENT_PROJECT_VERSION": "1",
+            "MARKETING_VERSION": "1.0.0",
+            "GH_XPC_PROOF_SWIFT_FLAG": "",
+            "LD_RUNPATH_SEARCH_PATHS": "$(inherited) @executable_path/../Frameworks",
+            "OTHER_SWIFT_FLAGS": .string(
+                "$(inherited)" + proofSwiftFlag + developmentFlags + rustBackendServiceFlag + productionFlags
+                    + rustActionsWritesRollbackFlag + rustBackendRuntimeFlag + rustBackendReleaseFlag
+            ),
+            "SKIP_INSTALL": "YES"
+        ].merging(rustFixtureLinkSettings) { _, fixture in fixture }
+            .merging(rustBackendLinkSettings) { _, bridge in bridge },
+        configurations: signingConfigurations
+    )
+)
+
+let testTarget: Target = .target(
+    name: "GHOrchestratorTests",
+    destinations: [.mac],
+    product: .unitTests,
+    bundleId: "com.ipavlidakis.GHOrchestratorTests",
+    deploymentTargets: deploymentTargets,
+    infoPlist: .default,
+    sources: .sourceFilesList(globs: legacyReference
+        ? ["Tests/GHOrchestratorTests/**"] + rustParitySources
+        : ["Tests/RustAdmission/*Tests.swift"]),
+    resources: [],
+    dependencies: [.target(name: "GHOrchestrator"), .package(product: "GitHubPublicReleases")] + modelDependencies,
+    settings: rustHostedFixtureDirectory.map { _ in
+        .settings(base: rustFixtureLinkSettings.merging([
+            "OTHER_SWIFT_FLAGS": .string("$(inherited)" + developmentFlags)
+        ]) { _, fixture in fixture })
+    } ?? rustBackendDirectory.map { _ in
+        .settings(base: ["OTHER_SWIFT_FLAGS": .string(
+            "$(inherited)" + rustBackendTestFlag + rustActionsWritesRollbackFlag
+                + rustBackendRuntimeFlag + rustBackendReleaseFlag
+        )])
+    }
+)
+
+let includesTests = (legacyReference && !frontendLoopbackFixture) || admissionTests
 let project = Project(
     name: "GHOrchestrator",
     organizationName: "ipavlidakis",
@@ -324,129 +464,5 @@ let project = Project(
         .local(path: "Packages/GHOrchestratorCore"),
         .local(path: "Packages/GitHubCore")
     ],
-    targets: [
-        .target(
-            name: "GHOrchestrator",
-            destinations: [.mac],
-            product: .app,
-            bundleId: frontendRenderFixture ? "\(appBundleID).FrontendRenderFixture" : appBundleID,
-            deploymentTargets: deploymentTargets,
-            infoPlist: .dictionary([
-                "CFBundleDevelopmentRegion": "$(DEVELOPMENT_LANGUAGE)",
-                "CFBundleExecutable": "$(EXECUTABLE_NAME)",
-                "CFBundleIconFile": "",
-                "CFBundleIconName": "AppIcon",
-                "CFBundleIdentifier": "$(PRODUCT_BUNDLE_IDENTIFIER)",
-                "CFBundleInfoDictionaryVersion": "6.0",
-                "CFBundleName": "$(PRODUCT_NAME)",
-                "CFBundlePackageType": "APPL",
-                "CFBundleShortVersionString": "$(MARKETING_VERSION)",
-                "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
-                "GitHubOAuthClientID": .string(gitHubOAuthClientID),
-                "LSMinimumSystemVersion": "$(MACOSX_DEPLOYMENT_TARGET)",
-                "LSUIElement": true,
-                "NSHumanReadableCopyright": "Copyright ©. All rights reserved.",
-                "NSPrincipalClass": "NSApplication",
-                "XPCPeerBundleIdentifier": .string(xpcServiceBundleID),
-                "XPCSigningTeamIdentifier": "$(DEVELOPMENT_TEAM)"
-            ].merging(legacyReference ? [
-                "BackendNativeProbe": .boolean(nativeProbe),
-                "BackendRustNativeProbe": .boolean(rustNativeProbe),
-                "XPCTransportProof": "$(GH_XPC_PROOF_SWIFT_FLAG)"
-            ] : [:]) { _, reference in reference }),
-            sources: .sourceFilesList(globs: rustFrontend ? rustFrontendAppSources + rustFrontendEntrySources + protocolSources : legacyReference ? [
-                .glob("App/Sources/**", excluding: ["App/Sources/Backend/RustGitHubAuthController.swift"]), "XPC/Shared/**", "Tests/XPCTransportProof/**",
-                .glob("XPC/Service/BackendXPC*.swift", excluding: ["XPC/Service/BackendXPCListener.swift"])
-            ] : admissionAppSources + ["Tests/RustAdmission/AppHost.swift"] + protocolSources),
-            resources: ["App/Resources/**"],
-            scripts: rustFrontend && rustFrontendDirectory == nil ? [
-                .pre(
-                    script: #""$SRCROOT/script/build_rust_frontend.sh" "$DERIVED_FILE_DIR/rust-frontend" "$CONFIGURATION" $ARCHS"#,
-                    name: "Build Rust frontend",
-                    basedOnDependencyAnalysis: false
-                )
-            ] : [],
-            dependencies: modelDependencies + (rustFrontend ? [] : [.package(product: "GitHubPublicReleases")])
-                + [.target(name: xpcServiceName)],
-            settings: .settings(
-                base: [
-                    "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
-                    "CURRENT_PROJECT_VERSION": "1",
-                    "MARKETING_VERSION": "1.0.0",
-                    "GH_XPC_PROOF_SWIFT_FLAG": "",
-                    "OTHER_SWIFT_FLAGS": .string(
-                        "$(inherited)" + proofSwiftFlag + developmentFlags + rustBackendAppFlag + productionFlags + admissionAppFlag
-                            + rustActionsWritesRollbackFlag + rustBackendRuntimeFlag + rustBackendReleaseFlag
-                            + (frontendFixtureDriver ? " -DFRONTEND_RENDER_FIXTURE" : "")
-                            + (frontendLoopbackFixture ? " -DFRONTEND_LOOPBACK_FIXTURE" : "")
-                    )
-                ].merging(rustFrontendLinkSettings) { _, frontend in frontend },
-                configurations: signingConfigurations
-            )
-        ),
-        .target(
-            name: xpcServiceName,
-            destinations: [.mac],
-            product: .xpc,
-            bundleId: xpcServiceBundleID,
-            deploymentTargets: deploymentTargets,
-            infoPlist: .extendingDefault(with: [
-                "CFBundleShortVersionString": "$(MARKETING_VERSION)",
-                "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
-                "XPCPeerBundleIdentifier": .string(appBundleID),
-                "XPCSigningTeamIdentifier": "$(DEVELOPMENT_TEAM)",
-                "XPCService": ["ServiceType": "Application"]
-            ]),
-            sources: .sourceFilesList(globs: legacyReference ? [
-                "XPC/Service/**", "XPC/Shared/**",
-                "App/Sources/ActionsChecks/ActionsCheckProviding.swift",
-                "App/Sources/Backend/Notifications/RepositoryNotificationDataSource.swift",
-                "App/Sources/Backend/Notifications/RepositoryNotificationSubscription.swift",
-                "App/Sources/Backend/PullRequests/PRCommentConfirmation+Matching.swift",
-                "App/Sources/Backend/PullRequests/PullRequest*.swift",
-                "App/Sources/Backend/Settings/GitHubCoreSettingsService.swift",
-                "App/Sources/ObservedRepository+GitHubCore.swift"
-            ] : productionServiceSources + protocolSources),
-            dependencies: modelDependencies,
-            settings: .settings(
-                base: [
-                    "CURRENT_PROJECT_VERSION": "1",
-                    "MARKETING_VERSION": "1.0.0",
-                    "GH_XPC_PROOF_SWIFT_FLAG": "",
-                    "LD_RUNPATH_SEARCH_PATHS": "$(inherited) @executable_path/../Frameworks",
-                    "OTHER_SWIFT_FLAGS": .string(
-                        "$(inherited)" + proofSwiftFlag + developmentFlags + rustBackendServiceFlag + productionFlags
-                            + rustActionsWritesRollbackFlag + rustBackendRuntimeFlag + rustBackendReleaseFlag
-                    ),
-                    "SKIP_INSTALL": "YES"
-                ].merging(rustFixtureLinkSettings) { _, fixture in fixture }
-                    .merging(rustBackendLinkSettings) { _, bridge in bridge },
-                configurations: signingConfigurations
-            )
-        )
-    ] + ((legacyReference && !frontendLoopbackFixture) || admissionTests ? [
-        .target(
-            name: "GHOrchestratorTests",
-            destinations: [.mac],
-            product: .unitTests,
-            bundleId: "com.ipavlidakis.GHOrchestratorTests",
-            deploymentTargets: deploymentTargets,
-            infoPlist: .default,
-            sources: .sourceFilesList(globs: legacyReference
-                ? ["Tests/GHOrchestratorTests/**"] + rustParitySources
-                : ["Tests/RustAdmission/*Tests.swift"]),
-            resources: [],
-            dependencies: [.target(name: "GHOrchestrator"), .package(product: "GitHubPublicReleases")] + modelDependencies,
-            settings: rustHostedFixtureDirectory.map { _ in
-                .settings(base: rustFixtureLinkSettings.merging([
-                    "OTHER_SWIFT_FLAGS": .string("$(inherited)" + developmentFlags)
-                ]) { _, fixture in fixture })
-            } ?? rustBackendDirectory.map { _ in
-                .settings(base: ["OTHER_SWIFT_FLAGS": .string(
-                    "$(inherited)" + rustBackendTestFlag + rustActionsWritesRollbackFlag
-                        + rustBackendRuntimeFlag + rustBackendReleaseFlag
-                )])
-            }
-        )
-    ] : [])
+    targets: [appTarget, backendTarget] + (includesTests ? [testTarget] : [])
 )
