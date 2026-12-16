@@ -62,9 +62,10 @@ actor BackendXPCState {
     private let runtime: any BackendXPCFeatureRuntime
 #if RUST_BACKEND_BRIDGE
     private enum FixtureMode {
-        case swift, user, dashboard, settings, viewerFiles, dashboardActions, viewerActions, viewerConversation, scheduler, integrated
+        case swift, user, dashboard, settings, viewerFiles, dashboardActions, viewerActions, viewerConversation, scheduler, integrated, production
 
-        var ownsSchedules: Bool { self == .scheduler || self == .integrated }
+        var isIntegrated: Bool { self == .integrated || self == .production }
+        var ownsSchedules: Bool { self == .scheduler || isIntegrated }
     }
     private var rustFixture: RustBackendFixture?
     private var rustOAuthPeer: (id: UUID, session: XPCServiceSession)?
@@ -83,12 +84,14 @@ actor BackendXPCState {
     }
     private var rustDashboardWork: RustDashboardWork?
     private struct RustViewerBinding: Equatable {
-        let id = UUID()
+        let id: UUID
         let connection: UUID
-        let subscription: UUID
-        let reference: BackendXPCReference
+        let address: BackendXPCAddress
+        let generation: BackendXPCGeneration
+        let subscription: UUID?
+        let reference: BackendXPCReference?
     }
-    private var rustViewerBinding: RustViewerBinding?
+    private var rustViewerBindings: [BackendXPCAddress: RustViewerBinding] = [:]
 #endif
     private let historyLimit: Int
     private var scopes: [BackendXPCScope: ScopeState] = [:]
@@ -173,11 +176,20 @@ actor BackendXPCState {
               }) else { return false }
 #if RUST_BACKEND_BRIDGE
         let selected = rustFixtureMode(capabilities)
-        let integrated = selected == .integrated
+        let integrated = selected.isIntegrated
         let accepted = try? session.withCurrentFixtureSession(generation: account) { material in
-            let mode: FixtureMode = material.rustFixtureEndpoint == nil ? .swift : selected
-            guard (selected == .user || mode == selected), fixtureMode == nil || fixtureMode == mode else { return false }
-            if let endpoint = material.rustFixtureEndpoint {
+            let mode: FixtureMode = material.transport == .swift ? .swift : selected
+            guard (selected == .user || mode == selected), (mode == .production) == (material.transport == .rustGitHub),
+                  fixtureMode == nil || fixtureMode == mode
+                    || (canReplaceRuntime(with: mode) && generation.account != account) else { return false }
+            if mode == .production {
+                guard rustFixture?.install(
+                    connection: connection, account: account, session: session, route: .gitHub,
+                    dashboard: false, settings: false, viewerFiles: true, dashboardActions: false, viewerActions: false,
+                    actionsLogs: true, viewerConversation: false, dashboardDetails: true, viewerFreshReads: true,
+                    scheduler: false, actionsWrites: true, viewerWrites: true, integrated: true
+                ) == true else { return false }
+            } else if let endpoint = material.rustFixtureEndpoint {
                 guard rustFixture?.install(
                     connection: connection, account: account, session: session, endpoint: endpoint,
                     dashboard: selected == .dashboard || selected == .viewerFiles, settings: selected == .settings,
@@ -190,6 +202,10 @@ actor BackendXPCState {
                     viewerWrites: integrated || capabilities.contains(.rustViewerWritesFixture), integrated: integrated
                 ) == true
                 else { return false }
+            }
+            if fixtureMode == .production, mode == .swift {
+                rustFixture?.retire(account: generation.account)
+                rustFixture = nil
             }
             fixtureMode = mode
             return true
@@ -217,7 +233,7 @@ actor BackendXPCState {
     func detach(_ connection: UUID) {
         connections.removeValue(forKey: connection)
 #if RUST_BACKEND_BRIDGE
-        if let binding = rustViewerBinding, binding.connection == connection { clearRustViewer(binding) }
+        for binding in rustViewerBindings.values.filter({ $0.connection == connection }) { clearRustViewer(binding) }
         if rustOAuthPeer?.id == connection {
             rustOAuthPeer?.session.invalidate()
             rustOAuthPeer = nil
@@ -296,7 +312,7 @@ actor BackendXPCState {
 
     private func resetFeatures(retaining diagnostics: BackendXPCSnapshot? = nil) {
 #if RUST_BACKEND_BRIDGE
-        if let binding = rustViewerBinding { clearRustViewer(binding) }
+        for binding in Array(rustViewerBindings.values) { clearRustViewer(binding) }
         rustFixture?.cancelActions()
         rustFixture?.cancelDashboardDetail()
 #endif
@@ -477,7 +493,7 @@ actor BackendXPCState {
         }
         guard !reference.head.isEmpty else { throw BackendXPCFailure.missingHead }
 #if RUST_BACKEND_BRIDGE
-        if fixtureMode == .integrated, let installedConnection {
+        if fixtureMode?.isIntegrated == true, let installedConnection {
             let (_, batch) = try schedulerDelivery(reference.scope, after: nil, connection: installedConnection.id)
             guard case .snapshot(let event) = batch, case .snapshot(.dashboard(let snapshot)) = event.update,
                   snapshot.rows.contains(where: { $0.reference == reference }) else { throw BackendXPCFailure.staleReference }
@@ -560,14 +576,16 @@ actor BackendXPCState {
     }
 
 #if RUST_BACKEND_BRIDGE
-    func prepareRustOAuthFixture(_ id: UUID, session: XPCServiceSession) -> Bool {
+    func prepareRustOAuthFixture(_ id: UUID, session: XPCServiceSession, production: Bool = false) -> Bool {
+        let allowedMode = production ? (fixtureMode == nil || fixtureMode == .production || fixtureMode == .swift) : !usesRustFixture
         guard requiresSessionInstallation, connections[id] != nil,
-              installedConnection == nil, rustOAuthPeer == nil, !usesRustFixture else { return false }
+              installedConnection == nil, rustOAuthPeer == nil, allowedMode else { return false }
         rustOAuthPeer = (id, session)
         return true
     }
 
     private func rustFixtureMode(_ capabilities: Set<BackendXPCCapability>) -> FixtureMode {
+        if capabilities.contains(.rustGitHub) { return .production }
         if capabilities.contains(.rustIntegratedFixture) { return .integrated }
         if capabilities.contains(.rustSchedulerFixture) { return .scheduler }
         if capabilities.contains(.rustViewerConversationFixture) { return .viewerConversation }
@@ -580,10 +598,10 @@ actor BackendXPCState {
 
     func prepareRustFixture(_ capability: BackendXPCCapability) -> Bool {
         let selected = rustFixtureMode([capability])
-        if !requiresSessionInstallation, [.dashboardActions, .viewerActions, .viewerConversation, .scheduler, .integrated].contains(selected) {
+        if !requiresSessionInstallation, [.dashboardActions, .viewerActions, .viewerConversation, .scheduler, .integrated, .production].contains(selected) {
             return false
         }
-        guard fixtureMode == nil || fixtureMode == selected else { return false }
+        guard fixtureMode == nil || fixtureMode == selected || canReplaceRuntime(with: selected) else { return false }
         if rustFixture == nil {
             rustFixture = RustBackendFixture(
                 incarnation: incarnation,
@@ -596,14 +614,26 @@ actor BackendXPCState {
         return rustFixture?.isAvailable == true
     }
 
-    private func rustFixtureHTTP(_ attempt: UInt64, connection: UUID, response: RustBackendHTTPFixture.Response) {
-        rustFixture?.completed(attempt: attempt, connection: connection, response: response)
+    private func canReplaceRuntime(with mode: FixtureMode) -> Bool {
+        guard installedConnection == nil else { return false }
+        return (fixtureMode == .swift && mode == .production) || (fixtureMode == .production && mode == .swift)
+    }
+
+    private func rustFixtureHTTP(_ attempt: UInt64, connection: UUID, response: RustBackendHTTPFixture.Response) async {
+        let diagnostic = rustFixture?.completed(attempt: attempt, connection: connection, response: response)
+        if let diagnostic, fixtureMode == .production, let installedConnection, installedConnection.id == connection {
+            if diagnostic.status == 401 {
+                await reject(installedConnection.credential)
+                return
+            }
+            try? publish(diagnostic, credential: installedConnection.credential, generation: generation)
+        }
         if fixtureMode?.ownsSchedules == true, installedConnection?.id == connection { finishSchedulerWaiters(connection) }
     }
 
     private func rustFixtureWake(_ id: UUID) {
         rustFixture?.wake(id)
-        if fixtureMode == .integrated, let installedConnection { finishSchedulerWaiters(installedConnection.id) }
+        if fixtureMode?.isIntegrated == true, let installedConnection { finishSchedulerWaiters(installedConnection.id) }
     }
 
     func dispatchRustFixture(
@@ -612,7 +642,7 @@ actor BackendXPCState {
         guard let sequence = connections[connection] else { return .failed(.disconnected) }
         let selected = rustFixtureMode(capabilities)
         guard fixtureMode == selected, let rustFixture else { return .failed(.signedOut) }
-        let integrated = selected == .integrated
+        let integrated = selected.isIntegrated
         let settings = integrated || selected == .settings
         let dashboardActions = integrated || selected == .dashboardActions
         let viewerActions = integrated || selected == .viewerActions
@@ -658,8 +688,8 @@ actor BackendXPCState {
         case .read(.actionsFeature(.details(.dashboard(let reference), let target)), let expected) where dashboardActions:
             return await readRustActions(reference, target: target, expected: expected, request: request.id, connection: connection, binding: nil)
         case .read(.actionsFeature(.details(.viewer(let reference), let target)), let expected) where viewerActions:
-            guard reference.scope == .pullRequest(reference.address), let binding = rustViewerBinding,
-                  binding.connection == connection, binding.reference.address == reference.address else { return .failed(.expiredReference) }
+            guard reference.scope == .pullRequest(reference.address), let binding = rustViewerBindings[reference.address],
+                  binding.connection == connection else { return .failed(.expiredReference) }
             return await readRustActions(reference, target: target, expected: expected, request: request.id,
                                          connection: connection, binding: binding)
         case .rustViewerFiles(let operation) where viewerFixture:
@@ -667,8 +697,7 @@ actor BackendXPCState {
         case .write(.viewer(let operation), let expected) where viewerConversation && viewerWrites:
             return await writeRustViewer(operation, generation: expected, request: request.id, connection: connection)
         case .subscribe(.pullRequest(let address), let after) where viewerConversation && viewerWrites:
-            guard let binding = rustViewerBinding, binding.connection == connection,
-                  binding.reference.address == address else { return .failed(.expiredReference) }
+            guard let binding = rustViewerBindings[address], binding.connection == connection else { return .failed(.expiredReference) }
             do {
                 try checkRustViewer(binding)
                 let key = RequestKey(connection: connection, request: request.id)
@@ -739,7 +768,7 @@ actor BackendXPCState {
         case .cancel(let request):
             if !rustFixture.cancel(request: request, connection: connection) {
                 if usesDashboardLifecycle, subscriptions[request]?.connection == connection {
-                    if let binding = rustViewerBinding, binding.subscription == request { clearRustViewer(binding) }
+                    if let binding = rustViewerBindings.values.first(where: { $0.subscription == request }) { clearRustViewer(binding) }
                     subscriptions.removeValue(forKey: request)
                     finishWaiting(request, failure: .cancelled)
                 } else if usesDashboardLifecycle, let subscription = waiters.first(where: {
@@ -847,6 +876,8 @@ actor BackendXPCState {
                 return result
             case .subscribe(let scope, let after):
                 switch scope {
+                case .diagnostics where fixtureMode == .production:
+                    return .subscribed(try subscribe(scope, after: after, key: key))
                 case .dashboard, .notifications, .status:
                     return .subscribed(try subscribe(scope, after: after, key: key))
                 default: throw BackendXPCFailure.unavailable
@@ -860,7 +891,7 @@ actor BackendXPCState {
                 return await waitForUpdate(id, after: after, key: key)
             case .unsubscribe(let id):
                 if subscriptions[id]?.connection == connection {
-                    if let binding = rustViewerBinding, binding.subscription == id { clearRustViewer(binding) }
+                    if let binding = rustViewerBindings.values.first(where: { $0.subscription == id }) { clearRustViewer(binding) }
                     subscriptions.removeValue(forKey: id)
                     finishWaiting(id, failure: .cancelled)
                 }
@@ -955,10 +986,9 @@ actor BackendXPCState {
         guard expected == generation else { return .failed(.staleGeneration) }
         guard let rustFixture else { return .failed(.unavailable) }
         guard !consumeCancellation(RequestKey(connection: connection, request: request)) else { return .failed(.cancelled) }
-        let binding = viewer ? rustViewerBinding : nil
+        let binding = viewer ? rustViewerBindings[selection.address] : nil
         if viewer {
-            guard let binding, binding.connection == connection,
-                  binding.reference.address == selection.address else { return .failed(.expiredReference) }
+            guard let binding, binding.connection == connection else { return .failed(.expiredReference) }
             do { try checkRustViewer(binding) }
             catch { return .failed(error as? BackendXPCFailure ?? .unavailable) }
         }
@@ -970,7 +1000,7 @@ actor BackendXPCState {
             guard expected == generation else { return .failed(.staleGeneration) }
             if let binding {
                 do {
-                    guard rustViewerBinding == binding else { throw BackendXPCFailure.expiredReference }
+                    guard rustViewerBindings[binding.address] == binding else { throw BackendXPCFailure.expiredReference }
                     try checkRustViewer(binding)
                 } catch { return .failed(error as? BackendXPCFailure ?? .unavailable) }
             }
@@ -1001,7 +1031,7 @@ actor BackendXPCState {
             guard expected == generation else { return .failed(.staleGeneration) }
             if let binding {
                 do {
-                    guard rustViewerBinding == binding else { throw BackendXPCFailure.expiredReference }
+                    guard rustViewerBindings[binding.address] == binding else { throw BackendXPCFailure.expiredReference }
                     try checkRustViewer(binding)
                 } catch { return .failed(error as? BackendXPCFailure ?? .unavailable) }
             }
@@ -1018,20 +1048,23 @@ actor BackendXPCState {
             guard account == generation.account else { return .failed(.staleGeneration) }
             return rustFixture.audit(swiftEntries: swiftFixtureEntries)
         case .unbind:
-            if let binding = rustViewerBinding, binding.connection == connection { clearRustViewer(binding) }
+            for binding in rustViewerBindings.values.filter({ $0.connection == connection }) { clearRustViewer(binding) }
             return .acknowledged
         case .bind(let reference, let subscription):
-            guard rustViewerBinding == nil else { return .failed(.alreadySubmitted) }
+            guard fixtureMode != .production, rustViewerBindings.isEmpty else { return .failed(.alreadySubmitted) }
             guard !consumeCancellation(RequestKey(connection: connection, request: request)) else { return .failed(.cancelled) }
-            let binding = RustViewerBinding(connection: connection, subscription: subscription, reference: reference)
+            let binding = RustViewerBinding(
+                id: UUID(), connection: connection, address: reference.address, generation: reference.generation,
+                subscription: subscription, reference: reference
+            )
             do { try checkRustViewer(binding) }
             catch { return .failed(error as? BackendXPCFailure ?? .unavailable) }
-            rustViewerBinding = binding
+            rustViewerBindings[binding.address] = binding
             let result = await withCheckedContinuation { reply in
                 rustFixture.bindViewer(reference, binding: binding.id, request: request, connection: connection, reply: reply)
             }
             do {
-                guard rustViewerBinding == binding else { throw BackendXPCFailure.expiredReference }
+                guard rustViewerBindings[binding.address] == binding else { throw BackendXPCFailure.expiredReference }
                 try checkRustViewer(binding)
             } catch {
                 clearRustViewer(binding)
@@ -1040,6 +1073,38 @@ actor BackendXPCState {
             if case .acknowledged = result { return result }
             clearRustViewer(binding)
             return result
+        case .bindAddress(let address, let viewer, let expected):
+            guard fixtureMode == .production else { return .failed(.denied) }
+            guard expected == generation else { return .failed(.staleGeneration) }
+            guard !consumeCancellation(RequestKey(connection: connection, request: request)) else { return .failed(.cancelled) }
+            let binding = RustViewerBinding(
+                id: viewer, connection: connection, address: address, generation: expected, subscription: nil, reference: nil
+            )
+            if rustViewerBindings[address] == binding { return .acknowledged }
+            guard !rustViewerBindings.values.contains(where: { $0.id == viewer && $0.address != address }) else {
+                return .failed(.invalidMessage)
+            }
+            if let prior = rustViewerBindings[address] { clearRustViewer(prior) }
+            rustViewerBindings[address] = binding
+            let result = await withCheckedContinuation { reply in
+                rustFixture.bindViewer(address: address, generation: expected, binding: viewer,
+                                       request: request, connection: connection, reply: reply)
+            }
+            do {
+                guard rustViewerBindings[address] == binding else { throw BackendXPCFailure.expiredReference }
+                try checkRustViewer(binding)
+            } catch {
+                clearRustViewer(binding)
+                return .failed(error as? BackendXPCFailure ?? .unavailable)
+            }
+            if case .acknowledged = result { return result }
+            clearRustViewer(binding)
+            return result
+        case .closeAddress(let address, let viewer, let expected):
+            guard fixtureMode == .production else { return .failed(.denied) }
+            if let binding = rustViewerBindings[address], binding.id == viewer,
+               binding.connection == connection, binding.generation == expected { clearRustViewer(binding) }
+            return .acknowledged
         }
     }
 
@@ -1047,8 +1112,7 @@ actor BackendXPCState {
         _ operation: BackendXPCViewerWrite, generation expected: BackendXPCGeneration, request: UUID, connection: UUID
     ) async -> BackendXPCResult {
         guard expected == generation else { return .failed(.staleGeneration) }
-        guard let binding = rustViewerBinding, binding.connection == connection,
-              binding.reference.address == operation.address else { return .failed(.expiredReference) }
+        guard let binding = rustViewerBindings[operation.address], binding.connection == connection else { return .failed(.expiredReference) }
         guard let rustFixture, let credential = installedConnection?.credential else { return .failed(.signedOut) }
         guard !consumeCancellation(RequestKey(connection: connection, request: request)) else { return .failed(.cancelled) }
         do { try checkRustViewer(binding) }
@@ -1065,7 +1129,7 @@ actor BackendXPCState {
         if case .failed(.signedOut) = result { await reject(credential) }
         guard case .written(let value, _) = result else { return result }
         guard case .viewer(let writeResult) = value, operation.accepts(writeResult),
-              expected == generation, rustViewerBinding == binding else { return .failed(.uncertain(command: request)) }
+              expected == generation, rustViewerBindings[binding.address] == binding else { return .failed(.uncertain(command: request)) }
         do {
             try checkRustViewer(binding)
             try publish(.invalidation, scope: operation.invalidation, generation: expected)
@@ -1077,8 +1141,7 @@ actor BackendXPCState {
         _ operation: BackendXPCViewerRead, generation expected: BackendXPCGeneration, request: UUID, connection: UUID
     ) async -> BackendXPCResult {
         guard expected == generation else { return .failed(.staleGeneration) }
-        guard let binding = rustViewerBinding, binding.connection == connection,
-              binding.reference.address == operation.address else { return .failed(.expiredReference) }
+        guard let binding = rustViewerBindings[operation.address], binding.connection == connection else { return .failed(.expiredReference) }
         guard let rustFixture, let credential = installedConnection?.credential else { return .failed(.signedOut) }
         guard !consumeCancellation(RequestKey(connection: connection, request: request)) else { return .failed(.cancelled) }
         do { try checkRustViewer(binding) }
@@ -1096,7 +1159,7 @@ actor BackendXPCState {
         do {
             try checkConnection(connection)
             if fixtureMode != .viewerConversation, case .failed(.cancelled) = result { return result }
-            guard rustViewerBinding == binding else { throw BackendXPCFailure.expiredReference }
+            guard rustViewerBindings[binding.address] == binding else { throw BackendXPCFailure.expiredReference }
             try checkRustViewer(binding)
             return result
         } catch {
@@ -1105,17 +1168,27 @@ actor BackendXPCState {
         }
     }
 
+    func currentRustViewer(_ address: BackendXPCAddress, connection: UUID) -> UUID? {
+        guard fixtureMode == .production, let binding = rustViewerBindings[address], binding.connection == connection,
+              (try? checkRustViewer(binding)) != nil else { return nil }
+        return binding.id
+    }
+
     private func checkRustViewer(_ binding: RustViewerBinding) throws {
         try checkConnection(binding.connection)
-        guard case .dashboard = binding.reference.scope,
-              let subscriber = subscriptions[binding.subscription], subscriber.connection == binding.connection,
-              subscriber.scope == binding.reference.scope else { throw BackendXPCFailure.expiredReference }
-        try validate(binding.reference)
+        guard binding.generation == generation else { throw BackendXPCFailure.staleGeneration }
+        if let reference = binding.reference {
+            guard case .dashboard = reference.scope,
+                  let subscription = binding.subscription, let subscriber = subscriptions[subscription],
+                  subscriber.connection == binding.connection,
+                  subscriber.scope == reference.scope else { throw BackendXPCFailure.expiredReference }
+            try validate(reference)
+        }
     }
 
     private func clearRustViewer(_ binding: RustViewerBinding) {
-        guard rustViewerBinding == binding else { return }
-        rustViewerBinding = nil
+        guard rustViewerBindings[binding.address] == binding else { return }
+        rustViewerBindings[binding.address] = nil
         rustFixture?.clearViewer(binding: binding.id, connection: binding.connection)
     }
 
@@ -1151,7 +1224,7 @@ actor BackendXPCState {
                 return await waitForUpdate(id, after: cursor, key: key)
             case .unsubscribe(let id):
                 if subscriptions[id]?.connection == connection {
-                    if let binding = rustViewerBinding, binding.subscription == id { clearRustViewer(binding) }
+                    if let binding = rustViewerBindings.values.first(where: { $0.subscription == id }) { clearRustViewer(binding) }
                     subscriptions.removeValue(forKey: id)
                     finishWaiting(id, failure: .cancelled)
                 }

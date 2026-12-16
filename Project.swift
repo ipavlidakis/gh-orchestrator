@@ -13,6 +13,11 @@ let nativeProbe = environment["TUIST_BACKEND_NATIVE_PROBE"] == "1"
 let rustBackendFixtureDirectory = environment["TUIST_RUST_BACKEND_FIXTURE_DIR"]
 let rustNativeProbe = environment["TUIST_RUST_BACKEND_NATIVE_PROBE"] == "1"
 let rustActionsWritesRollback = environment["TUIST_RUST_ACTIONS_WRITES_ROLLBACK"] == "1"
+let rustBackendRuntime = environment["TUIST_RUST_BACKEND_RUNTIME"] == "1"
+precondition(
+    !rustBackendRuntime || (rustBackendFixtureDirectory != nil && !nativeProbe && !rustActionsWritesRollback),
+    "The Rust runtime requires its bridge archive and a separate build from the native and rollback fixtures."
+)
 precondition(
     rustBackendFixtureDirectory == nil || (rustHostedFixtureDirectory == nil && rustDevelopmentDirectory == nil
         && (!nativeProbe || rustNativeProbe)),
@@ -66,6 +71,7 @@ let rustBackendAppFlag = rustBackendFixtureDirectory == nil ? "" : " -DRUST_BACK
 let rustBackendServiceFlag = rustBackendFixtureDirectory == nil ? "" : " -DRUST_BACKEND_BRIDGE"
 let rustBackendTestFlag = rustBackendFixtureDirectory == nil ? "" : " -DRUST_BACKEND_BRIDGE_TESTS"
 let rustActionsWritesRollbackFlag = rustActionsWritesRollback ? " -DRUST_ACTIONS_WRITES_ROLLBACK_FIXTURE" : ""
+let rustBackendRuntimeFlag = rustBackendRuntime ? " -DRUST_BACKEND_RUNTIME" : ""
 let rustParitySources: [SourceFileGlob] = rustHostedFixtureDirectory == nil ? [] : [
     "XPC/Service/RustDashboardFixture.swift",
     "Packages/GitHubCore/Tests/GitHubCoreTests/PullRequests/DashboardParity*.swift",
@@ -172,7 +178,7 @@ let project = Project(
                     "MARKETING_VERSION": "1.0.0",
                     "GH_XPC_PROOF_SWIFT_FLAG": "",
                     "OTHER_SWIFT_FLAGS": .string(
-                        "$(inherited) $(GH_XPC_PROOF_SWIFT_FLAG)" + developmentFlags + rustBackendAppFlag + rustActionsWritesRollbackFlag
+                        "$(inherited) $(GH_XPC_PROOF_SWIFT_FLAG)" + developmentFlags + rustBackendAppFlag + rustActionsWritesRollbackFlag + rustBackendRuntimeFlag
                     )
                 ],
                 configurations: signingConfigurations
@@ -208,7 +214,7 @@ let project = Project(
                     "MARKETING_VERSION": "1.0.0",
                     "GH_XPC_PROOF_SWIFT_FLAG": "",
                     "OTHER_SWIFT_FLAGS": .string(
-                        "$(inherited) $(GH_XPC_PROOF_SWIFT_FLAG)" + developmentFlags + rustBackendServiceFlag + rustActionsWritesRollbackFlag
+                        "$(inherited) $(GH_XPC_PROOF_SWIFT_FLAG)" + developmentFlags + rustBackendServiceFlag + rustActionsWritesRollbackFlag + rustBackendRuntimeFlag
                     ),
                     "SKIP_INSTALL": "YES"
                 ].merging(rustFixtureLinkSettings) { _, fixture in fixture }
@@ -235,7 +241,7 @@ let project = Project(
                     "OTHER_SWIFT_FLAGS": .string("$(inherited)" + developmentFlags)
                 ]) { _, fixture in fixture })
             } ?? rustBackendFixtureDirectory.map { _ in
-                .settings(base: ["OTHER_SWIFT_FLAGS": .string("$(inherited)" + rustBackendTestFlag + rustActionsWritesRollbackFlag)])
+                .settings(base: ["OTHER_SWIFT_FLAGS": .string("$(inherited)" + rustBackendTestFlag + rustActionsWritesRollbackFlag + rustBackendRuntimeFlag)])
             }
         )
     ]

@@ -222,10 +222,12 @@ actor BackendXPCClient {
         case (.rustFixtureAudit, .rustFixtureAudit), (.rustSettingsAudit, .rustFixtureAudit): break
         case (.rustSchedulerClock, .rustSchedulerAudit): break
         case (.rustViewerFiles(.audit), .rustFixtureAudit),
-             (.rustViewerFiles(.bind), .acknowledged), (.rustViewerFiles(.unbind), .acknowledged): break
+             (.rustViewerFiles(.bind), .acknowledged), (.rustViewerFiles(.unbind), .acknowledged),
+             (.rustViewerFiles(.bindAddress), .acknowledged), (.rustViewerFiles(.closeAddress), .acknowledged): break
         case (.rustDashboard(let operation), .rustDashboard(let result)) where operation.accepts(result): break
         case (.rustOAuth(.takeSession), .rustOAuth(.session)): break
         case (.rustOAuth(.begin), .rustOAuth(.prompt)),
+             (.rustOAuth(.beginGitHub), .rustOAuth(.prompt)),
              (.rustOAuth(.advance), .rustOAuth(.wait)),
              (.rustOAuth(.advance), .rustOAuth(.progress)),
              (.rustOAuth(.advance), .rustOAuth(.ready)),

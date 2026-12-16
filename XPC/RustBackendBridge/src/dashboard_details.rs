@@ -93,7 +93,7 @@ impl Bridge {
         };
         let address = (&*reference.address.owner, &*reference.address.repository, reference.address.number);
         let probe_row = self.mode == Some(crate::Mode::Integrated) && address == ("fixture", "project", 1);
-        if !probe_row && address != ("elsewhere", "library", 2) {
+        if self.origin.scheme() != "https" && !probe_row && address != ("elsewhere", "library", 2) {
             return INVALID;
         }
         self.state.entered += 1;

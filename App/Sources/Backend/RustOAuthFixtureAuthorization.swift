@@ -19,27 +19,54 @@ struct RustOAuthFixtureAuthorization {
     ) async throws {
         guard let endpoint else { throw ConfigurationError.missing }
         guard let port = XPCSessionMaterial.rustFixturePort(endpoint) else { throw BackendXPCFailure.invalidMessage }
+        _ = try await authorize(
+            attempt: UUID(), initial: { .begin(attempt: $0, port: port) }, requiring: .rustOAuthFixture,
+            onVerifiedPeer: onVerifiedPeer, showCode: showCode
+        )
+    }
+
+#if RUST_BACKEND_RUNTIME
+    @MainActor
+    func authorizeGitHub(
+        configuration: GitHubCore.OAuthAppConfiguration, showCode: @MainActor (String, URL) -> Void
+    ) async throws -> GitHubCore.GitHubSession {
+        guard configuration.deviceCodeURL.absoluteString == "https://github.com/login/device/code",
+              configuration.accessTokenURL.absoluteString == "https://github.com/login/oauth/access_token" else {
+            throw BackendXPCFailure.invalidMessage
+        }
+        return try await authorize(
+            attempt: UUID(), initial: { .beginGitHub(attempt: $0, clientID: configuration.clientID, scopes: configuration.scopes) },
+            requiring: .rustGitHubOAuth, onVerifiedPeer: { _ in }, showCode: showCode
+        )
+    }
+#endif
+
+    @MainActor
+    private func authorize(
+        attempt: UUID, initial: (UUID) -> BackendXPCRustOAuthOperation, requiring capability: BackendXPCCapability,
+        onVerifiedPeer: @MainActor (BackendXPCMachConnection) throws -> Void, showCode: @MainActor (String, URL) -> Void
+    ) async throws -> GitHubCore.GitHubSession {
         let authorization = try await broker.beginAuthorization()
-        let attempt = UUID()
         do {
             let peer = try await client.ready()
-            guard peer.capabilities == [.rustOAuthFixture],
+            guard peer.capabilities == [capability],
                   let channel = try await client.channel(for: peer) as? BackendXPCMachConnection else {
                 throw BackendXPCFailure.unavailable
             }
             try onVerifiedPeer(channel)
-            let initial = try await send(.begin(attempt: attempt, port: port), to: peer)
-            guard case .prompt(let code, let verificationURL) = initial else { throw BackendXPCFailure.invalidMessage }
+            let result = try await send(initial(attempt), to: peer)
+            guard case .prompt(let code, let verificationURL) = result else { throw BackendXPCFailure.invalidMessage }
             try Task.checkCancellation()
             showCode(code, verificationURL)
             let credentials = try await resolve(attempt, peer: peer)
             try await broker.commitProvisionalAuthorization(credentials, using: authorization, isCurrent: { channel.isCurrent })
+            await client.shutdown()
+            return credentials
         } catch {
             await client.shutdown()
             await broker.cancelAuthorization(authorization)
             throw error
         }
-        await client.shutdown()
     }
 
     private func resolve(_ attempt: UUID, peer: BackendXPCPeer) async throws -> GitHubCore.GitHubSession {

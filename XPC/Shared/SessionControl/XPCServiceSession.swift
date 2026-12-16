@@ -181,14 +181,16 @@ final class XPCServiceSession: Sendable {
     }
 
     /// Serializes the actual task start with connection loss and expiry.
+    @discardableResult
     func startFixtureTask(
         generation: UUID, id: UUID, makeTask: (XPCSessionMaterial) throws -> URLSessionDataTask
-    ) throws {
+    ) throws -> URLSessionDataTask {
         try state.withLock { state in
             let material = try session(in: state, generation: generation)
             let task = try makeTask(material)
             state.operations[id] = { task.cancel() }
             task.resume()
+            return task
         }
     }
 

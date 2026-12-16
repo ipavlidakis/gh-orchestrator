@@ -67,11 +67,25 @@ final class AppController {
         self.openURLAction = openURL
 
         let xpcSession: (broker: XPCSessionBroker, connection: XPCBackendConnection)?
-        if backendSelection == .xpc {
+        if backendSelection == .xpc || backendSelection.usesRustRuntime {
+            let rust = backendSelection.usesRustRuntime
+            let installedStore: any GitHubCredentialStore
+#if RUST_BACKEND_RUNTIME
+            if rust, let keychain = credentialStore as? KeychainGitHubCredentialStore {
+                installedStore = LegacyOAuthCredentialStore(keychain)
+            } else {
+                installedStore = credentialStore
+            }
+#else
+            installedStore = credentialStore
+#endif
             let broker = XPCSessionBroker(
-                credentials: AppGitHubCredentials(store: credentialStore), dashboardEngine: dashboardEngine, now: gitHubNow
+                credentials: AppGitHubCredentials(store: installedStore), dashboardEngine: dashboardEngine,
+                usesRustGitHub: rust, now: gitHubNow
             )
-            let connection = xpcConnectionFactory?(broker) ?? XPCBackendConnection(peer: XPCPeerIdentity(), broker: broker)
+            let connection = xpcConnectionFactory?(broker) ?? XPCBackendConnection(
+                peer: XPCPeerIdentity(), broker: broker, requiring: rust ? [.rustGitHub] : []
+            )
             xpcSession = (broker, connection)
         } else {
             xpcSession = nil
@@ -84,6 +98,7 @@ final class AppController {
             now: gitHubNow,
             metricsRecorder: resolvedRequestLogModel,
             xpcSession: xpcSession,
+            rustAuthorization: backendSelection.usesRustRuntime,
             onSessionChanged: xpcSession == nil
                 ? resolvedRequestLogModel.discardRetiredSessionRecords : resolvedRequestLogModel.discardAuthenticatedRecords
         )

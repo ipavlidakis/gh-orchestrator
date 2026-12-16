@@ -11,9 +11,15 @@ struct BackendXPCReadTransfer: Codable, Equatable, Sendable {
 
 /// Retains a read result on exactly one physical connection. No operation is repeated for its chunks.
 struct BackendXPCReadTransfers {
+    struct Viewer: Equatable {
+        let address: BackendXPCAddress
+        let binding: UUID
+    }
+
     private struct Entry {
         let data: Data
         let generation: BackendXPCGeneration
+        let viewer: Viewer?
         let expires: ContinuousClock.Instant
         var next: Int
     }
@@ -21,14 +27,14 @@ struct BackendXPCReadTransfers {
     private var entries: [UUID: Entry] = [:]
     private var retainedBytes = 0
 
-    mutating func begin(_ data: Data, id: UUID, generation: BackendXPCGeneration) throws -> BackendXPCReadTransfer {
+    mutating func begin(_ data: Data, id: UUID, generation: BackendXPCGeneration, viewer: Viewer? = nil) throws -> BackendXPCReadTransfer {
         discardExpired()
         guard entries[id] == nil, entries.count < 8, data.count > BackendXPCCodec.maximumMessageBytes,
               data.count <= BackendXPCReadTransfer.maximumResultBytes - retainedBytes else {
             throw BackendXPCFailure.capacityExceeded
         }
         let next = BackendXPCReadTransfer.chunkBytes
-        entries[id] = Entry(data: data, generation: generation, expires: .now + .seconds(30), next: next)
+        entries[id] = Entry(data: data, generation: generation, viewer: viewer, expires: .now + .seconds(30), next: next)
         retainedBytes += data.count
         return BackendXPCReadTransfer(size: data.count, generation: generation, firstChunk: Data(data.prefix(next)))
     }
@@ -54,6 +60,12 @@ struct BackendXPCReadTransfers {
 
     mutating func cancel(_ id: UUID) {
         if let entry = entries.removeValue(forKey: id) { retainedBytes -= entry.data.count }
+    }
+
+    func viewer(of id: UUID) -> Viewer? { entries[id]?.viewer }
+
+    mutating func retire(_ viewer: Viewer) {
+        for id in entries.keys.filter({ entries[$0]?.viewer == viewer }) { cancel(id) }
     }
 
     mutating func retain(generation: BackendXPCGeneration) {

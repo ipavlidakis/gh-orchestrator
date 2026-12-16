@@ -3,6 +3,7 @@
 mod codec;
 mod creation;
 
+use super::dashboard::Input;
 use super::settings::Callbacks;
 use super::{Bridge, Command, Event, FULL, INVALID, MAX_BODY, OK, Outgoing, STALE, Scope};
 use gh_rust_github_core::dashboard::DashboardGeneration;
@@ -263,8 +264,10 @@ impl Bridge {
         {
             return STALE;
         }
+        let mut input = Input(bytes);
+        let Some(binding) = self.viewer_key(&mut input) else { return STALE };
         let Some((generation, id, operation)) =
-            codec::decode(command.code, bytes, scope.credential().session)
+            codec::decode(command.code, input.0, scope.credential().session)
         else {
             return INVALID;
         };
@@ -277,10 +280,10 @@ impl Bridge {
         {
             return FULL;
         }
-        let Some(bound) = self.viewer.as_mut().filter(|bound| bound.scope == scope) else {
+        let Some(bound) = self.viewers.get_mut(&binding).filter(|bound| bound.scope == scope) else {
             return STALE;
         };
-        if generation != bound.reference.generation {
+        if generation != bound.generation {
             return STALE;
         }
         let owner = Owner {
@@ -541,9 +544,9 @@ impl Bridge {
             unreachable!()
         };
         let Some(bound) = self
-            .viewer
-            .as_mut()
-            .filter(|bound| bound.id == owner.binding && bound.scope == owner.scope)
+            .viewers
+            .get_mut(&owner.binding)
+            .filter(|bound| bound.scope == owner.scope)
         else {
             return self.viewer_write_code(owner, if read.after_start() { UNCERTAIN } else { 1 });
         };
@@ -828,18 +831,15 @@ impl Bridge {
         })) else { return STALE; };
         let owner = job.owner;
         let Some(bound) = self
-            .viewer
-            .as_mut()
-            .filter(|bound| bound.id == owner.binding && bound.scope == owner.scope)
+            .viewers
+            .get_mut(&owner.binding)
+            .filter(|bound| bound.scope == owner.scope)
         else {
             return STALE;
         };
         // This method runs inside the Swift physical lease lock and emits no events.
-        if crate::active_catalog(&self.dashboard, self.scheduler.as_ref())
-            .resolve(owner.generation, &bound.reference)
-            .is_err()
-            || self.coordinator.scope(Partition::Authenticated) != Some(bound.reads.scope())
-        {
+        let dashboard = DashboardScope { generation: owner.generation, catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()) };
+        if bound.reads.validate_origin(dashboard, &self.coordinator).is_err() {
             return STALE;
         }
         let Stage::Post {
@@ -896,9 +896,9 @@ impl Bridge {
             return OK;
         }
         let Some(bound) = self
-            .viewer
-            .as_mut()
-            .filter(|bound| bound.id == owner.binding && bound.scope == owner.scope)
+            .viewers
+            .get_mut(&owner.binding)
+            .filter(|bound| bound.scope == owner.scope)
         else {
             self.viewer_write_code(owner, UNCERTAIN);
             return OK;
@@ -1189,6 +1189,14 @@ impl Bridge {
     }
 
     pub(super) fn cancel_viewer_writes(&mut self, matches: impl Fn(Scope, u64) -> bool) -> bool {
+        self.cancel_viewer_jobs(|owner| matches(owner.scope, owner.token))
+    }
+
+    pub(super) fn cancel_viewer_binding_writes(&mut self, scope: Scope, binding: u64) {
+        self.cancel_viewer_jobs(|owner| owner.scope == scope && owner.binding == binding);
+    }
+
+    fn cancel_viewer_jobs(&mut self, matches: impl Fn(Owner) -> bool) -> bool {
         let Some(driver) = &mut self.viewer_writes else {
             return false;
         };
@@ -1196,7 +1204,7 @@ impl Bridge {
         let mut index = 0;
         while index < driver.jobs.len() {
             let owner = driver.jobs[index].owner;
-            if matches(owner.scope, owner.token) {
+            if matches(owner) {
                 retired.push(driver.jobs.swap_remove(index));
             } else {
                 index += 1;
@@ -1208,9 +1216,7 @@ impl Bridge {
                 Stage::Read(read) => {
                     let subscription = read.subscription();
                     if let Some(bound) = self
-                        .viewer
-                        .as_mut()
-                        .filter(|bound| bound.id == owner.binding)
+                        .viewers.get_mut(&owner.binding)
                     {
                         bound
                             .reads

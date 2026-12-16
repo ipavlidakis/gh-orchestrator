@@ -71,12 +71,57 @@ public struct KeychainGitHubCredentialStore: GitHubCredentialStore {
     public func deleteSession() throws {
         try keychain.deleteData(service: service, account: account)
     }
+
+    /// Holds the previous item identity and its replacement in memory until authorization is admitted.
+    public struct Publication: Sendable {
+        fileprivate let service: String
+        fileprivate let account: String
+        fileprivate let baseline: KeychainPublicationImage?
+        fileprivate let replacement: Data
+    }
+
+    /// Prepares an OAuth receipt in the same JSON record used by earlier versions of the app.
+    public func preparePublication(_ session: GitHubSession, receipt: UUID) throws -> Publication {
+        guard let publicationStore = keychain as? any KeychainPublicationDataStore else {
+            throw GitHubCredentialStoreError.publicationConflict
+        }
+        let baseline = try publicationStore.image(service: service, account: account)
+        let encoded = try encoder.encode(session)
+        guard var fields = try JSONSerialization.jsonObject(with: encoded) as? [String: Any] else {
+            throw GitHubCredentialStoreError.publicationConflict
+        }
+        fields["oauthPublicationReceipt"] = receipt.uuidString
+        return Publication(service: service, account: account, baseline: baseline,
+                           replacement: try JSONSerialization.data(withJSONObject: fields))
+    }
+
+    /// Publishes once after checking the original item and the caller's current authorization.
+    public func publish(_ publication: Publication, authorizing authorize: () throws -> Void) throws {
+        guard let publicationStore = keychain as? any KeychainPublicationDataStore,
+              publication.service == service, publication.account == account,
+              try publicationStore.image(service: service, account: account) == publication.baseline else {
+            throw GitHubCredentialStoreError.publicationConflict
+        }
+        try authorize()
+        try publicationStore.publish(publication.replacement, replacing: publication.baseline?.reference,
+                                     service: service, account: account)
+    }
+
+    /// Confirms both the receipt and the session using a fresh read of the legacy item.
+    public func provesPublication(_ receipt: UUID, session: GitHubSession) throws -> Bool {
+        struct Receipt: Decodable { let oauthPublicationReceipt: UUID? }
+        guard let publicationStore = keychain as? any KeychainPublicationDataStore,
+              let data = try publicationStore.image(service: service, account: account)?.data,
+              try decoder.decode(Receipt.self, from: data).oauthPublicationReceipt == receipt else { return false }
+        return try decoder.decode(GitHubSession.self, from: data) == session
+    }
 }
 
 public enum GitHubCredentialStoreError: Equatable, LocalizedError, Sendable {
     case encodingFailed(message: String)
     case decodingFailed(message: String)
     case keychainFailure(operation: String, status: Int32)
+    case publicationConflict
 
     public var errorDescription: String? {
         switch self {
@@ -86,6 +131,8 @@ public enum GitHubCredentialStoreError: Equatable, LocalizedError, Sendable {
             return "Unable to decode the stored GitHub session from Keychain: \(message)"
         case .keychainFailure(let operation, let status):
             return "Keychain \(operation) failed with OSStatus \(status)."
+        case .publicationConflict:
+            return "The saved GitHub session changed or could not be identified unambiguously."
         }
     }
 }
@@ -96,7 +143,51 @@ protocol KeychainDataStore: Sendable {
     func deleteData(service: String, account: String) throws
 }
 
-struct SecurityKeychainDataStore: KeychainDataStore {
+struct KeychainPublicationImage: Equatable, Sendable {
+    let reference: Data
+    let data: Data
+}
+
+protocol KeychainPublicationDataStore: KeychainDataStore {
+    func image(service: String, account: String) throws -> KeychainPublicationImage?
+    func publish(_ data: Data, replacing reference: Data?, service: String, account: String) throws
+}
+
+struct SecurityKeychainDataStore: KeychainPublicationDataStore {
+    func image(service: String, account: String) throws -> KeychainPublicationImage? {
+        var query = keychainQuery(service: service, account: account)
+        query[kSecReturnPersistentRef as String] = true
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitAll
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess else {
+            throw GitHubCredentialStoreError.keychainFailure(operation: "read", status: status)
+        }
+        guard let matches = result as? [[String: Any]], matches.count == 1, let match = matches.first,
+              let reference = match[kSecValuePersistentRef as String] as? Data,
+              let data = match[kSecValueData as String] as? Data else {
+            throw GitHubCredentialStoreError.publicationConflict
+        }
+        return KeychainPublicationImage(reference: reference, data: data)
+    }
+
+    func publish(_ data: Data, replacing reference: Data?, service: String, account: String) throws {
+        var query = keychainQuery(service: service, account: account)
+        let status: OSStatus
+        if let reference {
+            query[kSecMatchItemList as String] = [reference]
+            status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        } else {
+            query[kSecValueData as String] = data
+            status = SecItemAdd(query as CFDictionary, nil)
+        }
+        guard status == errSecSuccess else {
+            throw GitHubCredentialStoreError.keychainFailure(operation: "publish", status: status)
+        }
+    }
+
     func readData(service: String, account: String) throws -> Data? {
         let query = keychainQuery(service: service, account: account)
             .merging([kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]) { _, newValue in

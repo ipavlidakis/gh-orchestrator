@@ -96,6 +96,7 @@ impl<'a> Read<'a> {
 }
 
 pub(crate) struct ConversationWork {
+    pub(crate) binding: u64,
     generation: DashboardGeneration,
     reviewers: bool,
 }
@@ -104,6 +105,7 @@ impl Bridge {
     pub(super) fn submit_conversation(
         &mut self,
         command: &Command,
+        binding: u64,
         mut input: Input<'_>,
         callbacks: Callbacks,
     ) -> u32 {
@@ -122,16 +124,17 @@ impl Bridge {
         let Some(read) = Read::parse(command.code, input) else {
             return INVALID;
         };
-        let Some(bound) = self.viewer.as_ref().filter(|bound| bound.scope == scope) else {
+        let Some(bound) = self.viewers.get(&binding).filter(|bound| bound.scope == scope) else {
             return STALE;
         };
         self.state.entered += 1;
-        if let Err(error) = crate::active_catalog(&self.dashboard, self.scheduler.as_ref()).resolve(generation, &bound.reference) {
+        let dashboard = DashboardScope { generation, catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()) };
+        if let Err(error) = bound.reads.validate_origin(dashboard, &self.coordinator) {
             self.viewer_error(
                 command,
                 scope,
                 command.token,
-                ViewerError::Dashboard(error).into(),
+                error.into(),
                 false,
                 true,
             );
@@ -140,7 +143,7 @@ impl Bridge {
         if matches!(read, Read::Reviewers(_, None))
             && let Some(previous) = self.pending.iter().find(|work| {
                 work.scope == scope
-                    && matches!(&work.work, PendingWork::Conversation(work) if work.reviewers)
+                    && matches!(&work.work, PendingWork::Conversation(work) if work.binding == binding && work.reviewers)
             })
         {
             let completion = self.coordinator.cancel(previous.subscription);
@@ -164,8 +167,8 @@ impl Bridge {
             generation,
         };
         let bound = self
-            .viewer
-            .as_mut()
+            .viewers
+            .get_mut(&binding)
             .expect("viewer bound through serialized admission");
         let ViewerFreshRead {
             subscription,
@@ -246,6 +249,7 @@ impl Bridge {
                 scope,
                 token: command.token,
                 work: PendingWork::Conversation(ConversationWork {
+                    binding,
                     generation,
                     reviewers: command.code == REVIEWERS,
                 }),
@@ -260,21 +264,6 @@ impl Bridge {
         OK
     }
 
-    pub(super) fn cancel_viewer_conversation(
-        &mut self,
-        scope: Scope,
-        command: &Command,
-        callbacks: Callbacks,
-    ) {
-        let completions = self
-            .pending
-            .iter()
-            .filter(|work| work.scope == scope && matches!(work.work, PendingWork::Conversation(_)))
-            .filter_map(|work| self.coordinator.cancel(work.subscription))
-            .collect();
-        self.finish(completions, command, false, Some(callbacks));
-    }
-
     pub(crate) fn finish_conversation(
         &mut self,
         scope: Scope,
@@ -285,7 +274,7 @@ impl Bridge {
         overflow: bool,
         callbacks: Callbacks,
     ) {
-        let Some(bound) = self.viewer.as_mut().filter(|bound| bound.scope == scope) else {
+        let Some(bound) = self.viewers.get_mut(&work.binding).filter(|bound| bound.scope == scope) else {
             return self.emit_terminal(scope, token, 1, 0, Arc::from([]));
         };
         if matches!(completion.result, Err(ReadError::Cancelled)) {

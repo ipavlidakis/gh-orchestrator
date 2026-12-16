@@ -232,6 +232,68 @@ fn github_origin_requires_full_install_and_cannot_switch_across_leases() {
 }
 
 #[test]
+fn github_viewers_open_without_listing_and_cancel_only_their_own_reads() {
+    let id = |low| Id { high: 0, low };
+    let scope = Scope { runtime: id(1), account: id(2), lease: id(3) };
+    let fixture = Fixture {
+        handle: gh_bridge_create(2, size_of::<Command>() as u32, size_of::<Event>() as u32, scope.runtime),
+        scope,
+    };
+    let send = |tag, token, code, body: &[u8]| settings_command(&fixture, scope, tag, token, code, body);
+    let github = 7 | GITHUB_API_INSTALL_FLAG | actions_writes::INSTALL_FLAG | logs::INSTALL_FLAG
+        | dashboard_details::INSTALL_FLAG | viewer_writes::INSTALL_FLAG | viewer::FRESH_READS_INSTALL_FLAG;
+    assert_eq!(send(1, github, 0, &[]), OK);
+
+    let generation = [0; 24];
+    let bind = |number: i64| {
+        let mut bytes = generation.to_vec();
+        bytes.extend_from_slice(b"\x00\x07octocat\x00\x0bexample.app");
+        bytes.extend_from_slice(&number.to_be_bytes());
+        bytes
+    };
+    for (binding, number) in [(1, 41), (2, 42)] {
+        assert_eq!(send(14, binding, 13, &bind(number)), OK);
+        let terminal = fixture.next().unwrap().0;
+        assert_eq!((terminal.tag, terminal.token, terminal.code), (3, binding, 0));
+    }
+    assert!(fixture.next().is_none());
+
+    let checks = |binding: u64| {
+        let mut bytes = binding.to_be_bytes().to_vec();
+        bytes.extend_from_slice(&generation);
+        bytes.push(0);
+        bytes
+    };
+    assert_eq!(send(14, 3, 4, &checks(1)), OK);
+    let (a, a_data) = fixture.next().unwrap();
+    assert_eq!((a.tag, a.code), (1, 3));
+    assert!(String::from_utf8_lossy(&a_data).contains("\"number\":41"));
+    assert_eq!(send(14, 4, 4, &checks(2)), OK);
+    let (b, b_data) = fixture.next().unwrap();
+    assert_eq!((b.tag, b.code), (1, 3));
+    assert!(String::from_utf8_lossy(&b_data).contains("\"number\":42"));
+    assert_ne!(a.token, b.token);
+
+    assert_eq!(send(14, 0, 3, &1_u64.to_be_bytes()), OK);
+    let abort = fixture.next().unwrap().0;
+    let cancelled = fixture.next().unwrap().0;
+    assert_eq!((abort.tag, abort.token), (2, a.token));
+    assert_eq!((cancelled.tag, cancelled.token, cancelled.code), (3, 3, 1));
+    assert_eq!(send(14, 5, 4, &checks(1)), STALE);
+    let page = br#"{"data":{"repository":{"pullRequest":{"headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","commits":{"nodes":[{"commit":{"statusCheckRollup":null}}]}}}}}"#;
+    assert_eq!(send(7, a.token, 200, page), STALE);
+    assert_eq!(send(7, b.token, 200, page), OK);
+    let finished = fixture.next().unwrap().0;
+    assert_eq!((finished.tag, finished.token, finished.code), (3, 4, 0));
+    assert!(fixture.next().is_none());
+
+    let replacement = Scope { account: id(5), lease: id(6), ..scope };
+    assert_eq!(settings_command(&fixture, replacement, 1, github, 0, &[]), OK);
+    assert_eq!(settings_command(&fixture, replacement, 14, 6, 4, &checks(2)), STALE);
+    assert!(fixture.next().is_none());
+}
+
+#[test]
 fn integrated_fixture_routes_interleaved_settings_and_account_reads_on_one_lease() {
     let id = |low| Id { high: 0, low };
     let scope = Scope { runtime: id(1), account: id(2), lease: id(3) };

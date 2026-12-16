@@ -15,6 +15,7 @@ mod viewer_writes;
 use gh_rust_github_core::reads::*;
 use gh_rust_github_core::dashboard::DashboardCatalog;
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
@@ -227,6 +228,17 @@ enum PendingWork {
     Conversation(viewer::ConversationWork),
 }
 
+impl PendingWork {
+    fn viewer_binding(&self) -> Option<u64> {
+        match self {
+            Self::Viewer(work) => Some(work.binding),
+            Self::Checks(work) => Some(work.binding),
+            Self::Conversation(work) => Some(work.binding),
+            Self::User | Self::Dashboard(_) => None,
+        }
+    }
+}
+
 pub struct Bridge {
     runtime: Id,
     origin: Origin,
@@ -236,7 +248,7 @@ pub struct Bridge {
     wire: Rc<RefCell<Wire>>,
     pending: Vec<Pending>,
     dashboard: DashboardCatalog,
-    viewer: Option<viewer::Bound>,
+    viewers: BTreeMap<u64, viewer::Bound>,
     viewer_fresh_reads: bool,
     viewer_writes: Option<viewer_writes::Driver>,
     settings: Option<settings::Runtime>,
@@ -258,7 +270,7 @@ impl Bridge {
         Self {
             runtime, origin: Origin::new("https", "api.github.com", None), mode: None, timeline, coordinator, wire, pending: Vec::new(),
             dashboard: DashboardCatalog::new(runtime.number()),
-            viewer: None,
+            viewers: BTreeMap::new(),
             viewer_fresh_reads: false,
             viewer_writes: None,
             settings: None,
@@ -377,7 +389,7 @@ impl Bridge {
                     self.forget_viewer_writes(|generation| generation.account != scope.credential().session);
                     self.forget_actions_writes(|generation| generation.account != scope.credential().session);
                     self.retire_logs();
-                    self.viewer = None;
+                    self.viewers.clear();
                 }
                 if let Some(previous) = current.filter(|previous| previous.account != scope.account) {
                     self.dashboard.retire_account(previous.credential().session);
@@ -434,7 +446,7 @@ impl Bridge {
                 }
                 self.retire_logs();
                 self.wire.borrow_mut().scope = None;
-                self.viewer = None;
+                self.viewers.clear();
                 if command.tag == 2 {
                     self.coordinator.detach_credentials(scope.credential())
                 } else {
@@ -451,9 +463,7 @@ impl Bridge {
                 if let Some(runtime) = &mut self.scheduler {
                     runtime.driver.retire(scope.credential().session, &mut self.coordinator);
                 }
-                if self.viewer.as_ref().is_some_and(|viewer| viewer.scope.account == scope.account) {
-                    self.viewer = None;
-                }
+                self.viewers.retain(|_, viewer| viewer.scope.account != scope.account);
                 if current.is_some_and(|active| active.account == scope.account) {
                     self.retire_logs();
                     self.wire.borrow_mut().scope = None;
@@ -513,7 +523,7 @@ impl Bridge {
                 self.cancel_viewer_writes(|_, _| true);
                 self.retire_logs();
                 self.closed = true;
-                self.viewer = None;
+                self.viewers.clear();
                 self.wire.borrow_mut().scope = None;
                 current.map_or_else(Vec::new, |active| self.coordinator.detach_credentials(active.credential()))
             }
@@ -578,7 +588,7 @@ impl Bridge {
             self.forget_actions_writes(|generation| generation.account == scope.credential().session);
             self.retire_logs();
             self.wire.borrow_mut().scope = None;
-            self.viewer = None;
+            self.viewers.clear();
             self.dashboard.retire_account(scope.credential().session);
             let rejected = self.coordinator.reject_credentials(scope.credential());
             self.synchronize_settings(command);

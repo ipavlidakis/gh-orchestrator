@@ -4,6 +4,9 @@ import Foundation
 enum BackendLaunchSelection: String {
     case inProcess = "in-process"
     case xpc
+    case rustXPC = "rust-xpc"
+
+    var usesRustRuntime: Bool { self == .rustXPC }
 
     static func forLaunch(
         defaults: UserDefaults = .standard, environment: [String: String] = ProcessInfo.processInfo.environment

@@ -4,7 +4,7 @@ use super::{Bridge, Command, FULL, INVALID, MAX_PENDING, Mode, OK, STALE, Scope}
 use gh_rust_github_core::dashboard::DashboardGeneration;
 use gh_rust_github_core::dashboard_details::attempts::{
     ActionsOrigin, ActionsRead, ActionsReadError, ActionsReadId, ActionsReadResult, ActionsReads,
-    ActionsScopes, ActionsTarget, ViewerActionsAuthority,
+    ActionsScopes, ActionsTarget,
 };
 use gh_rust_github_core::dashboard_details::{
     DashboardScope, DetailEndpoints, DetailError, DetailFields, DetailUrlParts,
@@ -119,24 +119,24 @@ impl Bridge {
             return INVALID;
         };
         let address = origin.address();
-        if address.owner != "fixture" || address.repository != "project" || address.number != 1 {
+        if self.origin.scheme() != "https" && (address.owner != "fixture" || address.repository != "project" || address.number != 1) {
             return INVALID;
         }
-        let viewer = self
-            .viewer
-            .as_mut()
-            .filter(|bound| bound.scope == scope)
-            .and_then(|bound| {
-                bound.checks_authority(generation, crate::active_catalog(&self.dashboard, self.scheduler.as_ref()), &self.coordinator)
-            });
+        let viewer = crate::viewer::ActionsAuthority {
+            viewers: &self.viewers,
+            physical: scope,
+            dashboard: DashboardScope {
+                catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
+                generation,
+            },
+            current_scope: self.coordinator.scope(gh_rust_github_core::reads::Partition::Authenticated),
+        };
         let authorities = ActionsScopes {
             dashboard: DashboardScope {
                 catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
                 generation,
             },
-            viewer: viewer
-                .as_ref()
-                .map(|viewer| viewer as &dyn ViewerActionsAuthority),
+            viewer: Some(&viewer),
         };
         self.state.entered += 1;
         match actions.reads.start(
@@ -178,21 +178,21 @@ impl Bridge {
             return;
         };
         let Some(work) = &actions.work else { return };
-        let viewer = self
-            .viewer
-            .as_mut()
-            .filter(|bound| bound.scope == work.scope)
-            .and_then(|bound| {
-                bound.checks_authority(work.generation, crate::active_catalog(&self.dashboard, self.scheduler.as_ref()), &self.coordinator)
-            });
+        let viewer = crate::viewer::ActionsAuthority {
+            viewers: &self.viewers,
+            physical: work.scope,
+            dashboard: DashboardScope {
+                catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
+                generation: work.generation,
+            },
+            current_scope: self.coordinator.scope(gh_rust_github_core::reads::Partition::Authenticated),
+        };
         let authorities = ActionsScopes {
             dashboard: DashboardScope {
                 catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
                 generation: work.generation,
             },
-            viewer: viewer
-                .as_ref()
-                .map(|viewer| viewer as &dyn ViewerActionsAuthority),
+            viewer: Some(&viewer),
         };
         let platform = callbacks.operation(work.token);
         let Some(terminal) =
