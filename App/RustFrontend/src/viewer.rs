@@ -101,6 +101,15 @@ impl Link {
         self.canonical_url(section)
     }
 
+    /// Opens the selected file on GitHub, preserving its supplied permalink
+    /// when the selection still points to that file.
+    pub fn github_file_url(&self, digest: &str) -> String {
+        if matches!(&self.anchor, Some(Anchor::File { digest: current, .. }) if current == digest) {
+            return self.original.clone();
+        }
+        format!("{}#diff-{digest}", self.canonical_url(Section::Files))
+    }
+
     pub fn canonical_url(&self, section: Section) -> String {
         let suffix = match section {
             Section::Conversation => "",

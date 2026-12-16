@@ -12,7 +12,7 @@ fn permalink_forms_keep_the_original() {
     assert_eq!(
         file.anchor,
         Some(Anchor::File {
-            digest,
+            digest: digest.clone(),
             lines: Some(Lines {
                 left: true,
                 first: 15,
@@ -21,6 +21,12 @@ fn permalink_forms_keep_the_original() {
         })
     );
     assert_eq!(file.github_url(Section::Files), original);
+    assert_eq!(file.github_file_url(&digest), original);
+    let another = "b".repeat(64);
+    assert_eq!(
+        file.github_file_url(&another),
+        format!("https://github.com/orbit/tools/pull/42/files#diff-{another}")
+    );
     assert_eq!(
         file.github_url(Section::Conversation),
         "https://github.com/orbit/tools/pull/42"

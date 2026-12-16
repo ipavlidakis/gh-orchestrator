@@ -353,12 +353,7 @@ impl Viewer {
             if summary.mergeable == "CONFLICTING" {
                 let url = format!(
                     "{}/conflicts",
-                    self.state
-                        .link
-                        .github_url(Section::Conversation)
-                        .split(['?', '#'])
-                        .next()
-                        .unwrap_or("")
+                    self.state.link.canonical_url(Section::Conversation)
                 );
                 content = content.child(ui::control(
                     "viewer-conflicts",
@@ -628,10 +623,10 @@ impl Viewer {
             sidebar = sidebar.child(button);
         }
         if let Some(selection) = &self.state.selected {
-            let mut url = self.state.link.canonical_url(Section::Files);
-            if let Some(digest) = native::digest(&selection.path) {
-                url.push_str(&format!("#diff-{digest}"));
-            }
+            let url = native::digest(&selection.path).map_or_else(
+                || self.state.link.canonical_url(Section::Files),
+                |digest| self.state.link.github_file_url(&digest),
+            );
             sidebar = sidebar.child(ui::control(
                 "viewer-viewed-browser",
                 "Manage viewed on GitHub",
