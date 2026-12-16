@@ -130,12 +130,15 @@ impl Bridge {
                 }
                 Vec::new()
             }
-            codec::DASHBOARD if body.is_empty() => {
+            codec::DASHBOARD => {
+                let Some(after) = codec::after(body) else {
+                    return INVALID;
+                };
                 let checkpoint = runtime.driver.dashboard_checkpoint();
                 if checkpoint.generation.is_none() {
                     return STALE;
                 }
-                let Some(bytes) = codec::dashboard(checkpoint) else {
+                let Some(bytes) = codec::dashboard(checkpoint, after) else {
                     return INVALID;
                 };
                 bytes

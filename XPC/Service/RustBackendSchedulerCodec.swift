@@ -94,8 +94,8 @@ enum RustBackendSchedulerCodec {
         return (current, .snapshot(.init(cursor: current, update: .snapshot(.dashboard(snapshot)))))
     }
 
-    static func after(_ after: BackendXPCCursor?) -> Data {
-        guard let after, after.scope == .notifications else { return Data() }
+    static func after(_ after: BackendXPCCursor?, in scope: BackendXPCScope = .notifications) -> Data {
+        guard let after, after.scope == scope else { return Data() }
         var bytes = Data()
         RustBackendDashboardCodec.append(after.incarnation, to: &bytes)
         RustBackendDashboardCodec.append(after.generation.account, to: &bytes)

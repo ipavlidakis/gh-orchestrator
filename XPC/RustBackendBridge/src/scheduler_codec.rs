@@ -137,8 +137,16 @@ pub(super) fn after(body: &[u8]) -> Option<Option<Cursor>> {
     }))
 }
 
-pub(super) fn dashboard(checkpoint: Checkpoint<'_>) -> Option<Vec<u8>> {
+pub(super) fn dashboard(checkpoint: Checkpoint<'_>, after: Option<Cursor>) -> Option<Vec<u8>> {
     let mut bytes = checkpoint.revision.to_be_bytes().to_vec();
+    let current = Cursor {
+        incarnation: checkpoint.incarnation,
+        scope: scope_generation(checkpoint.generation?),
+        revision: checkpoint.revision,
+    };
+    if after == Some(current) {
+        return Some(bytes);
+    }
     match checkpoint.status {
         Status::Loading => bytes.push(0),
         Status::Ready => bytes.push(1),
@@ -219,4 +227,65 @@ fn cursor(bytes: &mut Vec<u8>, value: Cursor) {
     bytes.extend(value.scope.configuration.to_be_bytes());
     bytes.extend(value.scope.generation.epoch.to_be_bytes());
     bytes.extend(value.revision.to_be_bytes());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dashboard_omits_rows_only_for_its_current_checkpoint() {
+        let generation = DashboardGeneration {
+            account: SessionIdentity(7),
+            configuration: 11,
+            epoch: 13,
+        };
+        let current = Cursor {
+            incarnation: 17,
+            scope: scope_generation(generation),
+            revision: 3,
+        };
+        let encoded = |after| {
+            dashboard(
+                Checkpoint {
+                    incarnation: current.incarnation,
+                    generation: Some(generation),
+                    revision: current.revision,
+                    status: &Status::Ready,
+                    last_good: None,
+                },
+                after,
+            )
+            .unwrap()
+        };
+        assert_eq!(encoded(Some(current)), current.revision.to_be_bytes());
+        let full = encoded(None);
+        assert!(full.len() > std::mem::size_of::<u64>());
+        for stale in [
+            Cursor {
+                revision: 2,
+                ..current
+            },
+            Cursor {
+                incarnation: 18,
+                ..current
+            },
+            Cursor {
+                scope: scope_generation(DashboardGeneration {
+                    account: SessionIdentity(8),
+                    ..generation
+                }),
+                ..current
+            },
+            Cursor {
+                scope: scope_generation(DashboardGeneration {
+                    epoch: 14,
+                    ..generation
+                }),
+                ..current
+            },
+        ] {
+            assert_eq!(encoded(Some(stale)), full);
+        }
+    }
 }

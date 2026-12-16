@@ -92,6 +92,7 @@ actor BackendXPCState {
         let reference: BackendXPCReference?
     }
     private var rustViewerBindings: [BackendXPCAddress: RustViewerBinding] = [:]
+    private var rustDashboardProjection: BackendXPCEvent?
 #endif
     private let historyLimit: Int
     private var scopes: [BackendXPCScope: ScopeState] = [:]
@@ -312,6 +313,7 @@ actor BackendXPCState {
 
     private func resetFeatures(retaining diagnostics: BackendXPCSnapshot? = nil) {
 #if RUST_BACKEND_BRIDGE
+        rustDashboardProjection = nil
         for binding in Array(rustViewerBindings.values) { clearRustViewer(binding) }
         rustFixture?.cancelActions()
         rustFixture?.cancelDashboardDetail()
@@ -926,11 +928,20 @@ actor BackendXPCState {
         }
         switch scope {
         case .dashboard(let category) where category == configuration.category:
-            let bytes = try rustFixture.schedulerRequest(GH_BRIDGE_SCHEDULER_DASHBOARD, connection: connection)
-            return try RustBackendSchedulerCodec.dashboard(
-                bytes, incarnation: incarnation, generation: generation, category: category,
-                milliseconds: rustFixture.schedulerMilliseconds, after: after
+            let cached = rustDashboardProjection
+            let projected = cached?.cursor ?? after
+            let bytes = try rustFixture.schedulerRequest(
+                GH_BRIDGE_SCHEDULER_DASHBOARD, connection: connection,
+                body: RustBackendSchedulerCodec.after(projected, in: scope)
             )
+            let (checkpoint, delivery) = try RustBackendSchedulerCodec.dashboard(
+                bytes, incarnation: incarnation, generation: generation, category: category,
+                milliseconds: rustFixture.schedulerMilliseconds, after: projected
+            )
+            if case .snapshot(let event) = delivery { rustDashboardProjection = event }
+            if after == checkpoint { return (checkpoint, .events([])) }
+            if let cached, cached.cursor == checkpoint { return (checkpoint, .snapshot(cached)) }
+            return (checkpoint, delivery)
         case .notifications:
             let bytes = try rustFixture.schedulerRequest(
                 GH_BRIDGE_SCHEDULER_NOTIFICATIONS, connection: connection, body: RustBackendSchedulerCodec.after(after)
