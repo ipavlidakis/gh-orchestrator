@@ -72,6 +72,7 @@ impl Viewer {
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
+        native::focus_native(window);
         ui::focus_first(&self.focus, window, cx);
     }
 

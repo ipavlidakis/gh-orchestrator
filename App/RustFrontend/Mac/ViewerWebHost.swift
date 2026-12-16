@@ -15,6 +15,7 @@ private final class ViewerMount {
     var documents: [Int32: ViewerDocument] = [:]
     var visible: Int32 = -1
     var observers: [any NSObjectProtocol] = []
+    var keyboardMonitor: Any?
 
     init(id: UInt64, root: NSView, callback: ViewerCallback) {
         self.id = id
@@ -39,9 +40,19 @@ private final class ViewerMount {
                 }
             })
         }
+        keyboardMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, let window = self.root?.window, event.window === window, event.keyCode == 48,
+                  event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+                  let document = self.documents[self.visible], let responder = window.firstResponder as? NSView,
+                  responder.isDescendant(of: document.container),
+                  document.advanceFocus(backwards: event.modifierFlags.contains(.shift)) else { return event }
+            return nil
+        }
     }
 
     func retire() {
+        if let keyboardMonitor { NSEvent.removeMonitor(keyboardMonitor) }
+        keyboardMonitor = nil
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
         observers.removeAll()
         for document in documents.values { document.retire() }
@@ -228,6 +239,12 @@ private final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMess
         return true
     }
 
+    func advanceFocus(backwards: Bool) -> Bool {
+        guard active, ready, !container.isHidden else { return false }
+        call("window.ghoAdvanceFocus(backwards)", args: ["backwards": backwards])
+        return true
+    }
+
     private func call(_ script: String, args: [String: Any]) {
         web.callAsyncJavaScript(script, arguments: args, in: nil, in: .page) { [weak self] result in
             if case .failure(let error) = result {
@@ -366,14 +383,15 @@ private final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMess
           };
           const main = document.querySelector('main');
           if (main) main.tabIndex = -1;
-          document.addEventListener('keydown', event => {
-            if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return;
-            const nodes = elements(), edge = event.shiftKey ? nodes[0] : nodes.at(-1);
-            if (!edge || document.activeElement === edge) {
-              event.preventDefault();
-              window.webkit.messageHandlers.__CHANNEL__.postMessage({kind:event.shiftKey ? 'focus-back' : 'focus-forward'});
+          window.ghoAdvanceFocus = backwards => {
+            const nodes = elements(), current = nodes.indexOf(document.activeElement);
+            const next = current + (backwards ? -1 : 1);
+            if (next >= 0 && next < nodes.length) {
+              nodes[next].focus();
+            } else {
+              window.webkit.messageHandlers.__CHANNEL__.postMessage({kind:backwards ? 'focus-back' : 'focus-forward'});
             }
-          }, true);
+          };
         })();
         """
 }
@@ -449,6 +467,17 @@ func ghViewerFixtureReport(_ root: UnsafeMutableRawPointer) {
         let responder = window.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
         let report = "viewer native title=\(title) number=\(window.windowNumber) content=\(Int(content.width))x\(Int(content.height)) scale=\(scale) responder=\(responder)\n"
         try? FileHandle.standardError.write(contentsOf: Data(report.utf8))
+        if let mount = ViewerMount.mounts.values.first(where: { $0.root === view }),
+           let web = mount.documents[mount.visible]?.web {
+            let role = web.accessibilityRole()?.rawValue ?? "none"
+            let children = web.accessibilityChildren()?.count ?? 0
+            let accessibility = "viewer AX WebKit role=\(role) children=\(children)\n"
+            try? FileHandle.standardError.write(contentsOf: Data(accessibility.utf8))
+            web.evaluateJavaScript("document.activeElement?.tagName + ':' + (document.activeElement?.textContent || '').trim().slice(0, 60)") { answer, _ in
+                let focus = "viewer DOM focus=\(answer as? String ?? "none")\n"
+                try? FileHandle.standardError.write(contentsOf: Data(focus.utf8))
+            }
+        }
     }
 }
 

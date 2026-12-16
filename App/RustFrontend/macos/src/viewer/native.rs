@@ -70,6 +70,10 @@ pub(super) fn focus(window: &Window, id: u64, section: i32, backwards: bool) -> 
     unsafe { gh_viewer_focus(platform::view(window), id, section, backwards) }
 }
 
+pub(super) fn focus_native(window: &Window) {
+    unsafe { gh_viewer_focus_native(platform::view(window)) };
+}
+
 pub(super) fn digest(path: &str) -> Option<String> {
     let path = CString::new(path).ok()?;
     let mut out = [0; 32];
@@ -170,7 +174,7 @@ unsafe extern "C" fn event(id: u64, section: i32, generation: u64, json: *const 
             "focus-back" | "focus-forward" => {
                 window
                     .update(cx, |viewer, window, cx| {
-                        unsafe { gh_viewer_focus_native(platform::view(window)) };
+                        focus_native(window);
                         viewer.return_focus(kind == "focus-back", window, cx);
                     })
                     .ok();
