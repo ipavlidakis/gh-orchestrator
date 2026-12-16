@@ -14,6 +14,8 @@ private final class ViewerMount {
     let callback: ViewerCallback
     var documents: [Int32: ViewerDocument] = [:]
     var visible: Int32 = -1
+    var fileFooter: ViewerFileFooter?
+    var footerEpoch: UInt64 = 0
     var observers: [any NSObjectProtocol] = []
     var keyboardMonitor: Any?
 
@@ -42,8 +44,12 @@ private final class ViewerMount {
         }
         keyboardMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, let window = self.root?.window, event.window === window,
-                  event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
-                  let document = self.documents[self.visible], let responder = window.firstResponder as? NSView,
+                  event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return event }
+            if event.keyCode == 48,
+               self.fileFooter?.handleTab(from: window.firstResponder, backwards: event.modifierFlags.contains(.shift)) == true {
+                return nil
+            }
+            guard let document = self.documents[self.visible], let responder = window.firstResponder as? NSView,
                   responder.isDescendant(of: document.container) else { return event }
             if event.keyCode == 48, document.advanceFocus(from: responder, backwards: event.modifierFlags.contains(.shift)) {
                 return nil
@@ -64,6 +70,8 @@ private final class ViewerMount {
         observers.removeAll()
         for document in documents.values { document.retire() }
         documents.removeAll()
+        hideFileFooter()
+        fileFooter?.removeFromSuperview()
     }
 
     func document(section: Int32, generation: UInt64, baseURL: URL?) -> ViewerDocument? {
@@ -97,6 +105,35 @@ private final class ViewerMount {
         }
     }
 
+    func layoutFileFooter(x: Double, y: Double, width: Double, height: Double, controls: ViewerFileFooter.Controls) {
+        guard let root else { return }
+        let footer: ViewerFileFooter
+        if let fileFooter {
+            footer = fileFooter
+        } else {
+            footer = ViewerFileFooter { [weak self] body in
+                guard let self else { return }
+                emit(body, section: -2, generation: footerEpoch)
+            }
+            fileFooter = footer
+            root.addSubview(footer, positioned: .above, relativeTo: nil)
+        }
+        let origin = root.isFlipped ? y : root.bounds.height - y - height
+        let frame = NSRect(x: x, y: origin, width: width, height: height)
+        if footer.frame != frame { footer.frame = frame }
+        footer.apply(controls)
+        footer.isHidden = false
+    }
+
+    func hideFileFooter() {
+        guard let fileFooter, !fileFooter.isHidden else { return }
+        if let root, fileFooter.owns(root.window?.firstResponder) {
+            root.window?.makeFirstResponder(root)
+        }
+        fileFooter.isHidden = true
+        footerEpoch &+= 1
+    }
+
     func emit(_ body: [String: Any], section: Int32, generation: UInt64) {
         guard let data = try? JSONSerialization.data(withJSONObject: body),
               let json = String(data: data, encoding: .utf8) else { return }
@@ -105,6 +142,8 @@ private final class ViewerMount {
             guard let self, Self.mounts[id] === self else { return }
             if section >= 0 {
                 guard visible == section, documents[section]?.generation == generation else { return }
+            } else if section == -2 {
+                guard fileFooter?.isHidden == false, generation == footerEpoch else { return }
             }
             json.withCString { self.callback(self.id, section, generation, $0) }
         }
@@ -600,6 +639,25 @@ func ghViewerFocus(_ root: UnsafeMutableRawPointer, _ id: UInt64, _ section: Int
     MainActor.assumeIsolated { ViewerMount.mounts[id]?.documents[section]?.focus(backwards: backwards) == true }
 }
 
+@_cdecl("gh_viewer_layout_footer")
+func ghViewerLayoutFooter(_ id: UInt64, _ x: Double, _ y: Double, _ width: Double, _ height: Double, _ json: UnsafePointer<CChar>) {
+    MainActor.assumeIsolated {
+        let data = Data(String(cString: json).utf8)
+        guard let controls = try? JSONDecoder().decode(ViewerFileFooter.Controls.self, from: data) else { return }
+        ViewerMount.mounts[id]?.layoutFileFooter(x: x, y: y, width: width, height: height, controls: controls)
+    }
+}
+
+@_cdecl("gh_viewer_hide_footer")
+func ghViewerHideFooter(_ id: UInt64) {
+    MainActor.assumeIsolated { ViewerMount.mounts[id]?.hideFileFooter() }
+}
+
+@_cdecl("gh_viewer_focus_footer")
+func ghViewerFocusFooter(_ id: UInt64, _ backwards: Bool) {
+    MainActor.assumeIsolated { ViewerMount.mounts[id]?.fileFooter?.focus(backwards: backwards) }
+}
+
 @_cdecl("gh_viewer_focus_native")
 func ghViewerFocusNative(_ root: UnsafeMutableRawPointer) {
     MainActor.assumeIsolated {
@@ -627,6 +685,19 @@ func ghViewerRelativeTime(_ seconds: Double, _ output: UnsafeMutablePointer<UInt
 }
 
 #if FRONTEND_RENDER_FIXTURE
+@_cdecl("gh_viewer_fixture_footer")
+func ghViewerFixtureFooter(_ id: UInt64, _ isQuery: Bool, _ value: UnsafePointer<CChar>?) {
+    MainActor.assumeIsolated {
+        guard let footer = ViewerMount.mounts[id]?.fileFooter, !footer.isHidden else { return }
+        let text = value.map { String(cString: $0) }
+        if isQuery {
+            if let text { footer.fixtureType(text) } else { footer.fixtureClear() }
+        } else {
+            footer.fixtureExtension(text)
+        }
+    }
+}
+
 @_cdecl("gh_viewer_fixture_report")
 func ghViewerFixtureReport(_ root: UnsafeMutableRawPointer) {
     MainActor.assumeIsolated {
@@ -638,8 +709,11 @@ func ghViewerFixtureReport(_ root: UnsafeMutableRawPointer) {
         let responder = window.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
         let report = "viewer native title=\(title) number=\(window.windowNumber) content=\(Int(content.width))x\(Int(content.height)) scale=\(scale) responder=\(responder)\n"
         try? FileHandle.standardError.write(contentsOf: Data(report.utf8))
-        if let mount = ViewerMount.mounts.values.first(where: { $0.root === view }),
-           let document = mount.documents[mount.visible], let web = document.web {
+        if let mount = ViewerMount.mounts.values.first(where: { $0.root === view }) {
+            if let footer = mount.fileFooter, !footer.isHidden {
+                try? FileHandle.standardError.write(contentsOf: Data((footer.fixtureReport + "\n").utf8))
+            }
+            guard let document = mount.documents[mount.visible], let web = document.web else { return }
             for line in document.fixtureAccessibility {
                 try? FileHandle.standardError.write(contentsOf: Data((line + "\n").utf8))
             }

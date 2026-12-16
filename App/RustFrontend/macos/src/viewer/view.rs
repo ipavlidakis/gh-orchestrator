@@ -1,5 +1,6 @@
 use super::{
     document, native, open_browser,
+    sidebar::{Node, Sidebar},
     state::{Resource, State},
     update,
 };
@@ -9,22 +10,19 @@ use crate::{
 };
 use gh_rust_frontend::viewer::{Link, Section};
 use gpui::{App, Context, Div, FocusHandle, Role, Window, canvas, div, prelude::*, px};
-use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) struct Viewer {
     pub id: u64,
     pub state: State,
     focus: FocusHandle,
     document_focus: FocusHandle,
+    footer_focus: FocusHandle,
     conversation_document: u64,
     backwards: bool,
     returning: bool,
     conversation_sent: Option<(u64, u64, bool)>,
     files_sent: Option<FilesSent>,
-    paths: Vec<String>,
-    paths_stamp: (u64, usize),
-    open_folders: BTreeSet<String>,
-    known_folders: BTreeSet<String>,
+    pub sidebar: Sidebar,
     show_sidebar: bool,
     show_all_checks: bool,
     style: &'static str,
@@ -33,28 +31,32 @@ pub(super) struct Viewer {
 
 #[derive(Clone, Copy)]
 struct FilesSent {
-    stamp: (u64, u64, u64, bool),
+    stamp: (u64, u64, u64, u64, bool),
     data_epochs: (u64, u64),
     files: usize,
     patches: usize,
 }
 
 impl Viewer {
-    pub fn new(id: u64, state: State, focus: FocusHandle, document_focus: FocusHandle) -> Self {
+    pub fn new(
+        id: u64,
+        state: State,
+        focus: FocusHandle,
+        document_focus: FocusHandle,
+        footer_focus: FocusHandle,
+    ) -> Self {
         Self {
             id,
             state,
             focus,
             document_focus,
+            footer_focus,
             conversation_document: 1,
             backwards: false,
             returning: false,
             conversation_sent: None,
             files_sent: None,
-            paths: Vec::new(),
-            paths_stamp: (0, 0),
-            open_folders: BTreeSet::new(),
-            known_folders: BTreeSet::new(),
+            sidebar: Sidebar::default(),
             show_sidebar: true,
             show_all_checks: false,
             style: "unified",
@@ -69,6 +71,12 @@ impl Viewer {
             }
         })
         .detach();
+        cx.on_focus(&self.footer_focus, window, |view, _, _| {
+            if !view.returning {
+                native::focus_footer(view.id, view.backwards);
+            }
+        })
+        .detach();
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
@@ -76,9 +84,21 @@ impl Viewer {
         ui::focus_first(&self.focus, window, cx);
     }
 
-    pub fn return_focus(&mut self, backwards: bool, window: &mut Window, cx: &mut App) {
+    pub fn return_focus(
+        &mut self,
+        backwards: bool,
+        footer: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         self.returning = true;
-        window.focus(&self.document_focus, cx);
+        self.backwards = backwards;
+        let focus = if footer {
+            &self.footer_focus
+        } else {
+            &self.document_focus
+        };
+        window.focus(focus, cx);
         if backwards {
             window.focus_prev(cx);
         } else {
@@ -90,6 +110,21 @@ impl Viewer {
     pub fn present(&mut self, link: Link, cx: &mut Context<Self>) {
         self.state.present(link);
         cx.notify();
+    }
+
+    pub fn resolve_link(&mut self) -> Option<String> {
+        let navigation = self.state.navigation;
+        let fallback = self.state.resolve(native::digest);
+        if self.state.navigation != navigation
+            && let Some(file) = &self.state.selected
+        {
+            self.sidebar.reveal_link(&file.path);
+        }
+        fallback
+    }
+
+    pub fn shows_file_sidebar(&self) -> bool {
+        self.state.section == Section::Files && self.show_sidebar
     }
 
     pub fn accepts(&self, section: i32, generation: u64) -> bool {
@@ -520,107 +555,21 @@ impl Viewer {
             .child(div().flex().justify_center().child(content))
     }
 
-    fn file_tree(&mut self, paths: &[String], p: Palette) -> impl IntoElement {
+    fn file_tree(&self, p: Palette) -> impl IntoElement {
         let id = self.id;
-        let viewed = self
-            .state
-            .files
-            .rows
-            .iter()
-            .filter(|file| file.viewer_viewed_state == "VIEWED")
-            .count();
         let mut sidebar = ui::column().p_3().gap_1().child(ui::label(
-            format!("{viewed} viewed · {} files", self.state.changed_files),
+            format!(
+                "{} of {} files · {} viewed",
+                self.sidebar.paths.len(),
+                self.state.changed_files,
+                self.sidebar.viewed
+            ),
             13.,
             p.secondary,
         ));
-        let files = self
-            .state
-            .files
-            .rows
-            .iter()
-            .map(|file| (file.path.as_str(), file))
-            .collect::<BTreeMap<_, _>>();
-        let mut present_folders = BTreeSet::new();
-        for path in paths {
-            let components: Vec<_> = path.split('/').collect();
-            let folders = components.len().saturating_sub(1);
-            let mut hidden = false;
-            for depth in 1..=folders {
-                let folder = components[..depth].join("/");
-                if self.known_folders.insert(folder.clone()) {
-                    self.open_folders.insert(folder.clone());
-                }
-                let expanded = self.open_folders.contains(&folder);
-                if present_folders.insert(folder.clone()) && !hidden {
-                    let display = components[depth - 1];
-                    let title = format!("{}  {display}", if expanded { "⌄" } else { "›" });
-                    sidebar = sidebar.child(
-                        ui::toggled(
-                            ui::control(
-                                gpui::SharedString::from(format!("viewer-folder:{folder}")),
-                                title,
-                                p,
-                                move |cx| {
-                                    let folder = folder.clone();
-                                    update(id, cx, |view| {
-                                        if !view.open_folders.remove(&folder) {
-                                            view.open_folders.insert(folder);
-                                        }
-                                    });
-                                },
-                            ),
-                            expanded,
-                            Role::Button,
-                        )
-                        .ml(px((depth - 1) as f32 * 12.))
-                        .justify_start(),
-                    );
-                }
-                hidden |= !expanded;
-                if hidden {
-                    break;
-                }
-            }
-            if hidden {
-                continue;
-            }
-            let Some(file) = files.get(path.as_str()) else {
-                continue;
-            };
-            let target = path.clone();
-            let selected = self
-                .state
-                .selected
-                .as_ref()
-                .is_some_and(|selection| &selection.path == path);
-            let name = components.last().copied().unwrap_or(path);
-            let title = if file.viewer_viewed_state == "VIEWED" {
-                format!("◉  {name}")
-            } else {
-                name.to_owned()
-            };
-            let mut button = ui::toggled(
-                ui::control(
-                    gpui::SharedString::from(format!("viewer-file:{path}")),
-                    title,
-                    p,
-                    move |cx| {
-                        let path = target.clone();
-                        update(id, cx, |view| view.state.focus_file(path));
-                    },
-                ),
-                selected,
-                Role::Button,
-            )
-            .ml(px(folders as f32 * 12.))
-            .justify_start()
-            .overflow_hidden()
-            .whitespace_nowrap();
-            if selected {
-                button = button.bg(p.accent.opacity(0.13));
-            }
-            sidebar = sidebar.child(button);
+        sidebar = self.tree_rows(sidebar, &self.sidebar.tree, 0, p);
+        if self.sidebar.paths.is_empty() && !self.state.files.rows.is_empty() {
+            sidebar = sidebar.child(ui::label("No matching files", 12., p.secondary));
         }
         if let Some(selection) = &self.state.selected {
             let url = native::digest(&selection.path).map_or_else(
@@ -652,14 +601,105 @@ impl Viewer {
                 move |cx| update(id, cx, |view| view.state.next(Resource::FileThreads)),
             ));
         }
+        let controls = serde_json::to_value(self.sidebar.controls()).unwrap_or_default();
         div()
-            .id("viewer-file-tree")
+            .flex()
+            .flex_col()
             .w(px(260.))
             .flex_none()
             .border_r_1()
             .border_color(p.border)
-            .overflow_y_scroll()
-            .child(sidebar)
+            .child(
+                div()
+                    .id(("viewer-file-tree", self.sidebar.epoch()))
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(sidebar),
+            )
+            .child(
+                div()
+                    .id("viewer-file-footer")
+                    .track_focus(&self.footer_focus)
+                    .tab_stop(true)
+                    .h(px(48.))
+                    .flex_none()
+                    .border_t_1()
+                    .border_color(p.border)
+                    .child(
+                        canvas(
+                            |_, _, _| {},
+                            move |bounds, (), _, _| {
+                                native::layout_file_footer(id, bounds, &controls);
+                            },
+                        )
+                        .size_full(),
+                    ),
+            )
+    }
+
+    fn tree_rows(&self, mut list: Div, nodes: &[Node], depth: usize, p: Palette) -> Div {
+        let id = self.id;
+        let row_palette = Palette {
+            border: p.foreground.opacity(0.),
+            ..p
+        };
+        for node in nodes {
+            let row = match node {
+                Node::Folder {
+                    chain,
+                    name,
+                    children,
+                } => {
+                    let expanded = self.sidebar.expanded(chain);
+                    let title = format!("{}  {name}", if expanded { "⌄" } else { "›" });
+                    let key = gpui::SharedString::from(format!("viewer-folder:{}", chain[0]));
+                    let target = chain.clone();
+                    list = list.child(
+                        ui::control(key, title, row_palette, move |cx| {
+                            update(id, cx, |view| view.sidebar.toggle(&target));
+                        })
+                        .aria_label(name.clone())
+                        .aria_expanded(expanded)
+                        .ml(px(depth as f32 * 12.))
+                        .min_h(px(22.))
+                        .justify_start()
+                        .truncate(),
+                    );
+                    if expanded {
+                        list = self.tree_rows(list, children, depth + 1, p);
+                    }
+                    continue;
+                }
+                Node::File(index) => &self.state.files.rows[*index],
+            };
+            let path = row.path.clone();
+            let viewed = row.viewer_viewed_state == "VIEWED";
+            let name = path.rsplit('/').next().unwrap_or(&path);
+            let name = gpui::SharedString::from(name.to_owned());
+            let selected = self
+                .state
+                .selected
+                .as_ref()
+                .is_some_and(|file| file.path == path);
+            let key = gpui::SharedString::from(format!("viewer-file:{path}"));
+            let mut button = ui::control(key, name, row_palette, move |cx| {
+                update(id, cx, |view| view.state.focus_file(path.clone()));
+            })
+            .aria_selected(selected)
+            .aria_value(if viewed { "Viewed" } else { "Unviewed" })
+            .ml(px(depth as f32 * 12.))
+            .min_h(px(22.))
+            .justify_between()
+            .gap_1()
+            .truncate()
+            .children(viewed.then(|| ui::icon("eye.fill", p.foreground)).flatten());
+            if selected {
+                button = button.bg(p.accent.opacity(0.13));
+            }
+            list = list.child(button);
+        }
+        list
     }
 
     fn send_documents(&mut self, window: &Window) {
@@ -693,6 +733,7 @@ impl Viewer {
                     self.state.file_document,
                     self.state.files_version,
                     self.state.navigation,
+                    self.sidebar.epoch(),
                     dark,
                 );
                 if self.files_sent.is_none_or(|sent| sent.stamp != stamp) {
@@ -717,7 +758,7 @@ impl Viewer {
                         self.state.file_document,
                         &document::files(
                             &self.state,
-                            &self.paths,
+                            &self.sidebar.paths,
                             dark,
                             changes,
                             self.style,
@@ -740,18 +781,15 @@ impl Viewer {
 impl gpui::Render for Viewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Palette::current();
-        let paths_stamp = (self.state.file_data_epoch, self.state.files.rows.len());
-        if self.paths_stamp != paths_stamp {
-            self.paths = self
-                .state
-                .files
-                .rows
-                .iter()
-                .map(|file| file.path.clone())
-                .collect();
-            self.paths
-                .sort_by(|first, second| compare_paths(first, second));
-            self.paths_stamp = paths_stamp;
+        if self.state.section == Section::Files {
+            self.sidebar.refresh(
+                &self.state.files.rows,
+                self.state.file_data_epoch,
+                platform::compare_names,
+            );
+        }
+        if !self.shows_file_sidebar() {
+            native::hide_file_footer(self.id);
         }
         self.send_documents(window);
         let mut body = ui::column()
@@ -776,9 +814,7 @@ impl gpui::Render for Viewer {
             Section::Files => {
                 let mut split = div().flex().flex_1().min_h_0();
                 if self.show_sidebar {
-                    let paths = std::mem::take(&mut self.paths);
-                    split = split.child(self.file_tree(&paths, p));
-                    self.paths = paths;
+                    split = split.child(self.file_tree(p));
                 }
                 body = body.child(split.child(self.doc_panel()));
             }
@@ -794,20 +830,4 @@ impl gpui::Render for Viewer {
                 window.focus_prev(cx);
             }))
     }
-}
-
-fn compare_paths(first: &str, second: &str) -> std::cmp::Ordering {
-    let (mut first, mut second) = (first.split('/').peekable(), second.split('/').peekable());
-    while let (Some(left), Some(right)) = (first.next(), second.next()) {
-        let order = second
-            .peek()
-            .is_some()
-            .cmp(&first.peek().is_some())
-            .then_with(|| platform::compare_names(left, right))
-            .then_with(|| left.cmp(right));
-        if order.is_ne() {
-            return order;
-        }
-    }
-    std::cmp::Ordering::Equal
 }

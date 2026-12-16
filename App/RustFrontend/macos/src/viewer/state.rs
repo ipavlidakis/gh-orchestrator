@@ -476,6 +476,9 @@ impl State {
         if self.expanded.contains(&file.path) {
             return false;
         }
+        if file.viewer_viewed_state == "VIEWED" {
+            return true;
+        }
         if self
             .selected
             .as_ref()
@@ -483,8 +486,7 @@ impl State {
         {
             return false;
         }
-        file.viewer_viewed_state == "VIEWED"
-            || !self.patches.iter().any(|patch| patch.filename == file.path)
+        !self.patches.iter().any(|patch| patch.filename == file.path)
     }
 
     pub fn toggle_file(&mut self, path: &str) {

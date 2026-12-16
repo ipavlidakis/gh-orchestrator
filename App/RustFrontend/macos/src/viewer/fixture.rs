@@ -38,7 +38,25 @@ pub(crate) fn command(line: &str, cx: &mut App) -> bool {
         .values()
         .map(|entry| entry.id)
         .collect();
+    if let Some(query) = line.strip_prefix("viewer-search ") {
+        with_last(&ids, cx, |id, _| {
+            native::fixture_footer(id, true, Some(query))
+        });
+        return true;
+    }
+    if let Some(extension) = line.strip_prefix("viewer-extension ") {
+        with_last(&ids, cx, |id, _| {
+            native::fixture_footer(id, false, Some(extension))
+        });
+        return true;
+    }
     match line {
+        "viewer-clear-search" => {
+            with_last(&ids, cx, |id, _| native::fixture_footer(id, true, None))
+        }
+        "viewer-all-extensions" => {
+            with_last(&ids, cx, |id, _| native::fixture_footer(id, false, None))
+        }
         "viewer-rotate-head" => with_last(&ids, cx, |id, cx| {
             REVISED.set(true);
             record("fixture", "head changed");
@@ -61,6 +79,9 @@ pub(crate) fn command(line: &str, cx: &mut App) -> bool {
                             viewer.state.comment_focus, viewer.state.file_document,
                             viewer.state.activity.rows.len(), viewer.state.checks.rows.rows.len(), viewer.state.files.rows.len(),
                             viewer.state.errors, viewer.state.renderer_error);
+                        if viewer.state.section == Section::Files {
+                            eprintln!("viewer sidebar paths={:?} viewed={}", viewer.sidebar.paths, viewer.sidebar.viewed);
+                        }
                         native::fixture_report(window);
                     }).ok();
                 }
@@ -227,7 +248,12 @@ pub(super) fn response(read: &Read) -> Value {
             let entries = if first {
                 vec![
                     file("Sources/Branches.swift", 18, 5, "UNVIEWED"),
-                    file("Tests/BranchCacheTests.swift", 12, 3, "VIEWED"),
+                    file(
+                        "Tests/BranchCache/Fixtures/BranchCacheTests.swift",
+                        12,
+                        3,
+                        "VIEWED",
+                    ),
                 ]
             } else {
                 vec![file("README.md", 2, 0, "UNVIEWED")]
@@ -239,7 +265,7 @@ pub(super) fn response(read: &Read) -> Value {
         Resource::Patch => {
             let patches = json!([
                 {"filename":"Sources/Branches.swift","sha":"file-1","patch":"@@ -1,5 +1,8 @@\n struct BranchSnapshot {\n-    let oid: String\n+    let revision: String\n+    let branchName: String\n     let repository: String\n }\n+\n+// Branch names remain available during reconnect.\n "},
-                {"filename":"Tests/BranchCacheTests.swift","sha":"file-2","patch":"@@ -1,2 +1,3 @@\n func testReconnect() {\n+    assert(snapshot.branchName == \"main\")\n }"},
+                {"filename":"Tests/BranchCache/Fixtures/BranchCacheTests.swift","sha":"file-2","patch":"@@ -1,2 +1,3 @@\n func testReconnect() {\n+    assert(snapshot.branchName == \"main\")\n }"},
                 {"filename":"README.md","sha":"file-3","patch":"@@ -1,2 +1,4 @@\n # Workbench\n \n+Branch metadata is available offline.\n+"}
             ]);
             json!({"page":read.patch,"bytes":base64(patches.to_string().as_bytes())})

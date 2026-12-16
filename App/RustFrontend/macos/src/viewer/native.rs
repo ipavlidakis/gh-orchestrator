@@ -21,6 +21,9 @@ unsafe extern "C" {
         json: *const c_char,
     );
     fn gh_viewer_focus(view: *mut c_void, id: u64, section: i32, backwards: bool) -> bool;
+    fn gh_viewer_layout_footer(id: u64, x: f64, y: f64, w: f64, h: f64, json: *const c_char);
+    fn gh_viewer_hide_footer(id: u64);
+    fn gh_viewer_focus_footer(id: u64, backwards: bool);
     fn gh_viewer_focus_native(view: *mut c_void);
     fn gh_viewer_digest(text: *const c_char, out: *mut u8);
     fn gh_viewer_relative_time(seconds: f64, out: *mut u8, capacity: usize);
@@ -79,6 +82,29 @@ pub(super) fn focus_native(window: &Window) {
     unsafe { gh_viewer_focus_native(platform::view(window)) };
 }
 
+pub(super) fn layout_file_footer(id: u64, bounds: Bounds<Pixels>, value: &Value) {
+    if let Ok(payload) = CString::new(value.to_string()) {
+        unsafe {
+            gh_viewer_layout_footer(
+                id,
+                bounds.origin.x.into(),
+                bounds.origin.y.into(),
+                bounds.size.width.into(),
+                bounds.size.height.into(),
+                payload.as_ptr(),
+            )
+        };
+    }
+}
+
+pub(super) fn hide_file_footer(id: u64) {
+    unsafe { gh_viewer_hide_footer(id) };
+}
+
+pub(super) fn focus_footer(id: u64, backwards: bool) {
+    unsafe { gh_viewer_focus_footer(id, backwards) };
+}
+
 pub(super) fn digest(path: &str) -> Option<String> {
     let path = CString::new(path).ok()?;
     let mut out = [0; 32];
@@ -110,7 +136,13 @@ unsafe extern "C" fn event(id: u64, section: i32, generation: u64, json: *const 
             return;
         }
         let current = window
-            .update(cx, |viewer, _, _| viewer.accepts(section, generation))
+            .update(cx, |viewer, _, _| {
+                if section == -2 {
+                    viewer.shows_file_sidebar()
+                } else {
+                    viewer.accepts(section, generation)
+                }
+            })
             .unwrap_or(false);
         if !current {
             return;
@@ -183,11 +215,29 @@ unsafe extern "C" fn event(id: u64, section: i32, generation: u64, json: *const 
                     update(id, cx, |viewer| viewer.state.toggle_file(path));
                 }
             }
+            "file-search" if section == -2 => {
+                if let Some(query) = value["query"].as_str() {
+                    window
+                        .update(cx, |viewer, _, cx| {
+                            viewer.sidebar.search(query.to_owned());
+                            cx.notify();
+                        })
+                        .ok();
+                }
+            }
+            "file-extension" if section == -2 => {
+                window
+                    .update(cx, |viewer, _, cx| {
+                        viewer.sidebar.filter(value["extension"].as_str());
+                        cx.notify();
+                    })
+                    .ok();
+            }
             "focus-back" | "focus-forward" => {
                 window
                     .update(cx, |viewer, window, cx| {
                         focus_native(window);
-                        viewer.return_focus(kind == "focus-back", window, cx);
+                        viewer.return_focus(kind == "focus-back", section == -2, window, cx);
                     })
                     .ok();
             }
@@ -198,6 +248,21 @@ unsafe extern "C" fn event(id: u64, section: i32, generation: u64, json: *const 
             _ => {}
         }
     });
+}
+
+#[cfg(feature = "render-fixture")]
+pub(super) fn fixture_footer(id: u64, query: bool, value: Option<&str>) {
+    unsafe extern "C" {
+        fn gh_viewer_fixture_footer(id: u64, query: bool, value: *const c_char);
+    }
+    let value = value.and_then(|value| CString::new(value).ok());
+    unsafe {
+        gh_viewer_fixture_footer(
+            id,
+            query,
+            value.as_ref().map_or(std::ptr::null(), |v| v.as_ptr()),
+        )
+    };
 }
 
 #[cfg(feature = "render-fixture")]

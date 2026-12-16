@@ -1,5 +1,6 @@
 use super::*;
 use crate::viewer::fixture::response;
+use crate::viewer::sidebar::Sidebar;
 
 const PR: &str = "https://github.com/octo-labs/workbench/pull/42";
 const DIGEST: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -92,6 +93,64 @@ fn unavailable_anchors_fall_back_once_with_original_path_query_and_fragment() {
     next_batch(&mut state);
     assert_eq!(state.resolve(digest), Some(format!("{PR}{suffix}")));
     assert_eq!(state.resolve(digest), None);
+}
+
+#[test]
+fn filtering_a_loaded_catalog_preserves_file_state_and_delayed_permalink_reads() {
+    let mut state = open("/files");
+    next_batch(&mut state);
+    next_batch(&mut state);
+    let viewed = state
+        .files
+        .rows
+        .iter()
+        .find(|file| file.viewer_viewed_state == "VIEWED")
+        .unwrap();
+    let viewed_path = viewed.path.clone();
+    state.focus_file(viewed_path.clone());
+    assert!(
+        state.is_collapsed(
+            state
+                .files
+                .rows
+                .iter()
+                .find(|file| file.path == viewed_path)
+                .unwrap()
+        )
+    );
+    state.toggle_file("Sources/Branches.swift");
+    let original_selection = state.selected.as_ref().unwrap().path.clone();
+    let original_disclosure = state.collapsed.clone();
+    let navigation = state.navigation;
+    state.drain();
+
+    let mut sidebar = Sidebar::default();
+    sidebar.refresh(&state.files.rows, state.file_data_epoch, str::cmp);
+    sidebar.filter(Some("swift"));
+    sidebar.search("DOES NOT MATCH".into());
+    sidebar.refresh(&state.files.rows, state.file_data_epoch, str::cmp);
+    assert!(sidebar.paths.is_empty());
+    assert_eq!(sidebar.viewed, 1);
+    assert_eq!(state.selected.as_ref().unwrap().path, original_selection);
+    assert_eq!(state.collapsed, original_disclosure);
+    assert_eq!(state.navigation, navigation);
+    assert!(state.drain().is_empty());
+
+    let suffix = format!("/files?source=feed%2Fhome#diff-{DIGEST}R3");
+    state.present(Link::parse(&format!("{PR}{suffix}")).unwrap());
+    assert_eq!(state.resolve(digest), None);
+    let read = find(&mut state, &Resource::Files);
+    assert_eq!(read.after.as_deref(), Some("files-2"));
+    run(vec![read], &mut state);
+    assert_eq!(state.resolve(digest), None);
+    let selected = state.selected.as_ref().unwrap();
+    assert_eq!(selected.path, "README.md");
+    assert_eq!(selected.lines.unwrap().first, 3);
+    sidebar.reveal_link(&selected.path);
+    sidebar.refresh(&state.files.rows, state.file_data_epoch, str::cmp);
+    assert!(sidebar.paths.contains(&viewed_path));
+    assert!(sidebar.paths.contains(&selected.path));
+    assert_eq!(state.link.original, format!("{PR}{suffix}"));
 }
 
 #[test]

@@ -2,6 +2,7 @@ mod document;
 #[cfg(feature = "render-fixture")]
 pub(super) mod fixture;
 mod native;
+mod sidebar;
 mod state;
 mod view;
 mod wire;
@@ -154,6 +155,7 @@ fn open(link: Link, cx: &mut App) {
                 id,
                 State::new(link),
                 cx.focus_handle(),
+                cx.focus_handle().tab_stop(true),
                 cx.focus_handle().tab_stop(true),
             );
             viewer.install_focus(window, cx);
@@ -318,7 +320,7 @@ fn open_browser(url: &str, _cx: &App) {
 fn drive(id: u64, cx: &mut App) {
     let Some(handle) = handle(id, cx) else { return };
     let Ok((fallback, reads, address)) = handle.update(cx, |viewer, _, cx| {
-        let fallback = viewer.state.resolve(native::digest);
+        let fallback = viewer.resolve_link();
         let reads = viewer.state.drain();
         cx.notify();
         (fallback, reads, viewer.state.link.address.clone())

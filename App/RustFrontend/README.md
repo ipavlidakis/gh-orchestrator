@@ -56,7 +56,9 @@ The window owns its direct signed v2 scope. Conversation, Checks and Files page 
 
 Files use the existing virtualized Pierre document and its visible annotation slots. The native host supplies a read-only card with the loaded thread and paged replies. Outdated or unavailable line locations use file-level slots. Conversation uses the separate bundled virtualized document. Both WebKit hosts are nonpersistent, render credential-free payloads, and admit callbacks only for the current document generation. The Rust viewer owns open and paging actions. VoiceOver qualification uses the actual running app.
 
-The Checks slot owns the typed head commit, scoped Actions reference, check rows, page state and retry errors. #187 can attach the shared presenter at `Viewer::checks_panel` using this input. The current slot opens exact provider links. The dashboard unresolved-thread affordance needs an exact thread permalink or the PR address from #184. It can use the existing viewer router directly and default to Conversation when only the PR address is available.
+Files search and extension filters apply locally to the loaded catalog and the same ordered file list in Pierre. The sidebar compacts single-child folder chains and lists directories before files. Filtering preserves the selected path, file and directory disclosure, and confirmed viewed state. A resolved exact link reveals its ancestors and clears filters if they would hide its target. The footer keeps the native search field and extension menu outside the scroll viewport.
+
+The Checks slot owns the typed head commit, scoped Actions reference, check rows, page state and retry errors. #187 can attach the shared presenter at `Viewer::checks_panel` using this input. The current slot opens exact provider links. The dashboard Review comments action opens Conversation through the same viewer route. The dashboard supplies a canonical PR URL when it has no exact thread permalink.
 
 ## Live notification settings handoff for #188
 
