@@ -51,6 +51,9 @@ pub(crate) fn command(line: &str, cx: &mut App) -> bool {
         return true;
     }
     match line {
+        "viewer-arm-footer-menu" => {
+            with_last(&ids, cx, |id, _| native::fixture_arm_footer_menu(id))
+        }
         "viewer-clear-search" => {
             with_last(&ids, cx, |id, _| native::fixture_footer(id, true, None))
         }

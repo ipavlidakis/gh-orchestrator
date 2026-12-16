@@ -2,7 +2,7 @@ import AppKit
 
 /// Native search editing and extension menu for the Files sidebar.
 @MainActor
-final class ViewerFileFooter: NSView, NSSearchFieldDelegate {
+final class ViewerFileFooter: NSView, NSSearchFieldDelegate, NSMenuDelegate {
     struct Controls: Decodable, Equatable {
         let query: String
         let available: [String]
@@ -13,6 +13,10 @@ final class ViewerFileFooter: NSView, NSSearchFieldDelegate {
     private let search = NSSearchField()
     private let emit: ([String: Any]) -> Void
     private var controls: Controls?
+#if FRONTEND_RENDER_FIXTURE
+    var closeFixtureMenu = false
+    private weak var fixtureTrackedMenu: NSMenu?
+#endif
 
     init(emit: @escaping ([String: Any]) -> Void) {
         self.emit = emit
@@ -65,14 +69,27 @@ final class ViewerFileFooter: NSView, NSSearchFieldDelegate {
         window?.makeFirstResponder(backwards ? search : filter)
     }
 
-    func handleTab(from responder: NSResponder?, backwards: Bool) -> Bool {
-        guard !isHidden, owns(responder) else { return false }
-        if responder === filter && !backwards {
-            window?.makeFirstResponder(search)
-        } else if responder !== filter && backwards {
-            window?.makeFirstResponder(filter)
+    func handleKey(_ event: NSEvent, firstResponder: NSResponder?) -> Bool {
+        guard !isHidden, let responder = firstResponder, owns(responder) else { return false }
+        let shift = event.modifierFlags.contains(.shift)
+        if event.keyCode == 48 {
+            if responder === filter && !shift {
+                window?.makeFirstResponder(search)
+            } else if responder !== filter && shift {
+                window?.makeFirstResponder(filter)
+            } else {
+                emit(["kind": shift ? "focus-back" : "focus-forward"])
+            }
+            return true
+        }
+        // GPUI also binds these keys to its last focused button. Give the
+        // active AppKit control the event before that binding can run.
+        guard [UInt16(36), 49, 76].contains(event.keyCode) else { return false }
+        if responder === filter {
+            guard filter.isEnabled, !shift else { return false }
+            if !event.isARepeat { filter.performClick(nil) }
         } else {
-            emit(["kind": backwards ? "focus-back" : "focus-forward"])
+            responder.keyDown(with: event)
         }
         return true
     }
@@ -91,6 +108,9 @@ final class ViewerFileFooter: NSView, NSSearchFieldDelegate {
     private func extensionMenu() -> NSMenu? {
         guard let controls else { return nil }
         let menu = NSMenu(title: "File extensions")
+#if FRONTEND_RENDER_FIXTURE
+        menu.delegate = self
+#endif
         let header = NSMenuItem(title: "File extensions", action: nil, keyEquivalent: "")
         menu.addItem(header)
         let all = menu.addItem(withTitle: "All extensions", action: #selector(chooseExtension(_:)), keyEquivalent: "")
@@ -115,6 +135,23 @@ final class ViewerFileFooter: NSView, NSSearchFieldDelegate {
     }
 
 #if FRONTEND_RENDER_FIXTURE
+    func menuWillOpen(_ menu: NSMenu) {
+        let choices = menu.items.filter { $0.action != nil }.map { $0.title }.joined(separator: ", ")
+        try? FileHandle.standardError.write(contentsOf: Data("viewer footer menu opened: \(choices)\n".utf8))
+        if closeFixtureMenu {
+            closeFixtureMenu = false
+            fixtureTrackedMenu = menu
+            let timer = Timer(timeInterval: 0.3, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated { self?.fixtureTrackedMenu?.cancelTracking() }
+            }
+            RunLoop.main.add(timer, forMode: .eventTracking)
+        }
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        if fixtureTrackedMenu === menu { fixtureTrackedMenu = nil }
+    }
+
     func fixtureType(_ text: String) {
         guard window?.makeFirstResponder(search) == true,
               let editor = search.currentEditor() as? NSTextView else { return }

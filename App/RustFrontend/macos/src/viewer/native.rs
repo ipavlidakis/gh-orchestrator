@@ -251,6 +251,14 @@ unsafe extern "C" fn event(id: u64, section: i32, generation: u64, json: *const 
 }
 
 #[cfg(feature = "render-fixture")]
+pub(super) fn fixture_arm_footer_menu(id: u64) {
+    unsafe extern "C" {
+        fn gh_viewer_fixture_arm_footer_menu(id: u64);
+    }
+    unsafe { gh_viewer_fixture_arm_footer_menu(id) };
+}
+
+#[cfg(feature = "render-fixture")]
 pub(super) fn fixture_footer(id: u64, query: bool, value: Option<&str>) {
     unsafe extern "C" {
         fn gh_viewer_fixture_footer(id: u64, query: bool, value: *const c_char);

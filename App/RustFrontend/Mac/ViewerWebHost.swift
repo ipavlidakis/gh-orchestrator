@@ -45,8 +45,7 @@ private final class ViewerMount {
         keyboardMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, let window = self.root?.window, event.window === window,
                   event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return event }
-            if event.keyCode == 48,
-               self.fileFooter?.handleTab(from: window.firstResponder, backwards: event.modifierFlags.contains(.shift)) == true {
+            if self.fileFooter?.handleKey(event, firstResponder: window.firstResponder) == true {
                 return nil
             }
             guard let document = self.documents[self.visible], let responder = window.firstResponder as? NSView,
@@ -685,6 +684,11 @@ func ghViewerRelativeTime(_ seconds: Double, _ output: UnsafeMutablePointer<UInt
 }
 
 #if FRONTEND_RENDER_FIXTURE
+@_cdecl("gh_viewer_fixture_arm_footer_menu")
+func ghViewerFixtureArmFooterMenu(_ id: UInt64) {
+    MainActor.assumeIsolated { ViewerMount.mounts[id]?.fileFooter?.closeFixtureMenu = true }
+}
+
 @_cdecl("gh_viewer_fixture_footer")
 func ghViewerFixtureFooter(_ id: UInt64, _ isQuery: Bool, _ value: UnsafePointer<CChar>?) {
     MainActor.assumeIsolated {
