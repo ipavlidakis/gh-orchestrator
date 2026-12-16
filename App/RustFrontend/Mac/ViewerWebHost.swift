@@ -15,6 +15,7 @@ private final class ViewerMount {
     var documents: [Int32: ViewerDocument] = [:]
     var visible: Int32 = -1
     var fileFooter: ViewerFileFooter?
+    var reviewSheet: ViewerReviewSheet?
     var footerEpoch: UInt64 = 0
     var observers: [any NSObjectProtocol] = []
     var keyboardMonitor: Any?
@@ -69,6 +70,8 @@ private final class ViewerMount {
         observers.removeAll()
         for document in documents.values { document.retire() }
         documents.removeAll()
+        reviewSheet?.close(restoreFocus: false)
+        reviewSheet = nil
         hideFileFooter()
         fileFooter?.removeFromSuperview()
     }
@@ -133,6 +136,21 @@ private final class ViewerMount {
         footerEpoch &+= 1
     }
 
+    func applyReviewSheet(_ model: ViewerReviewSheet.Model?) {
+        if reviewSheet?.generation != model?.generation {
+            reviewSheet?.close(restoreFocus: true)
+            reviewSheet = nil
+        }
+        guard let model, let parent = root?.window else { return }
+        if let reviewSheet {
+            reviewSheet.apply(model)
+        } else {
+            reviewSheet = ViewerReviewSheet(model: model, parent: parent) { [weak self] body in
+                self?.emit(body, section: -3, generation: model.generation)
+            }
+        }
+    }
+
     func emit(_ body: [String: Any], section: Int32, generation: UInt64) {
         guard let data = try? JSONSerialization.data(withJSONObject: body),
               let json = String(data: data, encoding: .utf8) else { return }
@@ -180,6 +198,11 @@ private final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMess
     private var payload: [String: Any]?
     private var fileHeaders: [String: FileHeader] = [:]
     private var headerButtons: [String: NSButton] = [:]
+    private var viewedButtons: [String: NSButton] = [:]
+    private var lineButton: NSButton?
+    private var selectedLines: ViewerLineSelection?
+    private var lineTarget: ViewerLineSelection?
+    private var allowsLineComments = false
     private var collapsed: Set<String> = []
     private var textPatches: Set<String> = []
     private var preparedDiffs: Set<String> = []
@@ -276,6 +299,8 @@ private final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMess
     }
 
     private func flushFiles(_ payload: [String: Any]) {
+        allowsLineComments = payload["canComment"] as? Bool == true
+        if !allowsLineComments { updateLineButton(nil) }
         let known = Set(fileHeaders.keys)
         let reset = payload["reset"] as? Bool == true
         if reset {
@@ -325,7 +350,9 @@ private final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMess
     }
 
     private var reviewControls: [NSButton] {
-        inlineCards.values.sorted { $0.frame.maxY > $1.frame.maxY }.flatMap(\.keyboardButtons)
+        let buttons = inlineCards.values.sorted { $0.frame.maxY > $1.frame.maxY }.flatMap(\.keyboardButtons)
+        let viewed = viewedButtons.values.sorted { $0.frame.maxY > $1.frame.maxY }
+        return buttons + viewed + [lineButton].compactMap { $0 }.filter { !$0.isHidden }
     }
 
     func ownsReviewButton(_ button: NSButton) -> Bool {
@@ -424,7 +451,7 @@ private final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMess
         case (_, "focus-back"), (_, "focus-forward"): emit(["kind": kind])
         case (0, "link"), (0, "browser"):
             if let raw = value["url"] as? String, let url = Self.safeURL(raw) { emit(["kind": kind, "url": url]) }
-        case (0, "replies"), (0, "diff-thread"):
+        case (0, "replies"), (0, "diff-thread"), (0, "reply"), (0, "resolve"):
             if let id = value["id"] as? String { emit(["kind": kind, "id": id]) }
         case (1, "chrome"):
             updateHeaders(value["headers"] as? [[String: Any]] ?? [])
@@ -435,6 +462,11 @@ private final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMess
                 visibleFile = path
                 if let path { emit(["kind": "visible-file", "path": path]) }
             }
+            updateLineButton(value["comment"] as? [String: Any])
+        case (1, "selection"):
+            selectedLines = ViewerLineSelection(range: value)
+        case (1, "clear-selection"):
+            selectedLines = nil
         case (1, "error"):
 #if FRONTEND_RENDER_FIXTURE
             let reason = value["message"] as? String ?? "unknown"
@@ -474,6 +506,10 @@ private final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMess
                     loadMore: { [weak self] in
                         guard let self, inlineReviews[id] == review else { return }
                         emit(["kind": "file-replies", "id": review.threadId])
+                    },
+                    act: { [weak self] action in
+                        guard let self, inlineReviews[id] == review else { return }
+                        emit(["kind": action, "id": review.threadId])
                     },
                     scroll: { [weak self] event in self?.web.scrollWheel(with: event) }
                 )
@@ -530,10 +566,67 @@ private final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMess
             button.title = (isCollapsed ? "  ›  " : "  ⌄  ") + file.label
             button.setAccessibilityLabel(file.label)
             button.setAccessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
-            button.frame = NSRect(x: x, y: container.bounds.height - y - 41, width: width, height: 38)
+            let frame = NSRect(x: x, y: container.bounds.height - y - 41, width: width, height: 38)
+            button.frame = frame
+            let viewed = viewedButtons[path] ?? NSButton()
+            if viewedButtons[path] == nil {
+                viewed.bezelStyle = .rounded
+                viewed.target = self
+                viewed.action = #selector(viewedOnGitHub(_:))
+                viewed.identifier = NSUserInterfaceItemIdentifier(path)
+                viewed.image = NSImage(systemSymbolName: "eye", accessibilityDescription: "Change viewed status on GitHub")
+                viewed.toolTip = "Change viewed status on GitHub"
+                viewed.setAccessibilityLabel("Change viewed status for \(path) on GitHub")
+                container.addSubview(viewed, positioned: .above, relativeTo: button)
+                viewedButtons[path] = viewed
+            }
+            button.frame.size.width = max(0, width - 32)
+            viewed.frame = NSRect(x: frame.maxX - 30, y: frame.midY - 12, width: 26, height: 24)
         }
         for path in Set(headerButtons.keys).subtracting(visible) {
             headerButtons.removeValue(forKey: path)?.removeFromSuperview()
+            viewedButtons.removeValue(forKey: path)?.removeFromSuperview()
+        }
+    }
+
+    private func updateLineButton(_ item: [String: Any]?) {
+        guard allowsLineComments, let item, let target = ViewerLineSelection(hover: item),
+              textPatches.contains(target.path), !collapsed.contains(target.path),
+              let x = item["x"] as? Double, x.isFinite,
+              let y = item["y"] as? Double, y.isFinite else {
+            if let lineButton, container.window?.firstResponder === lineButton { _ = focusWeb(backwards: false) }
+            lineButton?.isHidden = true
+            lineTarget = nil
+            return
+        }
+        let frame = NSRect(x: max(x, 0), y: container.bounds.height - y - 24, width: 24, height: 24)
+        guard frame.intersects(container.bounds) else { updateLineButton(nil); return }
+        let button = lineButton ?? NSButton()
+        if lineButton == nil {
+            button.title = "+"
+            button.bezelStyle = .rounded
+            button.target = self
+            button.action = #selector(addLineComment)
+            container.addSubview(button, positioned: .above, relativeTo: nil)
+            lineButton = button
+        }
+        lineTarget = target
+        let side = target.startSide == "LEFT" ? "old" : "new"
+        button.setAccessibilityLabel("Add comment on \(side) line \(target.start)")
+        button.toolTip = button.accessibilityLabel()
+        button.frame = frame
+        button.isHidden = false
+    }
+
+    @objc private func addLineComment() {
+        guard let target = lineTarget, lineButton?.isHidden == false else { return }
+        let selection = selectedLines.flatMap { $0.includes(target) ? $0 : nil } ?? target
+        emit(["kind": "line-comment", "selection": selection.payload])
+    }
+
+    @objc private func viewedOnGitHub(_ sender: NSButton) {
+        if let path = sender.identifier?.rawValue, fileHeaders[path] != nil {
+            emit(["kind": "viewed-on-github", "path": path])
         }
     }
 
@@ -763,6 +856,9 @@ func ghViewerFixtureReport(_ root: UnsafeMutableRawPointer) {
         let report = "viewer native title=\(title) number=\(window.windowNumber) content=\(Int(content.width))x\(Int(content.height)) scale=\(scale) responder=\(responder)\n"
         try? FileHandle.standardError.write(contentsOf: Data(report.utf8))
         if let mount = ViewerMount.mounts.values.first(where: { $0.root === view }) {
+            if let sheet = mount.reviewSheet {
+                try? FileHandle.standardError.write(contentsOf: Data((sheet.fixtureReport + "\n").utf8))
+            }
             if let footer = mount.fileFooter, !footer.isHidden {
                 try? FileHandle.standardError.write(contentsOf: Data((footer.fixtureReport + "\n").utf8))
             }
@@ -806,3 +902,12 @@ func ghViewerFixtureClose(_ root: UnsafeMutableRawPointer) {
     }
 }
 #endif
+
+@_cdecl("gh_viewer_review_sheet")
+func ghViewerReviewSheet(_ id: UInt64, _ payload: UnsafePointer<CChar>) {
+    MainActor.assumeIsolated {
+        let data = Data(String(cString: payload).utf8)
+        let model = try? JSONDecoder().decode(ViewerReviewSheet.Model?.self, from: data)
+        ViewerMount.mounts[id]?.applyReviewSheet(model ?? nil)
+    }
+}

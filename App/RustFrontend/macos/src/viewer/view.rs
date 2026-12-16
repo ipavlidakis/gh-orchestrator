@@ -38,10 +38,21 @@ pub(super) struct Viewer {
 
 #[derive(Clone, Copy)]
 struct FilesSent {
-    stamp: (u64, u64, u64, u64, bool),
+    stamp: (u64, u64, u64, u64, bool, bool),
     data_epochs: (u64, u64),
     files: usize,
     patches: usize,
+}
+
+fn files_stamp(state: &State, sidebar_epoch: u64, dark: bool) -> (u64, u64, u64, u64, bool, bool) {
+    (
+        state.file_document,
+        state.files_version,
+        state.navigation,
+        sidebar_epoch,
+        dark,
+        document::can_comment(state),
+    )
 }
 
 impl Viewer {
@@ -283,6 +294,16 @@ impl Viewer {
                     Role::Button,
                 ));
         }
+        if self.state.section != Section::Checks
+            && (self.state.writes.formal.revision.is_some()
+                || (self.state.review_revision().is_some()
+                    && self.state.review_allowed(super::review::Event::Comment)))
+            && self.state.writes.phase().is_none()
+        {
+            actions = actions.child(ui::control("viewer-review", "Review…", p, move |cx| {
+                super::review_flow::open_review(id, cx);
+            }));
+        }
         toolbar.child(sections).child(div().flex_1()).child(actions)
     }
 
@@ -341,6 +362,38 @@ impl Viewer {
         }
         if let Some(error) = &self.state.renderer_error {
             statuses.push(ui::label(error.clone(), 12., p.danger));
+        }
+        if self.state.writes.composer.is_none() {
+            if let Some(message) = &self.state.writes.message {
+                let mut status =
+                    ui::row()
+                        .gap_2()
+                        .child(ui::label(message.clone(), 12., p.secondary));
+                if self.state.writes.phase() == Some(super::review::Phase::Uncertain) {
+                    let id = self.id;
+                    status = status.child(ui::control(
+                        "viewer-review-confirm",
+                        "Check on GitHub…",
+                        p,
+                        move |cx| {
+                            super::review_flow::resume(id, cx);
+                        },
+                    ));
+                }
+                if let Some(url) = self.state.writes.posted_url.clone() {
+                    status = status.child(ui::control(
+                        "viewer-review-posted",
+                        "Open on GitHub",
+                        p,
+                        move |cx| {
+                            open_browser(&url, cx);
+                        },
+                    ));
+                }
+                statuses.push(status);
+            } else if self.state.writes.phase() == Some(super::review::Phase::Sending) {
+                statuses.push(ui::label("Sending to GitHub…", 12., p.secondary));
+            }
         }
         if statuses.is_empty() {
             div()
@@ -914,13 +967,7 @@ impl Viewer {
                 }
             }
             Section::Files => {
-                let stamp = (
-                    self.state.file_document,
-                    self.state.files_version,
-                    self.state.navigation,
-                    self.sidebar.epoch(),
-                    dark,
-                );
+                let stamp = files_stamp(&self.state, self.sidebar.epoch(), dark);
                 if self.files_sent.is_none_or(|sent| sent.stamp != stamp) {
                     let data_epochs = (self.state.file_data_epoch, self.state.patch_data_epoch);
                     let files = self.state.files.rows.len();
@@ -977,6 +1024,7 @@ impl gpui::Render for Viewer {
             native::hide_file_footer(self.id);
         }
         self.send_documents(window);
+        native::review_sheet(self.id, &super::review_flow::sheet(&self.state));
         let mut body = ui::column()
             .size_full()
             .gap_0()
@@ -1022,4 +1070,27 @@ fn focus_conversation(id: u64, target: &str, cx: &mut App) {
         view.state.comment_focus = Some(target.to_owned());
         view.state.comment_navigation += 1;
     });
+}
+
+#[cfg(all(test, feature = "render-fixture"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn files_stamp_changes_when_a_delayed_summary_enables_line_comments() {
+        let mut state = State::new(
+            Link::parse("https://github.com/octo-labs/workbench/pull/42/files").unwrap(),
+        );
+        let summary = state
+            .drain()
+            .into_iter()
+            .find(|read| read.resource == Resource::Summary)
+            .unwrap();
+        let initial = files_stamp(&state, 0, false);
+        assert!(!document::can_comment(&state));
+        let value = crate::viewer::fixture::response(&summary);
+        state.complete(summary, Ok(value));
+        assert!(document::can_comment(&state));
+        assert_ne!(files_stamp(&state, 0, false), initial);
+    }
 }

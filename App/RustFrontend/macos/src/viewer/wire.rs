@@ -60,6 +60,10 @@ pub(super) struct Summary {
     pub mergeable: String,
     pub review_decision: Option<String>,
     pub review_requests: Option<Page<ReviewRequest>>,
+    pub is_archived: Option<bool>,
+    pub locked: Option<bool>,
+    pub viewer_did_author: Option<bool>,
+    pub repository: Option<ReviewRepository>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -74,6 +78,12 @@ pub(super) struct RequestedReviewer {
     pub login: Option<String>,
     #[serde(rename = "__typename")]
     pub kind: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ReviewRepository {
+    pub viewer_permission: Option<String>,
 }
 
 impl Summary {
@@ -130,6 +140,9 @@ pub(super) struct Thread {
     pub original_line: Option<u32>,
     pub is_resolved: bool,
     pub is_outdated: bool,
+    pub viewer_can_reply: Option<bool>,
+    pub viewer_can_resolve: Option<bool>,
+    pub viewer_can_unresolve: Option<bool>,
     pub comments: Page<Comment>,
 }
 

@@ -75,6 +75,15 @@ pub(super) fn document(window: &Window, id: u64, section: i32, generation: u64, 
     }
 }
 
+pub(super) fn review_sheet(id: u64, payload: &Value) {
+    unsafe extern "C" {
+        fn gh_viewer_review_sheet(id: u64, payload: *const c_char);
+    }
+    if let Ok(payload) = CString::new(payload.to_string()) {
+        unsafe { gh_viewer_review_sheet(id, payload.as_ptr()) };
+    }
+}
+
 pub(super) fn focus(window: &Window, id: u64, section: i32, backwards: bool) -> bool {
     unsafe { gh_viewer_focus(platform::view(window), id, section, backwards) }
 }
@@ -151,6 +160,10 @@ unsafe extern "C" fn event(id: u64, section: i32, generation: u64, json: *const 
             sync_settings_visibility(cx);
             return;
         }
+        if section == -3 {
+            super::review_flow::sheet_action(id, generation, &value, cx);
+            return;
+        }
         let current = window
             .update(cx, |viewer, _, _| {
                 if section == -2 {
@@ -164,6 +177,12 @@ unsafe extern "C" fn event(id: u64, section: i32, generation: u64, json: *const 
             return;
         }
         match kind {
+            "reply" | "resolve" if section == 0 || section == 1 => {
+                super::review_flow::document_action(id, kind, &value, cx);
+            }
+            "line-comment" | "viewed-on-github" if section == 1 => {
+                super::review_flow::document_action(id, kind, &value, cx);
+            }
             "link" | "browser" => {
                 if let Some(url) = value["url"].as_str() {
                     if kind == "browser" {

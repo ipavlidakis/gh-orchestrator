@@ -216,3 +216,75 @@ fn checks_page_without_an_activity_or_file_read() {
     assert!(state.checks.rows.paging.next.is_none());
     assert!(state.drain().is_empty());
 }
+
+#[test]
+fn a_changed_diff_keeps_the_line_draft_but_rejects_its_old_coordinates() {
+    use crate::viewer::review::{Selection, Side, Target};
+
+    let mut state = open("/files");
+    next_batch(&mut state);
+    next_batch(&mut state);
+    let revision = state.review_revision().unwrap();
+    let selection = Selection {
+        path: "Sources/Branches.swift".into(),
+        start: 2,
+        end: 3,
+        start_side: Side::Right,
+        end_side: Side::Right,
+    };
+    let target = Target::Line {
+        selection,
+        revision,
+    };
+    state.writes.open(target.clone());
+    state.writes.edit_body("Fixture draft".into());
+    assert!(state.can_submit_review_draft());
+    state.refresh();
+    let summary = find(&mut state, &Resource::Summary);
+    let mut value = response(&summary);
+    value["headRefOid"] = json!("d7eaebdb9ec839e6afc56afe438b07cdc41350a5");
+    state.complete(summary, Ok(value));
+    assert_eq!(state.writes.body(&target), "Fixture draft");
+    assert!(state.submit_review_draft().is_none());
+}
+
+#[test]
+fn a_reply_receipt_retires_older_reads_and_keeps_reply_paging_usable() {
+    use crate::viewer::review::Target;
+
+    let mut state = open("");
+    next_batch(&mut state);
+    let thread = "thread-3".to_owned();
+    state.writes.open(Target::Reply(thread.clone()));
+    state.writes.edit_body("Fixture acknowledgement".into());
+    let attempt = state.submit_review_draft().unwrap();
+    let replies = Resource::Replies(thread.clone());
+    state.replies.get_mut(&thread).unwrap().begin_refresh();
+    state.restart(replies.clone());
+    state.threads.begin_refresh();
+    state.restart(Resource::Threads);
+    let stale = state.drain();
+    assert_eq!(stale.len(), 2);
+    let outcome = attempt
+        .outcome(json!({
+            "id":"confirmed-reply","body":"Fixture acknowledgement","createdAt":819_999_000.0,
+            "url":"https://github.com/octo-labs/workbench/pull/42#discussion_r42"
+        }))
+        .unwrap();
+    state.apply_review_receipt(&attempt, outcome);
+    run(stale, &mut state);
+    assert!(state.replies[&thread].refresh.is_none());
+    assert!(state.threads.refresh.is_none());
+    state.next(replies.clone());
+    let next = find(&mut state, &replies);
+    assert_eq!(next.after.as_deref(), Some("reply-2"));
+    run(vec![next], &mut state);
+    assert_eq!(
+        state.replies[&thread]
+            .rows
+            .iter()
+            .map(|row| row.id.as_str())
+            .collect::<Vec<_>>(),
+        ["thread-root", "thread-reply", "confirmed-reply"]
+    );
+}

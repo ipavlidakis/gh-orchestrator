@@ -1,3 +1,5 @@
+mod review;
+
 use super::wire::*;
 use gh_rust_frontend::{
     dashboard::BackendFailure,
@@ -176,6 +178,7 @@ pub(super) struct FileFocus {
 
 pub(super) struct State {
     pub link: Link,
+    pub writes: super::review::Writes,
     pub section: Section,
     pub summary: Option<Summary>,
     pub activity: List<Activity>,
@@ -223,6 +226,7 @@ impl State {
         let pending = link.anchor.clone();
         let mut state = Self {
             link,
+            writes: super::review::Writes::default(),
             section,
             pending,
             summary: None,
@@ -682,6 +686,10 @@ impl State {
                     let more =
                         list.accept(decode(value)?, first, PAGE_LIMIT, |row| row.id.clone())?;
                     if more.is_none() {
+                        // A locally acknowledged reply may be newer than the next page.
+                        list.rows.sort_by(|first, second| {
+                            first.created_at.total_cmp(&second.created_at)
+                        });
                         *version += 1;
                     }
                     return Ok(more);

@@ -15,6 +15,9 @@ struct ViewerInlineReview: Decodable, Equatable {
     let coordinates: String
     let comments: [Comment]
     let hasMore: Bool
+    let canReply: Bool
+    let canResolve: Bool
+    let isResolved: Bool
     let loading: Bool
     let error: String?
 }
@@ -31,18 +34,20 @@ final class ViewerInlineReviewCard: NSView {
     var keyboardButtons: [NSButton] { buttons.filter(\.isEnabled) }
     private var openURL: (String) -> Void
     private var loadMore: () -> Void
+    private let act: (String) -> Void
     private var scroll: (NSEvent) -> Void
 
     init(
         review: ViewerInlineReview, fileLevel: Bool,
         openURL: @escaping (String) -> Void, loadMore: @escaping () -> Void,
-        scroll: @escaping (NSEvent) -> Void
+        act: @escaping (String) -> Void, scroll: @escaping (NSEvent) -> Void
     ) {
         self.review = review
         self.fileLevel = fileLevel
         self.openURL = openURL
         self.loadMore = loadMore
         self.scroll = scroll
+        self.act = act
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = 8
@@ -92,6 +97,22 @@ final class ViewerInlineReviewCard: NSView {
             button.controlSize = .small
             stack.addArrangedSubview(button)
         }
+        let actions = NSStackView()
+        if review.canReply {
+            let reply = NSButton(title: "Reply…", target: self, action: #selector(replyToThread))
+            reply.tag = -2
+            reply.controlSize = .small
+            buttons.append(reply)
+            actions.addArrangedSubview(reply)
+        }
+        if review.canResolve {
+            let resolve = NSButton(title: review.isResolved ? "Reopen" : "Resolve", target: self, action: #selector(resolveThread))
+            resolve.tag = -3
+            resolve.controlSize = .small
+            buttons.append(resolve)
+            actions.addArrangedSubview(resolve)
+        }
+        if !actions.arrangedSubviews.isEmpty { stack.addArrangedSubview(actions) }
         if let error = review.error {
             append(error, color: .secondaryLabelColor, font: .systemFont(ofSize: 11))
         }
@@ -144,6 +165,9 @@ final class ViewerInlineReviewCard: NSView {
         guard review.comments.indices.contains(sender.tag) else { return }
         openURL(review.comments[sender.tag].url)
     }
+
+    @objc private func replyToThread() { act("reply") }
+    @objc private func resolveThread() { act("resolve") }
 
     @objc private func loadReplies() { loadMore() }
 }

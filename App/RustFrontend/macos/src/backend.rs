@@ -56,7 +56,7 @@ struct Success {
     reply: Value,
 }
 
-type Completion = Box<dyn Fn(Request, Message, &mut App)>;
+type Completion = Box<dyn Fn(Request, Message, Option<Value>, &mut App)>;
 
 impl Backend {
     pub fn new(host: u64, configured: bool) -> Self {
@@ -88,6 +88,18 @@ impl Backend {
         authority: Option<Authority>,
         command: Value,
         completion: impl Fn(Request, Message, &mut App) + 'static,
+    ) -> Option<Request> {
+        self.submit_with_failure(scope, authority, command, move |id, message, _, cx| {
+            completion(id, message, cx);
+        })
+    }
+
+    fn submit_with_failure(
+        &mut self,
+        scope: Scope,
+        authority: Option<Authority>,
+        command: Value,
+        completion: impl Fn(Request, Message, Option<Value>, &mut App) + 'static,
     ) -> Option<Request> {
         self.serial = self.serial.checked_add(1)?;
         let request = Request(self.serial);
@@ -142,20 +154,24 @@ unsafe extern "C" fn receive(
     let context = context.cast::<Completion>();
     if kind == abi::DEVICE_PROMPT {
         if let Ok(prompt) = serde_json::from_slice(bytes) {
-            platform::update(|cx| unsafe { (&*context)(id, Message::Prompt(prompt), cx) });
+            platform::update(|cx| unsafe { (&*context)(id, Message::Prompt(prompt), None, cx) });
         }
         return;
     }
     let callback = unsafe { Box::from_raw(context) };
+    let mut failure = None;
     let message = match kind {
-        abi::SUCCESS => serde_json::from_slice(bytes).map(Message::Success),
+        abi::SUCCESS => serde_json::from_slice(bytes).ok().map(Message::Success),
         abi::FAILURE => {
-            serde_json::from_slice(bytes).map(|value| Message::Failure(wire::failure(&value)))
+            failure = serde_json::from_slice(bytes).ok();
+            failure
+                .as_ref()
+                .map(|value| Message::Failure(wire::failure(value)))
         }
-        _ => Ok(Message::Failure(BackendFailure::Unavailable)),
+        _ => None,
     };
     let message = message.unwrap_or(Message::Failure(BackendFailure::Unavailable));
-    platform::update(|cx| callback(id, message, cx));
+    platform::update(|cx| callback(id, message, failure, cx));
 }
 
 pub fn start(cx: &mut App) {
@@ -862,4 +878,153 @@ fn read_viewer_payload(
             completion(reply, cx);
         })
         .is_some()
+}
+/// Submits one signed v2 mutation on the same viewer binding that issued its targets.
+pub fn write_viewer(
+    scope: &ViewerScope,
+    authority: Authority,
+    command: Value,
+    id: Uuid,
+    expected: &'static str,
+    completion: impl Fn(Result<Value, crate::viewer::review::WriteFailure>, &mut App) + 'static,
+    cx: &mut App,
+) -> bool {
+    use crate::viewer::review::WriteFailure;
+    cx.global_mut::<Shell>()
+        .backend
+        .submit_with_failure(
+            scope.0,
+            Some(authority),
+            command,
+            move |_, message, failure, cx| {
+                let result = match message {
+                    Message::Success(success)
+                        if success.authority == Some(Uuid::from_bytes(authority.0)) =>
+                    {
+                        success
+                            .reply
+                            .pointer("/written/_0/viewer/_0")
+                            .and_then(|viewer| viewer.get(expected))
+                            .and_then(|payload| payload.get("_0"))
+                            .cloned()
+                            .ok_or(WriteFailure::Uncertain)
+                    }
+                    Message::Success(_) => Err(WriteFailure::Uncertain),
+                    Message::Failure(_) => Err(viewer_write_failure(failure.as_ref(), id)),
+                    Message::Prompt(_) => return,
+                };
+                completion(result, cx);
+            },
+        )
+        .is_some()
+}
+
+fn viewer_write_failure(value: Option<&Value>, id: Uuid) -> crate::viewer::review::WriteFailure {
+    use crate::viewer::review::WriteFailure;
+    let Some(backend) = value.and_then(|failure| failure.pointer("/backend/_0")) else {
+        return WriteFailure::Uncertain;
+    };
+    if let Some(command) = backend.pointer("/uncertain/command") {
+        let receipt = command.as_str().and_then(|uuid| Uuid::parse_str(uuid).ok());
+        return if receipt == Some(id) {
+            WriteFailure::Uncertain
+        } else {
+            WriteFailure::InvalidReceipt
+        };
+    }
+    let viewer = backend.pointer("/viewer/_0").unwrap_or(&Value::Null);
+    let (message, stale_diff) = if viewer.get("diffRevisionChanged").is_some()
+        || viewer.pointer("/reviewRejected/_0/staleRevision").is_some()
+    {
+        (
+            "The base or head commit changed on GitHub. Review the current diff.",
+            true,
+        )
+    } else if backend.get("signedOut").is_some() {
+        ("Sign in to GitHub and reopen this pull request.", false)
+    } else if backend.get("denied").is_some() || viewer.get("actionRejected").is_some() {
+        (
+            "GitHub denied this change. Check your permissions and refresh the pull request.",
+            false,
+        )
+    } else if backend.get("expiredReference").is_some()
+        || backend.get("staleReference").is_some()
+        || backend.get("staleGeneration").is_some()
+    {
+        (
+            "This pull request changed. Refresh it before trying again.",
+            false,
+        )
+    } else if backend.get("throttled").is_some() || viewer.pointer("/gitHub/_0/throttled").is_some()
+    {
+        (
+            "GitHub is limiting requests. Wait before trying again.",
+            false,
+        )
+    } else if viewer.get("reviewRejected").is_some()
+        || viewer.get("gitHub").is_some()
+        || backend.get("invalidMessage").is_some()
+        || backend.get("capacityExceeded").is_some()
+    {
+        (
+            "GitHub rejected the change. Refresh the pull request and try again.",
+            false,
+        )
+    } else {
+        return WriteFailure::Uncertain;
+    };
+    WriteFailure::Rejected {
+        message: message.into(),
+        stale_diff,
+    }
+}
+
+#[cfg(test)]
+mod viewer_write_tests {
+    use super::*;
+    use crate::viewer::review::WriteFailure;
+
+    #[test]
+    fn typed_uncertainty_is_fenced_to_the_original_command() {
+        let id = Uuid::new_v4();
+        let failure = json!({"backend":{"_0":{"uncertain":{"command":id}}}});
+        assert!(matches!(
+            viewer_write_failure(Some(&failure), id),
+            WriteFailure::Uncertain
+        ));
+        assert!(matches!(
+            viewer_write_failure(Some(&failure), Uuid::new_v4()),
+            WriteFailure::InvalidReceipt
+        ));
+        assert!(matches!(
+            viewer_write_failure(None, id),
+            WriteFailure::Uncertain
+        ));
+    }
+
+    #[test]
+    fn stale_diff_rejection_requests_revalidation_and_keeps_the_draft() {
+        let id = Uuid::new_v4();
+        for failure in [
+            json!({"diffRevisionChanged":{}}),
+            json!({"reviewRejected":{"_0":{"staleRevision":{}}}}),
+        ] {
+            let response = json!({"backend":{"_0":{"viewer":{"_0":failure}}}});
+            assert!(matches!(
+                viewer_write_failure(Some(&response), id),
+                WriteFailure::Rejected {
+                    stale_diff: true,
+                    ..
+                }
+            ));
+        }
+        let denied = json!({"backend":{"_0":{"denied":{}}}});
+        assert!(matches!(
+            viewer_write_failure(Some(&denied), id),
+            WriteFailure::Rejected {
+                stale_diff: false,
+                ..
+            }
+        ));
+    }
 }
