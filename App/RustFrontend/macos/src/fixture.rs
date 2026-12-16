@@ -231,7 +231,7 @@ fn capture(cx: &mut App) {
     }
 }
 
-fn capture_window(window: &Window, path: PathBuf) {
+pub(super) fn capture_window(window: &Window, path: PathBuf) {
     if !platform::visible(window) {
         return;
     }

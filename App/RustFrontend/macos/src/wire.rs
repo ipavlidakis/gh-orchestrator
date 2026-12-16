@@ -10,7 +10,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 // The ABI uses Swift's Codable layout and Foundation's reference date.
-fn milliseconds(reference_seconds: f64) -> i64 {
+pub(super) fn milliseconds(reference_seconds: f64) -> i64 {
     ((reference_seconds + 978_307_200.) * 1_000.).round() as i64
 }
 

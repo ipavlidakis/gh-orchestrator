@@ -273,7 +273,11 @@ fn dashboard_run_and_viewer_job_details_preserve_attempts_permissions_and_exact_
         )
         .unwrap();
     fixture.get(2, "actionsCheckJob", JOB);
-    let job = action_job(&fixture.head().to_ascii_uppercase(), Some(2));
+    let job = action_job(&fixture.head().to_ascii_uppercase(), Some(2)).replacen(
+        r#""status":"completed""#,
+        r#""name":"Integration tests","status":"completed","steps":[{"name":"Run integration tests","conclusion":"failure"}]"#,
+        1,
+    );
     assert!(fixture.reply(2, 200, &job).is_empty());
     fixture.get(3, "actionsCheckRun", RUN);
     assert!(fixture.reply(3, 200, &run).is_empty());
@@ -290,6 +294,8 @@ fn dashboard_run_and_viewer_job_details_preserve_attempts_permissions_and_exact_
         panic!("expected job diagnostics with write permission")
     };
     assert_eq!((run.attempt, job.id, job.attempt), (3, 50, Some(2)));
+    assert_eq!(job.name.as_deref(), Some("Integration tests"));
+    assert_eq!(job.failed_step.as_deref(), Some("Run integration tests"));
     assert_eq!(fixture.sends(), 5);
 }
 

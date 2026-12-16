@@ -114,6 +114,17 @@ pub(crate) fn command(line: &str, cx: &mut App) -> bool {
                 view.state.select_section(Section::Conversation)
             })
         }),
+        "viewer-failed-job" => with_last(&ids, cx, super::actions::open_fixture_job),
+        "viewer-capture" => with_last(&ids, cx, |id, cx| {
+            let Some(directory) = std::env::var_os("GHO_FRONTEND_FIXTURE_DIRECTORY") else {
+                return;
+            };
+            let Some(view) = handle(id, cx) else { return };
+            let path = std::path::PathBuf::from(directory).join("viewer-checks.png");
+            let _ = view.update(cx, |_, window, _| {
+                crate::fixture::capture_window(window, path)
+            });
+        }),
         "viewer-checks" => with_last(&ids, cx, |id, cx| {
             update(id, cx, |view| view.state.select_section(Section::Checks))
         }),
@@ -169,6 +180,9 @@ pub(super) fn submit(id: u64, read: Read, cx: &mut App) {
         match read.resource {
             Resource::Summary | Resource::Files | Resource::Checks => {
                 response["headRefOid"] = json!("d7eaebdb9ec839e6afc56afe438b07cdc41350a5");
+                if read.resource == Resource::Checks {
+                    response["actionsReference"]["head"] = response["headRefOid"].clone();
+                }
             }
             Resource::FileThreads => response = page(Vec::new(), None),
             _ => {}
@@ -185,6 +199,21 @@ pub(super) fn submit(id: u64, read: Read, cx: &mut App) {
         cx.update(|cx| complete(id, read, Ok(response), cx));
     })
     .detach();
+}
+
+pub(super) fn actions(window: u64, request: super::actions::Request, cx: &mut App) {
+    let wire = request.wire();
+    let target = &wire["read"]["_0"]["actionsFeature"]["_0"]["details"]["target"];
+    let job = target["job"]["id"].as_u64();
+    let payload = json!({
+        "_0":{"address":{"owner":"octo-labs","repository":"workbench","number":42}},
+        "_1":{"runID":918,"runAttempt":if job.is_some() {3} else {2},"runStatus":"completed","runConclusion":"failure",
+            "jobID":job,"jobAttempt":job.map(|_| 2),"jobStatus":"completed","jobConclusion":"failure",
+            "jobSummary":job.map(|_| json!({"name":"Integration tests","startedAt":819124500.0,
+                "completedAt":819124545.0,"failedStep":"Run integration tests"}))}
+    });
+    eprintln!("viewer Action details target {target}");
+    super::actions::complete(window, &request, Ok(payload), cx);
 }
 
 fn page(nodes: Vec<Value>, after: Option<&str>) -> Value {
@@ -277,8 +306,10 @@ pub(super) fn response(read: &Read) -> Value {
                     "detailsUrl":"https://github.com/octo-labs/workbench/actions/runs/918/attempts/2#step:4:21",
                     "checkSuite":{"app":{"slug":"github-actions"}}}),
                     json!({"id":"compile","name":"Compile arm64","status":"COMPLETED","conclusion":"SUCCESS"}),
+                    json!({"id":"integration","name":"Integration tests","status":"COMPLETED","conclusion":"FAILURE",
+                        "detailsUrl":"https://github.com/octo-labs/workbench/actions/runs/918/attempts/2/job/49?view=%2f#step:4:21",
+                        "checkSuite":{"app":{"slug":"github-actions"}}}),
                     json!({"id":"regression","name":"Offline regression tests","status":"IN_PROGRESS"}),
-                    json!({"id":"lint","name":"Lint and formatting","status":"COMPLETED","conclusion":"SUCCESS"}),
                     json!({"id":"intel","name":"Compile Intel","status":"QUEUED"}),
                 ]
             } else {
@@ -286,7 +317,16 @@ pub(super) fn response(read: &Read) -> Value {
                     json!({"id":"notices","name":"Dependency notices","status":"COMPLETED","conclusion":"SUCCESS"}),
                 ]
             };
-            json!({"headRefOid":"bf309f3947283f8f6aae0bc44df1df7da863b36a","checks":page(entries, first.then_some("checks-2"))})
+            let head = "bf309f3947283f8f6aae0bc44df1df7da863b36a";
+            let address = json!({"owner":"octo-labs","repository":"workbench","number":42});
+            json!({"headRefOid":head,"rollupState":"FAILURE","checks":page(entries, first.then_some("checks-2")),
+            "actionsReference":{
+                "incarnation":"00000000-0000-0000-0000-000000000001",
+                "generation":{"account":"00000000-0000-0000-0000-000000000002",
+                    "configuration":"00000000-0000-0000-0000-000000000003","epoch":1},
+                "scope":{"pullRequest":{"_0":address}}, "address":address, "head":head,
+                "id":"00000000-0000-0000-0000-000000000004"
+            }})
         }
         Resource::Files => {
             let entries = if first {

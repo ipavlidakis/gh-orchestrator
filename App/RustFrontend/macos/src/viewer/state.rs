@@ -145,6 +145,8 @@ impl<T> List<T> {
 
 pub(super) struct CheckSlot {
     pub head: Option<String>,
+    pub rollup_state: Option<String>,
+    pub details: Option<super::actions::Selection>,
     pub actions_reference: Option<ActionsReference>,
     pub rows: List<Check>,
 }
@@ -153,6 +155,8 @@ impl CheckSlot {
     fn new() -> Self {
         Self {
             head: None,
+            rollup_state: None,
+            details: None,
             actions_reference: None,
             rows: List::default(),
         }
@@ -266,6 +270,9 @@ impl State {
     pub fn present(&mut self, link: Link) {
         self.anchor_replies = 0;
         self.pending = link.anchor.clone();
+        if self.section != link.section {
+            self.checks.details = None;
+        }
         self.section = link.section;
         self.link = link;
         self.enter();
@@ -275,6 +282,7 @@ impl State {
         if self.section != section {
             self.pending = None;
             self.section = section;
+            self.checks.details = None;
             self.enter();
         }
     }
@@ -330,6 +338,7 @@ impl State {
                 }
             }
             Section::Checks => {
+                self.checks.details = None;
                 self.checks.rows.begin_refresh();
                 self.restart(Resource::Checks);
             }
@@ -705,6 +714,10 @@ impl State {
                         })
                     })?;
                 self.checks.head = page.head_ref_oid;
+                self.checks.rollup_state = page.rollup_state;
+                if self.checks.actions_reference != page.actions_reference {
+                    self.checks.details = None;
+                }
                 self.checks.actions_reference = page.actions_reference;
                 return Ok(more);
             }

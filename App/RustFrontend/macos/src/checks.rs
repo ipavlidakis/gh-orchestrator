@@ -11,17 +11,6 @@ pub fn check_row(
     p: Palette,
     open: impl Fn(&str, &mut App) + Clone + 'static,
 ) -> Div {
-    let (symbol, tint) = match check.status {
-        CheckStatus::Pending => ("clock", p.warning),
-        CheckStatus::Passed => ("checkmark", p.success),
-        CheckStatus::Failed | CheckStatus::TimedOut | CheckStatus::ActionRequired => {
-            ("xmark.circle", p.danger)
-        }
-        CheckStatus::Skipped => ("forward.end", p.secondary),
-        CheckStatus::Cancelled => ("minus.circle", p.secondary),
-        CheckStatus::Neutral => ("circle", p.secondary),
-        CheckStatus::Incomplete => ("questionmark.circle", p.secondary),
-    };
     let status = match check.elapsed_seconds() {
         Some(seconds) if seconds >= 60 => {
             format!(
@@ -45,12 +34,7 @@ pub fn check_row(
                 .child(
                     label(check.name.clone(), 12.5, p.foreground).font_weight(FontWeight::MEDIUM),
                 )
-                .child(
-                    row()
-                        .gap_1()
-                        .children(icon(symbol, tint))
-                        .child(label(status, 11.5, tint)),
-                )
+                .child(status_line(check.status, status, p))
                 .children(
                     check
                         .context
@@ -60,11 +44,29 @@ pub fn check_row(
         )
         .when_some(check.url.clone(), |row, url| {
             row.child(
-                control(id, "Open on GitHub", p, move |cx| open(&url, cx))
-                    .aria_label(format!("Open {} on GitHub", check.name))
+                control(id, "Open check", p, move |cx| open(&url, cx))
+                    .aria_label(format!("Open {}", check.name))
                     .role(Role::Link),
             )
         })
+}
+
+pub fn status_line(status: CheckStatus, text: String, p: Palette) -> Div {
+    let (symbol, tint) = match status {
+        CheckStatus::Pending => ("clock", p.warning),
+        CheckStatus::Passed => ("checkmark", p.success),
+        CheckStatus::Failed | CheckStatus::TimedOut | CheckStatus::ActionRequired => {
+            ("xmark.circle", p.danger)
+        }
+        CheckStatus::Skipped => ("forward.end", p.secondary),
+        CheckStatus::Cancelled => ("minus.circle", p.secondary),
+        CheckStatus::Neutral => ("circle", p.secondary),
+        CheckStatus::Incomplete => ("questionmark.circle", p.secondary),
+    };
+    row()
+        .gap_1()
+        .children(icon(symbol, tint))
+        .child(label(text, 11.5, tint))
 }
 
 pub fn incomplete(p: Palette) -> Div {

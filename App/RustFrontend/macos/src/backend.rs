@@ -721,6 +721,46 @@ pub fn read_viewer(
     completion: impl Fn(Result<Value, BackendFailure>, &mut App) + 'static,
     cx: &mut App,
 ) -> bool {
+    read_viewer_payload(
+        scope,
+        authority,
+        command,
+        move |reply| {
+            reply
+                .pointer("/read/_0/viewer/_0")?
+                .get(expected)?
+                .get("_0")
+        },
+        completion,
+        cx,
+    )
+}
+
+pub fn read_viewer_actions(
+    scope: &ViewerScope,
+    authority: Authority,
+    command: Value,
+    completion: impl Fn(Result<Value, BackendFailure>, &mut App) + 'static,
+    cx: &mut App,
+) -> bool {
+    read_viewer_payload(
+        scope,
+        authority,
+        command,
+        |reply| reply.pointer("/read/_0/actionsFeature/_0/details"),
+        completion,
+        cx,
+    )
+}
+
+fn read_viewer_payload(
+    scope: &ViewerScope,
+    authority: Authority,
+    command: Value,
+    extract: impl Fn(&Value) -> Option<&Value> + 'static,
+    completion: impl Fn(Result<Value, BackendFailure>, &mut App) + 'static,
+    cx: &mut App,
+) -> bool {
     cx.global_mut::<Shell>()
         .backend
         .submit(scope.0, Some(authority), command, move |_, message, cx| {
@@ -728,11 +768,7 @@ pub fn read_viewer(
                 Message::Success(success)
                     if success.authority == Some(Uuid::from_bytes(authority.0)) =>
                 {
-                    success
-                        .reply
-                        .pointer("/read/_0/viewer/_0")
-                        .and_then(|viewer| viewer.get(expected))
-                        .and_then(|payload| payload.get("_0"))
+                    extract(&success.reply)
                         .cloned()
                         .ok_or(BackendFailure::Unavailable)
                 }
