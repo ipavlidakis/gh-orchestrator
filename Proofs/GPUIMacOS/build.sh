@@ -37,6 +37,7 @@ cp "$shared/Mac/Info.plist" "$app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier dev.ghorchestrator.toolkit-proof.gpui' "$app/Contents/Info.plist"
 cp "$shared"/Fixtures/{Conversation.html,Change.patch,PierreProbe.js,DocumentFocus.js} "$app/Contents/Resources/"
 cp "$repo"/App/Resources/{PRDiff.html,PRDiff.js,PRDiff-LICENSE.txt} "$app/Contents/Resources/"
+cp "$repo/App/Resources/Assets.xcassets/MenuBarIcon.imageset/MenuBarIcon.pdf" "$app/Contents/Resources/"
 cp NOTICES.md "$app/Contents/Resources/"
 
 executable="$app/Contents/MacOS/ToolkitProof"

@@ -60,6 +60,13 @@ void proof_sync_dock(bool saved) {
 @end
 @implementation ProofStatusTarget
 - (void)clicked:(id)sender {
+    NSStatusBarButton *button = statusItem.button;
+    NSSize size = button.image.size;
+    NSAppearanceName appearance = [button.effectiveAppearance bestMatchFromAppearancesWithNames:
+        @[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]];
+    fprintf(stderr, "%llu status-glyph appearance=%s template=%d image-only=%d intrinsic=%.1fx%.1f scale=%.2f\n",
+            clock_gettime_nsec_np(CLOCK_UPTIME_RAW), appearance.UTF8String, button.image.isTemplate,
+            button.imagePosition == NSImageOnly, size.width, size.height, button.window.backingScaleFactor);
     proof_log("status-click");
     sendAction(ProofStatus);
 }
@@ -137,14 +144,18 @@ void proof_install_status_item(ProofAction action) {
     NSApplication *app = NSApplication.sharedApplication;
     applicationAction = action;
     windowObservers = [NSMutableDictionary dictionary];
-    statusItem = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
+    statusItem = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
     statusTarget = [ProofStatusTarget new];
     NSStatusBarButton *button = statusItem.button;
     button.target = statusTarget;
     button.action = @selector(clicked:);
-    button.image = [NSImage imageWithSystemSymbolName:@"arrow.triangle.branch"
-                             accessibilityDescription:@"GHOrchestrator toolkit fixture"];
-    button.image.template = YES;
+    NSURL *iconURL = [NSBundle.mainBundle URLForResource:@"MenuBarIcon" withExtension:@"pdf"];
+    NSImage *icon = iconURL ? [[NSImage alloc] initWithContentsOfURL:iconURL] : nil;
+    NSCAssert(icon != nil, @"The toolkit fixture must bundle the stock menu bar icon");
+    icon.template = YES;
+    button.image = icon;
+    button.imagePosition = NSImageOnly;
+    button.toolTip = @"GHOrchestrator toolkit fixture";
     [button setAccessibilityIdentifier:@"gho-toolkit-fixture-status"];
     [button setAccessibilityLabel:@"GHOrchestrator toolkit fixture"];
     NSWorkspace *workspace = NSWorkspace.sharedWorkspace;

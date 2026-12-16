@@ -358,12 +358,12 @@ impl Render for Dashboard {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = Palette::current();
         let more = cx.entity().downgrade();
-        let root = surface(palette).rounded(px(12.));
-        let root = if palette.flat {
-            root
+        let backplate = if palette.flat {
+            palette.background
         } else {
-            root.bg(gpui::transparent_black())
+            palette.background.opacity(0.96)
         };
+        let root = surface(palette).rounded(px(12.)).bg(backplate);
         keyboard(root, &self.focus, cx)
             .child(
                 row()

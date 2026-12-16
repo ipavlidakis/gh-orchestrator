@@ -27,6 +27,7 @@ if [[ "$variant" == swiftui ]]; then
 fi
 cp Fixtures/{Conversation.html,Change.patch,PierreProbe.js,DocumentFocus.js} "$app/Contents/Resources/"
 cp "$repo"/App/Resources/{PRDiff.html,PRDiff.js,PRDiff-LICENSE.txt} "$app/Contents/Resources/"
+cp "$repo/App/Resources/Assets.xcassets/MenuBarIcon.imageset/MenuBarIcon.pdf" "$app/Contents/Resources/"
 if [[ -f NOTICES.md ]]; then
     cp NOTICES.md "$app/Contents/Resources/"
 fi
