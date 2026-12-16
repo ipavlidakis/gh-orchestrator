@@ -1,3 +1,5 @@
+mod review;
+
 use super::wire::*;
 use gh_rust_frontend::{
     dashboard::BackendFailure,
@@ -176,6 +178,7 @@ pub(super) struct FileFocus {
 
 pub(super) struct State {
     pub link: Link,
+    pub writes: super::review::Writes,
     pub section: Section,
     pub summary: Option<Summary>,
     pub activity: List<Activity>,
@@ -223,6 +226,7 @@ impl State {
         let pending = link.anchor.clone();
         let mut state = Self {
             link,
+            writes: super::review::Writes::default(),
             section,
             pending,
             summary: None,

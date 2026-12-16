@@ -283,6 +283,16 @@ impl Viewer {
                     Role::Button,
                 ));
         }
+        if self.state.section != Section::Checks
+            && (self.state.writes.formal.revision.is_some()
+                || (self.state.review_revision().is_some()
+                    && self.state.review_allowed(super::review::Event::Comment)))
+            && self.state.writes.phase().is_none()
+        {
+            actions = actions.child(ui::control("viewer-review", "Review…", p, move |cx| {
+                super::review_flow::open_review(id, cx);
+            }));
+        }
         toolbar.child(sections).child(div().flex_1()).child(actions)
     }
 
@@ -341,6 +351,38 @@ impl Viewer {
         }
         if let Some(error) = &self.state.renderer_error {
             statuses.push(ui::label(error.clone(), 12., p.danger));
+        }
+        if self.state.writes.composer.is_none() {
+            if let Some(message) = &self.state.writes.message {
+                let mut status =
+                    ui::row()
+                        .gap_2()
+                        .child(ui::label(message.clone(), 12., p.secondary));
+                if self.state.writes.phase() == Some(super::review::Phase::Uncertain) {
+                    let id = self.id;
+                    status = status.child(ui::control(
+                        "viewer-review-confirm",
+                        "Check on GitHub…",
+                        p,
+                        move |cx| {
+                            super::review_flow::resume(id, cx);
+                        },
+                    ));
+                }
+                if let Some(url) = self.state.writes.posted_url.clone() {
+                    status = status.child(ui::control(
+                        "viewer-review-posted",
+                        "Open on GitHub",
+                        p,
+                        move |cx| {
+                            open_browser(&url, cx);
+                        },
+                    ));
+                }
+                statuses.push(status);
+            } else if self.state.writes.phase() == Some(super::review::Phase::Sending) {
+                statuses.push(ui::label("Sending to GitHub…", 12., p.secondary));
+            }
         }
         if statuses.is_empty() {
             div()
@@ -977,6 +1019,7 @@ impl gpui::Render for Viewer {
             native::hide_file_footer(self.id);
         }
         self.send_documents(window);
+        native::review_sheet(self.id, &super::review_flow::sheet(&self.state));
         let mut body = ui::column()
             .size_full()
             .gap_0()

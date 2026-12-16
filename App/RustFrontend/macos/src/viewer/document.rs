@@ -144,6 +144,8 @@ pub(super) fn conversation(state: &State, dark: bool) -> Value {
                 extra: json!({
                     "parentID": if first { parent } else { Some(root.id.as_str()) },
                     "threadID": thread.id, "filePath": context, "hasMoreReplies": last && list.paging.next.is_some(),
+                    "canReply": last && state.writes.phase().is_none() && thread.viewer_can_reply == Some(true),
+                    "canResolve": last && state.writes.phase().is_none() && can_resolve(thread),
                     "isThreadEnd": last, "isResolved": thread.is_resolved, "badgeResolved": first && (thread.is_resolved || thread.is_outdated),
                     "childCount": if first { list.rows.len() - 1 } else { 0 }
                 }),
@@ -189,6 +191,9 @@ struct InlineCard<'a> {
     coordinates: String,
     comments: Vec<InlineComment<'a>>,
     has_more: bool,
+    can_reply: bool,
+    can_resolve: bool,
+    is_resolved: bool,
     loading: bool,
     error: Option<&'a str>,
 }
@@ -199,6 +204,14 @@ struct InlineComment<'a> {
     time: String,
     body: &'a str,
     url: &'a str,
+}
+
+fn can_resolve(thread: &super::wire::Thread) -> bool {
+    if thread.is_resolved {
+        thread.viewer_can_unresolve == Some(true)
+    } else {
+        thread.viewer_can_resolve == Some(true)
+    }
 }
 
 fn inline_threads<'a>(
@@ -277,6 +290,9 @@ fn inline_threads<'a>(
                 })
                 .collect(),
             has_more: list.paging.next.is_some(),
+            can_reply: state.writes.phase().is_none() && thread.viewer_can_reply == Some(true),
+            can_resolve: state.writes.phase().is_none() && can_resolve(thread),
+            is_resolved: thread.is_resolved,
             loading: state.loading(&resource),
             error: state.errors.get(&resource).map(String::as_str),
         });
@@ -321,6 +337,7 @@ pub(super) fn files(
         "reset": changes.reset,
         "threads": threads,
         "threadCards": cards,
+        "canComment": state.writes.phase().is_none() && state.review_allowed(super::review::Event::Comment),
         "state": {
             "collapsed": collapsed,
             "selectedPath": state.selected.as_ref().map(|selection| &selection.path),

@@ -216,3 +216,34 @@ fn checks_page_without_an_activity_or_file_read() {
     assert!(state.checks.rows.paging.next.is_none());
     assert!(state.drain().is_empty());
 }
+
+#[test]
+fn a_changed_diff_keeps_the_line_draft_but_rejects_its_old_coordinates() {
+    use crate::viewer::review::{Selection, Side, Target};
+
+    let mut state = open("/files");
+    next_batch(&mut state);
+    next_batch(&mut state);
+    let revision = state.review_revision().unwrap();
+    let selection = Selection {
+        path: "Sources/Branches.swift".into(),
+        start: 2,
+        end: 3,
+        start_side: Side::Right,
+        end_side: Side::Right,
+    };
+    let target = Target::Line {
+        selection,
+        revision,
+    };
+    state.writes.open(target.clone());
+    state.writes.edit_body("Fixture draft".into());
+    assert!(state.can_submit_review_draft());
+    state.refresh();
+    let summary = find(&mut state, &Resource::Summary);
+    let mut value = response(&summary);
+    value["headRefOid"] = json!("d7eaebdb9ec839e6afc56afe438b07cdc41350a5");
+    state.complete(summary, Ok(value));
+    assert_eq!(state.writes.body(&target), "Fixture draft");
+    assert!(state.submit_review_draft().is_none());
+}
