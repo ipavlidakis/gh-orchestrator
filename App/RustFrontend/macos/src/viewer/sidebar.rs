@@ -18,6 +18,7 @@ pub(super) struct Sidebar {
     pub tree: Vec<Node>,
     available_extensions: BTreeSet<String>,
     pub viewed: usize,
+    pub visible_file: Option<String>,
 }
 
 pub(super) enum Node {
@@ -83,11 +84,25 @@ impl Sidebar {
             self.search(String::new());
             self.filter(None);
         }
+        self.reveal_ancestors(path);
+    }
+
+    fn reveal_ancestors(&mut self, path: &str) {
         self.collapsed.retain(|folder| {
             !path
                 .strip_prefix(folder.as_str())
                 .is_some_and(|suffix| suffix.starts_with('/'))
         });
+    }
+
+    pub fn follow_visible(&mut self, path: &str) -> bool {
+        if self.visible_file.as_deref() == Some(path) || !self.paths.iter().any(|file| file == path)
+        {
+            return false;
+        }
+        self.visible_file = Some(path.to_owned());
+        self.reveal_ancestors(path);
+        true
     }
 
     pub fn expanded(&self, chain: &[String]) -> bool {
@@ -135,6 +150,13 @@ impl Sidebar {
         }
         self.paths.clear();
         self.tree = root.project("", &compare, &mut self.paths, files);
+        if self
+            .visible_file
+            .as_ref()
+            .is_some_and(|path| !self.paths.contains(path))
+        {
+            self.visible_file = None;
+        }
     }
 }
 
@@ -295,5 +317,31 @@ mod tests {
             sidebar.paths,
             ["App/Docs/Guide.md", "App/Sources/One.swift"]
         );
+    }
+
+    #[test]
+    fn viewport_follows_a_matching_file_without_resetting_filters_or_other_folders() {
+        let files = [
+            file("Sources/App/Main.swift", false),
+            file("Tests/Unit/Checks.swift", true),
+            file("Docs/Guide.md", false),
+        ];
+        let mut sidebar = Sidebar::default();
+        sidebar.refresh(&files, 1, str::cmp);
+        sidebar.filter(Some("swift"));
+        sidebar.refresh(&files, 1, str::cmp);
+        sidebar.toggle(&["Tests".into(), "Tests/Unit".into()]);
+        sidebar.toggle(&["Sources".into(), "Sources/App".into()]);
+        assert!(sidebar.follow_visible("Tests/Unit/Checks.swift"));
+        assert_eq!(
+            sidebar.visible_file.as_deref(),
+            Some("Tests/Unit/Checks.swift")
+        );
+        assert!(sidebar.expanded(&["Tests/Unit".into()]));
+        assert!(!sidebar.expanded(&["Sources/App".into()]));
+        assert!(!sidebar.follow_visible("Docs/Guide.md"));
+        assert!(!sidebar.follow_visible("Tests/Unit/Checks.swift"));
+        assert_eq!(sidebar.paths.len(), 2);
+        assert_eq!(sidebar.viewed, 1);
     }
 }

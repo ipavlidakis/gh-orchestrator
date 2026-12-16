@@ -186,6 +186,7 @@ private final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMess
     private var inlineReviews: [String: ViewerInlineReview] = [:]
     private var inlineCards: [String: ViewerInlineReviewCard] = [:]
     private var inlineHeights: [String: CGFloat] = [:]
+    private var visibleFile: String?
     private var visibleReviewSlots: [[String: Any]] = []
 
     var channel: String { section == 0 ? "prViewer" : "prDiff" }
@@ -429,6 +430,11 @@ private final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMess
             updateHeaders(value["headers"] as? [[String: Any]] ?? [])
             visibleReviewSlots = value["threads"] as? [[String: Any]] ?? []
             updateInlineReviews(visibleReviewSlots)
+            let path = value["visiblePath"] as? String
+            if visibleFile != path {
+                visibleFile = path
+                if let path { emit(["kind": "visible-file", "path": path]) }
+            }
         case (1, "error"): fail()
         default: break
         }
@@ -683,7 +689,45 @@ func ghViewerRelativeTime(_ seconds: Double, _ output: UnsafeMutablePointer<UInt
     output[bytes.count] = 0
 }
 
+@_cdecl("gh_viewer_thread_title")
+func ghViewerThreadTitle(_ text: UnsafePointer<CChar>, _ output: UnsafeMutablePointer<UInt8>, _ capacity: Int) {
+    let line = String(cString: text)
+    let plain = (try? AttributedString(markdown: line)).map { String($0.characters) } ?? line
+    let bytes = plain.utf8
+    guard bytes.count < capacity else { return }
+    for (index, byte) in bytes.enumerated() { output[index] = byte }
+    output[bytes.count] = 0
+}
+
 #if FRONTEND_RENDER_FIXTURE
+@_cdecl("gh_viewer_fixture_click")
+func ghViewerFixtureClick(_ root: UnsafeMutableRawPointer, _ x: Double, _ y: Double) {
+    MainActor.assumeIsolated {
+        let view = Unmanaged<NSView>.fromOpaque(root).takeUnretainedValue()
+        guard let window = view.window, window.isKeyWindow,
+              x >= 0, y >= 0, x < view.bounds.width, y < view.bounds.height else { return }
+        let location = view.convert(NSPoint(x: x, y: view.isFlipped ? y : view.bounds.height - y), to: nil)
+        for type in [NSEvent.EventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
+            if let event = NSEvent.mouseEvent(
+                with: type, location: location, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            ) {
+                NSApp.postEvent(event, atStart: false)
+            }
+        }
+    }
+}
+
+@_cdecl("gh_viewer_fixture_scroll_end")
+func ghViewerFixtureScrollEnd(_ id: UInt64) {
+    MainActor.assumeIsolated {
+        guard let mount = ViewerMount.mounts[id], mount.visible == 1,
+              let web = mount.documents[1]?.web else { return }
+        web.evaluateJavaScript("const viewport = document.getElementById('diffs'); viewport.scrollTop = viewport.scrollHeight; void 0")
+    }
+}
+
 @_cdecl("gh_viewer_fixture_arm_footer_menu")
 func ghViewerFixtureArmFooterMenu(_ id: UInt64) {
     MainActor.assumeIsolated { ViewerMount.mounts[id]?.fileFooter?.closeFixtureMenu = true }

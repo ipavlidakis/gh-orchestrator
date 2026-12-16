@@ -1,6 +1,7 @@
 mod document;
 #[cfg(feature = "render-fixture")]
 pub(super) mod fixture;
+mod inspector;
 mod native;
 mod sidebar;
 mod state;

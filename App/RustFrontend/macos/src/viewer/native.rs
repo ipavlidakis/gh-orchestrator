@@ -27,6 +27,7 @@ unsafe extern "C" {
     fn gh_viewer_focus_native(view: *mut c_void);
     fn gh_viewer_digest(text: *const c_char, out: *mut u8);
     fn gh_viewer_relative_time(seconds: f64, out: *mut u8, capacity: usize);
+    fn gh_viewer_thread_title(text: *const c_char, out: *mut u8, capacity: usize);
 }
 
 pub(super) fn install(window: &Window, id: u64) {
@@ -119,6 +120,21 @@ pub(super) fn relative_time(seconds: f64) -> String {
         |_| String::new(),
         |text| text.to_string_lossy().into_owned(),
     )
+}
+
+pub(super) fn thread_title(line: &str) -> String {
+    let Ok(input) = CString::new(line) else {
+        return line.to_owned();
+    };
+    let mut buffer = [0; 1024];
+    unsafe { gh_viewer_thread_title(input.as_ptr(), buffer.as_mut_ptr(), buffer.len()) };
+    CStr::from_bytes_until_nul(&buffer)
+        .ok()
+        .filter(|text| !text.is_empty())
+        .map_or_else(
+            || line.to_owned(),
+            |text| text.to_string_lossy().into_owned(),
+        )
 }
 
 unsafe extern "C" fn event(id: u64, section: i32, generation: u64, json: *const c_char) {
@@ -215,6 +231,17 @@ unsafe extern "C" fn event(id: u64, section: i32, generation: u64, json: *const 
                     update(id, cx, |viewer| viewer.state.toggle_file(path));
                 }
             }
+            "visible-file" if section == 1 => {
+                if let Some(path) = value["path"].as_str() {
+                    window
+                        .update(cx, |viewer, _, cx| {
+                            if viewer.follow_visible_file(path) {
+                                cx.notify();
+                            }
+                        })
+                        .ok();
+                }
+            }
             "file-search" if section == -2 => {
                 if let Some(query) = value["query"].as_str() {
                     window
@@ -248,6 +275,22 @@ unsafe extern "C" fn event(id: u64, section: i32, generation: u64, json: *const 
             _ => {}
         }
     });
+}
+
+#[cfg(feature = "render-fixture")]
+pub(super) fn fixture_click(window: &Window, x: f64, y: f64) {
+    unsafe extern "C" {
+        fn gh_viewer_fixture_click(view: *mut c_void, x: f64, y: f64);
+    }
+    unsafe { gh_viewer_fixture_click(platform::view(window), x, y) };
+}
+
+#[cfg(feature = "render-fixture")]
+pub(super) fn fixture_scroll_end(id: u64) {
+    unsafe extern "C" {
+        fn gh_viewer_fixture_scroll_end(id: u64);
+    }
+    unsafe { gh_viewer_fixture_scroll_end(id) };
 }
 
 #[cfg(feature = "render-fixture")]

@@ -50,7 +50,22 @@ pub(crate) fn command(line: &str, cx: &mut App) -> bool {
         });
         return true;
     }
+    if let Some((x, y)) = line
+        .strip_prefix("viewer-click ")
+        .and_then(|point| point.split_once(' '))
+        && let (Ok(x), Ok(y)) = (x.parse::<f64>(), y.parse::<f64>())
+    {
+        with_last(&ids, cx, |id, cx| {
+            if let Some(window) = handle(id, cx) {
+                window
+                    .update(cx, |_, window, _| native::fixture_click(window, x, y))
+                    .ok();
+            }
+        });
+        return true;
+    }
     match line {
+        "viewer-scroll-end" => with_last(&ids, cx, |id, _| native::fixture_scroll_end(id)),
         "viewer-arm-footer-menu" => {
             with_last(&ids, cx, |id, _| native::fixture_arm_footer_menu(id))
         }
@@ -83,7 +98,8 @@ pub(crate) fn command(line: &str, cx: &mut App) -> bool {
                             viewer.state.activity.rows.len(), viewer.state.checks.rows.rows.len(), viewer.state.files.rows.len(),
                             viewer.state.errors, viewer.state.renderer_error);
                         if viewer.state.section == Section::Files {
-                            eprintln!("viewer sidebar paths={:?} viewed={}", viewer.sidebar.paths, viewer.sidebar.viewed);
+                            eprintln!("viewer sidebar visible={:?} matched={} viewed={}",
+                                viewer.sidebar.visible_file, viewer.sidebar.paths.len(), viewer.sidebar.viewed);
                         }
                         native::fixture_report(window);
                     }).ok();
@@ -128,6 +144,27 @@ pub(super) fn submit(id: u64, read: Read, cx: &mut App) {
         read.resource, read.after, read.offset
     );
     let mut response = response(&read);
+    if std::env::var_os("GHO_FRONTEND_VIEWER_SCROLL_FIXTURE").is_some() {
+        match read.resource {
+            Resource::Summary => response["changedFiles"] = json!(73),
+            Resource::Files => {
+                response["changedFiles"] = json!(73);
+                if read.after.is_some()
+                    && let Some(nodes) = response["files"]["nodes"].as_array_mut()
+                {
+                    nodes.extend((1..=70).map(|index| {
+                        file(
+                            &format!("Zoo/Reading/Fixture-{index:02}.swift"),
+                            0,
+                            0,
+                            "VIEWED",
+                        )
+                    }));
+                }
+            }
+            _ => {}
+        }
+    }
     if REVISED.get() {
         match read.resource {
             Resource::Summary | Resource::Files | Resource::Checks => {
@@ -170,7 +207,11 @@ pub(super) fn response(read: &Read) -> Value {
             "bodyHTML":"<p>Keep branch metadata available during reconnect so opening a pull request stays responsive.</p><h3>What changed</h3><ul><li>Cache branch display names with the current head.</li><li>Keep the last successful snapshot during a transient read failure.</li></ul>",
             "headRefName":"cache-branch-metadata","baseRefName":"main","state":"OPEN","isDraft":false,
             "headRefOid":"bf309f3947283f8f6aae0bc44df1df7da863b36a","baseRefOid":"a733d5f569bdd7c4c56f6e1d3832004939162916",
-            "additions":32,"deletions":8,"changedFiles":3,"mergeable":"MERGEABLE","reviewDecision":"REVIEW_REQUIRED"
+            "additions":32,"deletions":8,"changedFiles":3,"mergeable":"MERGEABLE","reviewDecision":"REVIEW_REQUIRED",
+            "reviewRequests":page(vec![
+                json!({"id":"request-1","requestedReviewer":{"login":"fixture-pending"}}),
+                json!({"id":"request-2","requestedReviewer":{"__typename":"Team"}}),
+            ],None)
         }),
         Resource::Activity if first => page(
             vec![

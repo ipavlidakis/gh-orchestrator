@@ -9,7 +9,10 @@ use crate::{
     ui::{self, Palette},
 };
 use gh_rust_frontend::viewer::{Link, Section};
-use gpui::{App, Context, Div, FocusHandle, Role, Window, canvas, div, prelude::*, px};
+use gpui::{
+    App, Context, Div, FocusHandle, Role, ScrollHandle, Stateful, Window, canvas, div, prelude::*,
+    px,
+};
 
 pub(super) struct Viewer {
     pub id: u64,
@@ -23,6 +26,10 @@ pub(super) struct Viewer {
     conversation_sent: Option<(u64, u64, bool)>,
     files_sent: Option<FilesSent>,
     pub sidebar: Sidebar,
+    sidebar_scroll: ScrollHandle,
+    reveal_file: bool,
+    reviews_expanded: bool,
+    threads_expanded: bool,
     show_sidebar: bool,
     show_all_checks: bool,
     style: &'static str,
@@ -57,6 +64,10 @@ impl Viewer {
             conversation_sent: None,
             files_sent: None,
             sidebar: Sidebar::default(),
+            sidebar_scroll: ScrollHandle::new(),
+            reveal_file: false,
+            reviews_expanded: true,
+            threads_expanded: true,
             show_sidebar: true,
             show_all_checks: false,
             style: "unified",
@@ -119,8 +130,18 @@ impl Viewer {
             && let Some(file) = &self.state.selected
         {
             self.sidebar.reveal_link(&file.path);
+            self.reveal_file = true;
+            self.sidebar.visible_file = Some(file.path.clone());
         }
         fallback
+    }
+
+    pub fn follow_visible_file(&mut self, path: &str) -> bool {
+        if self.sidebar.follow_visible(path) {
+            self.reveal_file = true;
+            return true;
+        }
+        false
     }
 
     pub fn shows_file_sidebar(&self) -> bool {
@@ -172,7 +193,10 @@ impl Viewer {
         if self.state.section != Section::Checks {
             toolbar = toolbar.child(ui::toggled(
                 ui::control("viewer-sidebar", "Sidebar", p, move |cx| {
-                    update(id, cx, |view| view.show_sidebar = !view.show_sidebar);
+                    update(id, cx, |view| {
+                        view.show_sidebar = !view.show_sidebar;
+                        view.reveal_file |= view.shows_file_sidebar();
+                    });
                 }),
                 self.show_sidebar,
                 Role::Button,
@@ -329,44 +353,20 @@ impl Viewer {
         let id = self.id;
         let mut content = ui::column().p_4();
         if let Some(summary) = &self.state.summary {
-            content =
-                content
-                    .child(ui::label("Changes", 14., p.secondary))
-                    .child(
-                        ui::row()
-                            .child(ui::label(format!("+{}", summary.additions), 13., p.success))
-                            .child(ui::label(format!("−{}", summary.deletions), 13., p.danger))
-                            .children(summary.changed_files.map(|count| {
-                                ui::label(format!("{count} files"), 13., p.foreground)
-                            })),
-                    )
-                    .child(ui::label("Reviews", 14., p.secondary))
-                    .child(ui::label(
-                        match summary.review_decision.as_deref() {
-                            Some("APPROVED") => "Approved",
-                            Some("CHANGES_REQUESTED") => "Changes requested",
-                            Some("REVIEW_REQUIRED") => "Review required",
-                            _ => "No review decision",
-                        },
-                        13.,
-                        p.foreground,
-                    ));
+            content = content.child(ui::label("Changes", 14., p.secondary)).child(
+                ui::row()
+                    .child(ui::label(format!("+{}", summary.additions), 13., p.success))
+                    .child(ui::label(format!("−{}", summary.deletions), 13., p.danger))
+                    .children(
+                        summary
+                            .changed_files
+                            .map(|count| ui::label(format!("{count} files"), 13., p.foreground)),
+                    ),
+            );
         }
         content = content
-            .child(ui::label("Threads", 14., p.secondary))
-            .child(ui::label(
-                format!(
-                    "{} open",
-                    self.state
-                        .threads
-                        .rows
-                        .iter()
-                        .filter(|thread| !thread.is_resolved && !thread.is_outdated)
-                        .count()
-                ),
-                13.,
-                p.foreground,
-            ))
+            .child(self.reviews_inspector(p))
+            .child(self.threads_inspector(p))
             .child(ui::label("Checks", 14., p.secondary))
             .child(ui::control(
                 "viewer-show-checks",
@@ -406,6 +406,162 @@ impl Viewer {
             .border_color(p.border)
             .overflow_y_scroll()
             .child(content)
+    }
+
+    fn reviews_inspector(&self, p: Palette) -> Div {
+        let id = self.id;
+        let mut group = ui::column().gap_1().child(
+            ui::control("viewer-inspector-reviews", "Reviews", p, move |cx| {
+                update(id, cx, |view| {
+                    view.reviews_expanded = !view.reviews_expanded
+                });
+            })
+            .justify_start()
+            .aria_expanded(self.reviews_expanded),
+        );
+        if !self.reviews_expanded {
+            return group;
+        }
+        let summary = self.state.summary.as_ref();
+        if let Some(decision) = summary.and_then(|summary| summary.review_decision.as_deref()) {
+            let text = match decision {
+                "APPROVED" => "Approved",
+                "CHANGES_REQUESTED" => "Changes requested",
+                "REVIEW_REQUIRED" => "Review required",
+                _ => "No review decision",
+            };
+            group = group.child(ui::label(text, 12., p.secondary));
+        }
+        let requests = summary.and_then(|summary| summary.review_requests.as_ref());
+        let pr = self.state.link.canonical_url(Section::Conversation);
+        for request in requests.into_iter().flat_map(|page| &page.nodes) {
+            let Some(reviewer) = &request.requested_reviewer else {
+                continue;
+            };
+            if reviewer.kind.as_deref() == Some("Team") {
+                let url = pr.clone();
+                group = group.child(
+                    ui::control(
+                        gpui::SharedString::from(format!("viewer-request:{}", request.id)),
+                        "Team review requested",
+                        p,
+                        move |cx| open_browser(&url, cx),
+                    )
+                    .justify_start(),
+                );
+            } else if let Some(login) = &reviewer.login {
+                group = group.child(
+                    ui::row()
+                        .gap_2()
+                        .justify_between()
+                        .child(ui::label(login.clone(), 13., p.foreground).truncate())
+                        .child(ui::label("Requested", 12., p.secondary)),
+                );
+            }
+        }
+        if requests.is_some_and(|page| page.page_info.has_next_page) {
+            group = group.child(ui::control(
+                "viewer-more-reviewers",
+                "More reviewers on GitHub",
+                p,
+                move |cx| open_browser(&pr, cx),
+            ));
+        }
+        let reviews = super::inspector::latest_reviews(&self.state.activity.rows, requests);
+        if reviews.is_empty() && requests.is_none_or(|page| page.nodes.is_empty()) {
+            group = group.child(ui::label("No loaded reviews", 12., p.secondary));
+        }
+        for review in reviews {
+            let author = review
+                .author
+                .as_ref()
+                .map_or("Deleted user", |actor| actor.login.as_str());
+            let (status, color) = match review.state.as_deref() {
+                Some("APPROVED") => ("Approved", p.success),
+                Some("CHANGES_REQUESTED") => ("Changes requested", p.danger),
+                Some("DISMISSED") => ("Dismissed", p.secondary),
+                _ => ("Reviewed", p.secondary),
+            };
+            let target = review.id.clone();
+            group = group.child(
+                ui::control(
+                    gpui::SharedString::from(format!("viewer-inspector-review:{target}")),
+                    author.to_owned(),
+                    p,
+                    move |cx| focus_conversation(id, &target, cx),
+                )
+                .justify_between()
+                .gap_1()
+                .aria_label(format!("Go to {author}'s review. {status}"))
+                .child(ui::label(status, 11., color)),
+            );
+        }
+        group
+    }
+
+    fn threads_inspector(&self, p: Palette) -> Div {
+        let id = self.id;
+        let mut group = ui::column().gap_1().child(
+            ui::control("viewer-inspector-threads", "Threads", p, move |cx| {
+                update(id, cx, |view| {
+                    view.threads_expanded = !view.threads_expanded
+                });
+            })
+            .justify_start()
+            .aria_expanded(self.threads_expanded),
+        );
+        if !self.threads_expanded {
+            return group;
+        }
+        if self.state.threads.rows.is_empty() {
+            return group.child(ui::label("No loaded review threads", 12., p.secondary));
+        }
+        for thread in &self.state.threads.rows {
+            let Some(comment) = self
+                .state
+                .replies
+                .get(&thread.id)
+                .and_then(|list| list.rows.first())
+            else {
+                continue;
+            };
+            let status = if thread.is_outdated {
+                "Outdated"
+            } else if thread.is_resolved {
+                "Resolved"
+            } else {
+                "Open"
+            };
+            let title = comment
+                .body
+                .lines()
+                .next()
+                .filter(|line| !line.trim().is_empty())
+                .unwrap_or(&thread.path);
+            let title = native::thread_title(title);
+            let target = comment.id.clone();
+            group = group.child(
+                ui::control(
+                    gpui::SharedString::from(format!("viewer-inspector-thread:{}", thread.id)),
+                    title,
+                    p,
+                    move |cx| focus_conversation(id, &target, cx),
+                )
+                .flex_col()
+                .items_start()
+                .py_1()
+                .truncate()
+                .aria_label(format!(
+                    "Go to {} thread in {}",
+                    status.to_lowercase(),
+                    thread.path
+                ))
+                .child(
+                    ui::label(format!("{status} · {}", thread.path), 11., p.secondary).truncate(),
+                ),
+            );
+        }
+        group
     }
 
     fn conversation_controls(&self, p: Palette) -> Div {
@@ -555,7 +711,7 @@ impl Viewer {
             .child(div().flex().justify_center().child(content))
     }
 
-    fn file_tree(&self, p: Palette) -> impl IntoElement {
+    fn file_tree(&mut self, p: Palette) -> impl IntoElement {
         let id = self.id;
         let mut sidebar = ui::column().p_3().gap_1().child(ui::label(
             format!(
@@ -567,7 +723,27 @@ impl Viewer {
             13.,
             p.secondary,
         ));
-        sidebar = self.tree_rows(sidebar, &self.sidebar.tree, 0, p);
+        let visible = self
+            .sidebar
+            .visible_file
+            .as_deref()
+            .or_else(|| self.state.selected.as_ref().map(|file| file.path.as_str()));
+        let mut rows = Vec::new();
+        let mut visible_index = None;
+        self.tree_rows(
+            &mut rows,
+            &self.sidebar.tree,
+            0,
+            p,
+            visible,
+            &mut visible_index,
+        );
+        sidebar = sidebar.children(rows);
+        if std::mem::take(&mut self.reveal_file)
+            && let Some(index) = visible_index
+        {
+            self.sidebar_scroll.scroll_to_item(index + 1);
+        }
         if self.sidebar.paths.is_empty() && !self.state.files.rows.is_empty() {
             sidebar = sidebar.child(ui::label("No matching files", 12., p.secondary));
         }
@@ -610,12 +786,12 @@ impl Viewer {
             .border_r_1()
             .border_color(p.border)
             .child(
-                div()
+                sidebar
                     .id(("viewer-file-tree", self.sidebar.epoch()))
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .child(sidebar),
+                    .track_scroll(&self.sidebar_scroll),
             )
             .child(
                 div()
@@ -638,7 +814,15 @@ impl Viewer {
             )
     }
 
-    fn tree_rows(&self, mut list: Div, nodes: &[Node], depth: usize, p: Palette) -> Div {
+    fn tree_rows(
+        &self,
+        rows: &mut Vec<Stateful<Div>>,
+        nodes: &[Node],
+        depth: usize,
+        p: Palette,
+        visible: Option<&str>,
+        visible_index: &mut Option<usize>,
+    ) {
         let id = self.id;
         let row_palette = Palette {
             border: p.foreground.opacity(0.),
@@ -655,7 +839,7 @@ impl Viewer {
                     let title = format!("{}  {name}", if expanded { "⌄" } else { "›" });
                     let key = gpui::SharedString::from(format!("viewer-folder:{}", chain[0]));
                     let target = chain.clone();
-                    list = list.child(
+                    rows.push(
                         ui::control(key, title, row_palette, move |cx| {
                             update(id, cx, |view| view.sidebar.toggle(&target));
                         })
@@ -667,7 +851,7 @@ impl Viewer {
                         .truncate(),
                     );
                     if expanded {
-                        list = self.tree_rows(list, children, depth + 1, p);
+                        self.tree_rows(rows, children, depth + 1, p, visible, visible_index);
                     }
                     continue;
                 }
@@ -677,14 +861,16 @@ impl Viewer {
             let viewed = row.viewer_viewed_state == "VIEWED";
             let name = path.rsplit('/').next().unwrap_or(&path);
             let name = gpui::SharedString::from(name.to_owned());
-            let selected = self
-                .state
-                .selected
-                .as_ref()
-                .is_some_and(|file| file.path == path);
+            let selected = visible == Some(path.as_str());
+            if selected {
+                *visible_index = Some(rows.len());
+            }
             let key = gpui::SharedString::from(format!("viewer-file:{path}"));
             let mut button = ui::control(key, name, row_palette, move |cx| {
-                update(id, cx, |view| view.state.focus_file(path.clone()));
+                update(id, cx, |view| {
+                    view.follow_visible_file(&path);
+                    view.state.focus_file(path.clone());
+                });
             })
             .aria_selected(selected)
             .aria_value(if viewed { "Viewed" } else { "Unviewed" })
@@ -697,9 +883,8 @@ impl Viewer {
             if selected {
                 button = button.bg(p.accent.opacity(0.13));
             }
-            list = list.child(button);
+            rows.push(button);
         }
-        list
     }
 
     fn send_documents(&mut self, window: &Window) {
@@ -708,6 +893,7 @@ impl Viewer {
         {
             native::retire_file_document(self.id, sent.stamp.0);
             self.files_sent = None;
+            self.sidebar.visible_file = None;
         }
         let (dark, _) = platform::appearance();
         match self.state.section {
@@ -830,4 +1016,11 @@ impl gpui::Render for Viewer {
                 window.focus_prev(cx);
             }))
     }
+}
+
+fn focus_conversation(id: u64, target: &str, cx: &mut App) {
+    update(id, cx, |view| {
+        view.state.comment_focus = Some(target.to_owned());
+        view.state.comment_navigation += 1;
+    });
 }

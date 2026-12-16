@@ -70,7 +70,7 @@ Use the direct PR window's `ViewerScope` and authority with the existing signed 
 
 Mount the common presenter in `Viewer::checks_panel`. The viewer supplies `CheckSlot` with head OID, scope-issued `ActionsReference`, check rows and paging. The owning state exposes `Resource::Checks` loading and retry errors. For supported GitHub Actions checks, use `BackendXPCRead.actionsFeature(.details(.viewer(reference), target: ActionsCheckTarget))` on that window's scope and fence results by head, reference and window. The dashboard has its own Actions origin. Preserve exact provider URLs, loaded-row disclosure and independent server paging. #187 owns this panel and its details adapter. Coordinate shared `viewer/view.rs` and `backend.rs` edits with #186.
 
-The read-only viewer's Conversation inspector currently shows aggregate review and thread summaries. The Swift inspector also has individual reviewer and thread rows. The Rust Files tree keeps explicit file selection and disclosure. The Swift tree also follows the visible file as the reader scrolls. These presentation differences are separate from writes and shared failed-check summaries.
+The Conversation inspector lists pending reviewers, the latest loaded review per author, and each loaded thread. Selecting a review or thread focuses its existing Conversation document row. The Files sidebar follows the first visible file in the diff and opens its ancestors. Reading position is separate from explicit file selection, so scroll tracking issues no reads and does not change the active route or diff disclosure.
 
 ## Live notification settings handoff for #188
 

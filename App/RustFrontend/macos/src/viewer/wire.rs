@@ -59,6 +59,21 @@ pub(super) struct Summary {
     pub changed_files: Option<u32>,
     pub mergeable: String,
     pub review_decision: Option<String>,
+    pub review_requests: Option<Page<ReviewRequest>>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ReviewRequest {
+    pub id: String,
+    pub requested_reviewer: Option<RequestedReviewer>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub(super) struct RequestedReviewer {
+    pub login: Option<String>,
+    #[serde(rename = "__typename")]
+    pub kind: Option<String>,
 }
 
 impl Summary {
