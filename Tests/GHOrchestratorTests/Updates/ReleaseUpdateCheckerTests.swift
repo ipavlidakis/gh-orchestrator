@@ -293,7 +293,8 @@ final class ReleaseUpdateCheckerTests: XCTestCase {
         XCTAssertEqual(model.state, .failed(message))
         let authenticated = GitHubClient(
             transport: transport, credentialSource: SignedInCredentials(),
-            apiBaseURL: URL(string: "https://api.example.test")!, now: { now }, readPolicy: .standard
+            apiBaseURL: URL(string: "https://api.example.test")!,
+            graphQLURL: URL(string: "https://api.example.test/graphql")!, now: { now }, readPolicy: .standard
         )
         let account = try await authenticated.authenticatedUser()
         XCTAssertEqual(account.login, "fixture-user")
