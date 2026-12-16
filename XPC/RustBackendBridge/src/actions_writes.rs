@@ -67,7 +67,7 @@ pub(super) struct Submission {
 }
 
 impl Submission {
-    pub fn decode(scope: Scope, code: u32, bytes: &[u8]) -> Option<Self> {
+    pub fn decode(scope: Scope, code: u32, bytes: &[u8], github: bool) -> Option<Self> {
         if bytes.len() > MAX_INPUT {
             return None;
         }
@@ -96,9 +96,7 @@ impl Submission {
         };
         (input.0.is_empty()
             && command != 0
-            && address.owner == "fixture"
-            && address.repository == "project"
-            && address.number == 1)
+            && (github || (address.owner == "fixture" && address.repository == "project" && address.number == 1)))
             .then_some(Self {
                 generation,
                 command,
@@ -179,8 +177,7 @@ pub(super) struct Driver {
 }
 
 impl Driver {
-    pub fn new(port: u16) -> Self {
-        let origin = Origin::new("http", "127.0.0.1", Some(port));
+    pub fn new(origin: Origin) -> Self {
         Self {
             writes: ActionsWrites::default(),
             selections: VecDeque::new(),
@@ -724,26 +721,26 @@ impl Bridge {
             self.forget_actions_writes(|old| old == generation);
             return OK;
         }
-        let Some(submission) = Submission::decode(scope, command.code, bytes) else {
+        let Some(submission) = Submission::decode(scope, command.code, bytes, self.origin.scheme() == "https") else {
             return INVALID;
         };
         if command.token == 0 {
             return INVALID;
         }
         let generation = submission.generation;
-        let viewer = self
-            .viewer
-            .as_mut()
-            .filter(|bound| bound.scope == scope)
-            .and_then(|bound| {
-                bound.checks_authority(generation, &self.dashboard, &self.coordinator)
-            });
+        let viewer = crate::viewer::ActionsAuthority {
+            viewers: &self.viewers,
+            physical: scope,
+            dashboard: DashboardScope {
+                catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
+                generation,
+            },
+            current_scope: self.coordinator.scope(gh_rust_github_core::reads::Partition::Authenticated),
+        };
         let authority = scopes(
-            &self.dashboard,
+            crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
             generation,
-            viewer
-                .as_ref()
-                .map(|viewer| viewer as &dyn ViewerActionsAuthority),
+            Some(&viewer),
         );
         let output = self.actions_writes.as_mut().unwrap().submit(
             command.token,
@@ -768,19 +765,19 @@ impl Bridge {
         let Some((_, generation)) = writes.direct_owner(scope, command.token) else {
             return STALE;
         };
-        let viewer = self
-            .viewer
-            .as_mut()
-            .filter(|bound| bound.scope == scope)
-            .and_then(|bound| {
-                bound.checks_authority(generation, &self.dashboard, &self.coordinator)
-            });
+        let viewer = crate::viewer::ActionsAuthority {
+            viewers: &self.viewers,
+            physical: scope,
+            dashboard: DashboardScope {
+                catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
+                generation,
+            },
+            current_scope: self.coordinator.scope(gh_rust_github_core::reads::Partition::Authenticated),
+        };
         let authority = scopes(
-            &self.dashboard,
+            crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
             generation,
-            viewer
-                .as_ref()
-                .map(|viewer| viewer as &dyn ViewerActionsAuthority),
+            Some(&viewer),
         );
         match writes.mark_post_started(scope, command.token, &self.coordinator, authority) {
             Ok(()) => OK,
@@ -803,19 +800,19 @@ impl Bridge {
         let Some((token, generation)) = writes.direct_owner(scope, command.token) else {
             return STALE;
         };
-        let viewer = self
-            .viewer
-            .as_mut()
-            .filter(|bound| bound.scope == scope)
-            .and_then(|bound| {
-                bound.checks_authority(generation, &self.dashboard, &self.coordinator)
-            });
+        let viewer = crate::viewer::ActionsAuthority {
+            viewers: &self.viewers,
+            physical: scope,
+            dashboard: DashboardScope {
+                catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
+                generation,
+            },
+            current_scope: self.coordinator.scope(gh_rust_github_core::reads::Partition::Authenticated),
+        };
         let authority = scopes(
-            &self.dashboard,
+            crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
             generation,
-            viewer
-                .as_ref()
-                .map(|viewer| viewer as &dyn ViewerActionsAuthority),
+            Some(&viewer),
         );
         let reply = DirectReply {
             code: command.code,
@@ -847,19 +844,19 @@ impl Bridge {
         let Some((token, scope, generation)) = writes.read_owner(completion) else {
             return;
         };
-        let viewer = self
-            .viewer
-            .as_mut()
-            .filter(|bound| bound.scope == scope)
-            .and_then(|bound| {
-                bound.checks_authority(generation, &self.dashboard, &self.coordinator)
-            });
+        let viewer = crate::viewer::ActionsAuthority {
+            viewers: &self.viewers,
+            physical: scope,
+            dashboard: DashboardScope {
+                catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
+                generation,
+            },
+            current_scope: self.coordinator.scope(gh_rust_github_core::reads::Partition::Authenticated),
+        };
         let authority = scopes(
-            &self.dashboard,
+            crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
             generation,
-            viewer
-                .as_ref()
-                .map(|viewer| viewer as &dyn ViewerActionsAuthority),
+            Some(&viewer),
         );
         let bytes = completion.result.as_deref().map_err(Clone::clone);
         if let Some(output) = writes.receive_read(
@@ -892,23 +889,19 @@ impl Bridge {
                 match self.coordinator.subscribe(read_scope, request) {
                     Ok(subscription) => writes.bind_read(token, subscription),
                     Err(error) => {
-                        let viewer = self
-                            .viewer
-                            .as_mut()
-                            .filter(|bound| bound.scope == scope)
-                            .and_then(|bound| {
-                                bound.checks_authority(
-                                    generation,
-                                    &self.dashboard,
-                                    &self.coordinator,
-                                )
-                            });
+                        let viewer = crate::viewer::ActionsAuthority {
+                            viewers: &self.viewers,
+                            physical: scope,
+                            dashboard: DashboardScope {
+                                catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
+                                generation,
+                            },
+                            current_scope: self.coordinator.scope(gh_rust_github_core::reads::Partition::Authenticated),
+                        };
                         let authority = scopes(
-                            &self.dashboard,
+                            crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
                             generation,
-                            viewer
-                                .as_ref()
-                                .map(|viewer| viewer as &dyn ViewerActionsAuthority),
+                            Some(&viewer),
                         );
                         if let Some(output) = writes.receive_read(
                             token,

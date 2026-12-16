@@ -4,7 +4,7 @@ use super::{Bridge, Command, FULL, INVALID, MAX_PENDING, Mode, OK, STALE, Scope}
 use gh_rust_github_core::dashboard::DashboardGeneration;
 use gh_rust_github_core::dashboard_details::attempts::{
     ActionsOrigin, ActionsRead, ActionsReadError, ActionsReadId, ActionsReadResult, ActionsReads,
-    ActionsScopes, ActionsTarget, ViewerActionsAuthority,
+    ActionsScopes, ActionsTarget,
 };
 use gh_rust_github_core::dashboard_details::{
     DashboardScope, DetailEndpoints, DetailError, DetailFields, DetailUrlParts,
@@ -15,6 +15,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub(super) const SUBMIT: u32 = 15;
+const VIEWER_TARGET_OFFSET: u32 = 3;
 const UNSUPPORTED: u32 = 18;
 const HTTP_STATUS: u32 = 19;
 const CHANGED_HEAD: u32 = 20;
@@ -29,11 +30,11 @@ struct Work {
     generation: DashboardGeneration,
     scope: Scope,
     token: u64,
+    viewer: bool,
 }
 
 impl Runtime {
-    pub(super) fn new(port: u16) -> Self {
-        let origin = Origin::new("http", "127.0.0.1", Some(port));
+    pub(super) fn new(origin: Origin) -> Self {
         Self {
             reads: ActionsReads::new(DetailEndpoints {
                 rest_origin: origin.clone(),
@@ -60,6 +61,10 @@ impl Runtime {
     pub(super) fn owns_token(&self, token: u64) -> bool {
         self.work.as_ref().is_some_and(|work| work.token == token)
     }
+
+    pub(super) fn uses_viewer(&self) -> bool {
+        self.work.as_ref().is_some_and(|work| work.viewer)
+    }
 }
 
 impl Bridge {
@@ -85,13 +90,20 @@ impl Bridge {
         let Some(generation) = input.generation(scope.credential().session) else {
             return INVALID;
         };
-        let origin = if self.mode == Some(Mode::ViewerActions) {
+        let viewer_origin = self.mode == Some(Mode::ViewerActions)
+            || self.mode == Some(Mode::Integrated) && command.code >= VIEWER_TARGET_OFFSET;
+        let target_code = if self.mode == Some(Mode::Integrated) && viewer_origin {
+            command.code - VIEWER_TARGET_OFFSET
+        } else {
+            command.code
+        };
+        let origin = if viewer_origin {
             input.viewer_reference().map(ActionsOrigin::Viewer)
         } else {
             input.reference().map(ActionsOrigin::Dashboard)
         };
         let Some(origin) = origin else { return INVALID };
-        let target = match command.code {
+        let target = match target_code {
             0 => input.id().map(ActionsTarget::Run),
             1 => input.id().map(|id| ActionsTarget::Job { id, run_id: None }),
             2 => input
@@ -107,24 +119,24 @@ impl Bridge {
             return INVALID;
         };
         let address = origin.address();
-        if address.owner != "fixture" || address.repository != "project" || address.number != 1 {
+        if self.origin.scheme() != "https" && (address.owner != "fixture" || address.repository != "project" || address.number != 1) {
             return INVALID;
         }
-        let viewer = self
-            .viewer
-            .as_mut()
-            .filter(|bound| bound.scope == scope)
-            .and_then(|bound| {
-                bound.checks_authority(generation, &self.dashboard, &self.coordinator)
-            });
-        let authorities = ActionsScopes {
+        let viewer = crate::viewer::ActionsAuthority {
+            viewers: &self.viewers,
+            physical: scope,
             dashboard: DashboardScope {
-                catalog: &self.dashboard,
+                catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
                 generation,
             },
-            viewer: viewer
-                .as_ref()
-                .map(|viewer| viewer as &dyn ViewerActionsAuthority),
+            current_scope: self.coordinator.scope(gh_rust_github_core::reads::Partition::Authenticated),
+        };
+        let authorities = ActionsScopes {
+            dashboard: DashboardScope {
+                catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
+                generation,
+            },
+            viewer: Some(&viewer),
         };
         self.state.entered += 1;
         match actions.reads.start(
@@ -139,6 +151,7 @@ impl Bridge {
                     generation,
                     scope,
                     token: command.token,
+                    viewer: viewer_origin,
                 })
             }
             Err(error) => self.actions_error(scope, command.token, error, command, false),
@@ -165,21 +178,21 @@ impl Bridge {
             return;
         };
         let Some(work) = &actions.work else { return };
-        let viewer = self
-            .viewer
-            .as_mut()
-            .filter(|bound| bound.scope == work.scope)
-            .and_then(|bound| {
-                bound.checks_authority(work.generation, &self.dashboard, &self.coordinator)
-            });
-        let authorities = ActionsScopes {
+        let viewer = crate::viewer::ActionsAuthority {
+            viewers: &self.viewers,
+            physical: work.scope,
             dashboard: DashboardScope {
-                catalog: &self.dashboard,
+                catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
                 generation: work.generation,
             },
-            viewer: viewer
-                .as_ref()
-                .map(|viewer| viewer as &dyn ViewerActionsAuthority),
+            current_scope: self.coordinator.scope(gh_rust_github_core::reads::Partition::Authenticated),
+        };
+        let authorities = ActionsScopes {
+            dashboard: DashboardScope {
+                catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
+                generation: work.generation,
+            },
+            viewer: Some(&viewer),
         };
         let platform = callbacks.operation(work.token);
         let Some(terminal) =

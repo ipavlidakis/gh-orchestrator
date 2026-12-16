@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import Network
+import Synchronization
 
 @main
 struct LoopbackFixtureServer {
@@ -8,7 +9,21 @@ struct LoopbackFixtureServer {
     private static let maximumHeaderBytes = 16 * 1024
     private static let maximumBodyBytes = 1024 * 1024
     private static let headerSeparator = Data([13, 10, 13, 10])
+    private static let publicReleasePath = "/repos/ipavlidakis/gh-orchestrator/releases/latest"
+    private static let publicRelease = Data(#"{"tag_name":"v999.0.0","html_url":"https://fixture.invalid/releases/v999.0.0","assets":[{"name":"Fixture.dmg","browser_download_url":"https://fixture.invalid/Fixture.dmg","size":8},{"name":"Fixture.dmg.sha256.txt","browser_download_url":"https://fixture.invalid/Fixture.dmg.sha256.txt","size":64}]}"#.utf8)
     private let transport: GitHubRequestBaselineTransport
+    private let publicReleases = PublicReleases()
+
+    private final class PublicReleases: Sendable {
+        private let requestCount = Mutex(0)
+        let reset = Int(Date().timeIntervalSince1970) + 60
+        func next() -> Int {
+            requestCount.withLock { count in
+                count = min(count + 1, 4)
+                return count
+            }
+        }
+    }
 
     static func main() throws {
         let server = LoopbackFixtureServer(transport: try GitHubRequestBaselineTransport())
@@ -69,6 +84,10 @@ struct LoopbackFixtureServer {
     }
 
     private func respond(to request: URLRequest, trace: String, on connection: NWConnection) async {
+        if request.url?.path == Self.publicReleasePath {
+            sendPublicRelease(for: request, trace: trace, on: connection)
+            return
+        }
         guard request.value(forHTTPHeaderField: "Authorization") == Self.authorization else {
             send(.unauthorized, trace: trace, on: connection)
             return
@@ -105,6 +124,31 @@ struct LoopbackFixtureServer {
         }
     }
 
+    private func sendPublicRelease(for request: URLRequest, trace: String, on connection: NWConnection) {
+        guard request.value(forHTTPHeaderField: "Authorization") == nil,
+              request.value(forHTTPHeaderField: "Cookie") == nil else {
+            send(.badRequest, trace: trace, on: connection)
+            return
+        }
+        guard request.httpMethod == "GET", request.url?.query == nil, request.httpBody == nil,
+              let url = request.url else {
+            send(.badRequest, trace: trace, on: connection)
+            return
+        }
+        let count = publicReleases.next()
+        let throttled = count == 4
+        let body = throttled ? Data(#"{"message":"fixture anonymous quota"}"#.utf8) : Self.publicRelease
+        var headers = ["Cache-Control": "no-store", "X-RateLimit-Resource": "core", "X-RateLimit-Limit": "60",
+                       "X-RateLimit-Used": throttled ? "60" : "\(count)", "X-RateLimit-Remaining": throttled ? "0" : "\(60 - count)",
+                       "X-RateLimit-Reset": "\(publicReleases.reset)"]
+        if throttled { headers["Retry-After"] = "60" }
+        let status = throttled ? 429 : 200
+        let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers)
+        Self.response(trace, status: status, bytes: body.count, http: response)
+        send(throttled ? "429 Too Many Requests" : "200 OK", headers: headers.map { "\($0.key): \($0.value)" },
+             body: body, includesBody: true, on: connection)
+    }
+
     private func send(_ status: Status, trace: String, on connection: NWConnection) {
         Self.response(trace, status: status.code, bytes: 0)
         send(status.rawValue, headers: ["Cache-Control: no-store"], includesBody: status != .noContent, on: connection)
@@ -134,7 +178,7 @@ struct LoopbackFixtureServer {
                 shape = digest(payload.query)
                 if payload.variables?.cursor != nil || payload.variables?.after != nil { page = "continuation" }
             }
-        } else if let path, path.hasPrefix("/repos/fixture/project/") || path == "/__fixture/approve-first-pr" {
+        } else if let path, path.hasPrefix("/repos/fixture/project/") || path == "/__fixture/approve-first-pr" || path == publicReleasePath {
             operation = path
             if let url = request?.url {
                 shape = digest(URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedQuery ?? "")

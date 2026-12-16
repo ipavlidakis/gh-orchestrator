@@ -9,6 +9,7 @@ enum {
     GH_BRIDGE_MAX_HEADERS = 32 * 1024,
     GH_BRIDGE_MAX_PENDING = 16,
     GH_BRIDGE_MAX_DASHBOARD_INPUT = 4096,
+    GH_BRIDGE_MAX_SCHEDULER_INPUT = 64 * 1024,
     GH_BRIDGE_MAX_SETTINGS_INPUT = 4096,
     GH_BRIDGE_MAX_SETTINGS_ATTEMPTS = 32,
 
@@ -88,6 +89,7 @@ enum {
     GH_BRIDGE_VIEWER_LIFECYCLE_STATUS = 10,
     GH_BRIDGE_VIEWER_FILE_VIEWED = 11,
     GH_BRIDGE_VIEWER_COMMENT = 12,
+    GH_BRIDGE_VIEWER_BIND_ADDRESS = 13,
 
     GH_BRIDGE_MODE_USER = 0,
     GH_BRIDGE_MODE_DASHBOARD = 1,
@@ -96,11 +98,13 @@ enum {
     GH_BRIDGE_MODE_VIEWER_ACTIONS = 4,
     GH_BRIDGE_MODE_VIEWER_CONVERSATION = 5,
     GH_BRIDGE_MODE_SCHEDULER = 6,
+    GH_BRIDGE_MODE_INTEGRATED_FIXTURE = 7,
     GH_BRIDGE_ACTIONS_LOG_FIXTURE_FLAG = 256,
     GH_BRIDGE_DASHBOARD_DETAILS_FIXTURE_FLAG = 512,
     GH_BRIDGE_VIEWER_FRESH_READS_FIXTURE_FLAG = 1024,
     GH_BRIDGE_ACTIONS_WRITES_FIXTURE_FLAG = 16384,
     GH_BRIDGE_VIEWER_WRITES_FIXTURE_FLAG = 32768,
+    GH_BRIDGE_GITHUB_API_FLAG = 65536,
     GH_BRIDGE_MAX_DASHBOARD_DETAILS_ATTEMPTS = 16,
 
     GH_BRIDGE_START = 1,
@@ -201,7 +205,9 @@ typedef struct GHBridge GHBridge;
 // Command and event tokens are separate namespaces. START payload is the
 // Rust-planned target followed by the validator value (GET) or the exact
 // request body (GraphQL POST). 'value' is target length. INSTALL's token is
-// the launch mode. Dashboard command and snapshot framing is in README.md.
+// the launch mode and flags. INSTALL's code is the loopback port, or zero
+// with GH_BRIDGE_GITHUB_API_FLAG and the full integrated capability set.
+// Dashboard command and snapshot framing is in README.md.
 // TERMINAL 'value' is the Unix-millisecond throttle deadline when applicable.
 // A SMALL read leaves the head event available and reports the required count.
 // OK from SUBMIT reserves exactly one terminal event. Fatal status poisons the
@@ -283,6 +289,9 @@ typedef struct {
 // uses refresh_expiry). UINT64_MAX denotes no expiration. Destroy the
 // handle on retirement and discard any completion carrying an old handle ID.
 GHOAuthFixture *gh_oauth_fixture_create(uint32_t version, uint32_t event_size);
+// Copies a public GitHub client identifier and space-separated scope names.
+GHOAuthFixture *gh_oauth_create_configured(uint32_t version, uint32_t event_size,
+                                         GHBridgeBytes client_id, GHBridgeBytes scopes);
 uint32_t gh_oauth_fixture_step(
     GHOAuthFixture *, uint32_t command, uint64_t ticket, uint64_t now_ms, uint32_t status,
     GHBridgeBytes body, GHOAuthEvent *, uint8_t *, uint32_t capacity

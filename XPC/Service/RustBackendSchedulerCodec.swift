@@ -29,22 +29,37 @@ enum RustBackendSchedulerCodec {
         }
         bytes.append(UInt8(subscriptions.count))
         for subscription in subscriptions {
-            try RustBackendDashboardCodec.append(subscription.repository.fullName, to: &bytes)
+            try RustBackendDashboardCodec.append(
+                subscription.repository.fullName, to: &bytes, limit: GH_BRIDGE_MAX_SCHEDULER_INPUT
+            )
             var triggers: UInt8 = 0
             for value in subscription.settings.enabledTriggers {
-                triggers |= 1 << (try trigger(value))
+                triggers |= 1 << trigger(value)
             }
-            bytes.append(triggers)
+            let workflows = subscription.settings.workflowNameFilters
+            let jobsByWorkflow = subscription.settings.workflowJobNameFiltersByWorkflowName
+            if workflows.isEmpty && jobsByWorkflow.isEmpty {
+                bytes.append(triggers)
+            } else {
+                bytes.append(triggers | 0x40)
+                try appendFilters(workflows, to: &bytes)
+                guard let count = UInt8(exactly: jobsByWorkflow.count) else { throw BackendXPCFailure.capacityExceeded }
+                bytes.append(count)
+                for (workflow, jobs) in jobsByWorkflow.sorted(by: { $0.key < $1.key }) {
+                    try appendFilter(workflow, to: &bytes)
+                    try appendFilters(jobs, to: &bytes)
+                }
+            }
         }
         let retired = change.retiredNotificationScopes.sorted {
             ($0.repositoryID, $0.trigger.rawValue) < ($1.repositoryID, $1.trigger.rawValue)
         }
         bytes.append(UInt8(retired.count))
         for scope in retired {
-            try RustBackendDashboardCodec.append(scope.repositoryID, to: &bytes)
-            bytes.append(try trigger(scope.trigger))
+            try RustBackendDashboardCodec.append(scope.repositoryID, to: &bytes, limit: GH_BRIDGE_MAX_SCHEDULER_INPUT)
+            bytes.append(trigger(scope.trigger))
         }
-        guard bytes.count <= 4096 else { throw BackendXPCFailure.capacityExceeded }
+        guard bytes.count <= GH_BRIDGE_MAX_SCHEDULER_INPUT else { throw BackendXPCFailure.capacityExceeded }
         return bytes
     }
 
@@ -57,10 +72,12 @@ enum RustBackendSchedulerCodec {
 
     static func dashboard(
         _ bytes: Data, incarnation: UUID, generation: BackendXPCGeneration, category: BackendXPCDashboardCategory,
-        milliseconds: UInt64
-    ) throws -> BackendXPCEvent {
+        milliseconds: UInt64, after: BackendXPCCursor?
+    ) throws -> (BackendXPCCursor, BackendXPCDelivery) {
         var input = Input(bytes)
         let revision = try input.integer(UInt64.self)
+        let current = BackendXPCCursor(incarnation: incarnation, generation: generation, scope: .dashboard(category), revision: revision)
+        if after == current { return (current, .events([])) }
         let status = try input.byte()
         let failure = status == 2 ? try input.integer(UInt16.self) : nil
         let throttle: BackendXPCThrottle?
@@ -89,14 +106,11 @@ enum RustBackendSchedulerCodec {
             snapshot = .throttled(lastGood: listing.rows, throttle: throttle)
         default: throw BackendXPCFailure.invalidMessage
         }
-        return .init(
-            cursor: .init(incarnation: incarnation, generation: generation, scope: .dashboard(category), revision: revision),
-            update: .snapshot(.dashboard(snapshot))
-        )
+        return (current, .snapshot(.init(cursor: current, update: .snapshot(.dashboard(snapshot)))))
     }
 
-    static func after(_ after: BackendXPCCursor?) -> Data {
-        guard let after, after.scope == .notifications else { return Data() }
+    static func after(_ after: BackendXPCCursor?, in scope: BackendXPCScope = .notifications) -> Data {
+        guard let after, after.scope == scope else { return Data() }
         var bytes = Data()
         RustBackendDashboardCodec.append(after.incarnation, to: &bytes)
         RustBackendDashboardCodec.append(after.generation.account, to: &bytes)
@@ -128,9 +142,14 @@ enum RustBackendSchedulerCodec {
         let unix = try input.integer(UInt64.self)
         let kind: BackendXPCNotification.Kind
         let trigger: RepositoryNotificationTrigger
-        switch try input.byte() {
+        let code = try input.byte()
+        switch code {
         case 0: (kind, trigger) = (.approved, .approval)
         case 1: (kind, trigger) = (.changesRequested, .changesRequested)
+        case 2: (kind, trigger) = (.pullRequestCreated, .pullRequestCreated)
+        case 3: (kind, trigger) = (.unresolvedReviewComment, .newUnresolvedReviewComment)
+        case 4: (kind, trigger) = (.workflowRunCompleted, .workflowRunCompleted)
+        case 5: (kind, trigger) = (.workflowJobCompleted, .workflowJobCompleted)
         default: throw BackendXPCFailure.invalidMessage
         }
         let parts = try input.text().split(separator: "/", omittingEmptySubsequences: false)
@@ -142,9 +161,34 @@ enum RustBackendSchedulerCodec {
         }
         let author = try input.flag() ? input.text() : nil
         let repository = ObservedRepository(owner: String(parts[0]), name: String(parts[1]))
+        var comment: (author: String, body: String, file: String)?
+        var workflow: (id: Int, attempt: Int?, name: String, conclusion: String?)?
+        var job: (id: Int, name: String, conclusion: String?)?
+        if code == 3 {
+            let login = try input.text()
+            let length = Int(try input.integer(UInt32.self))
+            guard let body = String(data: try input.take(length), encoding: .utf8) else {
+                throw BackendXPCFailure.invalidMessage
+            }
+            comment = (login, body, try input.text())
+        } else if code == 4 || code == 5 {
+            let id = Int(try input.integer(Int64.self))
+            let attempt = Int(try input.integer(Int64.self))
+            guard id > 0, attempt >= 0 else { throw BackendXPCFailure.invalidMessage }
+            workflow = (id, attempt > 0 ? attempt : nil, try input.text(), try input.flag() ? input.text() : nil)
+            if code == 5 {
+                let id = Int(try input.integer(Int64.self))
+                guard id > 0 else { throw BackendXPCFailure.invalidMessage }
+                job = (id, try input.text(), try input.flag() ? input.text() : nil)
+            }
+        }
         let event = RepositoryNotificationEvent(
             trigger: trigger, repository: repository, pullRequestNumber: Int(number), pullRequestTitle: title,
-            pullRequestURL: url, targetURL: target, authorLogin: author
+            pullRequestURL: url, targetURL: target, authorLogin: author,
+            commentBodyText: comment?.body, commentFilePath: comment?.file, commentAuthorLogin: comment?.author,
+            workflowRunID: workflow?.id, workflowRunAttempt: workflow?.attempt, workflowName: workflow?.name,
+            workflowConclusion: workflow?.conclusion, workflowJobID: job?.id, workflowJobName: job?.name,
+            workflowJobConclusion: job?.conclusion
         )
         let digest = SHA256.hash(data: after(checkpoint))
         let identifier = Data(digest.prefix(16)).withUnsafeBytes { UUID(uuid: $0.loadUnaligned(as: uuid_t.self)) }
@@ -171,11 +215,26 @@ enum RustBackendSchedulerCodec {
         RustBackendDashboardCodec.append(generation.epoch, to: &bytes)
     }
 
-    private static func trigger(_ trigger: RepositoryNotificationTrigger) throws -> UInt8 {
+    private static func appendFilter(_ value: String, to bytes: inout Data) throws {
+        try RustBackendDashboardCodec.append(
+            value.precomposedStringWithCanonicalMapping, to: &bytes, limit: GH_BRIDGE_MAX_SCHEDULER_INPUT
+        )
+    }
+
+    private static func appendFilters(_ values: [String], to bytes: inout Data) throws {
+        guard let count = UInt8(exactly: values.count) else { throw BackendXPCFailure.capacityExceeded }
+        bytes.append(count)
+        for value in values { try appendFilter(value, to: &bytes) }
+    }
+
+    private static func trigger(_ trigger: RepositoryNotificationTrigger) -> UInt8 {
         switch trigger {
         case .approval: 0
         case .changesRequested: 1
-        default: throw BackendXPCFailure.invalidMessage
+        case .pullRequestCreated: 2
+        case .newUnresolvedReviewComment: 3
+        case .workflowRunCompleted: 4
+        case .workflowJobCompleted: 5
         }
     }
 }

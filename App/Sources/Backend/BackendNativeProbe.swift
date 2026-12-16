@@ -8,6 +8,7 @@ import WebKit
 @MainActor
 final class BackendNativeProbe {
     private let mode: BackendLaunchSelection
+    private let rustRuntime: Bool
     private let dashboardEngine: BackendXPCDashboardEngine
     private let endpoint: URL
     private let settingsURL: URL
@@ -36,15 +37,29 @@ final class BackendNativeProbe {
         guard environment["CFFIXED_USER_HOME"] == profile.path,
               FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath() == profile.resolvingSymlinksInPath()
         else { throw Failure.invalidInputs }
+        let engine = environment["GH_BACKEND_PROBE_RUNTIME"] ?? "swift"
+        guard engine == "swift" || engine == "rust" else { throw Failure.invalidInputs }
+        let rustRuntime = engine == "rust"
+        if rustRuntime {
+#if RUST_BACKEND_NATIVE_PROBE
+            guard mode == .xpc, Bundle.main.object(forInfoDictionaryKey: "BackendRustNativeProbe") as? Bool == true,
+                  BackendXPCDashboardEngine.forLaunch(environment: environment) == .swift else {
+                throw Failure.invalidInputs
+            }
+#else
+            throw Failure.invalidInputs
+#endif
+        }
         self.mode = mode
+        self.rustRuntime = rustRuntime
         dashboardEngine = .forLaunch(environment: environment)
         self.endpoint = endpoint
         settingsURL = directory.appendingPathComponent("settings.json")
-        try BackendNativeProbeEvents.open(events, mode: mode.rawValue, endpoint: endpoint)
+        try BackendNativeProbeEvents.open(events, mode: mode.rawValue, endpoint: endpoint, rustRuntime: rustRuntime)
         BackendNativeProbeEvents.emit("actionStart", scenario: "startup")
         BackendNativeProbeEvents.emit("fixtureGuard", fields: [
             "details": [
-                "endpoint": endpoint.absoluteString, "redirects": false, "profilePath": profile.path,
+                "endpoint": endpoint.absoluteString, "redirects": false, "profilePath": profile.path, "runtime": engine,
                 "pollIntervalSeconds": AppSettings.allowedPollingIntervalRange.lowerBound
             ] as [String: any Sendable]
         ])
@@ -62,13 +77,19 @@ final class BackendNativeProbe {
         return AppController(
             settingsStore: store, backendSelection: mode, dashboardEngine: dashboardEngine,
             xpcConnectionFactory: { [weak self] broker in
-                let backend = XPCBackendConnection(peer: XPCPeerIdentity(), broker: broker)
+                let required: Set<BackendXPCCapability> = self?.rustRuntime == true
+                    ? BackendXPCCapability.ordinary.union([.rustIntegratedFixture]) : []
+                let backend = XPCBackendConnection(peer: XPCPeerIdentity(), broker: broker, requiring: required)
                 self?.connection = backend
                 return backend
             },
             applicationIconController: applicationIconController, startAtLoginController: LoginItems(),
-            notificationDelivery: NotificationDelivery(), startsAutomaticUpdateChecks: false,
-            gitHubTransport: BackendNativeProbeHTTPTransport(appEndpoint: endpoint), credentialStore: Credentials(),
+            notificationDelivery: NotificationDelivery(), softwareUpdateInstaller: ProbeUpdateInstaller(),
+            startsAutomaticUpdateChecks: false,
+            gitHubTransport: BackendNativeProbeHTTPTransport(
+                appEndpoint: endpoint,
+                publicReleasePath: "/repos/\(AppMetadata.releaseRepositoryOwner)/\(AppMetadata.releaseRepositoryName)/releases/latest"
+            ), credentialStore: Credentials(),
             gitHubConfiguration: BundleGitHubOAuthConfigurationProvider(
                 environment: ["GH_ORCHESTRATOR_GITHUB_CLIENT_ID": "fixture-oauth-client"]
             ),
@@ -181,6 +202,17 @@ final class BackendNativeProbe {
             BackendNativeProbeEvents.emit("useful", scenario: command, fields: fields)
         case "status":
             fields = try await peerFields()
+        case "updater":
+            await controller.softwareUpdateModel.checkForUpdatesNow()
+            switch controller.softwareUpdateModel.state {
+            case .updateAvailable(let update):
+                fields = ["result": "available", "version": update.version, "asset": update.downloadAsset.name,
+                          "checksum": update.checksumAsset.name]
+            case .failed:
+                fields = ["result": "failed"]
+            default:
+                throw Failure.invalidInputs
+            }
         case "signOut":
             controller.authController.signOut()
             try await wait { controller.authController.state == .signedOut && self.rows(in: controller).isEmpty }
@@ -197,6 +229,12 @@ final class BackendNativeProbe {
 
     private func conversation(_ command: String, controller: AppController, menu: MenuBarPopoverPresenter) async throws {
         if command == "conversation" {
+#if RUST_BACKEND_NATIVE_PROBE
+            if rustRuntime {
+                guard let connection else { throw Failure.missingView }
+                try await connection.probeBindViewer(address: .init(owner: "fixture", repository: "project", number: 1))
+            }
+#endif
             menu.closePopover()
             controller.openURL(URL(string: "https://github.com/fixture/project/pull/1")!)
         } else {
@@ -383,6 +421,10 @@ final class BackendNativeProbe {
         let registrationStatus: StartAtLoginRegistrationStatus = .disabled
         func setStartAtLoginEnabled(_: Bool) throws {}
         func openSystemSettingsLoginItems() {}
+    }
+
+    private struct ProbeUpdateInstaller: SoftwareUpdateInstalling {
+        func install(_ update: SoftwareUpdate) async throws { throw Failure.invalidInputs }
     }
 
     private final class NotificationDelivery: LocalNotificationDelivering {

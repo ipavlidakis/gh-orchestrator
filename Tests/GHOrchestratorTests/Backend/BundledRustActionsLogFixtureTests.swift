@@ -19,7 +19,9 @@ struct BundledRustActionsLogFixtureTests {
         let fixture: BackendXPCCapability = viewer ? .rustViewerActionsFixture : .rustDashboardActionsFixture
         let capability: BackendXPCCapability = .rustActionsLogPreviewFixture
         let required: Set<BackendXPCCapability> = [.actions, .scopedState, fixture, capability]
-        let capabilities = viewer ? required.union([.dashboard, .lifecycle, .pullRequests]) : required
+        let integrated = environment["GH_RUST_ACTIONS_LOG_INTEGRATED"] == "1"
+        let capabilities = integrated ? BackendXPCCapability.ordinary.union([.rustIntegratedFixture])
+            : viewer ? required.union([.dashboard, .lifecycle, .pullRequests]) : required
         await #expect(throws: BackendXPCFailure.unavailable) {
             try await Connection.connect(identity, requiring: [.actions, capability])
         }
@@ -49,6 +51,10 @@ struct BundledRustActionsLogFixtureTests {
             let page = try await checks(first, dashboard)
             reference = try #require(page.actionsReference)
             checksCursor = try page.checks.pageInfo.nextCursor()
+        } else if integrated {
+            let subscription = try await first.configureAndSubscribe(refresh: false, authored: true)
+            dashboard = try await first.reference(subscription)
+            reference = dashboard
         } else {
             let listing = BackendXPCRustDashboardListing(category: .authored, pageSize: 2, repositories: [])
             guard case .rustDashboard(.listing(let snapshot)) = try await first.client.send(

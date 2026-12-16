@@ -99,6 +99,48 @@ fn settings_command_with_headers(
     unsafe { gh_bridge_apply_with_settings(fixture.handle, &command, Some(settings_conversion), std::ptr::null_mut()) }
 }
 
+#[test]
+fn integrated_runtime_wakes_at_the_scheduler_deadline_and_disarms_on_detach() {
+    let scope = Scope { runtime: Id { high: 0, low: 1 }, account: Id { high: 0, low: 2 }, lease: Id { high: 0, low: 3 } };
+    let fixture = Fixture {
+        handle: gh_bridge_create(2, size_of::<Command>() as u32, size_of::<Event>() as u32, scope.runtime),
+        scope,
+    };
+    let send = |tag, token, code, body: &[u8], instant_ms| {
+        let command = Command {
+            scope, tag, token, code, instant_ms, unix_ms: 10_000_000 + instant_ms,
+            headers: Bytes { bytes: std::ptr::null(), count: 0 },
+            body: Bytes { bytes: body.as_ptr(), count: body.len() as u32 },
+        };
+        unsafe { gh_bridge_apply_with_settings(fixture.handle, &command, Some(settings_conversion), std::ptr::null_mut()) }
+    };
+    assert_eq!(send(1, 7, 54321, &[], 100), OK);
+    let mut configuration = Vec::new();
+    for id in [1u128, 2] {
+        configuration.extend(id.to_be_bytes());
+        configuration.extend(1u64.to_be_bytes());
+    }
+    configuration.extend([2, 50]);
+    configuration.extend(15u64.to_be_bytes());
+    configuration.push(1);
+    dashboard::text(&mut configuration, "fixture/project").unwrap();
+    configuration.extend([0, 0]);
+    assert_eq!(send(19, 1, 0, &configuration, 100), OK);
+    let initial = fixture.next().unwrap().0;
+    assert_eq!(initial.tag, 1);
+    assert_eq!(fixture.next().unwrap().0.tag, 3);
+    let page = br#"{"data":{"search":{"issueCount":0,"pageInfo":{"hasNextPage":false},"nodes":[]}}}"#;
+    assert_eq!(send(7, initial.token, 200, page, 101), OK);
+    assert_eq!(fixture.state().wake_ms, 15_100);
+    assert_eq!(send(8, 0, 0, &[], 15_099), OK);
+    assert!(fixture.next().is_none());
+    assert_eq!(send(8, 0, 0, &[], 15_100), OK);
+    assert_eq!(fixture.next().unwrap().0.tag, 1);
+    assert_eq!(fixture.state().wake_ms, 30_100);
+    assert_eq!(send(2, 0, 0, &[], 15_101), OK);
+    assert_eq!(fixture.state().wake_ms, 0);
+}
+
 fn settings_fixture() -> Fixture {
     let id = |low| Id { high: 0, low };
     let scope = Scope { runtime: id(1), account: id(2), lease: id(3) };
@@ -108,6 +150,178 @@ fn settings_fixture() -> Fixture {
     assert_eq!(fixture.send(1, 2, 54321, &[], &[], 0), INVALID);
     assert_eq!(settings_command(&fixture, scope, 1, 2, 54321, &[]), OK);
     fixture
+}
+
+#[test]
+fn github_origin_requires_full_install_and_cannot_switch_across_leases() {
+    let scope = Scope {
+        runtime: Id { high: 0, low: 1 },
+        account: Id { high: 0, low: 2 },
+        lease: Id { high: 0, low: 3 },
+    };
+    let fixture = Fixture {
+        handle: gh_bridge_create(
+            2,
+            size_of::<Command>() as u32,
+            size_of::<Event>() as u32,
+            scope.runtime,
+        ),
+        scope,
+    };
+    let features = actions_writes::INSTALL_FLAG
+        | logs::INSTALL_FLAG
+        | dashboard_details::INSTALL_FLAG
+        | viewer_writes::INSTALL_FLAG
+        | viewer::FRESH_READS_INSTALL_FLAG;
+    let github = 7 | features | GITHUB_API_INSTALL_FLAG;
+    let loopback = 7 | features;
+    for (mode, code) in [
+        (github, 54321),
+        (loopback, 0),
+        (7 | GITHUB_API_INSTALL_FLAG, 0),
+    ] {
+        assert_eq!(
+            settings_command(&fixture, scope, 1, mode, code, &[]),
+            INVALID
+        );
+    }
+    assert_eq!(settings_command(&fixture, scope, 1, github, 0, &[]), OK);
+    let replacement = Scope {
+        lease: Id { high: 0, low: 4 },
+        ..scope
+    };
+    assert_eq!(
+        settings_command(&fixture, replacement, 1, loopback, 54321, &[]),
+        INVALID
+    );
+    assert_eq!(settings_command(&fixture, scope, 5, 1, 0, &[]), OK);
+    let (request, target) = fixture.next().unwrap();
+    assert_eq!(
+        (request.tag, request.code, target.as_slice()),
+        (1, 0, b"/user".as_slice())
+    );
+    assert_eq!(
+        settings_command(&fixture, replacement, 1, github, 0, &[]),
+        OK
+    );
+    assert_eq!(fixture.next().unwrap().0.tag, 2);
+    assert_eq!(fixture.next().unwrap().0.tag, 3);
+    assert!(fixture.next().is_none());
+
+    let loopback_fixture = Fixture {
+        handle: gh_bridge_create(
+            2,
+            size_of::<Command>() as u32,
+            size_of::<Event>() as u32,
+            scope.runtime,
+        ),
+        scope,
+    };
+    assert_eq!(
+        settings_command(&loopback_fixture, scope, 1, loopback, 54321, &[]),
+        OK
+    );
+    assert_eq!(
+        settings_command(&loopback_fixture, replacement, 1, github, 0, &[]),
+        INVALID
+    );
+    assert_eq!(
+        settings_command(&loopback_fixture, replacement, 1, loopback, 54322, &[]),
+        INVALID
+    );
+}
+
+#[test]
+fn github_viewers_open_without_listing_and_cancel_only_their_own_reads() {
+    let id = |low| Id { high: 0, low };
+    let scope = Scope { runtime: id(1), account: id(2), lease: id(3) };
+    let fixture = Fixture {
+        handle: gh_bridge_create(2, size_of::<Command>() as u32, size_of::<Event>() as u32, scope.runtime),
+        scope,
+    };
+    let send = |tag, token, code, body: &[u8]| settings_command(&fixture, scope, tag, token, code, body);
+    let github = 7 | GITHUB_API_INSTALL_FLAG | actions_writes::INSTALL_FLAG | logs::INSTALL_FLAG
+        | dashboard_details::INSTALL_FLAG | viewer_writes::INSTALL_FLAG | viewer::FRESH_READS_INSTALL_FLAG;
+    assert_eq!(send(1, github, 0, &[]), OK);
+
+    let generation = [0; 24];
+    let bind = |number: i64| {
+        let mut bytes = generation.to_vec();
+        bytes.extend_from_slice(b"\x00\x07octocat\x00\x0bexample.app");
+        bytes.extend_from_slice(&number.to_be_bytes());
+        bytes
+    };
+    for (binding, number) in [(1, 41), (2, 42)] {
+        assert_eq!(send(14, binding, 13, &bind(number)), OK);
+        let terminal = fixture.next().unwrap().0;
+        assert_eq!((terminal.tag, terminal.token, terminal.code), (3, binding, 0));
+    }
+    assert!(fixture.next().is_none());
+
+    let checks = |binding: u64| {
+        let mut bytes = binding.to_be_bytes().to_vec();
+        bytes.extend_from_slice(&generation);
+        bytes.push(0);
+        bytes
+    };
+    assert_eq!(send(14, 3, 4, &checks(1)), OK);
+    let (a, a_data) = fixture.next().unwrap();
+    assert_eq!((a.tag, a.code), (1, 3));
+    assert!(String::from_utf8_lossy(&a_data).contains("\"number\":41"));
+    assert_eq!(send(14, 4, 4, &checks(2)), OK);
+    let (b, b_data) = fixture.next().unwrap();
+    assert_eq!((b.tag, b.code), (1, 3));
+    assert!(String::from_utf8_lossy(&b_data).contains("\"number\":42"));
+    assert_ne!(a.token, b.token);
+
+    assert_eq!(send(14, 0, 3, &1_u64.to_be_bytes()), OK);
+    let abort = fixture.next().unwrap().0;
+    let cancelled = fixture.next().unwrap().0;
+    assert_eq!((abort.tag, abort.token), (2, a.token));
+    assert_eq!((cancelled.tag, cancelled.token, cancelled.code), (3, 3, 1));
+    assert_eq!(send(14, 5, 4, &checks(1)), STALE);
+    let page = br#"{"data":{"repository":{"pullRequest":{"headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","commits":{"nodes":[{"commit":{"statusCheckRollup":null}}]}}}}}"#;
+    assert_eq!(send(7, a.token, 200, page), STALE);
+    assert_eq!(send(7, b.token, 200, page), OK);
+    let finished = fixture.next().unwrap().0;
+    assert_eq!((finished.tag, finished.token, finished.code), (3, 4, 0));
+    assert!(fixture.next().is_none());
+
+    let replacement = Scope { account: id(5), lease: id(6), ..scope };
+    assert_eq!(settings_command(&fixture, replacement, 1, github, 0, &[]), OK);
+    assert_eq!(settings_command(&fixture, replacement, 14, 6, 4, &checks(2)), STALE);
+    assert!(fixture.next().is_none());
+}
+
+#[test]
+fn integrated_fixture_routes_interleaved_settings_and_account_reads_on_one_lease() {
+    let id = |low| Id { high: 0, low };
+    let scope = Scope { runtime: id(1), account: id(2), lease: id(3) };
+    let fixture = Fixture {
+        handle: gh_bridge_create(2, size_of::<Command>() as u32, size_of::<Event>() as u32, scope.runtime),
+        scope,
+    };
+    let send = |tag, token, code, body: &[u8]| settings_command(&fixture, scope, tag, token, code, body);
+    assert_eq!(fixture.send(1, 7, 54321, &[], &[], 0), INVALID);
+    assert_eq!(send(1, 7, 54321, &[]), OK);
+    assert_eq!(send(11, 1, 0, &dashboard_listing("fixture/project")), INVALID);
+
+    assert_eq!(send(13, 1, 0, &[1, 0]), OK);
+    let (settings, _) = fixture.next().unwrap();
+    assert_eq!(send(5, 2, 0, &[]), OK);
+    let (user, target) = fixture.next().unwrap();
+    assert_eq!(target, b"/user");
+    assert_eq!(send(6, 1, 0, &[]), OK);
+    let (abort, _) = fixture.next().unwrap();
+    assert_eq!((abort.tag, abort.token), (2, settings.token));
+    let (cancelled, _) = fixture.next().unwrap();
+    assert_eq!((cancelled.tag, cancelled.token, cancelled.code), (3, 1, 1));
+    assert_eq!(send(7, settings.token, 200, b"[]"), STALE);
+    assert_eq!(send(7, user.token, 200, br#"{"login":"fixture"}"#), OK);
+    let (terminal, bytes) = fixture.next().unwrap();
+    assert_eq!((terminal.tag, terminal.token, terminal.code), (3, 2, 0));
+    assert_eq!(bytes, br#"{"login":"fixture"}"#);
+    assert!(fixture.next().is_none());
 }
 
 #[test]
@@ -268,6 +482,44 @@ fn dashboard_http_200_limit_keeps_graphql_deadline_and_resumes_at_eligibility() 
     assert_eq!(fixture.send(11, 4, 0, &[], &body, 6_000), OK);
     assert_eq!(fixture.next().unwrap().0.tag, 1);
     assert_eq!(fixture.state().attempts, 2);
+}
+
+#[test]
+fn dashboard_http_date_defers_until_the_absolute_retry_instant() {
+    let fixture = Fixture::with_mode(1);
+    let listing = dashboard_listing("fixture/project");
+    assert_eq!(fixture.send(11, 1, 0, &[], &listing, 0), OK);
+    let (attempt, _) = fixture.next().unwrap();
+    let headers = b"retry-after:Thu, 01 Jan 1970 02:46:46 GMT\n";
+    assert_eq!(fixture.send(7, attempt.token, 403, headers, b"{}", 250), OK);
+    let throttle = fixture.next().unwrap().0;
+    assert_eq!((throttle.tag, throttle.code, throttle.value), (3, 6, 10_006_000));
+
+    assert_eq!(fixture.send(11, 2, 0, &[], &listing, 5_999), OK);
+    let deferred = fixture.next().unwrap().0;
+    assert_eq!((deferred.tag, deferred.code, deferred.value), (3, 6, 10_006_000));
+    assert_eq!(fixture.state().attempts, 1);
+    assert_eq!(fixture.send(11, 3, 0, &[], &listing, 6_000), OK);
+    assert_eq!(fixture.next().unwrap().0.tag, 1);
+    assert_eq!(fixture.state().attempts, 2);
+}
+
+#[test]
+fn retry_after_dates_preserve_reset_permission_and_malformed_header_precedence() {
+    let now = 1_709_164_800_000;
+    let classify = |status, headers: &[u8], body: &[u8]| {
+        http::response(status, ReadKind::Rest, headers, body, 50, now).unwrap().rate_limit
+    };
+    let later = b"retry-after:Thu, 29 Feb 2024 00:01:00 GMT\nx-ratelimit-remaining:0\nx-ratelimit-reset:1709164890\n";
+    let limit = classify(429, later, b"{}").unwrap();
+    assert_eq!((limit.kind, limit.retry_at), (LimitKind::Primary, Duration::from_millis(90_050)));
+    assert!(classify(403, later, br#"{"message":"Forbidden"}"#).is_none());
+
+    let past = b"retry-after:Wed, 28 Feb 2024 23:59:59 GMT\n";
+    assert_eq!(classify(429, past, b"{}").unwrap().retry_at, Duration::from_millis(50));
+    let malformed = b"retry-after:Thu, 30 Feb 2024 00:01:00 GMT\n";
+    assert!(classify(403, malformed, b"{}").is_none());
+    assert_eq!(classify(429, malformed, b"{}").unwrap().retry_at, Duration::from_millis(60_050));
 }
 
 #[test]

@@ -4,7 +4,8 @@
     "observed-first": "88735bbb4334f2bb8b6751ce48aa99d6f36c8aeab5978b16e8f657cc03f56278",
     "observed-last": "873ed198f06b1ceef316be2bb86a92dc5ee195b0584e804ccd02ebbce2e63d80",
     "dashboard": "298858badde28d49ad6ed33e43b7c4ba67766dba118bf3e143da90aea7078f3c",
-    "notifications": "2c1efa52da024826748340ec91fd4d9d0767da3df53e18669739af0eb8b290a4"
+    "notifications": "2c1efa52da024826748340ec91fd4d9d0767da3df53e18669739af0eb8b290a4",
+    "all-signals": "ff5688c6b62f81934e55904c69ecfb3ed727ffd9179fde96b494300a26aca1f0"
   },
   "scenarios": {
     "authored": [
@@ -43,6 +44,10 @@
       [["dashboard", 3936, "a22c796f732cf4704ffa766be86e9f6b1e952af0ee42eb173785d11d288c4ba3"], ["notifications", 774, "eccaa9a55f4f1cfb4b8b7a19bd1616a1e3c78b68a71b0da565cd5d543c78bf3a"]],
       [["dashboard", 3936, "a22c796f732cf4704ffa766be86e9f6b1e952af0ee42eb173785d11d288c4ba3"], ["notifications", 767, "3a523dbc99240309141fcbb25d7edfcfecfb0b18ab53d04c2b96b838041721f0"]],
       []
+    ],
+    "signals": [
+      [["dashboard", 3936, "a22c796f732cf4704ffa766be86e9f6b1e952af0ee42eb173785d11d288c4ba3"], ["all-signals", 1225, "dcd39af16855a63776bee064b7bc511c6d4af20f4f7c5f4f6c6b194e225b4a8e"], ["workflow-run", 137, "631d3d308884237443da58702bac7469028b0d369a899863734e1cabe31f2d58"], ["workflow-jobs", 239, "3de24519bf281a81a3bd41473b538e3f72e4eebe29ffdf32bfc18e99e736ba9c"]],
+      [["dashboard", 3936, "a22c796f732cf4704ffa766be86e9f6b1e952af0ee42eb173785d11d288c4ba3"], ["all-signals", 1989, "c56a09962a37c87dadaf1784034d526e9226f7dbeb5c5c88c9261ce711c34edf"], ["workflow-run", 140, "1ee7ab16f49076ac72691188ff7940020c8b6e57a2b7d39e5e6f0a2fe8040c52"], ["workflow-jobs", 245, "44846e00cf4197d19fd49a883cf536e15e4a4410eabc16d863ffa5d8c5b9a7e3"]]
     ]
   }
 }

@@ -15,6 +15,7 @@ actor BackendXPCServiceConnection {
     private var transfers = BackendXPCReadTransfers()
 #if RUST_BACKEND_BRIDGE
     private var oauthFixture: RustOAuthFixture?
+    private var oauthRoute: XPCServiceSession.OAuthRoute?
 #endif
 
     init(
@@ -56,26 +57,31 @@ actor BackendXPCServiceConnection {
         }
         let requested = Set(hello.capabilities.compactMap(BackendXPCCapability.init(rawValue:)))
         let fixtures = requested.intersection(BackendXPCCapability.rustFixtures)
-        var enabled = fixtures.isEmpty ? capabilities.intersection(requested).subtracting(BackendXPCCapability.rustFixtures) : []
-        enabled.remove(.rustActionsLogPreviewFixture)
-        enabled.remove(.rustDashboardDetailsFixture)
-        enabled.remove(.rustViewerFreshReadsFixture)
-        enabled.remove(.rustViewerWritesFixture)
-        enabled.remove(.rustActionsWritesFixture)
+        let production = requested.intersection([.rustGitHub, .rustGitHubOAuth])
+        let ordinary = requested.intersection(capabilities).intersection(BackendXPCCapability.ordinary)
+        var enabled = fixtures.isEmpty && production.isEmpty ? ordinary : []
 #if RUST_BACKEND_BRIDGE
-        if fixtures == [.rustOAuthFixture], let session, await state.prepareRustOAuthFixture(id, session: session) {
+#if RUST_BACKEND_RUNTIME
+        if fixtures.isEmpty, chosen == 2, let session {
+            if production == [.rustGitHubOAuth], await state.prepareRustOAuthFixture(id, session: session, production: true) {
+                oauthRoute = .gitHub
+                oauthFixture = RustOAuthFixture(session: session, route: .gitHub)
+                enabled = [.rustGitHubOAuth]
+            } else if production == [.rustGitHub], await state.prepareRustFixture(.rustGitHub) {
+                enabled = ordinary.union([.rustGitHub])
+            }
+        }
+#endif
+        if production.isEmpty, fixtures == [.rustOAuthFixture], let session, await state.prepareRustOAuthFixture(id, session: session) {
+            oauthRoute = .loopback
             oauthFixture = RustOAuthFixture(session: session)
             enabled = [.rustOAuthFixture]
-        } else if fixtures.count == 1, let fixture = fixtures.first, fixture != .rustOAuthFixture,
-                  session != nil, await state.prepareRustFixture(
-                    dashboard: fixture == .rustDashboardFixture, settings: fixture == .rustSettingsFixture,
-                    viewerFiles: fixture == .rustViewerFilesFixture, dashboardActions: fixture == .rustDashboardActionsFixture,
-                    viewerActions: fixture == .rustViewerActionsFixture,
-                    viewerConversation: fixture == .rustViewerConversationFixture,
-                    scheduler: fixture == .rustSchedulerFixture
-                  ) {
+        } else if production.isEmpty, fixtures.count == 1, let fixture = fixtures.first, fixture != .rustOAuthFixture,
+                  fixture != .rustIntegratedFixture || chosen == 2,
+                  session != nil, await state.prepareRustFixture(fixture) {
             enabled = requested.intersection([fixture, .scopedState])
             if fixture == .rustSettingsFixture { enabled.formUnion(requested.intersection([.repositories])) }
+            if fixture == .rustIntegratedFixture { enabled.formUnion(requested.intersection(BackendXPCCapability.ordinary)) }
         }
         if !enabled.isDisjoint(with: [
             .rustDashboardFixture, .rustViewerFilesFixture, .rustDashboardActionsFixture, .rustViewerActionsFixture,
@@ -108,11 +114,12 @@ actor BackendXPCServiceConnection {
         }
 #endif
         guard !closed else { return nil }
-        if fixtures.isEmpty || !enabled.isEmpty {
-            session?.authorizeHandshake(
-                rustFixture: !enabled.isDisjoint(with: BackendXPCCapability.rustFixtures.subtracting([.rustOAuthFixture])),
-                rustOAuthFixture: enabled.contains(.rustOAuthFixture)
-            )
+        if (fixtures.isEmpty && production.isEmpty) || !enabled.isEmpty {
+            let loopback = !enabled.isDisjoint(with: BackendXPCCapability.rustFixtures.subtracting([.rustOAuthFixture]))
+            let transport: XPCSessionMaterial.Transport = enabled.contains(.rustGitHub) ? .rustGitHub : (loopback ? .rustLoopback : .swift)
+            let oauth: XPCServiceSession.OAuthRoute? = if enabled.contains(.rustGitHubOAuth) { .gitHub }
+                else if enabled.contains(.rustOAuthFixture) { .loopback } else { nil }
+            session?.authorizeHandshake(transport: transport, rustOAuth: oauth)
         }
         negotiated = (chosen, enabled, seal)
         return try? BackendXPCCodec.encode(BackendXPCHelloReply(
@@ -121,47 +128,53 @@ actor BackendXPCServiceConnection {
         ))
     }
 
-    var usesRustDashboardFixture: Bool { negotiated?.capabilities.contains(.rustDashboardFixture) == true }
-    var usesRustSettingsFixture: Bool { negotiated?.capabilities.contains(.rustSettingsFixture) == true }
-    var usesRustViewerFilesFixture: Bool { negotiated?.capabilities.contains(.rustViewerFilesFixture) == true }
-    var usesRustDashboardActionsFixture: Bool { negotiated?.capabilities.contains(.rustDashboardActionsFixture) == true }
-    var usesRustSchedulerFixture: Bool { negotiated?.capabilities.contains(.rustSchedulerFixture) == true }
-    var usesRustDashboardDetailsFixture: Bool { negotiated?.capabilities.contains(.rustDashboardDetailsFixture) == true }
-    var usesRustViewerActionsFixture: Bool { negotiated?.capabilities.contains(.rustViewerActionsFixture) == true }
-    var usesRustViewerConversationFixture: Bool { negotiated?.capabilities.contains(.rustViewerConversationFixture) == true }
-    var usesRustViewerFreshReadsFixture: Bool { negotiated?.capabilities.contains(.rustViewerFreshReadsFixture) == true }
-    var usesRustViewerWritesFixture: Bool { negotiated?.capabilities.contains(.rustViewerWritesFixture) == true }
-    var usesRustActionsWritesFixture: Bool { negotiated?.capabilities.contains(.rustActionsWritesFixture) == true }
-    var usesRustActionsLogPreviewFixture: Bool { negotiated?.capabilities.contains(.rustActionsLogPreviewFixture) == true }
+    func installSession(_ installation: XPCSessionMaterial.Installation) async -> Bool {
+        guard !closed, let negotiated, let session else { return false }
+        return await state.install(installation, on: session, connection: id, capabilities: negotiated.capabilities)
+    }
 
     func exchange(_ bytes: Data) async -> Data? {
         guard !closed, let negotiated,
               let request = try? negotiated.seal.decode(BackendXPCRequest.self, from: bytes, as: .request) else { return nil }
+        var viewer: BackendXPCReadTransfers.Viewer? = nil
         var outcome: BackendXPCResult
         if request.version != negotiated.version {
             outcome = .failed(.incompatibleVersion)
         } else if !request.operation.isAvailable(to: negotiated.capabilities) {
             outcome = .failed(.unavailable)
         } else {
+#if RUST_BACKEND_BRIDGE
+            if negotiated.capabilities.contains(.rustGitHub), case .read(.viewer(let operation), _) = request.operation,
+               let binding = await state.currentRustViewer(operation.address, connection: id) {
+                viewer = .init(address: operation.address, binding: binding)
+            }
+#endif
             outcome = await dispatch(request, capabilities: negotiated.capabilities)
+#if RUST_BACKEND_BRIDGE
+            if negotiated.capabilities.contains(.rustGitHub), case .read(.viewer, _) = request.operation, case .read = outcome {
+                let current = if let viewer { await state.currentRustViewer(viewer.address, connection: id) == viewer.binding }
+                    else { false }
+                if !current { outcome = .failed(.expiredReference) }
+            }
+#endif
         }
         guard !closed else { return nil }
         let response = BackendXPCResponse(
             id: request.id, version: negotiated.version, incarnation: state.incarnation, result: outcome
         )
 #if RUST_BACKEND_BRIDGE
-        if negotiated.capabilities.contains(.rustOAuthFixture), let session {
-            return try? session.withCurrentRustOAuthFixture {
+        if let oauthRoute, let session {
+            return try? session.withCurrentRustOAuth(oauthRoute) {
                 encode(response, seal: negotiated.seal, request: request, capabilities: negotiated.capabilities)
             }
         }
 #endif
-        return encode(response, seal: negotiated.seal, request: request, capabilities: negotiated.capabilities)
+        return encode(response, seal: negotiated.seal, request: request, capabilities: negotiated.capabilities, viewer: viewer)
     }
 
     private func dispatch(_ request: BackendXPCRequest, capabilities: Set<BackendXPCCapability>) async -> BackendXPCResult {
 #if RUST_BACKEND_BRIDGE
-        if capabilities.contains(.rustOAuthFixture), let oauthFixture {
+        if let oauthFixture {
             return await oauthFixture.dispatch(request)
         }
 #endif
@@ -171,21 +184,8 @@ actor BackendXPCServiceConnection {
         if case .cancel(let id) = request.operation { transfers.cancel(id) }
         var outcome: BackendXPCResult
 #if RUST_BACKEND_BRIDGE
-        if !capabilities.isDisjoint(with: BackendXPCCapability.rustFixtures.subtracting([.rustOAuthFixture])) {
-            outcome = await state.dispatchRustFixture(
-                request, connection: id, dashboard: capabilities.contains(.rustDashboardFixture),
-                settings: capabilities.contains(.rustSettingsFixture),
-                viewerFiles: capabilities.contains(.rustViewerFilesFixture),
-                dashboardActions: capabilities.contains(.rustDashboardActionsFixture),
-                viewerActions: capabilities.contains(.rustViewerActionsFixture),
-                actionsLogs: capabilities.contains(.rustActionsLogPreviewFixture),
-                viewerConversation: capabilities.contains(.rustViewerConversationFixture),
-                dashboardDetails: capabilities.contains(.rustDashboardDetailsFixture),
-                viewerFreshReads: capabilities.contains(.rustViewerFreshReadsFixture),
-                scheduler: capabilities.contains(.rustSchedulerFixture),
-                actionsWrites: capabilities.contains(.rustActionsWritesFixture),
-                viewerWrites: capabilities.contains(.rustViewerWritesFixture)
-            )
+        if capabilities.contains(.rustGitHub) || !capabilities.isDisjoint(with: BackendXPCCapability.rustFixtures.subtracting([.rustOAuthFixture])) {
+            outcome = await state.dispatchRustFixture(request, connection: id, capabilities: capabilities)
         } else {
             outcome = await state.dispatch(request, connection: id)
         }
@@ -198,6 +198,10 @@ actor BackendXPCServiceConnection {
         }
         switch outcome {
         case .configured(let cursor): transfers.retain(generation: cursor.generation)
+        case .acknowledged:
+            if case .rustViewerFiles(.closeAddress(let address, let viewer, _)) = request.operation {
+                transfers.retire(.init(address: address, binding: viewer))
+            }
         case .failed(.signedOut), .failed(.disconnected): transfers = BackendXPCReadTransfers()
         default: break
         }
@@ -206,7 +210,7 @@ actor BackendXPCServiceConnection {
 
     private func encode(
         _ response: BackendXPCResponse, seal: BackendXPCSeal, request: BackendXPCRequest,
-        capabilities: Set<BackendXPCCapability>
+        capabilities: Set<BackendXPCCapability>, viewer: BackendXPCReadTransfers.Viewer? = nil
     ) -> Data? {
         do {
             if case .read(_, let generation) = response.result, capabilities.contains(.readTransfers) {
@@ -214,7 +218,7 @@ actor BackendXPCServiceConnection {
                 if data.count <= BackendXPCCodec.maximumMessageBytes {
                     return try seal.seal(data, as: .reply)
                 }
-                let transfer = try transfers.begin(data, id: request.id, generation: generation)
+                let transfer = try transfers.begin(data, id: request.id, generation: generation, viewer: viewer)
                 return try seal.encode(BackendXPCResponse(
                     id: request.id, version: response.version, incarnation: state.incarnation, result: .readTransfer(transfer)
                 ), as: .reply)
@@ -234,6 +238,13 @@ actor BackendXPCServiceConnection {
             transfers.cancel(transfer)
             return .failed(failure)
         }
+#if RUST_BACKEND_BRIDGE
+        if let viewer = transfers.viewer(of: transfer),
+           await state.currentRustViewer(viewer.address, connection: id) != viewer.binding {
+            transfers.cancel(transfer)
+            return .failed(.expiredReference)
+        }
+#endif
         let generation = await state.generation
         guard !closed else { return .failed(.disconnected) }
         do {

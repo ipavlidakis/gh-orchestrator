@@ -125,7 +125,22 @@ enum RustBackendActionsWriteCodec {
     enum Direct: UInt32 {
         case access = 0, current = 1, confirmation = 2, mutation = 3
 
-        func request(target: String, payload: Data, port: UInt16) -> URLRequest? {
+        func request(target: String, payload: Data, route: RustBackendHTTPRoute) -> URLRequest? {
+            if route.usesGitHub {
+                let url: URL?
+                switch self {
+                case .access:
+                    url = !payload.isEmpty && target == "/graphql" ? RustBackendHTTPRoute.gitHubURL(target: target) : nil
+                case .current, .confirmation:
+                    url = payload.isEmpty ? RustBackendHTTPRoute.gitHubActionsTarget(target, resource: "runs") : nil
+                case .mutation:
+                    guard payload.isEmpty else { return nil }
+                    url = RustBackendHTTPRoute.gitHubActionsTarget(target, resource: "jobs", suffix: "rerun")
+                        ?? RustBackendHTTPRoute.gitHubActionsTarget(target, resource: "runs", suffix: "rerun-failed-jobs")
+                }
+                guard let url else { return nil }
+                return configure(RustBackendHTTPRoute.request(to: url), payload: payload)
+            }
             let prefix = "/repos/fixture/project/actions/"
             switch self {
             case .access:
@@ -136,12 +151,17 @@ enum RustBackendActionsWriteCodec {
                 guard [prefix + "jobs/50/rerun", prefix + "runs/99/rerun-failed-jobs"].contains(target),
                       payload.isEmpty else { return nil }
             }
-            guard let url = URL(string: "http://127.0.0.1:\(port)\(target)") else { return nil }
+            guard let url = URL(string: "http://127.0.0.1:\(route.port)\(target)") else { return nil }
             var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
-            request.httpMethod = self == .current || self == .confirmation ? "GET" : "POST"
             let accept = self == .mutation && target.hasSuffix("/jobs/50/rerun")
                 ? "application/vnd.github+json" : "application/json"
             request.setValue(accept, forHTTPHeaderField: "Accept")
+            return configure(request, payload: payload)
+        }
+
+        private func configure(_ base: URLRequest, payload: Data) -> URLRequest {
+            var request = base
+            request.httpMethod = self == .current || self == .confirmation ? "GET" : "POST"
             if self == .access {
                 request.httpBody = payload
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -155,14 +175,11 @@ enum RustBackendActionsWriteCodec {
         /// or closing the session. Handle a bridge failure after the lock exits.
         func start(
             _ request: URLRequest, http: URLSession, session: XPCServiceSession,
-            account: UUID, registration: UUID, markStarted: () throws -> Void
+            account: UUID, registration: UUID, route: RustBackendHTTPRoute, markStarted: () throws -> Void
         ) throws {
             try session.startFixtureTask(generation: account, id: registration) { material in
-                guard material.accessToken == XPCSessionMaterial.rustFixtureToken, material.tokenType == "Bearer" else {
-                    throw BackendXPCFailure.denied
-                }
                 var outgoing = request
-                outgoing.setValue("\(material.tokenType) \(material.accessToken)", forHTTPHeaderField: "Authorization")
+                outgoing.setValue(try route.authorization(material), forHTTPHeaderField: "Authorization")
                 let task = http.dataTask(with: outgoing)
                 if self == .mutation {
                     do { try markStarted() }

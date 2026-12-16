@@ -3,6 +3,7 @@ import GitHubCore
 
 enum BackendXPCRustOAuthOperation: Codable, Sendable {
     case begin(attempt: UUID, port: UInt16)
+    case beginGitHub(attempt: UUID, clientID: String, scopes: [String])
     case advance(attempt: UUID)
     case takeSession(attempt: UUID)
     case retire(attempt: UUID)

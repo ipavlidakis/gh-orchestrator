@@ -8,6 +8,76 @@ import Testing
 @testable import GHOrchestrator
 
 struct XPCSessionControlTests {
+    @Test func sealedRustGitHubCredentialRequiresMatchingHandshakeAndNoFixtureEndpoint() throws {
+        let account = UUID()
+        let ordinary = fixtureMaterial()
+        var gitHub = ordinary
+        gitHub.usesRustGitHub = true
+        var loopback = XPCSessionMaterial(accessToken: XPCSessionMaterial.rustFixtureToken, tokenType: "Bearer", expiresAt: nil)
+        loopback.rustFixtureEndpoint = URL(string: "http://127.0.0.1:23456")
+
+        for transport in [XPCSessionMaterial.Transport.swift, .rustLoopback, .rustGitHub] {
+            for material in [ordinary, loopback, gitHub] {
+                let session = XPCServiceSession()
+                session.authorizeHandshake(transport: transport)
+                let offer = try #require(session.prepare())
+                let installation = try material.seal(for: offer, generation: account)
+                #expect(session.install(installation) == (transport == material.transport))
+                if transport == material.transport {
+                    #expect(try session.material(for: account).transport == transport)
+                }
+            }
+        }
+
+        let session = XPCServiceSession()
+        session.authorizeHandshake(transport: .rustGitHub)
+        let offer = try #require(session.prepare())
+        loopback.usesRustGitHub = true
+        let installation = try loopback.seal(for: offer, generation: account)
+        #expect(!session.install(installation))
+    }
+
+#if RUST_BACKEND_BRIDGE_TESTS
+    @Test func rustOAuthPreAuthRouteCannotChangeAfterHandshake() throws {
+        let session = XPCServiceSession()
+        session.authorizeHandshake(rustOAuth: .gitHub)
+        #expect(session.prepare() == nil)
+        try session.checkRustOAuth(.gitHub)
+        #expect(throws: CancellationError.self) { try session.checkRustOAuth(.loopback) }
+        session.authorizeHandshake(rustOAuth: .loopback)
+        #expect(throws: CancellationError.self) { try session.checkRustOAuth(.loopback) }
+        session.invalidate()
+        #expect(throws: CancellationError.self) { try session.checkRustOAuth(.gitHub) }
+    }
+
+    @Test func rustGitHubRoutesConstrainAuthorityMethodsAndCredentials() throws {
+        let target = "/repos/Example/Project/actions/runs/99/attempts/2/jobs?page=2&per_page=30"
+        let url = try #require(RustBackendHTTPRoute.gitHubReadTarget(target, post: false))
+        #expect(url.absoluteString == "https://api.github.com" + target)
+        let request = RustBackendHTTPRoute.request(to: url)
+        #expect(request.value(forHTTPHeaderField: "X-GitHub-Api-Version") == "2022-11-28")
+        #expect(request.value(forHTTPHeaderField: "Accept") == "application/vnd.github+json")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
+        #expect(!request.httpShouldHandleCookies)
+        #expect(RustBackendHTTPRoute.gitHubReadTarget("/graphql", post: true)?.path == "/graphql")
+        #expect(RustBackendHTTPRoute.gitHubReadTarget("/graphql", post: false) == nil)
+        #expect(RustBackendHTTPRoute.gitHubReadTarget(target, post: true) == nil)
+        for invalid in ["https://elsewhere.test/user", "//elsewhere.test/user", "/repos/%2E%2e/user", "/user/#x", "/repos/\\x", "/repos/%xx"] {
+            #expect(RustBackendHTTPRoute.gitHubReadTarget(invalid, post: false) == nil)
+        }
+        let rerun = "/repos/Example/Project/actions/jobs/50/rerun"
+        #expect(RustBackendHTTPRoute.gitHubActionsTarget(rerun, resource: "jobs", suffix: "rerun")?.path == rerun)
+        #expect(RustBackendHTTPRoute.gitHubActionsTarget(rerun + "?retry=1", resource: "jobs", suffix: "rerun") == nil)
+        #expect(RustBackendHTTPRoute.gitHubActionsTarget(rerun, resource: "runs", suffix: "rerun") == nil)
+
+        var material = fixtureMaterial()
+        #expect(throws: BackendXPCFailure.self) { try RustBackendHTTPRoute.gitHub.authorization(material) }
+        material.usesRustGitHub = true
+        #expect(try RustBackendHTTPRoute.gitHub.authorization(material) == "Bearer \(material.accessToken)")
+        #expect(throws: BackendXPCFailure.self) { try RustBackendHTTPRoute.loopback(23456).authorization(material) }
+    }
+#endif
+
     @Test func dashboardEngineDefaultsToSwiftAndRejectsUnsupportedSealedOptIn() throws {
         let key = "GH_ORCHESTRATOR_DASHBOARD_ENGINE"
         #expect(BackendXPCDashboardEngine.forLaunch(environment: [:]) == .swift)

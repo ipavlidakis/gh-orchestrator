@@ -6,7 +6,9 @@ use gh_rust_github_core::dashboard::recovery::{
 };
 use gh_rust_github_core::dashboard::{DashboardCategory, DashboardGeneration, DashboardSnapshot};
 use gh_rust_github_core::notifications::replay::{Cursor, Delivery, ScopeGeneration};
-use gh_rust_github_core::notifications::{EventKind, Generation, Scope, Trigger};
+use gh_rust_github_core::notifications::{
+    Event, EventKind, Generation, Scope, Trigger, WorkflowEvent,
+};
 use gh_rust_github_core::reads::{LimitKind, ReadError, SessionIdentity};
 use gh_rust_github_core::settings_catalog::Repository;
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,7 +19,15 @@ pub(super) const REFRESH: u32 = 1;
 pub(super) const DASHBOARD: u32 = 2;
 pub(super) const NOTIFICATIONS: u32 = 3;
 pub(super) const CLOCK: u32 = 4;
-pub(super) const MAX_INPUT: usize = 4096;
+pub(super) const MAX_INPUT: usize = 64 * 1024;
+const TRIGGERS: [Trigger; 6] = [
+    Trigger::Approval,
+    Trigger::ChangesRequested,
+    Trigger::PullRequestCreated,
+    Trigger::NewUnresolvedReviewComment,
+    Trigger::WorkflowRunCompleted,
+    Trigger::WorkflowJobCompleted,
+];
 
 pub(super) fn configuration(account: SessionIdentity, body: &[u8]) -> Option<Configuration> {
     let mut input = Input(body);
@@ -40,28 +50,37 @@ pub(super) fn configuration(account: SessionIdentity, body: &[u8]) -> Option<Con
     }
     let repositories = list(&mut input, 16, |input| {
         let repository = Repository::parse(input.text()?).ok()?;
-        let bits @ 1..=3 = input.byte()? else {
+        let bits = input.byte()?;
+        if bits & 0x80 != 0 || bits & 0x3f == 0 {
             return None;
-        };
-        let triggers = [(1, Trigger::Approval), (2, Trigger::ChangesRequested)]
+        }
+        let triggers = TRIGGERS
             .into_iter()
-            .filter_map(|(bit, trigger)| (bits & bit != 0).then_some(trigger))
+            .enumerate()
+            .filter_map(|(code, trigger)| (bits & (1 << code) != 0).then_some(trigger))
             .collect();
+        let (workflow_names, job_names_by_workflow) = if bits & 0x40 != 0 {
+            let workflows = list(input, u8::MAX, |input| Some(input.text()?.to_owned()))?;
+            let jobs = list(input, u8::MAX, |input| {
+                let workflow = input.text()?.to_owned();
+                let names = list(input, u8::MAX, |input| Some(input.text()?.to_owned()))?;
+                Some((workflow, names.into_iter().collect()))
+            })?;
+            (workflows.into_iter().collect(), jobs.into_iter().collect())
+        } else {
+            (BTreeSet::new(), BTreeMap::new())
+        };
         Some(NotificationRepository {
             repository,
             triggers,
-            workflow_names: BTreeSet::new(),
-            job_names_by_workflow: BTreeMap::new(),
+            workflow_names,
+            job_names_by_workflow,
         })
     })?;
     let retired_notifications = list(&mut input, 96, |input| {
         let repository = input.text()?;
         Repository::parse(repository).ok()?;
-        let trigger = match input.byte()? {
-            0 => Trigger::Approval,
-            1 => Trigger::ChangesRequested,
-            _ => return None,
-        };
+        let trigger = *TRIGGERS.get(usize::from(input.byte()?))?;
         Some(Scope::new(repository, trigger))
     })?
     .into_iter()
@@ -137,8 +156,16 @@ pub(super) fn after(body: &[u8]) -> Option<Option<Cursor>> {
     }))
 }
 
-pub(super) fn dashboard(checkpoint: Checkpoint<'_>) -> Option<Vec<u8>> {
+pub(super) fn dashboard(checkpoint: Checkpoint<'_>, after: Option<Cursor>) -> Option<Vec<u8>> {
     let mut bytes = checkpoint.revision.to_be_bytes().to_vec();
+    let current = Cursor {
+        incarnation: checkpoint.incarnation,
+        scope: scope_generation(checkpoint.generation?),
+        revision: checkpoint.revision,
+    };
+    if after == Some(current) {
+        return Some(bytes);
+    }
     match checkpoint.status {
         Status::Loading => bytes.push(0),
         Status::Ready => bytes.push(1),
@@ -191,26 +218,77 @@ pub(super) fn notifications(
             cursor(&mut bytes, value);
         }
         Delivery::Events(events) => {
-            bytes.extend([1, u8::try_from(events.len()).ok()?]);
+            bytes.push(1);
+            let count = bytes.len();
+            bytes.push(0);
             for occurrence in events {
-                cursor(&mut bytes, occurrence.cursor);
-                bytes.extend(captured(occurrence.cursor)?.to_be_bytes());
-                let event = &occurrence.event;
-                bytes.push(match event.kind {
-                    EventKind::Approval => 0,
-                    EventKind::ChangesRequested => 1,
-                    _ => return None,
-                });
-                text(&mut bytes, &event.repository)?;
-                bytes.extend(event.pull_request_number.to_be_bytes());
-                text(&mut bytes, &event.pull_request_title)?;
-                text(&mut bytes, &event.pull_request_url)?;
-                text(&mut bytes, &event.target_url)?;
-                optional_text(&mut bytes, event.author_login.as_deref())?;
+                let mut encoded = Vec::new();
+                cursor(&mut encoded, occurrence.cursor);
+                encoded.extend(captured(occurrence.cursor)?.to_be_bytes());
+                notification_event(&mut encoded, &occurrence.event)?;
+                if bytes.len() + encoded.len() > MAX_BODY {
+                    if bytes[count] == 0 {
+                        return None;
+                    }
+                    break;
+                }
+                bytes.extend(encoded);
+                bytes[count] += 1;
             }
         }
     }
     (bytes.len() <= MAX_BODY).then_some(bytes)
+}
+
+fn notification_event(bytes: &mut Vec<u8>, event: &Event) -> Option<()> {
+    let code = match event.kind {
+        EventKind::Approval => 0,
+        EventKind::ChangesRequested => 1,
+        EventKind::PullRequestCreated => 2,
+        EventKind::NewUnresolvedReviewComment { .. } => 3,
+        EventKind::WorkflowRunCompleted(_) => 4,
+        EventKind::WorkflowJobCompleted { .. } => 5,
+    };
+    bytes.push(code);
+    text(bytes, &event.repository)?;
+    bytes.extend(event.pull_request_number.to_be_bytes());
+    text(bytes, &event.pull_request_title)?;
+    text(bytes, &event.pull_request_url)?;
+    text(bytes, &event.target_url)?;
+    optional_text(bytes, event.author_login.as_deref())?;
+    match &event.kind {
+        EventKind::NewUnresolvedReviewComment {
+            author_login,
+            body,
+            file,
+        } => {
+            text(bytes, author_login)?;
+            bytes.extend(u32::try_from(body.len()).ok()?.to_be_bytes());
+            bytes.extend(body.as_bytes());
+            text(bytes, file)?;
+        }
+        EventKind::WorkflowRunCompleted(workflow) => notification_workflow(bytes, workflow)?,
+        EventKind::WorkflowJobCompleted {
+            workflow,
+            id,
+            name,
+            conclusion,
+        } => {
+            notification_workflow(bytes, workflow)?;
+            bytes.extend(id.to_be_bytes());
+            text(bytes, name)?;
+            optional_text(bytes, conclusion.as_deref())?;
+        }
+        _ => {}
+    }
+    Some(())
+}
+
+fn notification_workflow(bytes: &mut Vec<u8>, workflow: &WorkflowEvent) -> Option<()> {
+    bytes.extend(workflow.id.to_be_bytes());
+    bytes.extend(workflow.attempt.to_be_bytes());
+    text(bytes, &workflow.name)?;
+    optional_text(bytes, workflow.conclusion.as_deref())
 }
 
 fn cursor(bytes: &mut Vec<u8>, value: Cursor) {
@@ -219,4 +297,65 @@ fn cursor(bytes: &mut Vec<u8>, value: Cursor) {
     bytes.extend(value.scope.configuration.to_be_bytes());
     bytes.extend(value.scope.generation.epoch.to_be_bytes());
     bytes.extend(value.revision.to_be_bytes());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dashboard_omits_rows_only_for_its_current_checkpoint() {
+        let generation = DashboardGeneration {
+            account: SessionIdentity(7),
+            configuration: 11,
+            epoch: 13,
+        };
+        let current = Cursor {
+            incarnation: 17,
+            scope: scope_generation(generation),
+            revision: 3,
+        };
+        let encoded = |after| {
+            dashboard(
+                Checkpoint {
+                    incarnation: current.incarnation,
+                    generation: Some(generation),
+                    revision: current.revision,
+                    status: &Status::Ready,
+                    last_good: None,
+                },
+                after,
+            )
+            .unwrap()
+        };
+        assert_eq!(encoded(Some(current)), current.revision.to_be_bytes());
+        let full = encoded(None);
+        assert!(full.len() > std::mem::size_of::<u64>());
+        for stale in [
+            Cursor {
+                revision: 2,
+                ..current
+            },
+            Cursor {
+                incarnation: 18,
+                ..current
+            },
+            Cursor {
+                scope: scope_generation(DashboardGeneration {
+                    account: SessionIdentity(8),
+                    ..generation
+                }),
+                ..current
+            },
+            Cursor {
+                scope: scope_generation(DashboardGeneration {
+                    epoch: 14,
+                    ..generation
+                }),
+                ..current
+            },
+        ] {
+            assert_eq!(encoded(Some(stale)), full);
+        }
+    }
 }

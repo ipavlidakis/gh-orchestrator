@@ -15,12 +15,14 @@ mod viewer_writes;
 use gh_rust_github_core::reads::*;
 use gh_rust_github_core::dashboard::DashboardCatalog;
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+const GITHUB_API_INSTALL_FLAG: u64 = 65_536;
 const OK: u32 = 0;
 const EMPTY: u32 = 1;
 const INVALID: u32 = 2;
@@ -42,6 +44,7 @@ enum Mode {
     ViewerActions,
     ViewerConversation,
     Scheduler,
+    Integrated,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -210,6 +213,13 @@ struct Pending {
     work: PendingWork,
 }
 
+fn active_catalog<'a>(
+    dashboard: &'a DashboardCatalog,
+    scheduler: Option<&'a scheduler_fixture::Runtime>,
+) -> &'a DashboardCatalog {
+    scheduler.map_or(dashboard, |runtime| runtime.driver.catalog())
+}
+
 enum PendingWork {
     User,
     Dashboard(dashboard::Work),
@@ -218,16 +228,27 @@ enum PendingWork {
     Conversation(viewer::ConversationWork),
 }
 
+impl PendingWork {
+    fn viewer_binding(&self) -> Option<u64> {
+        match self {
+            Self::Viewer(work) => Some(work.binding),
+            Self::Checks(work) => Some(work.binding),
+            Self::Conversation(work) => Some(work.binding),
+            Self::User | Self::Dashboard(_) => None,
+        }
+    }
+}
+
 pub struct Bridge {
     runtime: Id,
-    port: Option<u16>,
+    origin: Origin,
     mode: Option<Mode>,
     timeline: Timeline,
     coordinator: ReadCoordinator<Timeline, WireTransport>,
     wire: Rc<RefCell<Wire>>,
     pending: Vec<Pending>,
     dashboard: DashboardCatalog,
-    viewer: Option<viewer::Bound>,
+    viewers: BTreeMap<u64, viewer::Bound>,
     viewer_fresh_reads: bool,
     viewer_writes: Option<viewer_writes::Driver>,
     settings: Option<settings::Runtime>,
@@ -247,9 +268,9 @@ impl Bridge {
         let wire = Rc::new(RefCell::new(Wire::default()));
         let coordinator = ReadCoordinator::new(timeline.clone(), WireTransport(wire.clone()), ReadPolicy::STANDARD);
         Self {
-            runtime, port: None, mode: None, timeline, coordinator, wire, pending: Vec::new(),
+            runtime, origin: Origin::new("https", "api.github.com", None), mode: None, timeline, coordinator, wire, pending: Vec::new(),
             dashboard: DashboardCatalog::new(runtime.number()),
-            viewer: None,
+            viewers: BTreeMap::new(),
             viewer_fresh_reads: false,
             viewer_writes: None,
             settings: None,
@@ -265,7 +286,7 @@ impl Bridge {
         if command.scope.runtime != self.runtime || self.closed {
             return STALE;
         }
-        if matches!(self.mode, Some(Mode::Settings | Mode::DashboardActions | Mode::ViewerActions | Mode::ViewerConversation | Mode::Scheduler)) && callbacks.is_none() {
+        if matches!(self.mode, Some(Mode::Settings | Mode::DashboardActions | Mode::ViewerActions | Mode::ViewerConversation | Mode::Scheduler | Mode::Integrated)) && callbacks.is_none() {
             return INVALID;
         }
         if match command.tag {
@@ -303,7 +324,15 @@ impl Bridge {
                 let enable_details = command.token & dashboard_details::INSTALL_FLAG != 0;
                 let enable_viewer_writes = command.token & viewer_writes::INSTALL_FLAG != 0;
                 let enable_viewer_fresh_reads = command.token & viewer::FRESH_READS_INSTALL_FLAG != 0;
-                let mode = match command.token & !(logs::INSTALL_FLAG | dashboard_details::INSTALL_FLAG | viewer::FRESH_READS_INSTALL_FLAG | actions_writes::INSTALL_FLAG | viewer_writes::INSTALL_FLAG) {
+                let github_api = command.token & GITHUB_API_INSTALL_FLAG != 0;
+                let mode = match command.token
+                    & !(logs::INSTALL_FLAG
+                        | dashboard_details::INSTALL_FLAG
+                        | viewer::FRESH_READS_INSTALL_FLAG
+                        | actions_writes::INSTALL_FLAG
+                        | viewer_writes::INSTALL_FLAG
+                        | GITHUB_API_INSTALL_FLAG)
+                {
                     0 => Mode::User,
                     1 => Mode::Dashboard,
                     2 if callbacks.is_some() => Mode::Settings,
@@ -311,20 +340,40 @@ impl Bridge {
                     4 if callbacks.is_some() => Mode::ViewerActions,
                     5 if callbacks.is_some() => Mode::ViewerConversation,
                     6 if callbacks.is_some() => Mode::Scheduler,
+                    7 if callbacks.is_some() => Mode::Integrated,
                     _ => return INVALID,
                 };
-                if port == 0 || scope.account.number() == 0 || scope.lease.number() == 0
-                    || self.port.is_some_and(|p| p != port)
+                let origin = if github_api {
+                    if port != 0
+                        || mode != Mode::Integrated
+                        || !enable_actions_writes
+                        || !enable_logs
+                        || !enable_details
+                        || !enable_viewer_fresh_reads
+                        || !enable_viewer_writes
+                    {
+                        return INVALID;
+                    }
+                    Origin::new("https", "api.github.com", None)
+                } else {
+                    if port == 0 {
+                        return INVALID;
+                    }
+                    Origin::new("http", "127.0.0.1", Some(port))
+                };
+                if scope.account.number() == 0
+                    || scope.lease.number() == 0
+                    || self.mode.is_some() && self.origin != origin
                     || self.mode.is_some_and(|selected| selected != mode)
                     || self.mode.is_some() && self.actions_writes.is_some() != enable_actions_writes
                     || self.mode.is_some() && self.logs.is_some() != enable_logs
                     || self.mode.is_some() && self.details.is_some() != enable_details
                     || self.mode.is_some() && self.viewer_fresh_reads != enable_viewer_fresh_reads
-                    || (enable_logs || enable_actions_writes) && !matches!(mode, Mode::DashboardActions | Mode::ViewerActions)
-                    || enable_details && mode != Mode::DashboardActions
+                    || (enable_logs || enable_actions_writes) && !matches!(mode, Mode::DashboardActions | Mode::ViewerActions | Mode::Integrated)
+                    || enable_details && !matches!(mode, Mode::DashboardActions | Mode::Integrated)
                     || self.mode.is_some() && self.viewer_writes.is_some() != enable_viewer_writes
                     || enable_viewer_writes && !enable_viewer_fresh_reads
-                    || enable_viewer_fresh_reads && mode != Mode::ViewerConversation
+                    || enable_viewer_fresh_reads && !matches!(mode, Mode::ViewerConversation | Mode::Integrated)
                 {
                     return INVALID;
                 }
@@ -340,39 +389,40 @@ impl Bridge {
                     self.forget_viewer_writes(|generation| generation.account != scope.credential().session);
                     self.forget_actions_writes(|generation| generation.account != scope.credential().session);
                     self.retire_logs();
-                    self.viewer = None;
+                    self.viewers.clear();
                 }
                 if let Some(previous) = current.filter(|previous| previous.account != scope.account) {
                     self.dashboard.retire_account(previous.credential().session);
                 }
-                self.port = Some(port);
+                self.origin = origin.clone();
                 self.mode = Some(mode);
                 self.viewer_fresh_reads = enable_viewer_fresh_reads;
                 if enable_viewer_writes && self.viewer_writes.is_none() {
                     self.viewer_writes = Some(viewer_writes::Driver::default());
                 }
-                if mode == Mode::Settings && self.settings.is_none() {
-                    self.settings = Some(settings::Runtime::new(port));
+                if matches!(mode, Mode::Settings | Mode::Integrated) && self.settings.is_none() {
+                    self.settings = Some(settings::Runtime::new(origin.clone()));
                     self.wire.borrow_mut().settings = true;
                 }
-                if matches!(mode, Mode::DashboardActions | Mode::ViewerActions) && self.actions.is_none() {
-                    self.actions = Some(actions::Runtime::new(port));
+                if matches!(mode, Mode::DashboardActions | Mode::ViewerActions | Mode::Integrated) && self.actions.is_none() {
+                    self.actions = Some(actions::Runtime::new(origin.clone()));
                 }
                 if enable_actions_writes && self.actions_writes.is_none() {
-                    self.actions_writes = Some(actions_writes::Driver::new(port));
+                    self.actions_writes = Some(actions_writes::Driver::new(origin.clone()));
                     self.wire.borrow_mut().actions_writes = true;
                 }
                 if enable_logs && self.logs.is_none() {
                     self.logs = Some(logs::Runtime::default());
                 }
                 if enable_details && self.details.is_none() {
-                    self.details = Some(dashboard_details::Runtime::new(port));
+                    let maximum_job_pages = if mode == Mode::Integrated { 4 } else { 1 };
+                    self.details = Some(dashboard_details::Runtime::new(origin.clone(), maximum_job_pages));
                     self.wire.borrow_mut().dashboard_details = true;
                 }
                 self.wire.borrow_mut().scope = Some(scope);
-                if mode == Mode::Scheduler {
+                if matches!(mode, Mode::Scheduler | Mode::Integrated) {
                     let runtime = self.scheduler.get_or_insert_with(|| scheduler_fixture::Runtime::new(
-                        self.runtime, self.timeline.clone(), port,
+                        self.runtime, self.timeline.clone(), origin,
                     ));
                     if !runtime.driver.install(scope.credential(), &mut self.coordinator) {
                         return STALE;
@@ -396,7 +446,7 @@ impl Bridge {
                 }
                 self.retire_logs();
                 self.wire.borrow_mut().scope = None;
-                self.viewer = None;
+                self.viewers.clear();
                 if command.tag == 2 {
                     self.coordinator.detach_credentials(scope.credential())
                 } else {
@@ -413,9 +463,7 @@ impl Bridge {
                 if let Some(runtime) = &mut self.scheduler {
                     runtime.driver.retire(scope.credential().session, &mut self.coordinator);
                 }
-                if self.viewer.as_ref().is_some_and(|viewer| viewer.scope.account == scope.account) {
-                    self.viewer = None;
-                }
+                self.viewers.retain(|_, viewer| viewer.scope.account != scope.account);
                 if current.is_some_and(|active| active.account == scope.account) {
                     self.retire_logs();
                     self.wire.borrow_mut().scope = None;
@@ -423,15 +471,15 @@ impl Bridge {
                 self.dashboard.retire_account(scope.credential().session);
                 self.coordinator.retire_credentials(scope.credential().session)
             }
-            scheduler_codec::COMMAND if self.mode == Some(Mode::Scheduler) => {
+            scheduler_codec::COMMAND if self.scheduler.is_some() => {
                 return self.scheduler_command(command, body, callbacks.expect("Scheduler platform"));
             }
-            5 if self.mode == Some(Mode::User) => return self.submit(command),
+            5 if matches!(self.mode, Some(Mode::User | Mode::Integrated)) => return self.submit(command),
             11 if matches!(self.mode, Some(Mode::Dashboard | Mode::DashboardActions | Mode::ViewerActions | Mode::ViewerConversation)) => return self.submit_dashboard(command, body),
-            12 if matches!(self.mode, Some(Mode::Dashboard | Mode::DashboardActions)) => return self.resolve_dashboard(command, body),
-            13 if self.mode == Some(Mode::Settings) => return self.submit_settings(command, body, callbacks.unwrap()),
-            14 if matches!(self.mode, Some(Mode::Dashboard | Mode::ViewerActions | Mode::ViewerConversation)) => return self.submit_viewer(command, body, callbacks),
-            actions::SUBMIT if matches!(self.mode, Some(Mode::DashboardActions | Mode::ViewerActions)) => return self.submit_actions(command, body),
+            12 if matches!(self.mode, Some(Mode::Dashboard | Mode::DashboardActions | Mode::Integrated)) => return self.resolve_dashboard(command, body),
+            13 if self.settings.is_some() => return self.submit_settings(command, body, callbacks.unwrap()),
+            14 if matches!(self.mode, Some(Mode::Dashboard | Mode::ViewerActions | Mode::ViewerConversation | Mode::Integrated)) => return self.submit_viewer(command, body, callbacks),
+            actions::SUBMIT if self.actions.is_some() => return self.submit_actions(command, body),
             viewer_writes::SUBMIT if self.viewer_writes.is_some() => return self.submit_viewer_write(command, body, callbacks.unwrap()),
             viewer_writes::COMPLETE if self.viewer_writes.is_some() => return self.complete_viewer_write(command, headers, body, callbacks.unwrap()),
             actions_writes::SUBMIT if self.actions_writes.is_some() => return self.submit_actions_write(command, body, callbacks.unwrap()),
@@ -439,8 +487,6 @@ impl Bridge {
             logs::SUBMIT if self.logs.is_some() => return self.submit_log(command, body),
             logs::COMPLETE if self.logs.is_some() => return self.complete_log(command, headers, body),
             dashboard_details::SUBMIT if self.details.is_some() => return self.submit_dashboard_detail(command, body),
-            6 if self.mode == Some(Mode::Scheduler) => return self.cancel_scheduler_manual(command),
-            6 if self.mode == Some(Mode::Settings) => return self.cancel_settings(command),
             6 if self.actions_writes.as_ref().is_some_and(|writes| writes.owns(command.token, scope)) => {
                 self.cancel_actions_write(command.token, scope);
                 return OK;
@@ -451,6 +497,8 @@ impl Bridge {
                 return self.cancel_dashboard_detail(command);
             }
             6 => {
+                if self.scheduler.is_some() && self.cancel_scheduler_manual(command) == OK { return OK; }
+                if self.settings.is_some() && self.cancel_settings(command) == OK { return OK; }
                 if self.cancel_viewer_writes(|physical, token| physical == scope && token == command.token) { return OK; }
                 let Some(pending) = self.pending.iter().find(|p| p.scope == scope && p.token == command.token) else {
                     return STALE;
@@ -458,7 +506,14 @@ impl Bridge {
                 self.coordinator.cancel(pending.subscription).into_iter().collect()
             }
             7 => return self.complete(command, headers, body, callbacks),
-            8 if current == Some(scope) => self.coordinator.wake_retries(),
+            8 if current == Some(scope) => {
+                if self.mode == Some(Mode::Integrated) {
+                    if let Some(runtime) = &mut self.scheduler {
+                        runtime.driver.wake(&mut self.coordinator);
+                    }
+                }
+                self.coordinator.wake_retries()
+            }
             8 => return STALE,
             9 => {
                 if let (Some(runtime), Some(active)) = (&mut self.scheduler, current) {
@@ -468,7 +523,7 @@ impl Bridge {
                 self.cancel_viewer_writes(|_, _| true);
                 self.retire_logs();
                 self.closed = true;
-                self.viewer = None;
+                self.viewers.clear();
                 self.wire.borrow_mut().scope = None;
                 current.map_or_else(Vec::new, |active| self.coordinator.detach_credentials(active.credential()))
             }
@@ -490,7 +545,7 @@ impl Bridge {
         }
         let read_scope = self.coordinator.scope(Partition::Authenticated).expect("active lease");
         let request = ReadRequest::new(
-            Origin::new("http", "127.0.0.1", self.port), "/user", "signedFixtureUser", ReadKind::Rest, None,
+            self.origin.clone(), "/user", "signedFixtureUser", ReadKind::Rest, None,
         );
         self.state.entered += 1;
         match self.coordinator.subscribe(read_scope, request) {
@@ -533,7 +588,7 @@ impl Bridge {
             self.forget_actions_writes(|generation| generation.account == scope.credential().session);
             self.retire_logs();
             self.wire.borrow_mut().scope = None;
-            self.viewer = None;
+            self.viewers.clear();
             self.dashboard.retire_account(scope.credential().session);
             let rejected = self.coordinator.reject_credentials(scope.credential());
             self.synchronize_settings(command);
@@ -552,13 +607,11 @@ impl Bridge {
             }
             if let Some(runtime) = &mut self.scheduler {
                 runtime.complete(&completion, callbacks.expect("Scheduler platform"), command.unix_ms, &mut self.coordinator);
-                continue;
             }
-            if self.mode == Some(Mode::Settings) {
+            if self.settings.is_some() {
                 self.finish_settings(&completion, command, overflow, callbacks.expect("Settings platform"));
-                continue;
             }
-            if matches!(self.mode, Some(Mode::DashboardActions | Mode::ViewerActions)) {
+            if self.actions.is_some() {
                 self.finish_actions(&completion, command, overflow, callbacks.expect("Actions platform"));
             }
             if self.details.is_some() {
@@ -595,7 +648,7 @@ impl Bridge {
                         let code = match limit.kind {
                             LimitKind::Secondary => 6,
                             LimitKind::Primary if self.mode == Some(Mode::Dashboard) => 11,
-                            LimitKind::Primary if matches!(self.mode, Some(Mode::Settings | Mode::DashboardActions | Mode::ViewerActions))
+                            LimitKind::Primary if matches!(self.mode, Some(Mode::Settings | Mode::DashboardActions | Mode::ViewerActions | Mode::Integrated))
                                 && (limit.status == 200 || limit.resource.as_deref() == Some("graphql")) => 11,
                             LimitKind::Primary => 5,
                         };
@@ -702,7 +755,10 @@ pub unsafe extern "C" fn gh_bridge_state(handle: *mut Bridge, state: *mut State)
         return INVALID;
     }
     unsafe { fenced(handle, |bridge| {
-        let wake_ms = bridge.coordinator.next_retry_at()
+        let scheduler_wake = bridge.scheduler.as_ref()
+            .filter(|_| bridge.mode == Some(Mode::Integrated))
+            .and_then(|runtime| runtime.driver.next_wake());
+        let wake_ms = bridge.coordinator.next_retry_at().into_iter().chain(scheduler_wake).min()
             .and_then(|time| u64::try_from(time.as_millis()).ok()).unwrap_or(0);
         state.write(State {
             entered: bridge.state.entered, attempts: bridge.state.attempts, terminal: bridge.state.terminal, wake_ms,

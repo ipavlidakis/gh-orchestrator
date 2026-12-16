@@ -7,7 +7,7 @@ use gh_rust_github_core::dashboard_details::attempts::logs::{
     JobLogRequest, JobLogResponse, JobLogSelection, JobLogTruncation,
 };
 use gh_rust_github_core::dashboard_details::attempts::{
-    ActionsReadError, ActionsScopes, ViewerActionsAuthority,
+    ActionsReadError, ActionsScopes,
 };
 use gh_rust_github_core::reads::Origin;
 use std::collections::VecDeque;
@@ -119,21 +119,21 @@ impl Bridge {
             );
             return OK;
         };
-        let viewer = self
-            .viewer
-            .as_mut()
-            .filter(|bound| bound.scope == scope)
-            .and_then(|bound| {
-                bound.checks_authority(generation, &self.dashboard, &self.coordinator)
-            });
-        let authorities = ActionsScopes {
+        let viewer = crate::viewer::ActionsAuthority {
+            viewers: &self.viewers,
+            physical: scope,
             dashboard: DashboardScope {
-                catalog: &self.dashboard,
+                catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
                 generation,
             },
-            viewer: viewer
-                .as_ref()
-                .map(|viewer| viewer as &dyn ViewerActionsAuthority),
+            current_scope: self.coordinator.scope(gh_rust_github_core::reads::Partition::Authenticated),
+        };
+        let authorities = ActionsScopes {
+            dashboard: DashboardScope {
+                catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
+                generation,
+            },
+            viewer: Some(&viewer),
         };
         let api = Origin::new("https", "api.github.com", None);
         let actions = self.actions.as_ref().expect("installed Actions fixture");
@@ -163,21 +163,21 @@ impl Bridge {
     }
 
     fn start_log_effect(&mut self, mut work: Work, request: JobLogRequest, command: &Command) {
-        let viewer = self
-            .viewer
-            .as_mut()
-            .filter(|bound| bound.scope == work.scope)
-            .and_then(|bound| {
-                bound.checks_authority(work.generation, &self.dashboard, &self.coordinator)
-            });
-        let authorities = ActionsScopes {
+        let viewer = crate::viewer::ActionsAuthority {
+            viewers: &self.viewers,
+            physical: work.scope,
             dashboard: DashboardScope {
-                catalog: &self.dashboard,
+                catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
                 generation: work.generation,
             },
-            viewer: viewer
-                .as_ref()
-                .map(|viewer| viewer as &dyn ViewerActionsAuthority),
+            current_scope: self.coordinator.scope(gh_rust_github_core::reads::Partition::Authenticated),
+        };
+        let authorities = ActionsScopes {
+            dashboard: DashboardScope {
+                catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
+                generation: work.generation,
+            },
+            viewer: Some(&viewer),
         };
         if let Err(error) = work
             .log
@@ -245,21 +245,21 @@ impl Bridge {
         };
         let mut work = logs.work.take().unwrap();
         let (_, request) = work.effect.take().unwrap();
-        let viewer = self
-            .viewer
-            .as_mut()
-            .filter(|bound| bound.scope == work.scope)
-            .and_then(|bound| {
-                bound.checks_authority(work.generation, &self.dashboard, &self.coordinator)
-            });
-        let authorities = ActionsScopes {
+        let viewer = crate::viewer::ActionsAuthority {
+            viewers: &self.viewers,
+            physical: work.scope,
             dashboard: DashboardScope {
-                catalog: &self.dashboard,
+                catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
                 generation: work.generation,
             },
-            viewer: viewer
-                .as_ref()
-                .map(|viewer| viewer as &dyn ViewerActionsAuthority),
+            current_scope: self.coordinator.scope(gh_rust_github_core::reads::Partition::Authenticated),
+        };
+        let authorities = ActionsScopes {
+            dashboard: DashboardScope {
+                catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
+                generation: work.generation,
+            },
+            viewer: Some(&viewer),
         };
         match work
             .log

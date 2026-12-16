@@ -582,13 +582,7 @@ impl ViewerReads {
         dashboard: DashboardScope<'_>,
         reads: &mut ReadCoordinator<impl Clock, impl Transport>,
     ) -> Result<(), ViewerError> {
-        let result = self.check_scope(dashboard.generation, reads).and_then(|_| {
-            dashboard
-                .catalog
-                .resolve(dashboard.generation, &self.origin)
-                .map(|_| ())
-                .map_err(ViewerError::Dashboard)
-        });
+        let result = self.validate_origin(dashboard, reads);
         if result.is_err() {
             for pending in &self.conversation_reads.pending {
                 let _ = reads.cancel(pending.subscription);

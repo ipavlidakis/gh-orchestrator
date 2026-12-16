@@ -3,6 +3,7 @@
 mod codec;
 mod creation;
 
+use super::dashboard::Input;
 use super::settings::Callbacks;
 use super::{Bridge, Command, Event, FULL, INVALID, MAX_BODY, OK, Outgoing, STALE, Scope};
 use gh_rust_github_core::dashboard::DashboardGeneration;
@@ -263,8 +264,10 @@ impl Bridge {
         {
             return STALE;
         }
+        let mut input = Input(bytes);
+        let Some(binding) = self.viewer_key(&mut input) else { return STALE };
         let Some((generation, id, operation)) =
-            codec::decode(command.code, bytes, scope.credential().session)
+            codec::decode(command.code, input.0, scope.credential().session)
         else {
             return INVALID;
         };
@@ -277,10 +280,10 @@ impl Bridge {
         {
             return FULL;
         }
-        let Some(bound) = self.viewer.as_mut().filter(|bound| bound.scope == scope) else {
+        let Some(bound) = self.viewers.get_mut(&binding).filter(|bound| bound.scope == scope) else {
             return STALE;
         };
-        if generation != bound.reference.generation {
+        if generation != bound.generation {
             return STALE;
         }
         let owner = Owner {
@@ -295,7 +298,7 @@ impl Bridge {
             viewer_id: u128::from(bound.id),
             viewer: &mut bound.reads,
             dashboard: DashboardScope {
-                catalog: &self.dashboard,
+                catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
                 generation,
             },
         };
@@ -307,7 +310,7 @@ impl Bridge {
             *ledger = Some((generation, ViewerWrites::new(generation)));
         }
         let writes = &mut ledger.as_mut().expect("viewer generation").1;
-        let endpoints = endpoints(self.port);
+        let endpoints = endpoints(self.origin.clone());
         let (preflight, invalidated) = match operation {
             codec::Operation::File(file) => {
                 let result = writes.begin(file, context, &endpoints, &mut self.coordinator);
@@ -541,9 +544,9 @@ impl Bridge {
             unreachable!()
         };
         let Some(bound) = self
-            .viewer
-            .as_mut()
-            .filter(|bound| bound.id == owner.binding && bound.scope == owner.scope)
+            .viewers
+            .get_mut(&owner.binding)
+            .filter(|bound| bound.scope == owner.scope)
         else {
             return self.viewer_write_code(owner, if read.after_start() { UNCERTAIN } else { 1 });
         };
@@ -564,7 +567,7 @@ impl Bridge {
             viewer_id: u128::from(bound.id),
             viewer: &mut bound.reads,
             dashboard: DashboardScope {
-                catalog: &self.dashboard,
+                catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
                 generation: owner.generation,
             },
         };
@@ -728,7 +731,7 @@ impl Bridge {
                 let next = read.finish(
                     completion,
                     context,
-                    &endpoints(self.port),
+                    &endpoints(self.origin.clone()),
                     &mut self.coordinator,
                     &platform,
                     &|id| platform.viewer_identity(id),
@@ -783,7 +786,7 @@ impl Bridge {
     }
 
     fn queue_viewer_post(&mut self, owner: Owner, mutation: Mutation, post: ViewerWritePost) {
-        let endpoints = endpoints(self.port);
+        let endpoints = endpoints(self.origin.clone());
         if post.command_id != owner.command
             || post.origin != endpoints.graphql_origin
             || post.target != endpoints.graphql_target
@@ -828,19 +831,15 @@ impl Bridge {
         })) else { return STALE; };
         let owner = job.owner;
         let Some(bound) = self
-            .viewer
-            .as_mut()
-            .filter(|bound| bound.id == owner.binding && bound.scope == owner.scope)
+            .viewers
+            .get_mut(&owner.binding)
+            .filter(|bound| bound.scope == owner.scope)
         else {
             return STALE;
         };
         // This method runs inside the Swift physical lease lock and emits no events.
-        if self
-            .dashboard
-            .resolve(owner.generation, &bound.reference)
-            .is_err()
-            || self.coordinator.scope(Partition::Authenticated) != Some(bound.reads.scope())
-        {
+        let dashboard = DashboardScope { generation: owner.generation, catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()) };
+        if bound.reads.validate_origin(dashboard, &self.coordinator).is_err() {
             return STALE;
         }
         let Stage::Post {
@@ -897,9 +896,9 @@ impl Bridge {
             return OK;
         }
         let Some(bound) = self
-            .viewer
-            .as_mut()
-            .filter(|bound| bound.id == owner.binding && bound.scope == owner.scope)
+            .viewers
+            .get_mut(&owner.binding)
+            .filter(|bound| bound.scope == owner.scope)
         else {
             self.viewer_write_code(owner, UNCERTAIN);
             return OK;
@@ -908,7 +907,7 @@ impl Bridge {
             viewer_id: u128::from(bound.id),
             viewer: &mut bound.reads,
             dashboard: DashboardScope {
-                catalog: &self.dashboard,
+                catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
                 generation: owner.generation,
             },
         };
@@ -943,7 +942,7 @@ impl Bridge {
                 let result = submission.finish(
                     response,
                     context,
-                    &endpoints(self.port),
+                    &endpoints(self.origin.clone()),
                     &mut self.coordinator,
                     &callbacks.operation(owner.token),
                 );
@@ -961,7 +960,7 @@ impl Bridge {
                 let result = submission.finish(
                     response,
                     context,
-                    &endpoints(self.port),
+                    &endpoints(self.origin.clone()),
                     &mut self.coordinator,
                 );
                 self.finish(result.invalidated, command, false, Some(callbacks));
@@ -977,7 +976,7 @@ impl Bridge {
                 let result = submission.finish(
                     response,
                     context,
-                    &endpoints(self.port),
+                    &endpoints(self.origin.clone()),
                     &mut self.coordinator,
                 );
                 self.finish(result.invalidated, command, false, Some(callbacks));
@@ -1190,6 +1189,14 @@ impl Bridge {
     }
 
     pub(super) fn cancel_viewer_writes(&mut self, matches: impl Fn(Scope, u64) -> bool) -> bool {
+        self.cancel_viewer_jobs(|owner| matches(owner.scope, owner.token))
+    }
+
+    pub(super) fn cancel_viewer_binding_writes(&mut self, scope: Scope, binding: u64) {
+        self.cancel_viewer_jobs(|owner| owner.scope == scope && owner.binding == binding);
+    }
+
+    fn cancel_viewer_jobs(&mut self, matches: impl Fn(Owner) -> bool) -> bool {
         let Some(driver) = &mut self.viewer_writes else {
             return false;
         };
@@ -1197,7 +1204,7 @@ impl Bridge {
         let mut index = 0;
         while index < driver.jobs.len() {
             let owner = driver.jobs[index].owner;
-            if matches(owner.scope, owner.token) {
+            if matches(owner) {
                 retired.push(driver.jobs.swap_remove(index));
             } else {
                 index += 1;
@@ -1209,9 +1216,7 @@ impl Bridge {
                 Stage::Read(read) => {
                     let subscription = read.subscription();
                     if let Some(bound) = self
-                        .viewer
-                        .as_mut()
-                        .filter(|bound| bound.id == owner.binding)
+                        .viewers.get_mut(&owner.binding)
                     {
                         bound
                             .reads
@@ -1252,8 +1257,7 @@ impl Bridge {
     }
 }
 
-fn endpoints(port: Option<u16>) -> ViewerEndpoints {
-    let origin = Origin::new("http", "127.0.0.1", port);
+fn endpoints(origin: Origin) -> ViewerEndpoints {
     ViewerEndpoints {
         rest_origin: origin.clone(),
         rest_base_path: String::new(),

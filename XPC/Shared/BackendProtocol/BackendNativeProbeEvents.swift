@@ -15,6 +15,7 @@ enum BackendNativeProbeEvents {
         let descriptor: Int32
         let mode: String
         let endpoint: URL
+        let rustRuntime: Bool
         var action: String?
         var window: String?
         var dashboard: BackendXPCCursor?
@@ -25,6 +26,7 @@ enum BackendNativeProbeEvents {
     private static let output = Mutex<Output?>(nil)
 
     static var fixtureEndpoint: URL? { output.withLock { $0?.endpoint } }
+    static var usesRustRuntime: Bool { output.withLock { $0?.rustRuntime == true } }
     static var presentedDashboard: BackendXPCCursor? { output.withLock { $0?.dashboard } }
     static var isMeasuringFirstPatch: Bool { output.withLock { $0?.action == "firstPatchProfile" } }
 
@@ -35,7 +37,7 @@ enum BackendNativeProbeEvents {
         ])
     }
 
-    static func open(_ file: URL, mode: String, endpoint: URL) throws {
+    static func open(_ file: URL, mode: String, endpoint: URL, rustRuntime: Bool = false) throws {
         let descriptor = Darwin.open(file.path, O_WRONLY | O_APPEND | O_NOFOLLOW | O_CLOEXEC)
         var metadata = stat()
         guard descriptor >= 0 else { throw CocoaError(.fileWriteNoPermission) }
@@ -44,7 +46,7 @@ enum BackendNativeProbeEvents {
             Darwin.close(descriptor)
             throw CocoaError(.fileWriteNoPermission)
         }
-        output.withLock { $0 = Output(descriptor: descriptor, mode: mode, endpoint: endpoint) }
+        output.withLock { $0 = Output(descriptor: descriptor, mode: mode, endpoint: endpoint, rustRuntime: rustRuntime) }
     }
 
     static func emit(_ event: String, scenario: String? = nil, fields: [String: any Sendable] = [:]) {

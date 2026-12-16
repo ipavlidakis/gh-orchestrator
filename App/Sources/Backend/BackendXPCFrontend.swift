@@ -16,7 +16,7 @@ struct BackendXPCFrontend: Sendable {
     }
 
     func viewerService(address: PullRequestAddress) -> BackendXPCViewerAdapter {
-        let scope = XPCBackendRequestScope(connection: connection)
+        let scope = XPCBackendRequestScope(connection: connection, address: BackendXPCAddress(viewerAddress: address))
         let provider: BackendXPCActionsProvider<PullRequestActionsRevision> = actions(using: scope) { revision in
             guard case .xpc(let reference) = revision else { throw BackendXPCFailure.expiredReference }
             return .viewer(reference)

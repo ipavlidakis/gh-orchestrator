@@ -28,6 +28,17 @@ enum RustBackendViewerFilesCodec {
         let data: Content
     }
 
+    static func address(_ address: BackendXPCAddress, generation: BackendXPCGeneration) throws -> Data {
+        guard address.number > 0 else { throw BackendXPCFailure.invalidMessage }
+        var bytes = Data()
+        RustBackendDashboardCodec.append(generation.configuration, to: &bytes)
+        RustBackendDashboardCodec.append(generation.epoch, to: &bytes)
+        try append(address.owner, to: &bytes)
+        try append(address.repository, to: &bytes)
+        withUnsafeBytes(of: Int64(address.number).bigEndian) { bytes.append(contentsOf: $0) }
+        return bytes
+    }
+
     static func encode(
         _ operation: BackendXPCViewerRead, generation: BackendXPCGeneration
     ) throws -> (code: UInt32, bytes: Data, reply: Reply) {

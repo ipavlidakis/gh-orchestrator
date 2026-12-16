@@ -38,8 +38,7 @@ pub(super) struct Runtime {
 }
 
 impl Runtime {
-    pub(super) fn new(port: u16) -> Self {
-        let origin = Origin::new("http", "127.0.0.1", Some(port));
+    pub(super) fn new(origin: Origin) -> Self {
         Self {
             driver: SettingsDriver::new(SettingsEndpoints {
                 rest_origin: origin.clone(),

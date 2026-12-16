@@ -6,15 +6,15 @@ enum BackendXPCCapability: String, Codable, Hashable, Sendable, CaseIterable {
     case rustViewerActionsFixture, rustActionsLogPreviewFixture, rustViewerConversationFixture
     case rustDashboardDetailsFixture, rustSchedulerFixture, rustViewerFreshReadsFixture, rustActionsWritesFixture
 
-    case rustViewerWritesFixture
+    case rustViewerWritesFixture, rustIntegratedFixture, rustGitHub, rustGitHubOAuth
 
     static let rustFixtures: Set<Self> = [
         .rustFixture, .rustOAuthFixture, .rustDashboardFixture, .rustSettingsFixture, .rustViewerFilesFixture,
-        .rustDashboardActionsFixture, .rustViewerActionsFixture, .rustViewerConversationFixture, .rustSchedulerFixture
+        .rustDashboardActionsFixture, .rustViewerActionsFixture, .rustViewerConversationFixture, .rustSchedulerFixture, .rustIntegratedFixture
     ]
     static let ordinary = Set(allCases).subtracting(rustFixtures).subtracting([
         .rustActionsLogPreviewFixture, .rustDashboardDetailsFixture, .rustViewerFreshReadsFixture, .rustActionsWritesFixture,
-        .rustViewerWritesFixture
+        .rustViewerWritesFixture, .rustGitHub, .rustGitHubOAuth
     ])
 }
 
@@ -22,6 +22,8 @@ enum BackendXPCRustViewerFilesOperation: Codable, Sendable {
     case bind(reference: BackendXPCReference, subscription: UUID)
     case unbind
     case audit(account: UUID)
+    case bindAddress(address: BackendXPCAddress, viewer: UUID, generation: BackendXPCGeneration)
+    case closeAddress(address: BackendXPCAddress, viewer: UUID, generation: BackendXPCGeneration)
 }
 
 struct BackendXPCVersionRange: Codable, Equatable, Sendable {
@@ -109,6 +111,18 @@ enum BackendXPCOperation: Codable, Sendable {
     }
 
     func isAvailable(to capabilities: Set<BackendXPCCapability>) -> Bool {
+        switch self {
+        case .rustViewerFiles(.bindAddress), .rustViewerFiles(.closeAddress): return capabilities.contains(.rustGitHub)
+        case .rustOAuth where capabilities.contains(.rustGitHubOAuth): return true
+        default: break
+        }
+        if capabilities.contains(.rustIntegratedFixture) {
+            switch self {
+            case .rustDashboard, .rustSettingsAudit, .rustSchedulerClock, .rustViewerFiles, .rustFixtureRead, .rustFixtureAudit:
+                return true
+            default: break
+            }
+        }
         if case .rustDashboard = self, capabilities.contains(.rustDashboardActionsFixture) { return true }
         if case .rustViewerFiles = self,
            !capabilities.isDisjoint(with: [.rustViewerActionsFixture, .rustViewerConversationFixture]) { return true }

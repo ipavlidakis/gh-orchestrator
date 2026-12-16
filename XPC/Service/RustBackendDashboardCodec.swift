@@ -66,10 +66,17 @@ enum RustBackendDashboardCodec {
             let dates = ISO8601DateFormatter()
             let fractional = ISO8601DateFormatter()
             fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            var parsedDates: [String: Date] = [:]
+            parsedDates.reserveCapacity(rows)
             func date(_ string: String) throws -> Date {
-                guard let value = fractional.date(from: string) ?? dates.date(from: string) else {
+                if let parsed = parsedDates[string] { return parsed }
+                let canonicalSeconds = string.utf8.count == 20 && string.utf8.last == 90
+                let value = if canonicalSeconds { dates.date(from: string) ?? fractional.date(from: string) }
+                    else { fractional.date(from: string) ?? dates.date(from: string) }
+                guard let value else {
                     throw BackendXPCFailure.invalidMessage
                 }
+                parsedDates[string] = value
                 return value
             }
             let copiedRows = try (0..<rows).map { _ in
@@ -122,8 +129,8 @@ enum RustBackendDashboardCodec {
         withUnsafeBytes(of: value.uuid) { bytes.append(contentsOf: $0) }
     }
 
-    static func append(_ value: String, to bytes: inout Data) throws {
-        guard let count = UInt16(exactly: value.utf8.count), bytes.count + 2 + Int(count) <= GH_BRIDGE_MAX_DASHBOARD_INPUT
+    static func append(_ value: String, to bytes: inout Data, limit: Int = GH_BRIDGE_MAX_DASHBOARD_INPUT) throws {
+        guard let count = UInt16(exactly: value.utf8.count), bytes.count + 2 + Int(count) <= limit
         else { throw BackendXPCFailure.capacityExceeded }
         append(count, to: &bytes)
         bytes.append(contentsOf: value.utf8)

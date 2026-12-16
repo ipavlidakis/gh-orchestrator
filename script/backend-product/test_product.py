@@ -29,7 +29,7 @@ STEPS = [{"scenario": "startup", "httpRequests": 2}, {"name": "idle", "durationM
 
 def mock_launcher():
     parser = argparse.ArgumentParser()
-    for key in ("app", "server", "mode", "output"):
+    for key in ("app", "server", "mode", "runtime", "output"):
         parser.add_argument(f"--{key}", required=True)
     args = parser.parse_args()
     output = Path(args.output)
@@ -174,7 +174,7 @@ class ProductTests(unittest.TestCase):
         path = ctypes.create_string_buffer(4096)
         self.assertGreater(ctypes.CDLL("/usr/lib/libproc.dylib").proc_pidpath(os.getpid(), path, len(path)), 0)
         executable = Path(os.fsdecode(path.value))
-        args = SimpleNamespace(mode=mode, server=self.server, app=executable)
+        args = SimpleNamespace(mode=mode, runtime="swift", server=self.server, app=executable)
         arm = product.Arm(directory, args, executable, SLEEP, Collector(self.library), profile)
         with subprocess.Popen([str(SLEEP), "10"]) as unrelated:
             try:

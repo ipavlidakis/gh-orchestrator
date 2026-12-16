@@ -1,8 +1,73 @@
 import Foundation
+import Security
 import XCTest
 @testable import GHOrchestratorCore
 
 final class GitHubCredentialStoreTests: XCTestCase {
+    func testSecurityPublicationReadsPasswordByUniquePersistentReference() throws {
+        let identity = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: "synthetic" as CFString]
+        let reference = Data([1, 2, 3])
+        let password = Data([4, 5, 6])
+        var queries = 0
+        let image = try SecurityKeychainDataStore.image(matching: identity) { query, output in
+            let query = query as NSDictionary
+            queries += 1
+            XCTAssertEqual(query[kSecAttrAccount] as? String, "synthetic")
+            if queries == 1 {
+                XCTAssertEqual(query[kSecMatchLimit] as? String, kSecMatchLimitAll as String)
+                XCTAssertEqual(query[kSecReturnPersistentRef] as? Bool, true)
+                XCTAssertNil(query[kSecReturnData])
+                output?.pointee = [reference] as CFArray
+            } else {
+                XCTAssertEqual(query[kSecMatchLimit] as? String, kSecMatchLimitOne as String)
+                XCTAssertEqual(query[kSecMatchItemList] as? [Data], [reference])
+                XCTAssertEqual(query[kSecReturnData] as? Bool, true)
+                output?.pointee = password as CFData
+            }
+            return errSecSuccess
+        }
+        XCTAssertEqual(queries, 2)
+        XCTAssertEqual(image, .init(reference: reference, data: password))
+    }
+
+    func testSecurityPublicationRejectsAmbiguousReferenceAndMakesOneMutation() throws {
+        let identity = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: "synthetic" as CFString]
+        let reference = Data([1])
+        var queries = 0
+        XCTAssertThrowsError(try SecurityKeychainDataStore.image(matching: identity) { _, output in
+            queries += 1
+            output?.pointee = [reference, Data([2])] as CFArray
+            return errSecSuccess
+        }) { error in
+            XCTAssertEqual(error as? GitHubCredentialStoreError, .publicationConflict)
+        }
+        XCTAssertEqual(queries, 1)
+
+        let password = Data([3])
+        var mutations = 0
+        try SecurityKeychainDataStore.publish(password, replacing: reference, matching: identity, creating: identity, update: { query, attrs in
+            XCTAssertEqual((query as NSDictionary)[kSecMatchItemList] as? [Data], [reference])
+            XCTAssertEqual((attrs as NSDictionary)[kSecValueData] as? Data, password)
+            mutations += 1
+            return errSecSuccess
+        }, add: { _, _ in
+            XCTFail("Updating a known item must never add a replacement")
+            return errSecParam
+        })
+        XCTAssertEqual(mutations, 1)
+
+        try SecurityKeychainDataStore.publish(password, replacing: nil, matching: identity, creating: identity, update: { _, _ in
+            XCTFail("Publication of an absent item must never update")
+            return errSecParam
+        }, add: { query, _ in
+            XCTAssertEqual((query as NSDictionary)[kSecValueData] as? Data, password)
+            XCTAssertNil((query as NSDictionary)[kSecMatchItemList])
+            mutations += 1
+            return errSecSuccess
+        })
+        XCTAssertEqual(mutations, 2)
+    }
+
     func testInMemoryCredentialStoreRoundTripsAndDeletesSession() throws {
         let session = GitHubSession(
             accessToken: "access-token",
@@ -53,6 +118,36 @@ final class GitHubCredentialStoreTests: XCTestCase {
         )
 
         XCTAssertNil(try store.loadSession())
+    }
+
+    func testPublicationPreservesLegacySessionAndRequiresTheOriginalItem() throws {
+        let keychain = MockKeychainDataStore()
+        let store = publicationTestStore(keychain)
+        let prior = GitHubSession(accessToken: "prior", tokenType: "Bearer", username: "prior")
+        let next = GitHubSession(accessToken: "next", tokenType: "Bearer", username: "next")
+        let first = UUID()
+        let second = UUID()
+        let empty = try store.preparePublication(prior, receipt: first)
+        XCTAssertNil(try store.loadSession())
+        try store.publish(empty, authorizing: {})
+        XCTAssertEqual(try store.loadSession(), prior)
+        XCTAssertTrue(try store.provesPublication(first, session: prior))
+        XCTAssertEqual(keychain.publications, 1)
+
+        let retired = try store.preparePublication(next, receipt: second)
+        keychain.reference = Data([2])
+        XCTAssertThrowsError(try store.publish(retired, authorizing: { XCTFail("A replacement item cannot be admitted") }))
+        XCTAssertEqual(keychain.publications, 1)
+
+        let current = try store.preparePublication(next, receipt: second)
+        XCTAssertThrowsError(try store.publish(current, authorizing: { throw CancellationError() }))
+        XCTAssertTrue(try store.provesPublication(first, session: prior))
+        try store.publish(current, authorizing: {})
+        XCTAssertEqual(try store.loadSession(), next)
+        XCTAssertTrue(try store.provesPublication(second, session: next))
+        XCTAssertFalse(try store.provesPublication(first, session: next))
+        XCTAssertFalse(try store.provesPublication(second, session: prior))
+        XCTAssertEqual(keychain.publications, 2)
     }
 
     func testKeychainCredentialStoreThrowsDecodingErrorForCorruptData() {
@@ -255,8 +350,10 @@ private final class InMemoryCredentialStore: GitHubCredentialStore, @unchecked S
     }
 }
 
-private final class MockKeychainDataStore: KeychainDataStore, @unchecked Sendable {
+private final class MockKeychainDataStore: KeychainPublicationDataStore, @unchecked Sendable {
     var storedData: Data?
+    var reference = Data([1])
+    private(set) var publications = 0
     var lastWriteService: String?
     var lastWriteAccount: String?
     var lastDeleteService: String?
@@ -278,5 +375,17 @@ private final class MockKeychainDataStore: KeychainDataStore, @unchecked Sendabl
         storedData = nil
         lastDeleteService = service
         lastDeleteAccount = account
+    }
+
+    func image(service: String, account: String) throws -> KeychainPublicationImage? {
+        try readData(service: service, account: account).map { KeychainPublicationImage(reference: reference, data: $0) }
+    }
+
+    func publish(_ data: Data, replacing reference: Data?, service: String, account: String) throws {
+        guard reference == (storedData == nil ? nil : self.reference) else {
+            throw GitHubCredentialStoreError.publicationConflict
+        }
+        try writeData(data, service: service, account: account)
+        publications += 1
     }
 }

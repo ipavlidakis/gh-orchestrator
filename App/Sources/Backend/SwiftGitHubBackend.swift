@@ -31,6 +31,7 @@ final class SwiftGitHubBackend {
     private let sleep: @Sendable (Duration) async throws -> Void
     private let onSessionChanged: @MainActor () -> Void
     private let xpcSession: (broker: XPCSessionBroker, connection: XPCBackendConnection)?
+    private let rustAuthorization: Bool
     var isSessionAvailable: Bool { sessionUpdateTask == nil }
 
     @ObservationIgnored private var authorizationTask: Task<Void, Never>?
@@ -47,6 +48,7 @@ final class SwiftGitHubBackend {
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         metricsRecorder: (any GitHubRequestMetricsRecording)? = nil,
         xpcSession: (broker: XPCSessionBroker, connection: XPCBackendConnection)? = nil,
+        rustAuthorization: Bool = false,
         onSessionChanged: @escaping @MainActor () -> Void = {}
     ) {
         let credentials = AppGitHubCredentials(store: credentialStore)
@@ -55,6 +57,7 @@ final class SwiftGitHubBackend {
         self.sleep = sleep
         self.onSessionChanged = onSessionChanged
         self.xpcSession = xpcSession
+        self.rustAuthorization = rustAuthorization
         let credentialSource: any GitHubCredentialSource = xpcSession == nil ? credentials : AnonymousCredentials()
         client = GitHubClient(
             transport: transport, credentialSource: credentialSource, apiBaseURL: apiBaseURL, graphQLURL: graphQLURL,
@@ -117,9 +120,44 @@ final class SwiftGitHubBackend {
 
     func startSignIn(onVerificationRequired: @escaping @MainActor (URL) -> Void) {
         guard let configuration, sessionUpdateTask == nil else { return }
-        authorizationTask?.cancel()
+        let priorAuthorization = authorizationTask
+        priorAuthorization?.cancel()
         authentication = .authorizing()
 
+        if rustAuthorization {
+#if RUST_BACKEND_RUNTIME
+            guard let xpcSession else {
+                authentication = .failed(BackendXPCFailure.unavailable)
+                return
+            }
+            authorizationTask = Task { [weak self] in
+                do {
+                    await priorAuthorization?.value
+                    try Task.checkCancellation()
+                    let channel = await xpcSession.connection.rustAuthorizationClient()
+                    try Task.checkCancellation()
+                    let session = try await RustOAuthFixtureAuthorization(client: channel, broker: xpcSession.broker)
+                        .authorizeGitHub(configuration: configuration) { code, uri in
+                            self?.authentication = .authorizing(userCode: code, verificationURI: uri)
+                            onVerificationRequired(uri)
+                        }
+                    guard !Task.isCancelled, let self else { return }
+                    guard let username = Self.username(in: session) else { throw UnresolvedAccount() }
+                    self.authorizationTask = nil
+                    self.onSessionChanged()
+                    self.authentication = .authenticated(username: username)
+                } catch {
+                    guard !Task.isCancelled, let self else { return }
+                    self.authorizationTask = nil
+                    self.authentication = error is CancellationError
+                        ? Self.restoreAuthentication(from: credentials, expiration: now()) : .failed(error)
+                }
+            }
+#else
+            authentication = .failed(BackendXPCFailure.unavailable)
+#endif
+            return
+        }
         authorizationTask = Task { [weak self, client, now, sleep, xpcSession] in
             var authorization: UUID?
             do {

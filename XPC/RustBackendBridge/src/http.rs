@@ -21,7 +21,7 @@ pub(super) fn response(
     let field = |name| fields.get(name).copied();
     let seconds = |name| field(name).and_then(|value| value.parse::<u64>().ok());
     let exhausted = field("x-ratelimit-remaining") == Some("0");
-    let retry = seconds("retry-after").map(|delay| delay.saturating_mul(1000));
+    let retry = field("retry-after").and_then(|value| retry_delay(value, wall));
     let kind = match status {
         200 if request == ReadKind::GraphQl => graphql_limit(body),
         403 | 429 => http_limit(status, body, exhausted, retry.is_some()),
@@ -50,6 +50,56 @@ pub(super) fn response(
         },
         rate_limit,
     })
+}
+
+fn retry_delay(value: &str, wall: u64) -> Option<u64> {
+    if let Ok(seconds) = value.parse::<u64>() {
+        return Some(seconds.saturating_mul(1000));
+    }
+    let mut fields = value.split(' ');
+    let weekday = fields.next()?;
+    let day = fields.next()?;
+    let month = fields.next()?;
+    let year = fields.next()?;
+    let time = fields.next()?;
+    if fields.next()? != "GMT" || fields.next().is_some()
+        || !["Mon,", "Tue,", "Wed,", "Thu,", "Fri,", "Sat,", "Sun,"].contains(&weekday)
+    {
+        return None;
+    }
+    let number = |part: &str, width| {
+        if part.len() != width || !part.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        part.parse::<u64>().ok()
+    };
+    let year = number(year, 4)?;
+    let day = number(day, 2)?;
+    let month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        .iter().position(|name| *name == month)?;
+    let mut clock = time.split(':');
+    let hours = number(clock.next()?, 2)?;
+    let minutes = number(clock.next()?, 2)?;
+    let seconds = number(clock.next()?, 2)?;
+    if year == 0 || hours > 23 || minutes > 59 || seconds > 59 || clock.next().is_some() {
+        return None;
+    }
+    let before_year = |year: u64| {
+        let previous = year - 1;
+        previous * 365 + previous / 4 - previous / 100 + previous / 400
+    };
+    let leap = before_year(year + 1) - before_year(year) == 366;
+    let february = 28 + u64::from(leap);
+    let months = [31, february, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    if !(1..=months[month]).contains(&day) {
+        return None;
+    }
+    let ordinal = before_year(year) + months[..month].iter().sum::<u64>() + day - 1;
+    if ordinal < before_year(1970) {
+        return Some(0);
+    }
+    let epoch_seconds = (ordinal - before_year(1970)) * 86_400 + hours * 3600 + minutes * 60 + seconds;
+    Some((epoch_seconds * 1000).saturating_sub(wall))
 }
 
 // Match GitHubRateLimitClassifier's precedence before using quota headers.

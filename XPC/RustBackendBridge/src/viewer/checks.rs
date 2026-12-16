@@ -2,12 +2,14 @@ use super::super::dashboard::Input;
 use super::super::settings::Callbacks;
 use super::super::{Bridge, Command, INVALID, MAX_BODY, OK, Pending, PendingWork, STALE, Scope};
 use gh_rust_github_core::dashboard::DashboardGeneration;
-use gh_rust_github_core::reads::{Completion, Origin};
+use gh_rust_github_core::dashboard_details::DashboardScope;
+use gh_rust_github_core::reads::Completion;
 use gh_rust_github_core::settings_catalog::response::FieldConversions;
-use gh_rust_github_core::viewer::{ViewerEndpoints, ViewerError};
+use gh_rust_github_core::viewer::ViewerEndpoints;
 use std::sync::Arc;
 
 pub(crate) struct ChecksWork {
+    pub(crate) binding: u64,
     generation: DashboardGeneration,
 }
 
@@ -15,6 +17,7 @@ impl Bridge {
     pub(super) fn submit_checks(
         &mut self,
         command: &Command,
+        binding: u64,
         generation: DashboardGeneration,
         mut input: Input<'_>,
     ) -> u32 {
@@ -30,22 +33,23 @@ impl Bridge {
             return INVALID;
         }
         let scope = command.scope;
-        let Some(bound) = self.viewer.as_mut().filter(|bound| bound.scope == scope) else {
+        let Some(bound) = self.viewers.get_mut(&binding).filter(|bound| bound.scope == scope) else {
             return STALE;
         };
         self.state.entered += 1;
-        if let Err(error) = self.dashboard.resolve(generation, &bound.reference) {
+        let dashboard = DashboardScope { generation, catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()) };
+        if let Err(error) = bound.reads.validate_origin(dashboard, &self.coordinator) {
             self.viewer_error(
                 command,
                 scope,
                 command.token,
-                ViewerError::Dashboard(error).into(),
+                error.into(),
                 false,
                 true,
             );
             return OK;
         }
-        let origin = Origin::new("http", "127.0.0.1", self.port);
+        let origin = self.origin.clone();
         let endpoints = ViewerEndpoints {
             rest_origin: origin.clone(),
             rest_base_path: String::new(),
@@ -60,7 +64,7 @@ impl Bridge {
                 subscription,
                 scope,
                 token: command.token,
-                work: PendingWork::Checks(ChecksWork { generation }),
+                work: PendingWork::Checks(ChecksWork { binding, generation }),
             }),
             Err(error) => self.viewer_error(command, scope, command.token, error, false, true),
         }
@@ -77,10 +81,11 @@ impl Bridge {
         overflow: bool,
         callbacks: Callbacks,
     ) {
-        let Some(bound) = self.viewer.as_mut().filter(|bound| bound.scope == scope) else {
+        let Some(bound) = self.viewers.get_mut(&work.binding).filter(|bound| bound.scope == scope) else {
             return self.emit_terminal(scope, token, 1, 0, Arc::from([]));
         };
-        if let Err(error) = self.dashboard.resolve(work.generation, &bound.reference) {
+        let dashboard = DashboardScope { generation: work.generation, catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()) };
+        if let Err(error) = bound.reads.validate_origin(dashboard, &self.coordinator) {
             bound
                 .reads
                 .cancel_checks(completion.subscription, &mut self.coordinator);
@@ -88,7 +93,7 @@ impl Bridge {
                 command,
                 scope,
                 token,
-                ViewerError::Dashboard(error).into(),
+                error.into(),
                 false,
                 true,
             );

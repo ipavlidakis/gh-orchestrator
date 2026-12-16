@@ -94,6 +94,24 @@ class FixtureServerTests(unittest.TestCase):
         self.assertEqual(self.send("GET", "http://api.example.test/unmatched")[0], 400)
         self.assertEqual(self.send("GET", "/repos/fixture/project/actions/runs/20/jobs")[1]["x-ratelimit-used"], "1")
 
+    def test_public_release_rejects_account_auth_and_uses_separate_quota(self):
+        release = "/repos/ipavlidakis/gh-orchestrator/releases/latest"
+        jobs = "/repos/fixture/project/actions/runs/20/jobs"
+        self.assertEqual(self.send("GET", release)[0], 400)
+        self.assertEqual(self.send("POST", release, authenticated=False)[0], 400)
+        for used in range(1, 4):
+            status, headers, body = self.send("GET", release, authenticated=False)
+            self.assertEqual(status, 200)
+            self.assertEqual(headers["x-ratelimit-limit"], "60")
+            self.assertEqual(headers["x-ratelimit-used"], str(used))
+            self.assertEqual(json.loads(body)["tag_name"], "v999.0.0")
+        status, headers, _ = self.send("GET", release, authenticated=False)
+        self.assertEqual(status, 429)
+        self.assertEqual((headers["x-ratelimit-remaining"], headers["retry-after"]), ("0", "60"))
+        status, headers, _ = self.send("GET", jobs)
+        self.assertEqual(status, 200)
+        self.assertEqual((headers["x-ratelimit-limit"], headers["x-ratelimit-used"]), ("5000", "1"))
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

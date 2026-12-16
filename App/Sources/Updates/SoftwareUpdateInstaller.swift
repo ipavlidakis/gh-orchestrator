@@ -10,7 +10,7 @@ protocol SoftwareUpdateInstalling {
 
 @MainActor
 final class DMGSoftwareUpdateInstaller: SoftwareUpdateInstalling {
-    private let session: URLSession
+    private let session: URLSession?
     private let fileManager: FileManager
     private let processRunner: any ProcessRunner
     private let application: NSApplication
@@ -18,7 +18,7 @@ final class DMGSoftwareUpdateInstaller: SoftwareUpdateInstalling {
     private let processIDProvider: () -> Int32
 
     init(
-        session: URLSession = .shared,
+        session: URLSession? = nil,
         fileManager: FileManager = .default,
         processRunner: any ProcessRunner = FoundationProcessRunner(),
         application: NSApplication? = nil,
@@ -33,7 +33,18 @@ final class DMGSoftwareUpdateInstaller: SoftwareUpdateInstalling {
         self.processIDProvider = processIDProvider
     }
 
+    private static func anonymousAssetSession() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCredentialStorage = nil
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.urlCache = nil
+        return URLSession(configuration: configuration)
+    }
+
     func install(_ update: SoftwareUpdate) async throws {
+        let downloadSession = session ?? Self.anonymousAssetSession()
+        defer { if session == nil { downloadSession.finishTasksAndInvalidate() } }
         let workDirectoryURL = fileManager.temporaryDirectory
             .appendingPathComponent("GHOrchestratorUpdate-\(UUID().uuidString)", isDirectory: true)
         let dmgURL = workDirectoryURL.appendingPathComponent(update.downloadAsset.name, isDirectory: false)
@@ -42,8 +53,8 @@ final class DMGSoftwareUpdateInstaller: SoftwareUpdateInstalling {
 
         do {
             try fileManager.createDirectory(at: workDirectoryURL, withIntermediateDirectories: true)
-            try await download(update.downloadAsset.url, to: dmgURL)
-            try await download(update.checksumAsset.url, to: checksumURL)
+            try await download(update.downloadAsset.url, to: dmgURL, using: downloadSession)
+            try await download(update.checksumAsset.url, to: checksumURL, using: downloadSession)
             try verifyChecksum(dmgURL: dmgURL, checksumURL: checksumURL)
             try fileManager.createDirectory(at: mountPointURL, withIntermediateDirectories: true)
             try runRequired(
@@ -97,7 +108,7 @@ final class DMGSoftwareUpdateInstaller: SoftwareUpdateInstalling {
         }
     }
 
-    private func download(_ sourceURL: URL, to destinationURL: URL) async throws {
+    private func download(_ sourceURL: URL, to destinationURL: URL, using session: URLSession) async throws {
         let temporaryURL: URL
         let response: URLResponse
 

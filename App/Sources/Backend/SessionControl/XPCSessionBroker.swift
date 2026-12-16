@@ -18,6 +18,7 @@ actor XPCSessionBroker {
 
     private let credentials: AppGitHubCredentials
     private let dashboardEngine: BackendXPCDashboardEngine
+    private let usesRustGitHub: Bool
     private let now: @Sendable () -> Date
 #if RUST_BACKEND_FIXTURE_APP
     private var dashboardFixtureEndpoint: URL?
@@ -32,10 +33,12 @@ actor XPCSessionBroker {
 
     init(
         credentials: AppGitHubCredentials, dashboardEngine: BackendXPCDashboardEngine = .swift,
+        usesRustGitHub: Bool = false,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.credentials = credentials
         self.dashboardEngine = dashboardEngine
+        self.usesRustGitHub = usesRustGitHub
         self.now = now
     }
 
@@ -46,6 +49,7 @@ actor XPCSessionBroker {
         }
         self.credentials = credentials
         dashboardEngine = .swift
+        usesRustGitHub = false
         now = { Date() }
         self.dashboardFixtureEndpoint = dashboardFixtureEndpoint
     }
@@ -77,7 +81,7 @@ actor XPCSessionBroker {
     }
 
     /// Commits a session offered by the exact peer that completed provisional authorization.
-    /// Only the injected atomic store supports provisional promotion.
+    /// The backing store must support staging, publication and exact receipt readback.
     func commitProvisionalAuthorization(
         _ session: GitHubCore.GitHubSession, using authorization: UUID, isCurrent: @Sendable () -> Bool
     ) throws {
@@ -102,20 +106,26 @@ actor XPCSessionBroker {
             persistenceFailed = wasPersistenceFailed
             throw error
         }
+        var promotionError: (any Error)?
         do {
             try store.promote(authorization) {
                 try checkRunning()
+                try Task.checkCancellation()
                 try material.validate(at: now())
                 // This sample decides admission. The atomic image replacement
                 // then makes the session durable, even if its reply is lost.
                 guard isCurrent() else { throw CancellationError() }
             }
         } catch {
-            guard try didCommit(authorization, session: stored, in: store) else {
-                try discardProvisionalStage(in: store, authorization: authorization)
+            promotionError = error
+        }
+        guard try didCommit(authorization, session: stored, in: store) else {
+            try discardProvisionalStage(in: store, authorization: authorization)
+            if let promotionError {
                 persistenceFailed = wasPersistenceFailed
-                throw error
+                throw promotionError
             }
+            throw XPCSessionControlError.persistenceRecoveryFailed
         }
         persistenceFailed = false
     }
@@ -152,12 +162,7 @@ actor XPCSessionBroker {
         do {
             try check(attempt: attempt)
             guard let saved = try credentials.loadSession(), hasResolvedAccount(saved) else { return nil }
-#if RUST_BACKEND_FIXTURE_APP
-            var material = material(from: saved)
-            material.rustFixtureEndpoint = dashboardFixtureEndpoint
-#else
             let material = material(from: saved)
-#endif
             try material.validate(at: now())
             let offer = try await candidate.prepare()
             try check(attempt: attempt)
@@ -250,14 +255,23 @@ actor XPCSessionBroker {
     }
 
     private func material(from session: GitHubCore.GitHubSession) -> XPCSessionMaterial {
+        let tokenType = session.tokenType.trimmingCharacters(in: .whitespacesAndNewlines)
         var material = XPCSessionMaterial(
             accessToken: session.accessToken,
-            tokenType: session.tokenType.trimmingCharacters(in: .whitespacesAndNewlines),
+            tokenType: tokenType.caseInsensitiveCompare("Bearer") == .orderedSame ? "Bearer" : tokenType,
             expiresAt: session.accessTokenExpirationDate
         )
         material.dashboardEngine = dashboardEngine
+        material.usesRustGitHub = usesRustGitHub
+#if RUST_BACKEND_FIXTURE_APP
+        material.rustFixtureEndpoint = dashboardFixtureEndpoint
+#endif
 #if BACKEND_NATIVE_PROBE
-        material.fixtureEndpoint = BackendNativeProbeEvents.fixtureEndpoint
+        if BackendNativeProbeEvents.usesRustRuntime {
+            material.rustFixtureEndpoint = BackendNativeProbeEvents.fixtureEndpoint
+        } else {
+            material.fixtureEndpoint = BackendNativeProbeEvents.fixtureEndpoint
+        }
 #endif
         return material
     }

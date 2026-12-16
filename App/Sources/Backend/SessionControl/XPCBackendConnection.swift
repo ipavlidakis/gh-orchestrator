@@ -11,6 +11,7 @@ actor XPCBackendConnection: XPCBackendRequesting {
         fileprivate let session: Provisioned
         let generation: BackendXPCGeneration
         let configurationID: UUID?
+        var peer: BackendXPCPeer { session.peer }
     }
 
     private struct SessionSetup {
@@ -27,24 +28,28 @@ actor XPCBackendConnection: XPCBackendRequesting {
     private let client: BackendXPCClient
     private let broker: XPCSessionBroker
     private let makeChannel: BackendXPCClient.Factory
+    private let requiredCapabilities: Set<BackendXPCCapability>
     private var provisioned: Provisioned?
     private var setup: SessionSetup?
     private var context: Context?
     private var contextSetup: ContextSetup?
     private var configuration: BackendXPCConfigurationChange?
 
-    init(peer: XPCPeerIdentity?, broker: XPCSessionBroker) {
+    init(peer: XPCPeerIdentity?, broker: XPCSessionBroker, requiring capabilities: Set<BackendXPCCapability> = []) {
         if let peer {
-            self.init(broker: broker, requirement: peer.requirement) {
+            self.init(broker: broker, requirement: peer.requirement, requiring: capabilities) {
                 NSXPCConnection(serviceName: peer.identifier)
             }
         } else {
-            self.init(broker: broker) { _, _ in throw BackendXPCFailure.unavailable }
+            self.init(broker: broker, requiring: capabilities) { _, _ in throw BackendXPCFailure.unavailable }
         }
     }
 
-    init(broker: XPCSessionBroker, requirement: String, makeConnection: @escaping @Sendable () -> NSXPCConnection) {
-        self.init(broker: broker) { [weak broker] id, onLoss in
+    init(
+        broker: XPCSessionBroker, requirement: String, requiring capabilities: Set<BackendXPCCapability> = [],
+        makeConnection: @escaping @Sendable () -> NSXPCConnection
+    ) {
+        self.init(broker: broker, requiring: capabilities) { [weak broker] id, onLoss in
             BackendXPCMachConnection(
                 connection: makeConnection(),
                 requirement: requirement,
@@ -56,16 +61,21 @@ actor XPCBackendConnection: XPCBackendRequesting {
         }
     }
 
-    private init(broker: XPCSessionBroker, makeChannel: @escaping BackendXPCClient.Factory) {
+    private init(
+        broker: XPCSessionBroker, requiring capabilities: Set<BackendXPCCapability>,
+        makeChannel: @escaping BackendXPCClient.Factory
+    ) {
         self.broker = broker
         self.makeChannel = makeChannel
-        client = BackendXPCClient(factory: makeChannel)
+        requiredCapabilities = capabilities
+        client = BackendXPCClient(requiredCapabilities: capabilities, factory: makeChannel)
     }
 
 #if RUST_BACKEND_FIXTURE_APP
     init(broker: XPCSessionBroker, dashboardFixtureClient: BackendXPCClient, makeChannel: @escaping BackendXPCClient.Factory) {
         self.broker = broker
         self.makeChannel = makeChannel
+        requiredCapabilities = []
         client = dashboardFixtureClient
     }
 #endif
@@ -198,6 +208,23 @@ actor XPCBackendConnection: XPCBackendRequesting {
         return value
     }
 
+    func bindViewer(address: BackendXPCAddress, viewer: UUID, in context: Context) async throws {
+        let session = context.session
+        try await broker.checkCurrent(session.receipt)
+        let operation = BackendXPCRustViewerFilesOperation.bindAddress(address: address, viewer: viewer, generation: context.generation)
+        guard case .acknowledged = try await client.send(.rustViewerFiles(operation), on: session.peer) else {
+            throw BackendXPCFailure.invalidMessage
+        }
+        try await broker.checkCurrent(session.receipt)
+    }
+
+    func closeViewer(address: BackendXPCAddress, viewer: UUID, in context: Context) async {
+        let session = context.session
+        guard (try? await broker.checkCurrent(session.receipt)) != nil else { return }
+        let operation = BackendXPCRustViewerFilesOperation.closeAddress(address: address, viewer: viewer, generation: context.generation)
+        _ = try? await client.send(.rustViewerFiles(operation), on: session.peer)
+    }
+
     /// Delete the app-owned session first. Then clear retained state on a verified cleanup channel.
     func signOut() async throws {
         let account = await broker.accountGeneration
@@ -210,7 +237,7 @@ actor XPCBackendConnection: XPCBackendRequesting {
             result = .failure(error)
         }
         if couldHaveInstalled {
-            let cleanup = BackendXPCClient(factory: makeChannel)
+            let cleanup = BackendXPCClient(requiredCapabilities: requiredCapabilities, factory: makeChannel)
             _ = try? await cleanup.send(.retireAccount(account))
             await cleanup.shutdown()
         }
@@ -228,6 +255,13 @@ actor XPCBackendConnection: XPCBackendRequesting {
         await client.disconnect()
         _ = await pending?.task.result
     }
+
+#if RUST_BACKEND_RUNTIME
+    func rustAuthorizationClient() async -> BackendXPCClient {
+        await disconnect()
+        return BackendXPCClient(capabilities: [], requiredCapabilities: [.rustGitHubOAuth], factory: makeChannel)
+    }
+#endif
 
 #if RUST_BACKEND_FIXTURE_APP
     /// Observe the real private installation and status on the exact verified channel.
@@ -320,6 +354,32 @@ actor XPCBackendConnection: XPCBackendRequesting {
     }
 
 #if BACKEND_NATIVE_PROBE
+#if RUST_BACKEND_NATIVE_PROBE
+    /// Resolve the probe's visible row against the existing signed dashboard checkpoint.
+    func probeBindViewer(address: BackendXPCAddress) async throws {
+        let context = try await requestContext()
+        let peer = context.session.peer
+        guard peer.capabilities.contains(.rustIntegratedFixture), let configuration else {
+            throw BackendXPCFailure.unavailable
+        }
+        let result = try await client.send(.subscribe(scope: .dashboard(configuration.configuration.category), after: nil), on: peer)
+        guard case .subscribed(let subscription) = result else { throw BackendXPCFailure.invalidMessage }
+        do {
+            guard case .snapshot(let event) = subscription.delivery,
+                  case .snapshot(.dashboard(let snapshot)) = event.update,
+                  let reference = snapshot.rows.first(where: { $0.address == address })?.reference else {
+                throw BackendXPCFailure.expiredReference
+            }
+            let result = try await client.send(.rustViewerFiles(.bind(reference: reference, subscription: subscription.id)), on: peer)
+            guard result == .acknowledged else { throw BackendXPCFailure.invalidMessage }
+            try await broker.checkCurrent(context.session.receipt)
+        } catch {
+            _ = try? await client.send(.unsubscribe(subscription.id), on: peer)
+            throw error
+        }
+    }
+#endif
+
     func probePeer(reportReconnectCheck: Bool = false) async throws -> (pid: Int32, peer: BackendXPCPeer) {
         let context = try await requestContext()
         let peer = context.session.peer

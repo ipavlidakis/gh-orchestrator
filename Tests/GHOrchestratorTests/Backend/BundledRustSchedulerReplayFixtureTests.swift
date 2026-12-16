@@ -31,6 +31,7 @@ struct BundledRustSchedulerReplayFixtureTests {
                     case .epoch: try await notificationEpoch(fixture)
                     case .isolation: try await notificationIsolation(fixture)
                     case .restart: try await notificationRestart(fixture)
+                    case .signals: try await allNotificationSignals(fixture)
                     }
                     try await fixture.control("finish")
                 } catch {
@@ -120,6 +121,50 @@ struct BundledRustSchedulerReplayFixtureTests {
         let suffix = try notifications(try await account.next(edge.id, after: retainedCursor))
         #expect(suffix.map(\.cursor.revision) == [2, 3, 4])
         #expect(try await account.clock().attempts == full.attempts)
+    }
+
+    private func allNotificationSignals(_ fixture: Fixture) async throws {
+        let account = try await fixture.install()
+        var configuration = settings(Set(RepositoryNotificationTrigger.allCases))
+        configuration.repositoryNotificationSettings = [.init(
+            repository: Self.roster, enabled: true, workflowNameFilters: [" Build "],
+            workflowJobNameFiltersByWorkflowName: ["Build": ["Te\u{301}sts"]]
+        )]
+        let initialAudit = try await account.clock(at: fixture.offset)
+        try await account.configure(change(BackendXPCSettingsChanges(), configuration))
+        _ = try await fixture.settle(account, phase: 0, requests: 4)
+        let subscriber = try await account.subscribe(.notifications)
+        #expect(subscriber.checkpoint.revision == 0)
+        #expect(try snapshot(subscriber.delivery, at: subscriber.checkpoint) == .notifications)
+
+        try await fixture.phase(1)
+        _ = try await account.clock(at: fixture.offset + 60_000)
+        let audit = try await fixture.settle(account, phase: 1, requests: 4)
+        let first = try notifications(try await account.next(subscriber.id, after: subscriber.checkpoint))
+        let next = try #require(first.last?.cursor)
+        let second = try notifications(try await account.next(subscriber.id, after: next))
+        #expect((first + second).map(\.cursor.revision) == [1, 2, 3, 4, 5, 6])
+        let events = try (first + second).map { occurrence in
+            guard case .notification(let value) = occurrence.update else { throw BackendXPCFailure.invalidMessage }
+            return try #require(value.event)
+        }
+        #expect(events.map(\.trigger) == [
+            .approval, .newUnresolvedReviewComment, .workflowRunCompleted, .workflowJobCompleted,
+            .changesRequested, .pullRequestCreated,
+        ])
+        #expect(events.map(\.pullRequestNumber) == [1, 1, 1, 1, 2, 3])
+        let comment = try #require(events.first { $0.trigger == .newUnresolvedReviewComment })
+        #expect(comment.commentAuthorLogin == "reviewer")
+        #expect(comment.commentBodyText == "Check the guard")
+        #expect(comment.commentFilePath == "Sources/Fixture.swift")
+        #expect(comment.targetURL.fragment == "discussion_r11")
+        let workflow = try #require(events.first { $0.trigger == .workflowRunCompleted })
+        #expect(workflow.workflowRunID == 10 && workflow.workflowRunAttempt == 2)
+        #expect(workflow.workflowName == "Build" && workflow.workflowConclusion == "success")
+        let job = try #require(events.first { $0.trigger == .workflowJobCompleted })
+        #expect(job.workflowJobID == 55 && job.workflowJobName == "Tésts")
+        #expect(job.workflowJobConclusion == "success" && job.workflowRunAttempt == 2)
+        #expect(audit.attempts - initialAudit.attempts == 8 && audit.swiftEntries == 0)
     }
 
     private func notificationEpoch(_ fixture: Fixture) async throws {
@@ -396,7 +441,7 @@ struct BundledRustSchedulerReplayFixtureTests {
         changes.acknowledge(configuration.id)
     }
 
-    private enum Scenario: String, CaseIterable { case authored, observed, overflow, epoch, isolation, restart }
+    private enum Scenario: String, CaseIterable { case authored, observed, overflow, epoch, isolation, restart, signals }
     private typealias Connection = BundledRustViewerFilesFixtureTests.Connection
 
     @MainActor

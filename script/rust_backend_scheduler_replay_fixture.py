@@ -18,6 +18,13 @@ ROSTER_REQUEST = REQUESTS["notifications"]
 ROSTER_LIMIT = 65
 NORMAL = "REVIEW_REQUIRED"
 APPROVED = "APPROVED"
+ALL_SIGNALS_REQUEST = (
+    Path(__file__).resolve().parents[1] / "Packages/RustGitHubCore/tests/fixtures/notification_reads/swift_requests.jsonl"
+).read_bytes().splitlines()[4]
+REST_PATHS = {
+    "workflow-run": "/repos/Example/Project/actions/runs/10",
+    "workflow-jobs": "/repos/Example/Project/actions/runs/10/attempts/2/jobs",
+}
 
 
 def dashboard_request(fixture, page, count):
@@ -34,6 +41,7 @@ REQUEST_BYTES = {
     "observed-last": dashboard_request("observed-dedup-and-partial-denial", 1, 3),
     "dashboard": REQUESTS["dashboard"],
     "notifications": ROSTER_REQUEST,
+    "all-signals": ALL_SIGNALS_REQUEST,
 }
 
 
@@ -57,6 +65,34 @@ def roster(size, approved):
             },
         }},
     })
+
+
+def connection(nodes):
+    return {"totalCount": len(nodes), "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": nodes}
+
+
+def all_signals(phase):
+    response = json.loads(roster(2 if phase == 0 else 3, 0))
+    for row in response["data"]["repository"]["pullRequests"]["nodes"]:
+        number = row["number"]
+        row["headRefOid"] = "same-head"
+        suites = []
+        if number == 1:
+            for run, title in ((10, "Build"), (11, "Release")):
+                suites.append({"id": f"suite-{run}", "workflowRun": {
+                    "resourcePath": f"/Example/Project/actions/runs/{run}", "workflow": {"name": title},
+                }})
+        row["commits"] = {"nodes": [{"commit": {"oid": "same-head", "checkSuites": connection(suites)}}]}
+        threads = []
+        if phase and number == 1:
+            row["reviewDecision"] = APPROVED
+            threads.append({"id": "thread-1", "path": "Sources/Fixture.swift", "isResolved": False, "isOutdated": False,
+                            "comments": connection([{"url": row["url"] + "#discussion_r11", "bodyText": "Check the guard",
+                                "createdAt": "2026-12-01T10:00:00Z", "author": {"login": "reviewer"}}])})
+        elif phase and number == 2:
+            row["reviewDecision"] = "CHANGES_REQUESTED"
+        row["reviewThreads"] = connection(threads)
+    return encode(response)
 
 
 # Each phase lists the actual feature requests allowed before the next test barrier.
@@ -92,10 +128,24 @@ SCENARIOS = {
         ("dashboard", "notifications"),
         (),
     ),
+    "signals": (("dashboard", "all-signals", "workflow-run", "workflow-jobs"),) * 2,
 }
 
 
 def representation(scenario, phase, kind):
+    if kind == "all-signals":
+        return all_signals(phase)
+    if kind in REST_PATHS:
+        status = "completed" if phase else "in_progress"
+        conclusion = "success" if phase else None
+        if kind == "workflow-run":
+            return encode({"id": 10, "run_attempt": 2, "status": status, "conclusion": conclusion,
+                           "html_url": "https://github.com/Example/Project/actions/runs/10"})
+        return encode({"total_count": 2, "jobs": [
+            {"id": 55, "name": "Te\u0301sts", "status": status, "conclusion": conclusion,
+             "html_url": "https://github.com/Example/Project/actions/runs/10/job/55"},
+            {"id": 56, "name": "Lint", "status": status, "conclusion": conclusion},
+        ]})
     if kind == "notifications":
         size, approvals = {
             "overflow": (ROSTER_LIMIT, (0, 1, ROSTER_LIMIT)),
@@ -127,24 +177,31 @@ class ReplayScript:
             raise ValueError(f"{self.scenario} phase {self.phase}: expected {expected}, observed {self.seen}")
 
     def serve(self, method, target, headers, body):
-        kind = next((name for name, request in REQUEST_BYTES.items() if request == body), None)
+        if method == "POST":
+            kind = next((name for name, request in REQUEST_BYTES.items() if request == body), None)
+            route = target == "/graphql" and headers.get("Content-Type") == "application/json"
+        else:
+            kind = next((name for name, path in REST_PATHS.items() if path == target), None)
+            route = method == "GET" and not body and headers.get("Accept") == "application/json"
         remaining = list(SCENARIOS[self.scenario][self.phase])
         for seen in self.seen:
             if seen in remaining:
                 remaining.remove(seen)
         valid = (
-            method == "POST"
-            and target == "/graphql"
+            route
             and headers.get("Authorization") == "Bearer fixture-token"
-            and headers.get("Content-Type") == "application/json"
             and headers.get("Cookie") is None
             and kind in remaining
             and (kind != "observed-last" or self.seen == ["observed-first"])
+            and (kind != "workflow-run" or "all-signals" in self.seen)
+            and (kind != "workflow-jobs" or "workflow-run" in self.seen)
         )
         self.seen.append(kind if valid else "unexpected")
         status = 200 if valid else 400
         response = representation(self.scenario, self.phase, kind) if valid else b"{}"
-        quota = quota_headers(sum(map(len, self.traces)) + 1)
+        quota = quota_headers(1 + sum(row["method"] == method for trace in self.traces for row in trace))
+        if method == "GET":
+            quota["X-RateLimit-Resource"] = "core"
         self.traces[self.phase].append({
             "method": method,
             "target": target,
@@ -234,7 +291,7 @@ def self_check():
     ).read_text().rstrip()
     for name, body in REQUEST_BYTES.items():
         assert hashlib.sha256(body).hexdigest() == pins["requestSHA256"][name], name
-        if name != "notifications":
+        if name not in ("notifications", "all-signals"):
             value = json.loads(body)
             count = {"authored": "2", "observed-first": "3", "observed-last": "3", "dashboard": "8"}[name]
             assert value["query"] == rust_dashboard.replace("PAGE_SIZE", count)
@@ -245,12 +302,19 @@ def self_check():
             if index:
                 script.advance(index)
             for kind in phase:
-                status, response, _ = script.serve("POST", "/graphql", headers, REQUEST_BYTES[kind])
+                if kind in REST_PATHS:
+                    status, response, _ = script.serve("GET", REST_PATHS[kind], {
+                        "Authorization": "Bearer fixture-token", "Accept": "application/json",
+                    }, b"")
+                else:
+                    status, response, _ = script.serve("POST", "/graphql", headers, REQUEST_BYTES[kind])
                 assert status == 200 and response, (scenario, index, kind)
         script.verify_phase()
         calls = [row for trace in script.traces for row in trace]
-        assert [int(row["quota"]["X-RateLimit-Used"]) for row in calls] == list(range(2, len(calls) + 2))
-        assert all(row["quota"]["X-RateLimit-Resource"] == "graphql" for row in calls)
+        for resource in ("graphql", "core"):
+            observed_quota = [int(row["quota"]["X-RateLimit-Used"]) for row in calls
+                              if row["quota"]["X-RateLimit-Resource"] == resource]
+            assert observed_quota == list(range(2, len(observed_quota) + 2))
         observed = [
             [(row["kind"], row["bytes"], row["responseSHA256"]) for row in trace]
             for trace in script.traces

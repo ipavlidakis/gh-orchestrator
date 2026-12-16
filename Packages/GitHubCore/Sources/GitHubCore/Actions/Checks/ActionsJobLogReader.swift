@@ -20,7 +20,7 @@ struct ActionsJobLogReader {
         default: throw ActionsCheckError.logRequestFailed
         }
         guard let location = redirect.response.value(forHTTPHeaderField: "Location"),
-              let url = allowedStorageURL(location) else {
+              let url = URLSessionGitHubHTTPTransport.actionsLogStorageURL(location) else {
             throw ActionsCheckError.logRedirectRejected
         }
 
@@ -74,7 +74,12 @@ struct ActionsJobLogReader {
         }
     }
 
-    private func allowedStorageURL(_ location: String) -> URL? {
+}
+
+extension URLSessionGitHubHTTPTransport {
+    /// Validates a signed GitHub Actions storage destination without following the redirect.
+    /// Send only an anonymous request to the returned URL.
+    public static func actionsLogStorageURL(_ location: String) -> URL? {
         guard let components = URLComponents(string: location),
               components.scheme?.lowercased() == "https",
               components.user == nil, components.password == nil, components.fragment == nil,

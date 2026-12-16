@@ -29,8 +29,7 @@ struct Work {
 }
 
 impl Runtime {
-    pub(super) fn new(port: u16) -> Self {
-        let origin = Origin::new("http", "127.0.0.1", Some(port));
+    pub(super) fn new(origin: Origin, maximum_job_pages: usize) -> Self {
         Self {
             reads: DashboardDetails::new(DetailEndpoints {
                 rest_origin: origin.clone(),
@@ -38,7 +37,7 @@ impl Runtime {
                 graphql_origin: origin,
                 graphql_target: "/graphql".into(),
                 maximum_response_bytes: MAX_BODY,
-                maximum_job_pages: 1,
+                maximum_job_pages,
             }),
             work: None,
         }
@@ -92,15 +91,14 @@ impl Bridge {
         let Some(read) = decode_read(command.code, input) else {
             return INVALID;
         };
-        if reference.address.owner != "elsewhere"
-            || reference.address.repository != "library"
-            || reference.address.number != 2
-        {
+        let address = (&*reference.address.owner, &*reference.address.repository, reference.address.number);
+        let probe_row = self.mode == Some(crate::Mode::Integrated) && address == ("fixture", "project", 1);
+        if self.origin.scheme() != "https" && !probe_row && address != ("elsewhere", "library", 2) {
             return INVALID;
         }
         self.state.entered += 1;
         let dashboard = DashboardScope {
-            catalog: &self.dashboard,
+            catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
             generation,
         };
         match details
@@ -132,7 +130,7 @@ impl Bridge {
         };
         let Some(work) = &details.work else { return };
         let dashboard = DashboardScope {
-            catalog: &self.dashboard,
+            catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
             generation: work.generation,
         };
         let fields = Fields(callbacks.operation(work.token));

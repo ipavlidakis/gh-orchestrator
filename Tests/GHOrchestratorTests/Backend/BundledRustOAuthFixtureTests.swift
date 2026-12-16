@@ -25,6 +25,10 @@ struct BundledRustOAuthFixtureTests {
         let client = connect(identity: identity, required: [.rustOAuthFixture])
         let peer = try await client.ready()
         #expect(peer.capabilities == [.rustOAuthFixture])
+        await #expect(throws: BackendXPCFailure.denied) {
+            try await client.send(.rustOAuth(.beginGitHub(attempt: UUID(), clientID: "fixtureClient", scopes: ["repo"])), on: peer)
+        }
+        #expect(try await trace(endpoint).isEmpty)
         await #expect(throws: BackendXPCFailure.unavailable) {
             try await client.send(.read(.repositories(after: nil), generation: .init()), on: peer)
         }

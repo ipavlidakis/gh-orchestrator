@@ -80,6 +80,7 @@ impl ViewerRequest {
 pub enum ViewerError {
     Dashboard(CatalogError),
     Retired,
+    InvalidAddress,
     UnexpectedReply,
     InvalidFilePage,
     InvalidCursor,
@@ -91,11 +92,18 @@ pub enum ViewerError {
     DiffRevisionChanged,
 }
 
-/// Planner for a dashboard-opened viewer. The runtime serializes access, calls
+struct ViewerOrigin {
+    incarnation: u128,
+    generation: DashboardGeneration,
+    address: DashboardAddress,
+    dashboard_reference: Option<DashboardReference>,
+}
+
+/// Planner for an authenticated viewer. The runtime serializes access, calls
 /// `synchronize` before dispatching or applying replies, and owns transport
 /// failures, cancellation, activity data and presentation.
 pub struct ViewerReads {
-    origin: DashboardReference,
+    origin: ViewerOrigin,
     scope: ReadScope,
     checks: checks::Checks,
     conversation_reads: conversation::Conversation,
@@ -120,12 +128,43 @@ impl ViewerReads {
         let origin = catalog
             .resolve(generation, reference)
             .map_err(ViewerError::Dashboard)?;
+        Self::new(ViewerOrigin {
+            incarnation: origin.incarnation,
+            generation,
+            address: origin.address.clone(),
+            dashboard_reference: Some(origin.clone()),
+        }, reads)
+    }
+
+    /// Opens a PR address supplied by the signed app under its installed lease.
+    /// GitHub reads and canonical mutation preflights establish access and node identity.
+    pub fn from_address(
+        incarnation: u128,
+        generation: DashboardGeneration,
+        address: DashboardAddress,
+        reads: &ReadCoordinator<impl Clock, impl Transport>,
+    ) -> Result<Self, ViewerError> {
+        fn path_component(value: &str) -> bool {
+            !value.is_empty() && value.len() <= 100 && !matches!(value, "." | "..")
+                && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+        }
+
+        if incarnation == 0 || !path_component(&address.owner) || !path_component(&address.repository) || address.number <= 0 {
+            return Err(ViewerError::InvalidAddress);
+        }
+        Self::new(ViewerOrigin { incarnation, generation, address, dashboard_reference: None }, reads)
+    }
+
+    fn new(
+        origin: ViewerOrigin,
+        reads: &ReadCoordinator<impl Clock, impl Transport>,
+    ) -> Result<Self, ViewerError> {
         let scope = reads
             .scope(Partition::Authenticated)
-            .filter(|_| reads.retained_authenticated_identity() == Some(generation.account))
+            .filter(|_| reads.retained_authenticated_identity() == Some(origin.generation.account))
             .ok_or(ViewerError::Retired)?;
         Ok(Self {
-            origin: origin.clone(),
+            origin,
             scope,
             checks: checks::Checks::default(),
             conversation_reads: conversation::Conversation::default(),
@@ -145,6 +184,23 @@ impl ViewerReads {
 
     pub fn scope(&self) -> ReadScope {
         self.scope
+    }
+
+    /// Rechecks the lease, generation and any dashboard occurrence that admitted the viewer.
+    pub fn validate_origin(
+        &self,
+        dashboard: crate::dashboard_details::DashboardScope<'_>,
+        reads: &ReadCoordinator<impl Clock, impl Transport>,
+    ) -> Result<(), ViewerError> {
+        self.check_scope(dashboard.generation, reads)?;
+        self.validate_dashboard_reference(dashboard)
+    }
+
+    fn validate_dashboard_reference(&self, dashboard: crate::dashboard_details::DashboardScope<'_>) -> Result<(), ViewerError> {
+        if let Some(reference) = &self.origin.dashboard_reference {
+            dashboard.catalog.resolve(dashboard.generation, reference).map_err(ViewerError::Dashboard)?;
+        }
+        Ok(())
     }
 
     /// Permanently retires the viewer when its configuration or physical read
