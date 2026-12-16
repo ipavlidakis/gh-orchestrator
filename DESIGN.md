@@ -1,9 +1,9 @@
 # GH Orchestrator Design Guide
 
-Rules and reference values for building UI in `GHOrchestrator`. Read this before adding or changing any SwiftUI view, icon, or window chrome. The visual source of truth is the design canvas (https://claude.ai/artifact/HBdoTyLTNmop4hromVFdAC); this file is the implementation contract that mirrors it.
+Rules and reference values for building UI in `GHOrchestrator`. Read this before adding or changing any view, icon, or window chrome. The [design canvas](https://claude.ai/artifact/HBdoTyLTNmop4hromVFdAC) is the visual source of truth. This file records the existing SwiftUI reference and the approved [Rust frontend cutover](#rust-frontend-cutover) behavior. Keep the affected canvas surfaces aligned as each UI work order lands.
 
 ## Principles
-- **Native first.** Use SwiftUI, AppKit and Apple WebKit. The user-selected, locally bundled @pierre/diffs renderer is the sole third-party UI exception (see `AGENTS.md`). Use system controls (`Menu`, `Toggle`, `Picker`, `Button`, `ProgressView`, SF Symbols) and system colors. Custom drawing is limited to the pieces listed below.
+- **Native first.** The current reference uses SwiftUI, AppKit and Apple WebKit. Preserve system semantics, window controls, colors, materials and SF Symbols across the cutover. Use the qualified Rust toolkit for composition and retain the locally bundled @pierre/diffs renderer. [Dependency scope](AGENTS.md#purpose)
 - **macOS 15+.** Anything that needs macOS 26 (glass button style) goes behind `#available(macOS 26, *)` with a working fallback.
 - **Calm by default.** One row of controls, quiet icon buttons, color only for status. Do not add banners, badges, or chrome that carry no information.
 - **Status is never color alone.** Pair color with an SF Symbol and a text label (for example `checkmark` + "Ready").
@@ -54,6 +54,15 @@ System font only (`.system(size:weight:)`). Sizes in points:
 
 ### Icons
 SF Symbols only inside the UI. Used today: `line.3.horizontal.decrease` (filter), `arrow.up.arrow.down` (sort), `ellipsis.circle` (more), `bolt.fill` (workflow), `checkmark`, `xmark.circle`, `clock`, `chevron.right/down`. Never use emoji.
+
+## Rust frontend cutover
+
+The SwiftUI component names and interaction details below describe the current implementation. The Rust work orders carry forward the visual tokens, layout, accessibility and lifecycle rules with the following product changes. Keep the canvas and screenshots in sync with each affected surface. [Milestone scope](PLAN-rust-frontend.md#stable-product-scope)
+
+- **Status-item dashboard.** Preserve the real status item, content-fit dashboard and alignment in logical points across displays and Spaces. Escape and outside click dismiss the dashboard and restore prior focus. Keep category/repository controls usable during failed refresh. Preserve same-scope rows with an actionable stale state, filter repositories locally and drop retired category results. Keep Sort in this surface only. Show the combined head verdict and useful failed-job details. The unresolved-thread affordance opens Conversation or the exact available thread. [Dashboard reference](#popover-menu-bar-dashboard)
+- **Settings and Diagnostics.** Open from More and Command-comma. Dismiss the dashboard, preserve system chrome and the flat macOS 15/Reduce Transparency appearance, and track actual Settings and PR window visibility for Dock restoration. Move query limits and request history to Diagnostics. Keep existing repository notification rules and workflow/job filters editable. Resample permissions when returning from System Settings. Defer Insights charts and preserve their saved settings. [Settings reference](#settings-window)
+- **PR window.** Keep Browser/In App with Browser as the fresh default. Provide resizable Conversation, Checks and Files for each PR with independent paging and reading anchors. Preserve the existing nonpersistent Conversation and local Pierre WebKit hosts, their restricted navigation and their keyboard and VoiceOver boundary. Keep replies, thread resolve/reopen, old/new side line comments and formal reviews. Focus the composer, preserve drafts on failures, disable replay while a result is uncertain, and return focus on dismissal. Advanced PR management, new top-level comments and viewed mutations open the relevant GitHub destinations. Unsupported links preserve the original URL. [Viewer reference](#pr-viewer) · [Routing contract](PLAN-rust-frontend.md#github-destinations)
+- **Checks.** Use one shared head verdict and failed-job presentation in the dashboard and viewer's Checks slot. Keep status text and icons for partial, pending, skipped, failing and stale data. Open the exact check, job or run for full logs and reruns, retaining a supplied attempt. [Work-order ownership](PLAN-rust-frontend.md#task-board-and-source-ownership)
 
 ## Popover (menu bar dashboard)
 Owner: `MenuBarPlaceholderView.swift` and `MenuBar/MenuBarPopoverPresenter.swift`.
@@ -151,17 +160,17 @@ swiftc script/generate_icon_assets.swift -o /tmp/genicon && /tmp/genicon
 - Respect Reduce Transparency and Dynamic appearance by using system materials and semantic colors.
 
 ## Verifying UI changes
-1. `tuist generate --no-open` after adding or removing files.
-2. `xcodebuild test -workspace GHOrchestrator.xcworkspace -scheme GHOrchestrator -destination 'platform=macOS,arch=arm64'`.
-3. `Tests/GHOrchestratorTests/MenuBar/DesignParityRenderingTests.swift` renders the popover, the Settings window, and individual panes with fixture data to `/tmp/gho-shots/*.png`. Open the PNGs and compare them with the canvas. Add fixtures there when you add a component.
-4. `./script/build_and_run.sh --verify` to build and launch.
-5. Checks that guard behavior: `DashboardRenderingTests` (neutral skipped jobs, "Sort" present), `SettingsRenderingTests` (labels, alignment), `PopoverPerformanceTests` (repository toggle stays under 250 ms).
+
+1. Use the affected work order's verification lane and the [macOS commands](skills/test/references/macos-checks.md#macos-app). Generate after source membership changes, run the focused suite, and use the ownership-safe build and launch procedure with task-owned outputs.
+2. Compare the affected states with the canvas and the matching reference. Current Swift fixtures include `DesignParityRenderingTests` for the dashboard and Settings, `DashboardRenderingTests` for check status and Sort, `SettingsRenderingTests` for labels and alignment, and `PopoverPerformanceTests` for repository filtering. The Rust proof and feature work orders supply their own fixture runs.
+3. For each UI PR, send the lead screenshots for each UI change. Where there is a before state, capture before and after with the same fixture, appearance and window size. Include relevant loading, empty, stale or error states when changed. Exercise the affected light/dark or Reduce Transparency variants. Use task-owned, redacted data and retain only the necessary PNGs in AgentArtifacts. Link them in the handoff with the candidate SHA, fixture, state, appearance, window size and OS.
+4. Report keyboard and live VoiceOver results separately from screenshots. Record controls and documents exercised, names/actions, focus traversal across native and WebKit surfaces where affected, and focus on dismissal or close. Include test environment and any blocked checks. Run graphical, signing and installed checks serially on each host.
 
 ## Do and do not
-- Do reuse `StatusChip`, `SettingsGroup`, `SettingsRow`, and the header icon helper instead of styling new ones.
+- Do reuse `StatusChip`, `SettingsGroup`, `SettingsRow`, and the header icon helper in the Swift reference. Carry their visual and semantic rules into shared Rust components.
 - Do keep new sizes on the 4 pt grid and match the radii above.
 - Do record visual decisions in the `Decision Log` of the relevant `PLAN-*.md` before changing them.
-- Do not hardcode colors, add third-party packages beyond the approved diff renderer, or call GitHub from a view.
+- Use semantic colors, follow the [approved dependency scope](AGENTS.md#purpose), and keep GitHub calls in the owning runtime.
 - Do not make a status readable by color alone.
 - Do not animate popover resizing or add per-frame work to list rows.
 

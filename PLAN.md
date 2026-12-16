@@ -8,12 +8,12 @@
 
 ## Product Summary
 - Build a Tuist-managed macOS app named `GHOrchestrator`.
-- Use only Swift, Tuist, SwiftPM, Apple frameworks, and direct GitHub HTTP APIs; do not depend on the `gh` CLI.
-- Ship a menu-bar-first app using `MenuBarExtra` plus a dedicated Settings window.
+- Use Swift and Rust with Tuist, SwiftPM, Cargo, Apple frameworks and direct GitHub HTTP APIs. The app has no `gh` CLI dependency.
+- Ship a menu-bar-first app with a status-item dashboard and a dedicated Settings window. The [Rust frontend milestone](PLAN-rust-frontend.md) defines the next stable release.
 - Authenticate the user via GitHub OAuth device flow launched from the app.
-- Discover the logged-in user's authored PRs and requested reviews globally. Discover repositories in Settings for notification and Actions Insights configuration.
+- Discover the logged-in user's authored PRs and requested reviews globally. Discover repositories in Settings for notification configuration. The Swift reference also uses the catalogue for Actions Insights.
 - Group PRs by repository, sort repository sections by their most recent PR update, and sort PRs within each repository by the saved title or creation-date preference.
-- Show PR review state, checks state, unresolved review-thread count, and expandable Actions jobs plus steps.
+- Show PR review state, checks state and unresolved review-thread information. The Swift reference provides expandable Actions jobs and steps. The next stable release keeps failed-check summaries and links deeper Actions to GitHub.
 - Keep dashboard polling on the configured interval whether the menu window is hidden or visible; opening or closing the menu must not force an immediate refresh.
 
 ## Fixed Decisions
@@ -27,13 +27,14 @@
 - Polling interval is configurable, defaults to `60` seconds, and must be clamped to `15...900`.
 - Step links use `job.html_url#step:<stepNumber>:1` and fall back to `job.html_url`.
 - Source builds without OAuth credentials show a not-configured state instead of crashing.
-- No third-party libraries or GitHub SDKs, except the user-authorized, locally bundled @pierre/diffs PR renderer and its required dependencies.
+- Dependency scope is defined in [AGENTS.md](AGENTS.md#purpose). Preserve the locally bundled @pierre/diffs exception and keep the Rust frontend toolkit within the approved [Rune-first qualification](PLAN-rust-frontend.md#toolkit-proof-and-dependency-exception).
 
 ## Architecture Outline
-- App target: SwiftUI macOS app with `MenuBarExtra` and `Settings` scenes.
+- Current app target: SwiftUI with AppKit status-item presentation and a dedicated Settings scene.
 - The app owns UI state, settings binding, lifecycle signals, browser launch, native notifications, and installation. The in-process Swift backend owns the authenticated dashboard and notification schedules and uses one `GitHubClient` with Keychain persistence and request metrics. [Backend ownership](PLAN-backend.md#compatibility-and-ownership)
 - `GitHubCore` owns GitHub requests and exposes typed operations. `GHOrchestratorCore` supplies Keychain, app models, aggregation, and notification rules. [Package boundary](PLAN-github-integration.md#package-boundary)
 - The 0.7.0 release defaults to the signed Rust XPC backend. Swift remains selectable at restart. The app retains the independent anonymous updater. [Rust backend decisions](PLAN-rust-backend.md#decision-log)
+- Next stable target: one Rust frontend and signed Rust GitHub runtime with thin macOS adapters, the independent Rust anonymous updater, and signed 0.7.0 reinstall recovery. Ship macOS 15+ on Apple Silicon and Intel. [Cutover boundary](PLAN-rust-frontend.md#runtime-and-platform-boundary)
 
 ## Active Feature Plans
 - Target-branch conflict badges in the dashboard and conflict details in the viewer's Merge status sidebar are tracked in `PLAN-pr-viewer.md` (PV11); conflict-free status is required for the dashboard's ready count.
@@ -44,6 +45,7 @@
 - [PLAN-github-integration.md](PLAN-github-integration.md): GitHubCore app adoption and follow-on work for refresh, PRs, Actions, notifications, diffs, and releases.
 - [PLAN-backend.md](PLAN-backend.md): milestone 2 Swift backend extraction, signed XPC cutover, and opt-in Rust dashboard trial.
 - [PLAN-rust-backend.md](PLAN-rust-backend.md): full Rust backend parity, signed acceptance, and restart rollback.
+- [PLAN-rust-frontend.md](PLAN-rust-frontend.md): milestone 3 work orders, toolkit proof, Swift frontend and backend retirement, and exact signed qualification through public verification.
 - Add future independent feature tracks as `PLAN-<feature>.md` files and list them here.
 
 ## Task Board
@@ -1626,12 +1628,13 @@
 
 ## Cross-Task Rules
 - Keep the app target thin. Process execution and payload parsing belong in the local package.
-- Do not perform OAuth token exchange or GitHub HTTP calls directly from SwiftUI views.
-- Do not add non-Apple dependencies.
+- Keep OAuth token exchange and GitHub HTTP calls out of presentation code.
+- Follow the dependency scope in [AGENTS.md](AGENTS.md#purpose) and the [Rust frontend plan](PLAN-rust-frontend.md#toolkit-proof-and-dependency-exception).
 - Favor `Codable`, value types, and explicit mappers over loosely typed dictionaries.
 - Keep failures user-visible and actionable, especially around GitHub login, missing OAuth configuration, and API or auth errors.
 
 ## Decision Log
+- 2026-12-16: The owner approved the Rust frontend cutover in the next stable release, retirement of both Swift authenticated backends and selectors, and thin native adapters. Preserve stock settings and Keychain identity and recover by reinstalling signed 0.7.0. Qualify Rune first within the approved dependency exception. Ship macOS 15+ on Apple Silicon and Intel, with a documented Windows/Linux path. The milestone ends after public verification of the exact signed candidate. [Milestone decisions](PLAN-rust-frontend.md#decision-log)
 - 2026-12-16: The owner approved the Rust default and publication of 0.7.0. [Release task](PLAN-rust-backend.md#ship-rust-as-the-default-in-070)
 - 2026-12-14: The milestone 1 decision to run without a companion service applied through 0.6.0. Milestone 2 targets one bundled Swift XPC backend after signed macOS 15+ upgrade, rollback, and parity checks. Swift stays the default. The Rust trial is limited to collapsed dashboard reads inside that Swift service. The current wiring is still in-process. [Backend decisions and gates](PLAN-backend.md)
 - 2026-12-14: The GitHub rewrite starts with a standalone SwiftPM library product and target named `GitHubCore`. The app and future CLIs supply dependencies and configuration explicitly. Clients use typed GitHub operations through the package's public interface. [Package boundary](PLAN-github-integration.md#package-boundary)
