@@ -435,7 +435,12 @@ private final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMess
                 visibleFile = path
                 if let path { emit(["kind": "visible-file", "path": path]) }
             }
-        case (1, "error"): fail()
+        case (1, "error"):
+#if FRONTEND_RENDER_FIXTURE
+            let reason = value["message"] as? String ?? "unknown"
+            try? FileHandle.standardError.write(contentsOf: Data("viewer diff runtime error \(reason)\n".utf8))
+#endif
+            fail()
         default: break
         }
     }
@@ -724,7 +729,7 @@ func ghViewerFixtureScrollEnd(_ id: UInt64) {
     MainActor.assumeIsolated {
         guard let mount = ViewerMount.mounts[id], mount.visible == 1,
               let web = mount.documents[1]?.web else { return }
-        web.evaluateJavaScript("const viewport = document.getElementById('diffs'); viewport.scrollTop = viewport.scrollHeight; void 0")
+        web.evaluateJavaScript("(() => { const viewport = document.getElementById('diffs'); viewport.scrollTop = viewport.scrollHeight; })()")
     }
 }
 
