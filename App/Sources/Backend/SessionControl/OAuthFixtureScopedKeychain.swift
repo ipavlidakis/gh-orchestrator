@@ -177,20 +177,4 @@ final class ScopedKeychain: FixturePublicationStore, @unchecked Sendable {
         guard status == errSecSuccess else { throw ProofFailure.operation(operation, status) }
     }
 }
-
-#if OAUTH_KEYCHAIN_PROOF
-extension ScopedKeychain: KeychainPublicationDataStore {
-    func image(service: String, account: String) throws -> KeychainPublicationImage? {
-        try SecurityKeychainDataStore.image(matching: scopedQuery(service: service, account: account))
-    }
-
-    func publish(_ data: Data, replacing reference: Data?, service: String, account: String) throws {
-        var creation = identity(service: service, account: account)
-        creation[kSecUseKeychain as String] = keychain
-        try SecurityKeychainDataStore.publish(
-            data, replacing: reference, matching: scopedQuery(service: service, account: account), creating: creation
-        )
-    }
-}
-#endif
 #endif

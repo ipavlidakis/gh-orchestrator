@@ -213,6 +213,7 @@ let project = Project(
                     "CURRENT_PROJECT_VERSION": "1",
                     "MARKETING_VERSION": "1.0.0",
                     "GH_XPC_PROOF_SWIFT_FLAG": "",
+                    "LD_RUNPATH_SEARCH_PATHS": "$(inherited) @executable_path/../Frameworks",
                     "OTHER_SWIFT_FLAGS": .string(
                         "$(inherited) $(GH_XPC_PROOF_SWIFT_FLAG)" + developmentFlags + rustBackendServiceFlag + rustActionsWritesRollbackFlag + rustBackendRuntimeFlag
                     ),

@@ -158,12 +158,15 @@ struct SecurityKeychainDataStore: KeychainPublicationDataStore {
         try Self.image(matching: keychainQuery(service: service, account: account))
     }
 
-    static func image(matching identity: [String: Any]) throws -> KeychainPublicationImage? {
+    static func image(
+        matching identity: [String: Any],
+        copyMatching: (CFDictionary, UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus = SecItemCopyMatching
+    ) throws -> KeychainPublicationImage? {
         var referenceQuery = identity
         referenceQuery[kSecReturnPersistentRef as String] = true
         referenceQuery[kSecMatchLimit as String] = kSecMatchLimitAll
         var result: CFTypeRef?
-        let status = SecItemCopyMatching(referenceQuery as CFDictionary, &result)
+        let status = copyMatching(referenceQuery as CFDictionary, &result)
         if status == errSecItemNotFound { return nil }
         guard status == errSecSuccess else {
             throw GitHubCredentialStoreError.keychainFailure(operation: "read", status: status)
@@ -177,7 +180,7 @@ struct SecurityKeychainDataStore: KeychainPublicationDataStore {
         dataQuery[kSecMatchLimit as String] = kSecMatchLimitOne
         dataQuery[kSecReturnData as String] = true
         var password: CFTypeRef?
-        let readStatus = SecItemCopyMatching(dataQuery as CFDictionary, &password)
+        let readStatus = copyMatching(dataQuery as CFDictionary, &password)
         guard readStatus == errSecSuccess else {
             throw GitHubCredentialStoreError.keychainFailure(operation: "read", status: readStatus)
         }
@@ -190,16 +193,20 @@ struct SecurityKeychainDataStore: KeychainPublicationDataStore {
         try Self.publish(data, replacing: reference, matching: identity, creating: identity)
     }
 
-    static func publish(_ data: Data, replacing reference: Data?, matching: [String: Any], creating: [String: Any]) throws {
+    static func publish(
+        _ data: Data, replacing reference: Data?, matching: [String: Any], creating: [String: Any],
+        update: (CFDictionary, CFDictionary) -> OSStatus = SecItemUpdate,
+        add: (CFDictionary, UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus = SecItemAdd
+    ) throws {
         let status: OSStatus
         if let reference {
             var query = matching
             query[kSecMatchItemList as String] = [reference]
-            status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+            status = update(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
         } else {
             var item = creating
             item[kSecValueData as String] = data
-            status = SecItemAdd(item as CFDictionary, nil)
+            status = add(item as CFDictionary, nil)
         }
         guard status == errSecSuccess else {
             throw GitHubCredentialStoreError.keychainFailure(operation: "publish", status: status)

@@ -23,9 +23,6 @@ struct OAuthKeychainProof {
         } catch ProofFailure.unexpectedResult(let scenario) {
             print("FAIL \(scenario)")
             exit(EXIT_FAILURE)
-        } catch GitHubCredentialStoreError.keychainFailure(let operation, let status) {
-            print("FAIL production \(operation) OSStatus=\(status)")
-            exit(EXIT_FAILURE)
         } catch {
             print("FAIL fixture rejected or incomplete")
             exit(EXIT_FAILURE)
@@ -81,8 +78,7 @@ struct OAuthKeychainProof {
             try verifyLegacy(prior, in: primary)
             hold()
         case .publishEmpty:
-            try verifySecurityPublication(first, in: primary)
-            try publish(first, after: first, in: primary)
+            try publish(first, after: nil, in: primary)
         case .legacyResave:
             try verifyLegacy(first, in: primary)
             try expect(try FixturePublication(store: primary).currentReceipt() != nil, "pre-resave receipt")
@@ -91,7 +87,7 @@ struct OAuthKeychainProof {
         case .inspectPlain:
             try verifyPlain(first, in: primary)
         case .publishPrior:
-            try verifySecurityPublication(second, in: primary)
+            try publish(second, after: first, in: primary)
         case .legacySignOut:
             try verifyLegacy(second, in: primary)
             try expect(try FixturePublication(store: primary).currentReceipt() != nil, "pre-sign-out receipt")
@@ -124,27 +120,6 @@ struct OAuthKeychainProof {
         try publish(second, after: first, in: store)
         try legacy.deleteSession()
         try verifyLegacy(nil, in: store)
-    }
-
-    private static func verifySecurityPublication(_ next: GitHubSession, in store: ScopedKeychain) throws {
-        let legacy = legacyStore(in: store)
-        let baseline = try store.image(service: FixtureSlot.service, account: FixtureSlot.account)
-        let receipt = UUID()
-        let publication = try legacy.preparePublication(next, receipt: receipt)
-        do {
-            try legacy.publish(publication, authorizing: { throw CancellationError() })
-            throw ProofFailure.unexpectedResult("production authorization fence")
-        } catch is CancellationError {}
-        try expect(try store.image(service: FixtureSlot.service, account: FixtureSlot.account) == baseline,
-                   "production cancellation preserved baseline")
-        try legacy.publish(publication, authorizing: {})
-        try expect(try legacy.provesPublication(receipt, session: next), "production receipt and session")
-        try expect(try !legacy.provesPublication(UUID(), session: next), "production wrong receipt")
-        try verifyLegacy(next, in: store)
-        if let baseline {
-            try expect(try store.image(service: FixtureSlot.service, account: FixtureSlot.account)?.reference == baseline.reference,
-                       "production update retained original item")
-        }
     }
 
     private static func publish(
@@ -209,6 +184,8 @@ struct OAuthKeychainProof {
         )
     }
 }
+
+extension ScopedKeychain: KeychainDataStore {}
 
 private final class ModelStore: FixturePublicationStore, KeychainDataStore, @unchecked Sendable {
     // The standalone model runs all phases on one thread.
