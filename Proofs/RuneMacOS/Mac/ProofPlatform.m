@@ -11,11 +11,12 @@ static __weak NSWindow *viewer;
 static id localMonitor;
 static id globalMonitor;
 static id appearanceObserver;
-static NSMutableArray *windowObservers;
+static NSMutableDictionary<NSNumber *, NSArray *> *windowObservers;
 static bool savedDock;
 static bool dockRefreshQueued;
 static bool runeDocumentTabHandoff;
 static bool backwardEntry;
+static double sequentialEntryTime;
 static bool routeDocumentTab(NSEvent *event);
 
 void proof_enable_rune_document_tab_handoff(void) {
@@ -135,7 +136,7 @@ void proof_install_status_item(ProofAction action) {
     NSCAssert(NSThread.isMainThread, @"AppKit is main-thread only");
     NSApplication *app = NSApplication.sharedApplication;
     applicationAction = action;
-    windowObservers = [NSMutableArray array];
+    windowObservers = [NSMutableDictionary dictionary];
     statusItem = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
     statusTarget = [ProofStatusTarget new];
     NSStatusBarButton *button = statusItem.button;
@@ -163,6 +164,9 @@ void proof_install_status_item(ProofAction action) {
                 (modifiers == 0 || modifiers == NSEventModifierFlagShift)) {
                 if (routeDocumentTab(event)) return nil;
                 backwardEntry = modifiers == NSEventModifierFlagShift;
+                sequentialEntryTime = NSProcessInfo.processInfo.systemUptime;
+            } else {
+                sequentialEntryTime = 0;
             }
             if (modifiers == NSEventModifierFlagCommand && [event.charactersIgnoringModifiers isEqualToString:@","]) {
                 sendAction(ProofSettings);
@@ -172,8 +176,10 @@ void proof_install_status_item(ProofAction action) {
                 sendAction(ProofDismiss);
                 return nil;
             }
-        } else if (showing(dashboard) && event.window != dashboard && event.window != statusItem.button.window) {
-            sendAction(ProofDismiss);
+        } else {
+            sequentialEntryTime = 0;
+            if (showing(dashboard) && event.window != dashboard && event.window != statusItem.button.window)
+                sendAction(ProofDismiss);
         }
         return event;
     }];
@@ -242,7 +248,9 @@ void proof_remove_status_item(void) {
     if (localMonitor) [NSEvent removeMonitor:localMonitor];
     if (globalMonitor) [NSEvent removeMonitor:globalMonitor];
     if (appearanceObserver) [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:appearanceObserver];
-    for (id observer in windowObservers) [NSNotificationCenter.defaultCenter removeObserver:observer];
+    for (NSArray *observers in windowObservers.allValues) {
+        for (id observer in observers) [NSNotificationCenter.defaultCenter removeObserver:observer];
+    }
     [windowObservers removeAllObjects];
     if (statusItem) [NSStatusBar.systemStatusBar removeStatusItem:statusItem];
     statusItem = nil;
@@ -274,6 +282,8 @@ void proof_watch_window(void *view, int role) {
     }
     fprintf(stderr, "%llu fixture-window role=%d id=%ld\n",
             clock_gettime_nsec_np(CLOCK_UPTIME_RAW), role, (long)window.windowNumber);
+    for (id observer in windowObservers[@(role)]) [NSNotificationCenter.defaultCenter removeObserver:observer];
+    NSMutableArray *observers = [NSMutableArray array];
     for (NSNotificationName name in @[NSWindowDidChangeOcclusionStateNotification,
          NSWindowDidBecomeKeyNotification, NSWindowDidResignKeyNotification,
          NSWindowDidMiniaturizeNotification, NSWindowDidDeminiaturizeNotification,
@@ -289,8 +299,9 @@ void proof_watch_window(void *view, int role) {
                 }
                 scheduleDockRefresh();
             }];
-        [windowObservers addObject:observer];
+        [observers addObject:observer];
     }
+    windowObservers[@(role)] = observers;
     scheduleDockRefresh();
 }
 
@@ -382,9 +393,11 @@ static const char *handlerNames[] = {"proofDocument", "prDiff"};
 
 - (void)focusEntry {
     if (!self.valid || !self.ready || !hasWebResponder(self.web)) return;
-    bool backwards = backwardEntry;
-    backwardEntry = false;
-    [self.web callAsyncJavaScript:@"proofFocusEntry(backwards);" arguments:@{@"backwards": @(backwards)}
+    bool sequential = sequentialEntryTime > 0 && NSProcessInfo.processInfo.systemUptime - sequentialEntryTime < 0.5;
+    bool backwards = sequential && backwardEntry;
+    sequentialEntryTime = 0;
+    [self.web callAsyncJavaScript:@"proofFocusEntry(backwards, sequential);"
+        arguments:@{@"backwards": @(backwards), @"sequential": @(sequential)}
         inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:nil];
 }
 

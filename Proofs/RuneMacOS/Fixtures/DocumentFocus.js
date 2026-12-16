@@ -3,9 +3,9 @@
         const diff = document.getElementById('diffs');
         return diff ? [diff] : Array.from(document.querySelectorAll('[data-proof-tab-stop]'));
     };
-    window.proofFocusEntry = backward => {
+    window.proofFocusEntry = (backward, sequential) => {
         const nodes = stops();
-        if (!nodes.includes(document.activeElement)) {
+        if (sequential || !nodes.includes(document.activeElement)) {
             (backward ? nodes.at(-1) : nodes[0])?.focus({preventScroll: true});
         }
     };
