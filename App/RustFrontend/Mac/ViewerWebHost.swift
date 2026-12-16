@@ -430,8 +430,12 @@ private final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMess
                 )
                 container.addSubview(card, positioned: .above, relativeTo: web)
                 inlineCards[id] = card
-                if let priorFocus, let control = card.keyboardButtons.first(where: { $0.tag == priorFocus }) {
-                    container.window?.makeFirstResponder(control)
+                if let priorFocus {
+                    if let control = card.keyboardButtons.first(where: { $0.tag == priorFocus }) ?? card.keyboardButtons.first {
+                        container.window?.makeFirstResponder(control)
+                    } else {
+                        _ = focusWeb(backwards: false)
+                    }
                 }
             }
             let cardWidth = min(rect.width, container.bounds.width / 2)
@@ -444,7 +448,11 @@ private final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMess
             }
         }
         for id in Set(inlineCards.keys).subtracting(visible) {
-            inlineCards.removeValue(forKey: id)?.removeFromSuperview()
+            guard let card = inlineCards.removeValue(forKey: id) else { continue }
+            if let responder = container.window?.firstResponder as? NSView, responder.isDescendant(of: card) {
+                _ = focusWeb(backwards: false)
+            }
+            card.removeFromSuperview()
         }
     }
 
