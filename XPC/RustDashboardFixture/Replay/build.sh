@@ -49,7 +49,7 @@ frameworks="$(xcrun --sdk macosx --show-sdk-platform-path)/Developer/Library/Fra
 swiftc="$(xcrun --find swiftc)"
 testing_macros="${swiftc%/bin/swiftc}/lib/swift/host/plugins/testing/libTestingMacros.dylib"
 
-/usr/bin/time -p "$swiftc" -O -whole-module-optimization -swift-version 6 -target "$(uname -m)-apple-macos15.0" \
+/usr/bin/time -p "$swiftc" -O -whole-module-optimization -swift-version 6 -package-name githubcore -target "$(uname -m)-apple-macos15.0" \
     -sdk "$(xcrun --sdk macosx --show-sdk-path)" \
     -DRUST_DASHBOARD_FIXTURE -DDASHBOARD_REPLAY -import-objc-header "$fixture/DashboardFixture.h" \
     -I "$modules" -module-cache-path "$output/swift-modules" \

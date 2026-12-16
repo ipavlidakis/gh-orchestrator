@@ -3,8 +3,7 @@ import GitHubCoreModels
 import Darwin
 import Foundation
 import GHOrchestratorCore
-import struct GHOrchestratorCore.GitHubSession
-import GitHubCore
+import GitHubPublicReleases
 import struct GitHubCoreModels.URLSessionGitHubHTTPTransport
 import Synchronization
 import Testing
@@ -18,15 +17,11 @@ struct BundledRustUpdaterIsolationTests {
         try #require(XPCSessionMaterial.rustFixturePort(endpoint) != nil)
         let identity = try #require(XPCPeerIdentity())
         let runtime = try await BundledRustViewerFilesFixtureTests.Connection.connect(identity, requiring: [.rustIntegratedFixture])
-        let credential = GitHubSession(
-            accessToken: XPCSessionMaterial.rustFixtureToken, tokenType: "Bearer", username: "fixture"
-        )
-        let image = try SyntheticOAuthCredentialImage(session: credential)
-        let store = ProvisionalOAuthCredentialStore(storage: SyntheticOAuthCredentialStorage(image: image))
         let publicTransport = URLSessionGitHubHTTPTransport(session: URLSession(configuration: .ephemeral))
-        let app = SwiftGitHubBackend(configuration: .notConfigured, credentialStore: store, transport: publicTransport, apiBaseURL: endpoint)
         let repository = try #require(GitHubRepository(owner: "fixture", name: "project"))
-        let updater = app.makePublicReleaseChecker(repository: repository)
+        let updater = ReleaseUpdateChecker(
+            client: GitHubPublicReleaseClient(transport: publicTransport, apiBaseURL: endpoint), repository: repository
+        )
         let releasePath = "/repos/fixture/project/releases/latest"
         let assetPath = "/assets/Fixture.dmg"
         let checksumPath = assetPath + ".sha256.txt"
@@ -62,7 +57,6 @@ struct BundledRustUpdaterIsolationTests {
         #expect(audit.attempts == 1 && audit.swiftEntries == 0)
         #expect(try await runtime.client.send(.retireAccount(account), on: runtime.peer) == .acknowledged)
         await runtime.client.shutdown()
-        try store.deleteSession()
 
         guard case .updateAvailable(let update) = try await updater.checkForUpdates(currentVersion: "1.0.0") else {
             throw BackendXPCFailure.invalidMessage

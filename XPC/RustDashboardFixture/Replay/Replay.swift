@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 @_spi(DashboardInterop) @testable import GitHubCore
+import GitHubCoreModels
 import os
 import Testing
 

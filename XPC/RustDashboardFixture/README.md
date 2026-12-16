@@ -30,7 +30,7 @@ GH_ORCHESTRATOR_BACKEND=xpc GH_ORCHESTRATOR_DASHBOARD_ENGINE=rust \
 
 The app samples its environment at launch and carries the choice in the encrypted session installation on each new signed XPC connection. Both engines use the existing authenticated Swift service and the same session, scheduler and GitHub read policy. Previously saved sessions and the backend setting continue to work. A lost helper is reconnected through the existing recovery path. Wait for the dashboard to recover before retrying an action. If an interrupted write has an uncertain outcome, check its result before submitting another write.
 
-To roll back inside XPC, quit the development instance and relaunch with `GH_ORCHESTRATOR_BACKEND=xpc GH_ORCHESTRATOR_DASHBOARD_ENGINE=swift`. Omitting the engine also selects Swift. Use `GH_ORCHESTRATOR_BACKEND=in-process` on restart for the existing in-process rollback. Generate without the development or fixture inputs for a normal Swift-only build. The release packaging script clears these generation inputs.
+To roll back inside XPC, quit the development instance and relaunch with `GH_ORCHESTRATOR_BACKEND=xpc GH_ORCHESTRATOR_DASHBOARD_ENGINE=swift`. Omitting the engine also selects Swift. Use `GH_ORCHESTRATOR_BACKEND=in-process` on restart for the existing in-process rollback. Generate with `TUIST_LEGACY_BACKEND_REFERENCE=1` for the standalone Swift reference graph. The release packaging script clears these generation inputs.
 
 ## Signed offline verification
 
