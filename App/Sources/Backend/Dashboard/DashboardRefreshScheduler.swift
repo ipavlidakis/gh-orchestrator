@@ -100,7 +100,7 @@ final class DashboardRefreshScheduler: DashboardRefreshDriving {
         onUpdate?(.loading)
         refreshTask = Task { [weak self, dataSource] in
             guard self?.isCurrent(session: session, listing: listing) == true else { return }
-            let update: Update
+            let update: DashboardRefreshUpdate
             do {
                 let result = try await dataSource.loadDashboard(for: request, filter: filter)
                 update = .loaded(result, scope: filter.pullRequestScope)

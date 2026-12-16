@@ -28,32 +28,37 @@ struct RustAdmissionTests {
         let peerClient = client(identity, offering: required)
         let peer = try await peerClient.ready()
         let pid = try await verifiedPID(peerClient, peer: peer)
-        for saved in ["in-process", "xpc", "invalid", nil] {
-            for override in ["in-process", "xpc", "invalid", nil] {
-                defaults.set(saved, forKey: "GitHubBackend")
-                defaults.set("authored", forKey: "DashboardCategory")
-                setEnvironment(environmentNames[0], override)
-                setEnvironment(environmentNames[1], override == nil ? nil : "swift")
+        let savedSelections: [String?] = ["in-process", "xpc", "invalid", nil]
+        let environmentSelections: [String?] = ["in-process", "xpc", "rust-xpc", "invalid", nil]
+        let dashboardSelections: [String?] = ["swift", "rust", nil]
+        for saved in savedSelections {
+            for override in environmentSelections {
+                for dashboard in dashboardSelections {
+                    defaults.set(saved, forKey: "GitHubBackend")
+                    defaults.set("authored", forKey: "DashboardCategory")
+                    setEnvironment(environmentNames[0], override)
+                    setEnvironment(environmentNames[1], dashboard)
 
-                let store = CredentialStore()
-                let host = RustFrontendBackendHost.forLaunch(credentials: .init(store: store), configuration: nil)
-                let ready = try await host.connection.requestContext()
-                #expect(ready.peer.version == 2)
-                #expect(ready.peer.capabilities == required)
-                #expect(ready.peer.incarnation == peer.incarnation)
-                #expect(ready.username == "fixture")
-                let address = BackendXPCAddress(owner: "fixture", repository: "repo", number: 1)
-                let binding = UUID()
-                try await host.connection.bindViewer(address: address, viewer: binding, in: ready)
-                await host.connection.closeViewer(address: address, viewer: binding, in: ready)
-                await host.connection.disconnect()
-                #expect(defaults.string(forKey: "GitHubBackend") == saved)
-                #expect(defaults.string(forKey: "DashboardCategory") == "authored")
-                #expect(try store.loadSession()?.tokenType == "bEaReR")
+                    let store = CredentialStore()
+                    let host = RustFrontendBackendHost.forLaunch(credentials: .init(store: store), configuration: nil)
+                    let ready = try await host.connection.requestContext()
+                    #expect(ready.peer.version == 2)
+                    #expect(ready.peer.capabilities == required)
+                    #expect(ready.peer.incarnation == peer.incarnation)
+                    #expect(ready.username == "fixture")
+                    let address = BackendXPCAddress(owner: "fixture", repository: "repo", number: 1)
+                    let binding = UUID()
+                    try await host.connection.bindViewer(address: address, viewer: binding, in: ready)
+                    await host.connection.closeViewer(address: address, viewer: binding, in: ready)
+                    await host.connection.disconnect()
+                    #expect(defaults.string(forKey: "GitHubBackend") == saved)
+                    #expect(defaults.string(forKey: "DashboardCategory") == "authored")
+                    #expect(try store.loadSession()?.tokenType == "bEaReR")
+                }
             }
         }
         await peerClient.shutdown()
-        print("Signed v2 Rust dispatch on helper PID \(pid) for all 16 retired selection combinations.")
+        print("Signed v2 Rust dispatch on helper PID \(pid) for all 60 retired selection combinations.")
     }
 
     @Test(.timeLimit(.minutes(1)))
