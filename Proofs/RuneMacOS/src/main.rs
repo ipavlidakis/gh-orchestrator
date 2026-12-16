@@ -254,6 +254,7 @@ fn open_viewer(files: bool) {
 struct DocumentEvent {
     action: i32,
     revision: u64,
+    source: i32,
     values: [i32; 4],
 }
 
@@ -299,7 +300,7 @@ fn capture_visible() {
 // This function is called by the native adapter only on the main thread.
 extern "C" fn native_action(
     action: i32,
-    _source: i32,
+    source: i32,
     revision: u64,
     a: i32,
     b: i32,
@@ -346,6 +347,7 @@ extern "C" fn native_action(
                 let event = DocumentEvent {
                     action,
                     revision,
+                    source,
                     values: [a, b, c, d],
                 };
                 viewer.update_if(move |viewer, tx| viewer.event(event, tx));

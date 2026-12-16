@@ -18,6 +18,7 @@ pub const DRIVE_REVIEW: i32 = 19;
 pub const REPLY: i32 = 10;
 pub const SELECTION: i32 = 11;
 pub const CLEAR_SELECTION: i32 = 12;
+pub const TAB_EXIT: i32 = 13;
 pub const USEFUL_DIFF: i32 = 14;
 pub const DOCUMENT_ERROR: i32 = 15;
 pub const DEFERRED: i32 = 16;
@@ -49,6 +50,7 @@ pub struct Anchor {
 unsafe extern "C" {
     fn proof_install_status_item(action: Action);
     fn proof_remove_status_item();
+    fn proof_enable_rune_document_tab_handoff();
     fn proof_dashboard_anchor(width: f64, height: f64) -> Anchor;
     fn proof_watch_window(view: *mut c_void, role: Window);
     fn proof_sync_dock(saved: bool);
@@ -64,7 +66,10 @@ unsafe extern "C" {
 // Rune enters all these AppKit calls on its application thread. Raw views are
 // borrowed for the synchronous call. The native document holder is ARC-owned.
 pub fn install_status_item(action: Action) {
-    unsafe { proof_install_status_item(action) }
+    unsafe {
+        proof_enable_rune_document_tab_handoff();
+        proof_install_status_item(action);
+    }
 }
 
 pub fn remove_status_item() {

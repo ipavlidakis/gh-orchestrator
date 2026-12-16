@@ -14,6 +14,13 @@ static id appearanceObserver;
 static NSMutableArray *windowObservers;
 static bool savedDock;
 static bool dockRefreshQueued;
+static bool runeDocumentTabHandoff;
+static bool backwardEntry;
+static bool routeDocumentTab(NSEvent *event);
+
+void proof_enable_rune_document_tab_handoff(void) {
+    runeDocumentTabHandoff = true;
+}
 
 void proof_log(const char *event) {
     fprintf(stderr, "%llu %s\n", clock_gettime_nsec_np(CLOCK_UPTIME_RAW), event);
@@ -72,19 +79,43 @@ static void fixtureKey(unsigned short key, NSString *characters, NSEventModifier
     }
 }
 
-static void fixtureClick(int role, double x, double y) {
-    NSWindow *window = role == ProofDashboard ? dashboard : role == ProofPreferences ? settings : viewer;
+static bool fixtureContains(NSView *view, double x, double y) {
+    return isfinite(x) && isfinite(y) && x >= 0 && y >= 0 && x < NSWidth(view.bounds) && y < NSHeight(view.bounds);
+}
+
+static void fixtureMouse(NSWindow *window, NSEventType type, double x, double y) {
     NSView *view = window.contentView;
-    if (!showing(window) || x < 0 || y < 0 || x >= NSWidth(view.bounds) || y >= NSHeight(view.bounds))
-        return;
     NSPoint fromTop = NSMakePoint(x, view.isFlipped ? y : NSHeight(view.bounds) - y);
     NSPoint point = [view convertPoint:fromTop toView:nil];
+    NSEvent *event = [NSEvent mouseEventWithType:type
+        location:point modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime
+        windowNumber:window.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1.0];
+    [NSApp postEvent:event atStart:NO];
+}
+
+static void fixtureClick(int role, double x, double y) {
+    NSWindow *window = role == ProofDashboard ? dashboard : role == ProofPreferences ? settings : viewer;
+    if (!showing(window) || !fixtureContains(window.contentView, x, y)) return;
     proof_log("app-queued-mouse");
-    for (NSNumber *type in @[@(NSEventTypeMouseMoved), @(NSEventTypeLeftMouseDown), @(NSEventTypeLeftMouseUp)]) {
-        NSEvent *event = [NSEvent mouseEventWithType:type.unsignedIntegerValue
-            location:point modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime
-            windowNumber:window.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1.0];
-        [NSApp postEvent:event atStart:NO];
+    fixtureMouse(window, NSEventTypeMouseMoved, x, y);
+    fixtureMouse(window, NSEventTypeLeftMouseDown, x, y);
+    fixtureMouse(window, NSEventTypeLeftMouseUp, x, y);
+}
+
+static void fixtureDrag(double x, double y, double endX, double endY) {
+    NSWindow *window = viewer;
+    if (!showing(window) || !fixtureContains(window.contentView, x, y) ||
+        !fixtureContains(window.contentView, endX, endY)) return;
+    proof_log("app-queued-viewer-drag");
+    fixtureMouse(window, NSEventTypeMouseMoved, x, y);
+    fixtureMouse(window, NSEventTypeLeftMouseDown, x, y);
+    for (int step = 1; step <= 8; step++) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, step * 30 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+            if (viewer != window || !showing(window)) return;
+            double fraction = step / 8.0;
+            fixtureMouse(window, NSEventTypeLeftMouseDragged, x + (endX - x) * fraction, y + (endY - y) * fraction);
+            if (step == 8) fixtureMouse(window, NSEventTypeLeftMouseUp, endX, endY);
+        });
     }
 }
 
@@ -128,6 +159,11 @@ void proof_install_status_item(ProofAction action) {
         if (event.type == NSEventTypeKeyDown) {
             NSEventModifierFlags modifiers = event.modifierFlags & (NSEventModifierFlagCommand |
                 NSEventModifierFlagControl | NSEventModifierFlagOption | NSEventModifierFlagShift);
+            if (runeDocumentTabHandoff && event.keyCode == 48 &&
+                (modifiers == 0 || modifiers == NSEventModifierFlagShift)) {
+                if (routeDocumentTab(event)) return nil;
+                backwardEntry = modifiers == NSEventModifierFlagShift;
+            }
             if (modifiers == NSEventModifierFlagCommand && [event.charactersIgnoringModifiers isEqualToString:@","]) {
                 sendAction(ProofSettings);
                 return nil;
@@ -173,6 +209,9 @@ void proof_install_status_item(ProofAction action) {
                 if (strcmp(command, "settings-key\n") == 0) {
                     dispatch_async(dispatch_get_main_queue(), ^{ fixtureKey(43, @",", NSEventModifierFlagCommand); });
                 }
+                if (strcmp(command, "draft-key\n") == 0) {
+                    dispatch_async(dispatch_get_main_queue(), ^{ fixtureKey(0, @"a", 0); });
+                }
                 if (strcmp(command, "focus\n") == 0) {
                     dispatch_async(dispatch_get_main_queue(), ^{ reportFixtureFocus(); });
                 }
@@ -180,6 +219,10 @@ void proof_install_status_item(ProofAction action) {
                 double x = 0, y = 0;
                 if (sscanf(command, "click %d %lf %lf", &role, &x, &y) == 3 && role >= ProofDashboard && role <= ProofViewer) {
                     dispatch_async(dispatch_get_main_queue(), ^{ fixtureClick(role, x, y); });
+                }
+                double endX = 0, endY = 0;
+                if (sscanf(command, "drag %lf %lf %lf %lf", &x, &y, &endX, &endY) == 4) {
+                    dispatch_async(dispatch_get_main_queue(), ^{ fixtureDrag(x, y, endX, endY); });
                 }
                 if (event) dispatch_async(dispatch_get_main_queue(), ^{
                     if (event == ProofDriveOpen) proof_log("dashboard-requested");
@@ -257,8 +300,20 @@ bool proof_reduce_transparency(void) {
     return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency;
 }
 
+@interface ProofWebView : WKWebView
+@property(nonatomic, copy) void (^entered)(void);
+@end
+
+@implementation ProofWebView
+- (BOOL)becomeFirstResponder {
+    BOOL accepted = [super becomeFirstResponder];
+    if (accepted && self.entered) self.entered();
+    return accepted;
+}
+@end
+
 @interface ProofDocument : NSObject <WKNavigationDelegate, WKScriptMessageHandler>
-@property(nonatomic) WKWebView *web;
+@property(nonatomic) ProofWebView *web;
 @property(nonatomic) WKNavigation *initialNavigation;
 @property(nonatomic) int kind;
 @property(nonatomic) uint64_t revision;
@@ -268,7 +323,35 @@ bool proof_reduce_transparency(void) {
 @property(nonatomic) bool valid;
 - (void)emit:(int)event start:(int)start end:(int)end first:(int)first last:(int)last;
 - (void)invalidate;
+- (void)focusEntry;
 @end
+
+static NSHashTable<ProofDocument *> *documents;
+
+static bool hasWebResponder(ProofWebView *web) {
+    if (!web.window || !web.window.isKeyWindow || web.isHiddenOrHasHiddenAncestor) return false;
+    NSResponder *responder = web.window.firstResponder;
+    return responder == web ||
+        ([responder isKindOfClass:NSView.class] && [(NSView *)responder isDescendantOf:web]);
+}
+
+static bool routeDocumentTab(NSEvent *event) {
+    for (ProofDocument *document in documents) {
+        if (!document.valid || !document.ready || !hasWebResponder(document.web)) continue;
+        bool backwards = (event.modifierFlags & NSEventModifierFlagShift) != 0;
+        __weak ProofDocument *weakDocument = document;
+        [document.web callAsyncJavaScript:@"return proofTabNeedsNativeExit(backwards);"
+            arguments:@{@"backwards": @(backwards)} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:^(id value, NSError *error) {
+                ProofDocument *current = weakDocument;
+                if (current.valid && hasWebResponder(current.web) && (error || [value isEqual:@YES])) {
+                    proof_log(backwards ? "webkit-tab-exit-backward" : "webkit-tab-exit-forward");
+                    [current emit:ProofTabExit start:backwards end:0 first:0 last:0];
+                }
+            }];
+        return true;
+    }
+    return false;
+}
 
 static const char *handlerNames[] = {"proofDocument", "prDiff"};
 
@@ -280,6 +363,8 @@ static const char *handlerNames[] = {"proofDocument", "prDiff"};
 - (void)invalidate {
     if (!self.valid) return;
     self.valid = false;
+    [documents removeObject:self];
+    self.web.entered = nil;
     self.web.navigationDelegate = nil;
     [self.web stopLoading];
     for (size_t i = 0; i < sizeof(handlerNames) / sizeof(*handlerNames); i++) {
@@ -289,6 +374,14 @@ static const char *handlerNames[] = {"proofDocument", "prDiff"};
     self.web = nil;
     self.initialNavigation = nil;
     proof_log("document-detached");
+}
+
+- (void)focusEntry {
+    if (!self.valid || !self.ready || !hasWebResponder(self.web)) return;
+    bool backwards = backwardEntry;
+    backwardEntry = false;
+    [self.web callAsyncJavaScript:@"proofFocusEntry(backwards);" arguments:@{@"backwards": @(backwards)}
+        inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:nil];
 }
 
 - (void)webView:(WKWebView *)web decidePolicyForNavigationAction:(WKNavigationAction *)action
@@ -304,6 +397,7 @@ static const char *handlerNames[] = {"proofDocument", "prDiff"};
 - (void)webView:(WKWebView *)web didFinishNavigation:(WKNavigation *)navigation {
     if (!self.valid || web != self.web || navigation != self.initialNavigation) return;
     self.ready = true;
+    [self focusEntry];
     if (self.kind != ProofFiles) return;
 
     NSURL *patchURL = [NSBundle.mainBundle URLForResource:@"Change" withExtension:@"patch"];
@@ -349,6 +443,11 @@ static int readSide(id side) {
     NSString *kind = body[@"kind"];
     if ([message.name isEqualToString:@"proofDocument"]) {
         int event = 0;
+        if ([kind isEqual:@"focus-entered"]) {
+            if (self.kind == ProofFiles) proof_log("pierre-document-focused");
+            else if ([body[@"target"] isEqual:@"reply"]) proof_log("conversation-reply-focused");
+            else if ([body[@"target"] isEqual:@"reference"]) proof_log("conversation-reference-focused");
+        }
         if ([kind isEqual:@"reply"] && self.kind == ProofConversation) event = ProofReply;
         if ([kind isEqual:@"useful-diff"] && self.kind == ProofFiles) event = ProofUsefulDiff;
         if ([kind isEqual:@"diff-timeout"] && self.kind == ProofFiles) event = ProofDocumentError;
@@ -380,7 +479,24 @@ void *proof_make_document(int kind, uint64_t revision, ProofAction action) {
     config.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
     [config.userContentController addScriptMessageHandler:document name:@"proofDocument"];
     if (kind == ProofFiles) [config.userContentController addScriptMessageHandler:document name:@"prDiff"];
-    WKWebView *web = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:config];
+    if (runeDocumentTabHandoff) {
+        NSURL *focusURL = [NSBundle.mainBundle URLForResource:@"DocumentFocus" withExtension:@"js"];
+        NSString *script = focusURL ? [NSString stringWithContentsOfURL:focusURL encoding:NSUTF8StringEncoding error:NULL] : nil;
+        if (script) {
+            WKUserScript *focus = [[WKUserScript alloc] initWithSource:script
+                injectionTime:WKUserScriptInjectionTimeAtDocumentEnd forMainFrameOnly:YES];
+            [config.userContentController addUserScript:focus];
+        }
+    }
+    ProofWebView *web = [[ProofWebView alloc] initWithFrame:NSZeroRect configuration:config];
+    if (runeDocumentTabHandoff) {
+        if (!documents) documents = NSHashTable.weakObjectsHashTable;
+        [documents addObject:document];
+        __weak ProofDocument *weakDocument = document;
+        web.entered = ^{
+            dispatch_async(dispatch_get_main_queue(), ^{ [weakDocument focusEntry]; });
+        };
+    }
     document.web = web;
     web.navigationDelegate = document;
     [web setAccessibilityLabel:kind == ProofConversation ? @"Pull request conversation" : @"Pull request file diffs"];

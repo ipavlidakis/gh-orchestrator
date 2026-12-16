@@ -25,7 +25,7 @@ cp Mac/Info.plist "$app/Contents/Info.plist"
 if [[ "$variant" == swiftui ]]; then
     /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier dev.ghorchestrator.toolkit-proof.swiftui' "$app/Contents/Info.plist"
 fi
-cp Fixtures/{Conversation.html,Change.patch,PierreProbe.js} "$app/Contents/Resources/"
+cp Fixtures/{Conversation.html,Change.patch,PierreProbe.js,DocumentFocus.js} "$app/Contents/Resources/"
 cp "$repo"/App/Resources/{PRDiff.html,PRDiff.js,PRDiff-LICENSE.txt} "$app/Contents/Resources/"
 if [[ -f NOTICES.md ]]; then
     cp NOTICES.md "$app/Contents/Resources/"

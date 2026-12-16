@@ -6,7 +6,7 @@
 enum {
     ProofStatus = 1, ProofSettings, ProofDismiss, ProofAppearance,
     ProofDriveOpen, ProofDriveFiles, ProofDriveClose, ProofDriveQuit, ProofDriveCapture,
-    ProofReply = 10, ProofSelection, ProofClearSelection, ProofUsefulDiff = 14,
+    ProofReply = 10, ProofSelection, ProofClearSelection, ProofTabExit, ProofUsefulDiff,
     ProofDocumentError, ProofDeferred, ProofDriveConversation, ProofDriveReplace, ProofDriveReview,
 };
 enum { ProofDashboard = 1, ProofPreferences, ProofViewer };
@@ -19,6 +19,7 @@ typedef struct {
 
 void proof_install_status_item(ProofAction action);
 void proof_remove_status_item(void);
+void proof_enable_rune_document_tab_handoff(void);
 ProofAnchor proof_dashboard_anchor(double width, double height);
 void proof_watch_window(void *view, int role);
 void proof_sync_dock(bool saved);
