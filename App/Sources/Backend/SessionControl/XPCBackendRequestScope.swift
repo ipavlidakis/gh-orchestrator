@@ -36,6 +36,7 @@ actor XPCBackendRequestScope: XPCBackendRequesting {
     }
 
     func bind(to context: XPCBackendConnection.Context) async throws -> XPCBackendConnection.Context {
+        try Task.checkCancellation()
         guard !closed else { throw BackendXPCFailure.expiredReference }
         if let account, account != context.generation.account { throw BackendXPCFailure.staleGeneration }
         account = context.generation.account
