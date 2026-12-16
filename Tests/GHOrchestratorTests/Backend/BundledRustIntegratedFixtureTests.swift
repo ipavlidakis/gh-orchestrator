@@ -73,6 +73,13 @@ struct BundledRustIntegratedFixtureTests {
         let before = try await connection.audit(account)
         #expect(before.swiftEntries == 0)
         #expect(before.attempts == 7)
+        let diagnostics = try await connection.subscribe(.diagnostics)
+        guard case .snapshot(let event) = diagnostics.delivery,
+              case .snapshot(.diagnostics(let records)) = event.update else { throw BackendXPCFailure.invalidMessage }
+        #expect(records.count == 7)
+        #expect(records.allSatisfy { $0.status == 200 && ($0.responseBytes ?? 0) > 0 && !$0.endpoint.contains("?") })
+        #expect(records.contains { $0.operation == "PRViewer" })
+        #expect(try await client.send(.unsubscribe(diagnostics.id), on: peer) == .acknowledged)
         #expect(try await client.send(.unsubscribe(dashboard.id), on: peer) == .acknowledged)
         await #expect(throws: BackendXPCFailure.expiredReference) {
             try await connection.read(.summary, reference: reference)

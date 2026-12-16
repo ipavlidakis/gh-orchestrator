@@ -66,10 +66,17 @@ enum RustBackendDashboardCodec {
             let dates = ISO8601DateFormatter()
             let fractional = ISO8601DateFormatter()
             fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            var parsedDates: [String: Date] = [:]
+            parsedDates.reserveCapacity(rows)
             func date(_ string: String) throws -> Date {
-                guard let value = fractional.date(from: string) ?? dates.date(from: string) else {
+                if let parsed = parsedDates[string] { return parsed }
+                let canonicalSeconds = string.utf8.count == 20 && string.utf8.last == 90
+                let value = if canonicalSeconds { dates.date(from: string) ?? fractional.date(from: string) }
+                    else { fractional.date(from: string) ?? dates.date(from: string) }
+                guard let value else {
                     throw BackendXPCFailure.invalidMessage
                 }
+                parsedDates[string] = value
                 return value
             }
             let copiedRows = try (0..<rows).map { _ in

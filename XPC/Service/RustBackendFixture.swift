@@ -820,7 +820,7 @@ final class RustBackendFixture {
             default:
                 throw BackendXPCFailure.invalidMessage
             }
-            let observation = lease.route.usesGitHub ? RustBackendHTTPFixture.Observation(request) : nil
+            let observation = lease.mode == .integrated ? RustBackendHTTPFixture.Observation(request) : nil
             let task = try lease.session.startFixtureTask(generation: lease.account, id: registration) { material in
                 request.setValue(try lease.route.authorization(material), forHTTPHeaderField: "Authorization")
                 if let shared { return shared.task(with: request, completion: completion) }
@@ -862,7 +862,7 @@ final class RustBackendFixture {
                   let target = String(data: data.prefix(Int(event.value)), encoding: .utf8),
                   let request = direct.request(target: target, payload: data.dropFirst(Int(event.value)), route: lease.route)
             else { throw BackendXPCFailure.unavailable }
-            let observation = lease.route.usesGitHub ? RustBackendHTTPFixture.Observation(request) : nil
+            let observation = lease.mode == .integrated ? RustBackendHTTPFixture.Observation(request) : nil
             try direct.start(request, http: http, session: lease.session, account: lease.account, registration: registration, route: lease.route) {
                 let status = apply(GH_BRIDGE_ACTIONS_POST_STARTED, scope: lease.scope, token: token, closeOnFatal: false)
                 bridgeFatal = status == GH_BRIDGE_FATAL
@@ -890,7 +890,7 @@ final class RustBackendFixture {
         }
         do {
             guard effects.count + logEffects.count < lease.maximumEffects else { throw BackendXPCFailure.capacityExceeded }
-            let observation = lease.route.usesGitHub && leg == .api
+            let observation = lease.mode == .integrated && leg == .api
                 ? RustBackendHTTPFixture.Observation(request, operation: "actionsJobLog") : nil
             let response = try URLSessionGitHubHTTPTransport.startBoundedActionsLogResponse(limit: leg.limit) { http in
                 try lease.session.startFixtureTask(generation: lease.account, id: registration) { material in

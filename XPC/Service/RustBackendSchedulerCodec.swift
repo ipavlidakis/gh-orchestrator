@@ -57,10 +57,12 @@ enum RustBackendSchedulerCodec {
 
     static func dashboard(
         _ bytes: Data, incarnation: UUID, generation: BackendXPCGeneration, category: BackendXPCDashboardCategory,
-        milliseconds: UInt64
-    ) throws -> BackendXPCEvent {
+        milliseconds: UInt64, after: BackendXPCCursor?
+    ) throws -> (BackendXPCCursor, BackendXPCDelivery) {
         var input = Input(bytes)
         let revision = try input.integer(UInt64.self)
+        let current = BackendXPCCursor(incarnation: incarnation, generation: generation, scope: .dashboard(category), revision: revision)
+        if after == current { return (current, .events([])) }
         let status = try input.byte()
         let failure = status == 2 ? try input.integer(UInt16.self) : nil
         let throttle: BackendXPCThrottle?
@@ -89,10 +91,7 @@ enum RustBackendSchedulerCodec {
             snapshot = .throttled(lastGood: listing.rows, throttle: throttle)
         default: throw BackendXPCFailure.invalidMessage
         }
-        return .init(
-            cursor: .init(incarnation: incarnation, generation: generation, scope: .dashboard(category), revision: revision),
-            update: .snapshot(.dashboard(snapshot))
-        )
+        return (current, .snapshot(.init(cursor: current, update: .snapshot(.dashboard(snapshot)))))
     }
 
     static func after(_ after: BackendXPCCursor?) -> Data {

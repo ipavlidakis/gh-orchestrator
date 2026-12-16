@@ -621,7 +621,7 @@ actor BackendXPCState {
 
     private func rustFixtureHTTP(_ attempt: UInt64, connection: UUID, response: RustBackendHTTPFixture.Response) async {
         let diagnostic = rustFixture?.completed(attempt: attempt, connection: connection, response: response)
-        if let diagnostic, fixtureMode == .production, let installedConnection, installedConnection.id == connection {
+        if let diagnostic, fixtureMode?.isIntegrated == true, let installedConnection, installedConnection.id == connection {
             if diagnostic.status == 401 {
                 await reject(installedConnection.credential)
                 return
@@ -876,7 +876,7 @@ actor BackendXPCState {
                 return result
             case .subscribe(let scope, let after):
                 switch scope {
-                case .diagnostics where fixtureMode == .production:
+                case .diagnostics where fixtureMode?.isIntegrated == true:
                     return .subscribed(try subscribe(scope, after: after, key: key))
                 case .dashboard, .notifications, .status:
                     return .subscribed(try subscribe(scope, after: after, key: key))
@@ -927,11 +927,10 @@ actor BackendXPCState {
         switch scope {
         case .dashboard(let category) where category == configuration.category:
             let bytes = try rustFixture.schedulerRequest(GH_BRIDGE_SCHEDULER_DASHBOARD, connection: connection)
-            let current = try RustBackendSchedulerCodec.dashboard(
+            return try RustBackendSchedulerCodec.dashboard(
                 bytes, incarnation: incarnation, generation: generation, category: category,
-                milliseconds: rustFixture.schedulerMilliseconds
+                milliseconds: rustFixture.schedulerMilliseconds, after: after
             )
-            return (current.cursor, after == current.cursor ? .events([]) : .snapshot(current))
         case .notifications:
             let bytes = try rustFixture.schedulerRequest(
                 GH_BRIDGE_SCHEDULER_NOTIFICATIONS, connection: connection, body: RustBackendSchedulerCodec.after(after)
