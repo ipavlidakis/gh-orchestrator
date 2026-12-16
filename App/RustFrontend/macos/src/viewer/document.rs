@@ -22,12 +22,13 @@ struct Row<'a> {
 }
 
 pub(super) fn conversation(state: &State, dark: bool) -> Value {
+    let conversation_url = state.link.canonical_url(gh_rust_frontend::viewer::Section::Conversation);
     let mut rows = Vec::new();
     if let Some(summary) = &state.summary {
         rows.push(Row {
             id: "summary", kind: "summary", title: &summary.title, subtitle: String::new(),
             time: String::new(), body: &summary.body, body_html: summary.body_html.as_deref(),
-            url: None, author: summary.author.as_ref(), is_summary: true, default_expanded: true,
+            url: Some(&conversation_url), author: summary.author.as_ref(), is_summary: true, default_expanded: true,
             extra: json!({"header":{"head":summary.head_ref_name,"base":summary.base_ref_name}}),
         });
     }
@@ -89,7 +90,7 @@ pub(super) fn conversation(state: &State, dark: bool) -> Value {
                 is_summary: false, default_expanded: !thread.is_resolved && !thread.is_outdated,
                 extra: json!({
                     "parentID": if first { parent } else { Some(root.id.as_str()) },
-                    "threadID": thread.id, "hasMoreReplies": last && list.paging.next.is_some(),
+                    "threadID": thread.id, "filePath": context, "hasMoreReplies": last && list.paging.next.is_some(),
                     "isThreadEnd": last, "isResolved": thread.is_resolved, "badgeResolved": first && (thread.is_resolved || thread.is_outdated),
                     "childCount": if first { list.rows.len() - 1 } else { 0 }
                 }),

@@ -81,6 +81,10 @@ impl Link {
         if section == self.section {
             return self.original.clone();
         }
+        self.canonical_url(section)
+    }
+
+    pub fn canonical_url(&self, section: Section) -> String {
         let suffix = match section {
             Section::Conversation => "",
             Section::Checks => "/checks",

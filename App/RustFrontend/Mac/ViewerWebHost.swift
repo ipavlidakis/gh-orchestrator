@@ -221,9 +221,20 @@ private final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMess
 
     private func call(_ script: String, args: [String: Any]) {
         web.callAsyncJavaScript(script, arguments: args, in: nil, in: .page) { [weak self] result in
-            if case .failure = result { self?.fail() }
+            if case .failure(let error) = result {
+#if FRONTEND_RENDER_FIXTURE
+                Self.reportFailure(error)
+#endif
+                self?.fail()
+            }
         }
     }
+
+#if FRONTEND_RENDER_FIXTURE
+    private static func reportFailure(_ error: any Error) {
+        try? FileHandle.standardError.write(contentsOf: Data("viewer render error \(error)\n".utf8))
+    }
+#endif
 
     private func fail() {
         guard active else { return }
