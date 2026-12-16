@@ -287,7 +287,10 @@ struct BundledRustFrontendBridgeTests {
         guard case .authorized(let account) = authorized.reply else { throw BackendXPCFailure.invalidMessage }
         #expect(account == "signed-rust-fixture")
         #expect(await broker.accountGeneration != originalAccount)
-        #expect(storage.durableReplacementCount == 1)
+        // The image storage records both the private stage and its atomic publication.
+        #expect(storage.durableReplacementCount == 2)
+        let publication = try image.read()
+        #expect(publication.stage == nil && publication.committedAuthorization != nil)
         #expect(try image.legacySession()?.username == account)
         #expect(try await client.request(.status).authority != nil)
         _ = try await client.request(.signOut)
