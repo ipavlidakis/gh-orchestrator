@@ -16,6 +16,7 @@ use std::time::Duration;
 unsafe extern "C" {
     fn gh_macos_fixture_status();
     fn gh_macos_fixture_settings_shortcut();
+    fn gh_macos_fixture_click(dashboard: bool, x: f64, y: f64);
     fn gh_macos_fixture_focus();
     fn gh_macos_fixture_order_out(view: *mut std::ffi::c_void);
 }
@@ -50,6 +51,13 @@ pub fn start(cx: &mut App) {
 }
 
 fn drive(command: &str, cx: &mut App) {
+    let fields = command.split_whitespace().collect::<Vec<_>>();
+    if let ["click", role @ ("dashboard" | "settings"), x, y] = fields.as_slice()
+        && let (Ok(x), Ok(y)) = (x.parse::<f64>(), y.parse::<f64>())
+    {
+        unsafe { gh_macos_fixture_click(*role == "dashboard", x, y) };
+        return;
+    }
     match command.trim() {
         "status" => unsafe { gh_macos_fixture_status() },
         "settings-shortcut" => unsafe { gh_macos_fixture_settings_shortcut() },

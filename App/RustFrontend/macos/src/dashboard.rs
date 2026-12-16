@@ -47,19 +47,21 @@ impl Dashboard {
             Category::Authored => "Authored by me",
             Category::ReviewRequested => "Needs my review",
         };
-        let button = |id, label: String, menu| {
+        let button = |id, label: String, menu, symbol, tint| {
             let view = cx.entity().downgrade();
-            toggled(
-                control(id, label, p, move |cx| {
-                    view.update(cx, |dashboard, cx| {
-                        dashboard.menu = (dashboard.menu != Some(menu)).then_some(menu);
-                        cx.notify();
-                    })
-                    .ok();
-                }),
-                self.menu == Some(menu),
-                Role::Button,
-            )
+            let action = move |cx: &mut App| {
+                view.update(cx, |dashboard, cx| {
+                    dashboard.menu = (dashboard.menu != Some(menu)).then_some(menu);
+                    cx.notify();
+                })
+                .ok();
+            };
+            let control = if let Some(symbol) = symbol {
+                icon_control(id, label.into(), symbol, tint, p, action)
+            } else {
+                control(id, label, p, action)
+            };
+            toggled(control, self.menu == Some(menu), Role::Button)
         };
         let count = shell.frontend.visible_rows().len();
         let category_label = if shell.frontend.has_snapshot() {
@@ -75,14 +77,40 @@ impl Dashboard {
             .pb(px(10.))
             .child(
                 row()
-                    .child(button("category", category_label, Menu::Category))
+                    .child(mark())
+                    .child(button(
+                        "category",
+                        category_label,
+                        Menu::Category,
+                        None,
+                        p.foreground,
+                    ))
                     .child(div().flex_1())
-                    .child(
-                        button("filter", "Repository".into(), Menu::Repositories)
-                            .when(focus.is_some(), |button| button.text_color(p.accent)),
-                    )
-                    .child(button("sort", "Sort".into(), Menu::Sort))
-                    .child(button("more", "More".into(), Menu::More)),
+                    .child(button(
+                        "filter",
+                        "Filter repositories".into(),
+                        Menu::Repositories,
+                        Some("line.3.horizontal.decrease"),
+                        if focus.is_some() {
+                            p.accent
+                        } else {
+                            p.foreground
+                        },
+                    ))
+                    .child(button(
+                        "sort",
+                        "Sort".into(),
+                        Menu::Sort,
+                        Some("arrow.up.arrow.down"),
+                        p.foreground,
+                    ))
+                    .child(button(
+                        "more",
+                        "More".into(),
+                        Menu::More,
+                        Some("ellipsis.circle"),
+                        p.foreground,
+                    )),
             )
             .when_some(focus, |header, focus| {
                 header.child(

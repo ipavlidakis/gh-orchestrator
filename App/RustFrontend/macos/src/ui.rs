@@ -1,10 +1,11 @@
 use crate::{BackTab, Press, Tab, platform};
 use gh_rust_frontend::dashboard::{BackendFailure, CheckVerdict, QuotaBucket};
 use gpui::{
-    AccessibleAction, App, Context, Div, ElementId, FocusHandle, FontWeight, Rgba, Role,
-    SharedString, Stateful, Toggled, Window, div, prelude::*, px, rgb,
+    AccessibleAction, App, Context, Div, ElementId, FocusHandle, FontWeight, RenderImage, Rgba,
+    Role, SharedString, Stateful, Toggled, Window, div, img, prelude::*, px, rgb,
 };
 use std::time::{SystemTime, UNIX_EPOCH};
+use std::{cell::RefCell, collections::BTreeMap, sync::Arc};
 
 #[derive(Clone, Copy)]
 pub struct Palette {
@@ -84,6 +85,64 @@ pub fn control(
     action: impl Fn(&mut App) + Clone + 'static,
 ) -> Stateful<Div> {
     let text = text.into();
+    button(id, text.clone(), p, action).child(text)
+}
+
+pub fn icon_control(
+    id: &'static str,
+    text: SharedString,
+    symbol: &'static str,
+    tint: Rgba,
+    p: Palette,
+    action: impl Fn(&mut App) + Clone + 'static,
+) -> Stateful<Div> {
+    let button = button(id, text.clone(), p, action);
+    if let Some(image) = icon(symbol, tint) {
+        button
+            .w(px(28.))
+            .px_0()
+            .border_color(p.foreground.opacity(0.))
+            .child(image)
+    } else {
+        button.child(text)
+    }
+}
+
+type SymbolCache = BTreeMap<(&'static str, u32), Option<Arc<RenderImage>>>;
+
+thread_local! {
+    static SYMBOLS: RefCell<SymbolCache> = const { RefCell::new(BTreeMap::new()) };
+}
+
+pub fn icon(symbol: &'static str, tint: Rgba) -> Option<gpui::Img> {
+    let color = u32::from(tint) >> 8;
+    SYMBOLS
+        .with(|symbols| {
+            symbols
+                .borrow_mut()
+                .entry((symbol, color))
+                .or_insert_with(|| platform::symbol(symbol, color).map(Arc::new))
+                .clone()
+        })
+        .map(|symbol| img(symbol).w(px(14.)).h(px(14.)))
+}
+
+pub fn mark() -> Div {
+    row()
+        .justify_center()
+        .w(px(28.))
+        .h(px(28.))
+        .rounded(px(7.))
+        .bg(rgb(0x3b2f88))
+        .children(icon("arrow.triangle.branch", rgb(0xffffff)))
+}
+
+fn button(
+    id: impl Into<ElementId>,
+    text: SharedString,
+    p: Palette,
+    action: impl Fn(&mut App) + Clone + 'static,
+) -> Stateful<Div> {
     let mouse = action.clone();
     let keyboard = action.clone();
     div()
@@ -91,7 +150,7 @@ pub fn control(
         .focusable()
         .tab_stop(true)
         .role(Role::Button)
-        .aria_label(text.clone())
+        .aria_label(text)
         .flex()
         .items_center()
         .justify_center()
@@ -118,7 +177,6 @@ pub fn control(
             let action = action.clone();
             cx.defer(action);
         })
-        .child(text)
 }
 
 pub fn toggled(control: Stateful<Div>, on: bool, role: Role) -> Stateful<Div> {

@@ -19,6 +19,7 @@ unsafe extern "C" {
     fn gh_macos_appearance() -> u32;
     fn gh_macos_open_url(url: *const c_char);
     fn gh_macos_copy(text: *const c_char);
+    fn gh_macos_symbol(name: *const c_char, color: u32, pixels: *mut u8) -> bool;
     fn gh_macos_set_login(enabled: bool);
 }
 
@@ -39,8 +40,18 @@ pub fn install(cx: &App) {
 
 pub fn update(callback: impl FnOnce(&mut App)) {
     if let Some(app) = APP.with(|app| app.borrow().clone()) {
-        let _ = app.update(callback);
+        app.update(callback);
     }
+}
+
+pub fn symbol(name: &str, color: u32) -> Option<gpui::RenderImage> {
+    let name = CString::new(name).ok()?;
+    let mut pixels = vec![0; 32 * 32 * 4];
+    if !unsafe { gh_macos_symbol(name.as_ptr(), color, pixels.as_mut_ptr()) } {
+        return None;
+    }
+    let buffer = image::RgbaImage::from_raw(32, 32, pixels)?;
+    Some(gpui::RenderImage::new([image::Frame::new(buffer)]))
 }
 
 extern "C" fn native_event(event: i32) {

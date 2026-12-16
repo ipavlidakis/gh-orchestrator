@@ -210,7 +210,12 @@ void gh_macos_activate_settings(void *view) {
     dispatch_async(dispatch_get_main_queue(), ^{
         NSWindow *visible = pending;
         if (!visible.isVisible) return;
-        [NSApp activate];
+        // A nonactivating status panel may have returned activation to another app.
+        // This user-initiated Settings action must bring the regular window forward.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        [NSApp activateIgnoringOtherApps:YES];
+#pragma clang diagnostic pop
         [visible makeKeyAndOrderFront:nil];
         dispatch_async(dispatch_get_main_queue(), ^{
             if (pending.isVisible && !pending.isKeyWindow) [pending makeKeyAndOrderFront:nil];
@@ -249,6 +254,35 @@ void gh_macos_copy(const char *text) {
     [NSPasteboard.generalPasteboard setString:[NSString stringWithUTF8String:text] forType:NSPasteboardTypeString];
 }
 
+bool gh_macos_symbol(const char *name, uint32_t color, uint8_t *pixels) {
+    NSString *symbol = [NSString stringWithUTF8String:name];
+    NSImage *image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:nil];
+    if (!image) return false;
+    image = [image imageWithSymbolConfiguration:
+        [NSImageSymbolConfiguration configurationWithPointSize:26 weight:NSFontWeightMedium]];
+    NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+        pixelsWide:32 pixelsHigh:32 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
+        isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bitmapFormat:NSBitmapFormatAlphaNonpremultiplied
+        bytesPerRow:128 bitsPerPixel:32];
+    NSGraphicsContext *context = [NSGraphicsContext graphicsContextWithBitmapImageRep:bitmap];
+    if (!context) return false;
+    [NSGraphicsContext saveGraphicsState];
+    NSGraphicsContext.currentContext = context;
+    CGFloat scale = MIN(30 / image.size.width, 30 / image.size.height);
+    NSSize size = NSMakeSize(image.size.width * scale, image.size.height * scale);
+    NSRect target = NSMakeRect((32 - size.width) / 2, (32 - size.height) / 2, size.width, size.height);
+    [image drawInRect:target];
+    [NSGraphicsContext restoreGraphicsState];
+    const uint8_t *data = bitmap.bitmapData;
+    for (size_t index = 0; index < 32 * 32 * 4; index += 4) {
+        pixels[index] = color & 0xff;
+        pixels[index + 1] = (color >> 8) & 0xff;
+        pixels[index + 2] = (color >> 16) & 0xff;
+        pixels[index + 3] = data[index + 3];
+    }
+    return true;
+}
+
 #if FRONTEND_RENDER_FIXTURE
 void gh_macos_fixture_status(void) {
     [platform.statusItem.button performClick:nil];
@@ -262,6 +296,20 @@ void gh_macos_fixture_settings_shortcut(void) {
         windowNumber:window.windowNumber context:nil characters:@"," charactersIgnoringModifiers:@","
         isARepeat:NO keyCode:43];
     [NSApp postEvent:event atStart:NO];
+}
+
+void gh_macos_fixture_click(bool dashboard, double x, double y) {
+    NSWindow *window = dashboard ? platform.dashboard : platform.settings;
+    NSView *view = window.contentView;
+    if (!window.isVisible || x < 0 || y < 0 || x >= NSWidth(view.bounds) || y >= NSHeight(view.bounds)) return;
+    NSPoint location = [view convertPoint:
+        NSMakePoint(x, view.isFlipped ? y : NSHeight(view.bounds) - y) toView:nil];
+    for (NSNumber *type in @[@(NSEventTypeMouseMoved), @(NSEventTypeLeftMouseDown), @(NSEventTypeLeftMouseUp)]) {
+        NSEvent *event = [NSEvent mouseEventWithType:type.unsignedIntegerValue location:location modifierFlags:0
+            timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:window.windowNumber context:nil
+            eventNumber:0 clickCount:1 pressure:1.0];
+        [NSApp postEvent:event atStart:NO];
+    }
 }
 
 void gh_macos_fixture_order_out(void *view) {

@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use std::{collections::BTreeMap, ffi::c_void, time::Duration};
 use uuid::Uuid;
 
+#[allow(dead_code)] // The shared ABI also declares statuses consumed by other native callers.
 #[path = "../../../Sources/Backend/RustFrontendBridge/frontend_backend.rs"]
 mod abi;
 use abi::{Host, ROOT_SCOPE, Request, Scope};
@@ -141,10 +142,12 @@ unsafe extern "C" fn receive(
         return;
     }
     let callback = unsafe { Box::from_raw(context) };
-    let message = if kind == abi::SUCCESS {
-        serde_json::from_slice(bytes).map(Message::Success)
-    } else {
-        serde_json::from_slice(bytes).map(|value| Message::Failure(wire::failure(&value)))
+    let message = match kind {
+        abi::SUCCESS => serde_json::from_slice(bytes).map(Message::Success),
+        abi::FAILURE => {
+            serde_json::from_slice(bytes).map(|value| Message::Failure(wire::failure(&value)))
+        }
+        _ => Ok(Message::Failure(BackendFailure::Unavailable)),
     };
     let message = message.unwrap_or(Message::Failure(BackendFailure::Unavailable));
     platform::update(|cx| callback(id, message, cx));

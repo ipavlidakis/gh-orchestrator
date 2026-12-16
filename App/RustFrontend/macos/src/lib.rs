@@ -42,6 +42,9 @@ impl Global for Shell {}
 
 /// Runs the app's single GPUI/AppKit loop on the main thread. The settings path
 /// is borrowed only for this call and copied before GPUI takes control.
+///
+/// # Safety
+/// The caller must pass a valid NUL-terminated path on the macOS main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn gh_macos_frontend_run(host: u64, configured: bool, path: *const c_char) {
     let path = unsafe { CStr::from_ptr(path) };
