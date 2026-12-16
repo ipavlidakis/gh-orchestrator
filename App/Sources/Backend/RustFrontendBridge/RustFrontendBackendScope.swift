@@ -10,6 +10,7 @@ final class RustFrontendBackendScope {
     private var feed: BackendXPCSubscriptionClient?
     private var account: UUID?
     private var dashboardRows: [UUID: BackendXPCDashboardRow] = [:]
+    private var dashboardHandles: [UUID: UUID] = [:]
     private var viewerReference: BackendXPCReference?
     private var selections: [UUID: BackendXPCActionsSelection] = [:]
     private var closed = false
@@ -31,7 +32,9 @@ final class RustFrontendBackendScope {
         self.account = account
     }
 
-    func synchronize(wait: Bool, in context: XPCBackendConnection.Context) async throws -> BackendXPCSubscriptionClient.State {
+    func synchronize(
+        wait: Bool, in context: XPCBackendConnection.Context
+    ) async throws -> (BackendXPCSubscriptionClient.State, [RustFrontendDashboardReference]) {
         let bound = try await bind(context)
         let subscription: BackendXPCSubscriptionClient
         if let feed {
@@ -46,21 +49,39 @@ final class RustFrontendBackendScope {
         let state = try await subscription.synchronizeState(wait: wait, on: bound.peer)
         try await connection.checkCurrent(bound)
         guard !closed, state.checkpoint.generation.account == account else { throw BackendXPCFailure.staleGeneration }
-        if case .dashboard(let snapshot) = state.snapshot, state.changed {
-            var rows: [UUID: BackendXPCDashboardRow] = [:]
-            for row in snapshot.rows {
-                if let reference = row.reference { rows[reference.id] = row }
+        if case .dashboard(let snapshot) = state.snapshot {
+            if state.changed {
+                var rows: [UUID: BackendXPCDashboardRow] = [:]
+                for row in snapshot.rows {
+                    if let reference = row.reference { rows[reference.id] = row }
+                }
+                if rows.mapValues(\.reference) != dashboardRows.mapValues(\.reference) {
+                    let previous = dashboardRows
+                    let handles = dashboardHandles
+                    clearReferences()
+                    for (id, row) in rows {
+                        if previous[id]?.reference == row.reference, let retained = handles[id] {
+                            dashboardHandles[id] = retained
+                        } else {
+                            dashboardHandles[id] = UUID()
+                        }
+                    }
+                }
+                dashboardRows = rows
             }
-            if rows.mapValues(\.reference) != dashboardRows.mapValues(\.reference) { clearReferences() }
-            dashboardRows = rows
-        } else if case .pullRequest = kind, state.changed {
-            clearReferences()
+            let references = snapshot.rows.compactMap { row -> RustFrontendDashboardReference? in
+                guard let id = row.reference?.id, let handle = dashboardHandles[id] else { return nil }
+                return RustFrontendDashboardReference(address: row.address, handle: handle)
+            }
+            return (state, references)
         }
-        return state
+        if case .pullRequest = kind, state.changed { clearReferences() }
+        return (state, [])
     }
 
     func dashboardChecks(reference: UUID, limit: Int) throws -> BackendXPCDashboardRead {
-        guard let row = dashboardRows[reference], let issued = row.reference else { throw BackendXPCFailure.expiredReference }
+        guard let id = dashboardHandles.first(where: { $0.value == reference })?.key,
+              let row = dashboardRows[id], let issued = row.reference else { throw BackendXPCFailure.expiredReference }
         let limits = PullRequestSnapshotQueryLimits(
             searchResultLimit: 1, reviewThreadLimit: 1, reviewThreadCommentLimit: 1, checkContextLimit: limit
         )
@@ -126,6 +147,7 @@ final class RustFrontendBackendScope {
     func clearReferences() {
         revision = UUID()
         dashboardRows.removeAll()
+        dashboardHandles.removeAll()
         viewerReference = nil
         selections.removeAll()
     }

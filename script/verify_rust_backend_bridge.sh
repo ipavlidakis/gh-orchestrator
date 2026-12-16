@@ -55,10 +55,13 @@ if [[ "${GH_VERIFY_RUST_FRONTEND_BRIDGE:-0}" == 1 ]]; then
     read -r endpoint < "$run/server.url"
     read -r oauth_endpoint < "$run/oauth.url"
     read -r writes_endpoint < "$run/writes.url"
-    TEST_RUNNER_GH_RUST_BACKEND_FIXTURE_URL="$endpoint" \
-        TEST_RUNNER_GH_RUST_OAUTH_TERMINAL_FIXTURE_URL="$oauth_endpoint" \
-        TEST_RUNNER_GH_RUST_ACTIONS_WRITES_FIXTURE_URL="$writes_endpoint" \
-        run_frontend_tests frontend-bridge-loopback 3 -only-testing:GHOrchestratorTests/BundledRustFrontendBridgeTests
+    frontend_suite=GHOrchestratorTests/BundledRustFrontendBridgeTests
+    TEST_RUNNER_GH_RUST_BACKEND_FIXTURE_URL="$endpoint" run_frontend_tests frontend-bridge-dashboard 1 \
+        "-only-testing:$frontend_suite/signedDashboardFeedKeepsAuthorityAcrossReconnectAndReplacesItAcrossHelperDeath()"
+    TEST_RUNNER_GH_RUST_ACTIONS_WRITES_FIXTURE_URL="$writes_endpoint" run_frontend_tests frontend-bridge-writes 1 \
+        "-only-testing:$frontend_suite/writesPreserveTheCommandAcrossCancellationAndReadOnlyConfirmation()"
+    TEST_RUNNER_GH_RUST_OAUTH_TERMINAL_FIXTURE_URL="$oauth_endpoint" run_frontend_tests frontend-bridge-oauth 1 \
+        "-only-testing:$frontend_suite/heldDeviceRepliesCannotPublishAnExpiredOrCancelledSession()"
     exit 0
 fi
 

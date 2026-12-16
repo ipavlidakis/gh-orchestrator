@@ -148,7 +148,8 @@ final class RustFrontendBackendHost {
             reply = .acknowledged
         case .synchronize(let wait):
             guard let scope else { throw BackendXPCFailure.invalidMessage }
-            reply = .feed(try await scope.synchronize(wait: wait, in: context))
+            let (state, references) = try await scope.synchronize(wait: wait, in: context)
+            reply = .feed(state, dashboardReferences: references)
         case .dashboardChecks(let reference, let limit):
             guard let scope else { throw BackendXPCFailure.invalidMessage }
             let read = try scope.dashboardChecks(reference: reference, limit: limit)

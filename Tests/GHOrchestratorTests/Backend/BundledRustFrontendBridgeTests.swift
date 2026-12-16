@@ -51,17 +51,17 @@ struct BundledRustFrontendBridgeTests {
         await #expect(throws: CancellationError.self) { try await cancelledConfigure.value }
         #expect(try await connection.requestContext().configurationID == applied.id)
         let scope = try client.open(.dashboard(.reviewRequested))
-        let (first, row) = try await findRow(client, scope: scope)
+        let (first, row, handle) = try await findRow(client, scope: scope)
         let reference = try #require(row.reference)
         try await control("dashboard-details-fixture/external", endpoint)
         let checks = try await client.request(
-            .dashboardChecks(reference: reference.id, limit: 9), scope: scope, authority: authority
+            .dashboardChecks(reference: handle, limit: 9), scope: scope, authority: authority
         )
         guard case .read(.dashboard(.checks(let details))) = checks.reply else { throw BackendXPCFailure.invalidMessage }
         #expect(details.externalChecks.map(\.name) == ["External CI"])
         let foreign = try client.open(.dashboard(.reviewRequested))
         #expect(await client.failure(
-            .dashboardChecks(reference: reference.id, limit: 9), scope: foreign, authority: authority
+            .dashboardChecks(reference: handle, limit: 9), scope: foreign, authority: authority
         ) == .backend(.expiredReference))
         _ = try await client.feed(foreign, wait: false)
         try await control("dashboard-details-fixture/hold-comments", endpoint)
@@ -84,8 +84,9 @@ struct BundledRustFrontendBridgeTests {
         await connection.disconnect()
         await #expect(throws: CancellationError.self) { try await connection.configure(rejected, in: pinned) }
         let quiet = try await client.request(.synchronize(wait: false), scope: scope)
-        guard case .feed(let replay) = quiet.reply else { throw BackendXPCFailure.invalidMessage }
+        guard case .feed(let replay, let replayReferences) = quiet.reply else { throw BackendXPCFailure.invalidMessage }
         #expect(quiet.authority == authority && !replay.changed && replay.checkpoint == first.checkpoint)
+        #expect(replayReferences.first(where: { $0.address == row.address })?.handle == handle)
         let replayTraffic = try await traffic(endpoint)
         #expect(replayTraffic == before)
         let replayAudit = try await connection.frontendFixtureAudit()
@@ -96,9 +97,11 @@ struct BundledRustFrontendBridgeTests {
 
         try BundledRustBackendFixtureTests.stopFixtureHelper(pid)
         await connection.disconnect()
-        let (replacement, newRow) = try await findRow(client, scope: scope)
+        let (replacement, newRow, newHandle) = try await findRow(client, scope: scope)
         #expect(replacement.checkpoint.incarnation != first.checkpoint.incarnation)
-        #expect(newRow.reference?.id != reference.id)
+        #expect(newRow.reference?.id == reference.id)
+        #expect(newRow.reference?.incarnation != reference.incarnation)
+        #expect(newHandle != handle)
         let newStatus = try await client.request(.status)
         let newAuthority = try #require(newStatus.authority)
         #expect(newAuthority != authority)
@@ -115,11 +118,24 @@ struct BundledRustFrontendBridgeTests {
         #expect(replacementAudit.swiftEntries == 0 && replacementAudit.attempts > 0)
         print("FRONTEND_BRIDGE_REPLAY same-helper=\(pid) replacement=\(replacementPID) quietHTTP=\(quietCalls) replacementHTTP=\(freshCalls)")
         #expect(await client.failure(
-            .dashboardChecks(reference: reference.id, limit: 9), scope: scope, authority: authority
+            .dashboardChecks(reference: handle, limit: 9), scope: scope, authority: authority
         ) == .backend(.staleGeneration))
         #expect(await client.failure(
-            .dashboardChecks(reference: reference.id, limit: 9), scope: scope, authority: newAuthority
+            .dashboardChecks(reference: handle, limit: 9), scope: scope, authority: newAuthority
         ) == .backend(.expiredReference))
+        #expect(await client.failure(
+            .read(.dashboard(.reviewComments(reference, limits: limits))), scope: scope, authority: newAuthority
+        ) == .backend(.expiredReference))
+        #expect(try await connection.frontendFixtureAudit().attempts == replacementAudit.attempts)
+        try await control("dashboard-details-fixture/external", endpoint)
+        let currentChecks = try await client.request(
+            .dashboardChecks(reference: newHandle, limit: 9), scope: scope, authority: newAuthority
+        )
+        guard case .read(.dashboard(.checks(let refreshed))) = currentChecks.reply else {
+            throw BackendXPCFailure.invalidMessage
+        }
+        #expect(refreshed.externalChecks.map(\.name) == ["External CI"])
+        #expect(try await connection.frontendFixtureAudit().attempts == replacementAudit.attempts + 3)
         client.close(scope)
         _ = try await client.request(.signOut)
         let beforeAccountChange = try await traffic(endpoint)
@@ -132,6 +148,7 @@ struct BundledRustFrontendBridgeTests {
         #expect(try await traffic(endpoint) == beforeAccountChange)
         #expect(await client.failure(.configure(rejected), authority: newAuthority) == .backend(.staleGeneration))
         _ = try await client.request(.signOut)
+        try BundledRustBackendFixtureTests.stopFixtureHelper(replacementPID)
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -151,6 +168,9 @@ struct BundledRustFrontendBridgeTests {
         let client = BridgeClient(host)
         defer { client.shutdown() }
         let authority = try #require(try await client.request(.status).authority)
+        let signed = try await connection.oauthFixtureStatus()
+        let pid = signed.channel.physicalConnection.processIdentifier
+        try BundledRustBackendFixtureTests.verifyFixtureHelper(pid)
         _ = try await client.request(.configure(.init(
             id: UUID(), dashboardScope: UUID(), notificationScope: UUID(),
             configuration: .init(AppSettings(
@@ -159,7 +179,7 @@ struct BundledRustFrontendBridgeTests {
             retiredNotificationScopes: []
         )), authority: authority)
         let scope = try client.open(.dashboard(.authored))
-        let (_, row) = try await findRow(client, scope: scope, owner: "fixture")
+        let (_, row, _) = try await findRow(client, scope: scope, owner: "fixture")
         let reference = try #require(row.reference)
         let command = UUID()
         let write = BackendXPCWrite.dashboard(.rerunJob(reference, runID: 99, jobID: 50, command: command))
@@ -208,6 +228,7 @@ struct BundledRustFrontendBridgeTests {
         #expect(result || calls.last?.operation == "confirmation-run")
         client.close(scope)
         _ = try await client.request(.signOut)
+        try BundledRustBackendFixtureTests.stopFixtureHelper(pid)
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -275,11 +296,14 @@ struct BundledRustFrontendBridgeTests {
 
     private func findRow(
         _ client: BridgeClient, scope: UInt64, owner: String? = nil
-    ) async throws -> (BackendXPCSubscriptionClient.State, BackendXPCDashboardRow) {
+    ) async throws -> (BackendXPCSubscriptionClient.State, BackendXPCDashboardRow, UUID) {
         for _ in 0..<4 {
-            let state = try await client.feed(scope, wait: true)
+            let (state, references) = try await client.delivery(scope, wait: true)
             if case .dashboard(let snapshot) = state.snapshot,
-               let row = snapshot.rows.first(where: { owner == nil || $0.address.owner == owner }) { return (state, row) }
+               let row = snapshot.rows.first(where: { owner == nil || $0.address.owner == owner }),
+               let handle = references.first(where: { $0.address == row.address })?.handle {
+                return (state, row, handle)
+            }
         }
         throw BackendXPCFailure.invalidMessage
     }
@@ -475,10 +499,16 @@ private final class BridgeClient {
     }
 
     func feed(_ scope: UInt64, wait: Bool) async throws -> BackendXPCSubscriptionClient.State {
-        guard case .feed(let state) = try await request(.synchronize(wait: wait), scope: scope).reply else {
+        try await delivery(scope, wait: wait).0
+    }
+
+    func delivery(
+        _ scope: UInt64, wait: Bool
+    ) async throws -> (BackendXPCSubscriptionClient.State, [RustFrontendDashboardReference]) {
+        guard case .feed(let state, let references) = try await request(.synchronize(wait: wait), scope: scope).reply else {
             throw BackendXPCFailure.invalidMessage
         }
-        return state
+        return (state, references)
     }
 }
 

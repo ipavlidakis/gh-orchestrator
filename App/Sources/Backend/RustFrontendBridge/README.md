@@ -22,11 +22,11 @@ Use UTF-8 JSON with the Swift `Codable` shapes in `RustFrontendBackendMessage.sw
 | Connect and restore | Submit `{"request":{"status":{}}}` on scope zero and read the `ready` result and authority |
 | Configure the scheduler | Submit `configure` and the current authority on scope zero with a `BackendXPCConfigurationChange`. The Rust caller supplies the product settings snapshot and preserves the identifier across a retry of the same change. |
 | Watch the dashboard | Open the matching category and submit `{"request":{"synchronize":{"wait":true}}}`. Initial and replacement deliveries carry a snapshot. A quiet reconnect returns the retained state with `changed=false`. |
-| Read lazy checks | Submit `{"authority":"<epoch UUID>","request":{"dashboardChecks":{"reference":"<row reference UUID>","limit":9}}}` on the issuing feed. Native code uses the row's displayed verdict to construct the typed checks read. |
+| Read lazy checks | Submit `{"authority":"<epoch UUID>","request":{"dashboardChecks":{"reference":"<frontend handle UUID>","limit":9}}}` on the issuing feed. Find that handle in the feed's `dashboardReferences` by row address. Native code uses the row's displayed verdict to construct the typed checks read. |
 | Read or write a feature | Submit `read` with a `BackendXPCRead`, or `write` with a `BackendXPCWrite` and the command UUID. Include the current authority. |
 | Sign in or out | Submit `{"request":{"authorize":{}}}` or `{"request":{"signOut":{}}}` on scope zero. The only intermediate event is a display code and verification URL. |
 
-Dashboard-issued reference and Actions selection fields are opaque handles for their issuing scope. A full reference carried by an advanced operation must match a value issued in that scope. A direct viewer accepts operations for its own address. The body and receipt fields in the typed v2 write models carry their existing identity and preconditions.
+Frontend dashboard handles are unique to the issuing scope and helper incarnation, including when a replacement helper reuses a v2 reference number. The handle table retains at most one handle per referenced row in the latest bounded snapshot. Snapshot updates retire removed or superseded references, and closing the scope discards its table. A full v2 reference carried by an advanced operation must match a value issued in that scope. Actions selections are also restricted to their issuing scope. A direct viewer accepts operations for its own address. The body and receipt fields in the typed v2 write models carry their existing identity and preconditions.
 
 ## Signed fixture lane
 

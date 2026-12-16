@@ -29,10 +29,15 @@ enum RustFrontendBackendRequest: Codable, Sendable {
 enum RustFrontendBackendReply: Codable, Sendable {
     case ready(version: UInt16, capabilities: [BackendXPCCapability], account: String?)
     case acknowledged
-    case feed(BackendXPCSubscriptionClient.State)
+    case feed(BackendXPCSubscriptionClient.State, dashboardReferences: [RustFrontendDashboardReference])
     case read(BackendXPCReadResult)
     case written(BackendXPCWriteResult)
     case authorized(account: String?)
+}
+
+struct RustFrontendDashboardReference: Codable, Equatable, Sendable {
+    let address: BackendXPCAddress
+    let handle: UUID
 }
 
 struct RustFrontendBackendSuccess: Codable, Sendable {
