@@ -1,3 +1,4 @@
+use gh_rust_frontend::checks::{CheckStatus, CheckWorkflow, short_context};
 use gh_rust_frontend::dashboard::{
     BackendFailure, CheckDetails, CheckEntry, CheckVerdict, DashboardReference, DashboardRow,
     DashboardSnapshot, DashboardWarning, Mergeability, PullRequestAddress, QuotaBucket,
@@ -301,13 +302,23 @@ pub fn tag(value: &Value) -> &str {
 pub struct Details {
     workflow_runs: Vec<Run>,
     external_checks: Vec<External>,
+    #[serde(default)]
+    is_complete: bool,
 }
 
 #[derive(Deserialize)]
 struct Run {
     #[serde(flatten)]
     entry: Entry,
-    jobs: Vec<Entry>,
+    jobs: Vec<Job>,
+}
+
+#[derive(Deserialize)]
+struct Job {
+    #[serde(flatten)]
+    entry: Entry,
+    #[serde(default)]
+    steps: Vec<Entry>,
 }
 
 #[derive(Deserialize)]
@@ -330,50 +341,55 @@ struct Entry {
 }
 
 impl Entry {
-    fn portable(self, context: Option<String>, fallback_url: Option<String>) -> CheckEntry {
-        let verdict = match self.conclusion.as_deref().unwrap_or(&self.status) {
-            "success" | "successful" => CheckVerdict::Passed,
-            "failure" | "failed" | "error" | "timed_out" | "action_required"
-            | "startup_failure" => CheckVerdict::Failed,
-            "pending" | "queued" | "waiting" | "requested" | "in_progress" => CheckVerdict::Pending,
-            "skipped" | "neutral" | "cancelled" | "completed" => CheckVerdict::Missing,
-            _ => CheckVerdict::Withheld,
-        };
+    fn status(&self) -> CheckStatus {
+        CheckStatus::from_github(&self.status, self.conclusion.as_deref())
+    }
+
+    fn portable(self, context: Option<&str>, fallback_url: Option<&str>) -> CheckEntry {
         CheckEntry {
+            status: self.status(),
             name: self.name,
-            verdict,
             started_at_ms: self.started_at.map(milliseconds),
             finished_at_ms: self.completed_at.map(milliseconds),
-            context,
-            url: self.details_url.or(fallback_url),
+            context: context.and_then(short_context),
+            url: self.details_url.or_else(|| fallback_url.map(str::to_owned)),
         }
     }
 }
 
 impl Details {
     pub fn portable(self) -> CheckDetails {
-        let mut entries = Vec::new();
-        for run in self.workflow_runs {
-            let name = run.entry.name.clone();
-            let url = run.entry.details_url.clone();
-            if run.jobs.is_empty() {
-                entries.push(run.entry.portable(None, None));
-            } else {
-                entries.extend(
-                    run.jobs
-                        .into_iter()
-                        .map(|job| job.portable(Some(name.clone()), url.clone())),
-                );
-            }
-        }
-        entries.extend(
-            self.external_checks
-                .into_iter()
-                .map(|check| check.entry.portable(check.summary, None)),
-        );
+        let workflows = self
+            .workflow_runs
+            .into_iter()
+            .map(|run| {
+                let run_entry = run.entry.portable(None, None);
+                let jobs = run
+                    .jobs
+                    .into_iter()
+                    .map(|job| {
+                        let failed_step = job.steps.iter().find(|step| step.status().is_failure());
+                        let context =
+                            failed_step.map(|step| format!("Failed step · {}", step.name));
+                        job.entry
+                            .portable(context.as_deref(), run_entry.url.as_deref())
+                    })
+                    .collect();
+                CheckWorkflow {
+                    run: run_entry,
+                    jobs,
+                }
+            })
+            .collect();
+        let entries = self
+            .external_checks
+            .into_iter()
+            .map(|check| check.entry.portable(check.summary.as_deref(), None))
+            .collect();
         CheckDetails {
+            workflows,
             entries,
-            is_complete: true,
+            is_complete: self.is_complete,
         }
     }
 }
@@ -439,17 +455,19 @@ mod tests {
                 "detailsURL": "https://github.com/example/repo/actions/runs/918",
                 "jobs": [{
                     "name": "macOS", "status": "completed", "conclusion": "failure",
-                    "startedAt": 1.0, "completedAt": 26.0, "detailsURL": target
+                    "startedAt": 1.0, "completedAt": 26.0, "detailsURL": target,
+                    "steps": [{"name": "Run tests", "status": "completed", "conclusion": "failure"}]
                 }]
             }],
             "externalChecks": []
         }))
         .unwrap()
         .portable();
-        let entry = &details.entries[0];
+        assert!(!details.is_complete);
+        let entry = &details.workflows[0].jobs[0];
         assert_eq!(entry.url.as_deref(), Some(target));
-        assert_eq!(entry.verdict, CheckVerdict::Failed);
-        assert_eq!(entry.context.as_deref(), Some("Build and test"));
+        assert_eq!(entry.status, CheckStatus::Failed);
+        assert_eq!(entry.context.as_deref(), Some("Failed step · Run tests"));
         assert_eq!(
             entry.finished_at_ms.unwrap() - entry.started_at_ms.unwrap(),
             25_000

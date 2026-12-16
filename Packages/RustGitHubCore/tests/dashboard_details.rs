@@ -515,6 +515,7 @@ fn permissions_use_bounded_fallback_but_a_learned_throttle_sends_no_http() {
     assert_eq!(
         terminal[0].result,
         Ok(DetailResult::Checks(CheckDetails {
+            is_complete: false,
             workflow_runs: Vec::new(),
             external_checks: vec![ExternalCheck {
                 name: "CI".into(),
@@ -763,6 +764,7 @@ fn normalized(result: &Result<DetailResult, DetailError>) -> String {
         Ok(DetailResult::Checks(CheckDetails {
             workflow_runs,
             external_checks: checks,
+            ..
         })) => object([
             ("kind", string("checks")),
             (

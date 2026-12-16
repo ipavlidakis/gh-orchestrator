@@ -59,6 +59,7 @@ public struct PRSummary: Codable, Equatable, Sendable {
     }
     /// The check runs and legacy status contexts reported for a commit.
     public struct Rollup: Codable, Equatable, Sendable {
+        public let state: String?
         public let contexts: PRConnection<PRCheck>
     }
     /// The currently loaded check contexts for the head commit.

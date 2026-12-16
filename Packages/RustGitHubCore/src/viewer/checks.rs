@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 const CHECK_PAGE_SIZE: usize = 100;
 const CHECK_FIELDS: &str =
     "headRefOid commits(last: 1) { totalCount nodes { commit { statusCheckRollup {
+  state
   contexts(first: 100, after: $after) {
     pageInfo { hasNextPage endCursor }
     nodes {

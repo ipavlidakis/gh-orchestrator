@@ -41,7 +41,8 @@ enum RustBackendDashboardDetailsCodec {
         case .checks:
             let runs = try rows(&input, minimum: 18, read: run)
             let checks = try rows(&input, minimum: 8, read: check)
-            result = .checks(DashboardCheckDetails(workflowRuns: runs, externalChecks: checks))
+            let isComplete: Bool? = input.remaining == 0 ? nil : try input.flag()
+            result = .checks(DashboardCheckDetails(workflowRuns: runs, externalChecks: checks, isComplete: isComplete))
         case .comments:
             let threads = try input.integer(UInt32.self)
             let comments = try rows(&input, minimum: 10, read: comment)

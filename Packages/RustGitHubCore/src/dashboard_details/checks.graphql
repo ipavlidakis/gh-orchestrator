@@ -1,4 +1,5 @@
 contexts(first: {limit}) {
+  pageInfo { hasNextPage }
   nodes {
     __typename
     ... on CheckRun {

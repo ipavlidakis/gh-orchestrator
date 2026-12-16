@@ -336,7 +336,12 @@ impl Frontend {
             Event::ChecksFinished { id, result } => {
                 if self.checks.pending == Some(id) {
                     self.checks.pending = None;
-                    if result == Err(BackendFailure::Cancelled) {
+                    if result == Err(BackendFailure::StaleReference) {
+                        self.checks.state = CheckState::Stale {
+                            last_good: None,
+                            error: BackendFailure::StaleReference,
+                        };
+                    } else if result == Err(BackendFailure::Cancelled) {
                         // Allow an explicit collapse/reopen or a changed revision to retry.
                         self.checks.state = CheckState::Unavailable;
                     } else {
@@ -491,6 +496,19 @@ impl Frontend {
                         self.dashboard.clone()
                     }
                 } else {
+                    if self.checks.selected.is_some() {
+                        self.cancel_checks(effects);
+                        self.checks.target = None;
+                        let last_good = match std::mem::take(&mut self.checks.state) {
+                            CheckState::Ready(details) => Some(details),
+                            CheckState::Stale { last_good, .. } => last_good,
+                            _ => None,
+                        };
+                        self.checks.state = CheckState::Stale {
+                            last_good,
+                            error: failure.clone(),
+                        };
+                    }
                     DashboardStatus::Failed(failure)
                 }
             }

@@ -119,7 +119,11 @@ impl Bridge {
             return INVALID;
         };
         let address = origin.address();
-        if self.origin.scheme() != "https" && (address.owner != "fixture" || address.repository != "project" || address.number != 1) {
+        if self.origin.scheme() != "https"
+            && (address.owner != "fixture"
+                || address.repository != "project"
+                || address.number != 1)
+        {
             return INVALID;
         }
         let viewer = crate::viewer::ActionsAuthority {
@@ -129,7 +133,9 @@ impl Bridge {
                 catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
                 generation,
             },
-            current_scope: self.coordinator.scope(gh_rust_github_core::reads::Partition::Authenticated),
+            current_scope: self
+                .coordinator
+                .scope(gh_rust_github_core::reads::Partition::Authenticated),
         };
         let authorities = ActionsScopes {
             dashboard: DashboardScope {
@@ -185,7 +191,9 @@ impl Bridge {
                 catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
                 generation: work.generation,
             },
-            current_scope: self.coordinator.scope(gh_rust_github_core::reads::Partition::Authenticated),
+            current_scope: self
+                .coordinator
+                .scope(gh_rust_github_core::reads::Partition::Authenticated),
         };
         let authorities = ActionsScopes {
             dashboard: DashboardScope {
@@ -292,6 +300,12 @@ fn encode(result: &ActionsReadResult, now: SystemTime) -> Option<Vec<u8>> {
         text(&mut bytes, &job.status)?;
         optional_text(&mut bytes, job.conclusion.as_deref())?;
         optional_text(&mut bytes, job.url.as_deref())?;
+    }
+    if let Some(job) = job {
+        optional_text(&mut bytes, job.name.as_deref())?;
+        super::dashboard_details::date(&mut bytes, job.started_at)?;
+        super::dashboard_details::date(&mut bytes, job.completed_at)?;
+        optional_text(&mut bytes, job.failed_step.as_deref())?;
     }
     Some(bytes)
 }

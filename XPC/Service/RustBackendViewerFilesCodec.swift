@@ -103,7 +103,7 @@ enum RustBackendViewerFilesCodec {
         } else {
             reference = nil
         }
-        return BackendXPCViewerCheckPage(headRefOid: page.headRefOid, checks: page.checks, actionsReference: reference)
+        return BackendXPCViewerCheckPage(headRefOid: page.headRefOid, checks: page.checks, actionsReference: reference, rollupState: page.rollupState)
     }
 
     static func patch(_ bytes: Data) throws -> Data {

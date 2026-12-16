@@ -538,7 +538,12 @@ impl RestPair {
         if checks.runs.is_empty() && statuses.checks.is_empty() && self.verdict != Check::None {
             return Ok(Some(RestOutcome::Fallback));
         }
+        let covered = |total: Option<i64>, loaded: usize| {
+            loaded <= self.limit && i64::try_from(loaded).ok() == total && total.is_some()
+        };
         Ok(Some(RestOutcome::Contexts(CheckContexts {
+            is_complete: covered(checks.total_count, checks.runs.len())
+                && covered(statuses.total_count, statuses.checks.len()),
             runs: checks
                 .runs
                 .into_iter()

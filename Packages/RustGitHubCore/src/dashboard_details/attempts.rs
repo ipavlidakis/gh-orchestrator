@@ -1,9 +1,9 @@
 //! Direct Actions diagnostics and read-only job listing for a current attempt.
 
 pub mod logs;
-pub mod retry;
 mod origin;
 mod response;
+pub mod retry;
 
 pub use origin::{
     ActionsOrigin, ActionsScopes, ViewerActionsAuthority, ViewerActionsOrigin,
@@ -68,6 +68,10 @@ pub struct ActionsJobDetails {
     pub status: String,
     pub conclusion: Option<String>,
     pub url: Option<String>,
+    pub name: Option<String>,
+    pub started_at: Option<SystemTime>,
+    pub completed_at: Option<SystemTime>,
+    pub failed_step: Option<String>,
 }
 
 /// Verified read data. Permission is a snapshot for display and never

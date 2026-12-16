@@ -1,4 +1,5 @@
 use crate::{Shell, backend, dispatch, platform, ui::now_ms};
+use gh_rust_frontend::checks::CheckStatus;
 use gh_rust_frontend::{
     dashboard::{
         Authority, BackendFailure, CheckDetails, CheckEntry, CheckState, CheckVerdict,
@@ -184,6 +185,7 @@ fn report(cx: &mut App) {
         Some(CheckState::Loading) => "loading",
         Some(CheckState::Ready(_)) => "ready",
         Some(CheckState::Failed(_)) => "failed",
+        Some(CheckState::Stale { .. }) => "stale",
         Some(CheckState::Unavailable) => "unavailable",
     };
     let rows = frontend
@@ -276,9 +278,10 @@ pub fn apply(effect: &Effect, cx: &mut App) -> bool {
         Effect::ReadChecks { id, .. } => {
             let id = *id;
             cx.defer(move |cx| dispatch(Event::ChecksFinished { id, result: Ok(CheckDetails {
+                workflows: Vec::new(),
                 entries: vec![CheckEntry {
                     name: "macOS · unit tests".into(),
-                    verdict: CheckVerdict::Failed,
+                    status: CheckStatus::Failed,
                     started_at_ms: Some(now_ms() - 150_000),
                     finished_at_ms: Some(now_ms() - 105_000),
                     context: Some("Build and test".into()),

@@ -600,45 +600,7 @@ fn pull_request(pr: &DashboardRow, checks: Option<&CheckState>, p: Palette) -> i
 }
 
 fn check_details(checks: &CheckState, p: Palette) -> Div {
-    match checks {
-        CheckState::Ready(details) => column()
-            .when(details.entries.is_empty(), |body| {
-                body.child(label("No check details are available.", 12.5, p.secondary))
-            })
-            .children(details.entries.iter().enumerate().map(|(index, check)| {
-                let (status, color) = verdict(check.verdict, p);
-                let name = check.name.clone();
-                row()
-                    .py_1()
-                    .child(
-                        column()
-                            .gap_0()
-                            .flex_1()
-                            .child(
-                                label(name.clone(), 12.5, p.foreground)
-                                    .font_weight(FontWeight::MEDIUM),
-                            )
-                            .child(label(status, 11.5, color))
-                            .when_some(check.context.clone(), |col, context| {
-                                col.child(label(context, 11.5, p.secondary))
-                            }),
-                    )
-                    .when_some(check.url.clone(), |row, url| {
-                        row.child(
-                            control(("check-link", index), "Open on GitHub", p, move |cx| {
-                                dispatch(Event::OpenGitHub(url.clone()), cx)
-                            })
-                            .aria_label(format!("Open {name} on GitHub"))
-                            .role(Role::Link),
-                        )
-                    })
-            })),
-        CheckState::Loading => label("Loading check details…", 12.5, p.secondary),
-        CheckState::Failed(error) => label(failure(error), 12.5, p.warning),
-        _ => label(
-            "Check details are unavailable. Refresh to try again.",
-            12.5,
-            p.secondary,
-        ),
-    }
+    crate::checks::details(checks, p, |url, cx| {
+        dispatch(Event::OpenGitHub(url.to_owned()), cx);
+    })
 }

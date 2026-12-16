@@ -3,6 +3,21 @@ import Foundation
 
 /// A verified Actions run and optional job, scoped to a listed PR head and credential generation.
 public struct ActionsCheckDetails: Sendable {
+    /// Bounded metadata supplied by the exact Actions job read.
+    public struct JobSummary: Codable, Equatable, Sendable {
+        public let name: String?
+        public let startedAt: Date?
+        public let completedAt: Date?
+        public let failedStep: String?
+
+        public init(name: String?, startedAt: Date?, completedAt: Date?, failedStep: String?) {
+            self.name = name
+            self.startedAt = startedAt
+            self.completedAt = completedAt
+            self.failedStep = failedStep
+        }
+    }
+
     /// Display metadata for a run and optional job. It carries no GitHub client authorization.
     public struct Presentation: Codable, Equatable, Sendable {
         public let runID: Int
@@ -15,6 +30,7 @@ public struct ActionsCheckDetails: Sendable {
         public let jobStatus: String?
         public let jobConclusion: String?
         public let jobURL: URL?
+        public let jobSummary: JobSummary?
         /// Repository write access as reported by GitHub at the time of this read.
         public let viewerCanRetry: Bool
         /// The run's age or number of attempts has reached a published GitHub retry limit.
@@ -24,7 +40,7 @@ public struct ActionsCheckDetails: Sendable {
         public init(
             runID: Int, runAttempt: Int, runStatus: String, runConclusion: String?, runURL: URL?,
             jobID: Int?, jobAttempt: Int?, jobStatus: String?, jobConclusion: String?, jobURL: URL?,
-            viewerCanRetry: Bool, retryLimitReached: Bool
+            viewerCanRetry: Bool, retryLimitReached: Bool, jobSummary: JobSummary? = nil
         ) {
             self.runID = runID
             self.runAttempt = runAttempt
@@ -36,6 +52,7 @@ public struct ActionsCheckDetails: Sendable {
             self.jobStatus = jobStatus
             self.jobConclusion = jobConclusion
             self.jobURL = jobURL
+            self.jobSummary = jobSummary
             self.viewerCanRetry = viewerCanRetry
             self.retryLimitReached = retryLimitReached
         }
