@@ -47,10 +47,20 @@ pub(super) fn install(cx: &mut App) {
 }
 
 pub(super) fn window_count(cx: &mut App) -> usize {
-    let handles: Vec<_> = cx.global::<Windows>().entries.values().filter_map(|entry| entry.handle).collect();
-    handles.into_iter().filter(|handle|
-        handle.update(cx, |_, window, _| platform::visible(window)).unwrap_or(false)
-    ).count()
+    let handles: Vec<_> = cx
+        .global::<Windows>()
+        .entries
+        .values()
+        .filter_map(|entry| entry.handle)
+        .collect();
+    handles
+        .into_iter()
+        .filter(|handle| {
+            handle
+                .update(cx, |_, window, _| platform::visible(window))
+                .unwrap_or(false)
+        })
+        .count()
 }
 
 fn key(link: &Link) -> String {
@@ -58,8 +68,10 @@ fn key(link: &Link) -> String {
 }
 
 pub(super) fn route(url: &str, cx: &mut App) {
-    let link = (cx.global::<Shell>().frontend.settings().open_destination == OpenDestination::InApp)
-        .then(|| Link::parse(url)).flatten();
+    let link = (cx.global::<Shell>().frontend.settings().open_destination
+        == OpenDestination::InApp)
+        .then(|| Link::parse(url))
+        .flatten();
     let Some(link) = link else {
         open_browser(url, cx);
         return;
@@ -73,7 +85,11 @@ pub(super) fn route(url: &str, cx: &mut App) {
         BackendStatus::Ready(_) => open(link, cx),
         BackendStatus::Starting | BackendStatus::Reconnecting(_) => {
             let startup = &mut cx.global_mut::<Windows>().startup;
-            if startup.len() < 16 { startup.push(link); } else { open_browser(url, cx); }
+            if startup.len() < 16 {
+                startup.push(link);
+            } else {
+                open_browser(url, cx);
+            }
         }
         _ => open_browser(url, cx),
     }
@@ -84,11 +100,16 @@ fn open(link: Link, cx: &mut App) {
     if let Some(entry) = cx.global_mut::<Windows>().entries.get_mut(&key) {
         if let Some(handle) = entry.handle {
             let id = entry.id;
-            let handled = handle.update(cx, |view, window, cx| {
-                view.present(link.clone(), cx);
-                native::show(window);
-            }).is_ok();
-            if handled { drive(id, cx); return; }
+            let handled = handle
+                .update(cx, |view, window, cx| {
+                    view.present(link.clone(), cx);
+                    native::show(window);
+                })
+                .is_ok();
+            if handled {
+                drive(id, cx);
+                return;
+            }
             remove(&key, cx);
         } else {
             // A later open for the same PR applies after the asynchronous window
@@ -101,15 +122,30 @@ fn open(link: Link, cx: &mut App) {
 
     let transport = match open_transport(&link, cx) {
         Some(transport) => transport,
-        None => { open_browser(&link.original, cx); return; }
+        None => {
+            open_browser(&link.original, cx);
+            return;
+        }
     };
-    let title = format!("{} #{}", link.address.repository.full_name(), link.address.number);
+    let title = format!(
+        "{} #{}",
+        link.address.repository.full_name(),
+        link.address.number
+    );
     let mut options = window_options(Some(&title), 1180., 820., cx);
     options.window_min_size = Some(size(px(860.), px(600.)));
     let windows = cx.global_mut::<Windows>();
     windows.serial += 1;
     let id = windows.serial;
-    windows.entries.insert(key.clone(), Entry { id, transport, handle: None, pending: Vec::new() });
+    windows.entries.insert(
+        key.clone(),
+        Entry {
+            id,
+            transport,
+            handle: None,
+            pending: Vec::new(),
+        },
+    );
     let original = link.original.clone();
     let pending = cx.open_window(options, move |window, cx| {
         native::install(window, id);
@@ -122,7 +158,8 @@ fn open(link: Link, cx: &mut App) {
     cx.spawn(async move |cx| {
         let handle = pending.await.ok();
         cx.update(|cx| attach(&key, id, handle, &original, cx));
-    }).detach();
+    })
+    .detach();
 }
 
 fn open_transport(link: &Link, cx: &App) -> Option<Transport> {
@@ -134,33 +171,54 @@ fn open_transport(link: &Link, cx: &App) -> Option<Transport> {
 }
 
 fn attach(key: &str, id: u64, handle: Option<WindowHandle<Viewer>>, original: &str, cx: &mut App) {
-    let Some(entry) = cx.global_mut::<Windows>().entries.get_mut(key).filter(|entry| entry.id == id) else {
+    let Some(entry) = cx
+        .global_mut::<Windows>()
+        .entries
+        .get_mut(key)
+        .filter(|entry| entry.id == id)
+    else {
         if let Some(handle) = handle {
-            handle.update(cx, |_, window, _| window.remove_window()).ok();
+            handle
+                .update(cx, |_, window, _| window.remove_window())
+                .ok();
         }
         return;
     };
     let Some(handle) = handle else {
-        let url = entry.pending.last().map_or_else(|| original.to_owned(), |link| link.original.clone());
+        let url = entry
+            .pending
+            .last()
+            .map_or_else(|| original.to_owned(), |link| link.original.clone());
         remove(key, cx);
         open_browser(&url, cx);
         return;
     };
     entry.handle = Some(handle);
     let pending = entry.pending.pop();
-    handle.update(cx, |viewer, window, cx| {
-        if let Some(link) = pending { viewer.present(link, cx); }
-        viewer.focus(window, cx);
-        native::show(window);
-    }).ok();
+    handle
+        .update(cx, |viewer, window, cx| {
+            if let Some(link) = pending {
+                viewer.present(link, cx);
+            }
+            viewer.focus(window, cx);
+            native::show(window);
+        })
+        .ok();
     sync_settings_visibility(cx);
     drive(id, cx);
 }
 
 fn closed(cx: &mut App, window: WindowId) {
-    let key = cx.global::<Windows>().entries.iter().find_map(|(key, entry)|
-        entry.handle.filter(|handle| handle.window_id() == window).map(|_| key.clone())
-    );
+    let key = cx
+        .global::<Windows>()
+        .entries
+        .iter()
+        .find_map(|(key, entry)| {
+            entry
+                .handle
+                .filter(|handle| handle.window_id() == window)
+                .map(|_| key.clone())
+        });
     if let Some(key) = key {
         remove(&key, cx);
         sync_settings_visibility(cx);
@@ -179,7 +237,9 @@ fn remove(key: &str, cx: &mut App) {
 
 pub(super) fn session_changed(cx: &mut App) {
     #[cfg(feature = "render-fixture")]
-    if cx.global::<Shell>().synthetic { return; }
+    if cx.global::<Shell>().synthetic {
+        return;
+    }
     let status = cx.global::<Shell>().frontend.backend_status().clone();
     let authority = match status {
         BackendStatus::Ready(authority) | BackendStatus::Reconnecting(authority) => Some(authority),
@@ -191,10 +251,12 @@ pub(super) fn session_changed(cx: &mut App) {
         let entries = std::mem::take(&mut windows.entries);
         for (_, entry) in entries {
             if let Some(handle) = entry.handle {
-                handle.update(cx, |viewer, window, _| {
-                    native::retire(window, viewer.id);
-                    window.remove_window();
-                }).ok();
+                handle
+                    .update(cx, |viewer, window, _| {
+                        native::retire(window, viewer.id);
+                        window.remove_window();
+                    })
+                    .ok();
             }
             match entry.transport {
                 Transport::Scoped(scope) => backend::close_viewer(scope, cx),
@@ -204,24 +266,37 @@ pub(super) fn session_changed(cx: &mut App) {
         }
         sync_settings_visibility(cx);
     }
-    if !matches!(status, BackendStatus::Starting | BackendStatus::Reconnecting(_)) {
+    if !matches!(
+        status,
+        BackendStatus::Starting | BackendStatus::Reconnecting(_)
+    ) {
         let links = std::mem::take(&mut cx.global_mut::<Windows>().startup);
         for link in links {
-            if matches!(status, BackendStatus::Ready(_)) { open(link, cx); } else { open_browser(&link.original, cx); }
+            if matches!(status, BackendStatus::Ready(_)) {
+                open(link, cx);
+            } else {
+                open_browser(&link.original, cx);
+            }
         }
     }
 }
 
 fn handle(id: u64, cx: &App) -> Option<WindowHandle<Viewer>> {
-    cx.global::<Windows>().entries.values().find(|entry| entry.id == id)?.handle
+    cx.global::<Windows>()
+        .entries
+        .values()
+        .find(|entry| entry.id == id)?
+        .handle
 }
 
 fn update(id: u64, cx: &mut App, action: impl FnOnce(&mut Viewer)) {
     if let Some(handle) = handle(id, cx) {
-        handle.update(cx, |view, _, cx| {
-            action(view);
-            cx.notify();
-        }).ok();
+        handle
+            .update(cx, |view, _, cx| {
+                action(view);
+                cx.notify();
+            })
+            .ok();
         drive(id, cx);
     }
 }
@@ -242,21 +317,36 @@ fn drive(id: u64, cx: &mut App) {
         let reads = viewer.state.drain();
         cx.notify();
         (fallback, reads, viewer.state.link.address.clone())
-    }) else { return };
-    if let Some(url) = fallback { open_browser(&url, cx); }
+    }) else {
+        return;
+    };
+    if let Some(url) = fallback {
+        open_browser(&url, cx);
+    }
     for read in reads {
         let (tag, fields) = read.operation();
         let command = wire::request(&address, tag, fields);
         let active = cx.global::<Windows>();
-        let Some(entry) = active.entries.values().find(|entry| entry.id == id) else { return };
+        let Some(entry) = active.entries.values().find(|entry| entry.id == id) else {
+            return;
+        };
         match &entry.transport {
             Transport::Scoped(scope) => {
-                let Some(authority) = active.authority else { return };
+                let Some(authority) = active.authority else {
+                    return;
+                };
                 let scope = *scope;
                 let pending = read.clone();
-                if !backend::read_viewer(&scope, authority, command, tag, move |result, cx| {
-                    complete(id, pending.clone(), result, cx);
-                }, cx) {
+                if !backend::read_viewer(
+                    &scope,
+                    authority,
+                    command,
+                    tag,
+                    move |result, cx| {
+                        complete(id, pending.clone(), result, cx);
+                    },
+                    cx,
+                ) {
                     cx.defer(move |cx| complete(id, read, Err(BackendFailure::Unavailable), cx));
                 }
             }

@@ -3,22 +3,45 @@ use gh_rust_frontend::viewer::{Anchor, Lines, Link, Paging, Section};
 #[test]
 fn permalink_forms_keep_the_original() {
     let digest = "a".repeat(64);
-    let original = format!("https://github.com/Orbit/Tools/pull/42/files?from=feed%2Fhome#diff-{digest}L15-L18");
+    let original = format!(
+        "https://github.com/Orbit/Tools/pull/42/files?from=feed%2Fhome#diff-{digest}L15-L18"
+    );
     let file = Link::parse(&original).unwrap();
     assert_eq!(file.address.repository.full_name(), "orbit/tools");
     assert_eq!(file.section, Section::Files);
-    assert_eq!(file.anchor, Some(Anchor::File { digest, lines: Some(Lines { left: true, first: 15, last: 18 }) }));
+    assert_eq!(
+        file.anchor,
+        Some(Anchor::File {
+            digest,
+            lines: Some(Lines {
+                left: true,
+                first: 15,
+                last: 18
+            })
+        })
+    );
     assert_eq!(file.github_url(Section::Files), original);
-    assert_eq!(file.github_url(Section::Conversation), "https://github.com/orbit/tools/pull/42");
+    assert_eq!(
+        file.github_url(Section::Conversation),
+        "https://github.com/orbit/tools/pull/42"
+    );
 
     for fragment in ["issuecomment-99", "discussion_r55", "pullrequestreview-22"] {
         let original = format!("https://github.com/orbit/tools/pull/42?from=feed#{fragment}");
         let link = Link::parse(&original).unwrap();
         assert_eq!(link.anchor, Some(Anchor::Comment(fragment.into())));
         assert_eq!(link.original, original);
-        assert_eq!(link.github_url(Section::Files), "https://github.com/orbit/tools/pull/42/files");
+        assert_eq!(
+            link.github_url(Section::Files),
+            "https://github.com/orbit/tools/pull/42/files"
+        );
     }
-    assert_eq!(Link::parse("https://github.com/orbit/tools/pull/42/checks").unwrap().section, Section::Checks);
+    assert_eq!(
+        Link::parse("https://github.com/orbit/tools/pull/42/checks")
+            .unwrap()
+            .section,
+        Section::Checks
+    );
 }
 
 #[test]

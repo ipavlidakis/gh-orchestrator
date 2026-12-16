@@ -21,6 +21,7 @@ private final class ViewerMount {
         self.root = root
         self.callback = callback
         guard let window = root.window else { return }
+        window.titleVisibility = .hidden
         let center = NotificationCenter.default
         for name in [
             NSWindow.willCloseNotification, NSWindow.didMiniaturizeNotification,
@@ -175,12 +176,20 @@ private final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMess
     }
 
     func update(_ body: [String: Any]) {
-        payload = body
+        var next = body
+        if section == 1, let pending = payload, body["reset"] as? Bool != true {
+            next["reset"] = pending["reset"]
+            for key in ["files", "patches"] {
+                next[key] = (pending[key] as? [[String: Any]] ?? []) + (body[key] as? [[String: Any]] ?? [])
+            }
+        }
+        payload = next
         if ready { flush() }
     }
 
     private func flush() {
         guard active, ready, let payload else { return }
+        self.payload = nil
         if section == 0 {
             let dark = payload["dark"] as? Bool ?? false
             if appliedTheme != dark {
@@ -381,16 +390,6 @@ func ghViewerInstall(_ root: UnsafeMutableRawPointer, _ id: UInt64, _ callback: 
 @_cdecl("gh_viewer_retire")
 func ghViewerRetire(_ root: UnsafeMutableRawPointer, _ id: UInt64) {
     MainActor.assumeIsolated { ViewerMount.mounts.removeValue(forKey: id)?.retire() }
-}
-
-@_cdecl("gh_viewer_show")
-func ghViewerShow(_ root: UnsafeMutableRawPointer) {
-    MainActor.assumeIsolated {
-        let window = Unmanaged<NSView>.fromOpaque(root).takeUnretainedValue().window
-        if window?.isMiniaturized == true { window?.deminiaturize(nil) }
-        window?.makeKeyAndOrderFront(nil)
-        NSApp.activate()
-    }
 }
 
 @_cdecl("gh_viewer_layout")

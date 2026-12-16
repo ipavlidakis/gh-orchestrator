@@ -109,6 +109,7 @@ pub(super) struct Thread {
     pub id: String,
     pub path: String,
     pub line: Option<u32>,
+    pub diff_side: Option<String>,
     pub is_resolved: bool,
     pub is_outdated: bool,
     pub comments: Page<Comment>,

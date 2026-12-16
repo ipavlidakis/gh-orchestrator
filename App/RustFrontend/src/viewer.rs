@@ -13,7 +13,10 @@ pub enum Section {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Anchor {
     Comment(String),
-    File { digest: String, lines: Option<Lines> },
+    File {
+        digest: String,
+        lines: Option<Lines>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,7 +38,10 @@ impl Link {
     /// Recognizes the PR root, /checks and /files with the corresponding GitHub
     /// anchors. The query stays opaque and the complete original is always retained.
     pub fn parse(original: &str) -> Option<Self> {
-        if original.chars().any(|c| c.is_whitespace() || c.is_control() || c == '\\') {
+        if original
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || c == '\\')
+        {
             return None;
         }
         let (scheme, rest) = original.split_once("://")?;
@@ -44,12 +50,18 @@ impl Link {
             return None;
         }
         let (path_query, fragment) = rest.split_once('#').unwrap_or((rest, ""));
-        let path = path_query.split_once('?').map_or(path_query, |(path, _)| path);
+        let path = path_query
+            .split_once('?')
+            .map_or(path_query, |(path, _)| path);
         let mut parts = path.strip_suffix('/').unwrap_or(path).split('/');
         let owner = parts.next()?;
         let repo = parts.next()?;
-        if !owner.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
-            || !repo.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
+        if !owner
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'-')
+            || !repo
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
             || matches!(repo, "." | "..")
             || parts.next()? != "pull"
         {
@@ -74,7 +86,12 @@ impl Link {
             _ => return None,
         };
         let repository = Repository::new(&owner.to_ascii_lowercase(), &repo.to_ascii_lowercase())?;
-        Some(Self { address: PullRequestAddress { repository, number }, section, anchor, original: original.to_owned() })
+        Some(Self {
+            address: PullRequestAddress { repository, number },
+            section,
+            anchor,
+            original: original.to_owned(),
+        })
     }
 
     pub fn github_url(&self, section: Section) -> String {
@@ -90,7 +107,11 @@ impl Link {
             Section::Checks => "/checks",
             Section::Files => "/files",
         };
-        format!("https://github.com/{}/pull/{}{suffix}", self.address.repository.full_name(), self.address.number)
+        format!(
+            "https://github.com/{}/pull/{}{suffix}",
+            self.address.repository.full_name(),
+            self.address.number
+        )
     }
 }
 
@@ -104,7 +125,8 @@ fn positive(text: &str) -> Option<u64> {
 }
 
 fn is_comment(value: &str) -> bool {
-    ["issuecomment-", "discussion_r", "pullrequestreview-"].iter()
+    ["issuecomment-", "discussion_r", "pullrequestreview-"]
+        .iter()
         .any(|prefix| value.strip_prefix(prefix).and_then(positive).is_some())
 }
 
@@ -114,7 +136,9 @@ fn parse_file(value: &str) -> Option<Anchor> {
     if !digest.bytes().all(|c| c.is_ascii_hexdigit()) {
         return None;
     }
-    let lines = if suffix.is_empty() { None } else {
+    let lines = if suffix.is_empty() {
+        None
+    } else {
         let (first, last) = suffix.split_once('-').unwrap_or((suffix, suffix));
         let side = first.as_bytes().first()?;
         if !matches!(side, b'L' | b'R') || last.as_bytes().first() != Some(side) {
@@ -125,9 +149,16 @@ fn parse_file(value: &str) -> Option<Anchor> {
         if first > last {
             return None;
         }
-        Some(Lines { left: *side == b'L', first, last })
+        Some(Lines {
+            left: *side == b'L',
+            first,
+            last,
+        })
     };
-    Some(Anchor::File { digest: digest.to_ascii_lowercase(), lines })
+    Some(Anchor::File {
+        digest: digest.to_ascii_lowercase(),
+        lines,
+    })
 }
 
 #[derive(Clone, Debug, Default)]
@@ -140,12 +171,19 @@ pub struct Paging {
 impl Paging {
     /// Validates opaque server cursors before any page is committed. A first-page
     /// refresh can retain the old collection until a replacement is admitted.
-    pub fn accept(&mut self, first: bool, has_next: bool, cursor: Option<String>, limit: usize) -> bool {
+    pub fn accept(
+        &mut self,
+        first: bool,
+        has_next: bool,
+        cursor: Option<String>,
+        limit: usize,
+    ) -> bool {
         if !first && self.next.is_none() {
             return false;
         }
         let next = if has_next {
-            let Some(cursor) = cursor.filter(|cursor| !cursor.is_empty() && cursor.len() <= 2048) else {
+            let Some(cursor) = cursor.filter(|cursor| !cursor.is_empty() && cursor.len() <= 2048)
+            else {
                 return false;
             };
             if !first && (self.seen.len() >= limit || self.seen.contains(&cursor)) {

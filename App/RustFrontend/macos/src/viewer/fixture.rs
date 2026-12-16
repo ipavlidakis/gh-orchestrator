@@ -1,4 +1,8 @@
-use super::{complete, handle, native, route, state::{Read, Resource}, update, Windows};
+use super::{
+    Windows, complete, handle, native, route,
+    state::{Read, Resource},
+    update,
+};
 use gh_rust_frontend::viewer::Section;
 use gpui::App;
 use serde_json::{Value, json};
@@ -13,7 +17,12 @@ pub(crate) fn command(line: &str, cx: &mut App) -> bool {
         route(url, cx);
         return true;
     }
-    let ids: Vec<_> = cx.global::<Windows>().entries.values().map(|entry| entry.id).collect();
+    let ids: Vec<_> = cx
+        .global::<Windows>()
+        .entries
+        .values()
+        .map(|entry| entry.id)
+        .collect();
     match line {
         "viewer-report" => {
             record("window-count", &ids.len().to_string());
@@ -30,13 +39,25 @@ pub(crate) fn command(line: &str, cx: &mut App) -> bool {
                 }
             }
         }
-        "viewer-refresh" => with_last(&ids, cx, |id, cx| update(id, cx, |view| view.state.refresh())),
-        "viewer-conversation" => with_last(&ids, cx, |id, cx| update(id, cx, |view| view.state.select_section(Section::Conversation))),
-        "viewer-checks" => with_last(&ids, cx, |id, cx| update(id, cx, |view| view.state.select_section(Section::Checks))),
-        "viewer-files" => with_last(&ids, cx, |id, cx| update(id, cx, |view| view.state.select_section(Section::Files))),
+        "viewer-refresh" => with_last(&ids, cx, |id, cx| {
+            update(id, cx, |view| view.state.refresh())
+        }),
+        "viewer-conversation" => with_last(&ids, cx, |id, cx| {
+            update(id, cx, |view| {
+                view.state.select_section(Section::Conversation)
+            })
+        }),
+        "viewer-checks" => with_last(&ids, cx, |id, cx| {
+            update(id, cx, |view| view.state.select_section(Section::Checks))
+        }),
+        "viewer-files" => with_last(&ids, cx, |id, cx| {
+            update(id, cx, |view| view.state.select_section(Section::Files))
+        }),
         "viewer-close" => with_last(&ids, cx, |id, cx| {
             if let Some(handle) = handle(id, cx) {
-                handle.update(cx, |_, window, _| native::fixture_close(window)).ok();
+                handle
+                    .update(cx, |_, window, _| native::fixture_close(window))
+                    .ok();
             }
         }),
         _ => return false,
@@ -45,16 +66,28 @@ pub(crate) fn command(line: &str, cx: &mut App) -> bool {
 }
 
 fn with_last(ids: &[u64], cx: &mut App, use_id: impl FnOnce(u64, &mut App)) {
-    if let Some(id) = ids.iter().max() { use_id(*id, cx); }
+    if let Some(id) = ids.iter().max() {
+        use_id(*id, cx);
+    }
 }
 
 pub(super) fn submit(id: u64, read: Read, cx: &mut App) {
-    eprintln!("viewer read id={id} resource={:?} after={:?} offset={}", read.resource, read.after, read.offset);
+    eprintln!(
+        "viewer read id={id} resource={:?} after={:?} offset={}",
+        read.resource, read.after, read.offset
+    );
     let response = response(&read);
     cx.spawn(async move |cx| {
-        cx.background_executor().timer(Duration::from_millis(if read.after.is_some() { 220 } else { 75 })).await;
+        cx.background_executor()
+            .timer(Duration::from_millis(if read.after.is_some() {
+                220
+            } else {
+                75
+            }))
+            .await;
         cx.update(|cx| complete(id, read, Ok(response), cx));
-    }).detach();
+    })
+    .detach();
 }
 
 fn page(nodes: Vec<Value>, after: Option<&str>) -> Value {
@@ -79,44 +112,90 @@ pub(super) fn response(read: &Read) -> Value {
             "headRefOid":"bf309f3947283f8f6aae0bc44df1df7da863b36a","baseRefOid":"a733d5f569bdd7c4c56f6e1d3832004939162916",
             "additions":32,"deletions":8,"changedFiles":3,"mergeable":"MERGEABLE","reviewDecision":"REVIEW_REQUIRED"
         }),
-        Resource::Activity if first => page(vec![
-            comment("issue-1","issuecomment-1","I verified the cache survives a transient reconnect.", "fixture-reviewer", 819_123_500.0),
-            json!({"id":"review-7","kind":"PullRequestReview","body":"The offline path looks good. One question about the cache key.",
+        Resource::Activity if first => page(
+            vec![
+                comment(
+                    "issue-1",
+                    "issuecomment-1",
+                    "I verified the cache survives a transient reconnect.",
+                    "fixture-reviewer",
+                    819_123_500.0,
+                ),
+                json!({"id":"review-7","kind":"PullRequestReview","body":"The offline path looks good. One question about the cache key.",
                 "bodyHTML":"<p>The offline path looks good. One question about the cache key.</p>","createdAt":819_124_500.0,
                 "url":"https://github.com/octo-labs/workbench/pull/42#pullrequestreview-7",
-                "state":"COMMENTED","author":{"login":"fixture-reviewer"}})
-        ], Some("activity-2")),
-        Resource::Activity => page(vec![
-            comment("issue-99","issuecomment-99","This comment arrived on a later activity page.", "fixture-maintainer",819_125_500.0)
-        ], None),
-        Resource::Threads => page(vec![json!({
-            "id":"thread-3","path":"Sources/Branches.swift","line":2,"isResolved":false,"isOutdated":false,
-            "comments":page(vec![{
-                let mut row = comment("thread-root","discussion_r3","Can we keep the branch name in the cached snapshot?", "fixture-reviewer",819_124_500.0);
-                row["pullRequestReview"] = json!({"id":"review-7"});
-                row
-            }], Some("reply-2"))
-        })], None),
-        Resource::Replies(_) => page(vec![
-            comment("thread-reply","discussion_r9","Yes. The snapshot now stores it alongside the revision.", "fixture-maintainer",819_124_800.0)
-        ], None),
+                "state":"COMMENTED","author":{"login":"fixture-reviewer"}}),
+            ],
+            Some("activity-2"),
+        ),
+        Resource::Activity => page(
+            vec![comment(
+                "issue-99",
+                "issuecomment-99",
+                "This comment arrived on a later activity page.",
+                "fixture-maintainer",
+                819_125_500.0,
+            )],
+            None,
+        ),
+        Resource::Threads => page(
+            vec![json!({
+                "id":"thread-3","path":"Sources/Branches.swift","line":2,"isResolved":false,"isOutdated":false,
+                "comments":page(vec![{
+                    let mut row = comment("thread-root","discussion_r3","Can we keep the branch name in the cached snapshot?", "fixture-reviewer",819_124_500.0);
+                    row["pullRequestReview"] = json!({"id":"review-7"});
+                    row
+                }], Some("reply-2"))
+            })],
+            None,
+        ),
+        Resource::Replies(_) if first => page(
+            vec![comment(
+                "thread-root",
+                "discussion_r3",
+                "Can we keep the branch name in the cached snapshot?",
+                "fixture-reviewer",
+                819_124_500.0,
+            )],
+            Some("reply-2"),
+        ),
+        Resource::Replies(_) => page(
+            vec![comment(
+                "thread-reply",
+                "discussion_r9",
+                "Yes. The snapshot now stores it alongside the revision.",
+                "fixture-maintainer",
+                819_124_800.0,
+            )],
+            None,
+        ),
         Resource::Checks => {
-            let entries = if first { vec![
-                json!({"id":"unit","name":"macOS · unit tests","status":"COMPLETED","conclusion":"FAILURE",
+            let entries = if first {
+                vec![
+                    json!({"id":"unit","name":"macOS · unit tests","status":"COMPLETED","conclusion":"FAILURE",
                     "detailsUrl":"https://github.com/octo-labs/workbench/actions/runs/918/attempts/2#step:4:21",
                     "checkSuite":{"app":{"slug":"github-actions"}}}),
-                json!({"id":"compile","name":"Compile arm64","status":"COMPLETED","conclusion":"SUCCESS"}),
-                json!({"id":"regression","name":"Offline regression tests","status":"IN_PROGRESS"}),
-                json!({"id":"lint","name":"Lint and formatting","status":"COMPLETED","conclusion":"SUCCESS"}),
-                json!({"id":"intel","name":"Compile Intel","status":"QUEUED"}),
-            ] } else { vec![json!({"id":"notices","name":"Dependency notices","status":"COMPLETED","conclusion":"SUCCESS"})] };
+                    json!({"id":"compile","name":"Compile arm64","status":"COMPLETED","conclusion":"SUCCESS"}),
+                    json!({"id":"regression","name":"Offline regression tests","status":"IN_PROGRESS"}),
+                    json!({"id":"lint","name":"Lint and formatting","status":"COMPLETED","conclusion":"SUCCESS"}),
+                    json!({"id":"intel","name":"Compile Intel","status":"QUEUED"}),
+                ]
+            } else {
+                vec![
+                    json!({"id":"notices","name":"Dependency notices","status":"COMPLETED","conclusion":"SUCCESS"}),
+                ]
+            };
             json!({"headRefOid":"bf309f3947283f8f6aae0bc44df1df7da863b36a","checks":page(entries, first.then_some("checks-2"))})
         }
         Resource::Files => {
-            let entries = if first { vec![
-                file("Sources/Branches.swift",18,5,"UNVIEWED"),
-                file("Tests/BranchCacheTests.swift",12,3,"VIEWED"),
-            ] } else { vec![file("README.md",2,0,"UNVIEWED")] };
+            let entries = if first {
+                vec![
+                    file("Sources/Branches.swift", 18, 5, "UNVIEWED"),
+                    file("Tests/BranchCacheTests.swift", 12, 3, "VIEWED"),
+                ]
+            } else {
+                vec![file("README.md", 2, 0, "UNVIEWED")]
+            };
             json!({"id":"PR_viewer_fixture","headRefOid":"bf309f3947283f8f6aae0bc44df1df7da863b36a",
                 "baseRefOid":"a733d5f569bdd7c4c56f6e1d3832004939162916","changedFiles":3,
                 "files":page(entries, first.then_some("files-2"))})
@@ -145,8 +224,16 @@ fn base64(bytes: &[u8]) -> String {
         let third = group.get(2).copied().unwrap_or_default();
         encoded.push(ALPHABET[(first >> 2) as usize] as char);
         encoded.push(ALPHABET[((first & 3) << 4 | second >> 4) as usize] as char);
-        encoded.push(if group.len() > 1 { ALPHABET[((second & 15) << 2 | third >> 6) as usize] as char } else { '=' });
-        encoded.push(if group.len() > 2 { ALPHABET[(third & 63) as usize] as char } else { '=' });
+        encoded.push(if group.len() > 1 {
+            ALPHABET[((second & 15) << 2 | third >> 6) as usize] as char
+        } else {
+            '='
+        });
+        encoded.push(if group.len() > 2 {
+            ALPHABET[(third & 63) as usize] as char
+        } else {
+            '='
+        });
     }
     encoded
 }
