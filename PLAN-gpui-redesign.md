@@ -20,6 +20,7 @@
 | 5 | Cargo workspace | One frontend workspace at the repository root | Keep `App/RustFrontend` as the root | The layer folders need one common root. |
 
 - 2026-12-17: The owner decided that dashboard job rows do not show failure text. Each row has one line: status, name and duration. The text would make the list too long. The failure text stays in the pull request window.
+- 2026-12-17: The owner removed playground crates from the plan. Captures use the existing `render-fixture` build.
 - 2026-12-17: The owner excluded VoiceOver checks from this milestone. Controls still get accessibility roles and labels, because GPUI supplies them at low cost.
 
 ## The problem today
@@ -43,18 +44,16 @@ Packages/
     <Name>FeatureCore/                    state and rules. No GPUI.
     <Name>FeatureUI/                      GPUI views
     <Name>Feature-macOS/                  AppKit and WebKit adapters
-    <Name>Feature-Playground/             fixtures and PNG capture
   SharedUI/
     DesignSystemUI/                       tokens, controls, lists, window chrome
     DesignSystemUI-macOS/                 native menu, text field, icons
-    DesignSystemUI-Playground/            component gallery
   Cores/
     Models/  Settings/  Presentation/     portable values. No dependencies.
     Backend/  Platform/                   ports and wire types. No GPUI.
     Backend-macOS/  Platform-macOS/       C ABI client and AppKit adapters
 ```
 
-Features: Dashboard, Checks, Account, Settings, Notifications, PullRequest, Updater. A feature gets a `-macOS` or `-Playground` crate only when it needs one.
+Features: Dashboard, Checks, Account, Settings, Notifications, PullRequest, Updater. A feature gets a `-macOS` crate only when it needs one.
 
 Folder names follow vesputio-fullstack. Crate names use snake case, for example `dashboard_feature_core`.
 
@@ -81,7 +80,7 @@ Folder names follow vesputio-fullstack. Crate names use snake case, for example 
 1. A crate depends only on a layer below it. The order is Application, Composition, Features, Shared UI, Cores.
 2. Cores and each `<Name>FeatureCore` crate do not depend on GPUI.
 3. Only a `-macOS` crate contains `extern "C"` or `unsafe`. Each other crate has `#![forbid(unsafe_code)]`.
-4. Only Composition, the Application and a Playground depend on a `-macOS` crate.
+4. Only Composition and the Application depend on a `-macOS` crate.
 5. A feature may depend on the Core crate of another feature.
 6. A feature UI crate depends on another feature UI crate only through the allow list. The list starts with `ChecksFeatureUI` and `AccountFeatureUI`.
 7. The Application crate has no view and no reducer.
@@ -111,7 +110,7 @@ All facts are for the pinned revision `531fd5df2f7fb9c6f8406f885c5254dfa5755ba9`
 | Scrollbars | None painted | Draw an overlay scrollbar |
 | System accent colour, element blur | Not available | Do not design for them |
 | Accessibility roles | Available through AccessKit | Set a role, a label and a state on each control |
-| Image capture for tests | `render_to_image` with the test feature | One playground for each feature |
+| Image capture for tests | `render_to_image` with the test feature | Keep the existing `render-fixture` build |
 
 ## Target look
 
@@ -168,7 +167,7 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 | [#209 Workspace, layer folders, dependency check](https://github.com/ipavlidakis/gh-orchestrator/issues/209) | #208 | 3 hours |
 | [#210 Domain values, settings and routes into Cores](https://github.com/ipavlidakis/gh-orchestrator/issues/210) | #209 | half a day |
 | [#211 Backend and platform ports](https://github.com/ipavlidakis/gh-orchestrator/issues/211) | #210 | 1 to 2 days |
-| [#212 DesignSystemUI and component gallery](https://github.com/ipavlidakis/gh-orchestrator/issues/212) | #209 | 1 day |
+| [#212 DesignSystemUI](https://github.com/ipavlidakis/gh-orchestrator/issues/212) | #209 | 1 day |
 | [#213 Dashboard, Checks and Account features](https://github.com/ipavlidakis/gh-orchestrator/issues/213) | #211, #212 | 1 day |
 | [#214 Settings, Notifications and Updater features](https://github.com/ipavlidakis/gh-orchestrator/issues/214) | #211, #212 | 1 day |
 | [#215 Pull request feature](https://github.com/ipavlidakis/gh-orchestrator/issues/215) | #211, #212 | 2 days |
@@ -217,11 +216,11 @@ Each structure issue proves "no change":
 2. `python3 script/architecture_check.py` passes.
 3. `tuist generate` and `./script/build_and_run.sh --verify` pass.
 4. The resolved versions in `Cargo.lock` do not change.
-5. The playground or fixture captures match the captures from before the move.
+5. The `render-fixture` captures match the captures from before the move.
 
 Each design issue proves the look:
 
-1. The playground writes a light and a dark PNG for each changed state.
+1. The worker captures a light and a dark PNG of each changed state with the `render-fixture` build.
 2. The worker compares each PNG with its mockup and, for a control, with the AppKit capture.
 3. The worker records keyboard results apart from the images.
 4. Evidence follows [DESIGN.md](DESIGN.md#verifying-ui-changes).
