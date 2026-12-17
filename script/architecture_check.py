@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Checks the layer rules of the Rust frontend workspace.
+
+The rules and their numbers are in PLAN-gpui-redesign.md, section "Dependency rules".
+Each run first proves that each rule can fail, then checks the real workspace.
+Rule 7 (the Application crate has no view and no reducer) is a review rule. This script does not check it.
+"""
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+LAYERS = [  # low to high
+    ("Cores", "Packages/Cores"),
+    ("Shared UI", "Packages/SharedUI"),
+    ("Features", "Packages/Features"),
+    ("Composition", "Packages/PlatformComposition"),
+    ("Application", "Applications"),
+]
+# Crates that are not in a layer folder yet. Remove a path when its crate moves.
+LEGACY = {"App/RustFrontend", "App/RustFrontend/macos"}
+# Rule 6: feature UI crates that another feature UI crate can use.
+SHARED_FEATURE_UI = {"ChecksFeatureUI", "AccountFeatureUI"}
+# Rule 8: files that can be longer than MAX_LINES, each with a reason.
+LONG_FILES = {}
+MAX_LINES = 500
+FORBID = "#![forbid(unsafe_code)]"
+
+
+def layer_of(directory):
+    for index, (_, prefix) in enumerate(LAYERS):
+        if directory == prefix or directory.startswith(prefix + "/"):
+            return index
+    return None
+
+
+def is_macos(directory):
+    return directory.endswith("-macOS") or directory.startswith("Applications/macOS/")
+
+
+def reaches_gpui(graph, name):
+    seen, queue = set(), [name]
+    while queue:
+        for dependency in graph.get(queue.pop(), ()):
+            if dependency.startswith("gpui"):
+                return True
+            if dependency not in seen:
+                seen.add(dependency)
+                queue.append(dependency)
+    return False
+
+
+def check(graph, members, files):
+    """graph: crate name -> direct dependency names. members: name -> (directory, root files).
+    files: directory -> {path: text}. Returns the list of violations."""
+    errors = []
+    for name, (directory, roots) in sorted(members.items()):
+        if directory in LEGACY:
+            continue
+        layer = layer_of(directory)
+        if layer is None:
+            errors.append(f"{name}: {directory} is outside the layer folders")
+            continue
+        folder = directory.rsplit("/", 1)[-1]
+        for dependency in sorted(graph.get(name, set()) & set(members)):
+            target = members[dependency][0]
+            target_folder = target.rsplit("/", 1)[-1]
+            if target in LEGACY:
+                errors.append(f"{name}: depends on the legacy crate {dependency}")
+                continue
+            if layer_of(target) is None:
+                continue  # The target reports its own violation.
+            if layer_of(target) > layer:
+                errors.append(f"{name}: rule 1: depends on {dependency} in the higher layer {LAYERS[layer_of(target)][0]}")
+            if is_macos(target) and not is_macos(directory) and LAYERS[layer][0] != "Composition":
+                errors.append(f"{name}: rule 4: depends on the macOS crate {dependency}")
+            if LAYERS[layer][0] == "Features" and layer_of(target) == layer and directory.split("/")[2] != target.split("/")[2]:
+                if target_folder.endswith("FeatureCore"):
+                    continue
+                if folder.endswith("FeatureUI") and target_folder.endswith("FeatureUI"):
+                    if target_folder not in SHARED_FEATURE_UI:
+                        errors.append(f"{name}: rule 6: {dependency} is not in the list of shared feature UI crates")
+                else:
+                    errors.append(f"{name}: rule 5: depends on {dependency}, which is not the Core crate of its feature")
+        if (LAYERS[layer][0] == "Cores" or folder.endswith("FeatureCore")) and reaches_gpui(graph, name):
+            errors.append(f"{name}: rule 2: depends on GPUI")
+        sources = files(directory)
+        if not is_macos(directory):
+            errors += [f"{name}: rule 3: {root} does not contain {FORBID}" for root in roots if FORBID not in sources.get(root, "")]
+        errors += [
+            f"{name}: rule 8: {path} has {text.count(chr(10))} lines, the limit is {MAX_LINES}"
+            for path, text in sorted(sources.items())
+            if text.count("\n") > MAX_LINES and path not in LONG_FILES
+        ]
+    return errors
+
+
+def selftest():
+    def tree():
+        features = "Packages/Features"
+        directories = {
+            "models": "Packages/Cores/Models",
+            "platform_macos": "Packages/Cores/Platform-macOS",
+            "design": "Packages/SharedUI/DesignSystemUI",
+            "checks_core": f"{features}/ChecksFeature/ChecksFeatureCore",
+            "checks_ui": f"{features}/ChecksFeature/ChecksFeatureUI",
+            "dashboard_core": f"{features}/DashboardFeature/DashboardFeatureCore",
+            "dashboard_ui": f"{features}/DashboardFeature/DashboardFeatureUI",
+            "dashboard_macos": f"{features}/DashboardFeature/DashboardFeature-macOS",
+            "composition": "Packages/PlatformComposition/PlatformCompositionUI",
+            "application": "Applications/macOS/GHOrchestrator",
+            "legacy": "App/RustFrontend",
+        }
+        graph = {
+            "models": set(),
+            "platform_macos": {"models"},
+            "design": {"models", "gpui"},
+            "checks_core": {"models"},
+            "checks_ui": {"checks_core", "design", "gpui"},
+            "dashboard_core": {"models", "checks_core"},
+            "dashboard_ui": {"dashboard_core", "checks_ui", "design", "gpui"},
+            "dashboard_macos": {"dashboard_core", "platform_macos"},
+            "composition": {"dashboard_ui", "dashboard_macos", "gpui"},
+            "application": {"composition", "platform_macos"},
+            "legacy": {"models", "gpui"},
+        }
+        members = {name: (directory, [f"{directory}/src/lib.rs"]) for name, directory in directories.items()}
+        sources = {directory: {f"{directory}/src/lib.rs": FORBID + "\n"} for directory in directories.values()}
+        return graph, members, sources
+
+    graph, members, sources = tree()
+    assert check(graph, members, sources.get) == [], check(graph, members, sources.get)
+
+    def expect(text, change):
+        graph, members, sources = tree()
+        change(graph, members, sources)
+        errors = check(graph, members, sources.get)
+        assert any(text in error for error in errors), (text, errors)
+
+    core_root = "Packages/Features/ChecksFeature/ChecksFeatureCore"
+    expect("rule 1", lambda g, m, s: g["models"].add("design"))
+    expect("rule 2", lambda g, m, s: g["dashboard_core"].add("gpui"))
+    expect("rule 2", lambda g, m, s: g["models"].add("design"))
+    expect("rule 3", lambda g, m, s: s[core_root].update({f"{core_root}/src/lib.rs": ""}))
+    expect("rule 4", lambda g, m, s: g["dashboard_ui"].add("dashboard_macos"))
+    expect("rule 5", lambda g, m, s: g["dashboard_macos"].add("checks_ui"))
+    expect("rule 6", lambda g, m, s: g["checks_ui"].add("dashboard_ui"))
+    expect("rule 8", lambda g, m, s: s[core_root].update({f"{core_root}/src/long.rs": "\n" * (MAX_LINES + 1)}))
+    expect("outside the layer folders", lambda g, m, s: m.update(tool=("Tools/Thing", [])))
+    expect("legacy crate", lambda g, m, s: g["models"].add("legacy"))
+
+
+def main():
+    selftest()
+    command = [os.environ.get("CARGO", "cargo"), "metadata", "--format-version", "1", "--locked"]
+    metadata = json.loads(subprocess.check_output(command, cwd=Path(__file__).resolve().parent.parent))
+    root = Path(metadata["workspace_root"])
+    names = {package["id"]: package["name"] for package in metadata["packages"]}
+    graph = {}
+    for node in metadata["resolve"]["nodes"]:
+        graph.setdefault(names[node["id"]], set()).update(names[dependency] for dependency in node["dependencies"])
+    members = {}
+    for package in metadata["packages"]:
+        if package["id"] in metadata["workspace_members"]:
+            directory = Path(package["manifest_path"]).parent.relative_to(root).as_posix()
+            kinds = {"lib", "rlib", "staticlib", "cdylib", "dylib", "bin", "proc-macro"}
+            roots = [Path(t["src_path"]).relative_to(root).as_posix() for t in package["targets"] if kinds & set(t["kind"])]
+            members[package["name"]] = (directory, roots)
+
+    def files(directory):
+        paths = [path for path in (root / directory).rglob("*.rs") if "target" not in path.parts]
+        return {path.relative_to(root).as_posix(): path.read_text(errors="replace") for path in paths}
+
+    errors = check(graph, members, files)
+    for error in errors:
+        print(error, file=sys.stderr)
+    legacy = sum(directory in LEGACY for directory, _ in members.values())
+    print(f"{len(members)} crates, {legacy} legacy, {len(errors)} violations")
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

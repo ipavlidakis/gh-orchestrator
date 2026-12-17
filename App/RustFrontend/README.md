@@ -82,14 +82,14 @@ Input and output are UTF-8 JSON objects at `GHOrchestrator/settings.json`, with 
 
 ## Fixture verification on macOS
 
-Use task-owned Cargo and SwiftPM output directories. With Rust 1.100.0 on `PATH` and the artifact environment loaded, run the suite.
+Use task-owned Cargo and SwiftPM output directories. With Rust 1.100.0 on `PATH` and the artifact environment loaded, run the suite from the repository root. The Cargo workspace, its lock file and the toolchain pin are at the repository root.
 
 ```sh
-cd App/RustFrontend
 cargo fmt --all -- --check
-cargo clippy -p gh_rust_frontend -p gh_macos_frontend --all-targets --locked -- -D warnings
-cargo test -p gh_rust_frontend -p gh_macos_frontend --locked
-./tests/verify_stock_settings.sh
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+python3 script/architecture_check.py
+./App/RustFrontend/tests/verify_stock_settings.sh
 ```
 
 The last command builds the exact stock `GHOrchestratorCore` from tag 0.7.0 (`ad2170f499fcd23a7313a3c1f333291bb5c0f1e8`) in isolated SwiftPM scratch. Its oracle reads synthetic JSON on stdin and returns stock-coded JSON on stdout. It checks defaults, discovery, and a configured stock → Rust edit → stock round trip. The Rust fixtures separately verify opaque fields survive edits. Installed rollback and native shell behavior are verified by the later signed work orders.

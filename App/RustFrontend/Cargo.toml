@@ -1,17 +1,5 @@
-[workspace]
-resolver = "3"
-members = ["macos"]
-default-members = ["."]
-
 [package]
 name = "gh_rust_frontend"
 version = "0.1.0"
 edition = "2024"
 publish = false
-
-[profile.release]
-opt-level = "z"
-lto = "fat"
-codegen-units = 1
-panic = "abort"
-strip = "symbols"

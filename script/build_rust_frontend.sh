@@ -8,7 +8,7 @@ fi
 output=$1
 configuration=$2
 shift 2
-cd -- "$(dirname -- "$0")/../App/RustFrontend"
+cd -- "$(dirname -- "$0")/.."
 
 frontend_cargo="${GH_FRONTEND_CARGO:-cargo}"
 if [[ "$frontend_cargo" == cargo ]] && ! command -v cargo >/dev/null 2>&1 && [[ -x "$HOME/.cargo/bin/cargo" ]]; then
