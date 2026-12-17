@@ -1,0 +1,226 @@
+# GPUI redesign and package structure
+
+[Milestone 4](https://github.com/ipavlidakis/gh-orchestrator/milestone/4) does two things. It moves the Rust frontend into reusable packages. It then redesigns each surface with native macOS patterns. The due date is 2026-12-24.
+
+- Images: [Design/GPUIRedesign](Design/GPUIRedesign/README.md)
+- Design canvas: [GHOrchestrator GPUI redesign](https://claude.ai/artifact/Veg5H26zoeisTs4rVq94mm)
+- Structure reference: [vesputio-fullstack](https://github.com/ipavlidakis/vesputio-fullstack), file `ARCHITECTURE.md`
+- Product behaviour: [PLAN-rust-frontend.md](PLAN-rust-frontend.md#stable-product-scope). This plan changes structure and look. It does not change behaviour.
+
+## Decision Log
+
+- 2026-12-17: Proposed. The owner has not answered yet. [#208](https://github.com/ipavlidakis/gh-orchestrator/issues/208) records the answers.
+
+| # | Decision | Recommended | Other option | Why the recommendation |
+| --- | --- | --- | --- | --- |
+| 1 | Menus | Native AppKit menu through a thin adapter | Menu drawn by GPUI | GPUI has no native menu. A drawn menu cannot extend past the 440 pt dashboard. |
+| 2 | Text and search fields | Native field in a GPUI native view | Keep the current custom hosts | GPUI has no text field. Its native view gives focus and keyboard for free. |
+| 3 | Accent colour | Keep the brand indigo `#3B2F88` | Follow the system accent colour | GPUI cannot read the system accent. The brand colour needs no adapter. |
+| 4 | Group titles in Settings | Sentence case | Uppercase labels | System Settings uses sentence case. |
+| 5 | Cargo workspace | One frontend workspace at the repository root | Keep `App/RustFrontend` as the root | The layer folders need one common root. |
+
+- 2026-12-17: The owner excluded VoiceOver checks from this milestone. Controls still get accessibility roles and labels, because GPUI supplies them at low cost.
+
+## The problem today
+
+1. **One large crate.** `gh_macos_frontend` holds views, wire code, state, native calls and fixtures. Four files have more than 700 lines.
+2. **Views call the backend and AppKit directly.** A view cannot run in a test or on a second platform.
+3. **Controls are not native patterns.** Toggles are "On" and "Off" buttons. Menus are stacks of wide buttons inside the list.
+4. **Window chrome is not native.** The traffic lights sit in an empty white strip above the content.
+
+## Target structure
+
+![Package layers](Design/GPUIRedesign/architecture.png)
+
+```text
+Applications/macOS/GHOrchestrator/        thin host: Swift entry + Rust static library
+Packages/
+  PlatformComposition/
+    PlatformCompositionCore/              root state, session, effect vocabulary
+    PlatformCompositionUI/                GPUI shell, windows, key bindings, app menu
+  Features/<Name>Feature/
+    <Name>FeatureCore/                    state and rules. No GPUI.
+    <Name>FeatureUI/                      GPUI views
+    <Name>Feature-macOS/                  AppKit and WebKit adapters
+    <Name>Feature-Playground/             fixtures and PNG capture
+  SharedUI/
+    DesignSystemUI/                       tokens, controls, lists, window chrome
+    DesignSystemUI-macOS/                 native menu, text field, icons
+    DesignSystemUI-Playground/            component gallery
+  Cores/
+    Models/  Settings/  Presentation/     portable values. No dependencies.
+    Backend/  Platform/                   ports and wire types. No GPUI.
+    Backend-macOS/  Platform-macOS/       C ABI client and AppKit adapters
+```
+
+Features: Dashboard, Checks, Account, Settings, Notifications, PullRequest, Updater. A feature gets a `-macOS` or `-Playground` crate only when it needs one.
+
+Folder names follow vesputio-fullstack. Crate names use snake case, for example `dashboard_feature_core`.
+
+### Where today's code goes
+
+| Today | Target |
+| --- | --- |
+| `App/RustFrontend/src/dashboard.rs`, `checks.rs` | `Cores/Models` |
+| `App/RustFrontend/src/settings/*` | `Cores/Settings` |
+| `App/RustFrontend/src/viewer.rs` | `Cores/Presentation` |
+| `macos/src/wire.rs`, `viewer/wire.rs` | `Cores/Backend` |
+| `macos/src/backend.rs` | `Cores/Backend-macOS` |
+| `macos/src/platform.rs`, `storage.rs`, `Mac/FrontendPlatform.*` | `Cores/Platform` and `Cores/Platform-macOS` |
+| `macos/src/ui.rs`, the row and control helpers of `settings.rs` | `SharedUI/DesignSystemUI` |
+| `macos/src/dashboard.rs`, `checks.rs` | `DashboardFeature`, `ChecksFeature`, `AccountFeature` |
+| `macos/src/settings*`, `notifications.rs`, `updater/*`, `src/updater/*` | `SettingsFeature`, `NotificationsFeature`, `UpdaterFeature` |
+| `macos/src/viewer/*`, `Mac/Viewer*.swift` | `PullRequestFeature` |
+| `src/frontend.rs`, `macos/src/lib.rs`, `Mac/FrontendMain.swift` | `PlatformComposition` and `Applications/macOS/GHOrchestrator` |
+
+### Dependency rules
+
+`script/architecture_check.py` enforces these rules in CI. [#209](https://github.com/ipavlidakis/gh-orchestrator/issues/209) adds the script.
+
+1. A crate depends only on a layer below it. The order is Application, Composition, Features, Shared UI, Cores.
+2. Cores and each `<Name>FeatureCore` crate do not depend on GPUI.
+3. Only a `-macOS` crate contains `extern "C"` or `unsafe`. Each other crate has `#![forbid(unsafe_code)]`.
+4. Only Composition, the Application and a Playground depend on a `-macOS` crate.
+5. A feature may depend on the Core crate of another feature.
+6. A feature UI crate depends on another feature UI crate only through the allow list. The list starts with `ChecksFeatureUI` and `AccountFeatureUI`.
+7. The Application crate has no view and no reducer.
+8. A source file has at most about 500 lines.
+
+### Out of scope
+
+- The Rust backend crates: `Packages/RustGitHubCore`, `XPC/RustBackendBridge`, `XPC/RustDashboardFixture`. They keep Rust 1.91.1 and their paths.
+- The Swift packages and the XPC helper.
+- A Windows or Linux build. The structure prepares it. This milestone does not build it.
+- New product behaviour.
+
+## What GPUI gives us
+
+All facts are for the pinned revision `531fd5df2f7fb9c6f8406f885c5254dfa5755ba9`. The agent context of each issue has the file references.
+
+| Need | GPUI at the pin | Plan |
+| --- | --- | --- |
+| Unified title bar | Transparent title bar and a traffic light position | Draw one title bar row in `DesignSystemUI` |
+| Sidebar material | One blurred window background. The material is fixed. | Blur behind a tinted sidebar. Opaque content. |
+| Buttons, switch, checkbox, segmented control | None built in | Draw them in `DesignSystemUI` |
+| Hover, pressed, focus ring, animation, tooltip | Available | Use them in each control |
+| Menus | App menu bar only. No pop-up or context menu. | Native `NSMenu` adapter |
+| Text and search fields | No widget. A native view host exists. | Native field in a native view |
+| Icons | SVG and image elements. No SF Symbols. | AppKit draws the SF Symbol |
+| Long lists | Virtual lists exist. The app does not use them. | Use them for rows |
+| Scrollbars | None painted | Draw an overlay scrollbar |
+| System accent colour, element blur | Not available | Do not design for them |
+| Accessibility roles | Available through AccessKit | Set a role, a label and a state on each control |
+| Image capture for tests | `render_to_image` with the test feature | One playground for each feature |
+
+## Target look
+
+Each image is an HTML drawing with synthetic data. Each surface issue replaces its image with a capture of the real view.
+
+### Dashboard: [#221](https://github.com/ipavlidakis/gh-orchestrator/issues/221)
+
+![Dashboard](Design/GPUIRedesign/dashboard.png)
+
+![Dashboard menus](Design/GPUIRedesign/dashboard-menus.png)
+
+Dark: [dashboard-dark.png](Design/GPUIRedesign/dashboard-dark.png)
+
+### Settings: [#222](https://github.com/ipavlidakis/gh-orchestrator/issues/222) and [#223](https://github.com/ipavlidakis/gh-orchestrator/issues/223)
+
+![Settings, General](Design/GPUIRedesign/settings-general.png)
+
+![Settings, GitHub](Design/GPUIRedesign/settings-github.png)
+
+![Settings, Notifications](Design/GPUIRedesign/settings-notifications.png)
+
+![Settings, Diagnostics](Design/GPUIRedesign/settings-diagnostics.png)
+
+Dark: [settings-general-dark.png](Design/GPUIRedesign/settings-general-dark.png)
+
+### Pull request window: [#224](https://github.com/ipavlidakis/gh-orchestrator/issues/224) and [#225](https://github.com/ipavlidakis/gh-orchestrator/issues/225)
+
+![Pull request window, Checks](Design/GPUIRedesign/viewer-checks.png)
+
+![Pull request window, Files changed](Design/GPUIRedesign/viewer-files.png)
+
+Dark: [viewer-checks-dark.png](Design/GPUIRedesign/viewer-checks-dark.png)
+
+### Components: [#218](https://github.com/ipavlidakis/gh-orchestrator/issues/218), [#219](https://github.com/ipavlidakis/gh-orchestrator/issues/219) and [#220](https://github.com/ipavlidakis/gh-orchestrator/issues/220)
+
+![Design system components](Design/GPUIRedesign/components.png)
+
+Dark: [components-dark.png](Design/GPUIRedesign/components-dark.png)
+
+## Task board
+
+The table mirrors the native GitHub dependency links. Claim a row with an owner and a status before work starts.
+
+### Track A: contract
+
+| Issue | Blocked by | Size |
+| --- | --- | --- |
+| [#208 Record the contract](https://github.com/ipavlidakis/gh-orchestrator/issues/208) | none | 30 min of owner review |
+
+### Track B: structure. No change in behaviour or look.
+
+| Issue | Blocked by | Size |
+| --- | --- | --- |
+| [#209 Workspace, layer folders, dependency check](https://github.com/ipavlidakis/gh-orchestrator/issues/209) | #208 | 3 hours |
+| [#210 Domain values, settings and routes into Cores](https://github.com/ipavlidakis/gh-orchestrator/issues/210) | #209 | half a day |
+| [#211 Backend and platform ports](https://github.com/ipavlidakis/gh-orchestrator/issues/211) | #210 | 1 to 2 days |
+| [#212 DesignSystemUI and component gallery](https://github.com/ipavlidakis/gh-orchestrator/issues/212) | #209 | 1 day |
+| [#213 Dashboard, Checks and Account features](https://github.com/ipavlidakis/gh-orchestrator/issues/213) | #211, #212 | 1 day |
+| [#214 Settings, Notifications and Updater features](https://github.com/ipavlidakis/gh-orchestrator/issues/214) | #211, #212 | 1 day |
+| [#215 Pull request feature](https://github.com/ipavlidakis/gh-orchestrator/issues/215) | #211, #212 | 2 days |
+| [#216 Thin macOS host](https://github.com/ipavlidakis/gh-orchestrator/issues/216) | #213, #214, #215 | 1 day |
+
+### Track C: design system
+
+| Issue | Blocked by | Size |
+| --- | --- | --- |
+| [#217 Tokens, unified title bar, sidebar material](https://github.com/ipavlidakis/gh-orchestrator/issues/217) | #212 | 1 day |
+| [#218 Standard controls](https://github.com/ipavlidakis/gh-orchestrator/issues/218) | #212 | 1.5 days |
+| [#219 Native menus, text fields and icons](https://github.com/ipavlidakis/gh-orchestrator/issues/219) | #211, #212 | 1.5 days |
+| [#220 Grouped forms, lists and scrollbars](https://github.com/ipavlidakis/gh-orchestrator/issues/220) | #212 | 1 day |
+
+### Track D: surfaces
+
+| Issue | Blocked by | Size |
+| --- | --- | --- |
+| [#221 Dashboard](https://github.com/ipavlidakis/gh-orchestrator/issues/221) | #213, #218, #219, #220 | 1 day |
+| [#222 Settings window, General, GitHub](https://github.com/ipavlidakis/gh-orchestrator/issues/222) | #214, #217, #218, #220 | 1 day |
+| [#223 Settings Notifications and Diagnostics](https://github.com/ipavlidakis/gh-orchestrator/issues/223) | #222, #219 | 1 day |
+| [#224 Pull request toolbar and Checks](https://github.com/ipavlidakis/gh-orchestrator/issues/224) | #215, #217, #218, #219 | 1 day |
+| [#225 Files changed and Conversation chrome](https://github.com/ipavlidakis/gh-orchestrator/issues/225) | #224, #220 | 1 day |
+| [#226 Design contract and closure](https://github.com/ipavlidakis/gh-orchestrator/issues/226) | #216, #221, #223, #225 | half a day |
+
+### Schedule
+
+- The total is about 19 worker days.
+- The longest chain is #208, #209, #210, #211, #215, #224, #225, #226. It takes about 7 worker days.
+- The due date is 7 calendar days from 2026-12-17. The chain has no margin, even with three workers in parallel.
+- Move the date, or accept that #224, #225 and #226 can land after it.
+- Tracks C and D give the first visible result. #212 and then #218 unlock it.
+
+### #208 Record the contract
+
+- owner: `ipavlidakis`
+- status: `in_progress`
+- verification: This plan, the mockups and the 19 issues exist. The owner has not answered the five decisions.
+- notes: The plan pull request stays a draft until the owner answers.
+
+## Verification
+
+Each structure issue proves "no change":
+
+1. `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked` and `cargo test --workspace --locked` pass.
+2. `python3 script/architecture_check.py` passes.
+3. `tuist generate` and `./script/build_and_run.sh --verify` pass.
+4. The resolved versions in `Cargo.lock` do not change.
+5. The playground or fixture captures match the captures from before the move.
+
+Each design issue proves the look:
+
+1. The playground writes a light and a dark PNG for each changed state.
+2. The worker compares each PNG with its mockup and, for a control, with the AppKit capture.
+3. The worker records keyboard results apart from the images.
+4. Evidence follows [DESIGN.md](DESIGN.md#verifying-ui-changes).

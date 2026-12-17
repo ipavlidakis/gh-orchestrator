@@ -46,6 +46,7 @@
 - [PLAN-backend.md](PLAN-backend.md): milestone 2 Swift backend extraction, signed XPC cutover, and opt-in Rust dashboard trial.
 - [PLAN-rust-backend.md](PLAN-rust-backend.md): full Rust backend parity, signed acceptance, and restart rollback.
 - [PLAN-rust-frontend.md](PLAN-rust-frontend.md): milestone 3 work orders, toolkit proof, Swift frontend and backend retirement, and exact signed qualification through public verification.
+- [PLAN-gpui-redesign.md](PLAN-gpui-redesign.md): milestone 4 package structure for the Rust frontend and the native-pattern redesign of each surface.
 - Add future independent feature tracks as `PLAN-<feature>.md` files and list them here.
 
 ## Task Board
