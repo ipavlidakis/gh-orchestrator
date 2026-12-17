@@ -9,9 +9,9 @@
 
 ## Decision Log
 
-- 2026-12-17: Proposed. The owner has not answered yet. [#208](https://github.com/ipavlidakis/gh-orchestrator/issues/208) records the answers.
+- 2026-12-17: The owner accepted all five decisions in [#208](https://github.com/ipavlidakis/gh-orchestrator/issues/208). Each row shows the accepted option first.
 
-| # | Decision | Recommended | Other option | Why the recommendation |
+| # | Decision | Accepted | Rejected option | Why |
 | --- | --- | --- | --- | --- |
 | 1 | Menus | Native AppKit menu through a thin adapter | Menu drawn by GPUI | GPUI has no native menu. A drawn menu cannot extend past the 440 pt dashboard. |
 | 2 | Text and search fields | Native field in a GPUI native view | Keep the current custom hosts | GPUI has no text field. Its native view gives focus and keyboard for free. |
@@ -205,8 +205,8 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 
 - owner: `ipavlidakis`
 - status: `in_progress`
-- verification: This plan, the mockups and the 19 issues exist. The owner has not answered the five decisions.
-- notes: The plan pull request stays a draft until the owner answers.
+- verification: This plan, the mockups and the 19 issues exist. The owner accepted all five decisions on 2026-12-17. The Decision Log records them. `PLAN.md` lists this plan.
+- notes: The merge of the plan pull request [#227](https://github.com/ipavlidakis/gh-orchestrator/pull/227) completes this task.
 
 ## Verification
 
