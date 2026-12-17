@@ -1,0 +1,3 @@
+# Keeps the intro video on the default channel. Without this file, the frontend pin at the repository root applies.
+[toolchain]
+channel = "stable"

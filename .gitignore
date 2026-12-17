@@ -80,3 +80,6 @@ build/
 script/pr-diff/node_modules/
 .DS_Store
 .codex/config.toml
+
+# Cargo output of the root frontend workspace
+/target/

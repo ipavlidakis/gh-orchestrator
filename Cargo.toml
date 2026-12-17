@@ -1,0 +1,22 @@
+# The Rust frontend workspace. PLAN-gpui-redesign.md, section "Dependency rules",
+# has the layer rules. script/architecture_check.py enforces them.
+[workspace]
+resolver = "3"
+members = ["App/RustFrontend", "App/RustFrontend/macos"]
+default-members = ["App/RustFrontend"]
+# Each excluded crate keeps its own lock file and its own toolchain.
+exclude = [
+    "Packages/RustGitHubCore",
+    "XPC/RustBackendBridge",
+    "XPC/RustDashboardFixture",
+    "Proofs/GPUIMacOS",
+    "Proofs/RuneMacOS",
+    "marketing/intro",
+]
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

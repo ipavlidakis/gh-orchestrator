@@ -21,6 +21,8 @@
 
 - 2026-12-17: The owner decided that dashboard job rows do not show failure text. Each row has one line: status, name and duration. The text would make the list too long. The failure text stays in the pull request window.
 - 2026-12-17: The owner removed playground crates from the plan. Captures use the existing `render-fixture` build.
+- 2026-12-17: The worker on #209 made the dependency rules exact, so that a script can check them. A crate can depend on its own layer. The Application crate counts as a `-macOS` crate. A `-macOS` crate can depend on another `-macOS` crate. The file limit is 500 lines with a list of exceptions. Rule 7 stays a review rule.
+- 2026-12-17: The two crates in `App/RustFrontend` are legacy crates in the check script until they move. A layer crate does not depend on a legacy crate.
 - 2026-12-17: The owner excluded VoiceOver checks from this milestone. Controls still get accessibility roles and labels, because GPUI supplies them at low cost.
 
 ## The problem today
@@ -75,16 +77,16 @@ Folder names follow vesputio-fullstack. Crate names use snake case, for example 
 
 ### Dependency rules
 
-`script/architecture_check.py` enforces these rules in CI. [#209](https://github.com/ipavlidakis/gh-orchestrator/issues/209) adds the script.
+`script/architecture_check.py` enforces rules 1 to 6 and rule 8 in CI. A reviewer checks rule 7. [#209](https://github.com/ipavlidakis/gh-orchestrator/issues/209) adds the script.
 
-1. A crate depends only on a layer below it. The order is Application, Composition, Features, Shared UI, Cores.
+1. A crate does not depend on a layer above it. The order is Application, Composition, Features, Shared UI, Cores.
 2. Cores and each `<Name>FeatureCore` crate do not depend on GPUI.
-3. Only a `-macOS` crate contains `extern "C"` or `unsafe`. Each other crate has `#![forbid(unsafe_code)]`.
-4. Only Composition and the Application depend on a `-macOS` crate.
+3. Only a `-macOS` crate contains `extern "C"` or `unsafe`. Each other crate has `#![forbid(unsafe_code)]`. The Application crate in `Applications/macOS` counts as a `-macOS` crate.
+4. Only Composition, the Application and another `-macOS` crate depend on a `-macOS` crate.
 5. A feature may depend on the Core crate of another feature.
 6. A feature UI crate depends on another feature UI crate only through the allow list. The list starts with `ChecksFeatureUI` and `AccountFeatureUI`.
 7. The Application crate has no view and no reducer.
-8. A source file has at most about 500 lines.
+8. A source file has at most 500 lines. The script has a list for exceptions. Each exception needs a reason.
 
 ### Out of scope
 
@@ -204,9 +206,17 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 ### #208 Record the contract
 
 - owner: `ipavlidakis`
-- status: `in_progress`
+- status: `done`
 - verification: This plan, the mockups and the 19 issues exist. The owner accepted all five decisions on 2026-12-17. The Decision Log records them. `PLAN.md` lists this plan.
-- notes: The merge of the plan pull request [#227](https://github.com/ipavlidakis/gh-orchestrator/pull/227) completes this task.
+- notes: The plan pull request [#227](https://github.com/ipavlidakis/gh-orchestrator/pull/227) is merged.
+
+### #209 Workspace, layer folders, dependency check
+
+- owner: `ipavlidakis`
+- status: `done`
+- steps: #228, #229, #230, #231, #232 and #233 are the six steps. They are sub-issues of #209.
+- verification: Rust 1.100.0 on arm64, from the repository root. `cargo fmt --all -- --check`, `cargo test --workspace --locked` (44 passed, 1 ignored) and `cargo clippy --workspace --all-targets --locked -- -D warnings` pass. `python3 script/architecture_check.py` passes on the tree. It exits with 1 when the legacy list is empty, and its self-test covers each checked rule. `Cargo.lock` moved with no content change. `cargo metadata --locked` lists the same 579 packages as before. The arm64 `libgh_macos_frontend.a` has the same 382 crates and 1,592 members as a build of `main`. `tuist generate` and an unsigned `xcodebuild build` pass. The build phase compiles both crates from the root workspace. `XPC/RustBackendBridge` and `XPC/RustDashboardFixture` build with Rust 1.91.1 from their own folders.
+- notes: `./script/build_and_run.sh --verify` did not run, because it stops the app that the owner has open. No x86_64 build ran on the worker machine. The CI workflow builds x86_64. `marketing/intro` has a new `rust-toolchain.toml` with the `stable` channel. Without it, the root pin changes the toolchain of that crate. The next structure issue adds its crates to `members` in the root `Cargo.toml`.
 
 ## Verification
 

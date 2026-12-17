@@ -4,6 +4,14 @@ on:
   pull_request:
     paths:
       - 'App/RustFrontend/**'
+      - 'Applications/**'
+      - 'Packages/Cores/**'
+      - 'Packages/Features/**'
+      - 'Packages/SharedUI/**'
+      - 'Packages/PlatformComposition/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
       - 'App/Sources/Backend/RustFrontendBridge/**'
       - 'App/Sources/Backend/SessionControl/**'
       - 'Packages/GHOrchestratorCore/**'
@@ -11,6 +19,7 @@ on:
       - 'Project.swift'
       - 'XPC/**'
       - 'script/build_rust_frontend.sh'
+      - 'script/architecture_check.py'
       - '.github/workflows/rust-frontend.yml'
 
 permissions:
@@ -40,7 +49,6 @@ jobs:
         with:
           persist-credentials: false
       - name: Install pinned frontend Rust
-        working-directory: App/RustFrontend
         run: |
           rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
           cargo --version
@@ -61,13 +69,13 @@ jobs:
           lipo "$tuist_dir/tuist" -verify_arch "$TARGET_ARCH"
           test "$("$tuist_dir/tuist" version)" = "$TUIST_VERSION"
           printf '%s\n' "$tuist_dir" >> "$GITHUB_PATH"
-      - name: Check portable state and macOS frontend
-        working-directory: App/RustFrontend
+      - name: Check the frontend workspace
         run: |
           export CARGO_TARGET_DIR="$RUNNER_TEMP/rust-frontend-cargo"
           cargo fmt --all -- --check
-          cargo test --locked -p gh_rust_frontend -p gh_macos_frontend
-          cargo clippy --locked -p gh_rust_frontend -p gh_macos_frontend --all-targets -- -D warnings
+          cargo test --workspace --locked
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          python3 script/architecture_check.py
       - name: Build unsigned application
         env:
           TARGET_ARCH: ${{ matrix.arch }}
