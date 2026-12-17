@@ -19,6 +19,7 @@
 | 4 | Group titles in Settings | Sentence case | Uppercase labels | System Settings uses sentence case. |
 | 5 | Cargo workspace | One frontend workspace at the repository root | Keep `App/RustFrontend` as the root | The layer folders need one common root. |
 
+- 2026-12-17: The owner decided that dashboard job rows do not show failure text. Each row has one line: status, name and duration. The text would make the list too long. The failure text stays in the pull request window.
 - 2026-12-17: The owner excluded VoiceOver checks from this milestone. Controls still get accessibility roles and labels, because GPUI supplies them at low cost.
 
 ## The problem today
