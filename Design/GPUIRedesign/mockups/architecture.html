@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Package layers</title>
+<link rel="stylesheet" href="mock.css">
+<style>
+.sheet{width:1040px;background:var(--content);border-radius:18px;box-shadow:var(--shadow-window);padding:22px 28px 22px}
+.sheet h1{font-size:17px;margin:0 0 2px} .sheet p{margin:0 0 16px;color:var(--text2);font-size:12px}
+.layer{display:flex;gap:18px;background:var(--card);border-radius:12px;box-shadow:0 0 0 .5px var(--card-border);padding:14px 16px}
+.lh{width:250px;flex:none} .ln2{font-size:15px;font-weight:600} .lp{font-size:11px;color:var(--accent-text);margin:2px 0 6px} .ld{font-size:12px;color:var(--text2)}
+.lb{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:10px;justify-content:center}
+.bxs{display:flex;gap:8px;flex-wrap:wrap}
+.bx{border-radius:8px;padding:7px 10px;background:var(--fill);box-shadow:inset 0 0 0 .5px var(--card-border);min-width:118px}
+.bx.ui{background:var(--accent-soft)} .bx.mac{background:rgba(26,127,55,.12)} .bx.pg{background:rgba(138,74,0,.12)} .bx.app{background:var(--accent);color:#fff}
+.bx.app .bs{color:rgba(255,255,255,.8)}
+.bn{font-size:12px;font-weight:600} .bs{font-size:11px;color:var(--text2)}
+.arrow{height:30px;display:flex;align-items:center;justify-content:center;gap:6px;font-size:11px;color:var(--text2)}
+.feat{display:flex;gap:6px;flex-wrap:wrap}
+.legend{display:flex;gap:14px;margin-top:16px;font-size:11px;color:var(--text2);align-items:center}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-2px;box-shadow:inset 0 0 0 .5px var(--card-border)}
+</style>
+<script src="mock.js"></script>
+</head>
+<body style="width:1128px">
+<div class="frame">
+<div class="sheet">
+  <h1>Package layers</h1>
+  <p>A crate can depend only on a layer below it. A script checks this rule in CI.</p>
+  <div class="layer"><div class="lh"><div class="ln2">Application</div><div class="lp mono">Applications/macOS/GHOrchestrator</div><div class="ld">Thin host. It starts the app and injects platform adapters. No views. No rules.</div></div><div class="lb"><div class="bxs"><div class="bx app"><div class="bn">GHOrchestrator</div><div class="bs">Swift entry + Rust static library</div></div></div></div></div><div class="arrow"><i data-i="down s14"></i>depends on</div><div class="layer"><div class="lh"><div class="ln2">Composition</div><div class="lp mono">Packages/PlatformComposition</div><div class="ld">Connects the features. Owns the root state, windows and key bindings.</div></div><div class="lb"><div class="bxs"><div class="bx "><div class="bn">PlatformCompositionCore</div><div class="bs">root state, session, routes</div></div><div class="bx ui"><div class="bn">PlatformCompositionUI</div><div class="bs">GPUI shell, windows, app menu</div></div></div></div></div><div class="arrow"><i data-i="down s14"></i>depends on</div><div class="layer"><div class="lh"><div class="ln2">Features</div><div class="lp mono">Packages/Features/&lt;Name&gt;Feature</div><div class="ld">One folder for each feature. Each folder has up to four crates.</div></div><div class="lb"><div class="bxs"><div class="bx "><div class="bn">&lt;Name&gt;FeatureCore</div><div class="bs">state and rules. No GPUI.</div></div><div class="bx ui"><div class="bn">&lt;Name&gt;FeatureUI</div><div class="bs">GPUI views</div></div><div class="bx mac"><div class="bn">&lt;Name&gt;Feature-macOS</div><div class="bs">AppKit and WebKit adapters</div></div><div class="bx pg"><div class="bn">&lt;Name&gt;Feature-Playground</div><div class="bs">fixtures and screenshots</div></div></div><div class="feat"><span class="chip neu">Dashboard</span><span class="chip neu">Checks</span><span class="chip neu">Account</span><span class="chip neu">Settings</span><span class="chip neu">Notifications</span><span class="chip neu">PullRequest</span><span class="chip neu">Updater</span></div></div></div><div class="arrow"><i data-i="down s14"></i>depends on</div><div class="layer"><div class="lh"><div class="ln2">Shared UI</div><div class="lp mono">Packages/SharedUI</div><div class="ld">Tokens and components that every feature view uses.</div></div><div class="lb"><div class="bxs"><div class="bx ui"><div class="bn">DesignSystemUI</div><div class="bs">tokens, controls, lists, chrome</div></div><div class="bx mac"><div class="bn">DesignSystemUI-macOS</div><div class="bs">native menu, text field, icons</div></div><div class="bx pg"><div class="bn">DesignSystemUI-Playground</div><div class="bs">component gallery</div></div></div></div></div><div class="arrow"><i data-i="down s14"></i>depends on</div><div class="layer"><div class="lh"><div class="ln2">Cores</div><div class="lp mono">Packages/Cores</div><div class="ld">Domain values and contracts. No GPUI. No feature imports.</div></div><div class="lb"><div class="bxs"><div class="bx "><div class="bn">Models</div><div class="bs"></div></div><div class="bx "><div class="bn">Settings</div><div class="bs"></div></div><div class="bx "><div class="bn">Backend</div><div class="bs"></div></div><div class="bx "><div class="bn">Presentation</div><div class="bs"></div></div><div class="bx "><div class="bn">Platform</div><div class="bs"></div></div><div class="bx mac"><div class="bn">Backend-macOS</div><div class="bs"></div></div><div class="bx mac"><div class="bn">Platform-macOS</div><div class="bs"></div></div></div></div></div>
+  <div class="legend"><span><i style="background:var(--fill)"></i>Portable Rust. No GPUI.</span><span><i style="background:var(--accent-soft)"></i>GPUI views</span><span><i style="background:rgba(26,127,55,.12)"></i>macOS adapters</span><span><i style="background:rgba(138,74,0,.12)"></i>Playground</span></div>
+</div>
+<div class="caption">Target structure · same layers as vesputio-fullstack</div>
+</div>
+</body>
+</html>
