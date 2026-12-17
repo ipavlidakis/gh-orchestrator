@@ -1,0 +1,32 @@
+/* Pull request window. 1180 x 820, minimum 860 x 600. One unified toolbar row holds the traffic lights. */
+.viewer{width:1180px;height:820px;flex-direction:column}
+.viewer .toolbar{padding:0 14px 0 20px;gap:6px}
+.viewer .lights{margin-right:12px}
+.tb-title{display:flex;flex-direction:column;gap:1px;min-width:0;max-width:330px;margin:0 14px 0 4px}
+.tb-title .l2{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text2)}
+.viewer .body{flex:1 1 0;min-height:0;display:flex;background:var(--content)}
+.checks-col{width:760px;margin:0 auto;padding:26px 0;display:flex;flex-direction:column;gap:20px}
+.checks-col h2{font-size:20px;font-weight:600;margin:0}
+.bar{height:6px;border-radius:3px;display:flex;gap:2px;overflow:hidden}
+.bar i{display:block;height:100%}
+.gt{display:flex;align-items:center;gap:6px}
+.crow{min-height:34px;padding:8px 10px 8px 14px;display:flex;align-items:flex-start;gap:10px;position:relative}
+.crow+.crow::before{content:"";position:absolute;top:0;left:40px;right:0;border-top:.5px solid var(--sep)}
+.crow.hover{background:var(--hover)}
+.crow .ctx{margin:5px 0 1px;padding:6px 8px}
+.files-side{width:268px;display:flex;flex-direction:column}
+.files-side .srow{height:24px;font-size:12px;border-radius:5px}
+.files-side .srow svg{color:var(--text2)}
+.tree{padding:0 8px;display:flex;flex-direction:column;gap:1px;flex:1 1 0}
+.side-footer{height:40px;padding:0 8px;display:flex;align-items:center;gap:4px;border-top:.5px solid var(--sep)}
+.diff{flex:1 1 0;min-width:0;background:var(--window);display:flex;flex-direction:column;overflow:hidden}
+.fh{height:34px;padding:0 8px 0 10px;display:flex;align-items:center;gap:8px;background:var(--content);border-bottom:.5px solid var(--sep);border-top:.5px solid var(--sep);font-size:12px}
+.hunk{height:26px;margin:6px 12px;padding:0 10px;border-radius:5px;background:var(--fill);display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text2)}
+.ln{height:20px;display:flex;align-items:center;font:12px/1 "SF Mono",ui-monospace,Menlo,monospace;white-space:pre}
+.ln b{width:44px;text-align:right;padding-right:12px;color:var(--text3);font-weight:400;flex:none}
+.ln.del{background:var(--del-bg)}.ln.add{background:var(--add-bg)}
+.ln.del b{box-shadow:inset 3px 0 0 var(--danger)}.ln.add b{box-shadow:inset 3px 0 0 var(--success)}
+.k{color:var(--danger)} .v{color:var(--success)} .cm{color:var(--text3)}
+.crow>svg{margin-top:1px}
+.crow>.callout{line-height:18px}
+.ln code{font:inherit;white-space:pre}

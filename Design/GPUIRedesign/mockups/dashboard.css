@@ -1,0 +1,26 @@
+/* Dashboard popover. Width 440. Height fits the content up to 620. */
+.pop{width:440px;border-radius:14px;background:var(--toolbar);backdrop-filter:blur(30px) saturate(1.6);box-shadow:var(--shadow-window);overflow:hidden;display:flex;flex-direction:column;position:relative}
+.pop-head{height:52px;padding:0 10px 0 12px;display:flex;align-items:center;gap:4px;flex:none}
+.mark{width:28px;height:28px;border-radius:7px;background:#3B2F88;color:#fff;display:flex;align-items:center;justify-content:center;flex:none;margin-right:6px}
+.cat{height:28px;padding:0 6px 0 8px;border-radius:6px;display:inline-flex;align-items:center;gap:6px;font-weight:600}
+.cat.open{background:var(--hover)}
+.pop-filter{height:26px;margin:0 12px 8px;padding:0 9px;border-radius:6px;background:var(--accent-soft);color:var(--text);font-size:11px;display:flex;align-items:center;gap:6px}
+.pop-filter svg{color:var(--accent-text)}
+.pop-list{padding:0 12px 12px;display:flex;flex-direction:column;gap:6px;border-top:.5px solid var(--sep);padding-top:8px}
+.sec{height:24px;padding:0 4px;display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--text2)}
+.sec .badge{background:none;padding:0;min-width:0;font-weight:400}
+.pr{padding:10px 12px 9px;display:flex;flex-direction:column;gap:3px;position:relative}
+.pr+.pr::before{content:"";position:absolute;top:0;left:12px;right:0;border-top:.5px solid var(--sep)}
+.pr-title{font-weight:600}
+.pr-chips{margin-top:4px}
+.pr-foot{display:flex;align-items:center;gap:8px;margin-top:5px;height:20px}
+.verdict{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:500}
+.threads{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--text2)}
+.checks{margin:7px -4px 0;padding-top:5px;border-top:.5px solid var(--sep);display:flex;flex-direction:column}
+.wf{height:26px;padding:0 4px;display:flex;align-items:center;gap:6px;font-size:12px}
+.job{height:24px;padding:0 6px 0 22px;border-radius:5px;display:flex;align-items:center;gap:7px;font-size:12px}
+.job.hover{background:var(--hover)}
+.more-checks{height:24px;padding:0 6px 0 22px;display:flex;align-items:center;font-size:12px}
+.pop-foot{height:30px;padding:0 14px;border-top:.5px solid var(--sep);display:flex;align-items:center;font-size:11px;color:var(--text2);flex:none}
+.pop .menu{position:absolute;z-index:5}
+.pop.dim .pop-list,.pop.dim .pop-foot{opacity:.55}

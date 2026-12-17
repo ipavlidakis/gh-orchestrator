@@ -1,0 +1,23 @@
+/* Settings window. 820 x 620. Sidebar 212. Unified title bar: the traffic lights sit in the sidebar. */
+.settings{width:820px;height:620px}
+.settings .sidebar{width:212px;padding:0 10px 12px}
+.settings .lights{height:52px;padding-left:10px}
+.settings .side-foot{margin-top:auto;display:flex;align-items:center;gap:8px;padding:0 8px;font-size:11px}
+.settings .side-foot .mark{width:20px;height:20px;border-radius:5px;margin:0}
+.settings .side-foot .mark svg{width:12px;height:12px}
+.titlebar{height:52px;padding:0 20px 0 28px;display:flex;align-items:center;gap:8px;flex:none}
+.titlebar h1{font-size:15px;font-weight:600;margin:0}
+.pane{padding:6px 28px 24px;display:flex;flex-direction:column;gap:22px;overflow:hidden;flex:1 1 0;position:relative}
+.avatar{width:32px;height:32px;border-radius:50%;background:var(--accent-soft);color:var(--accent-text);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;flex:none}
+.listrow{height:30px;padding:0 10px 0 12px;display:flex;align-items:center;gap:8px;position:relative;font-size:13px}
+.listrow.sel{background:var(--accent);color:#fff;border-radius:6px;margin:2px}
+.listrow.sel .t2{color:rgba(255,255,255,.8)}
+.listbar{height:26px;border-top:.5px solid var(--sep);display:flex;align-items:center;padding:0 4px}
+.listbar .ibtn{width:24px;height:22px}
+.th{height:24px;padding:0 14px;display:flex;align-items:center;gap:12px;font-size:11px;font-weight:500;color:var(--text2);border-bottom:.5px solid var(--sep)}
+.tr{height:26px;padding:0 14px;display:flex;align-items:center;gap:12px;font-size:12px;position:relative}
+.tr:nth-child(odd){background:var(--fill)}
+.c1{width:64px;flex:none}.c2{flex:1 1 0;min-width:0}.c3{width:56px;flex:none}.c4{width:96px;flex:none;text-align:right}
+.scrollbar{position:absolute;right:3px;top:8px;width:7px;height:150px;border-radius:4px;background:var(--text3)}
+.states{display:flex;flex-direction:column;gap:18px;width:480px}
+.states .content{background:var(--content);border-radius:14px;padding:16px 18px 18px;box-shadow:var(--shadow-window)}
