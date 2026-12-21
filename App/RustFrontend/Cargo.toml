@@ -3,3 +3,8 @@ name = "gh_rust_frontend"
 version = "0.1.0"
 edition = "2024"
 publish = false
+
+[dependencies]
+gh_models = { path = "../../Packages/Cores/Models" }
+gh_presentation = { path = "../../Packages/Cores/Presentation" }
+gh_settings = { path = "../../Packages/Cores/Settings" }

@@ -89,7 +89,7 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 python3 script/architecture_check.py
-./App/RustFrontend/tests/verify_stock_settings.sh
+./Packages/Cores/Settings/tests/verify_stock_settings.sh
 ```
 
 The last command builds the exact stock `GHOrchestratorCore` from tag 0.7.0 (`ad2170f499fcd23a7313a3c1f333291bb5c0f1e8`) in isolated SwiftPM scratch. Its oracle reads synthetic JSON on stdin and returns stock-coded JSON on stdout. It checks defaults, discovery, and a configured stock → Rust edit → stock round trip. The Rust fixtures separately verify opaque fields survive edits. Installed rollback and native shell behavior are verified by the later signed work orders.

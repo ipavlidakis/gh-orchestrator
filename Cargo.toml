@@ -2,7 +2,7 @@
 # has the layer rules. script/architecture_check.py enforces them.
 [workspace]
 resolver = "3"
-members = ["App/RustFrontend", "App/RustFrontend/macos"]
+members = ["App/RustFrontend", "App/RustFrontend/macos", "Packages/Cores/Models", "Packages/Cores/Settings", "Packages/Cores/Presentation"]
 default-members = ["App/RustFrontend"]
 # Each excluded crate keeps its own lock file and its own toolchain.
 exclude = [

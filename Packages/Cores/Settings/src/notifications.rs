@@ -270,7 +270,7 @@ fn toggle_name(names: &mut Vec<String>, name: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::SettingsDocument;
+    use crate::SettingsDocument;
 
     #[test]
     fn edits_keep_stock_defaults_and_normalize_each_workflows_jobs() {
