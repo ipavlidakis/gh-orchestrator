@@ -1,4 +1,5 @@
-use crate::ui::{Palette, column, control, failure, icon, label, row};
+use crate::failure::failure;
+use gh_design_system::{Palette, column, control, icon, label, row};
 use gh_rust_frontend::{
     checks::{CheckEntry, CheckStatus},
     dashboard::{CheckDetails, CheckState},

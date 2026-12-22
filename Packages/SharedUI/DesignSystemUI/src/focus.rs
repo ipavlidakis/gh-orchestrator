@@ -1,0 +1,15 @@
+use gpui::{App, Context, Div, FocusHandle, Stateful, Window, prelude::*};
+
+gpui::actions!(gh_frontend, [Tab, BackTab, Press]);
+
+pub fn root<T: 'static>(body: Div, focus: &FocusHandle, cx: &Context<T>) -> Stateful<Div> {
+    body.id("root")
+        .track_focus(focus)
+        .on_action(cx.listener(|_, _: &Tab, window, cx| window.focus_next(cx)))
+        .on_action(cx.listener(|_, _: &BackTab, window, cx| window.focus_prev(cx)))
+}
+
+pub fn focus_first(focus: &FocusHandle, window: &mut Window, cx: &mut App) {
+    window.focus(focus, cx);
+    window.on_next_frame(|window, cx| window.focus_next(cx));
+}

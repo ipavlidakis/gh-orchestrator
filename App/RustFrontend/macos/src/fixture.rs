@@ -1,4 +1,4 @@
-use crate::{Shell, backend, dispatch, platform, ui::now_ms};
+use crate::{Shell, backend, clock::now_ms, dispatch, platform};
 use gh_rust_frontend::checks::CheckStatus;
 use gh_rust_frontend::{
     dashboard::{

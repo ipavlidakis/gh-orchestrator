@@ -4,7 +4,7 @@ pub use panel::{has_update, open_settings, settings_panel};
 mod fixture;
 mod wire;
 
-use crate::{platform, ui::now_ms};
+use crate::{clock::now_ms, platform};
 use gh_rust_frontend::updater::{Effect, Updater};
 use gpui::{App, Global, Task};
 use std::cell::RefCell;

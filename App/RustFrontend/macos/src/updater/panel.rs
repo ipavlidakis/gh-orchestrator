@@ -1,9 +1,6 @@
 use super::{Updates, check, discard, download, install, now};
-use crate::{
-    dispatch, platform,
-    settings::{group, setting_row},
-    ui::{Palette, column, control, label, row},
-};
+use crate::{dispatch, platform};
+use gh_design_system::{Palette, column, control, group, label, row, setting_row};
 use gh_rust_frontend::{
     frontend::Event,
     updater::{CheckError, Status},

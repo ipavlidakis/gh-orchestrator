@@ -1,3 +1,4 @@
+use gh_design_system::{IconSource, Palette};
 use gpui::{App, AsyncApp, Window};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::cell::RefCell;
@@ -121,4 +122,17 @@ pub fn copy(text: &str) {
 
 pub fn set_login(enabled: bool) {
     unsafe { gh_macos_set_login(enabled) };
+}
+
+pub fn palette() -> Palette {
+    let (dark, solid) = appearance();
+    Palette::new(dark, solid)
+}
+
+pub struct Symbols;
+
+impl IconSource for Symbols {
+    fn symbol(&self, name: &str, color: u32) -> Option<gpui::RenderImage> {
+        symbol(name, color)
+    }
 }

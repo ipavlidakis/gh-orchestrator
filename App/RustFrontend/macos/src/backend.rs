@@ -1,4 +1,4 @@
-use crate::{Shell, dispatch, notifications, platform, settings, ui, wire};
+use crate::{Shell, dispatch, failure, notifications, platform, settings, wire};
 use gh_rust_frontend::{
     dashboard::{Authority, BackendFailure, DashboardReference, DashboardScope, RequestId},
     frontend::{BackendStatus, Event},
@@ -482,7 +482,7 @@ pub fn notification_catalog(
     };
     let backend = &mut shell.backend;
     let Some(scope) = backend.open(json!({"repositories": {}})) else {
-        completion(Err(ui::failure(&BackendFailure::Unavailable)), cx);
+        completion(Err(failure::failure(&BackendFailure::Unavailable)), cx);
         return;
     };
     if backend
@@ -492,8 +492,8 @@ pub fn notification_catalog(
                 let result = match message {
                     Message::Success(reply) => query
                         .decode(&reply.reply)
-                        .ok_or_else(|| ui::failure(&malformed())),
-                    Message::Failure(error) => Err(ui::failure(&error)),
+                        .ok_or_else(|| failure::failure(&malformed())),
+                    Message::Failure(error) => Err(failure::failure(&error)),
                     Message::Prompt(_) => return,
                 };
                 cx.global::<Shell>().backend.close(scope);
@@ -503,7 +503,7 @@ pub fn notification_catalog(
         .is_none()
     {
         backend.close(scope);
-        completion(Err(ui::failure(&BackendFailure::Unavailable)), cx);
+        completion(Err(failure::failure(&BackendFailure::Unavailable)), cx);
     }
 }
 

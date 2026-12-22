@@ -1,0 +1,135 @@
+use crate::{Palette, Press, icon, label, row};
+use gpui::{
+    AccessibleAction, App, Div, ElementId, FontWeight, Rgba, Role, SharedString, Stateful, Toggled,
+    div, prelude::*, px,
+};
+
+pub fn control(
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    p: Palette,
+    action: impl Fn(&mut App) + Clone + 'static,
+) -> Stateful<Div> {
+    let text = text.into();
+    button(id, text.clone(), p, action).child(text)
+}
+
+pub fn icon_control(
+    id: &'static str,
+    text: SharedString,
+    symbol: &'static str,
+    tint: Rgba,
+    p: Palette,
+    action: impl Fn(&mut App) + Clone + 'static,
+) -> Stateful<Div> {
+    let button = button(id, text.clone(), p, action);
+    if let Some(image) = icon(symbol, tint) {
+        button
+            .w(px(28.))
+            .px_0()
+            .border_color(p.foreground.opacity(0.))
+            .child(image)
+    } else {
+        button.child(text)
+    }
+}
+
+fn button(
+    id: impl Into<ElementId>,
+    text: SharedString,
+    p: Palette,
+    action: impl Fn(&mut App) + Clone + 'static,
+) -> Stateful<Div> {
+    let mouse = action.clone();
+    let keyboard = action.clone();
+    div()
+        .id(id)
+        .focusable()
+        .tab_stop(true)
+        .role(Role::Button)
+        .aria_label(text)
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(px(11.5))
+        .font_weight(FontWeight::MEDIUM)
+        .min_h(px(28.))
+        .px_2()
+        .rounded(px(7.))
+        .border_1()
+        .border_color(p.border)
+        .hover(move |style| style.bg(p.accent.opacity(0.08)))
+        .focus(move |style| style.border_color(p.accent))
+        .cursor_pointer()
+        .on_click(move |_, _, cx| {
+            let mouse = mouse.clone();
+            cx.defer(mouse);
+        })
+        .on_action(move |_: &Press, _, cx| {
+            let keyboard = keyboard.clone();
+            cx.stop_propagation();
+            cx.defer(keyboard);
+        })
+        .on_a11y_action(AccessibleAction::Click, move |_, _, cx| {
+            let action = action.clone();
+            cx.defer(action);
+        })
+}
+
+pub fn toggled(control: Stateful<Div>, on: bool, role: Role) -> Stateful<Div> {
+    control
+        .role(role)
+        .aria_toggled(if on { Toggled::True } else { Toggled::False })
+}
+
+pub fn switch(
+    id: &'static str,
+    title: &'static str,
+    on: bool,
+    p: Palette,
+    action: impl Fn(&mut App) + Clone + 'static,
+) -> impl IntoElement {
+    toggled(
+        control(id, if on { "On" } else { "Off" }, p, action)
+            .aria_label(title)
+            .min_w(px(50.))
+            .when(on, |button| {
+                button.bg(p.accent.opacity(0.12)).text_color(p.accent)
+            }),
+        on,
+        Role::Switch,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn stepper(
+    id: &'static str,
+    title: &'static str,
+    value: i64,
+    min: i64,
+    max: i64,
+    step: i64,
+    unit: &str,
+    change: impl Fn(i64, &mut App) + Clone + 'static,
+    p: Palette,
+) -> Div {
+    let down = change.clone();
+    row()
+        .child(
+            control(format!("{id}-down"), "−", p, move |cx| {
+                down((value - step).max(min), cx)
+            })
+            .aria_label(format!("Decrease {title}")),
+        )
+        .child(
+            label(format!("{value}{unit}"), 12.5, p.foreground)
+                .min_w(px(40.))
+                .text_center(),
+        )
+        .child(
+            control(format!("{id}-up"), "+", p, move |cx| {
+                change((value + step).min(max), cx)
+            })
+            .aria_label(format!("Increase {title}")),
+        )
+}

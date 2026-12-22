@@ -218,6 +218,14 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - verification: Rust 1.100.0 on arm64, from the repository root. `cargo fmt --all -- --check`, `cargo test --workspace --locked` (44 passed, 1 ignored) and `cargo clippy --workspace --all-targets --locked -- -D warnings` pass. `python3 script/architecture_check.py` passes on the tree. It exits with 1 when the legacy list is empty, and its self-test covers each checked rule. `Cargo.lock` moved with no content change. `cargo metadata --locked` lists the same 579 packages as before. The arm64 `libgh_macos_frontend.a` has the same 382 crates and 1,592 members as a build of `main`. `tuist generate` and an unsigned `xcodebuild build` pass. The build phase compiles both crates from the root workspace. `XPC/RustBackendBridge` and `XPC/RustDashboardFixture` build with Rust 1.91.1 from their own folders.
 - notes: `./script/build_and_run.sh --verify` did not run, because it stops the app that the owner has open. No x86_64 build ran on the worker machine. The CI workflow builds x86_64. `marketing/intro` has a new `rust-toolchain.toml` with the `stable` channel. Without it, the root pin changes the toolchain of that crate. The next structure issue adds its crates to `members` in the root `Cargo.toml`.
 
+### #212 Shared GPUI components in DesignSystemUI
+
+- owner: `ipavlidakis`
+- status: `done`
+- steps: #245, #246 and #247 are the three steps. They are sub-issues of #212.
+- verification: Rust 1.100.0 on arm64, from the repository root. `cargo fmt --all --check`, `cargo test --workspace --locked` (44 passed, 1 ignored), `cargo clippy --workspace --all-targets --locked -- -D warnings`, the same clippy run for `gh_macos_frontend` with `render-fixture`, and `python3 script/architecture_check.py` pass. `tuist generate` and an unsigned `xcodebuild build` pass. `Cargo.lock` adds `gh_design_system` and changes no resolved version. The `render-fixture` captures of the dashboard and Settings, light and dark, are byte-identical to `main`.
+- notes: The crate is `Packages/SharedUI/DesignSystemUI` (`gh_design_system`). The application registers its symbol source with `set_icon_source`. `verdict`, `failure` and `now_ms` stay outside the crate. The capture used a temporary local fixture change to open Settings and to capture a hidden window. The pull request window has no capture. `./script/build_and_run.sh --verify` did not run, because it stops the app that the owner has open. No x86_64 build ran on the worker machine.
+
 ## Verification
 
 Each structure issue proves "no change":

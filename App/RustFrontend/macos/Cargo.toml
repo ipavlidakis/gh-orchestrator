@@ -11,6 +11,7 @@ render-fixture = ["gpui_platform/test-support"]
 crate-type = ["staticlib"]
 
 [dependencies]
+gh_design_system = { path = "../../../Packages/SharedUI/DesignSystemUI" }
 gh_rust_frontend = { path = ".." }
 
 [target.'cfg(target_os = "macos")'.dependencies]
