@@ -36,6 +36,9 @@ pub fn stepper_arrows(
         let view = activate(view, enabled, true, p.card, p, move |_, cx| {
             change(direction, cx)
         });
+        // Keep the focused arrow in GPUI's dispatch path when it reaches a bound.
+        // Tab traversal still skips the disabled arrow when entering the stepper.
+        let view = view.focusable().tab_stop(enabled);
         Availability(tooltip(view, label, p), enabled)
     };
     surface(p)
