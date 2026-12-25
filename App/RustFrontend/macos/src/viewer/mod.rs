@@ -155,6 +155,7 @@ fn open(link: Link, cx: &mut App) {
     );
     let original = link.original.clone();
     let pending = cx.open_window(options, move |window, cx| {
+        crate::platform::observe_appearance(window);
         native::install(window, id);
         cx.new(|cx| {
             let viewer = Viewer::new(

@@ -234,6 +234,14 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - verification: Rust 1.100.0 on arm64, from the repository root. `cargo fmt --all --check`, `cargo test --workspace --locked` (44 passed, 1 ignored), `cargo clippy --workspace --all-targets --locked -- -D warnings`, the same clippy run for `gh_macos_frontend` with `render-fixture`, and `python3 script/architecture_check.py` pass. `tuist generate` and an unsigned `xcodebuild build` pass. `Cargo.lock` adds `gh_design_system` and changes no resolved version. The `render-fixture` captures of the dashboard and Settings, light and dark, are byte-identical to `main`.
 - notes: The crate is `Packages/SharedUI/DesignSystemUI` (`gh_design_system`). The application registers its symbol source with `set_icon_source`. `verdict`, `failure` and `now_ms` stay outside the crate. The capture used a temporary local fixture change to open Settings and to capture a hidden window. The pull request window has no capture. `./script/build_and_run.sh --verify` did not run, because it stops the app that the owner has open. No x86_64 build ran on the worker machine.
 
+### #217 Tokens, unified title bar and sidebar material
+
+- owner: `ipavlidakis`
+- status: `done`
+- steps: #266–#270.
+- verification: Rust 1.100.0 on arm64 passed workspace formatting, locked tests (44 passed, 1 ignored), locked Clippy with warnings denied for workspace and fixture targets, and the architecture check (6 crates, 2 legacy, 0 violations). A Storage-guarded direct native fixture compared light and dark Settings (820×621) and PR Checks and Files (1180×821) against landed main at matched content sizes. It exercised the opaque sidebar override, live window appearance, and Files at 860×600. AppKit reported a full-size content view and native close-button center 27 pt into the 52 pt row. Command-comma opened Settings, Tab and Return selected GitHub, and an instrumented title-row click reached AppKit’s window-move API.
+- follow-up: Verify actual WindowServer drag and double-click behavior, compositor material and native WebKit in foreground captures, the GPUI accessibility subtree and VoiceOver, and the integrated signed build. WindowServer capture was unavailable in the fixture session. The direct fixture bypassed the previously failing nested SwiftPM sandbox and used synthetic backend responses.
+
 ## Verification
 
 Each structure issue proves "no change":

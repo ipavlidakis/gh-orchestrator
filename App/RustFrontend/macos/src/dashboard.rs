@@ -376,8 +376,8 @@ impl Dashboard {
 }
 
 impl gpui::Render for Dashboard {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = platform::palette();
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = platform::palette(window);
         let background = if p.solid {
             p.background
         } else {

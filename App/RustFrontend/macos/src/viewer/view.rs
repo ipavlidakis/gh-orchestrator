@@ -5,7 +5,7 @@ use super::{
     update,
 };
 use crate::platform;
-use gh_design_system::{BackTab, Palette, Tab};
+use gh_design_system::{BackTab, Palette, Sidebar as SidebarSurface, Tab, Toolbar, WindowChrome};
 use gh_rust_frontend::viewer::{Link, Section};
 use gpui::{
     App, Context, Div, FocusHandle, Role, ScrollHandle, Stateful, Window, canvas, div, prelude::*,
@@ -191,16 +191,12 @@ impl Viewer {
         self.state.refresh();
     }
 
-    fn toolbar(&self, p: Palette) -> Div {
+    fn toolbar(&self, p: Palette, compact: bool) -> impl IntoElement {
         let id = self.id;
-        let mut toolbar = gh_design_system::row()
-            .gap_3()
-            .px_4()
-            .py_2()
-            .border_b_1()
-            .border_color(p.border);
+        let compact_control = |button: Stateful<Div>| button.when(compact, |button| button.px_1());
+        let mut toolbar = Toolbar::row(p).when(compact, |row| row.gap_1());
         if self.state.section != Section::Checks {
-            toolbar = toolbar.child(gh_design_system::toggled(
+            toolbar = toolbar.child(compact_control(gh_design_system::toggled(
                 gh_design_system::control("viewer-sidebar", "Sidebar", p, move |cx| {
                     update(id, cx, |view| {
                         view.show_sidebar = !view.show_sidebar;
@@ -209,7 +205,7 @@ impl Viewer {
                 }),
                 self.show_sidebar,
                 Role::Button,
-            ));
+            )));
         }
         let status = self.state.summary.as_ref().map(|summary| {
             if summary.is_draft {
@@ -225,16 +221,18 @@ impl Viewer {
         });
         toolbar = toolbar
             .children(status.map(|(status, color)| gh_design_system::chip(status, color)))
-            .child(gh_design_system::label(
-                format!(
-                    "{} #{}",
-                    self.state.link.address.repository.full_name(),
-                    self.state.link.address.number
-                ),
-                13.,
-                p.foreground,
-            ));
-        let mut sections = gh_design_system::row().gap_1();
+            .child(
+                WindowChrome::title(
+                    format!(
+                        "{} #{}",
+                        self.state.link.address.repository.full_name(),
+                        self.state.link.address.number
+                    ),
+                    p,
+                )
+                .flex_1(),
+            );
+        let mut sections = gh_design_system::row().gap_1().flex_none();
         for (element, text, section) in [
             ("viewer-conversation", "Conversation", Section::Conversation),
             ("viewer-checks", "Checks", Section::Checks),
@@ -253,23 +251,25 @@ impl Viewer {
             if selected {
                 button = button.bg(p.accent.opacity(0.13));
             }
-            sections = sections.child(button);
+            sections = sections.child(compact_control(button));
         }
         let url = self.state.link.github_url(self.state.section);
         let mut actions = gh_design_system::row()
             .gap_2()
-            .child(gh_design_system::control(
+            .when(compact, |row| row.gap_1())
+            .flex_none()
+            .child(compact_control(gh_design_system::control(
                 "viewer-refresh",
                 "Refresh",
                 p,
                 move |cx| update(id, cx, Self::refresh),
-            ))
-            .child(gh_design_system::control(
+            )))
+            .child(compact_control(gh_design_system::control(
                 "viewer-browser",
                 "Open GitHub",
                 p,
                 move |cx| open_browser(&url, cx),
-            ));
+            )));
         if self.state.section == Section::Files {
             let style = if self.style == "split" {
                 "Unified diff"
@@ -277,7 +277,7 @@ impl Viewer {
                 "Split diff"
             };
             actions = actions
-                .child(gh_design_system::control(
+                .child(compact_control(gh_design_system::control(
                     "viewer-diff-style",
                     style,
                     p,
@@ -291,8 +291,8 @@ impl Viewer {
                             view.state.files_version += 1;
                         });
                     },
-                ))
-                .child(gh_design_system::toggled(
+                )))
+                .child(compact_control(gh_design_system::toggled(
                     gh_design_system::control("viewer-wrap", "Wrap lines", p, move |cx| {
                         update(id, cx, |view| {
                             view.wraps = !view.wraps;
@@ -301,7 +301,7 @@ impl Viewer {
                     }),
                     self.wraps,
                     Role::Button,
-                ));
+                )));
         }
         if self.state.section != Section::Checks
             && (self.state.writes.formal.revision.is_some()
@@ -309,19 +309,19 @@ impl Viewer {
                     && self.state.review_allowed(super::review::Event::Comment)))
             && self.state.writes.phase().is_none()
         {
-            actions = actions.child(gh_design_system::control(
+            actions = actions.child(compact_control(gh_design_system::control(
                 "viewer-review",
                 "Review…",
                 p,
                 move |cx| {
                     super::review_flow::open_review(id, cx);
                 },
-            ));
+            )));
         }
-        toolbar.child(sections).child(div().flex_1()).child(actions)
+        toolbar.child(sections).child(actions)
     }
 
-    fn doc_panel(&self) -> Div {
+    fn doc_panel(&self, p: Palette) -> Div {
         let id = self.id;
         let section = self.section_number();
         let label = if section == 0 {
@@ -329,7 +329,7 @@ impl Viewer {
         } else {
             "Pull request file diffs"
         };
-        div().flex_1().min_w_0().min_h_0().child(
+        div().flex_1().min_w_0().min_h_0().bg(p.content).child(
             div()
                 .id("viewer-document")
                 .track_focus(&self.document_focus)
@@ -416,6 +416,7 @@ impl Viewer {
             div()
         } else {
             gh_design_system::row()
+                .bg(p.content)
                 .flex_wrap()
                 .px_4()
                 .py_1()
@@ -480,10 +481,8 @@ impl Viewer {
                 ));
             }
         }
-        div()
+        SidebarSurface::surface(p, 320.)
             .id("viewer-inspector")
-            .w(px(320.))
-            .flex_none()
             .border_l_1()
             .border_color(p.border)
             .overflow_y_scroll()
@@ -810,6 +809,7 @@ impl Viewer {
         }
         div()
             .id("viewer-checks-panel")
+            .bg(p.content)
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -890,11 +890,7 @@ impl Viewer {
             ));
         }
         let controls = serde_json::to_value(self.sidebar.controls()).unwrap_or_default();
-        div()
-            .flex()
-            .flex_col()
-            .w(px(260.))
-            .flex_none()
+        SidebarSurface::surface(p, 260.)
             .border_r_1()
             .border_color(p.border)
             .child(
@@ -1011,7 +1007,10 @@ impl Viewer {
             self.files_sent = None;
             self.sidebar.visible_file = None;
         }
-        let (dark, _) = platform::appearance();
+        let dark = matches!(
+            window.appearance(),
+            gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
+        );
         match self.state.section {
             Section::Conversation => {
                 let stamp = (
@@ -1076,7 +1075,7 @@ impl Viewer {
 
 impl gpui::Render for Viewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = platform::palette();
+        let p = platform::palette(window);
         if self.state.section == Section::Files {
             self.sidebar.refresh(
                 &self.state.files.rows,
@@ -1092,17 +1091,18 @@ impl gpui::Render for Viewer {
         let mut body = gh_design_system::column()
             .size_full()
             .gap_0()
-            .bg(p.background)
             .text_color(p.foreground)
-            .child(self.toolbar(p))
+            .child(self.toolbar(p, window.viewport_size().width < px(1000.)))
             .child(self.status(p));
         match self.state.section {
             Section::Conversation => {
-                let mut split = div().flex().flex_1().min_h_0().child(self.doc_panel());
+                let mut split = div().flex().flex_1().min_h_0().child(self.doc_panel(p));
                 if self.show_sidebar {
                     split = split.child(self.conversation_sidebar(p));
                 }
-                body = body.child(split).child(self.conversation_controls(p));
+                body = body
+                    .child(split)
+                    .child(div().bg(p.content).child(self.conversation_controls(p)));
             }
             Section::Checks => {
                 native::layout(window, self.id, -1, Default::default());
@@ -1113,7 +1113,7 @@ impl gpui::Render for Viewer {
                 if self.show_sidebar {
                     split = split.child(self.file_tree(p));
                 }
-                body = body.child(split.child(self.doc_panel()));
+                body = body.child(split.child(self.doc_panel(p)));
             }
         }
         body.id("viewer-root")

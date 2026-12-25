@@ -228,15 +228,13 @@ void gh_macos_set_dock(bool visible) {
     if (NSApp.activationPolicy != desired) [NSApp setActivationPolicy:desired];
 }
 
-uint32_t gh_macos_appearance(void) {
-    bool dark = [[NSApp.effectiveAppearance bestMatchFromAppearancesWithNames:
-        @[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]] isEqualToString:NSAppearanceNameDarkAqua];
+bool gh_macos_reduce_transparency(void) {
     bool solid = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency;
     if (@available(macOS 26, *)) {} else { solid = true; }
 #if FRONTEND_RENDER_FIXTURE
     solid |= [NSProcessInfo.processInfo.environment[@"GHO_FRONTEND_FIXTURE_SOLID"] isEqualToString:@"1"];
 #endif
-    return (dark ? 1 : 0) | (solid ? 2 : 0);
+    return solid;
 }
 
 void gh_macos_open_url(const char *raw) {

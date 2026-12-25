@@ -13,7 +13,7 @@ bool gh_macos_visible(void *view);
 void gh_macos_show_settings(void *view);
 void gh_macos_activate_settings(void *view);
 void gh_macos_set_dock(bool visible);
-uint32_t gh_macos_appearance(void);
+bool gh_macos_reduce_transparency(void);
 void gh_macos_open_url(const char *url);
 void gh_macos_copy(const char *text);
 bool gh_macos_symbol(const char *name, uint32_t color, uint8_t *pixels);

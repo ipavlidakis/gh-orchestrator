@@ -1,4 +1,4 @@
-use crate::Palette;
+use crate::{Palette, radius, typography};
 use gpui::{Div, FontWeight, Rgba, SharedString, div, prelude::*, px};
 
 pub fn row() -> Div {
@@ -18,7 +18,7 @@ pub fn label(text: impl Into<SharedString>, size: f32, color: Rgba) -> Div {
 
 pub fn card(p: Palette) -> Div {
     column()
-        .rounded(px(10.))
+        .rounded(px(radius::SETTINGS_CARD))
         .border_1()
         .border_color(p.border)
         .bg(p.card)
@@ -29,7 +29,7 @@ pub fn chip(text: &str, color: Rgba) -> Div {
     label(text.to_owned(), 11.5, color)
         .px_2()
         .py(px(2.))
-        .rounded(px(6.))
+        .rounded(px(radius::CONTROL))
         .bg(color.opacity(0.14))
 }
 
@@ -40,7 +40,10 @@ pub fn separator(p: Palette) -> Div {
 pub fn group(title: &str, p: Palette) -> Div {
     column()
         .gap_2()
-        .child(label(title.to_uppercase(), 12., p.secondary).font_weight(FontWeight::SEMIBOLD))
+        .child(
+            label(title.to_uppercase(), typography::METADATA, p.secondary)
+                .font_weight(FontWeight::SEMIBOLD),
+        )
         .child(div().h(px(1.)).bg(p.border))
 }
 
@@ -57,7 +60,7 @@ pub fn setting_row(title: &str, subtitle: &str, p: Palette) -> Div {
             column()
                 .gap_1()
                 .flex_1()
-                .child(label(title, 12.5, p.foreground).font_weight(FontWeight::MEDIUM))
+                .child(label(title, typography::BODY, p.foreground).font_weight(FontWeight::MEDIUM))
                 .when(!subtitle.is_empty(), |title| {
                     title.child(label(subtitle, 11.5, p.secondary))
                 }),

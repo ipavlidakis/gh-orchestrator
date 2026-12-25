@@ -18,7 +18,7 @@ unsafe extern "C" {
     fn gh_macos_show_settings(view: *mut c_void);
     fn gh_macos_activate_settings(view: *mut c_void);
     fn gh_macos_set_dock(visible: bool);
-    fn gh_macos_appearance() -> u32;
+    fn gh_macos_reduce_transparency() -> bool;
     fn gh_macos_open_url(url: *const c_char);
     fn gh_macos_copy(text: *const c_char);
     fn gh_macos_symbol(name: *const c_char, color: u32, pixels: *mut u8) -> bool;
@@ -103,9 +103,10 @@ pub fn set_dock(visible: bool) {
     unsafe { gh_macos_set_dock(visible) };
 }
 
-pub fn appearance() -> (bool, bool) {
-    let flags = unsafe { gh_macos_appearance() };
-    (flags & 1 != 0, flags & 2 != 0)
+pub fn observe_appearance(window: &Window) {
+    window
+        .observe_window_appearance(|window, _| window.refresh())
+        .detach();
 }
 
 pub fn open_url(url: &str) {
@@ -124,9 +125,9 @@ pub fn set_login(enabled: bool) {
     unsafe { gh_macos_set_login(enabled) };
 }
 
-pub fn palette() -> Palette {
-    let (dark, solid) = appearance();
-    Palette::new(dark, solid)
+pub fn palette(window: &Window) -> Palette {
+    let solid = unsafe { gh_macos_reduce_transparency() };
+    Palette::for_window(window.appearance(), solid)
 }
 
 pub struct Symbols;

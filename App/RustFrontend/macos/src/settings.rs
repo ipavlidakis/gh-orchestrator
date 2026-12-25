@@ -48,41 +48,43 @@ impl Settings {
     }
 
     fn sidebar(&self, p: Palette, cx: &Context<Self>) -> Div {
-        column()
-            .w(px(212.))
-            .size_full()
-            .w(px(212.))
-            .flex_shrink_0()
-            .p_3()
+        Sidebar::surface(p, 212.)
+            .h_full()
             .border_r_1()
-            .border_color(p.border)
-            .bg(p.foreground.opacity(0.05))
-            .children(
-                [
-                    (Pane::General, "General"),
-                    (Pane::Account, "GitHub"),
-                    (Pane::Notifications, "Notifications"),
-                    (Pane::Diagnostics, "Diagnostics"),
-                ]
-                .into_iter()
-                .map(|(pane, name)| {
-                    let view = cx.entity().downgrade();
-                    toggled(
-                        control(name, name, p, move |cx| {
-                            view.update(cx, |settings, cx| {
-                                settings.select_pane(pane, cx);
+            .border_color(p.separator)
+            .child(
+                WindowChrome::row()
+                    .child(WindowChrome::traffic_light_lane())
+                    .child(WindowChrome::drag_region().flex_1()),
+            )
+            .child(
+                column().p_3().children(
+                    [
+                        (Pane::General, "General"),
+                        (Pane::Account, "GitHub"),
+                        (Pane::Notifications, "Notifications"),
+                        (Pane::Diagnostics, "Diagnostics"),
+                    ]
+                    .into_iter()
+                    .map(|(pane, name)| {
+                        let view = cx.entity().downgrade();
+                        toggled(
+                            control(name, name, p, move |cx| {
+                                view.update(cx, |settings, cx| {
+                                    settings.select_pane(pane, cx);
+                                })
+                                .ok();
                             })
-                            .ok();
-                        })
-                        .justify_start()
-                        .border_color(p.foreground.opacity(0.0))
-                        .when(self.pane == pane, |item| {
-                            item.bg(p.accent.opacity(0.12)).text_color(p.accent)
-                        }),
-                        self.pane == pane,
-                        Role::RadioButton,
-                    )
-                }),
+                            .justify_start()
+                            .border_color(p.foreground.opacity(0.0))
+                            .when(self.pane == pane, |item| {
+                                item.bg(p.accent.opacity(0.12)).text_color(p.accent)
+                            }),
+                            self.pane == pane,
+                            Role::RadioButton,
+                        )
+                    }),
+                ),
             )
     }
 
@@ -274,7 +276,7 @@ impl Settings {
 
 impl gpui::Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = platform::palette();
+        let p = platform::palette(window);
         let shell = cx.global::<Shell>();
         let general = self.pane == Pane::General;
         let title = match self.pane {
@@ -286,15 +288,14 @@ impl gpui::Render for Settings {
         let details = column()
             .id("settings-page")
             .flex_1()
-            .h_full()
             .overflow_y_scroll()
             .when(self.pane == Pane::Notifications, |page| {
                 page.track_scroll(&self.notification_focus.scroll)
             })
-            .px(px(28.))
+            .px(px(spacing::CONTENT_INSET))
             .py(px(24.))
-            .gap(px(20.))
-            .child(label(title, 15., p.foreground).font_weight(FontWeight::SEMIBOLD))
+            .gap(px(spacing::CONTENT_GAP))
+            .min_h_0()
             .when_some(shell.settings_read_error.as_ref(), |page, error| {
                 page.child(label(error.clone(), 12.5, p.warning))
             })
@@ -344,11 +345,27 @@ impl gpui::Render for Settings {
             row()
                 .size_full()
                 .gap_0()
-                .bg(p.background)
                 .text_color(p.foreground)
-                .text_size(px(12.5))
+                .text_size(px(typography::BODY))
                 .child(self.sidebar(p, cx))
-                .child(details),
+                .child(
+                    column()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .gap_0()
+                        .bg(p.content)
+                        .child(
+                            WindowChrome::row()
+                                .px(px(spacing::CONTENT_INSET))
+                                .child(
+                                    WindowChrome::title(title, p)
+                                        .text_size(px(typography::PAGE_TITLE)),
+                                )
+                                .child(WindowChrome::drag_region().flex_1()),
+                        )
+                        .child(details),
+                ),
             &self.focus,
             cx,
         )

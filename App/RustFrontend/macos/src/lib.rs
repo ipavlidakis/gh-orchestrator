@@ -15,11 +15,11 @@ mod updater;
 mod viewer;
 mod wire;
 
-use gh_design_system::{BackTab, Press, Tab};
+use gh_design_system::{BackTab, Press, Tab, WindowChrome};
 use gh_rust_frontend::frontend::{Effect, Event, Frontend};
 use gpui::{
-    App, AppContext, Bounds, Global, KeyBinding, TitlebarOptions, WindowBackgroundAppearance,
-    WindowBounds, WindowHandle, WindowKind, WindowOptions, px, size,
+    App, AppContext, Bounds, Global, KeyBinding, WindowBackgroundAppearance, WindowBounds,
+    WindowHandle, WindowKind, WindowOptions, px, size,
 };
 use std::ffi::{CStr, c_char};
 use std::path::PathBuf;
@@ -122,21 +122,21 @@ pub unsafe extern "C" fn gh_macos_frontend_run(host: u64, configured: bool, path
 }
 
 fn window_options(title: Option<&str>, width: f32, height: f32, cx: &App) -> WindowOptions {
-    WindowOptions {
+    let mut options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,
             size(px(width), px(height)),
             cx,
         ))),
-        titlebar: title.map(|title| TitlebarOptions {
-            title: Some(title.into()),
-            appears_transparent: false,
-            traffic_light_position: None,
-        }),
+        titlebar: None,
         show: false,
         focus: false,
         ..Default::default()
+    };
+    if let Some(title) = title {
+        WindowChrome::configure(&mut options, title);
     }
+    options
 }
 
 fn open_dashboard(cx: &mut App) {
@@ -152,6 +152,7 @@ fn open_dashboard(cx: &mut App) {
     options.is_minimizable = false;
     options.window_background = WindowBackgroundAppearance::Blurred;
     let open = cx.open_window(options, |window, cx| {
+        platform::observe_appearance(window);
         platform::watch(window, true);
         cx.new(|cx| {
             let focus = cx.focus_handle();
@@ -223,6 +224,7 @@ fn show_settings(cx: &mut App) {
     let options = window_options(Some("GHOrchestrator Settings"), 820., 620., cx);
     cx.global_mut::<Shell>().opening_settings = true;
     let open = cx.open_window(options, |window, cx| {
+        platform::observe_appearance(window);
         platform::watch(window, false);
         cx.new(|cx| settings::Settings::new(cx.focus_handle()))
     });
