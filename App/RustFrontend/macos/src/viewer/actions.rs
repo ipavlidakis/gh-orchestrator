@@ -3,10 +3,8 @@ use super::{
     state::State,
     wire::{ActionsReference, Address, Check, CheckScope},
 };
-use crate::{
-    checks::{check_row, stale},
-    wire::milliseconds,
-};
+use crate::wire::milliseconds;
+use checks_feature_ui::{check_row, stale};
 use gh_design_system::{Palette, column, control, label, row as controls};
 use gh_rust_frontend::{
     checks::{CheckEntry, CheckStatus, short_context},

@@ -5,7 +5,8 @@ pub(crate) mod notifications;
 pub use notification_host::fixture_select;
 pub use notification_host::{notification_event, notification_session_changed};
 
-use crate::{Shell, dashboard::auth_panel, dispatch, platform};
+use crate::{Shell, account, dispatch, failure::failure, platform};
+use account_feature_ui::auth_panel;
 use gh_design_system::*;
 use gh_rust_frontend::{
     frontend::Event,
@@ -320,8 +321,17 @@ impl gpui::Render for Settings {
             })
             .when(self.pane == Pane::Account, |page| {
                 page.child(
-                    group("Account", p)
-                        .children(auth_panel(shell, p, true).map(|section| section.p_3())),
+                    group("Account", p).children(
+                        auth_panel(
+                            shell.frontend.backend_status(),
+                            shell.account.as_deref(),
+                            p,
+                            true,
+                            account::act,
+                            failure,
+                        )
+                        .map(|section| section.p_3()),
+                    ),
                 )
             })
             .when(self.pane == Pane::Notifications, |page| {
