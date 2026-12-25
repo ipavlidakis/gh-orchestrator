@@ -50,7 +50,7 @@ Packages/
     DesignSystemUI/                       tokens, controls, lists, window chrome
     DesignSystemUI-macOS/                 native menu, text field, icons
   Cores/
-    Models/  Settings/  Presentation/     portable values. No dependencies.
+    Models/  Settings/  Presentation/     portable values. Internal Cores dependencies only.
     Backend/  Platform/                   ports and wire types. No GPUI.
     Backend-macOS/  Platform-macOS/       C ABI client and AppKit adapters
 ```
@@ -224,7 +224,7 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - status: `done`
 - steps: #235, #236, #237, #238 and #239.
 - verification: Rust 1.100.0 on arm64, from the repository root. `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked` (44 passed, 1 ignored), `python3 script/architecture_check.py` (5 crates, 2 legacy, 0 violations) and `./Packages/Cores/Settings/tests/verify_stock_settings.sh` pass. `Cargo.lock` gains only the three local crates. `tuist generate` and an unsigned `xcodebuild build` pass. The light and dark render-fixture captures of the dashboard are byte-identical to `main`.
-- notes: The crates are `gh_models`, `gh_settings` and `gh_presentation` under `Packages/Cores`. `gh_models` depends on `gh_settings`. `gh_rust_frontend` re-exports them under the old paths. `./script/build_and_run.sh --verify` did not run, because it stops the app that the owner has open. No Settings capture was made: the fixture could not open that window in the unattended session. The captures needed a temporary local change to the fixture, because macOS reported the window as hidden.
+- notes: The crates are `gh_models`, `gh_settings` and `gh_presentation` under `Packages/Cores`. `gh_models` depends on `gh_settings`. `gh_presentation` depends on both. The three Cores crates stay in the default Cargo test selection. `gh_rust_frontend` re-exports them under the old paths. `./script/build_and_run.sh --verify` did not run, because it stops the app that the owner has open. No Settings capture was made: the fixture could not open that window in the unattended session. The captures needed a temporary local change to the fixture, because macOS reported the window as hidden.
 
 ## Verification
 
