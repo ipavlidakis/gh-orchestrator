@@ -1,5 +1,8 @@
-use super::view;
+#![cfg(target_os = "macos")]
+
+use notifications_feature_core::Permission;
 use raw_window_handle::HasWindowHandle;
+use raw_window_handle::RawWindowHandle;
 use std::cell::Cell;
 use std::ffi::{CStr, CString, c_char, c_void};
 
@@ -12,13 +15,21 @@ unsafe extern "C" {
     fn gh_macos_notifications_toolbar(view: *mut c_void, query: *const c_char);
 }
 
-type Event = fn(i32, &str);
-
-thread_local! {
-    static EVENT: Cell<Option<Event>> = const { Cell::new(None) };
+pub enum Event<'a> {
+    Permission(Permission),
+    Clicked(&'a str),
+    Search(&'a str),
+    Browse,
+    Remove(&'a str),
 }
 
-pub fn install(callback: Event) {
+type Listener = fn(Event<'_>);
+
+thread_local! {
+    static EVENT: Cell<Option<Listener>> = const { Cell::new(None) };
+}
+
+pub fn install(callback: Listener) {
     EVENT.set(Some(callback));
     unsafe { gh_macos_notifications_listen(native_event) };
 }
@@ -27,7 +38,23 @@ unsafe extern "C" fn native_event(event: i32, value: *const c_char) {
     if let Some(callback) = EVENT.get()
         && let Ok(value) = unsafe { CStr::from_ptr(value) }.to_str()
     {
-        callback(event, value);
+        let event = match event {
+            0 => Event::Permission(match value {
+                "needed" => Permission::Needed,
+                "denied" => Permission::Denied,
+                "allowed" => Permission::Allowed,
+                "quiet" => Permission::Quiet,
+                "session" => Permission::Session,
+                _ => Permission::Unknown,
+            }),
+            1 => Event::Clicked(value),
+            2 => Event::Permission(Permission::Failed(value.to_owned())),
+            3 => Event::Search(value),
+            4 => Event::Browse,
+            5 => Event::Remove(value),
+            _ => return,
+        };
+        callback(event);
     }
 }
 
@@ -66,4 +93,12 @@ pub fn toolbar(window: &impl HasWindowHandle, query: Option<&str>) {
                 .map_or(std::ptr::null(), |value| value.as_ptr()),
         )
     };
+}
+
+fn view(window: &impl HasWindowHandle) -> *mut c_void {
+    let RawWindowHandle::AppKit(handle) = window.window_handle().expect("AppKit window").as_raw()
+    else {
+        unreachable!("macOS frontend requires AppKit");
+    };
+    handle.ns_view.as_ptr()
 }

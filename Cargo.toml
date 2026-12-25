@@ -13,6 +13,14 @@ members = [
     "Packages/Cores/Platform",
     "Packages/Cores/Platform-macOS",
     "Packages/SharedUI/DesignSystemUI",
+    "Packages/Features/SettingsFeature/SettingsFeatureCore",
+    "Packages/Features/SettingsFeature/SettingsFeatureUI",
+    "Packages/Features/NotificationsFeature/NotificationsFeatureCore",
+    "Packages/Features/NotificationsFeature/NotificationsFeatureUI",
+    "Packages/Features/NotificationsFeature/NotificationsFeature-macOS",
+    "Packages/Features/UpdaterFeature/UpdaterFeatureCore",
+    "Packages/Features/UpdaterFeature/UpdaterFeatureUI",
+    "Packages/Features/UpdaterFeature/UpdaterFeature-macOS",
 ]
 default-members = [
     "App/RustFrontend",
@@ -20,6 +28,9 @@ default-members = [
     "Packages/Cores/Settings",
     "Packages/Cores/Presentation",
     "Packages/Cores/Backend",
+    "Packages/Features/SettingsFeature/SettingsFeatureCore",
+    "Packages/Features/NotificationsFeature/NotificationsFeatureCore",
+    "Packages/Features/UpdaterFeature/UpdaterFeatureCore",
 ]
 # Each excluded crate keeps its own lock file and its own toolchain.
 exclude = [

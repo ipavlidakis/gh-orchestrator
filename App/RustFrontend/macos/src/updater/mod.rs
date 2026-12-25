@@ -1,17 +1,15 @@
-mod panel;
-pub use panel::{has_update, open_settings, settings_panel};
 #[cfg(feature = "render-fixture")]
 mod fixture;
-mod wire;
 
-use crate::{clock::now_ms, platform};
-use gh_platform_macos::updater as native;
+use crate::{clock::now_ms, dispatch as dispatch_event, platform};
+use gh_design_system::Palette;
+use gh_rust_frontend::frontend::Event;
 use gh_rust_frontend::updater::{Effect, Updater};
 use gpui::{App, Global, Task};
 use std::cell::RefCell;
 use std::time::Duration;
-
-const RESPONSE_LIMIT: usize = gh_rust_frontend::updater::METADATA_LIMIT + 32_768;
+use updater_feature_macos as native;
+use updater_feature_ui::Action;
 
 thread_local! {
     static VERSION: RefCell<(String, String)> = const { RefCell::new((String::new(), String::new())) };
@@ -26,7 +24,7 @@ pub struct Updates {
 impl Global for Updates {}
 
 pub fn start(automatic: bool, cx: &mut App) {
-    native::version(version, RESPONSE_LIMIT);
+    native::version(version);
     let (version, build) = VERSION.take();
     cx.set_global(Updates {
         state: Updater::new(version, automatic),
@@ -112,8 +110,7 @@ fn dispatch(effect: Option<Effect>, cx: &mut App) {
             cx.refresh_windows();
             return;
         }
-        let (kind, id, bytes) = wire::request(effect);
-        native::request(kind, id, &bytes);
+        native::request(effect);
     }
     arm_timer(cx);
     cx.refresh_windows();
@@ -126,27 +123,48 @@ fn wake() {
     });
 }
 
-fn version(_: u64, _: i32, bytes: &[u8]) {
-    if let Ok(text) = std::str::from_utf8(bytes)
-        && let Some((version, build)) = text.split_once('\n')
-    {
-        VERSION.set((version.to_owned(), build.to_owned()));
-    }
+fn version(version: &str, build: &str) {
+    VERSION.set((version.to_owned(), build.to_owned()));
 }
 
-fn completed(id: u64, code: i32, bytes: &[u8]) {
+fn completed(id: u64, reply: native::Reply) {
     platform::update(|cx| {
         let updater = &mut cx.global_mut::<Updates>().state;
-        let error = || String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]).into_owned();
-        match code {
-            1 => updater.checked(id, wire::response(bytes), now()),
-            -1 => updater.checked(id, Err(error()), now()),
-            2 => updater.downloaded(id, Ok(())),
-            -2 => updater.downloaded(id, Err(error())),
-            -3 => updater.install_failed(id, error()),
-            _ => return,
+        match reply {
+            native::Reply::Checked(result) => updater.checked(id, *result, now()),
+            native::Reply::Downloaded(result) => updater.downloaded(id, result),
+            native::Reply::InstallFailed(error) => updater.install_failed(id, error),
         }
         arm_timer(cx);
         cx.refresh_windows();
     });
+}
+
+pub fn has_update(cx: &App) -> bool {
+    cx.global::<Updates>().state.offer().is_some()
+}
+
+pub fn open_settings(cx: &mut App) {
+    if let Some(window) = cx.global::<crate::Shell>().settings {
+        window
+            .update(cx, |settings, _, cx| settings.show_general(cx))
+            .ok();
+    }
+    dispatch_event(Event::OpenSettings, cx);
+}
+
+pub fn settings_panel(updates: &Updates, palette: Palette) -> gpui::Div {
+    updater_feature_ui::settings_panel(
+        &updates.state,
+        &updates.build,
+        now(),
+        palette,
+        |action, cx| match action {
+            Action::Check => check(cx),
+            Action::Download => download(cx),
+            Action::Install => install(cx),
+            Action::Discard => discard(cx),
+            Action::OpenUrl(url) => platform::open_url(&url),
+        },
+    )
 }

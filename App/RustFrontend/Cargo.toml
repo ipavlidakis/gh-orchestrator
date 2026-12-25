@@ -8,3 +8,4 @@ publish = false
 gh_models = { path = "../../Packages/Cores/Models" }
 gh_presentation = { path = "../../Packages/Cores/Presentation" }
 gh_settings = { path = "../../Packages/Cores/Settings" }
+updater_feature_core = { path = "../../Packages/Features/UpdaterFeature/UpdaterFeatureCore" }

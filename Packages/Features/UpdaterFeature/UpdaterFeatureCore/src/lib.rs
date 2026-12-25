@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 //! Public release checks and explicit update preparation and installation.
 
 mod release;

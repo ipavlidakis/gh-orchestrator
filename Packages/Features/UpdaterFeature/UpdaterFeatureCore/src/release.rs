@@ -1,30 +1,14 @@
+pub use gh_backend::public_releases::{
+    Asset, Headers, METADATA_LIMIT, Release, Response, Validator,
+};
 use std::cmp::Ordering;
 
 const REPOSITORY: &str = "https://github.com/ipavlidakis/gh-orchestrator/releases/";
-pub const METADATA_LIMIT: usize = 4 * 1024 * 1024;
 const DMG_LIMIT: u64 = 512 * 1024 * 1024;
 const CHECKSUM_LIMIT: u64 = 16 * 1024;
 const CACHE_LIFETIME: u64 = 600;
 const SHORT_RETRY: u64 = 2;
 const DEFAULT_THROTTLE: u64 = 60;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Asset {
-    pub name: String,
-    pub url: String,
-    pub size: u64,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Release {
-    pub tag: String,
-    pub name: Option<String>,
-    pub notes: Option<String>,
-    pub url: String,
-    pub draft: bool,
-    pub prerelease: bool,
-    pub assets: Vec<Asset>,
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Offer {
@@ -36,74 +20,47 @@ pub struct Offer {
     pub checksum: Asset,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Validator {
-    Etag(String),
-    LastModified(String),
+fn storable(headers: &Headers) -> bool {
+    !headers.cache_control.as_ref().is_some_and(|value| {
+        value
+            .split(',')
+            .any(|part| part.trim().eq_ignore_ascii_case("no-store"))
+    }) && headers.vary.as_deref().map(str::trim) != Some("*")
 }
 
-#[derive(Default)]
-pub struct Headers {
-    pub etag: Option<String>,
-    pub last_modified: Option<String>,
-    pub cache_control: Option<String>,
-    pub vary: Option<String>,
-    pub remaining: Option<u64>,
-    pub reset_at: Option<u64>,
-    pub retry_after: Option<u64>,
-}
-
-impl Headers {
-    fn storable(&self) -> bool {
-        !self.cache_control.as_ref().is_some_and(|value| {
-            value
-                .split(',')
-                .any(|part| part.trim().eq_ignore_ascii_case("no-store"))
-        }) && self.vary.as_deref().map(str::trim) != Some("*")
+fn retry_time(headers: &Headers, status: u16, message: &str, now: u64) -> Option<u64> {
+    if !matches!(status, 403 | 429) {
+        return None;
     }
-
-    fn retry_time(&self, status: u16, message: &str, now: u64) -> Option<u64> {
-        if !matches!(status, 403 | 429) {
-            return None;
-        }
-        let message = message.to_ascii_lowercase();
-        let secondary =
-            message.contains("secondary rate limit") || message.contains("abuse detection");
-        let exhausted = self.remaining == Some(0);
-        let primary = !secondary && (exhausted || message.contains("rate limit exceeded"));
-        let permission = [
-            "permission",
-            "resource not accessible",
-            "forbidden",
-            "allow list",
-            "allowlist",
-        ]
-        .iter()
-        .any(|hint| message.contains(hint));
-        if status != 429
-            && !secondary
-            && !message.contains("rate limit exceeded")
-            && (permission || !exhausted && self.retry_after.is_none())
-        {
-            return None;
-        }
-        let reset = (primary || exhausted).then_some(self.reset_at).flatten();
-        Some(
-            self.retry_after
-                .max(reset)
-                .unwrap_or(now.saturating_add(DEFAULT_THROTTLE))
-                .max(now),
-        )
+    let message = message.to_ascii_lowercase();
+    let secondary = message.contains("secondary rate limit") || message.contains("abuse detection");
+    let exhausted = headers.remaining == Some(0);
+    let primary = !secondary && (exhausted || message.contains("rate limit exceeded"));
+    let permission = [
+        "permission",
+        "resource not accessible",
+        "forbidden",
+        "allow list",
+        "allowlist",
+    ]
+    .iter()
+    .any(|hint| message.contains(hint));
+    if status != 429
+        && !secondary
+        && !message.contains("rate limit exceeded")
+        && (permission || !exhausted && headers.retry_after.is_none())
+    {
+        return None;
     }
+    let reset = (primary || exhausted).then_some(headers.reset_at).flatten();
+    Some(
+        headers
+            .retry_after
+            .max(reset)
+            .unwrap_or(now.saturating_add(DEFAULT_THROTTLE))
+            .max(now),
+    )
 }
-
-pub struct Response {
-    pub status: u16,
-    pub headers: Headers,
-    pub release: Option<Release>,
-    pub message: String,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CheckError {
     Transport(String),
@@ -174,7 +131,7 @@ impl ReleasePolicy {
         if matches!(status, 401 | 403 | 404 | 410) {
             self.cache = None;
         }
-        if let Some(retry_at) = headers.retry_time(status, &message, now) {
+        if let Some(retry_at) = retry_time(&headers, status, &message, now) {
             self.throttle = Some(retry_at);
             return if !retried && retry_at - now <= SHORT_RETRY {
                 Resolution::RetryAt(retry_at)
@@ -215,7 +172,7 @@ impl ReleasePolicy {
     }
 
     fn store(&mut self, offer: Option<Offer>, headers: Headers, now: u64) {
-        let storable = headers.storable();
+        let storable = storable(&headers);
         let etag = clean(headers.etag);
         let last_modified = clean(headers.last_modified);
         if storable && (etag.is_some() || last_modified.is_some()) {

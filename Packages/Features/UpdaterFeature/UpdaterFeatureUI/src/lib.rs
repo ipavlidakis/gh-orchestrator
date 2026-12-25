@@ -1,27 +1,33 @@
-use super::{Updates, check, discard, download, install, now};
-use crate::{dispatch, platform};
+#![forbid(unsafe_code)]
+#![cfg(target_os = "macos")]
+
 use gh_design_system::{Palette, column, control, group, label, row, setting_row};
-use gh_rust_frontend::{
-    frontend::Event,
-    updater::{CheckError, Status},
-};
 use gpui::{App, Div, prelude::*, px};
+use updater_feature_core::{CheckError, Status, Updater};
 
-pub fn has_update(cx: &App) -> bool {
-    cx.global::<Updates>().state.offer().is_some()
+#[derive(Clone)]
+pub enum Action {
+    Check,
+    Download,
+    Discard,
+    Install,
+    OpenUrl(String),
 }
 
-pub fn open_settings(cx: &mut App) {
-    if let Some(window) = cx.global::<crate::Shell>().settings {
-        window
-            .update(cx, |settings, _, cx| settings.show_general(cx))
-            .ok();
-    }
-    dispatch(Event::OpenSettings, cx);
+fn bind(
+    action: impl Fn(Action, &mut App) + Clone + 'static,
+    value: Action,
+) -> impl Fn(&mut App) + Clone + 'static {
+    move |cx| action(value.clone(), cx)
 }
 
-pub fn settings_panel(updates: &Updates, p: Palette) -> Div {
-    let state = &updates.state;
+pub fn settings_panel(
+    state: &Updater,
+    build: &str,
+    now: u64,
+    p: Palette,
+    action: impl Fn(Action, &mut App) + Clone + 'static,
+) -> Div {
     let status = state.status();
     let version = state.current();
     let offered_version = state.offer().map_or("", |offer| offer.version.as_str());
@@ -35,7 +41,7 @@ pub fn settings_panel(updates: &Updates, p: Palette) -> Div {
             format!("Version {offered_version} is verified and ready to install")
         }
         Status::Installing => format!("Installing version {offered_version}…"),
-        Status::CheckFailed(error) => check_failure(error),
+        Status::CheckFailed(error) => check_failure(error, now),
         Status::DownloadFailed(error) | Status::InstallFailed(error) => error.clone(),
     };
     let failed = matches!(
@@ -43,9 +49,9 @@ pub fn settings_panel(updates: &Updates, p: Palette) -> Div {
         Status::CheckFailed(_) | Status::DownloadFailed(_) | Status::InstallFailed(_)
     );
     let feedback = if failed { p.warning } else { p.secondary };
-    let title = format!("Version {version} ({})", updates.build);
+    let title = format!("Version {version} ({build})");
     let time = state.last_checked().map(|time| {
-        let age = now().saturating_sub(time);
+        let age = now.saturating_sub(time);
         let relative = match age {
             0..=59 => "just now".to_owned(),
             60..=3599 => format!("{} min ago", age / 60),
@@ -57,7 +63,7 @@ pub fn settings_panel(updates: &Updates, p: Palette) -> Div {
 
     group("Software Update", p)
         .child(setting_row(&title, time.as_deref().unwrap_or_default(), p).when(state.can_check(), |line| {
-            line.child(control("check-for-updates", "Check Now", p, check).aria_label("Check for updates"))
+            line.child(control("check-for-updates", "Check Now", p, bind(action.clone(), Action::Check)).aria_label("Check for updates"))
         }))
         .when(!text.is_empty(), |group| group.child(label(text, 12.5, feedback).px(px(14.))))
         .when_some(state.offer(), |group, offer| {
@@ -71,27 +77,25 @@ pub fn settings_panel(updates: &Updates, p: Palette) -> Div {
                     .when_some(notes, |panel, notes| panel.child(label(notes, 12.5, p.foreground)))
                     .child(
                         row()
-                            .child(control("update-release-notes", "Release Notes", p, move |_| {
-                                platform::open_url(&url);
-                            }))
+                            .child(control("update-release-notes", "Release Notes", p, bind(action.clone(), Action::OpenUrl(url))))
                             .when(matches!(status, Status::Available | Status::DownloadFailed(_) | Status::InstallFailed(_)), |line| {
-                                line.child(control("download-update", "Download Update", p, download))
+                                line.child(control("download-update", "Download Update", p, bind(action.clone(), Action::Download)))
                             })
                             .when(*status == Status::ReadyToInstall, |line| {
-                                line.child(control("discard-update", "Discard Download", p, discard))
-                                    .child(control("install-update", "Install Update", p, install))
+                                line.child(control("discard-update", "Discard Download", p, bind(action.clone(), Action::Discard)))
+                                    .child(control("install-update", "Install Update", p, bind(action.clone(), Action::Install)))
                             })
                             .when(matches!(status, Status::InstallFailed(_)), |line| {
-                                line.child(control("update-recovery", "Manual Recovery", p, |_| {
-                                    platform::open_url("https://github.com/ipavlidakis/gh-orchestrator/blob/main/App/RustFrontend/UpdateRecovery.md");
-                                }))
+                                line.child(control("update-recovery", "Manual Recovery", p, bind(action.clone(), Action::OpenUrl(
+                                    "https://github.com/ipavlidakis/gh-orchestrator/blob/main/App/RustFrontend/UpdateRecovery.md".into()
+                                ))))
                             }),
                     ),
             )
         })
 }
 
-fn check_failure(error: &CheckError) -> String {
+fn check_failure(error: &CheckError, now: u64) -> String {
     match error {
         CheckError::Transport(message) | CheckError::Invalid(message) => {
             format!("Update check failed. {message}")
@@ -100,7 +104,7 @@ fn check_failure(error: &CheckError) -> String {
             format!("Update check failed (HTTP {status}). {message}")
         }
         CheckError::Throttled { retry_at } => {
-            let minutes = retry_at.saturating_sub(now()).div_ceil(60);
+            let minutes = retry_at.saturating_sub(now).div_ceil(60);
             if minutes == 0 {
                 "GitHub temporarily limited update checks. Check again.".into()
             } else {

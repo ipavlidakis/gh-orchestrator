@@ -245,6 +245,15 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - verification: Dashboard (440 × 620) and Settings (820 × 621) renders match the pinned base byte for byte in light and dark mode. One earlier light Dashboard pair crossed a minute boundary in its relative timestamps. The matched-time rerun passed all four pairs.
 - notes: The direct fixture launch bypassed the LaunchServices failure for the artifact bundle and substituted for the process-stopping `build_and_run.sh --verify` command. The backend fixture used installed Rust 1.100.0 because Rust 1.91.1 was unavailable. Intel, universal release packaging, production viewer admission, and VoiceOver were outside the exercised lanes.
 
+### #214 Settings, Notifications and Updater features
+
+- owner: `ipavlidakis`
+- status: `done`
+- steps: #252, #253, #254 and #255.
+- base: `2ca9686751011c79ec20d0b2cc9d7fd71fdfef19` (#322).
+- verification: Locked default and all-feature workspace tests and Clippy, Swift settings codec oracle, formatting, architecture and direct Tuist manifest checks passed. Matched light and dark synthetic Settings frames and persisted notification rules, including after relaunch. The fixture exercised notification permission refresh, injected delivery, updater check and simulated download. Keyboard navigation matched.
+- notes: Signed XPC and full Tuist generation remain pending under the Storage write guard. Live VoiceOver is deferred. Integrate after #322. For #213, connect AccountFeatureUI inside the existing Settings Account arm and keep the shared pane layout, focus and selection dispatch.
+
 ## Verification
 
 Each structure issue proves "no change":

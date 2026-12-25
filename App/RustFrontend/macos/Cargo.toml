@@ -26,3 +26,11 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 uuid = { version = "1", features = ["serde", "v4"] }
+settings_feature_core = { path = "../../../Packages/Features/SettingsFeature/SettingsFeatureCore" }
+settings_feature_ui = { path = "../../../Packages/Features/SettingsFeature/SettingsFeatureUI" }
+notifications_feature_core = { path = "../../../Packages/Features/NotificationsFeature/NotificationsFeatureCore" }
+notifications_feature_ui = { path = "../../../Packages/Features/NotificationsFeature/NotificationsFeatureUI" }
+notifications_feature_macos = { path = "../../../Packages/Features/NotificationsFeature/NotificationsFeature-macOS" }
+updater_feature_core = { path = "../../../Packages/Features/UpdaterFeature/UpdaterFeatureCore" }
+updater_feature_ui = { path = "../../../Packages/Features/UpdaterFeature/UpdaterFeatureUI" }
+updater_feature_macos = { path = "../../../Packages/Features/UpdaterFeature/UpdaterFeature-macOS" }

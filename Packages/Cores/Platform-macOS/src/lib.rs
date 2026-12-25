@@ -2,9 +2,7 @@
 
 #[cfg(feature = "fixture")]
 pub mod fixture;
-pub mod notifications;
 mod storage;
-pub mod updater;
 pub mod viewer;
 
 pub use storage::FileStorage;

@@ -1,31 +1,51 @@
-use gh_rust_frontend::updater::{
-    Asset, Effect, Headers, METADATA_LIMIT, Release, Response, Validator,
-};
+//! Codec for the independent, anonymous release transport.
+
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-pub(super) fn request(effect: Effect) -> (i32, u64, Vec<u8>) {
-    match effect {
-        Effect::Check { id, validator } => {
-            let header = match validator {
-                Some(Validator::Etag(value)) => json!({ "etag": value }),
-                Some(Validator::LastModified(value)) => json!({ "lastModified": value }),
-                None => json!({}),
-            };
-            (1, id, header.to_string().into_bytes())
-        }
-        Effect::Download { id, offer } => {
-            let payload = json!({
-                "version": offer.version,
-                "dmg": { "url": offer.dmg.url, "size": offer.dmg.size },
-                "checksum": { "url": offer.checksum.url, "size": offer.checksum.size },
-            });
-            (2, id, payload.to_string().into_bytes())
-        }
-        Effect::Install { id } => (3, id, Vec::new()),
-        Effect::Discard { id } => (4, id, Vec::new()),
-    }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Asset {
+    pub name: String,
+    pub url: String,
+    pub size: u64,
 }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Release {
+    pub tag: String,
+    pub name: Option<String>,
+    pub notes: Option<String>,
+    pub url: String,
+    pub draft: bool,
+    pub prerelease: bool,
+    pub assets: Vec<Asset>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Validator {
+    Etag(String),
+    LastModified(String),
+}
+
+#[derive(Default)]
+pub struct Headers {
+    pub etag: Option<String>,
+    pub last_modified: Option<String>,
+    pub cache_control: Option<String>,
+    pub vary: Option<String>,
+    pub remaining: Option<u64>,
+    pub reset_at: Option<u64>,
+    pub retry_after: Option<u64>,
+}
+
+pub struct Response {
+    pub status: u16,
+    pub headers: Headers,
+    pub release: Option<Release>,
+    pub message: String,
+}
+
+pub const METADATA_LIMIT: usize = 4 * 1024 * 1024;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -80,7 +100,7 @@ impl From<GitHubRelease> for Release {
     }
 }
 
-pub(super) fn response(bytes: &[u8]) -> Result<Response, String> {
+pub fn response(bytes: &[u8]) -> Result<Response, String> {
     let error = || "The update transport returned invalid response metadata.".to_owned();
     let split = bytes
         .iter()
@@ -124,4 +144,23 @@ pub(super) fn response(bytes: &[u8]) -> Result<Response, String> {
         release,
         message,
     })
+}
+
+pub fn check_payload(validator: Option<Validator>) -> Vec<u8> {
+    let header = match validator {
+        Some(Validator::Etag(value)) => json!({ "etag": value }),
+        Some(Validator::LastModified(value)) => json!({ "lastModified": value }),
+        None => json!({}),
+    };
+    header.to_string().into_bytes()
+}
+
+pub fn download_payload(version: &str, dmg: &Asset, checksum: &Asset) -> Vec<u8> {
+    json!({
+        "version": version,
+        "dmg": { "url": dmg.url, "size": dmg.size },
+        "checksum": { "url": checksum.url, "size": checksum.size },
+    })
+    .to_string()
+    .into_bytes()
 }
