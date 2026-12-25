@@ -5,13 +5,18 @@ mod controls;
 mod focus;
 mod icon;
 mod layout;
+mod native_controls;
 mod palette;
 mod standard;
 
 pub use controls::*;
 pub use focus::*;
+pub use gh_presentation::menu;
 pub use icon::*;
 pub use layout::*;
+pub use native_controls::{
+    MenuPort, TextFieldHandle, TextFieldKind, TextFieldModel, TextFieldPort,
+};
 pub use palette::*;
 pub use standard::{
     ButtonStyle, Segment, SegmentSelection, SegmentSize, StatusTone, Step, badge, button, checkbox,

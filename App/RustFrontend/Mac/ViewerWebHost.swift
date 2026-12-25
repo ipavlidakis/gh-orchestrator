@@ -17,6 +17,7 @@ private final class ViewerMount {
     var fileFooter: ViewerFileFooter?
     var reviewSheet: ViewerReviewSheet?
     var footerEpoch: UInt64 = 0
+    var footerSearchRevision: UInt64 = 0
     var observers: [any NSObjectProtocol] = []
     var keyboardMonitor: Any?
 
@@ -123,7 +124,7 @@ private final class ViewerMount {
         let origin = root.isFlipped ? y : root.bounds.height - y - height
         let frame = NSRect(x: x, y: origin, width: width, height: height)
         if footer.frame != frame { footer.frame = frame }
-        footer.apply(controls)
+        if footer.apply(controls) { footerSearchRevision &+= 1 }
         footer.isHidden = false
     }
 
@@ -154,13 +155,15 @@ private final class ViewerMount {
     func emit(_ body: [String: Any], section: Int32, generation: UInt64) {
         guard let data = try? JSONSerialization.data(withJSONObject: body),
               let json = String(data: data, encoding: .utf8) else { return }
+        let searchRevision = body["kind"] as? String == "file-search" ? footerSearchRevision : nil
         // GPUI may be updating its element tree when AppKit generates a notification.
         DispatchQueue.main.async { [weak self] in
             guard let self, Self.mounts[id] === self else { return }
             if section >= 0 {
                 guard visible == section, documents[section]?.generation == generation else { return }
             } else if section == -2 {
-                guard fileFooter?.isHidden == false, generation == footerEpoch else { return }
+                guard fileFooter?.isHidden == false, generation == footerEpoch,
+                      searchRevision == nil || searchRevision == footerSearchRevision else { return }
             }
             json.withCString { self.callback(self.id, section, generation, $0) }
         }

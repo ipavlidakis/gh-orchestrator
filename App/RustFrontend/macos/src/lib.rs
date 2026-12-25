@@ -92,6 +92,7 @@ fn run(host: u64, configured: bool, path: PathBuf) {
             KeyBinding::new("space", Press, None),
             KeyBinding::new("escape", Dismiss, None),
         ]);
+        gh_design_system_macos::install_edit_menu(cx);
         platform::install_services(Box::new(gh_platform_macos::MacPlatform));
         #[cfg(feature = "render-fixture")]
         if host == 0 && std::env::var_os("GHO_FRONTEND_CONTROL_GALLERY").is_some() {

@@ -19,6 +19,7 @@ members = [
     "Packages/Features/ChecksFeature/ChecksFeatureUI",
     "Packages/Features/AccountFeature/AccountFeatureCore",
     "Packages/Features/AccountFeature/AccountFeatureUI",
+    "Packages/SharedUI/DesignSystemUI-macOS",
 ]
 default-members = [
     "App/RustFrontend",

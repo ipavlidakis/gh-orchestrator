@@ -16,7 +16,6 @@ void gh_macos_set_dock(bool visible);
 uint32_t gh_macos_appearance(void);
 void gh_macos_open_url(const char *url);
 void gh_macos_copy(const char *text);
-bool gh_macos_symbol(const char *name, uint32_t color, uint8_t *pixels);
 int32_t gh_macos_compare_names(const char *left, const char *right);
 void gh_macos_set_login(bool enabled);
 

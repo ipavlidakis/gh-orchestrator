@@ -86,7 +86,7 @@ impl<H: Host> Dashboard<H> {
         focus_first(&self.focus, window, cx);
     }
 
-    fn header(&self, data: &Data<'_>, p: Palette, cx: &Context<Self>) -> Div {
+    fn header(&self, data: &Data<'_>, p: Palette, scale: f32, cx: &Context<Self>) -> Div {
         let category = match data.settings.category {
             Category::Authored => "Authored by me",
             Category::ReviewRequested => "Needs my review",
@@ -101,7 +101,7 @@ impl<H: Host> Dashboard<H> {
                 .ok();
             };
             let control = if let Some(symbol) = symbol {
-                icon_control(id, label.into(), symbol, tint, p, action)
+                icon_control(id, label.into(), symbol, tint, p, action, scale)
             } else {
                 control(id, label, p, action)
             };
@@ -419,7 +419,7 @@ impl<H: Host> Dashboard<H> {
 }
 
 impl<H: Host> gpui::Render for Dashboard<H> {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = H::palette();
         let background = if p.solid {
             p.background
@@ -430,7 +430,7 @@ impl<H: Host> gpui::Render for Dashboard<H> {
         let content = column()
             .gap_0()
             .flex_none()
-            .child(self.header(&data, p, cx))
+            .child(self.header(&data, p, window.scale_factor(), cx))
             .child(div().h(px(1.)).bg(p.border))
             .child(self.listing(&data, p, cx))
             .when(data.dashboard.has_snapshot(), |content| {

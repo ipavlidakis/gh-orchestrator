@@ -2,7 +2,7 @@ import AppKit
 
 /// Native search editing and extension menu for the Files sidebar.
 @MainActor
-final class ViewerFileFooter: NSView, NSSearchFieldDelegate, NSMenuDelegate {
+final class ViewerFileFooter: NSView, NSMenuDelegate {
     struct Controls: Decodable, Equatable {
         let query: String
         let available: [String]
@@ -10,7 +10,13 @@ final class ViewerFileFooter: NSView, NSSearchFieldDelegate, NSMenuDelegate {
     }
 
     private let filter = NSButton()
-    private let search = NSSearchField()
+    private var search: NSTextField { searchBinding.field }
+    private lazy var searchBinding = DesignTextBinding(
+        search: true, label: "Filter files by name or path", placeholder: "Filter files…", value: "",
+        immediateSearch: true
+    ) { [weak self] value in
+        self?.emit(["kind": "file-search", "query": value])
+    }
     private let emit: ([String: Any]) -> Void
     private var controls: Controls?
 #if FRONTEND_RENDER_FIXTURE
@@ -28,12 +34,6 @@ final class ViewerFileFooter: NSView, NSSearchFieldDelegate, NSMenuDelegate {
         filter.action = #selector(showExtensions)
         filter.setAccessibilityLabel("File filters")
         filter.toolTip = "Filter file extensions"
-        search.placeholderString = "Filter files…"
-        search.setAccessibilityLabel("Filter files by name or path")
-        search.sendsSearchStringImmediately = true
-        search.delegate = self
-        search.target = self
-        search.action = #selector(searchChanged)
         addSubview(filter)
         addSubview(search)
     }
@@ -47,21 +47,20 @@ final class ViewerFileFooter: NSView, NSSearchFieldDelegate, NSMenuDelegate {
         search.frame = NSRect(x: 46, y: center - 12, width: max(0, bounds.width - 56), height: 24)
     }
 
-    func apply(_ value: Controls) {
-        guard value != controls else { return }
-        if value.query != controls?.query && value.query != search.stringValue {
-            search.stringValue = value.query
-        }
+    func apply(_ value: Controls) -> Bool {
+        guard value != controls else { return false }
+        let replacedQuery = value.query != controls?.query && searchBinding.setValue(value.query)
         controls = value
         let allSelected = value.selected.isEmpty
         let symbol = allSelected ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill"
         filter.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         filter.setAccessibilityValue(allSelected ? "All extensions" : "\(value.selected.count) extensions selected")
+        return replacedQuery
     }
 
     func owns(_ responder: NSResponder?) -> Bool {
         guard let responder else { return false }
-        return responder === filter || responder === search || responder === search.currentEditor()
+        return responder === filter || searchBinding.owns(responder)
     }
 
     func focus(backwards: Bool) {
@@ -92,12 +91,6 @@ final class ViewerFileFooter: NSView, NSSearchFieldDelegate, NSMenuDelegate {
             responder.keyDown(with: event)
         }
         return true
-    }
-
-    func controlTextDidChange(_ notification: Notification) { searchChanged() }
-
-    @objc private func searchChanged() {
-        emit(["kind": "file-search", "query": search.stringValue])
     }
 
     @objc private func showExtensions() {

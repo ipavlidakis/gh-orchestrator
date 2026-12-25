@@ -258,34 +258,6 @@ void gh_macos_copy(const char *text) {
     [NSPasteboard.generalPasteboard setString:[NSString stringWithUTF8String:text] forType:NSPasteboardTypeString];
 }
 
-bool gh_macos_symbol(const char *name, uint32_t color, uint8_t *pixels) {
-    NSString *symbol = [NSString stringWithUTF8String:name];
-    NSImage *image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:nil];
-    if (!image) return false;
-    image = [image imageWithSymbolConfiguration:
-        [NSImageSymbolConfiguration configurationWithPointSize:26 weight:NSFontWeightMedium]];
-    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-    CGContextRef bitmap = CGBitmapContextCreate(pixels, 32, 32, 8, 128, space,
-        (CGBitmapInfo)kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
-    CGColorSpaceRelease(space);
-    if (!bitmap) return false;
-    NSGraphicsContext *context = [NSGraphicsContext graphicsContextWithCGContext:bitmap flipped:NO];
-    [NSGraphicsContext saveGraphicsState];
-    NSGraphicsContext.currentContext = context;
-    CGFloat scale = MIN(30 / image.size.width, 30 / image.size.height);
-    NSSize size = NSMakeSize(image.size.width * scale, image.size.height * scale);
-    NSRect target = NSMakeRect((32 - size.width) / 2, (32 - size.height) / 2, size.width, size.height);
-    [image drawInRect:target];
-    [NSGraphicsContext restoreGraphicsState];
-    CGContextRelease(bitmap);
-    for (size_t index = 0; index < 32 * 32 * 4; index += 4) {
-        pixels[index] = color & 0xff;
-        pixels[index + 1] = (color >> 8) & 0xff;
-        pixels[index + 2] = (color >> 16) & 0xff;
-    }
-    return true;
-}
-
 int32_t gh_macos_compare_names(const char *left, const char *right) {
     NSString *first = [NSString stringWithUTF8String:left];
     NSString *second = [NSString stringWithUTF8String:right];
