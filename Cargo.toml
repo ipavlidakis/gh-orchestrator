@@ -3,6 +3,9 @@
 [workspace]
 resolver = "3"
 members = [
+    "Packages/Features/PullRequestFeature/PullRequestFeatureCore",
+    "Packages/Features/PullRequestFeature/PullRequestFeatureUI",
+    "Packages/Features/PullRequestFeature/PullRequestFeature-macOS",
     "App/RustFrontend",
     "App/RustFrontend/macos",
     "Packages/Cores/Models",
@@ -29,6 +32,7 @@ members = [
     "Packages/Features/UpdaterFeature/UpdaterFeature-macOS",
 ]
 default-members = [
+    "Packages/Features/PullRequestFeature/PullRequestFeatureCore",
     "App/RustFrontend",
     "Packages/Cores/Models",
     "Packages/Cores/Settings",

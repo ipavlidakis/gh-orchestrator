@@ -264,6 +264,25 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - verification: Locked default and all-feature workspace tests and Clippy, Swift settings codec oracle, formatting, architecture and direct Tuist manifest checks passed. Matched light and dark synthetic Settings frames and persisted notification rules, including after relaunch. The fixture exercised notification permission refresh, injected delivery, updater check and simulated download. Keyboard navigation matched.
 - notes: Signed XPC and full Tuist generation remain pending under the Storage write guard. Live VoiceOver is deferred. Integrate after #322. For #213, connect AccountFeatureUI inside the existing Settings Account arm and keep the shared pane layout, focus and selection dispatch.
 
+### #215 Pull request feature
+
+- owner: `ipavlidakis`
+- status: `blocked` on guarded Tuist and signed runtime verification. Structural implementation and isolated fixture verification are complete.
+- steps: #256, #257, #258, #259 and #260.
+- base: `4538c17c32d675dfcefdb1bc4f79ee683f7e2eaa` (unpublished #211 rehearsal atop #212).
+- verification: Rust 1.100.0 on arm64 passed formatting, locked default and all-feature workspace tests (54 and 55 passed, one existing ignored test each), strict Clippy in both configurations, and the architecture checker (13 crates, 2 legacy, zero violations). The lockfile adds only local crates. Swift viewer type-check and direct fixture manifest evaluation passed.
+- verification: Storage-confined synthetic Conversation, Files and Checks GPUI captures match the pinned base byte for byte in light and dark at 1180 × 821. Synthetic reply, resolve, formal review with line annotation and failed-job targets match. The direct Post comment fixture emits one matching `addLineComment` with the same draft, line and revision. Both sides reload Activity and FileThreads after simulated success and a second submit emits no write. The trace omits the raw receipt. Fixture traces cover native footer focus and Space input. Full keyboard traversal, native overlay pixels and live VoiceOver have no evidence in this lane.
+- follow-on: Tuist generation hit the Storage write guard. Signed admission and loopback runtime verification await a supported guarded route past nested SwiftPM sandboxing. Integrate after #321 lands and #211 is published. Coordinate the workspace manifests, build source list, viewer host and fixture driver with later feature branches.
+
+### Track B integration rehearsal before #216
+
+- owner: `ipavlidakis`
+- status: `done` for the local rehearsal. Guarded signed verification remains open.
+- inputs: First parent `a77842758042cc3a8acf624775d68c47b905c2bb` carries #214 over #328/#213 and #322. Second parent `54ae04dec57373c79ff3ac908d663cccc32a0d90` is the prior #213/#325 rehearsal and carries reviewed #325/`917a01f47604f14b192eb70d52fbae18d2345313`.
+- resolution: Keep #214's Settings pane routing and Account action dispatch. Take #325's extracted viewer core, UI and macOS adapter in place of the old viewer implementation. Keep the prior rehearsal's injected browser, status, row, incomplete and stale commands and its shared Checks presenter. Combine local workspace dependencies, lockfile entries and Swift source globs. Preserve both fixture entry routes.
+- verification: Locked default and all-feature workspace tests, strict Clippy, formatting and architecture passed. The architecture checker reports 27 crates, 2 legacy components and zero violations. All 626 external lockfile records match the inputs. Direct manifest evaluation preserved production, synthetic render and signed-loopback source and dependency graphs. Synthetic native verification and its focus limits are recorded in the local task evidence. The earlier nested SwiftPM sandbox failure remains open for signed integration.
+- seams for #216: `macos/src/lib.rs` still owns `Shell`, launch wiring, Dashboard and Settings windows, and the reducer effect router. `backend/` still binds session authority, scoped Dashboard and viewer lifecycle, typed request completion and cancellation to the app. `dashboard.rs`, `account.rs`, `settings.rs` and `settings/notification_host.rs` wire feature actions, pane focus, notification catalog and session changes. `updater/` holds the independent anonymous effect and timer driver. `viewer/mod.rs` holds link routing, window registry and scoped transport, while `viewer/native.rs` and `viewer/review_flow.rs` route validated callbacks and scoped writes. `FrontendMain.swift`, the Swift bridge, and `Project.swift` still assemble the native entry, bundled runtime and fixture profiles. The host reduction remains a separate task.
+
 ## Verification
 
 Each structure issue proves "no change":

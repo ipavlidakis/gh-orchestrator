@@ -21,10 +21,10 @@ struct Row<'a> {
     extra: Value,
 }
 
-pub(super) fn conversation(state: &State, dark: bool) -> Value {
+pub fn conversation(state: &State, dark: bool, relative_time: impl Fn(f64) -> String) -> Value {
     let conversation_url = state
         .link
-        .canonical_url(gh_rust_frontend::viewer::Section::Conversation);
+        .canonical_url(gh_presentation::Section::Conversation);
     let mut rows = Vec::new();
     if let Some(summary) = &state.summary {
         rows.push(Row {
@@ -104,7 +104,7 @@ pub(super) fn conversation(state: &State, dark: bool) -> Value {
                 kind,
                 title: login(row.author.as_ref()),
                 subtitle: subtitle.into(),
-                time: super::native::relative_time(row.created_at),
+                time: relative_time(row.created_at),
                 body: &row.body,
                 body_html: row.body_html.as_deref(),
                 url: row.url.as_deref(),
@@ -138,7 +138,7 @@ pub(super) fn conversation(state: &State, dark: bool) -> Value {
             events.push((time, index + 1, Row {
                 id: &row.id, kind: if first { "thread" } else { "reply" },
                 title: login(row.author.as_ref()), subtitle: context.clone(),
-                time: super::native::relative_time(row.created_at),
+                time: relative_time(row.created_at),
                 body: &row.body, body_html: row.body_html.as_deref(), url: Some(&row.url), author: row.author.as_ref(),
                 is_summary: false, default_expanded: !thread.is_resolved && !thread.is_outdated,
                 extra: json!({
@@ -300,23 +300,24 @@ fn inline_threads<'a>(
     (annotations, cards)
 }
 
-pub(super) struct FileChanges {
+pub struct FileChanges {
     pub reset: bool,
     pub file_offset: usize,
     pub patch_offset: usize,
 }
 
-pub(super) fn can_comment(state: &State) -> bool {
+pub fn can_comment(state: &State) -> bool {
     state.writes.phase().is_none() && state.review_allowed(super::review::Event::Comment)
 }
 
-pub(super) fn files(
+pub fn files(
     state: &State,
     paths: &[String],
     dark: bool,
     changes: FileChanges,
     style: &str,
     wraps: bool,
+    relative_time: impl Fn(f64) -> String,
 ) -> Value {
     let target = state.selected.as_ref().and_then(|selection| {
         let lines = selection.lines?;
@@ -325,7 +326,7 @@ pub(super) fn files(
             "side": if lines.left { "deletions" } else { "additions" }
         }))
     });
-    let (mut threads, cards) = inline_threads(state, paths, super::native::relative_time);
+    let (mut threads, cards) = inline_threads(state, paths, relative_time);
     threads.extend(target.iter().cloned());
     let collapsed: Vec<_> = state
         .files
@@ -353,11 +354,11 @@ pub(super) fn files(
     })
 }
 
-#[cfg(all(test, feature = "render-fixture"))]
+#[cfg(test)]
 mod tests {
     use super::*;
-    use crate::viewer::{fixture::response, state::Resource};
-    use gh_rust_frontend::viewer::Link;
+    use crate::{fixture::response, state::Resource};
+    use gh_presentation::Link;
 
     #[test]
     fn inline_review_and_replies_bind_to_file_side_line_and_catalog_revision() {

@@ -1,7 +1,7 @@
 use super::wire::{Activity, Page, ReviewRequest};
 use std::collections::BTreeSet;
 
-pub(super) fn latest_reviews<'a>(
+pub fn latest_reviews<'a>(
     activity: &'a [Activity],
     requests: Option<&Page<ReviewRequest>>,
 ) -> Vec<&'a Activity> {
