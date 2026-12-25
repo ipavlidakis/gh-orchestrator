@@ -123,10 +123,10 @@ impl State {
         let result = result
             .map_err(|error| error_text(&error))
             .and_then(|value| self.accept(&read, first, value).map_err(str::to_owned));
-        if let (Resource::Summary, ChecksRecovery::AwaitingSummary(rejected_head), Err(error)) =
+        if let (Resource::Summary, ChecksRecovery::AwaitingSummary(mismatch), Err(error)) =
             (&read.resource, &self.checks_recovery, &result)
         {
-            self.checks_recovery = ChecksRecovery::NeedsSummary(rejected_head.clone());
+            self.checks_recovery = ChecksRecovery::NeedsSummary(mismatch.clone());
             self.checks.rows.fail();
             self.errors.insert(Resource::Checks, error.clone());
         }
@@ -174,12 +174,14 @@ impl State {
                 let awaiting = matches!(self.checks_recovery, ChecksRecovery::AwaitingSummary(_));
                 let reconciled = match &self.checks_recovery {
                     ChecksRecovery::Current => false,
-                    ChecksRecovery::NeedsSummary(rejected_head)
-                    | ChecksRecovery::AwaitingSummary(rejected_head) => {
-                        let compatible = summary
-                            .head_ref_oid
-                            .as_ref()
-                            .is_some_and(|head| head != rejected_head);
+                    ChecksRecovery::NeedsSummary(mismatch)
+                    | ChecksRecovery::AwaitingSummary(mismatch) => {
+                        let compatible = summary.head_ref_oid.as_ref().is_some_and(|head| {
+                            // A new Summary request can confirm the cached head. A joined
+                            // request predating the mismatch must show a different head.
+                            head != &mismatch.summary_head
+                                || read.ticket > mismatch.last_issued_ticket
+                        });
                         if !compatible && awaiting {
                             return Err(
                                 "The current head commit is unavailable. Refresh checks to try again.",
@@ -285,7 +287,10 @@ impl State {
                     .zip(page.head_ref_oid.as_ref())
                     .filter(|(summary, checks)| summary != checks)
                 {
-                    self.checks_recovery = ChecksRecovery::NeedsSummary(summary.clone());
+                    self.checks_recovery = ChecksRecovery::NeedsSummary(ChecksMismatch {
+                        summary_head: summary.clone(),
+                        last_issued_ticket: self.serial,
+                    });
                     return Err("The head commit changed. Refresh checks to load its results.");
                 }
                 if self.checks.rows.paging.loaded && self.checks.head != page.head_ref_oid {
