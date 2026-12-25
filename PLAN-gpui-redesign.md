@@ -248,11 +248,12 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 ### #214 Settings, Notifications and Updater features
 
 - owner: `ipavlidakis`
-- status: `done`
+- status: `blocked` on integrated verification. Structural extraction is complete.
 - steps: #252, #253, #254 and #255.
 - base: `2ca9686751011c79ec20d0b2cc9d7fd71fdfef19` (#322).
-- verification: Locked default and all-feature workspace tests and Clippy, Swift settings codec oracle, formatting, architecture and direct Tuist manifest checks passed. Matched light and dark synthetic Settings frames and persisted notification rules, including after relaunch. The fixture exercised notification permission refresh, injected delivery, updater check and simulated download. Keyboard navigation matched.
-- notes: Signed XPC and full Tuist generation remain pending under the Storage write guard. Live VoiceOver is deferred. Integrate after #322. For #213, connect AccountFeatureUI inside the existing Settings Account arm and keep the shared pane layout, focus and selection dispatch.
+- verification: Locked default and all-feature workspace tests and Clippy, Swift settings codec oracle, formatting, architecture and direct Tuist manifest checks passed. Matched light and dark synthetic Settings frames and persisted notification rules, including after relaunch. The fixture exercised notification permission refresh and synthetic delivery. Simulated updater replies covered Check Now through the verified-download state. Keyboard navigation matched.
+- notes: Full Tuist generation, build-and-run verification, signed XPC admission and loopback, and production launch remain open. The guarded integrated build hit a nested SwiftPM sandbox failure. Live VoiceOver is deferred. Integrate after #322. For #213, connect AccountFeatureUI inside the existing Settings Account arm and keep the shared pane layout, focus and selection dispatch.
+- follow-up for #219: Cover the inherited updater Open Settings shortcut from a cached Notifications window. The shortcut bypasses `Settings::select_pane`, which normally refreshes the Notifications toolbar and catalog as selection changes.
 
 ## Verification
 
