@@ -26,7 +26,7 @@ pub fn card(p: Palette) -> Div {
 }
 
 pub fn chip(text: &str, color: Rgba) -> Div {
-    label(text.to_owned(), 11.5, color)
+    label(text.to_owned(), typography::COMPACT_METADATA, color)
         .px_2()
         .py(px(2.))
         .rounded(px(radius::CONTROL))
@@ -55,14 +55,14 @@ pub fn setting_row(title: &str, subtitle: &str, p: Palette) -> Div {
         .px(px(14.))
         .py(px(4.))
         .bg(p.card)
-        .rounded(px(7.))
+        .rounded(px(radius::BUTTON))
         .child(
             column()
                 .gap_1()
                 .flex_1()
                 .child(label(title, typography::BODY, p.foreground).font_weight(FontWeight::MEDIUM))
                 .when(!subtitle.is_empty(), |title| {
-                    title.child(label(subtitle, 11.5, p.secondary))
+                    title.child(label(subtitle, typography::COMPACT_METADATA, p.secondary))
                 }),
         )
 }

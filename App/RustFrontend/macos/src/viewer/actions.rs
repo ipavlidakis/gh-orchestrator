@@ -7,7 +7,7 @@ use crate::{
     checks::{check_row, stale},
     wire::milliseconds,
 };
-use gh_design_system::{Palette, column, control, label, row as controls};
+use gh_design_system::{Palette, column, control, label, row as controls, typography};
 use gh_rust_frontend::{
     checks::{CheckEntry, CheckStatus, short_context},
     dashboard::BackendFailure,
@@ -308,9 +308,17 @@ pub(super) fn row(state: &State, check: &Check, index: usize, window: u64, p: Pa
         );
     }
     match (selection, result) {
-        (Some(_), None) => body.child(label("Loading Actions details…", 12.5, p.secondary)),
+        (Some(_), None) => body.child(label(
+            "Loading Actions details…",
+            typography::BODY,
+            p.secondary,
+        )),
         (_, Some(Err(BackendFailure::StaleReference))) => body.child(stale(p)),
-        (_, Some(Err(error))) => body.child(label(crate::failure::failure(error), 12.5, p.warning)),
+        (_, Some(Err(error))) => body.child(label(
+            crate::failure::failure(error),
+            typography::BODY,
+            p.warning,
+        )),
         _ => body,
     }
 }

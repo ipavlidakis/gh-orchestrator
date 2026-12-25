@@ -27,21 +27,13 @@ impl WindowChrome {
     }
 
     /// The title row can be split across a sidebar and its adjacent content.
+    /// Interactive children should occlude the row to receive clicks without dragging.
     pub fn row() -> Div {
-        div().flex().items_center().h(px(Self::HEIGHT)).flex_none()
-    }
-
-    /// An empty part of the title row reserved for the native buttons and dragging.
-    pub fn traffic_light_lane() -> Div {
-        Self::drag_region()
-            .w(px(Self::TRAFFIC_LIGHT_LANE))
-            .flex_none()
-    }
-
-    /// Reserve a noninteractive region for AppKit's move and double-click actions.
-    pub fn drag_region() -> Div {
         div()
-            .h_full()
+            .flex()
+            .items_center()
+            .h(px(Self::HEIGHT))
+            .flex_none()
             .on_mouse_down(MouseButton::Left, |event, window, _| {
                 if event.click_count == 2 {
                     window.titlebar_double_click();
@@ -51,8 +43,13 @@ impl WindowChrome {
             })
     }
 
+    /// Leave space for AppKit's native buttons.
+    pub fn traffic_light_lane() -> Div {
+        div().w(px(Self::TRAFFIC_LIGHT_LANE)).flex_none()
+    }
+
     pub fn title(text: impl Into<SharedString>, palette: Palette) -> Div {
-        Self::drag_region()
+        div()
             .flex()
             .items_center()
             .min_w_0()

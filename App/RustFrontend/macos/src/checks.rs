@@ -1,5 +1,5 @@
 use crate::failure::failure;
-use gh_design_system::{Palette, column, control, icon, label, row};
+use gh_design_system::{Palette, column, control, icon, label, row, typography};
 use gh_rust_frontend::{
     checks::{CheckEntry, CheckStatus},
     dashboard::{CheckDetails, CheckState},
@@ -33,14 +33,15 @@ pub fn check_row(
                 .flex_1()
                 .min_w_0()
                 .child(
-                    label(check.name.clone(), 12.5, p.foreground).font_weight(FontWeight::MEDIUM),
+                    label(check.name.clone(), typography::BODY, p.foreground)
+                        .font_weight(FontWeight::MEDIUM),
                 )
                 .child(status_line(check.status, status, p))
                 .children(
                     check
                         .context
                         .as_ref()
-                        .map(|text| label(text.clone(), 11.5, p.secondary)),
+                        .map(|text| label(text.clone(), typography::COMPACT_METADATA, p.secondary)),
                 ),
         )
         .when_some(check.url.clone(), |row, url| {
@@ -64,24 +65,33 @@ pub fn status_line(status: CheckStatus, text: String, p: Palette) -> Div {
         CheckStatus::Neutral => ("circle", p.secondary),
         CheckStatus::Incomplete => ("questionmark.circle", p.secondary),
     };
-    row()
-        .gap_1()
-        .children(icon(symbol, tint))
-        .child(label(text, 11.5, tint))
+    row().gap_1().children(icon(symbol, tint)).child(label(
+        text,
+        typography::COMPACT_METADATA,
+        tint,
+    ))
 }
 
 pub fn incomplete(p: Palette) -> Div {
     row()
         .gap_1()
         .children(icon("ellipsis.circle", p.secondary))
-        .child(label("Check details are incomplete.", 12.5, p.secondary))
+        .child(label(
+            "Check details are incomplete.",
+            typography::BODY,
+            p.secondary,
+        ))
 }
 
 pub fn stale(p: Palette) -> Div {
     row()
         .gap_1()
         .children(icon("clock.arrow.circlepath", p.warning))
-        .child(label("Check details may be out of date.", 12.5, p.warning))
+        .child(label(
+            "Check details may be out of date.",
+            typography::BODY,
+            p.warning,
+        ))
 }
 
 pub fn details(
@@ -93,17 +103,17 @@ pub fn details(
         CheckState::Ready(details) => detail_rows(details, p, open),
         CheckState::Stale { last_good, error } => column()
             .child(stale(p))
-            .child(label(failure(error), 12.5, p.warning))
+            .child(label(failure(error), typography::BODY, p.warning))
             .children(
                 last_good
                     .as_ref()
                     .map(|details| detail_rows(details, p, open)),
             ),
-        CheckState::Loading => label("Loading check details…", 12.5, p.secondary),
-        CheckState::Failed(error) => label(failure(error), 12.5, p.warning),
+        CheckState::Loading => label("Loading check details…", typography::BODY, p.secondary),
+        CheckState::Failed(error) => label(failure(error), typography::BODY, p.warning),
         CheckState::Collapsed | CheckState::Unavailable => label(
             "Check details are unavailable. Refresh to try again.",
-            12.5,
+            typography::BODY,
             p.secondary,
         ),
     }
@@ -118,7 +128,13 @@ fn detail_rows(
         .when(!details.is_complete, |body| body.child(incomplete(p)))
         .when(
             details.entries.is_empty() && details.workflows.is_empty(),
-            |body| body.child(label("No check details are available.", 12.5, p.secondary)),
+            |body| {
+                body.child(label(
+                    "No check details are available.",
+                    typography::BODY,
+                    p.secondary,
+                ))
+            },
         )
         .children(
             details

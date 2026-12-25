@@ -118,7 +118,11 @@ impl Dashboard {
             .when_some(focus, |header, focus| {
                 header.child(
                     row()
-                        .child(label(format!("Filtered to {focus}"), 11.5, p.secondary))
+                        .child(label(
+                            format!("Filtered to {focus}"),
+                            typography::COMPACT_METADATA,
+                            p.secondary,
+                        ))
                         .child(control("clear-filter", "Clear", p, |cx| {
                             dispatch(Event::ChangeSettings(SettingsChange::Focus(None)), cx)
                         })),
@@ -184,7 +188,11 @@ impl Dashboard {
                     )
                 })),
             Menu::Sort => menu_card
-                .child(label("Pull requests", 11.5, p.secondary))
+                .child(label(
+                    "Pull requests",
+                    typography::COMPACT_METADATA,
+                    p.secondary,
+                ))
                 .children(
                     [
                         (PullRequestSort::CreatedNewestFirst, "Newest created"),
@@ -201,7 +209,11 @@ impl Dashboard {
                         )
                     }),
                 )
-                .child(label("Repositories", 11.5, p.secondary))
+                .child(label(
+                    "Repositories",
+                    typography::COMPACT_METADATA,
+                    p.secondary,
+                ))
                 .children(
                     [
                         (RepositorySort::ModifiedNewestFirst, "Recently updated"),
@@ -276,10 +288,14 @@ impl Dashboard {
             .px(px(12.))
             .py(px(12.))
             .when_some(warning, |body, (message, color)| {
-                body.child(row().child(label(message, 12.5, color).flex_1()).when(
-                    matches!(frontend.dashboard_status(), DashboardStatus::Failed(_)),
-                    |row| row.child(control("retry-dashboard", "Retry", p, retry)),
-                ))
+                body.child(
+                    row()
+                        .child(label(message, typography::BODY, color).flex_1())
+                        .when(
+                            matches!(frontend.dashboard_status(), DashboardStatus::Failed(_)),
+                            |row| row.child(control("retry-dashboard", "Retry", p, retry)),
+                        ),
+                )
             })
             .when_some(auth_panel(shell, p, false), |body, panel| body.child(panel))
             .when(empty && frontend.has_snapshot(), |body| {
@@ -289,7 +305,7 @@ impl Dashboard {
                     } else {
                         "No pull requests in this category."
                     },
-                    12.5,
+                    typography::BODY,
                     p.secondary,
                 ))
             })
@@ -364,11 +380,11 @@ impl Dashboard {
             .px(px(14.))
             .border_t_1()
             .border_color(p.border)
-            .child(label(count, 11.5, p.secondary).flex_1())
+            .child(label(count, typography::COMPACT_METADATA, p.secondary).flex_1())
             .when_some(quota, |footer, quota| {
                 footer.child(label(
                     format!("{} points left", quota.remaining),
-                    11.5,
+                    typography::COMPACT_METADATA,
                     p.secondary,
                 ))
             })
@@ -399,7 +415,7 @@ impl gpui::Render for Dashboard {
                 .rounded(px(12.))
                 .bg(background)
                 .text_color(p.foreground)
-                .text_size(px(12.5))
+                .text_size(px(typography::BODY))
                 .child(content)
                 .on_children_prepainted(|bounds, window, _| {
                     if let Some(bounds) = bounds.first() {
@@ -434,23 +450,27 @@ pub fn auth_panel(shell: &Shell, p: Palette, settings: bool) -> Option<Div> {
     Some(match shell.frontend.backend_status() {
         BackendStatus::Starting => section.child(label(
             "Connecting to the GitHub service…",
-            12.5,
+            typography::BODY,
             p.secondary,
         )),
         BackendStatus::NotConfigured => section
             .child(
-                label("GitHub sign-in is unavailable", 13., p.foreground)
-                    .font_weight(FontWeight::SEMIBOLD),
+                label(
+                    "GitHub sign-in is unavailable",
+                    typography::TOOLBAR_TITLE,
+                    p.foreground,
+                )
+                .font_weight(FontWeight::SEMIBOLD),
             )
             .child(label(
                 "This build has no GitHub OAuth client configured.",
-                12.5,
+                typography::BODY,
                 p.secondary,
             )),
         BackendStatus::SignedOut => section
             .child(label(
                 "Sign in to GitHub to see your pull requests.",
-                12.5,
+                typography::BODY,
                 p.secondary,
             ))
             .child(row().child(control(
@@ -472,13 +492,13 @@ pub fn auth_panel(shell: &Shell, p: Palette, settings: bool) -> Option<Div> {
                     } else {
                         "Enter this code on GitHub."
                     },
-                    12.5,
+                    typography::BODY,
                     p.secondary,
                 ))
                 .when(!code.is_empty(), |section| {
                     section
                         .child(
-                            label(code.clone(), 20., p.foreground)
+                            label(code.clone(), typography::DEVICE_CODE, p.foreground)
                                 .font_weight(FontWeight::SEMIBOLD),
                         )
                         .child(
@@ -508,18 +528,19 @@ pub fn auth_panel(shell: &Shell, p: Palette, settings: bool) -> Option<Div> {
                         || "Signed in to GitHub".into(),
                         |name| format!("Signed in as @{name}"),
                     ),
-                    13.,
+                    typography::TOOLBAR_TITLE,
                     p.foreground,
                 ))
                 .child(row().child(control("sign-out", "Sign out", p, backend::sign_out)))
         }
         BackendStatus::Reconnecting(_) => section.child(label(
             "Reconnecting to the GitHub service…",
-            12.5,
+            typography::BODY,
             p.warning,
         )),
-        BackendStatus::Failed(error) => {
-            section.child(label(failure(error), 12.5, p.warning)).child(
+        BackendStatus::Failed(error) => section
+            .child(label(failure(error), typography::BODY, p.warning))
+            .child(
                 row()
                     .child(control("retry-login", "Reconnect", p, backend::start))
                     .child(control(
@@ -528,8 +549,7 @@ pub fn auth_panel(shell: &Shell, p: Palette, settings: bool) -> Option<Div> {
                         p,
                         backend::sign_in,
                     )),
-            )
-        }
+            ),
     })
 }
 
@@ -567,11 +587,11 @@ fn pull_request(pr: &DashboardRow, checks: Option<&CheckState>, p: Palette) -> i
             .justify_start()
             .border_color(p.card)
             .text_color(p.accent)
-            .text_size(px(14.))
+            .text_size(px(typography::SECTION_TITLE))
             .font_weight(FontWeight::SEMIBOLD)
             .px_0(),
         )
-        .child(label(metadata, 11.5, p.secondary))
+        .child(label(metadata, typography::COMPACT_METADATA, p.secondary))
         .child(
             row()
                 .child(chip(

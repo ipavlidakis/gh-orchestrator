@@ -52,11 +52,7 @@ impl Settings {
             .h_full()
             .border_r_1()
             .border_color(p.separator)
-            .child(
-                WindowChrome::row()
-                    .child(WindowChrome::traffic_light_lane())
-                    .child(WindowChrome::drag_region().flex_1()),
-            )
+            .child(WindowChrome::row().child(WindowChrome::traffic_light_lane()))
             .child(
                 column().p_3().children(
                     [
@@ -230,7 +226,7 @@ impl Settings {
                         group.child(
                             label(
                                 "No GitHub requests recorded in this session.",
-                                12.5,
+                                typography::BODY,
                                 p.secondary,
                             )
                             .p_3(),
@@ -254,20 +250,24 @@ impl Settings {
                                 row()
                                     .justify_between()
                                     .child(
-                                        label(request, 12.5, p.foreground)
+                                        label(request, typography::BODY, p.foreground)
                                             .font_weight(FontWeight::MEDIUM),
                                     )
-                                    .child(label(status, 11.5, p.secondary)),
+                                    .child(label(
+                                        status,
+                                        typography::COMPACT_METADATA,
+                                        p.secondary,
+                                    )),
                             )
                             .when_some(record.rate_limit.as_ref(), |entry, quota| {
                                 entry.child(label(
                                     format!("{} · {} remaining", quota.resource, quota.remaining),
-                                    11.5,
+                                    typography::COMPACT_METADATA,
                                     p.secondary,
                                 ))
                             })
                             .when_some(record.error_message.clone(), |entry, error| {
-                                entry.child(label(error, 12.5, p.warning))
+                                entry.child(label(error, typography::BODY, p.warning))
                             })
                     })),
             )
@@ -297,7 +297,7 @@ impl gpui::Render for Settings {
             .gap(px(spacing::CONTENT_GAP))
             .min_h_0()
             .when_some(shell.settings_read_error.as_ref(), |page, error| {
-                page.child(label(error.clone(), 12.5, p.warning))
+                page.child(label(error.clone(), typography::BODY, p.warning))
             })
             .when_some(
                 shell
@@ -305,11 +305,13 @@ impl gpui::Render for Settings {
                     .settings_error()
                     .filter(|_| shell.settings_read_error.is_none()),
                 |page, error| {
-                    page.child(row().child(label(error.to_owned(), 12.5, p.warning)).child(
-                        control("retry-save", "Retry save", p, |cx| {
-                            dispatch(Event::RetrySave, cx)
-                        }),
-                    ))
+                    page.child(
+                        row()
+                            .child(label(error.to_owned(), typography::BODY, p.warning))
+                            .child(control("retry-save", "Retry save", p, |cx| {
+                                dispatch(Event::RetrySave, cx)
+                            })),
+                    )
                 },
             )
             .when(general, |page| {
@@ -355,15 +357,9 @@ impl gpui::Render for Settings {
                         .h_full()
                         .gap_0()
                         .bg(p.content)
-                        .child(
-                            WindowChrome::row()
-                                .px(px(spacing::CONTENT_INSET))
-                                .child(
-                                    WindowChrome::title(title, p)
-                                        .text_size(px(typography::PAGE_TITLE)),
-                                )
-                                .child(WindowChrome::drag_region().flex_1()),
-                        )
+                        .child(WindowChrome::row().px(px(spacing::CONTENT_INSET)).child(
+                            WindowChrome::title(title, p).text_size(px(typography::PAGE_TITLE)),
+                        ))
                         .child(details),
                 ),
             &self.focus,

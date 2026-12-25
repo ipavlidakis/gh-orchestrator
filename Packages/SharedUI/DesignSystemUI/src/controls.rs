@@ -1,4 +1,4 @@
-use crate::{Palette, Press, icon, label, row};
+use crate::{Palette, Press, icon, label, radius, row, typography};
 use gpui::{
     AccessibleAction, App, Div, ElementId, FontWeight, Rgba, Role, SharedString, Stateful, Toggled,
     div, prelude::*, px,
@@ -51,11 +51,11 @@ fn button(
         .flex()
         .items_center()
         .justify_center()
-        .text_size(px(11.5))
+        .text_size(px(typography::COMPACT_METADATA))
         .font_weight(FontWeight::MEDIUM)
         .min_h(px(28.))
         .px_2()
-        .rounded(px(7.))
+        .rounded(px(radius::BUTTON))
         .border_1()
         .border_color(p.border)
         .hover(move |style| style.bg(p.accent.opacity(0.08)))
@@ -122,7 +122,7 @@ pub fn stepper(
             .aria_label(format!("Decrease {title}")),
         )
         .child(
-            label(format!("{value}{unit}"), 12.5, p.foreground)
+            label(format!("{value}{unit}"), typography::BODY, p.foreground)
                 .min_w(px(40.))
                 .text_center(),
         )

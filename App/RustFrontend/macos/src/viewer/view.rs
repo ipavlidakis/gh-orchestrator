@@ -5,7 +5,9 @@ use super::{
     update,
 };
 use crate::platform;
-use gh_design_system::{BackTab, Palette, Sidebar as SidebarSurface, Tab, Toolbar, WindowChrome};
+use gh_design_system::{
+    BackTab, Palette, Sidebar as SidebarSurface, Tab, Toolbar, WindowChrome, typography,
+};
 use gh_rust_frontend::viewer::{Link, Section};
 use gpui::{
     App, Context, Div, FocusHandle, Role, ScrollHandle, Stateful, Window, canvas, div, prelude::*,
@@ -193,10 +195,11 @@ impl Viewer {
 
     fn toolbar(&self, p: Palette, compact: bool) -> impl IntoElement {
         let id = self.id;
-        let compact_control = |button: Stateful<Div>| button.when(compact, |button| button.px_1());
+        let toolbar_control =
+            |button: Stateful<Div>| button.occlude().when(compact, |button| button.px_1());
         let mut toolbar = Toolbar::row(p).when(compact, |row| row.gap_1());
         if self.state.section != Section::Checks {
-            toolbar = toolbar.child(compact_control(gh_design_system::toggled(
+            toolbar = toolbar.child(toolbar_control(gh_design_system::toggled(
                 gh_design_system::control("viewer-sidebar", "Sidebar", p, move |cx| {
                     update(id, cx, |view| {
                         view.show_sidebar = !view.show_sidebar;
@@ -251,20 +254,20 @@ impl Viewer {
             if selected {
                 button = button.bg(p.accent.opacity(0.13));
             }
-            sections = sections.child(compact_control(button));
+            sections = sections.child(toolbar_control(button));
         }
         let url = self.state.link.github_url(self.state.section);
         let mut actions = gh_design_system::row()
             .gap_2()
             .when(compact, |row| row.gap_1())
             .flex_none()
-            .child(compact_control(gh_design_system::control(
+            .child(toolbar_control(gh_design_system::control(
                 "viewer-refresh",
                 "Refresh",
                 p,
                 move |cx| update(id, cx, Self::refresh),
             )))
-            .child(compact_control(gh_design_system::control(
+            .child(toolbar_control(gh_design_system::control(
                 "viewer-browser",
                 "Open GitHub",
                 p,
@@ -277,7 +280,7 @@ impl Viewer {
                 "Split diff"
             };
             actions = actions
-                .child(compact_control(gh_design_system::control(
+                .child(toolbar_control(gh_design_system::control(
                     "viewer-diff-style",
                     style,
                     p,
@@ -292,7 +295,7 @@ impl Viewer {
                         });
                     },
                 )))
-                .child(compact_control(gh_design_system::toggled(
+                .child(toolbar_control(gh_design_system::toggled(
                     gh_design_system::control("viewer-wrap", "Wrap lines", p, move |cx| {
                         update(id, cx, |view| {
                             view.wraps = !view.wraps;
@@ -309,7 +312,7 @@ impl Viewer {
                     && self.state.review_allowed(super::review::Event::Comment)))
             && self.state.writes.phase().is_none()
         {
-            actions = actions.child(compact_control(gh_design_system::control(
+            actions = actions.child(toolbar_control(gh_design_system::control(
                 "viewer-review",
                 "Review…",
                 p,
@@ -360,7 +363,11 @@ impl Viewer {
         let mut statuses = Vec::new();
         for resource in resources {
             if let Some(error) = self.state.errors.get(resource) {
-                statuses.push(gh_design_system::label(error.clone(), 12., p.danger));
+                statuses.push(gh_design_system::label(
+                    error.clone(),
+                    typography::METADATA,
+                    p.danger,
+                ));
             } else if self.state.loading(resource) {
                 let text = match resource {
                     Resource::Summary => "Loading pull request…",
@@ -371,17 +378,29 @@ impl Viewer {
                     Resource::Patch => "Loading diff…",
                     Resource::Replies(_) | Resource::FileReplies(_) => "Loading replies…",
                 };
-                statuses.push(gh_design_system::label(text, 12., p.secondary));
+                statuses.push(gh_design_system::label(
+                    text,
+                    typography::METADATA,
+                    p.secondary,
+                ));
             }
         }
         if let Some(error) = &self.state.renderer_error {
-            statuses.push(gh_design_system::label(error.clone(), 12., p.danger));
+            statuses.push(gh_design_system::label(
+                error.clone(),
+                typography::METADATA,
+                p.danger,
+            ));
         }
         if self.state.writes.composer.is_none() {
             if let Some(message) = &self.state.writes.message {
                 let mut status = gh_design_system::row()
                     .gap_2()
-                    .child(gh_design_system::label(message.clone(), 12., p.secondary));
+                    .child(gh_design_system::label(
+                        message.clone(),
+                        typography::METADATA,
+                        p.secondary,
+                    ));
                 if self.state.writes.phase() == Some(super::review::Phase::Uncertain) {
                     let id = self.id;
                     status = status.child(gh_design_system::control(
@@ -407,7 +426,7 @@ impl Viewer {
             } else if self.state.writes.phase() == Some(super::review::Phase::Sending) {
                 statuses.push(gh_design_system::label(
                     "Sending to GitHub…",
-                    12.,
+                    typography::METADATA,
                     p.secondary,
                 ));
             }
@@ -429,28 +448,40 @@ impl Viewer {
         let mut content = gh_design_system::column().p_4();
         if let Some(summary) = &self.state.summary {
             content = content
-                .child(gh_design_system::label("Changes", 14., p.secondary))
+                .child(gh_design_system::label(
+                    "Changes",
+                    typography::SECTION_TITLE,
+                    p.secondary,
+                ))
                 .child(
                     gh_design_system::row()
                         .child(gh_design_system::label(
                             format!("+{}", summary.additions),
-                            13.,
+                            typography::TOOLBAR_TITLE,
                             p.success,
                         ))
                         .child(gh_design_system::label(
                             format!("−{}", summary.deletions),
-                            13.,
+                            typography::TOOLBAR_TITLE,
                             p.danger,
                         ))
                         .children(summary.changed_files.map(|count| {
-                            gh_design_system::label(format!("{count} files"), 13., p.foreground)
+                            gh_design_system::label(
+                                format!("{count} files"),
+                                typography::TOOLBAR_TITLE,
+                                p.foreground,
+                            )
                         })),
                 );
         }
         content = content
             .child(self.reviews_inspector(p))
             .child(self.threads_inspector(p))
-            .child(gh_design_system::label("Checks", 14., p.secondary))
+            .child(gh_design_system::label(
+                "Checks",
+                typography::SECTION_TITLE,
+                p.secondary,
+            ))
             .child(gh_design_system::control(
                 "viewer-show-checks",
                 "View checks",
@@ -458,14 +489,18 @@ impl Viewer {
                 move |cx| update(id, cx, |view| view.state.select_section(Section::Checks)),
             ));
         if let Some(summary) = &self.state.summary {
-            content = content.child(gh_design_system::label("Merge status", 14., p.secondary));
+            content = content.child(gh_design_system::label(
+                "Merge status",
+                typography::SECTION_TITLE,
+                p.secondary,
+            ));
             content = content.child(gh_design_system::label(
                 match summary.mergeable.as_str() {
                     "CONFLICTING" => "Merge conflicts",
                     "MERGEABLE" => "No merge conflicts",
                     _ => "Checking merge status",
                 },
-                13.,
+                typography::TOOLBAR_TITLE,
                 p.foreground,
             ));
             if summary.mergeable == "CONFLICTING" {
@@ -511,7 +546,11 @@ impl Viewer {
                 "REVIEW_REQUIRED" => "Review required",
                 _ => "No review decision",
             };
-            group = group.child(gh_design_system::label(text, 12., p.secondary));
+            group = group.child(gh_design_system::label(
+                text,
+                typography::METADATA,
+                p.secondary,
+            ));
         }
         let requests = summary.and_then(|summary| summary.review_requests.as_ref());
         let pr = self.state.link.canonical_url(Section::Conversation);
@@ -535,8 +574,19 @@ impl Viewer {
                     gh_design_system::row()
                         .gap_2()
                         .justify_between()
-                        .child(gh_design_system::label(login.clone(), 13., p.foreground).truncate())
-                        .child(gh_design_system::label("Requested", 12., p.secondary)),
+                        .child(
+                            gh_design_system::label(
+                                login.clone(),
+                                typography::TOOLBAR_TITLE,
+                                p.foreground,
+                            )
+                            .truncate(),
+                        )
+                        .child(gh_design_system::label(
+                            "Requested",
+                            typography::METADATA,
+                            p.secondary,
+                        )),
                 );
             }
         }
@@ -552,7 +602,7 @@ impl Viewer {
         if reviews.is_empty() && requests.is_none_or(|page| page.nodes.is_empty()) {
             group = group.child(gh_design_system::label(
                 "No loaded reviews",
-                12.,
+                typography::METADATA,
                 p.secondary,
             ));
         }
@@ -578,7 +628,7 @@ impl Viewer {
                 .justify_between()
                 .gap_1()
                 .aria_label(format!("Go to {author}'s review. {status}"))
-                .child(gh_design_system::label(status, 11., color)),
+                .child(gh_design_system::label(status, typography::CAPTION, color)),
             );
         }
         group
@@ -601,7 +651,7 @@ impl Viewer {
         if self.state.threads.rows.is_empty() {
             return group.child(gh_design_system::label(
                 "No loaded review threads",
-                12.,
+                typography::METADATA,
                 p.secondary,
             ));
         }
@@ -648,7 +698,7 @@ impl Viewer {
                 .child(
                     gh_design_system::label(
                         format!("{status} · {}", thread.path),
-                        11.,
+                        typography::CAPTION,
                         p.secondary,
                     )
                     .truncate(),
@@ -719,11 +769,15 @@ impl Viewer {
             .gap_3()
             .max_w(px(840.))
             .w_full()
-            .child(gh_design_system::label("Checks", 21., p.foreground))
+            .child(gh_design_system::label(
+                "Checks",
+                typography::DISPLAY_TITLE,
+                p.foreground,
+            ))
             .children(self.state.checks.head.as_ref().map(|head| {
                 gh_design_system::label(
                     format!("Commit {}", head.chars().take(7).collect::<String>()),
-                    12.,
+                    typography::METADATA,
                     p.secondary,
                 )
             }));
@@ -738,13 +792,13 @@ impl Viewer {
         } else if checks.paging.loaded && checks.rows.is_empty() && checks.paging.next.is_none() {
             content = content.child(gh_design_system::label(
                 "No checks reported",
-                14.,
+                typography::SECTION_TITLE,
                 p.secondary,
             ));
         } else if checks.paging.loaded {
             content = content.child(gh_design_system::label(
                 "Combined verdict unavailable",
-                12.5,
+                typography::BODY,
                 p.secondary,
             ));
         }
@@ -757,14 +811,18 @@ impl Viewer {
             } else {
                 "Loading checks…"
             };
-            content = content.child(gh_design_system::label(text, 12.5, p.secondary));
+            content = content.child(gh_design_system::label(text, typography::BODY, p.secondary));
         }
         if let Some(error) = self.state.errors.get(&Resource::Checks) {
             if checks.paging.loaded {
                 content = content.child(crate::checks::stale(p));
             }
             content = content
-                .child(gh_design_system::label(error.clone(), 12.5, p.warning))
+                .child(gh_design_system::label(
+                    error.clone(),
+                    typography::BODY,
+                    p.warning,
+                ))
                 .child(gh_design_system::control(
                     "viewer-retry-checks",
                     "Refresh checks",
@@ -828,7 +886,7 @@ impl Viewer {
                     self.state.changed_files,
                     self.sidebar.viewed
                 ),
-                13.,
+                typography::TOOLBAR_TITLE,
                 p.secondary,
             ));
         let visible = self
@@ -855,7 +913,7 @@ impl Viewer {
         if self.sidebar.paths.is_empty() && !self.state.files.rows.is_empty() {
             sidebar = sidebar.child(gh_design_system::label(
                 "No matching files",
-                12.,
+                typography::METADATA,
                 p.secondary,
             ));
         }
