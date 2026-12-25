@@ -234,6 +234,15 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - verification: Rust 1.100.0 on arm64, from the repository root. `cargo fmt --all --check`, `cargo test --workspace --locked` (44 passed, 1 ignored), `cargo clippy --workspace --all-targets --locked -- -D warnings`, the same clippy run for `gh_macos_frontend` with `render-fixture`, and `python3 script/architecture_check.py` pass. `tuist generate` and an unsigned `xcodebuild build` pass. `Cargo.lock` adds `gh_design_system` and changes no resolved version. The `render-fixture` captures of the dashboard and Settings, light and dark, are byte-identical to `main`.
 - notes: The crate is `Packages/SharedUI/DesignSystemUI` (`gh_design_system`). The application registers its symbol source with `set_icon_source`. `verdict`, `failure` and `now_ms` stay outside the crate. The capture used a temporary local fixture change to open Settings and to capture a hidden window. The pull request window has no capture. `./script/build_and_run.sh --verify` did not run, because it stops the app that the owner has open. No x86_64 build ran on the worker machine.
 
+### #220 Grouped forms, lists and scrollbars
+
+- owner: `ipavlidakis`
+- status: `blocked`
+- steps: #283–#288 component implementation and synthetic gallery complete.
+- verification: Rust 1.100.0 on arm64. Locked workspace tests (46 passed, 1 ignored), fixture tests (26 passed), workspace and fixture Clippy, formatting and architecture check pass. Matched native fixture captures exercise the six components at 720 × 560. Synthetic keys verify arrow selection, Tab, Shift-Tab, disclosure, Add and Remove. The scrollbar appears during movement and hides when idle under When Scrolling, and remains visible under Always.
+- blocker: The 500-row list is virtualized and scrolled in the native fixture. The inactive debug window delivered about 30 GPUI callbacks per second in the scroll probe, so the 60 fps acceptance criterion still needs a foreground presentation measurement. Live VoiceOver, a separate AppKit comparison capture and the integrated Tuist/Xcode checks remain outstanding.
+- notes: Local candidate based on #321 head `e8895ca58226169ef60b15d20454b9630e1f1297`. Integrate after #321 lands on main. Reconcile adjacent #218 exports, fixture dispatch and plan entries when combining the candidates.
+
 ## Verification
 
 Each structure issue proves "no change":

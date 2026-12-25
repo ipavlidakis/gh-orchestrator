@@ -1,3 +1,5 @@
+mod grouped_lists;
+
 use crate::{Shell, backend, clock::now_ms, dispatch, platform};
 use gh_rust_frontend::checks::CheckStatus;
 use gh_rust_frontend::{
@@ -59,7 +61,10 @@ pub fn start_driver(cx: &App) {
 }
 
 fn drive(command: &str, cx: &mut App) {
-    if cx.global::<Shell>().synthetic && crate::viewer::fixture::command(command.trim_end(), cx) {
+    if cx.global::<Shell>().synthetic
+        && (grouped_lists::command(command.trim_end(), cx)
+            || crate::viewer::fixture::command(command.trim_end(), cx))
+    {
         return;
     }
     let fields = command.split_whitespace().collect::<Vec<_>>();
