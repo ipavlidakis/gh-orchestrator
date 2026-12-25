@@ -147,8 +147,10 @@ extension ViewerDocument {
     }
 
     private func configureHeaderAction(_ button: NSButton, symbol: String, label: String) {
+        button.bezelStyle = .circular
+        #if compiler(>=6.2)
         if #available(macOS 26, *) { button.bezelStyle = .glass }
-        else { button.bezelStyle = .circular }
+        #endif
         button.imagePosition = .imageOnly
         button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         button.toolTip = label
