@@ -248,12 +248,12 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 ### #213 Dashboard, Checks and Account features
 
 - owner: `ipavlidakis`
-- status: `done`
+- status: `blocked` on integrated verification. Structural extraction is complete.
 - steps: #248, #249, #250 and #251.
 - base: `2ca9686751011c79ec20d0b2cc9d7fd71fdfef19` (#322).
 - verification: Rust 1.100.0 on arm64 passed formatting, strict Clippy and locked workspace tests in default (44 passed) and all-feature (55 passed) configurations, including all 13 existing frontend journeys. Both runs skipped the stock Swift settings codec oracle. The architecture checker reports 16 crates, 2 legacy and 0 violations. All 626 external lockfile records match the base.
-- verification: Under the Storage guard, the native synthetic fixture produced byte-identical light and dark captures of the collapsed Dashboard, expanded Checks, Dashboard refresh error and Settings Account panel. The fixture dispatched the exact Actions attempt URL, dismissed Dashboard with Escape and opened Settings with Command-comma. The keyboard sequence sent Tab and Shift-Tab without asserting individual focus stops.
-- notes: The synthetic fixture links the real macOS platform and viewer adapters with fixture stubs. The earlier Storage-guarded Tuist/Xcode path failed in the nested SwiftPM sandbox. Signed integration and live VoiceOver remain release follow-up. The local candidate requires #322 on main. When combining with #325, wire the Pull Request viewer's injected check presenters to `checks_feature_ui`. Coordinate overlapping workspace manifests, lockfile, architecture allowlist and shared plan with the other feature extractions.
+- verification: Under the Storage guard, the native synthetic fixture produced byte-identical light and dark captures of the collapsed Dashboard, expanded Checks, Dashboard refresh error and Settings Account panel. The fixture dispatched the exact Actions attempt URL, dismissed Dashboard with Escape and opened Settings with Command-comma. The keyboard sequence sent Tab and Shift-Tab. Individual focus stops and focus return to the prior window remain unverified.
+- notes: The synthetic fixture links the real macOS platform and viewer adapters with fixture stubs. The earlier Storage-guarded Tuist/Xcode path failed in the nested SwiftPM sandbox. Required `tuist generate` and `./script/build_and_run.sh --verify` remain pending. Signed integration remains open, and live VoiceOver is deferred. The local candidate requires #322 on main. When combining with #325, wire the Pull Request viewer's injected check presenters to `checks_feature_ui`. Coordinate overlapping workspace manifests, lockfile, architecture allowlist and shared plan with the other feature extractions.
 
 ## Verification
 
