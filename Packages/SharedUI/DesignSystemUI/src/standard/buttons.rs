@@ -21,13 +21,26 @@ pub fn button(
     action: impl Fn(&mut Window, &mut App) + Clone + 'static,
 ) -> impl IntoElement {
     let title = title.into();
+    button_with_accessible_name(id, title.clone(), title, style, enabled, p, action)
+}
+
+/// A push button whose accessible name adds context to its visible title.
+pub fn button_with_accessible_name(
+    id: impl Into<ElementId>,
+    title: impl Into<SharedString>,
+    name: impl Into<SharedString>,
+    style: ButtonStyle,
+    enabled: bool,
+    p: Palette,
+    action: impl Fn(&mut Window, &mut App) + Clone + 'static,
+) -> impl IntoElement {
     let primary = matches!(style, ButtonStyle::Primary);
     let small = matches!(style, ButtonStyle::Small);
     let fill = if primary { primary_fill() } else { p.card };
     let view = surface(p)
         .id(id)
         .role(Role::Button)
-        .aria_label(title.clone())
+        .aria_label(name)
         .h(px(if small { 20. } else { 24. }))
         .px(px(if small { 9. } else { 11. }))
         .rounded(px(if small { 5. } else { 6. }))
@@ -36,7 +49,7 @@ pub fn button(
         .when(primary, |view| {
             view.bg(fill).text_color(rgb(0xffffff)).border_color(fill)
         })
-        .child(title);
+        .child(title.into());
     Availability(activate(view, enabled, true, fill, p, action), enabled)
 }
 

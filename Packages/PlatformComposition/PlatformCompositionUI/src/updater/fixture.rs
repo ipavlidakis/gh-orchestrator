@@ -7,31 +7,60 @@ pub(super) fn start(cx: &mut App) -> bool {
         return false;
     }
     let scenario = std::env::var("GHO_FRONTEND_UPDATE_FIXTURE").unwrap_or_default();
-    if matches!(scenario.as_str(), "available" | "ready" | "error") {
+    if matches!(
+        scenario.as_str(),
+        "available"
+            | "ready"
+            | "error"
+            | "current"
+            | "checking"
+            | "downloading"
+            | "download-error"
+            | "installing"
+    ) {
         check(cx);
     }
-    if scenario == "ready" {
+    if matches!(
+        scenario.as_str(),
+        "ready" | "downloading" | "download-error" | "installing"
+    ) {
         download(cx);
+    }
+    if scenario == "installing" {
+        super::install(cx);
     }
     true
 }
 
 pub(super) fn apply(effect: Effect, cx: &mut App) {
+    let scenario = std::env::var("GHO_FRONTEND_UPDATE_FIXTURE").unwrap_or_default();
     let state = &mut cx.global_mut::<Updates>().state;
     match effect {
-        Effect::Check { id, .. } => {
-            let result = if std::env::var("GHO_FRONTEND_UPDATE_FIXTURE").as_deref() == Ok("error") {
-                Err("GitHub could not be reached. Try again.".to_owned())
-            } else {
-                Ok(release())
+        Effect::Check { id, .. } if scenario != "checking" => {
+            let result = match scenario.as_str() {
+                "error" => Err("GitHub could not be reached. Try again.".to_owned()),
+                "current" => {
+                    let mut response = release();
+                    response.release.as_mut().expect("fixture release").tag =
+                        format!("v{}", state.current());
+                    Ok(response)
+                }
+                _ => Ok(release()),
             };
             state.checked(id, result, now());
         }
-        Effect::Download { id, .. } => state.downloaded(id, Ok(())),
-        Effect::Install { id } => {
+        Effect::Download { id, .. } if scenario != "downloading" => {
+            let result = if scenario == "download-error" {
+                Err("The fixture download failed verification.".into())
+            } else {
+                Ok(())
+            };
+            state.downloaded(id, result);
+        }
+        Effect::Install { id } if scenario != "installing" => {
             state.install_failed(id, "The fixture uses a simulated installer.".into())
         }
-        Effect::Discard { .. } => (),
+        _ => (),
     }
 }
 

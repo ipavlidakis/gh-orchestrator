@@ -1,8 +1,11 @@
 #![forbid(unsafe_code)]
 #![cfg(target_os = "macos")]
 
-use gh_design_system::{Palette, column, control, group, label, row, setting_row, typography};
-use gpui::{App, Div, prelude::*, px};
+use gh_design_system::{
+    ButtonStyle, Palette, button, button_with_accessible_name, column, form_group, form_row, label,
+    row, toggle_switch, typography,
+};
+use gpui::{App, Div, prelude::*};
 use updater_feature_core::{CheckError, Status, Updater};
 
 #[derive(Clone)]
@@ -14,18 +17,13 @@ pub enum Action {
     OpenUrl(String),
 }
 
-fn bind(
-    action: impl Fn(Action, &mut App) + Clone + 'static,
-    value: Action,
-) -> impl Fn(&mut App) + Clone + 'static {
-    move |cx| action(value.clone(), cx)
-}
-
 pub fn settings_panel(
     state: &Updater,
     build: &str,
     now: u64,
     p: Palette,
+    automatic: bool,
+    set_automatic: impl Fn(bool, &mut App) + Clone + 'static,
     action: impl Fn(Action, &mut App) + Clone + 'static,
 ) -> Div {
     let status = state.status();
@@ -49,7 +47,7 @@ pub fn settings_panel(
         Status::CheckFailed(_) | Status::DownloadFailed(_) | Status::InstallFailed(_)
     );
     let feedback = if failed { p.warning } else { p.secondary };
-    let title = format!("Version {version} ({build})");
+    let title = format!("GHOrchestrator {version} ({build})");
     let time = state.last_checked().map(|time| {
         let age = now.saturating_sub(time);
         let relative = match age {
@@ -61,38 +59,78 @@ pub fn settings_panel(
         format!("Last checked {relative}")
     });
 
-    group("Software Update", p)
-        .child(setting_row(&title, time.as_deref().unwrap_or_default(), p).when(state.can_check(), |line| {
-            line.child(control("check-for-updates", "Check Now", p, bind(action.clone(), Action::Check)).aria_label("Check for updates"))
-        }))
-        .when(!text.is_empty(), |group| group.child(label(text, typography::BODY, feedback).px(px(14.))))
-        .when_some(state.offer(), |group, offer| {
-            let url = offer.url.clone();
-            let notes = offer.notes.as_ref().map(|text| text.chars().take(360).collect::<String>());
-            group.child(
-                column()
-                    .gap_2()
-                    .px(px(14.))
-                    .pb_2()
-                    .when_some(notes, |panel, notes| panel.child(label(notes, typography::BODY, p.foreground)))
-                    .child(
-                        row()
-                            .child(control("update-release-notes", "Release Notes", p, bind(action.clone(), Action::OpenUrl(url))))
-                            .when(matches!(status, Status::Available | Status::DownloadFailed(_) | Status::InstallFailed(_)), |line| {
-                                line.child(control("download-update", "Download Update", p, bind(action.clone(), Action::Download)))
-                            })
-                            .when(*status == Status::ReadyToInstall, |line| {
-                                line.child(control("discard-update", "Discard Download", p, bind(action.clone(), Action::Discard)))
-                                    .child(control("install-update", "Install Update", p, bind(action.clone(), Action::Install)))
-                            })
-                            .when(matches!(status, Status::InstallFailed(_)), |line| {
-                                line.child(control("update-recovery", "Manual Recovery", p, bind(action.clone(), Action::OpenUrl(
-                                    "https://github.com/ipavlidakis/gh-orchestrator/blob/main/Applications/macOS/GHOrchestrator/UpdateRecovery.md".into()
-                                ))))
-                            }),
-                    ),
-            )
+    let command = |id, title, value: Action| {
+        let action = action.clone();
+        button(id, title, ButtonStyle::Regular, true, p, move |_, cx| {
+            action(value.clone(), cx)
         })
+    };
+    let mut rows = vec![
+        form_row(
+            "Automatically check for updates",
+            None,
+            toggle_switch(
+                "updates",
+                "Automatically check for updates",
+                automatic,
+                true,
+                p,
+                set_automatic,
+            ),
+            p,
+        ),
+        form_row(
+            title,
+            time.map(Into::into),
+            row().when(state.can_check(), |line| {
+                let action = action.clone();
+                line.child(button_with_accessible_name(
+                    "check-for-updates",
+                    "Check Now",
+                    "Check for updates",
+                    ButtonStyle::Regular,
+                    true,
+                    p,
+                    move |_, cx| action(Action::Check, cx),
+                ))
+            }),
+            p,
+        ),
+    ];
+    if let Some(offer) = state.offer() {
+        let notes = offer
+            .notes
+            .as_ref()
+            .map(|text| text.chars().take(360).collect::<String>());
+        rows.push(
+            column()
+                .px_3()
+                .py_2()
+                .gap_2()
+                .children(notes.map(|notes| label(notes, typography::BODY, p.foreground)))
+                .child(
+                    row()
+                        .justify_end()
+                        .flex_wrap()
+                        .child(command("update-release-notes", "Release Notes", Action::OpenUrl(offer.url.clone())))
+                        .when(matches!(status, Status::Available | Status::DownloadFailed(_) | Status::InstallFailed(_)), |line| {
+                            line.child(command("download-update", "Download Update", Action::Download))
+                        })
+                        .when(*status == Status::ReadyToInstall, |line| {
+                            line.child(command("discard-update", "Discard Download", Action::Discard))
+                                .child(command("install-update", "Install Update", Action::Install))
+                        })
+                        .when(matches!(status, Status::InstallFailed(_)), |line| {
+                            line.child(command("update-recovery", "Manual Recovery", Action::OpenUrl(
+                                "https://github.com/ipavlidakis/gh-orchestrator/blob/main/App/RustFrontend/UpdateRecovery.md".into(),
+                            )))
+                        }),
+                ),
+        );
+    }
+    form_group("Software Update", rows, None, p).when(!text.is_empty(), |group| {
+        group.child(label(text, typography::CAPTION, feedback).ml_0p5())
+    })
 }
 
 fn check_failure(error: &CheckError, now: u64) -> String {

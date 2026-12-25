@@ -4,10 +4,11 @@
 use gh_backend::dashboard::Diagnostic;
 use gh_design_system::*;
 use gh_settings::{OpenDestination, QueryLimit, Settings, SettingsChange};
-use gpui::{App, Div, FontWeight, Role, ScrollHandle, Stateful, prelude::*, px};
+use gpui::{App, Div, Entity, FontWeight, ScrollHandle, Stateful, prelude::*, px};
 use settings_feature_core::Pane;
 
 pub fn page(
+    pane: Pane,
     p: Palette,
     read_error: Option<&str>,
     save_error: Option<&str>,
@@ -21,7 +22,12 @@ pub fn page(
         .overflow_y_scroll()
         .when_some(scroll, |page, scroll| page.track_scroll(scroll))
         .px(px(spacing::CONTENT_INSET))
-        .py(px(24.))
+        .pt(px(if matches!(pane, Pane::General | Pane::Account) {
+            6.
+        } else {
+            24.
+        }))
+        .pb(px(24.))
         .gap(px(spacing::CONTENT_GAP))
         .when_some(read_error, |page, error| {
             page.child(label(error.to_owned(), typography::BODY, p.warning))
@@ -42,14 +48,16 @@ pub fn layout(
     pane: Pane,
     details: Stateful<Div>,
     p: Palette,
-    select: impl Fn(Pane, &mut App) + Clone + 'static,
+    selection: &Entity<ListSelection>,
+    version: &str,
+    cx: &App,
 ) -> Div {
     row()
         .size_full()
         .gap_0()
         .text_color(p.foreground)
         .text_size(px(typography::BODY))
-        .child(sidebar(pane, p, select))
+        .child(sidebar(selection, version, p, cx))
         .child(
             column()
                 .flex_1()
@@ -64,26 +72,51 @@ pub fn layout(
         )
 }
 
-fn sidebar(selected: Pane, p: Palette, select: impl Fn(Pane, &mut App) + Clone + 'static) -> Div {
+pub fn sidebar_items() -> Vec<ListItem> {
+    Pane::ALL
+        .into_iter()
+        .map(|pane| ListItem {
+            key: pane.title().into(),
+            label: pane.title().into(),
+            symbol: Some(match pane {
+                Pane::General => "gearshape",
+                Pane::Account => "person.crop.circle",
+                Pane::Notifications => "bell",
+                Pane::Diagnostics => "waveform.path",
+            }),
+        })
+        .collect()
+}
+
+fn sidebar(selection: &Entity<ListSelection>, version: &str, p: Palette, cx: &App) -> Div {
     Sidebar::surface(p, 212.)
         .h_full()
         .border_r_1()
         .border_color(p.separator)
         .child(WindowChrome::row().child(WindowChrome::traffic_light_lane()))
-        .child(column().p_3().children(Pane::ALL.into_iter().map(|pane| {
-            let name = pane.title();
-            let select = select.clone();
-            toggled(
-                control(name, name, p, move |cx| select(pane, cx))
-                    .justify_start()
-                    .border_color(p.foreground.opacity(0.0))
-                    .when(selected == pane, |item| {
-                        item.bg(p.accent.opacity(0.12)).text_color(p.accent)
-                    }),
-                selected == pane,
-                Role::RadioButton,
+        .child(
+            sidebar_list(
+                "Settings panes".into(),
+                selection,
+                28. * Pane::ALL.len() as f32,
+                p,
+                cx,
             )
-        })))
+            .mx(px(10.)),
+        )
+        .child(
+            row()
+                .mt_auto()
+                .mx(px(18.))
+                .mb_3()
+                .gap_2()
+                .child(mark().w(px(20.)).h(px(20.)).rounded(px(5.)))
+                .child(
+                    label("GHOrchestrator", typography::CAPTION, p.foreground)
+                        .font_weight(FontWeight::SEMIBOLD),
+                )
+                .child(label(version.to_owned(), typography::CAPTION, p.secondary)),
+        )
 }
 
 pub fn general(
@@ -91,98 +124,102 @@ pub fn general(
     p: Palette,
     apply: impl Fn(SettingsChange, &mut App) + Clone + 'static,
 ) -> Div {
-    let change = |change: SettingsChange| {
-        let apply = apply.clone();
-        move |cx: &mut App| apply(change.clone(), cx)
-    };
-    let show_dock = !settings.hide_dock_icon;
-    let start_login = settings.start_at_login;
-    let auto_update = settings.automatically_check_for_updates;
-    group("Application", p)
-        .child(
-            setting_row(
+    let destinations = [OpenDestination::Browser, OpenDestination::InApp];
+    let segments = ["Browser", "In App"].map(|title| Segment {
+        title: title.into(),
+        count: None,
+    });
+    let poll = i64::from(settings.polling_seconds);
+    let show_dock = apply.clone();
+    let start_at_login = apply.clone();
+    let open_destination = apply.clone();
+    form_group(
+        "Application",
+        [
+            form_row(
                 "Show Dock icon",
-                "Off keeps GHOrchestrator in the menu bar only.",
-                p,
-            )
-            .child(switch(
-                "dock",
-                "Show Dock icon",
-                show_dock,
-                p,
-                change(SettingsChange::HideDockIcon(show_dock)),
-            )),
-        )
-        .child(separator(p))
-        .child(setting_row("Start at login", "", p).child(switch(
-            "login",
-            "Start at login",
-            start_login,
-            p,
-            change(SettingsChange::StartAtLogin(!start_login)),
-        )))
-        .child(separator(p))
-        .child(
-            setting_row("Automatically check for updates", "", p).child(switch(
-                "updates",
-                "Automatically check for updates",
-                auto_update,
-                p,
-                change(SettingsChange::AutomaticallyCheckForUpdates(!auto_update)),
-            )),
-        )
-        .child(separator(p))
-        .child(
-            setting_row(
-                "Open pull requests",
-                "Choose where dashboard pull requests open.",
-                p,
-            )
-            .child(
-                row().children(
-                    [
-                        (OpenDestination::Browser, "Browser"),
-                        (OpenDestination::InApp, "In App"),
-                    ]
-                    .into_iter()
-                    .map(|(destination, label)| {
-                        let selected = settings.open_destination == destination;
-                        toggled(
-                            control(
-                                label,
-                                label,
-                                p,
-                                change(SettingsChange::OpenDestination(destination)),
-                            )
-                            .when(selected, |button| {
-                                button.bg(p.accent.opacity(0.12)).text_color(p.accent)
-                            }),
-                            selected,
-                            Role::RadioButton,
-                        )
-                    }),
+                Some("Off keeps GHOrchestrator in the menu bar only.".into()),
+                toggle_switch(
+                    "dock",
+                    "Show Dock icon",
+                    !settings.hide_dock_icon,
+                    true,
+                    p,
+                    move |show, cx| show_dock(SettingsChange::HideDockIcon(!show), cx),
                 ),
+                p,
             ),
-        )
-        .child(separator(p))
-        .child(
-            setting_row(
-                "Refresh interval",
-                "The dashboard refreshes even when it is closed.",
+            form_row(
+                "Start at login",
+                None,
+                toggle_switch(
+                    "login",
+                    "Start at login",
+                    settings.start_at_login,
+                    true,
+                    p,
+                    move |on, cx| start_at_login(SettingsChange::StartAtLogin(on), cx),
+                ),
                 p,
-            )
-            .child(stepper(
-                "poll-interval",
-                "Refresh interval",
-                i64::from(settings.polling_seconds),
-                15,
-                900,
-                15,
-                " s",
-                move |value, cx| apply(SettingsChange::PollingSeconds(value), cx),
+            ),
+            form_row(
+                "Open pull requests",
+                Some("Choose where dashboard pull requests open.".into()),
+                segmented_control(
+                    "open-destination",
+                    "Open pull requests",
+                    &segments,
+                    SegmentSelection {
+                        index: usize::from(settings.open_destination == OpenDestination::InApp),
+                        enabled: true,
+                    },
+                    SegmentSize::Regular,
+                    p,
+                    move |index, cx| {
+                        open_destination(SettingsChange::OpenDestination(destinations[index]), cx)
+                    },
+                ),
                 p,
-            )),
-        )
+            ),
+            form_row(
+                "Refresh interval",
+                Some("The dashboard refreshes even when it is closed.".into()),
+                row()
+                    .gap_2()
+                    .child(
+                        label(poll.to_string(), typography::BODY, p.foreground)
+                            .w(px(48.))
+                            .h(px(24.))
+                            .px_2()
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .rounded(px(5.))
+                            .border_1()
+                            .border_color(p.border)
+                            .bg(p.content),
+                    )
+                    .child(stepper_arrows(
+                        "poll-interval",
+                        "Refresh interval",
+                        poll < 900,
+                        poll > 15,
+                        p,
+                        move |step, cx| {
+                            let value = match step {
+                                Step::Increase => (poll + 15).min(900),
+                                Step::Decrease => (poll - 15).max(15),
+                            };
+                            apply(SettingsChange::PollingSeconds(value), cx);
+                        },
+                    ))
+                    .child(label("seconds", typography::CAPTION, p.secondary)),
+                p,
+            ),
+        ],
+        None,
+        p,
+    )
 }
 
 pub fn diagnostics(

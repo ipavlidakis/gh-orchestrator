@@ -7,6 +7,13 @@ impl Settings {
     pub(super) fn select_pane(&mut self, pane: Pane, cx: &mut Context<Self>) {
         if self.navigation.select(pane) {
             self.notification_focus.reset();
+            let index = Pane::ALL.iter().position(|item| *item == pane);
+            if let Some(index) =
+                index.filter(|index| self.sidebar.read(cx).selected() != Some(*index))
+            {
+                self.sidebar
+                    .update(cx, |sidebar, cx| sidebar.select(index, cx));
+            }
         }
         let handle = self.composition.borrow().settings;
         cx.defer(move |cx| {

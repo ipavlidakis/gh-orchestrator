@@ -5,9 +5,9 @@ pub use notification_host::fixture_select;
 pub use notification_host::{notification_event, notification_session_changed};
 
 use crate::{Composition, account, dispatch, failure::failure, platform, updater};
-use account_feature_ui::auth_panel;
-use gh_design_system::{focus_first, group, root};
-use gpui::{App, Context, FocusHandle, Window, prelude::*};
+use account_feature_ui::settings_account;
+use gh_design_system::{ListSelection, focus_first, root};
+use gpui::{App, Context, Entity, FocusHandle, Window, prelude::*};
 use notifications_feature_ui::{NotificationFocus, NotificationPane};
 use platform_composition_core::{frontend::Event, settings::SettingsChange};
 use settings_feature_core::{Navigation, Pane};
@@ -16,16 +16,32 @@ pub struct Settings {
     composition: Composition,
     navigation: Navigation,
     focus: FocusHandle,
+    sidebar: Entity<ListSelection>,
     notifications: notifications::Pane,
     notification_focus: NotificationFocus,
 }
 
 impl Settings {
-    pub fn new(focus: FocusHandle, composition: Composition) -> Self {
+    pub fn new(cx: &mut Context<Self>, composition: Composition) -> Self {
+        let sidebar = cx.new(|cx| {
+            let mut list = ListSelection::new(settings_feature_ui::sidebar_items(), cx);
+            list.select(0, cx);
+            list
+        });
+        cx.observe(&sidebar, |settings, selection, cx| {
+            if let Some(index) = selection.read(cx).selected() {
+                let pane = Pane::ALL[index];
+                if pane != settings.navigation.selected() {
+                    settings.select_pane(pane, cx);
+                }
+            }
+        })
+        .detach();
         Self {
             composition,
             navigation: Navigation::default(),
-            focus,
+            focus: cx.focus_handle(),
+            sidebar,
             notifications: notifications::Pane::default(),
             notification_focus: NotificationFocus::default(),
         }
@@ -36,8 +52,7 @@ impl Settings {
     }
 
     pub fn show_general(&mut self, cx: &mut Context<Self>) {
-        self.navigation.select(Pane::General);
-        cx.notify();
+        self.select_pane(Pane::General, cx);
     }
 }
 
@@ -47,7 +62,9 @@ impl gpui::Render for Settings {
         let shell = self.composition.borrow();
         let pane = self.navigation.selected();
         let settings = shell.frontend.settings();
+        let updates = cx.global::<updater::Updates>();
         let details = settings_feature_ui::page(
+            pane,
             p,
             shell.settings_read_error.as_deref(),
             shell.frontend.settings_error(),
@@ -64,23 +81,22 @@ impl gpui::Render for Settings {
                     p,
                     apply(&self.composition),
                 ))
-                .child(updater::settings_panel(cx.global::<updater::Updates>(), p)),
-            Pane::Account => details.child(
-                group("Account", p).children(
-                    auth_panel(
-                        shell.frontend.backend_status(),
-                        shell.account.as_deref(),
-                        p,
-                        true,
-                        {
-                            let composition = self.composition.clone();
-                            move |action, cx| account::act(&composition, action, cx)
-                        },
-                        failure,
-                    )
-                    .map(|section| section.p_3()),
-                ),
-            ),
+                .child(updater::settings_panel(
+                    updates,
+                    settings.automatically_check_for_updates,
+                    p,
+                    &self.composition,
+                )),
+            Pane::Account => details.child(settings_account(
+                shell.frontend.backend_status(),
+                shell.account.as_deref(),
+                p,
+                {
+                    let composition = self.composition.clone();
+                    move |action, cx| account::act(&composition, action, cx)
+                },
+                failure,
+            )),
             Pane::Notifications => {
                 let view = cx.entity().downgrade();
                 details.child(NotificationPane(&self.notifications).render(
@@ -101,11 +117,14 @@ impl gpui::Render for Settings {
                 apply(&self.composition),
             )),
         };
-        let view = cx.entity().downgrade();
-        let layout = settings_feature_ui::layout(pane, details, p, move |pane, cx| {
-            view.update(cx, |settings, cx| settings.select_pane(pane, cx))
-                .ok();
-        });
+        let layout = settings_feature_ui::layout(
+            pane,
+            details,
+            p,
+            &self.sidebar,
+            updates.state.current(),
+            cx,
+        );
         root(layout, &self.focus, cx)
     }
 }

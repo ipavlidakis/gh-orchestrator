@@ -1,4 +1,7 @@
 mod grouped_lists;
+mod settings;
+
+pub use settings::account_action;
 
 use crate::{backend, clock::now_ms, dispatch, platform};
 use gh_platform_macos::fixture as native;
@@ -64,6 +67,7 @@ fn drive(composition: &crate::Composition, command: &str, cx: &mut App) {
     let synthetic = composition.borrow().synthetic;
     if synthetic
         && (grouped_lists::command(command.trim_end(), cx)
+            || settings::command(composition, command.trim_end(), cx)
             || crate::viewer::fixture::command(composition, command.trim_end(), cx))
     {
         return;

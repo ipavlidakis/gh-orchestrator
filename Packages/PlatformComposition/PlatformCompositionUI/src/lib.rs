@@ -244,7 +244,7 @@ fn show_settings(composition: &crate::Composition, cx: &mut App) {
     let open = cx.open_window(options, move |window, cx| {
         platform::observe_appearance(window);
         platform::watch(window, false);
-        cx.new(|cx| settings::Settings::new(cx.focus_handle(), window_composition))
+        cx.new(|cx| settings::Settings::new(cx, window_composition))
     });
     let composition = composition.clone();
     cx.spawn(async move |cx| {

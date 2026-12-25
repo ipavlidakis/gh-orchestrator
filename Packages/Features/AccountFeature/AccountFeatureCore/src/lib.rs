@@ -26,6 +26,7 @@ impl BackendStatus {
 }
 
 /// User intents from the shared account panel, executed by the host.
+#[derive(Clone)]
 pub enum AccountAction {
     SignIn,
     CancelSignIn,

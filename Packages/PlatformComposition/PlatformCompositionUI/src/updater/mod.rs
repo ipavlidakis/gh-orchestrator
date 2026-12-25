@@ -4,8 +4,8 @@ mod fixture;
 use crate::{clock::now_ms, dispatch as dispatch_event, platform};
 use gh_design_system::Palette;
 use gpui::{App, Global, Task};
-use platform_composition_core::frontend::Event;
 use platform_composition_core::updater::{Effect, Updater};
+use platform_composition_core::{frontend::Event, settings::SettingsChange};
 use std::cell::RefCell;
 use std::time::Duration;
 use updater_feature_macos as native;
@@ -149,7 +149,8 @@ pub fn has_update(cx: &App) -> bool {
 }
 
 pub fn open_settings(composition: &crate::Composition, cx: &mut App) {
-    if let Some(window) = composition.borrow().settings {
+    let window = composition.borrow().settings;
+    if let Some(window) = window {
         window
             .update(cx, |settings, _, cx| settings.show_general(cx))
             .ok();
@@ -157,12 +158,26 @@ pub fn open_settings(composition: &crate::Composition, cx: &mut App) {
     dispatch_event(composition, Event::OpenSettings, cx);
 }
 
-pub fn settings_panel(updates: &Updates, palette: Palette) -> gpui::Div {
+pub fn settings_panel(
+    updates: &Updates,
+    automatic: bool,
+    palette: Palette,
+    composition: &crate::Composition,
+) -> gpui::Div {
+    let composition = composition.clone();
     updater_feature_ui::settings_panel(
         &updates.state,
         &updates.build,
         now(),
         palette,
+        automatic,
+        move |on, cx| {
+            dispatch_event(
+                &composition,
+                Event::ChangeSettings(SettingsChange::AutomaticallyCheckForUpdates(on)),
+                cx,
+            );
+        },
         |action, cx| match action {
             Action::Check => check(cx),
             Action::Download => download(cx),

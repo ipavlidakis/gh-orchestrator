@@ -361,6 +361,17 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - fixture scope: Inactive synthetic Dashboard fixtures exercised wheel traversal, filter/reflow, stale and recovery, native menu selection and reopening, updater-to-Settings, quota, and the exact Actions URL. Run `other-6b8fa245fc6f3f5f` contains captures, state traces and assertions. The stock Swift codec oracle remains blocked in guarded SwiftPM.
 - remaining: Intake #222/#223 and #224/#225 at their independently reviewed heads. Retain #331 as separate draft cache work. Full Tuist/Xcode build and signed journeys, Intel native link and execution, foreground wheel/menu/keyboard behavior, native edge containment, compositor material, cross-app focus restore and deferred live VoiceOver remain open. No release closure is recorded here.
 
+
+### #226 Incremental Settings integration rehearsal
+
+- owner: `ipavlidakis`
+- status: `done` for the local #222 intake and synthetic verification. #226 closure remains open.
+- base: Independently reviewed Dashboard integration `828bbc5cafc5549e0424502e2b7c2dd781511b6f` (tree `0dc127b0d74d6e687d35431005549e46a8171ba2`).
+- review finding: Conversation and inline review comments use Foundation-localized relative dates through the macOS Viewer bridge again. Dashboard keeps the portable compact ages.
+- ancestry and ports: Ported the reviewed first-parent range `8541c33c1641c8e81edf3306a2ef29f8edda65bd..dea55aa94a2a7e736021985a46e2590d6da47ea1`. The source range carries Settings presentation and pane selection, its fixture evidence, and the Check Now accessibility fix. The integration keeps the #216 feature extraction and puts the Settings host, fixture actions and updater routing in PlatformCompositionUI. General, GitHub and update rendering stay in their extracted feature crates. One Settings window routes sidebar selection and updater-to-General through the same transition, which removes the Notifications toolbar through the native host.
+- verification: Offline locked metadata and the 626 source-bearing Cargo records matched the reviewed graph. Formatting, strict Clippy and workspace tests passed for default and all features (60 and 61 passed, with one ignored in each). Architecture and three guarded manifest lanes passed. The arm64 AppKit fixture linked the Rust entry and restored Viewer Swift ABI. Matched 820 × 621 light and dark captures cover General and GitHub, the host-zero account round trip, and the update offer. Synthetic Tab and Return exercised the Check for updates button, and native toolbar inspection confirmed that updater-to-General removed both Notifications controls. Dashboard fixtures repeated stale recovery, filter, quota and updater routing. See AgentArtifacts run `other-6b8fa245fc6f3f5f`, results `settings-222/evidence.md`. Original #222 evidence remains in run `other-fa7e1eef29e45dfc`.
+- remaining: Intake #223 only after exact-head clearance. #224/#225 remain separate surface work. #331 remains separate cache work. The Settings codec oracle remains blocked by the nested SwiftPM sandbox. Foreground short-work-area geometry, material, focus and native accessibility, live VoiceOver, signed Xcode execution and Intel verification remain open.
+
 ## Verification
 
 Each structure issue proves "no change":

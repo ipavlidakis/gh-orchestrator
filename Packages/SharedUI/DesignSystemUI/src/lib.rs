@@ -22,9 +22,9 @@ pub use native_controls::{
 pub use palette::*;
 
 pub use standard::{
-    ButtonStyle, Segment, SegmentSelection, SegmentSize, StatusTone, Step, badge, button, checkbox,
-    disclosure, icon_button, pop_up_button, progress_bar, segmented_control, status_chip,
-    stepper_arrows, toggle_switch,
+    ButtonStyle, Segment, SegmentSelection, SegmentSize, StatusTone, Step, badge, button,
+    button_with_accessible_name, checkbox, disclosure, icon_button, pop_up_button, progress_bar,
+    segmented_control, status_chip, stepper_arrows, toggle_switch,
 };
 pub use tokens::{radius, spacing, typography};
 pub use window_chrome::{Sidebar, Toolbar, WindowChrome};

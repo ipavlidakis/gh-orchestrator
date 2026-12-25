@@ -3,6 +3,10 @@ use account_feature_core::AccountAction;
 use gpui::App;
 
 pub fn act(composition: &crate::Composition, action: AccountAction, cx: &mut App) {
+    #[cfg(feature = "render-fixture")]
+    if crate::fixture::account_action(composition, &action, cx) {
+        return;
+    }
     match action {
         AccountAction::SignIn => backend::sign_in(composition, cx),
         AccountAction::CancelSignIn => backend::cancel_sign_in(composition, cx),
