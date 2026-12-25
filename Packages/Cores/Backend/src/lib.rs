@@ -3,6 +3,7 @@
 //! Frontend backend transport and codecs for the versioned app-local messages.
 
 pub mod dashboard;
+pub mod public_releases;
 pub mod settings;
 pub mod viewer;
 

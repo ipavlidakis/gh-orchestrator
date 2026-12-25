@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 #[derive(Default)]
-pub(super) struct NotificationFocus {
+pub struct NotificationFocus {
     handles: RefCell<HashMap<ElementId, FocusHandle>>,
     previous: RefCell<Option<FocusHandle>>,
     pub scroll: ScrollHandle,
@@ -36,7 +36,7 @@ impl NotificationFocus {
     }
 }
 
-pub(super) struct Controls<'a> {
+pub struct Controls<'a> {
     focus: &'a NotificationFocus,
     reveal: Option<FocusHandle>,
     cx: &'a App,

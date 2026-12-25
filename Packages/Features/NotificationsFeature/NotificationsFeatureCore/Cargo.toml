@@ -1,0 +1,10 @@
+[package]
+name = "notifications_feature_core"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+gh_settings = { path = "../../../Cores/Settings" }
+gh_backend = { path = "../../../Cores/Backend" }
+uuid = { version = "1", features = ["v4"] }

@@ -11,3 +11,4 @@ gh_settings = { path = "../../Packages/Cores/Settings" }
 dashboard_feature_core = { path = "../../Packages/Features/DashboardFeature/DashboardFeatureCore" }
 checks_feature_core = { path = "../../Packages/Features/ChecksFeature/ChecksFeatureCore" }
 account_feature_core = { path = "../../Packages/Features/AccountFeature/AccountFeatureCore" }
+updater_feature_core = { path = "../../Packages/Features/UpdaterFeature/UpdaterFeatureCore" }

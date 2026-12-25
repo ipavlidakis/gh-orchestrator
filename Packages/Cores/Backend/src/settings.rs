@@ -77,3 +77,92 @@ pub enum Catalog {
     Workflows(Vec<Workflow>),
     Jobs(Vec<String>),
 }
+
+/// Encodes the notification scheduler snapshot for the signed dashboard route.
+pub fn configure_notifications(
+    id: uuid::Uuid,
+    scope: uuid::Uuid,
+    retired: &[(String, gh_settings::NotificationTrigger)],
+    settings: &gh_settings::Settings,
+    dashboard: uuid::Uuid,
+    category: &str,
+) -> Value {
+    let retired: Vec<_> = retired
+        .iter()
+        .map(|(repo, trigger)| json!({"repositoryID": repo, "trigger": trigger.as_str()}))
+        .collect();
+    let repositories: Vec<_> = settings
+        .repositories
+        .iter()
+        .map(|repo| json!({"owner": repo.owner(), "name": repo.name()}))
+        .collect();
+    let rules: Vec<_> = settings.notification_rules.iter().map(|rule| {
+            let triggers: Vec<_> = rule.triggers.iter().map(|trigger| trigger.as_str()).collect();
+            json!({
+                "repositoryID": rule.repository_id, "enabled": rule.enabled, "enabledTriggers": triggers,
+                "workflowNameFilters": rule.workflows, "workflowJobNameFiltersByWorkflowName": rule.jobs_by_workflow
+            })
+        }).collect();
+    json!({"configure": {"_0": {
+        "id": id, "dashboardScope": dashboard, "notificationScope": scope,
+        "retiredNotificationScopes": retired, "configuration": {
+            "category": category, "repositories": repositories, "notifications": rules,
+            "pageSize": settings.query_limits.search, "interval": settings.polling_seconds
+        }
+    }}})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gh_settings::{
+        NotificationRule, NotificationTrigger, Repository, SettingsChange, SettingsDocument,
+    };
+    use uuid::Uuid;
+
+    #[test]
+    fn notification_snapshot_preserves_the_signed_dashboard_payload() {
+        let mut document = SettingsDocument::new();
+        let repository = Repository::parse("fixture/project").unwrap();
+        document.apply(SettingsChange::Repositories(vec![repository.clone()]));
+        let edit = NotificationRule::edit(document.settings(), &repository, |rule| {
+            rule.enabled = true;
+            rule.triggers = [NotificationTrigger::WorkflowJobCompleted].into();
+            rule.workflows = vec!["CI".into()];
+            rule.jobs_by_workflow
+                .insert("CI".into(), vec!["Build".into()]);
+        })
+        .unwrap();
+        document.apply(edit);
+        let id = Uuid::from_u128(1);
+        let scope = Uuid::from_u128(2);
+        let dashboard = Uuid::from_u128(3);
+        let settings = document.settings();
+
+        assert_eq!(
+            configure_notifications(
+                id,
+                scope,
+                &[(repository.id(), NotificationTrigger::Approval)],
+                settings,
+                dashboard,
+                "authored",
+            ),
+            json!({"configure": {"_0": {
+                "id": id, "dashboardScope": dashboard, "notificationScope": scope,
+                "retiredNotificationScopes": [{"repositoryID": "fixture/project", "trigger": "approval"}],
+                "configuration": {
+                    "category": "authored",
+                    "repositories": [{"owner": "fixture", "name": "project"}],
+                    "notifications": [{
+                        "repositoryID": "fixture/project", "enabled": true,
+                        "enabledTriggers": ["workflowJobCompleted"],
+                        "workflowNameFilters": ["ci"],
+                        "workflowJobNameFiltersByWorkflowName": {"ci": ["build"]}
+                    }],
+                    "pageSize": settings.query_limits.search, "interval": settings.polling_seconds
+                }
+            }}})
+        );
+    }
+}

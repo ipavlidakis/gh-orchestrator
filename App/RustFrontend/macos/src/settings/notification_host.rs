@@ -5,10 +5,9 @@ use gpui::{App, Context, Window};
 
 impl Settings {
     pub(super) fn select_pane(&mut self, pane: Pane, cx: &mut Context<Self>) {
-        if self.pane != pane {
+        if self.navigation.select(pane) {
             self.notification_focus.reset();
         }
-        self.pane = pane;
         let handle = cx.global::<Shell>().settings;
         cx.defer(move |cx| {
             if let Some(window) = handle {
@@ -26,12 +25,13 @@ impl Settings {
     fn update_notification_toolbar(&self, window: &Window) {
         native_notifications::toolbar(
             window,
-            (self.pane == Pane::Notifications).then(|| self.notifications.search_text()),
+            (self.navigation.selected() == Pane::Notifications)
+                .then(|| self.notifications.search_text()),
         );
     }
 
     fn load_selected_notifications(&mut self, cx: &mut Context<Self>) {
-        if self.pane != Pane::Notifications {
+        if self.navigation.selected() != Pane::Notifications {
             return;
         }
         let settings = cx.global::<Shell>().frontend.settings();
@@ -110,30 +110,19 @@ impl Settings {
     }
 }
 
-pub fn notification_event(event: i32, value: &str, cx: &mut App) {
-    use notifications::{Permission, Query};
+pub fn notification_event(event: notifications_feature_macos::Event<'_>, cx: &mut App) {
+    use notifications_feature_macos::Event as NativeEvent;
     match event {
-        0 => {
-            cx.global_mut::<Shell>().notification_permission = match value {
-                "needed" => Permission::Needed,
-                "denied" => Permission::Denied,
-                "allowed" => Permission::Allowed,
-                "quiet" => Permission::Quiet,
-                "session" => Permission::Session,
-                _ => Permission::Unknown,
-            };
+        NativeEvent::Permission(permission) => {
+            cx.global_mut::<Shell>().notification_permission = permission;
         }
-        2 => {
-            cx.global_mut::<Shell>().notification_permission = Permission::Failed(value.to_owned())
-        }
-        3 | 4 => {
+        NativeEvent::Search(_) | NativeEvent::Browse => {
             if let Some(handle) = cx.global::<Shell>().settings {
                 handle
                     .update(cx, |settings, _, cx| {
-                        let query = if event == 3 {
-                            settings.notifications.search(value)
-                        } else {
-                            Some(Query::Repositories)
+                        let query = match event {
+                            NativeEvent::Search(value) => settings.notifications.search(value),
+                            _ => Some(notifications::Query::Repositories),
                         };
                         if let Some(query) = query {
                             settings.load_notification_catalog(query, cx);
@@ -143,7 +132,7 @@ pub fn notification_event(event: i32, value: &str, cx: &mut App) {
                     .ok();
             }
         }
-        5 => {
+        NativeEvent::Remove(value) => {
             if let Some(handle) = cx.global::<Shell>().settings {
                 handle
                     .update(cx, |settings, _, cx| {
@@ -165,7 +154,7 @@ pub fn notification_event(event: i32, value: &str, cx: &mut App) {
                     .ok();
             }
         }
-        _ => return,
+        NativeEvent::Clicked(_) => return,
     }
     cx.refresh_windows();
 }

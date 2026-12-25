@@ -255,6 +255,15 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - verification: Under the Storage guard, the native synthetic fixture produced byte-identical light and dark captures of the collapsed Dashboard, expanded Checks, Dashboard refresh error and Settings Account panel. The fixture dispatched the exact Actions attempt URL, dismissed Dashboard with Escape and opened Settings with Command-comma. The keyboard sequence sent Tab and Shift-Tab. Individual focus stops and focus return to the prior window remain unverified.
 - notes: The synthetic fixture links the real macOS platform and viewer adapters with fixture stubs. The earlier Storage-guarded Tuist/Xcode path failed in the nested SwiftPM sandbox. Required `tuist generate` and `./script/build_and_run.sh --verify` remain pending. Signed integration remains open, and live VoiceOver is deferred. The local candidate requires #322 on main. When combining with #325, wire the Pull Request viewer's injected check presenters to `checks_feature_ui`. Coordinate overlapping workspace manifests, lockfile, architecture allowlist and shared plan with the other feature extractions.
 
+### #214 Settings, Notifications and Updater features
+
+- owner: `ipavlidakis`
+- status: `done`
+- steps: #252, #253, #254 and #255.
+- base: `2ca9686751011c79ec20d0b2cc9d7fd71fdfef19` (#322).
+- verification: Locked default and all-feature workspace tests and Clippy, Swift settings codec oracle, formatting, architecture and direct Tuist manifest checks passed. Matched light and dark synthetic Settings frames and persisted notification rules, including after relaunch. The fixture exercised notification permission refresh, injected delivery, updater check and simulated download. Keyboard navigation matched.
+- notes: Signed XPC and full Tuist generation remain pending under the Storage write guard. Live VoiceOver is deferred. Integrate after #322. For #213, connect AccountFeatureUI inside the existing Settings Account arm and keep the shared pane layout, focus and selection dispatch.
+
 ## Verification
 
 Each structure issue proves "no change":

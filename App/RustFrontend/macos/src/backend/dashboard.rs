@@ -26,11 +26,12 @@ pub fn reconfigure_notifications(cx: &mut App) {
         return;
     };
     let scope = feed.portable;
-    feed.configuration = Some(shell.backend.notifications.configuration(
-        shell.frontend.settings(),
-        feed.dashboard_id,
-        category_tag(scope.category),
-    ));
+    feed.configuration = Some(
+        shell
+            .backend
+            .notifications
+            .configuration(shell.frontend.settings()),
+    );
     if matches!(shell.frontend.backend_status(), BackendStatus::Ready(_)) {
         resume_dashboard(scope, cx);
     }
@@ -38,17 +39,15 @@ pub fn reconfigure_notifications(cx: &mut App) {
 
 pub fn watch(scope: DashboardScope, _search_limit: u8, _polling_seconds: u16, cx: &mut App) {
     let shell = cx.global_mut::<Shell>();
-    let category = category_tag(scope.category);
     let Some(native) = shell.backend.open(Scope::Dashboard(scope.category)) else {
         end(scope, BackendFailure::Unavailable, cx);
         return;
     };
     let dashboard_id = Uuid::new_v4();
-    let configuration = shell.backend.notifications.configuration(
-        shell.frontend.settings(),
-        dashboard_id,
-        category,
-    );
+    let configuration = shell
+        .backend
+        .notifications
+        .configuration(shell.frontend.settings());
     shell.backend.dashboard = Some(Feed {
         portable: scope,
         native,
@@ -78,7 +77,14 @@ pub(super) fn resume_dashboard(scope: DashboardScope, cx: &mut App) {
     let accepted = backend.submit(
         ScopeId::ROOT,
         Some(scope.authority),
-        configuration.request.clone(),
+        gh_backend::settings::configure_notifications(
+            configuration.id,
+            configuration.scope,
+            &configuration.retired,
+            &configuration.settings,
+            feed.dashboard_id,
+            category_tag(scope.category),
+        ),
         move |_, reply, cx| configured(scope, &configuration, reply, cx),
     );
     if accepted.is_some() {
@@ -110,7 +116,7 @@ fn configured(
         && feed
             .configuration
             .as_ref()
-            .is_some_and(|pending| pending.request == configuration.request);
+            .is_some_and(|pending| pending.id == configuration.id);
     match reply {
         Message::Success(_) => {
             let activate = backend.notifications.acknowledge(configuration);

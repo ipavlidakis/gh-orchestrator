@@ -7,4 +7,4 @@ pub use gh_presentation as viewer;
 pub use gh_settings as settings;
 
 pub mod frontend;
-pub mod updater;
+pub use updater_feature_core as updater;
