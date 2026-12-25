@@ -1,7 +1,7 @@
 use super::notification_focus::Controls;
-use gh_design_system::{Palette, group, label, setting_row, toggled};
 pub use gh_backend::settings::Query;
 use gh_backend::settings::{Catalog, Workflow};
+use gh_design_system::{Palette, group, label, setting_row, toggled};
 use gh_rust_frontend::settings::{
     NotificationRule, NotificationTrigger, Repository, Settings, SettingsChange,
 };
