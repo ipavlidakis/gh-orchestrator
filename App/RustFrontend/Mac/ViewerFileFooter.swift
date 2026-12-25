@@ -47,16 +47,15 @@ final class ViewerFileFooter: NSView, NSMenuDelegate {
         search.frame = NSRect(x: 46, y: center - 12, width: max(0, bounds.width - 56), height: 24)
     }
 
-    func apply(_ value: Controls) {
-        guard value != controls else { return }
-        if value.query != controls?.query {
-            searchBinding.setValue(value.query)
-        }
+    func apply(_ value: Controls) -> Bool {
+        guard value != controls else { return false }
+        let replacedQuery = value.query != controls?.query && searchBinding.setValue(value.query)
         controls = value
         let allSelected = value.selected.isEmpty
         let symbol = allSelected ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill"
         filter.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         filter.setAccessibilityValue(allSelected ? "All extensions" : "\(value.selected.count) extensions selected")
+        return replacedQuery
     }
 
     func owns(_ responder: NSResponder?) -> Bool {

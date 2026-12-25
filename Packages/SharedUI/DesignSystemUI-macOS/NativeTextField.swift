@@ -45,8 +45,9 @@ final class DesignTextBinding: NSObject, NSSearchFieldDelegate {
 
     deinit { dispose?() }
 
-    func setValue(_ value: String) {
-        guard value != lastValue else { return }
+    @discardableResult
+    func setValue(_ value: String) -> Bool {
+        guard value != lastValue else { return false }
         revision += 1
         replacing = true
         defer { replacing = false }
@@ -62,6 +63,7 @@ final class DesignTextBinding: NSObject, NSSearchFieldDelegate {
         } else {
             field.stringValue = value
         }
+        return true
     }
 
     func owns(_ responder: NSResponder?) -> Bool {

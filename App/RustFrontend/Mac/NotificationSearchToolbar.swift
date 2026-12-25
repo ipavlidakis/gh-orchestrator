@@ -4,10 +4,11 @@ import AppKit
 private final class NotificationSearchItem: NSSearchToolbarItem {
     private(set) lazy var binding = DesignTextBinding(
         search: true, hostedField: searchField, label: label, placeholder: label, value: initialQuery
-    ) { query in
-        Task { @MainActor in FrontendNotifications.current?.send(3, query) }
+    ) { [weak self] query in
+        self?.edited?(query)
     }
     var initialQuery = ""
+    var edited: ((String) -> Void)?
 }
 
 /// The notification pane supplies the search and refresh actions. AppKit supplies search focus and toolbar placement.
@@ -21,7 +22,9 @@ private final class NotificationSearchToolbar: NSObject, NSToolbarDelegate {
     private var previous: NSToolbar?
     private var previousStyle: NSWindow.ToolbarStyle = .automatic
     private let toolbar = NSToolbar(identifier: "NotificationSettings")
-    private var initialQuery = ""
+    private var currentQuery = ""
+    private var paneRevision: UInt64 = 0
+    private var acceptingEdits = false
     private var liveSearchItem: NotificationSearchItem? {
         toolbar.items.compactMap { $0 as? NotificationSearchItem }.first
     }
@@ -36,7 +39,8 @@ private final class NotificationSearchToolbar: NSObject, NSToolbarDelegate {
     func show(in window: NSWindow, query: String) {
         guard self.window !== window else { return }
         hide()
-        initialQuery = query
+        currentQuery = query
+        acceptingEdits = true
         self.window = window
         previous = window.toolbar
         previousStyle = window.toolbarStyle
@@ -47,7 +51,13 @@ private final class NotificationSearchToolbar: NSObject, NSToolbarDelegate {
         liveSearchItem?.binding.setValue(query)
     }
 
+    func invalidateEdits() {
+        acceptingEdits = false
+        paneRevision &+= 1
+    }
+
     func hide() {
+        invalidateEdits()
         if let window, window.toolbar === toolbar {
             if liveSearchItem?.binding.owns(window.firstResponder) == true {
                 window.makeFirstResponder(window.contentView)
@@ -77,7 +87,11 @@ private final class NotificationSearchToolbar: NSObject, NSToolbarDelegate {
         case Self.searchID:
             let item = NotificationSearchItem(itemIdentifier: identifier)
             item.label = "Search repositories"
-            item.initialQuery = initialQuery
+            item.initialQuery = currentQuery
+            item.edited = { [weak self, weak item] query in
+                guard let self, let item else { return }
+                self.queueEdit(query, from: item)
+            }
             _ = item.binding
             return item
         case Self.refreshID:
@@ -93,6 +107,21 @@ private final class NotificationSearchToolbar: NSObject, NSToolbarDelegate {
         }
     }
 
+    private func queueEdit(_ query: String, from item: NotificationSearchItem) {
+        guard acceptsEdits(from: item), let receiver = FrontendNotifications.current else { return }
+        currentQuery = query
+        let revision = paneRevision
+        DispatchQueue.main.async { [weak self, weak item, weak receiver] in
+            guard let self, let item, let receiver, self.paneRevision == revision,
+                  self.acceptsEdits(from: item), FrontendNotifications.current === receiver else { return }
+            receiver.send(3, query)
+        }
+    }
+
+    private func acceptsEdits(from item: NotificationSearchItem) -> Bool {
+        acceptingEdits && window?.toolbar === toolbar && liveSearchItem === item
+    }
+
     @objc private func refreshRepositories() {
         Task { FrontendNotifications.current?.send(4, "") }
     }
@@ -103,6 +132,7 @@ private final class NotificationSearchToolbar: NSObject, NSToolbarDelegate {
 func ghMacOSNotificationsToolbar(_ view: UnsafeMutableRawPointer, _ query: UnsafePointer<CChar>?) {
     let view = Unmanaged<NSView>.fromOpaque(view).takeUnretainedValue()
     let search = query.map { String(cString: $0) }
+    if search == nil { NotificationSearchToolbar.shared.invalidateEdits() }
     // AppKit resizes the content view when the toolbar changes. Allow GPUI to receive
     // that resize after its current window update has finished.
     DispatchQueue.main.async { [weak view] in
