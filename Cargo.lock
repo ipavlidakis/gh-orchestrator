@@ -1607,6 +1607,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "gh_backend"
+version = "0.1.0"
+dependencies = [
+ "gh_models",
+ "gh_settings",
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
+name = "gh_backend_macos"
+version = "0.1.0"
+dependencies = [
+ "gh_backend",
+ "gh_models",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
 name = "gh_design_system"
 version = "0.1.0"
 dependencies = [
@@ -1617,12 +1638,15 @@ dependencies = [
 name = "gh_macos_frontend"
 version = "0.1.0"
 dependencies = [
+ "gh_backend",
+ "gh_backend_macos",
  "gh_design_system",
+ "gh_platform",
+ "gh_platform_macos",
  "gh_rust_frontend",
  "gpui",
  "gpui_platform",
  "image",
- "raw-window-handle",
  "serde",
  "serde_json",
  "uuid",
@@ -1633,6 +1657,19 @@ name = "gh_models"
 version = "0.1.0"
 dependencies = [
  "gh_settings",
+]
+
+[[package]]
+name = "gh_platform"
+version = "0.1.0"
+
+[[package]]
+name = "gh_platform_macos"
+version = "0.1.0"
+dependencies = [
+ "gh_platform",
+ "raw-window-handle",
+ "uuid",
 ]
 
 [[package]]

@@ -1,4 +1,5 @@
 use crate::{Shell, backend, clock::now_ms, dispatch, platform};
+use gh_platform_macos::fixture as native;
 use gh_rust_frontend::checks::CheckStatus;
 use gh_rust_frontend::{
     dashboard::{
@@ -13,17 +14,6 @@ use gpui::{App, Window};
 use std::io::{self, BufRead};
 use std::path::PathBuf;
 use std::time::Duration;
-
-unsafe extern "C" {
-    fn gh_macos_fixture_status();
-    fn gh_macos_notifications_fixture_probe();
-    fn gh_macos_notifications_fixture_permission(allowed: bool);
-    fn gh_macos_fixture_key(key: u16, modifiers: u32);
-    fn gh_macos_fixture_click(dashboard: bool, x: f64, y: f64);
-    fn gh_macos_fixture_focus();
-    fn gh_macos_fixture_order_out(view: *mut std::ffi::c_void);
-    fn gh_macos_fixture_control(operation: i32);
-}
 
 pub fn start(cx: &mut App) {
     cx.global_mut::<Shell>().account = Some("fixture-maintainer".into());
@@ -66,27 +56,25 @@ fn drive(command: &str, cx: &mut App) {
     if let ["click", role @ ("dashboard" | "settings"), x, y] = fields.as_slice()
         && let (Ok(x), Ok(y)) = (x.parse::<f64>(), y.parse::<f64>())
     {
-        unsafe { gh_macos_fixture_click(*role == "dashboard", x, y) };
+        native::click(*role == "dashboard", x, y);
         return;
     }
     match command.trim() {
-        "status" => unsafe { gh_macos_fixture_status() },
+        "status" => native::status(),
         "notifications-pane" => crate::settings::fixture_select(cx),
-        "notification-probe" => unsafe { gh_macos_notifications_fixture_probe() },
-        "notification-denied" => unsafe { gh_macos_notifications_fixture_permission(false) },
-        "notification-allowed" => unsafe { gh_macos_notifications_fixture_permission(true) },
-        "settings-shortcut" => unsafe { gh_macos_fixture_key(43, 1) },
-        "tab" => unsafe { gh_macos_fixture_key(48, 0) },
-        "back-tab" => unsafe { gh_macos_fixture_key(48, 2) },
-        "enter" => unsafe { gh_macos_fixture_key(36, 0) },
-        "escape" => unsafe { gh_macos_fixture_key(53, 0) },
-        "focus" => unsafe { gh_macos_fixture_focus() },
+        "notification-probe" => native::notification_probe(),
+        "notification-denied" => native::notification_permission(false),
+        "notification-allowed" => native::notification_permission(true),
+        "settings-shortcut" => native::key(43, 1),
+        "tab" => native::key(48, 0),
+        "back-tab" => native::key(48, 2),
+        "enter" => native::key(36, 0),
+        "escape" => native::key(53, 0),
+        "focus" => native::focus(),
         "order-out" => {
             if let Some(window) = cx.global::<Shell>().settings {
                 window
-                    .update(cx, |_, window, _| unsafe {
-                        gh_macos_fixture_order_out(platform::view(window))
-                    })
+                    .update(cx, |_, window, _| native::order_out(window))
                     .ok();
             }
         }
@@ -113,9 +101,9 @@ fn drive(command: &str, cx: &mut App) {
         "sign-in" => backend::sign_in(cx),
         "cancel-sign-in" => backend::cancel_sign_in(cx),
         "report" => report(cx),
-        "audit" => unsafe { gh_macos_fixture_control(1) },
-        "disconnect" => unsafe { gh_macos_fixture_control(2) },
-        "replace-helper" => unsafe { gh_macos_fixture_control(3) },
+        "audit" => native::control(1),
+        "disconnect" => native::control(2),
+        "replace-helper" => native::control(3),
         "checks" => {
             if let Some(address) = cx
                 .global::<Shell>()
@@ -143,6 +131,10 @@ fn drive(command: &str, cx: &mut App) {
                 dispatch(Event::OpenGitHub(url), cx);
             }
         }
+        "open-viewer" => dispatch(
+            Event::NotificationClicked("https://github.com/fixture/project/pull/1/files".into()),
+            cx,
+        ),
         "capture" => capture(cx),
         "quit" => cx.quit(),
         _ => {}

@@ -1,9 +1,9 @@
-use gh_rust_frontend::dashboard::PullRequestAddress;
+use gh_models::dashboard::PullRequestAddress;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-pub(super) fn address(address: &PullRequestAddress) -> Value {
+pub fn address(address: &PullRequestAddress) -> Value {
     json!({
         "owner": address.repository.owner(),
         "repository": address.repository.name(),
@@ -11,7 +11,7 @@ pub(super) fn address(address: &PullRequestAddress) -> Value {
     })
 }
 
-pub(super) fn request(address: &PullRequestAddress, tag: &str, fields: Value) -> Value {
+pub fn request(address: &PullRequestAddress, tag: &str, fields: Value) -> Value {
     json!({"read":{"_0":{"viewer":{"_0":{
         "address": self::address(address),
         "operation": {tag: fields}
@@ -20,28 +20,28 @@ pub(super) fn request(address: &PullRequestAddress, tag: &str, fields: Value) ->
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Page<T> {
+pub struct Page<T> {
     pub nodes: Vec<T>,
     pub page_info: PageInfo,
 }
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct PageInfo {
+pub struct PageInfo {
     pub has_next_page: bool,
     pub end_cursor: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Actor {
+pub struct Actor {
     pub login: String,
     pub url: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Summary {
+pub struct Summary {
     pub id: Option<String>,
     pub title: String,
     pub body: String,
@@ -68,13 +68,13 @@ pub(super) struct Summary {
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ReviewRequest {
+pub struct ReviewRequest {
     pub id: String,
     pub requested_reviewer: Option<RequestedReviewer>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
-pub(super) struct RequestedReviewer {
+pub struct RequestedReviewer {
     pub login: Option<String>,
     #[serde(rename = "__typename")]
     pub kind: Option<String>,
@@ -82,7 +82,7 @@ pub(super) struct RequestedReviewer {
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ReviewRepository {
+pub struct ReviewRepository {
     pub viewer_permission: Option<String>,
 }
 
@@ -98,7 +98,7 @@ impl Summary {
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Activity {
+pub struct Activity {
     pub id: String,
     pub kind: String,
     pub body: String,
@@ -112,7 +112,7 @@ pub(super) struct Activity {
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Comment {
+pub struct Comment {
     pub id: String,
     pub body: String,
     #[serde(rename = "bodyHTML")]
@@ -124,13 +124,13 @@ pub(super) struct Comment {
 }
 
 #[derive(Clone, Debug, Deserialize)]
-pub(super) struct Review {
+pub struct Review {
     pub id: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Thread {
+pub struct Thread {
     pub id: String,
     pub path: String,
     pub line: Option<u32>,
@@ -150,7 +150,7 @@ pub(super) struct Thread {
 /// head together; #187 can attach the Actions presenter to this same slot.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ChecksPage {
+pub struct ChecksPage {
     pub head_ref_oid: Option<String>,
     pub rollup_state: Option<String>,
     pub checks: Page<Check>,
@@ -159,7 +159,7 @@ pub(super) struct ChecksPage {
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Check {
+pub struct Check {
     pub id: Option<String>,
     pub name: String,
     pub status: String,
@@ -169,17 +169,17 @@ pub(super) struct Check {
 }
 
 #[derive(Clone, Debug, Deserialize)]
-pub(super) struct CheckSuite {
+pub struct CheckSuite {
     pub app: Option<CheckApp>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
-pub(super) struct CheckApp {
+pub struct CheckApp {
     pub slug: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
-pub(super) struct Address {
+pub struct Address {
     pub owner: String,
     pub repository: String,
     pub number: u64,
@@ -187,7 +187,7 @@ pub(super) struct Address {
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ActionsReference {
+pub struct ActionsReference {
     pub incarnation: Uuid,
     pub generation: Generation,
     pub scope: CheckScope,
@@ -198,7 +198,7 @@ pub(super) struct ActionsReference {
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
-pub(super) struct Generation {
+pub struct Generation {
     pub account: Uuid,
     pub configuration: Uuid,
     pub epoch: u64,
@@ -206,19 +206,19 @@ pub(super) struct Generation {
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) enum CheckScope {
+pub enum CheckScope {
     PullRequest(PullRequestScope),
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
-pub(super) struct PullRequestScope {
+pub struct PullRequestScope {
     #[serde(rename = "_0")]
     pub address: Address,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Revision {
+pub struct Revision {
     pub id: String,
     pub base_ref_oid: String,
     pub head_ref_oid: String,
@@ -226,7 +226,7 @@ pub(super) struct Revision {
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Catalog {
+pub struct Catalog {
     #[serde(flatten)]
     pub revision: Revision,
     pub changed_files: usize,
@@ -235,7 +235,7 @@ pub(super) struct Catalog {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct File {
+pub struct File {
     pub path: String,
     pub additions: u32,
     pub deletions: u32,
@@ -244,7 +244,7 @@ pub(super) struct File {
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
-pub(super) struct PatchPage {
+pub struct PatchPage {
     pub id: Uuid,
     pub number: usize,
     pub revision: Revision,
@@ -252,14 +252,14 @@ pub(super) struct PatchPage {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct PatchChunk {
+pub struct PatchChunk {
     pub page: PatchPage,
     pub bytes: String,
     pub next_offset: Option<usize>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub(super) struct Patch {
+pub struct Patch {
     pub filename: String,
     pub previous_filename: Option<String>,
     pub sha: String,
@@ -267,7 +267,7 @@ pub(super) struct Patch {
     pub unavailable: Option<String>,
 }
 
-pub(super) fn patch_bytes(encoded: &str) -> Option<Vec<u8>> {
+pub fn patch_bytes(encoded: &str) -> Option<Vec<u8>> {
     const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     if encoded.is_empty()
         || encoded.len() > 65_536usize.div_ceil(3) * 4
@@ -294,4 +294,115 @@ pub(super) fn patch_bytes(encoded: &str) -> Option<Vec<u8>> {
         decoded.extend_from_slice(&word.to_be_bytes()[1..4 - padded]);
     }
     (decoded.len() <= 65_536).then_some(decoded)
+}
+
+pub enum WriteFailure {
+    Uncertain,
+    InvalidReceipt,
+    Rejected { message: String, stale_diff: bool },
+}
+
+pub fn write_failure(value: Option<&Value>, id: Uuid) -> WriteFailure {
+    let Some(backend) = value.and_then(|failure| failure.pointer("/backend/_0")) else {
+        return WriteFailure::Uncertain;
+    };
+    if let Some(command) = backend.pointer("/uncertain/command") {
+        let receipt = command.as_str().and_then(|uuid| Uuid::parse_str(uuid).ok());
+        return if receipt == Some(id) {
+            WriteFailure::Uncertain
+        } else {
+            WriteFailure::InvalidReceipt
+        };
+    }
+    let viewer = backend.pointer("/viewer/_0").unwrap_or(&Value::Null);
+    let (message, stale_diff) = if viewer.get("diffRevisionChanged").is_some()
+        || viewer.pointer("/reviewRejected/_0/staleRevision").is_some()
+    {
+        (
+            "The base or head commit changed on GitHub. Review the current diff.",
+            true,
+        )
+    } else if backend.get("signedOut").is_some() {
+        ("Sign in to GitHub and reopen this pull request.", false)
+    } else if backend.get("denied").is_some() || viewer.get("actionRejected").is_some() {
+        (
+            "GitHub denied this change. Check your permissions and refresh the pull request.",
+            false,
+        )
+    } else if backend.get("expiredReference").is_some()
+        || backend.get("staleReference").is_some()
+        || backend.get("staleGeneration").is_some()
+    {
+        (
+            "This pull request changed. Refresh it before trying again.",
+            false,
+        )
+    } else if backend.get("throttled").is_some() || viewer.pointer("/gitHub/_0/throttled").is_some()
+    {
+        (
+            "GitHub is limiting requests. Wait before trying again.",
+            false,
+        )
+    } else if viewer.get("reviewRejected").is_some()
+        || viewer.get("gitHub").is_some()
+        || backend.get("invalidMessage").is_some()
+        || backend.get("capacityExceeded").is_some()
+    {
+        (
+            "GitHub rejected the change. Refresh the pull request and try again.",
+            false,
+        )
+    } else {
+        return WriteFailure::Uncertain;
+    };
+    WriteFailure::Rejected {
+        message: message.into(),
+        stale_diff,
+    }
+}
+
+#[cfg(test)]
+mod viewer_write_tests {
+    use super::*;
+
+    #[test]
+    fn typed_uncertainty_is_fenced_to_the_original_command() {
+        let id = Uuid::new_v4();
+        let failure = json!({"backend":{"_0":{"uncertain":{"command":id}}}});
+        assert!(matches!(
+            write_failure(Some(&failure), id),
+            WriteFailure::Uncertain
+        ));
+        assert!(matches!(
+            write_failure(Some(&failure), Uuid::new_v4()),
+            WriteFailure::InvalidReceipt
+        ));
+        assert!(matches!(write_failure(None, id), WriteFailure::Uncertain));
+    }
+
+    #[test]
+    fn stale_diff_rejection_requests_revalidation_and_keeps_the_draft() {
+        let id = Uuid::new_v4();
+        for failure in [
+            json!({"diffRevisionChanged":{}}),
+            json!({"reviewRejected":{"_0":{"staleRevision":{}}}}),
+        ] {
+            let response = json!({"backend":{"_0":{"viewer":{"_0":failure}}}});
+            assert!(matches!(
+                write_failure(Some(&response), id),
+                WriteFailure::Rejected {
+                    stale_diff: true,
+                    ..
+                }
+            ));
+        }
+        let denied = json!({"backend":{"_0":{"denied":{}}}});
+        assert!(matches!(
+            write_failure(Some(&denied), id),
+            WriteFailure::Rejected {
+                stale_diff: false,
+                ..
+            }
+        ));
+    }
 }

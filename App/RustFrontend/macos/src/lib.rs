@@ -1,4 +1,5 @@
 #![cfg(target_os = "macos")]
+#![forbid(unsafe_code)]
 
 mod backend;
 mod checks;
@@ -13,7 +14,7 @@ mod settings;
 mod storage;
 mod updater;
 mod viewer;
-mod wire;
+use gh_backend::dashboard as wire;
 
 use gh_design_system::{BackTab, Press, Tab};
 use gh_rust_frontend::frontend::{Effect, Event, Frontend};
@@ -21,8 +22,8 @@ use gpui::{
     App, AppContext, Bounds, Global, KeyBinding, TitlebarOptions, WindowBackgroundAppearance,
     WindowBounds, WindowHandle, WindowKind, WindowOptions, px, size,
 };
-use std::ffi::{CStr, c_char};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 const DASHBOARD_WIDTH: f32 = 440.;
 const DASHBOARD_LIMIT: f32 = 620.;
@@ -35,6 +36,7 @@ struct Shell {
     account: Option<String>,
     diagnostics: Vec<wire::Diagnostic>,
     settings_path: PathBuf,
+    settings_storage: Arc<dyn gh_platform::Storage>,
     settings_read_error: Option<String>,
     dashboard: Option<WindowHandle<dashboard::Dashboard>>,
     settings: Option<WindowHandle<settings::Settings>>,
@@ -55,24 +57,23 @@ impl Shell {
     }
 }
 
-/// Runs the app's single GPUI/AppKit loop on the main thread. The settings path
-/// is borrowed only for this call and copied before GPUI takes control.
-///
-/// # Safety
-/// The caller must pass a valid NUL-terminated path on the macOS main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn gh_macos_frontend_run(host: u64, configured: bool, path: *const c_char) {
-    let path = unsafe { CStr::from_ptr(path) };
-    let path = PathBuf::from(path.to_string_lossy().as_ref());
+gh_platform_macos::export_frontend_entry!(run);
+
+fn run(host: u64, configured: bool, path: PathBuf) {
     gh_design_system::set_icon_source(&platform::Symbols);
     gpui_platform::application().run(move |cx| {
-        let (document, settings_read_error) = storage::load(&path);
+        let settings_storage = Arc::new(gh_platform_macos::FileStorage);
+        let (document, settings_read_error) = storage::load(settings_storage.as_ref(), &path);
         cx.set_global(Shell {
             frontend: Frontend::new(document),
-            backend: backend::Backend::new(host, configured),
+            backend: backend::Backend::new(
+                Box::new(gh_backend_macos::MacBackend::new(host)),
+                configured,
+            ),
             account: None,
             diagnostics: Vec::new(),
             settings_path: path,
+            settings_storage,
             settings_read_error,
             dashboard: None,
             settings: None,
@@ -89,7 +90,7 @@ pub unsafe extern "C" fn gh_macos_frontend_run(host: u64, configured: bool, path
             KeyBinding::new("space", Press, None),
             KeyBinding::new("escape", Dismiss, None),
         ]);
-        platform::install(cx);
+        platform::install(cx, Box::new(gh_platform_macos::MacPlatform));
         viewer::install(cx);
         notifications::install();
         platform::set_dock(cx.global::<Shell>().frontend.dock_visible());

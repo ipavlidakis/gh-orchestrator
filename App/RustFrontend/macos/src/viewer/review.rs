@@ -1,4 +1,5 @@
 //! Review drafts and receipts belong to one viewer window and signed scope.
+pub(crate) use gh_backend::viewer::WriteFailure;
 
 use super::wire::{Activity, Comment, Revision, Thread};
 use serde::{Deserialize, Serialize};
@@ -287,12 +288,6 @@ impl Resolution {
             viewer_can_unresolve: thread.viewer_can_unresolve,
         }
     }
-}
-
-pub(crate) enum WriteFailure {
-    Uncertain,
-    InvalidReceipt,
-    Rejected { message: String, stale_diff: bool },
 }
 
 pub(super) enum Confirmed {

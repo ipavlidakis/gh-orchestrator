@@ -1,13 +1,12 @@
 use crate::{Shell, dispatch};
+use gh_platform::Storage;
 use gh_rust_frontend::{dashboard::RequestId, frontend::Event, settings::SettingsDocument};
 use gpui::App;
-use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
-use std::os::unix::fs::OpenOptionsExt;
+use std::io;
 use std::path::Path;
 
-pub fn load(path: &Path) -> (SettingsDocument, Option<String>) {
-    match fs::read(path) {
+pub fn load(storage: &dyn Storage, path: &Path) -> (SettingsDocument, Option<String>) {
+    match storage.read(path) {
         Ok(bytes) => match SettingsDocument::decode(&bytes) {
             Ok(document) => (document, None),
             Err(_) => (
@@ -42,8 +41,10 @@ pub fn save(id: RequestId, bytes: Vec<u8>, cx: &mut App) {
         return;
     }
     let path = shell.settings_path.clone();
+    let storage = shell.settings_storage.clone();
     let task = cx.background_executor().spawn(async move {
-        replace(&path, &bytes)
+        storage
+            .replace(&path, &bytes)
             .map_err(|_| "Could not save settings. Check access and retry.".into())
     });
     cx.spawn(async move |cx| {
@@ -51,26 +52,4 @@ pub fn save(id: RequestId, bytes: Vec<u8>, cx: &mut App) {
         cx.update(|cx| dispatch(Event::SettingsSaved { id, result }, cx));
     })
     .detach();
-}
-
-fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let Some(parent) = path.parent() else {
-        return Err(io::ErrorKind::InvalidInput.into());
-    };
-    fs::create_dir_all(parent)?;
-    let temporary = parent.join(format!(".settings-{}.tmp", uuid::Uuid::new_v4()));
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&temporary)?;
-    let result = (|| {
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        fs::rename(&temporary, path)
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(temporary);
-    }
-    result
 }

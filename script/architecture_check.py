@@ -7,6 +7,7 @@ Rule 7 (the Application crate has no view and no reducer) is a review rule. This
 """
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -26,6 +27,7 @@ SHARED_FEATURE_UI = {"ChecksFeatureUI", "AccountFeatureUI"}
 LONG_FILES = {}
 MAX_LINES = 500
 FORBID = "#![forbid(unsafe_code)]"
+NATIVE_CODE = re.compile(r'\bextern\s*"C(?:-unwind)?"|\bunsafe\s*(?:\{|fn\b|impl\b|trait\b)')
 
 
 def layer_of(directory):
@@ -56,6 +58,13 @@ def check(graph, members, files):
     files: directory -> {path: text}. Returns the list of violations."""
     errors = []
     for name, (directory, roots) in sorted(members.items()):
+        sources = files(directory) or {}
+        if not is_macos(directory):
+            errors += [f"{name}: rule 3: {root} does not contain {FORBID}" for root in roots if FORBID not in sources.get(root, "")]
+            for path, source in sorted(sources.items()):
+                code = re.sub(r"(?m)^\s*//[^\n]*", "", source)
+                if NATIVE_CODE.search(code):
+                    errors.append(f"{name}: rule 3: {path} declares native or unsafe code")
         if directory in LEGACY:
             continue
         layer = layer_of(directory)
@@ -85,9 +94,6 @@ def check(graph, members, files):
                     errors.append(f"{name}: rule 5: depends on {dependency}, which is not the Core crate of its feature")
         if (LAYERS[layer][0] == "Cores" or folder.endswith("FeatureCore")) and reaches_gpui(graph, name):
             errors.append(f"{name}: rule 2: depends on GPUI")
-        sources = files(directory)
-        if not is_macos(directory):
-            errors += [f"{name}: rule 3: {root} does not contain {FORBID}" for root in roots if FORBID not in sources.get(root, "")]
         errors += [
             f"{name}: rule 8: {path} has {text.count(chr(10))} lines, the limit is {MAX_LINES}"
             for path, text in sorted(sources.items())
@@ -143,6 +149,8 @@ def selftest():
     expect("rule 2", lambda g, m, s: g["dashboard_core"].add("gpui"))
     expect("rule 2", lambda g, m, s: g["models"].add("design"))
     expect("rule 3", lambda g, m, s: s[core_root].update({f"{core_root}/src/lib.rs": ""}))
+    expect("rule 3", lambda g, m, s: s[core_root].update({f"{core_root}/src/callback.rs": 'extern "C" fn callback() {}'}))
+    expect("rule 3", lambda g, m, s: s["App/RustFrontend"].update({"App/RustFrontend/src/native.rs": "unsafe { call() }"}))
     expect("rule 4", lambda g, m, s: g["dashboard_ui"].add("dashboard_macos"))
     expect("rule 5", lambda g, m, s: g["dashboard_macos"].add("checks_ui"))
     expect("rule 6", lambda g, m, s: g["checks_ui"].add("dashboard_ui"))
@@ -169,7 +177,11 @@ def main():
             members[package["name"]] = (directory, roots)
 
     def files(directory):
-        paths = [path for path in (root / directory).rglob("*.rs") if "target" not in path.parts]
+        nested = [root / child for child, _ in members.values() if child.startswith(directory + "/")]
+        paths = [
+            path for path in (root / directory).rglob("*.rs")
+            if "target" not in path.parts and not any(path.is_relative_to(child) for child in nested)
+        ]
         return {path.relative_to(root).as_posix(): path.read_text(errors="replace") for path in paths}
 
     errors = check(graph, members, files)

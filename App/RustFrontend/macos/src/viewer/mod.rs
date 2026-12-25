@@ -11,7 +11,7 @@ mod review_flow;
 mod sidebar;
 mod state;
 mod view;
-mod wire;
+use gh_backend::viewer as wire;
 
 use crate::{Shell, backend, platform, sync_settings_visibility, window_options};
 use gh_rust_frontend::{
@@ -180,7 +180,7 @@ fn open_transport(link: &Link, cx: &App) -> Option<Transport> {
     if cx.global::<Shell>().synthetic {
         return Some(Transport::Fixture);
     }
-    backend::open_viewer(wire::address(&link.address), cx).map(Transport::Scoped)
+    backend::open_viewer(&link.address, cx).map(Transport::Scoped)
 }
 
 fn attach(key: &str, id: u64, handle: Option<WindowHandle<Viewer>>, original: &str, cx: &mut App) {

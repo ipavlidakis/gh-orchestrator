@@ -1,5 +1,5 @@
 use super::{Pane, Settings, notifications};
-use crate::{Shell, backend, dispatch, notifications as native_notifications};
+use crate::{Shell, backend, dispatch, failure, notifications as native_notifications};
 use gh_rust_frontend::frontend::{BackendStatus, Event};
 use gpui::{App, Context, Window};
 
@@ -77,14 +77,32 @@ impl Settings {
         let view = cx.entity().downgrade();
         let request = query.clone();
         cx.defer(move |cx| {
+            let finish = move |result, cx: &mut App| {
+                view.update(cx, |settings, cx| {
+                    settings.notifications.finish(&query, id, result);
+                    cx.notify();
+                })
+                .ok();
+            };
+            #[cfg(feature = "render-fixture")]
+            if cx.global::<Shell>().synthetic {
+                finish(Ok(notifications::fixture_catalog(&request)), cx);
+                return;
+            }
+            if !matches!(
+                cx.global::<Shell>().frontend.backend_status(),
+                BackendStatus::Ready(_)
+            ) {
+                finish(
+                    Err("Sign in to GitHub to load repositories and workflows.".into()),
+                    cx,
+                );
+                return;
+            }
             backend::notification_catalog(
                 request,
                 move |result, cx| {
-                    view.update(cx, |settings, cx| {
-                        settings.notifications.finish(&query, id, result);
-                        cx.notify();
-                    })
-                    .ok();
+                    finish(result.map_err(|error| failure::failure(&error)), cx);
                 },
                 cx,
             );

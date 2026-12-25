@@ -1,44 +1,33 @@
 use gh_design_system::{IconSource, Palette};
-use gpui::{App, AsyncApp, Window};
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use std::cell::RefCell;
+use gh_platform::Platform;
+use gh_platform_macos::WindowEvent;
+use gpui::{App, AsyncApp};
+use std::cell::{OnceCell, RefCell};
 use std::cmp::Ordering;
-use std::ffi::{CString, c_char, c_void};
+
+pub use gh_platform_macos::{
+    activate_settings, dashboard, resize_dashboard, show_settings, visible, watch,
+};
 
 thread_local! {
     static APP: RefCell<Option<AsyncApp>> = const { RefCell::new(None) };
+    static SERVICES: OnceCell<Box<dyn Platform>> = const { OnceCell::new() };
 }
 
-unsafe extern "C" {
-    fn gh_macos_install(event: extern "C" fn(i32));
-    fn gh_macos_watch(view: *mut c_void, dashboard: bool);
-    fn gh_macos_dashboard(view: *mut c_void, show: bool, height: f64, restore_focus: bool) -> bool;
-    fn gh_macos_resize_dashboard(view: *mut c_void, height: f64);
-    fn gh_macos_visible(view: *mut c_void) -> bool;
-    fn gh_macos_show_settings(view: *mut c_void);
-    fn gh_macos_activate_settings(view: *mut c_void);
-    fn gh_macos_set_dock(visible: bool);
-    fn gh_macos_appearance() -> u32;
-    fn gh_macos_open_url(url: *const c_char);
-    fn gh_macos_copy(text: *const c_char);
-    fn gh_macos_symbol(name: *const c_char, color: u32, pixels: *mut u8) -> bool;
-    fn gh_macos_compare_names(left: *const c_char, right: *const c_char) -> i32;
-    fn gh_macos_set_login(enabled: bool);
-}
-
-pub fn view(window: &Window) -> *mut c_void {
-    let RawWindowHandle::AppKit(handle) = HasWindowHandle::window_handle(window)
-        .expect("AppKit window")
-        .as_raw()
-    else {
-        unreachable!("macOS frontend requires AppKit");
-    };
-    handle.ns_view.as_ptr()
-}
-
-pub fn install(cx: &App) {
+pub fn install(cx: &App, services: Box<dyn Platform>) {
     APP.set(Some(cx.to_async()));
-    unsafe { gh_macos_install(native_event) };
+    SERVICES.with(|slot| assert!(slot.set(services).is_ok(), "platform already installed"));
+    gh_platform_macos::install(|event| {
+        update(|cx| match event {
+            WindowEvent::ToggleDashboard => crate::toggle_dashboard(cx),
+            WindowEvent::OpenSettings => {
+                crate::dispatch(gh_rust_frontend::frontend::Event::OpenSettings, cx)
+            }
+            WindowEvent::DismissDashboard => crate::dismiss_dashboard(true, cx),
+            WindowEvent::AppearanceChanged => cx.refresh_windows(),
+            WindowEvent::VisibilityChanged => crate::sync_settings_visibility(cx),
+        });
+    });
 }
 
 pub fn update(callback: impl FnOnce(&mut App)) {
@@ -47,81 +36,39 @@ pub fn update(callback: impl FnOnce(&mut App)) {
     }
 }
 
+fn with_services<T>(operation: impl FnOnce(&dyn Platform) -> T) -> T {
+    SERVICES.with(|slot| operation(slot.get().expect("platform installed").as_ref()))
+}
+
 pub fn symbol(name: &str, color: u32) -> Option<gpui::RenderImage> {
-    let name = CString::new(name).ok()?;
-    let mut pixels = vec![0; 32 * 32 * 4];
-    if !unsafe { gh_macos_symbol(name.as_ptr(), color, pixels.as_mut_ptr()) } {
-        return None;
-    }
-    let buffer = image::RgbaImage::from_raw(32, 32, pixels)?;
+    let icon = with_services(|platform| platform.icon(name, color))?;
+    let buffer = image::RgbaImage::from_raw(icon.width, icon.height, icon.rgba)?;
     Some(gpui::RenderImage::new([image::Frame::new(buffer)]))
 }
 
 pub fn compare_names(left: &str, right: &str) -> Ordering {
-    let (Ok(first), Ok(second)) = (CString::new(left), CString::new(right)) else {
-        return left.cmp(right);
-    };
-    unsafe { gh_macos_compare_names(first.as_ptr(), second.as_ptr()) }.cmp(&0)
-}
-
-extern "C" fn native_event(event: i32) {
-    update(|cx| match event {
-        1 => crate::toggle_dashboard(cx),
-        2 => crate::dispatch(gh_rust_frontend::frontend::Event::OpenSettings, cx),
-        3 => crate::dismiss_dashboard(true, cx),
-        4 => cx.refresh_windows(),
-        5 => crate::sync_settings_visibility(cx),
-        _ => {}
-    });
-}
-
-pub fn watch(window: &Window, dashboard: bool) {
-    unsafe { gh_macos_watch(view(window), dashboard) };
-}
-
-pub fn visible(window: &Window) -> bool {
-    unsafe { gh_macos_visible(view(window)) }
-}
-
-pub fn dashboard(window: &Window, show: bool, height: f32, restore_focus: bool) -> bool {
-    unsafe { gh_macos_dashboard(view(window), show, height.into(), restore_focus) }
-}
-
-pub fn resize_dashboard(window: &Window, height: f32) {
-    unsafe { gh_macos_resize_dashboard(view(window), height.into()) };
-}
-
-pub fn show_settings(window: &Window) {
-    unsafe { gh_macos_show_settings(view(window)) };
-}
-
-pub fn activate_settings(window: &Window) {
-    unsafe { gh_macos_activate_settings(view(window)) };
+    with_services(|platform| platform.compare_names(left, right))
 }
 
 pub fn set_dock(visible: bool) {
-    unsafe { gh_macos_set_dock(visible) };
+    with_services(|platform| platform.set_dock_visible(visible));
 }
 
 pub fn appearance() -> (bool, bool) {
-    let flags = unsafe { gh_macos_appearance() };
-    (flags & 1 != 0, flags & 2 != 0)
+    let appearance = with_services(|platform| platform.appearance());
+    (appearance.dark, appearance.solid)
 }
 
 pub fn open_url(url: &str) {
-    if let Ok(url) = CString::new(url) {
-        unsafe { gh_macos_open_url(url.as_ptr()) };
-    }
+    with_services(|platform| platform.open_url(url));
 }
 
 pub fn copy(text: &str) {
-    if let Ok(text) = CString::new(text) {
-        unsafe { gh_macos_copy(text.as_ptr()) };
-    }
+    with_services(|platform| platform.copy(text));
 }
 
 pub fn set_login(enabled: bool) {
-    unsafe { gh_macos_set_login(enabled) };
+    with_services(|platform| platform.set_login_enabled(enabled));
 }
 
 pub fn palette() -> Palette {

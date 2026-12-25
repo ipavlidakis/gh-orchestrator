@@ -1,0 +1,13 @@
+[package]
+name = "gh_platform_macos"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[features]
+fixture = []
+
+[target.'cfg(target_os = "macos")'.dependencies]
+gh_platform = { path = "../Platform" }
+raw-window-handle = "0.6.2"
+uuid = { version = "1", features = ["v4"] }

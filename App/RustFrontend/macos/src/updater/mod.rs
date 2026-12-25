@@ -5,25 +5,13 @@ mod fixture;
 mod wire;
 
 use crate::{clock::now_ms, platform};
+use gh_platform_macos::updater as native;
 use gh_rust_frontend::updater::{Effect, Updater};
 use gpui::{App, Global, Task};
 use std::cell::RefCell;
 use std::time::Duration;
 
-type Completion = extern "C" fn(u64, i32, *const u8, usize);
-
-unsafe extern "C" {
-    fn gh_macos_updater_start(wake: extern "C" fn());
-    fn gh_macos_updater_stop();
-    fn gh_macos_updater_version(complete: Completion);
-    fn gh_macos_updater_request(
-        kind: i32,
-        id: u64,
-        bytes: *const u8,
-        count: usize,
-        complete: Completion,
-    );
-}
+const RESPONSE_LIMIT: usize = gh_rust_frontend::updater::METADATA_LIMIT + 32_768;
 
 thread_local! {
     static VERSION: RefCell<(String, String)> = const { RefCell::new((String::new(), String::new())) };
@@ -38,7 +26,7 @@ pub struct Updates {
 impl Global for Updates {}
 
 pub fn start(automatic: bool, cx: &mut App) {
-    unsafe { gh_macos_updater_version(version) };
+    native::version(version, RESPONSE_LIMIT);
     let (version, build) = VERSION.take();
     cx.set_global(Updates {
         state: Updater::new(version, automatic),
@@ -49,14 +37,14 @@ pub fn start(automatic: bool, cx: &mut App) {
     if fixture::start(cx) {
         return;
     }
-    unsafe { gh_macos_updater_start(wake) };
+    native::start(wake, completed);
     cx.global_mut::<Updates>().state.start(now());
     arm_timer(cx);
 }
 
 pub fn stop(cx: &mut App) {
     cx.global_mut::<Updates>().timer = None;
-    unsafe { gh_macos_updater_stop() };
+    native::stop();
 }
 
 pub fn set_automatic(enabled: bool, cx: &mut App) {
@@ -125,30 +113,28 @@ fn dispatch(effect: Option<Effect>, cx: &mut App) {
             return;
         }
         let (kind, id, bytes) = wire::request(effect);
-        unsafe { gh_macos_updater_request(kind, id, bytes.as_ptr(), bytes.len(), completed) };
+        native::request(kind, id, &bytes);
     }
     arm_timer(cx);
     cx.refresh_windows();
 }
 
-extern "C" fn wake() {
+fn wake() {
     platform::update(|cx| {
         let effect = cx.global_mut::<Updates>().state.wake(now());
         dispatch(effect, cx);
     });
 }
 
-extern "C" fn version(_: u64, _: i32, bytes: *const u8, count: usize) {
-    let text = unsafe { input(bytes, count) };
-    if let Ok(text) = std::str::from_utf8(text)
+fn version(_: u64, _: i32, bytes: &[u8]) {
+    if let Ok(text) = std::str::from_utf8(bytes)
         && let Some((version, build)) = text.split_once('\n')
     {
         VERSION.set((version.to_owned(), build.to_owned()));
     }
 }
 
-extern "C" fn completed(id: u64, code: i32, bytes: *const u8, count: usize) {
-    let bytes = unsafe { input(bytes, count) };
+fn completed(id: u64, code: i32, bytes: &[u8]) {
     platform::update(|cx| {
         let updater = &mut cx.global_mut::<Updates>().state;
         let error = || String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]).into_owned();
@@ -163,12 +149,4 @@ extern "C" fn completed(id: u64, code: i32, bytes: *const u8, count: usize) {
         arm_timer(cx);
         cx.refresh_windows();
     });
-}
-
-unsafe fn input<'a>(bytes: *const u8, count: usize) -> &'a [u8] {
-    if bytes.is_null() || count == 0 || count > gh_rust_frontend::updater::METADATA_LIMIT + 32_768 {
-        return &[];
-    }
-    // Swift keeps the owned buffer alive for the synchronous callback.
-    unsafe { std::slice::from_raw_parts(bytes, count) }
 }

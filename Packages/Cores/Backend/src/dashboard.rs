@@ -1,16 +1,16 @@
-use gh_rust_frontend::checks::{CheckStatus, CheckWorkflow, short_context};
-use gh_rust_frontend::dashboard::{
+use gh_models::checks::{CheckStatus, CheckWorkflow, short_context};
+use gh_models::dashboard::{
     BackendFailure, CheckDetails, CheckEntry, CheckVerdict, DashboardReference, DashboardRow,
     DashboardSnapshot, DashboardWarning, Mergeability, PullRequestAddress, QuotaBucket,
     ReviewVerdict,
 };
-use gh_rust_frontend::settings::Repository;
+use gh_settings::Repository;
 use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;
 
 // The ABI uses Swift's Codable layout and Foundation's reference date.
-pub(super) fn milliseconds(reference_seconds: f64) -> i64 {
+pub fn milliseconds(reference_seconds: f64) -> i64 {
     ((reference_seconds + 978_307_200.) * 1_000.).round() as i64
 }
 

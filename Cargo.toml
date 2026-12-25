@@ -8,6 +8,10 @@ members = [
     "Packages/Cores/Models",
     "Packages/Cores/Settings",
     "Packages/Cores/Presentation",
+    "Packages/Cores/Backend",
+    "Packages/Cores/Backend-macOS",
+    "Packages/Cores/Platform",
+    "Packages/Cores/Platform-macOS",
     "Packages/SharedUI/DesignSystemUI",
 ]
 default-members = [
@@ -15,6 +19,7 @@ default-members = [
     "Packages/Cores/Models",
     "Packages/Cores/Settings",
     "Packages/Cores/Presentation",
+    "Packages/Cores/Backend",
 ]
 # Each excluded crate keeps its own lock file and its own toolchain.
 exclude = [

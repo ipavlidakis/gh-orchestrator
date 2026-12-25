@@ -5,70 +5,24 @@ use gh_rust_frontend::{
 };
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::ffi::{CStr, CString, c_char, c_void};
 use uuid::Uuid;
 
-unsafe extern "C" {
-    fn gh_macos_notifications_listen(callback: unsafe extern "C" fn(i32, *const c_char));
-    fn gh_macos_notifications_scope(scope: *const c_char);
-    fn gh_macos_notifications_permission(request: bool);
-    fn gh_macos_notifications_system_settings();
-    fn gh_macos_notifications_repository_menu(repository: *const c_char);
-    fn gh_macos_notifications_toolbar(view: *mut c_void, query: *const c_char);
-}
+pub use gh_platform_macos::notifications::{permission, repository_menu, system_settings, toolbar};
 
 pub fn install() {
-    unsafe { gh_macos_notifications_listen(native_event) };
-}
-
-unsafe extern "C" fn native_event(event: i32, value: *const c_char) {
-    let Ok(value) = (unsafe { CStr::from_ptr(value) }).to_str() else {
-        return;
-    };
-    platform::update(|cx| {
-        if event == 1 {
-            dispatch(Event::NotificationClicked(value.to_owned()), cx);
-        } else {
-            settings::notification_event(event, value, cx);
-        }
+    gh_platform_macos::notifications::install(|event, value| {
+        platform::update(|cx| {
+            if event == 1 {
+                dispatch(Event::NotificationClicked(value.to_owned()), cx);
+            } else {
+                settings::notification_event(event, value, cx);
+            }
+        });
     });
 }
 
 pub fn activate(scope: Option<Uuid>) {
-    let scope = scope.map(|scope| CString::new(scope.to_string()).expect("UUID is ASCII"));
-    unsafe {
-        gh_macos_notifications_scope(
-            scope
-                .as_ref()
-                .map_or(std::ptr::null(), |value| value.as_ptr()),
-        )
-    };
-}
-
-pub fn permission(request: bool) {
-    unsafe { gh_macos_notifications_permission(request) };
-}
-
-pub fn system_settings() {
-    unsafe { gh_macos_notifications_system_settings() };
-}
-
-pub fn repository_menu(repository: &str) {
-    if let Ok(repository) = CString::new(repository) {
-        unsafe { gh_macos_notifications_repository_menu(repository.as_ptr()) };
-    }
-}
-
-pub fn toolbar(window: &gpui::Window, query: Option<&str>) {
-    let query = query.and_then(|query| CString::new(query).ok());
-    unsafe {
-        gh_macos_notifications_toolbar(
-            platform::view(window),
-            query
-                .as_ref()
-                .map_or(std::ptr::null(), |value| value.as_ptr()),
-        )
-    };
+    gh_platform_macos::notifications::activate(scope.map(|scope| scope.to_string()).as_deref());
 }
 
 /// Preserve every retired signal until the helper acknowledges a snapshot containing it.

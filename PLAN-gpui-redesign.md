@@ -234,6 +234,17 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - verification: Rust 1.100.0 on arm64, from the repository root. `cargo fmt --all --check`, `cargo test --workspace --locked` (44 passed, 1 ignored), `cargo clippy --workspace --all-targets --locked -- -D warnings`, the same clippy run for `gh_macos_frontend` with `render-fixture`, and `python3 script/architecture_check.py` pass. `tuist generate` and an unsigned `xcodebuild build` pass. `Cargo.lock` adds `gh_design_system` and changes no resolved version. The `render-fixture` captures of the dashboard and Settings, light and dark, are byte-identical to `main`.
 - notes: The crate is `Packages/SharedUI/DesignSystemUI` (`gh_design_system`). The application registers its symbol source with `set_icon_source`. `verdict`, `failure` and `now_ms` stay outside the crate. The capture used a temporary local fixture change to open Settings and to capture a hidden window. The pull request window has no capture. `./script/build_and_run.sh --verify` did not run, because it stops the app that the owner has open. No x86_64 build ran on the worker machine.
 
+### #211 Backend and platform ports
+
+- owner: `ipavlidakis`
+- status: `done`
+- steps: #240, #241, #242, #243 and #244.
+- base: `c2b6510e640589d112cda8cd9a9340f9e4778d28` (#320).
+- verification: Rust 1.100.0 on arm64 passed formatting, strict Clippy and locked workspace tests in default (44 passed) and all-feature (55 passed) configurations. Each test run skipped the stock Swift settings codec oracle. The architecture checker and its self-tests passed with zero violations. The lockfile retains the same external versions and sources. The moved Rust and Objective-C ABI sources match the base byte for byte.
+- verification: Tuist generation and the Developer ID-signed arm64 fixture build passed on Xcode 27.2. Direct launches passed the isolated restore and sign-in scenarios, including refresh, checks, the viewer catalog, reconnect and helper replacement, hidden polling, and Settings window lifecycle. The signed loopback app binds an issued dashboard reference using the existing fixture operation.
+- verification: Dashboard (440 × 620) and Settings (820 × 621) renders match the pinned base byte for byte in light and dark mode. One earlier light Dashboard pair crossed a minute boundary in its relative timestamps. The matched-time rerun passed all four pairs.
+- notes: The direct fixture launch bypassed the LaunchServices failure for the artifact bundle and substituted for the process-stopping `build_and_run.sh --verify` command. The backend fixture used installed Rust 1.100.0 because Rust 1.91.1 was unavailable. Intel, universal release packaging, production viewer admission, and VoiceOver were outside the exercised lanes.
+
 ## Verification
 
 Each structure issue proves "no change":

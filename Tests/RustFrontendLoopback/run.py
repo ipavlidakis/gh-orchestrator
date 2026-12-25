@@ -76,10 +76,12 @@ def configure_corpus():
 
 
 class Scenario:
-    def __init__(self, path, bundle, server):
+    def __init__(self, path, bundle, server, direct=False):
         self.path = path
         self.bundle = bundle
         self.server = server
+        self.direct = direct
+        self.process = None
         self.log = path / "app.stderr.log"
         self.log.touch()
         self.input = path / "input"
@@ -92,17 +94,31 @@ class Scenario:
             "dashboardPullRequestScope": "reviewRequested",
             "graphQLSearchResultLimit": 8, "graphQLCheckContextLimit": 9,
             "pollingIntervalSeconds": 60, "hideDockIcon": True,
+            "pullRequestOpenDestination": "inApp", "automaticallyCheckForUpdates": False,
         }
         (self.path / "settings.json").write_text(json.dumps(settings))
         argv = ["/usr/bin/open", "-n", "-a", str(self.bundle), "--stdin", str(self.input),
                 "--stderr", str(self.log), "--stdout", str(self.path / "app.stdout.log")]
-        for key, value in {
+        environment = {
             "GHO_FRONTEND_FIXTURE_DIRECTORY": str(self.path),
             "GHO_FRONTEND_LOOPBACK_URL": endpoint,
             "GHO_FRONTEND_LOOPBACK_AUTH": mode,
-        }.items():
-            argv += ["--env", f"{key}={value}"]
+        }
+        for key in ("CFFIXED_USER_HOME", "TMPDIR"):
+            if key in os.environ:
+                environment[key] = os.environ[key]
         print("Fixture launch requested", flush=True)
+        if self.direct:
+            with self.input.open("rb") as stdin, self.log.open("ab") as stderr, (
+                self.path / "app.stdout.log"
+            ).open("wb") as stdout:
+                self.process = subprocess.Popen(
+                    [str(self.bundle / APP)], stdin=stdin, stderr=stderr, stdout=stdout,
+                    env={**os.environ, **environment},
+                )
+            return
+        for key, value in environment.items():
+            argv += ["--env", f"{key}={value}"]
         subprocess.run(argv, check=True, timeout=15)
 
     def send(self, command):
@@ -174,6 +190,12 @@ class Scenario:
                                 os.kill(pid, signal.SIGKILL)
                             except ProcessLookupError:
                                 pass
+        if self.process is not None:
+            try:
+                self.process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait()
         os.close(self.fd)
 
 
@@ -198,6 +220,17 @@ def run(scenario, mode):
     check({d["operation"] for d in details} == {
         "dashboardCheckRuns", "dashboardCommitStatuses", "dashboardConfirmHead",
     } and all(d["status"] == 200 for d in details), "Unexpected lazy checks traffic")
+
+    before_refresh = len(scenario.request("dashboard/trace"))
+    scenario.send("refresh")
+    deadline = time.monotonic() + 12
+    while True:
+        refreshed = scenario.request("dashboard/trace")[before_refresh:]
+        if any(event["status"] == 200 for event in refreshed):
+            break
+        check(time.monotonic() < deadline, "Manual refresh did not fetch the dashboard")
+        time.sleep(0.25)
+    scenario.state(backend="ready", category="reviewRequested")
 
     scenario.send("click dashboard 105 27")
     time.sleep(0.35)
@@ -256,7 +289,17 @@ def run(scenario, mode):
     scenario.state(visible=False, settingsVisible=True, dockVisible=True)
     scenario.send("order-out")
     scenario.state(settingsVisible=False, dockVisible=False)
-    print(f"PASS {mode}: typed reads, exact route, scoped reconnect/replacement, hidden polling, and window lifecycle")
+
+    check(scenario.request("viewer/trace") == [], "Viewer fetched before opening")
+    scenario.send("open-viewer")
+    deadline = time.monotonic() + 12
+    while True:
+        viewer = scenario.request("viewer/trace")
+        if any(event["operation"] == "catalog" and event["status"] == 200 for event in viewer):
+            break
+        check(time.monotonic() < deadline, "Viewer binding did not fetch its file catalog")
+        time.sleep(0.25)
+    print(f"PASS {mode}: dashboard refresh, checks, viewer read, exact route, scoped reconnect/replacement, hidden polling, and window lifecycle")
 
 
 def main():
@@ -264,9 +307,12 @@ def main():
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--artifacts", type=Path, required=True, help="A new scenario output directory")
     parser.add_argument("--mode", choices=("restore", "sign-in"), default="restore")
+    parser.add_argument("--direct", action="store_true", help="Launch the verified bundle executable directly")
     parser.add_argument("--inspect-unsigned", action="store_true", help="Inspect metadata and HTTP only")
     args = parser.parse_args()
-    root = Path.home() / "Library/Developer/AgentArtifacts"
+    root = Path(os.environ.get(
+        "AGENT_ARTIFACTS_ROOT", Path.home() / "Library/Developer/AgentArtifacts",
+    )).resolve()
     bundle, path = args.bundle.resolve(), args.artifacts.resolve()
     check(path.is_relative_to(root) and path != root, "Use a new scenario path under AgentArtifacts")
     preflight(bundle, root, require_signature=not args.inspect_unsigned)
@@ -286,12 +332,12 @@ def main():
                 print("PASS unsigned inspection: distinct bundle IDs, expected team metadata and loopback corpus")
                 return
             path.mkdir(mode=0o700)
-            scenario = Scenario(path, bundle, server)
+            scenario = Scenario(path, bundle, server, direct=args.direct)
             try:
                 run(scenario, args.mode)
             finally:
                 scenario.close()
-                for target in ("dashboard/trace", "dashboard-details-fixture/trace", "oauth/trace"):
+                for target in ("dashboard/trace", "dashboard-details-fixture/trace", "oauth/trace", "viewer/trace"):
                     (path / (target.replace("/", "-") + ".json")).write_text(json.dumps(scenario.request(target), indent=2))
         finally:
             server.shutdown()
