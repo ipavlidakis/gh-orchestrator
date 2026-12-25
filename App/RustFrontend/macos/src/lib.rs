@@ -92,12 +92,13 @@ fn run(host: u64, configured: bool, path: PathBuf) {
             KeyBinding::new("space", Press, None),
             KeyBinding::new("escape", Dismiss, None),
         ]);
+        platform::install_services(Box::new(gh_platform_macos::MacPlatform));
         #[cfg(feature = "render-fixture")]
         if host == 0 && std::env::var_os("GHO_FRONTEND_CONTROL_GALLERY").is_some() {
             control_gallery::run(cx);
             return;
         }
-        platform::install(cx, Box::new(gh_platform_macos::MacPlatform));
+        platform::install(cx);
         viewer::install(cx);
         notifications::install();
         platform::set_dock(cx.global::<Shell>().frontend.dock_visible());

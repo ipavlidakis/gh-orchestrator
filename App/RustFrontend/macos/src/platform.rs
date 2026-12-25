@@ -14,9 +14,12 @@ thread_local! {
     static SERVICES: OnceCell<Box<dyn Platform>> = const { OnceCell::new() };
 }
 
-pub fn install(cx: &App, services: Box<dyn Platform>) {
-    APP.set(Some(cx.to_async()));
+pub fn install_services(services: Box<dyn Platform>) {
     SERVICES.with(|slot| assert!(slot.set(services).is_ok(), "platform already installed"));
+}
+
+pub fn install(cx: &App) {
+    APP.set(Some(cx.to_async()));
     gh_platform_macos::install(|event| {
         update(|cx| match event {
             WindowEvent::ToggleDashboard => crate::toggle_dashboard(cx),
