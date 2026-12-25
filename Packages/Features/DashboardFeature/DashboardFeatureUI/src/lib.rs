@@ -211,6 +211,7 @@ impl<H: Host> Dashboard<H> {
             _ => None,
         };
         column()
+            .min_h_0()
             .px(px(12.))
             .py(px(12.))
             .when_some(warning, |body, (message, color)| {
@@ -396,6 +397,7 @@ impl<H: Host> Dashboard<H> {
             })
             .with_sizing_behavior(ListSizingBehavior::Infer)
             .w_full()
+            .min_h_0()
             .max_h(px(max_height)),
         )
     }
@@ -446,6 +448,7 @@ impl<H: Host> gpui::Render for Dashboard<H> {
         let content = column()
             .gap_0()
             .flex_none()
+            .max_h(px(620.))
             .child(self.header(&data, p, cx))
             .child(div().h(px(1.)).bg(p.border))
             .child(self.listing(&data, p, cx))
@@ -470,7 +473,6 @@ impl<H: Host> gpui::Render for Dashboard<H> {
             &self.focus,
             cx,
         )
-        .overflow_y_scroll()
         .on_action(cx.listener(|_, _: &Dismiss, _, cx| {
             cx.defer(H::dismiss);
         }))
