@@ -289,6 +289,16 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - host delivery follow-up: A hidden fixture through the production Viewer ABI verified that authoritative query changes and footer hide invalidate queued search edits, while equal echoes preserve delivery. The actual Notifications toolbar verified final edits in the live pane, current query seeding for recreated items, detached item fencing, hide and reinsertion, and receiver replacement using a synthetic receiver.
 - open acceptance: Production Dashboard menus remain inline pending #221. Menu placement relative to the invoking button, screen-edge overflow, repeated opens and closing the parent during nested tracking remain unverified. #282 uses the common native field adapter, with signed host integration and visual parity still pending. Live VoiceOver, keyboard clipboard routing and system IME testing are also pending.
 
+### #221 Dashboard
+
+- owner: `ipavlidakis`
+- status: `blocked` on remaining acceptance. Local implementation is in `981a0a6f0a19520fb4ca3f085843acdd72359097`.
+- steps: #289–#294.
+- base: `4a383b01ff0e4f3c28e68ffd8d456b49e63ab22b`. Integrated exact #328 and #329 locally at baseline `2d09c71d500ba09aa8c9099afc1622aaf24219a1`.
+- verification: Rust formatting, workspace check, Clippy, and 49 passing tests with one ignored. Architecture check, Tuist generation and standalone AppKit fixture link passed. Synthetic menu callbacks cover category, repository filter/clear, both sorts, refresh, Settings with test-only foreground activation suppression, and Quit. AppKit tracking covered trigger placement, screen-edge placement, repeated opens and closing the parent. Task-local keyboard input exercised trigger focus restoration and Escape; task-local outside click dismissed the Dashboard. The fixture exercised the compact check row URL, stale rows, pull request and review-comment browser routes, and AppKit accessibility roles and titles.
+- evidence: AgentArtifacts run `other-4ee5a84ec46c3e6f`, indexed in `Dashboard-221-evidence.md`. Baseline-matched PNGs cover default, expanded and stale states in light and dark at 440 × 492, 440 × 574 and 440 × 610 pt. The candidate fits naturally at 444, 472 and 508 pt. Additional captures show repository disclosure, grouped rows, the filter line and the check hover arrow.
+- remaining: The scoped snapshot has no aggregate check or unresolved-thread counts. The UI shows the verdict and retains the review-comments action. A populated quota sample, long-list scroll, available-update route, physical cross-app focus restoration, live VoiceOver and a signed app build remain unverified. The existing nested SwiftPM sandbox failure was not retried. #219 retains its native adapter acceptance.
+
 ## Verification
 
 Each structure issue proves "no change":
