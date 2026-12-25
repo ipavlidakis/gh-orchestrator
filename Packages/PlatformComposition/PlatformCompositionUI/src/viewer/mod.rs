@@ -81,7 +81,7 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
         incomplete: checks_feature_ui::incomplete,
         stale: checks_feature_ui::stale,
         failure: crate::failure::failure,
-        native_host: pull_request_feature_macos::HOST,
+        native_host: pull_request_feature_macos::host(native::relative_time),
     });
     cx.on_window_closed(move |cx, window| {
         if let Some(composition) = close_state.upgrade() {

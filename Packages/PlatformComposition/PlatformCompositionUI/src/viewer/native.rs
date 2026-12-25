@@ -10,6 +10,15 @@ pub(super) use pull_request_feature_macos::{
     fixture_scroll_end, fixture_space,
 };
 
+pub(super) fn relative_time(seconds: f64) -> String {
+    if !seconds.is_finite() {
+        return String::new();
+    }
+    const REFERENCE_DATE_UNIX_SECONDS: f64 = 978_307_200.;
+    let updated = ((seconds + REFERENCE_DATE_UNIX_SECONDS) * 1_000.) as i64;
+    platform_composition_core::time::relative_age(crate::clock::now_ms(), updated)
+}
+
 pub(super) fn install(composition: &crate::Composition, window: &Window, id: u64) {
     let composition = std::rc::Rc::downgrade(composition);
     pull_request_feature_macos::install(window, id, move |id, section, generation, payload| {

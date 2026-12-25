@@ -15,7 +15,11 @@ use platform_composition_core::{
 };
 use std::io::{self, BufRead};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
+
+static RECOVER_NEXT_REFRESH: AtomicBool = AtomicBool::new(false);
+static SNAPSHOT_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
 pub fn start(composition: &crate::Composition, cx: &mut App) {
     composition.borrow_mut().account = Some("fixture-maintainer".into());
@@ -63,6 +67,25 @@ fn drive(composition: &crate::Composition, command: &str, cx: &mut App) {
         return;
     }
     let fields = command.split_whitespace().collect::<Vec<_>>();
+    if cx.global::<Shell>().synthetic
+        && let ["graphql-quota", remaining] = fields.as_slice()
+        && let Ok(remaining) = remaining.parse()
+    {
+        cx.global_mut::<Shell>().diagnostics = vec![crate::wire::Diagnostic {
+            id: "fixture-graphql".into(),
+            method: "POST".into(),
+            endpoint: "https://api.github.com/graphql".into(),
+            status: Some(200),
+            operation: Some("Dashboard fixture".into()),
+            error_message: None,
+            rate_limit: Some(crate::wire::RateLimit {
+                resource: "graphql".into(),
+                remaining,
+            }),
+        }];
+        cx.refresh_windows();
+        return;
+    }
     if let ["click", role @ ("dashboard" | "settings"), x, y] = fields.as_slice()
         && let (Ok(x), Ok(y)) = (x.parse::<f64>(), y.parse::<f64>())
     {
@@ -118,6 +141,7 @@ fn drive(composition: &crate::Composition, command: &str, cx: &mut App) {
             cx,
         ),
         "refresh" => dispatch(composition, Event::Refresh, cx),
+        "recover-next-refresh" if synthetic => RECOVER_NEXT_REFRESH.store(true, Ordering::Relaxed),
         "sign-in" => backend::sign_in(composition, cx),
         "cancel-sign-in" => backend::cancel_sign_in(composition, cx),
         "report" => report(composition, cx),
@@ -277,7 +301,7 @@ pub fn apply(composition: &crate::Composition, effect: &Effect, cx: &mut App) ->
                     &composition,
                     Event::DashboardUpdate {
                         scope,
-                        sequence: 1,
+                        sequence: SNAPSHOT_SEQUENCE.fetch_add(1, Ordering::Relaxed),
                         snapshot: snapshot(scope),
                     },
                     cx,
@@ -285,18 +309,34 @@ pub fn apply(composition: &crate::Composition, effect: &Effect, cx: &mut App) ->
             });
         }
         Effect::StopDashboard(_) | Effect::Cancel(_) => (),
-        Effect::RefreshDashboard { id, .. } => {
-            let id = *id;
+        Effect::RefreshDashboard { id, scope } => {
+            let (id, scope) = (*id, *scope);
             let composition = composition.clone();
             cx.defer(move |cx| {
+                let recover = RECOVER_NEXT_REFRESH.swap(false, Ordering::Relaxed);
                 dispatch(
                     &composition,
                     Event::RefreshFinished {
                         id,
-                        result: Err(BackendFailure::Unavailable),
+                        result: if recover {
+                            Ok(())
+                        } else {
+                            Err(BackendFailure::Unavailable)
+                        },
                     },
                     cx,
-                )
+                );
+                if recover {
+                    dispatch(
+                        &composition,
+                        Event::DashboardUpdate {
+                            scope,
+                            sequence: SNAPSHOT_SEQUENCE.fetch_add(1, Ordering::Relaxed),
+                            snapshot: snapshot(scope),
+                        },
+                        cx,
+                    );
+                }
             });
         }
         Effect::ReadChecks { id, .. } => {
@@ -326,7 +366,7 @@ fn repository(name: &str) -> Repository {
 }
 
 fn snapshot(scope: DashboardScope) -> DashboardSnapshot {
-    let rows = match scope.category {
+    let mut rows = match scope.category {
         Category::Authored => vec![
             pull_request(
                 "workbench",
@@ -368,6 +408,19 @@ fn snapshot(scope: DashboardScope) -> DashboardSnapshot {
             ),
         ],
     };
+    if std::env::var_os("GHO_FRONTEND_DASHBOARD_LONG_LIST").is_some() {
+        rows.extend((100..124).map(|number| {
+            pull_request(
+                "workbench",
+                number,
+                &format!("Synthetic scroll row {number}"),
+                "fixture-maintainer",
+                CheckVerdict::Passed,
+                ReviewVerdict::Approved,
+                24,
+            )
+        }));
+    }
     DashboardSnapshot::Ready {
         rows,
         warnings: vec![],

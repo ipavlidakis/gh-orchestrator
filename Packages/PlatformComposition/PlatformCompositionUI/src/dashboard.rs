@@ -46,6 +46,7 @@ impl Host for DashboardHost {
                 }
                 Event::Refresh
             }
+            Action::Quit => return cx.quit(),
             Action::OpenSettings => Event::OpenSettings,
             Action::OpenUpdate => return updater::open_settings(&self.0, cx),
             Action::OpenPullRequest(address) => Event::OpenPullRequest(address),
@@ -63,8 +64,8 @@ impl Host for DashboardHost {
         account::act(&self.0, action, cx);
     }
 
-    fn palette() -> Palette {
-        platform::palette()
+    fn palette(window: &Window) -> Palette {
+        platform::palette(window)
     }
 
     fn compare_names(left: &str, right: &str) -> Ordering {
@@ -85,6 +86,10 @@ impl Host for DashboardHost {
 
     fn resize(&self, height: f32, window: &mut Window, cx: &mut App) {
         crate::resize_dashboard(&self.0, height, window, cx);
+    }
+
+    fn menu_port() -> &'static dyn gh_design_system::MenuPort {
+        &gh_design_system_macos::NativeControls
     }
 
     fn dismiss(&self, cx: &mut App) {

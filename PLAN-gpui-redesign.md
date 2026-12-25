@@ -307,6 +307,7 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - owner: `ipavlidakis`
 - status: `in_progress`
 
+
 ### #218 Standard controls
 
 - owner: `ipavlidakis`
@@ -320,6 +321,26 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - verification: The second review follow-up verified upper and lower bounds in light and dark. When another control owns focus, pointer down and up on the disabled arrow leave that focus in place and dispatch no action. The GPUI debug tree reports neither Focus nor Click for that arrow. GPUI still registers focus for the already-focused arrow until traversal leaves it. Both traversal directions at both bounds and all 12 reverse stops passed again. Rust formatting, locked workspace and fixture tests, both Clippy lanes, architecture and the arm64 native fixture link passed. See the focus driver and logs in run `other-6cb7a3b09efaf73a`.
 - notes: Base is #321 at `309474fa4fadcc6185dd3dbee0303a8efcdd980b`. Evidence is in AgentArtifacts run `other-21447c38ce1cb85b`. Surface adoption is scheduled in #221–#225. The pop-up control leaves menu presentation to its caller.
 
+
+### #220 Grouped forms, lists and scrollbars
+
+- owner: `ipavlidakis`
+- status: `blocked`
+- steps: #283–#288 component implementation and synthetic gallery complete.
+- verification: Rust 1.100.0 on arm64. Locked workspace tests (47 passed, 1 ignored), fixture tests (26 passed), workspace and fixture Clippy, formatting and architecture check pass. Matched light and dark native gallery captures exercise all six components at 720 × 560 points. Synthetic keyboard input verifies arrows, disclosure, Add and Remove. After keyboard removal of the last row, focus returns to the list, Tab moves forward and Shift-Tab returns to the list. The captured accessibility tree reports the selected visible option as the focused list's active descendant. The empty state labels Remove as unavailable and exposes no activation action. Tested close and reopen in the same fixture process. Stable row keys disambiguate duplicate labels across replacement, reorder and filtering. The native refresh regression keeps the selected key and visible rows when refreshing or filtering an item beyond the viewport. Filtering out the offscreen selection clears it and keeps the viewport near the same rows. Remove defers the owner callback until it can update the same window through its handle, including after last-row focus recovery.
+- scrollbar evidence: In an overflowing 500-row list, pixel probes confirm a thumb under Always after 2.115 seconds idle, and confirm the thumb appears during movement and hides after 2.120 seconds under When Scrolling in both appearances. The thumb paints over the content and does not handle pointer input. Automatic policy across input devices and changes to preferences while running remain unverified.
+- visual parity: Offscreen 720 × 560 Aqua and Dark Aqua AppKit comparisons cover sidebar, repository list and alternate table rows. Differences include row inset, inactive selection rendering and table stripe shape. Active-window selection and separate stock grouped form, disclosure, toolbar and scrollbar comparisons remain open.
+- blocker: The 500-row list is virtualized and scrolled in the native fixture. The inactive debug window delivered about 30 GPUI callbacks per second in the scroll probe. The 60 fps acceptance criterion still needs a foreground presentation measurement in a session where taking focus will not disrupt the user. Live VoiceOver and integrated Tuist/Xcode checks remain outstanding.
+- notes: #321 landed on main at `bcb8c9cd105a71f430992fdfaf4f51a06c620000` with the same tree as pinned head `e8895ca58226169ef60b15d20454b9630e1f1297`. Replaying the original candidate on landed main preserved its exact tree. Reconcile adjacent #218 exports and plan entries when combining the independent candidates. Fixture dispatch merged cleanly in the read-only review preview.
+### #213 Dashboard, Checks and Account features
+
+- owner: `ipavlidakis`
+- status: `blocked` on integrated verification. Structural extraction is complete.
+- steps: #248, #249, #250 and #251.
+- base: `2ca9686751011c79ec20d0b2cc9d7fd71fdfef19` (#322).
+- verification: Rust 1.100.0 on arm64 passed formatting, strict Clippy and locked workspace tests in default (44 passed) and all-feature (55 passed) configurations, including all 13 existing frontend journeys. Both runs skipped the stock Swift settings codec oracle. The architecture checker reports 16 crates, 2 legacy and 0 violations. All 626 external lockfile records match the base.
+- verification: Under the Storage guard, the native synthetic fixture produced byte-identical light and dark captures of the collapsed Dashboard, expanded Checks, Dashboard refresh error and Settings Account panel. The fixture dispatched the exact Actions attempt URL, dismissed Dashboard with Escape and opened Settings with Command-comma. The keyboard sequence sent Tab and Shift-Tab. Individual focus stops and focus return to the prior window remain unverified.
+- notes: The synthetic fixture links the real macOS platform and viewer adapters with fixture stubs. The earlier Storage-guarded Tuist/Xcode path failed in the nested SwiftPM sandbox. Required `tuist generate` and `./script/build_and_run.sh --verify` remain pending. Signed integration remains open, and live VoiceOver is deferred. The local candidate requires #322 on main. When combining with #325, wire the Pull Request viewer's injected check presenters to `checks_feature_ui`. Coordinate overlapping workspace manifests, lockfile, architecture allowlist and shared plan with the other feature extractions.
 ### #219 Native menus, text fields and icons
 
 - owner: `ipavlidakis`
@@ -343,6 +364,16 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - visual parity: Offscreen 720 × 560 Aqua and Dark Aqua AppKit comparisons cover sidebar, repository list and alternate table rows. Differences include row inset, inactive selection rendering and table stripe shape. Active-window selection and separate stock grouped form, disclosure, toolbar and scrollbar comparisons remain open.
 - blocker: The 500-row list is virtualized and scrolled in the native fixture. The inactive debug window delivered about 30 GPUI callbacks per second in the scroll probe. The 60 fps acceptance criterion still needs a foreground presentation measurement in a session where taking focus will not disrupt the user. Live VoiceOver and integrated Tuist/Xcode checks remain outstanding.
 - notes: #321 landed on main at `bcb8c9cd105a71f430992fdfaf4f51a06c620000` with the same tree as pinned head `e8895ca58226169ef60b15d20454b9630e1f1297`. Replaying the original candidate on landed main preserved its exact tree. Reconcile adjacent #218 exports and plan entries when combining the independent candidates. Fixture dispatch merged cleanly in the read-only review preview.
+
+### #221 Dashboard
+
+- owner: `ipavlidakis`
+- status: `blocked` on remaining native and signed acceptance. Local review fixes are in `7d581b3c3bb80cd678a8901d996e0ae542a343c5`.
+- steps: #289–#294.
+- base: `4a383b01ff0e4f3c28e68ffd8d456b49e63ab22b`. Integrated exact #328 and #329 locally at baseline `2d09c71d500ba09aa8c9099afc1622aaf24219a1`.
+- verification: Rust formatting, locked all-target/all-feature workspace check and Clippy, 49 passing Rust tests with one ignored, architecture check, scoped Tuist project manifest and standalone AppKit fixture build/link passed. Synthetic light/dark fixtures at 440 pt show the full stale warning and Retry, preserve stale rows, recover through keyboard and click, and show filtered and category-wide counts. AppKit exposes the warning and Retry. Native fixtures exercised Category, filter/clear, both sorts, More refresh, Settings, Quit, and synthetic Update → Settings General. Task-local keyboard input reopened a menu after Escape. Outside click dismissed the Dashboard and the status item reopened it. Quota fixtures show 3287 and zero. The wheel regression fix at `7b5f200415366247ff474d3a3d0f8b85cee32380` was verified with matched 440 × 620 captures. All 26 rows render during repeated task-local wheel traversal, the header and footer stay visible, and filter/clear reflows between one row and the bounded list. Stale and recovery keep the first visible fixture row and expanded Checks selection. Locked check, strict Clippy, 49 workspace tests with one ignored, architecture, and AppKit fixture link passed again. Prior route evidence covers check URL, pull request and review-comment actions.
+- evidence: AgentArtifacts run `other-4ee5a84ec46c3e6f`, indexed in `Dashboard-221-evidence.md` and `Dashboard-221-review-evidence.md`. The latter links matched stale and recovery captures at 440 × 610 pt, natural-height captures, and AppKit accessibility, menu and long-list logs. `Dashboard-221-traversal-evidence.md` indexes the matched wheel captures, light/dark stale reflow, and anchor and accessibility evidence. Earlier Tuist generation left matching-time temp locks naming shared SwiftPM and DerivedData paths. The review run used manifest evaluation and did not rerun generation or modify shared caches.
+- remaining: The snapshot contract lacks an authoritative Dashboard refresh time, aggregate check counts and unresolved-thread counts. The footer omits the refresh time, rows retain PR-relative ages, and compact checks retain the verdict and exact link. The Viewer retains failure context. Run/job hierarchy and disclosure styling and the mockup's More shortcut hints remain design deltas. Keep physical wheel and trackpad traversal, anchor precision and performance, native edge containment, hardware menu selection, cross-app focus restore, foreground material, live VoiceOver and the signed app open. The existing nested SwiftPM sandbox failure was not retried. #219 retains its native adapter acceptance.
 
 ## Verification
 

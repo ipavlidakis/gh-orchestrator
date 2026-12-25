@@ -11,7 +11,8 @@ pub use native::{
     fixture_scroll_end, fixture_space,
 };
 
-pub const HOST: NativeHost = NativeHost {
+pub const fn host(relative_time: fn(f64) -> String) -> NativeHost {
+    NativeHost {
     layout: |window, id, section, bounds| native::layout(window, id, section, rectangle(bounds)),
     document: |window, id, section, generation, value| {
         native::document(window, id, section, generation, &value.to_string());
@@ -26,9 +27,10 @@ pub const HOST: NativeHost = NativeHost {
     hide_file_footer: native::hide_file_footer,
     retire_file_document: native::retire_file_document,
     digest: native::digest,
-    relative_time: native::relative_time,
+    relative_time,
     thread_title: native::thread_title,
-};
+    }
+}
 
 fn rectangle(bounds: Bounds<Pixels>) -> [f64; 4] {
     [

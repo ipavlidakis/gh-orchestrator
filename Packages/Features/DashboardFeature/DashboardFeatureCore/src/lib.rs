@@ -41,6 +41,11 @@ impl DashboardState {
         self.status = status;
     }
 
+    /// Row count for the selected category before applying a repository filter.
+    pub fn category_count(&self) -> Option<usize> {
+        self.rows.as_ref().map(Vec::len)
+    }
+
     pub fn set_rows(&mut self, rows: Vec<DashboardRow>) {
         self.rows = Some(rows);
     }
