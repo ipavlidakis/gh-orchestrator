@@ -394,3 +394,87 @@ fn checks_head_mismatch_retry_waits_for_current_summary() {
         assert!(state.drain().is_empty());
     }
 }
+
+#[test]
+fn checks_mismatch_during_toolbar_refresh_reuses_compatible_summary() {
+    for inline_retry in [false, true] {
+        let mut state = open("");
+        let initial = state.drain();
+        run(initial, &mut state);
+        state.select_section(Section::Checks);
+        state.refresh();
+        let reads = state.drain();
+        let [summary, checks] = reads.as_slice() else {
+            panic!("expected Summary and Checks");
+        };
+        let mut fresh = response(summary);
+        let mut page = response(checks);
+        let head = "d7eaebdb9ec839e6afc56afe438b07cdc41350a5";
+        fresh["headRefOid"] = json!(head);
+        page["headRefOid"] = json!(head);
+        let old_count = state.checks.rows.rows.len();
+
+        state.complete(checks.clone(), Ok(page.clone()));
+        assert_eq!(state.checks.rows.rows.len(), old_count);
+        if inline_retry {
+            state.refresh_checks();
+        }
+        assert!(state.drain().is_empty());
+        state.complete(summary.clone(), Ok(fresh));
+        let first = find(&mut state, &Resource::Checks);
+        assert!(first.after.is_none());
+        assert!(state.drain().is_empty());
+        state.complete(first, Err(BackendFailure::Unavailable));
+        assert!(state.errors.contains_key(&Resource::Checks));
+        assert!(state.drain().is_empty());
+
+        state.refresh_checks();
+        let retry = find(&mut state, &Resource::Checks);
+        assert!(retry.after.is_none());
+        assert!(state.drain().is_empty());
+        state.complete(retry, Ok(page));
+        assert_eq!(state.checks.head.as_deref(), Some(head));
+        assert!(state.drain().is_empty());
+    }
+}
+
+#[test]
+fn checks_mismatch_during_toolbar_refresh_rejects_joined_old_summary() {
+    let mut state = open("");
+    let initial = state.drain();
+    run(initial, &mut state);
+    state.select_section(Section::Checks);
+    state.refresh();
+    let reads = state.drain();
+    let [summary, checks] = reads.as_slice() else {
+        panic!("expected Summary and Checks");
+    };
+    let mut page = response(checks);
+    let head = "d7eaebdb9ec839e6afc56afe438b07cdc41350a5";
+    page["headRefOid"] = json!(head);
+    let old_count = state.checks.rows.rows.len();
+    state.complete(checks.clone(), Ok(page.clone()));
+    state.refresh_checks();
+    assert!(state.drain().is_empty());
+    state.complete(summary.clone(), Ok(response(summary)));
+    assert!(state.drain().is_empty());
+    assert!(state.errors.contains_key(&Resource::Checks));
+    assert!(!state.loading(&Resource::Checks));
+    assert_eq!(state.checks.rows.rows.len(), old_count);
+
+    state.refresh_checks();
+    let current = find(&mut state, &Resource::Summary);
+    let mut fresh = response(&current);
+    fresh["headRefOid"] = json!(head);
+    state.complete(summary.clone(), Ok(fresh.clone()));
+    assert!(state.loading(&Resource::Checks));
+    assert!(state.drain().is_empty());
+    state.complete(current, Ok(fresh));
+    let first = find(&mut state, &Resource::Checks);
+    assert!(first.after.is_none());
+    assert!(state.drain().is_empty());
+    state.complete(first, Ok(page));
+    assert_eq!(state.checks.head.as_deref(), Some(head));
+    assert!(!state.errors.contains_key(&Resource::Checks));
+    assert!(state.drain().is_empty());
+}

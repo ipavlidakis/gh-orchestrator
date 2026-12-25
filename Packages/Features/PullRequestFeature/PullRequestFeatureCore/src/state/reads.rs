@@ -32,7 +32,7 @@ impl State {
     pub fn loading(&self, resource: &Resource) -> bool {
         self.active.contains_key(resource)
             || (*resource == Resource::Checks
-                && self.checks_recovery == ChecksRecovery::AwaitingSummary)
+                && matches!(self.checks_recovery, ChecksRecovery::AwaitingSummary(_)))
     }
 
     pub fn next(&mut self, resource: Resource) {
@@ -123,20 +123,12 @@ impl State {
         let result = result
             .map_err(|error| error_text(&error))
             .and_then(|value| self.accept(&read, first, value).map_err(str::to_owned));
-        if read.resource == Resource::Summary
-            && self.checks_recovery == ChecksRecovery::AwaitingSummary
+        if let (Resource::Summary, ChecksRecovery::AwaitingSummary(rejected_head), Err(error)) =
+            (&read.resource, &self.checks_recovery, &result)
         {
-            match &result {
-                Ok(_) => {
-                    self.checks_recovery = ChecksRecovery::Current;
-                    self.queue(Resource::Checks, None);
-                }
-                Err(error) => {
-                    self.checks_recovery = ChecksRecovery::NeedsSummary;
-                    self.checks.rows.fail();
-                    self.errors.insert(Resource::Checks, error.clone());
-                }
-            }
+            self.checks_recovery = ChecksRecovery::NeedsSummary(rejected_head.clone());
+            self.checks.rows.fail();
+            self.errors.insert(Resource::Checks, error.clone());
         }
         match result {
             Ok(Some(next)) => self.queue(read.resource, Some(next)),
@@ -179,13 +171,27 @@ impl State {
         match &read.resource {
             Resource::Summary => {
                 let summary: Summary = decode(value)?;
-                if self.checks_recovery == ChecksRecovery::AwaitingSummary
-                    && summary.head_ref_oid.is_none()
-                {
-                    return Err(
-                        "The current head commit is unavailable. Refresh checks to try again.",
-                    );
+                let awaiting = matches!(self.checks_recovery, ChecksRecovery::AwaitingSummary(_));
+                let reconciled = match &self.checks_recovery {
+                    ChecksRecovery::Current => false,
+                    ChecksRecovery::NeedsSummary(rejected_head)
+                    | ChecksRecovery::AwaitingSummary(rejected_head) => {
+                        let compatible = summary
+                            .head_ref_oid
+                            .as_ref()
+                            .is_some_and(|head| head != rejected_head);
+                        if !compatible && awaiting {
+                            return Err(
+                                "The current head commit is unavailable. Refresh checks to try again.",
+                            );
+                        }
+                        compatible
+                    }
+                };
+                if reconciled {
+                    self.checks_recovery = ChecksRecovery::Current;
                 }
+                let mut checks_changed = false;
                 if let Some(revision) = summary.revision() {
                     let changed = self.summary.as_ref().and_then(Summary::revision).as_ref()
                         != Some(&revision);
@@ -203,12 +209,13 @@ impl State {
                     if self.checks.head.is_some() && self.checks.head != summary.head_ref_oid {
                         self.checks = CheckSlot::new();
                         self.active.remove(&Resource::Checks);
-                        if self.section != Section::Files {
-                            self.queue(Resource::Checks, None);
-                        }
+                        checks_changed = true;
                     }
                 }
                 self.summary = Some(summary);
+                if (reconciled || checks_changed) && (awaiting || self.section != Section::Files) {
+                    self.restart(Resource::Checks);
+                }
                 self.conversation_version += 1;
             }
             Resource::Activity => {
@@ -271,14 +278,14 @@ impl State {
             }
             Resource::Checks => {
                 let page: ChecksPage = decode(value)?;
-                if self
+                if let Some((summary, _)) = self
                     .summary
                     .as_ref()
                     .and_then(|summary| summary.head_ref_oid.as_ref())
                     .zip(page.head_ref_oid.as_ref())
-                    .is_some_and(|(summary, checks)| summary != checks)
+                    .filter(|(summary, checks)| summary != checks)
                 {
-                    self.checks_recovery = ChecksRecovery::NeedsSummary;
+                    self.checks_recovery = ChecksRecovery::NeedsSummary(summary.clone());
                     return Err("The head commit changed. Refresh checks to load its results.");
                 }
                 if self.checks.rows.paging.loaded && self.checks.head != page.head_ref_oid {

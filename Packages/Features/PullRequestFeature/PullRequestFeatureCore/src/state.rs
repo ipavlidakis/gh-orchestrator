@@ -176,11 +176,11 @@ pub struct FileFocus {
     pub lines: Option<Lines>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 enum ChecksRecovery {
     Current,
-    NeedsSummary,
-    AwaitingSummary,
+    NeedsSummary(String),
+    AwaitingSummary(String),
 }
 
 pub struct State {
@@ -332,10 +332,10 @@ impl State {
     }
 
     pub fn refresh_checks(&mut self) {
-        match self.checks_recovery {
-            ChecksRecovery::AwaitingSummary => return,
-            ChecksRecovery::NeedsSummary => {
-                self.checks_recovery = ChecksRecovery::AwaitingSummary;
+        match &self.checks_recovery {
+            ChecksRecovery::AwaitingSummary(_) => return,
+            ChecksRecovery::NeedsSummary(rejected_head) => {
+                self.checks_recovery = ChecksRecovery::AwaitingSummary(rejected_head.clone());
                 self.active.remove(&Resource::Checks);
                 self.errors.remove(&Resource::Checks);
                 self.queue(Resource::Summary, None);
