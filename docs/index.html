@@ -97,7 +97,7 @@ h3 { font-size: var(--lead); letter-spacing: -0.02em; font-weight: 650; }
 .screenshot-viewer .screenshot-image { min-height: 0; }
 .screenshot-viewer .screenshot-image img { width: 100%; max-height: none; }
 .screenshot-viewer figcaption p { max-width: 72ch; }
-.demo-note { margin-top: var(--space-8); }
+.demo-note { margin: 0 0 var(--space-8); }
 .footer { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-6); margin-top: var(--space-24); padding-block: var(--space-8); border-top: 1px solid var(--line); font-size: var(--small); color: var(--muted); }
 .footer a { display: inline-flex; align-items: center; min-height: 44px; }
 .skip-link { position: fixed; top: var(--space-4); left: var(--space-4); padding: var(--space-3) var(--space-4); background: var(--paper); border-radius: var(--radius); transform: translateY(-200%); z-index: 1; }
@@ -171,6 +171,7 @@ brew install --cask ipavlidakis/gh-orchestrator/gh-orchestrator</code></pre>
         <h2 id="screenshots-title">Know what needs you.</h2>
         <p>Your PRs, their checks, the conversation and the code. Choose In App under Settings → General → Open pull requests to open the native viewer.</p>
       </div>
+      <p class="demo-note">Screenshots from the previous SwiftUI app with fictional repositories and pull requests.</p>
       <div class="screenshot-grid">
         <figure class="screenshot screenshot-viewer">
           <a class="screenshot-image" href="assets/pr-viewer-conversation.webp?v=0.5.9" aria-label="Open full-size native pull request conversation screenshot">
@@ -182,7 +183,7 @@ brew install --cask ipavlidakis/gh-orchestrator/gh-orchestrator</code></pre>
           <a class="screenshot-image" href="assets/pr-viewer-files.webp?v=0.5.9" aria-label="Open full-size Files changed screenshot with inline review comment">
             <img src="assets/pr-viewer-files.webp?v=0.5.9" width="1440" height="952" loading="lazy" decoding="async" alt="Files changed view with a folder tree, file search and filters, Swift code diff, viewed-file icons and an inline review thread beside the changed lines.">
           </a>
-          <figcaption><h3>Review the code. Keep your place.</h3><p>Browse the file tree, search by name or filter by extension. Comment on a line or a range, expand the diffs you need and sync viewed files with GitHub. Choose unified or split diffs and line wrapping from Settings.</p></figcaption>
+          <figcaption><h3>Review the code. Keep your place.</h3><p>Browse the file tree, search by name or filter by extension. Comment on a line or a range, expand the diffs you need and sync viewed files with GitHub. Choose unified or split diffs and line wrapping from the viewer’s Diff settings menu.</p></figcaption>
         </figure>
         <figure class="screenshot">
           <a class="screenshot-image" href="assets/dashboard-overview.webp?v=0.5.8" aria-label="Open full-size pull request dashboard screenshot">
@@ -209,7 +210,6 @@ brew install --cask ipavlidakis/gh-orchestrator/gh-orchestrator</code></pre>
           <figcaption><p class="eyebrow">Workflow job alerts</p><h3>Success or failure. Stay in the loop.</h3><p>Get native macOS notifications when a job in a pull request's workflow completes, whether it succeeds or fails.</p><p>Search for a repository in Settings → Notifications, then choose its events, workflows and jobs. Your saved repositories and alert rules stay on this Mac.</p></figcaption>
         </figure>
       </div>
-      <p class="demo-note">Screenshots from the previous SwiftUI app with fictional repositories and pull requests.</p>
     </section>
   </main>
   <footer class="footer shell">
