@@ -1,5 +1,15 @@
 import AppKit
 
+@MainActor
+private final class NotificationSearchItem: NSSearchToolbarItem {
+    private(set) lazy var binding = DesignTextBinding(
+        search: true, hostedField: searchField, label: label, placeholder: label, value: initialQuery
+    ) { query in
+        Task { @MainActor in FrontendNotifications.current?.send(3, query) }
+    }
+    var initialQuery = ""
+}
+
 /// The notification pane supplies the search and refresh actions. AppKit supplies search focus and toolbar placement.
 @MainActor
 private final class NotificationSearchToolbar: NSObject, NSToolbarDelegate {
@@ -12,7 +22,9 @@ private final class NotificationSearchToolbar: NSObject, NSToolbarDelegate {
     private var previousStyle: NSWindow.ToolbarStyle = .automatic
     private let toolbar = NSToolbar(identifier: "NotificationSettings")
     private var initialQuery = ""
-    private var searchBinding: DesignTextBinding?
+    private var liveSearchItem: NotificationSearchItem? {
+        toolbar.items.compactMap { $0 as? NotificationSearchItem }.first
+    }
 
     override init() {
         super.init()
@@ -32,11 +44,14 @@ private final class NotificationSearchToolbar: NSObject, NSToolbarDelegate {
         window.toolbarStyle = .unified
         window.toolbar = toolbar
         window.setFrame(frame, display: true)
-        searchBinding?.setValue(query)
+        liveSearchItem?.binding.setValue(query)
     }
 
     func hide() {
         if let window, window.toolbar === toolbar {
+            if liveSearchItem?.binding.owns(window.firstResponder) == true {
+                window.makeFirstResponder(window.contentView)
+            }
             let frame = window.frame
             window.toolbar = previous
             window.toolbarStyle = previousStyle
@@ -60,13 +75,10 @@ private final class NotificationSearchToolbar: NSObject, NSToolbarDelegate {
     ) -> NSToolbarItem? {
         switch identifier {
         case Self.searchID:
-            let item = NSSearchToolbarItem(itemIdentifier: identifier)
+            let item = NotificationSearchItem(itemIdentifier: identifier)
             item.label = "Search repositories"
-            searchBinding = DesignTextBinding(
-                field: item.searchField, label: item.label, placeholder: item.label, value: initialQuery
-            ) { query in
-                Task { FrontendNotifications.current?.send(3, query) }
-            }
+            item.initialQuery = initialQuery
+            _ = item.binding
             return item
         case Self.refreshID:
             let item = NSToolbarItem(itemIdentifier: identifier)
@@ -87,18 +99,17 @@ private final class NotificationSearchToolbar: NSObject, NSToolbarDelegate {
 }
 
 @_cdecl("gh_macos_notifications_toolbar")
+@MainActor
 func ghMacOSNotificationsToolbar(_ view: UnsafeMutableRawPointer, _ query: UnsafePointer<CChar>?) {
-    MainActor.assumeIsolated {
-        let view = Unmanaged<NSView>.fromOpaque(view).takeUnretainedValue()
-        let search = query.map { String(cString: $0) }
-        // AppKit resizes the content view when the toolbar changes. Allow GPUI to receive
-        // that resize after its current window update has finished.
-        DispatchQueue.main.async { [weak view] in
-            if let search, let window = view?.window {
-                NotificationSearchToolbar.shared.show(in: window, query: search)
-            } else {
-                NotificationSearchToolbar.shared.hide()
-            }
+    let view = Unmanaged<NSView>.fromOpaque(view).takeUnretainedValue()
+    let search = query.map { String(cString: $0) }
+    // AppKit resizes the content view when the toolbar changes. Allow GPUI to receive
+    // that resize after its current window update has finished.
+    DispatchQueue.main.async { [weak view] in
+        if let search, let window = view?.window {
+            NotificationSearchToolbar.shared.show(in: window, query: search)
+        } else {
+            NotificationSearchToolbar.shared.hide()
         }
     }
 }

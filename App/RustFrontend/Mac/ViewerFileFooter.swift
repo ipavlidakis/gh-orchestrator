@@ -10,8 +10,13 @@ final class ViewerFileFooter: NSView, NSMenuDelegate {
     }
 
     private let filter = NSButton()
-    private let search = NSSearchField()
-    private var searchBinding: DesignTextBinding?
+    private var search: NSTextField { searchBinding.field }
+    private lazy var searchBinding = DesignTextBinding(
+        search: true, label: "Filter files by name or path", placeholder: "Filter files…", value: "",
+        immediateSearch: true
+    ) { [weak self] value in
+        self?.emit(["kind": "file-search", "query": value])
+    }
     private let emit: ([String: Any]) -> Void
     private var controls: Controls?
 #if FRONTEND_RENDER_FIXTURE
@@ -29,12 +34,6 @@ final class ViewerFileFooter: NSView, NSMenuDelegate {
         filter.action = #selector(showExtensions)
         filter.setAccessibilityLabel("File filters")
         filter.toolTip = "Filter file extensions"
-        searchBinding = DesignTextBinding(
-            field: search, label: "Filter files by name or path", placeholder: "Filter files…", value: "",
-            immediateSearch: true
-        ) { [weak self] value in
-            self?.emit(["kind": "file-search", "query": value])
-        }
         addSubview(filter)
         addSubview(search)
     }
@@ -51,7 +50,7 @@ final class ViewerFileFooter: NSView, NSMenuDelegate {
     func apply(_ value: Controls) {
         guard value != controls else { return }
         if value.query != controls?.query {
-            searchBinding?.setValue(value.query)
+            searchBinding.setValue(value.query)
         }
         controls = value
         let allSelected = value.selected.isEmpty
@@ -62,7 +61,7 @@ final class ViewerFileFooter: NSView, NSMenuDelegate {
 
     func owns(_ responder: NSResponder?) -> Bool {
         guard let responder else { return false }
-        return responder === filter || responder === search || responder === search.currentEditor()
+        return responder === filter || searchBinding.owns(responder)
     }
 
     func focus(backwards: Bool) {
