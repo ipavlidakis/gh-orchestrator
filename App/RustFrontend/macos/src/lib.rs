@@ -4,6 +4,8 @@
 mod backend;
 mod checks;
 mod clock;
+#[cfg(feature = "render-fixture")]
+mod control_gallery;
 mod dashboard;
 mod failure;
 #[cfg(feature = "render-fixture")]
@@ -90,6 +92,11 @@ fn run(host: u64, configured: bool, path: PathBuf) {
             KeyBinding::new("space", Press, None),
             KeyBinding::new("escape", Dismiss, None),
         ]);
+        #[cfg(feature = "render-fixture")]
+        if host == 0 && std::env::var_os("GHO_FRONTEND_CONTROL_GALLERY").is_some() {
+            control_gallery::run(cx);
+            return;
+        }
         platform::install(cx, Box::new(gh_platform_macos::MacPlatform));
         viewer::install(cx);
         notifications::install();

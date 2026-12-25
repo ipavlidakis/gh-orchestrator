@@ -6,9 +6,15 @@ mod focus;
 mod icon;
 mod layout;
 mod palette;
+mod standard;
 
 pub use controls::*;
 pub use focus::*;
 pub use icon::*;
 pub use layout::*;
 pub use palette::*;
+pub use standard::{
+    ButtonStyle, Segment, SegmentSelection, SegmentSize, StatusTone, Step, badge, button, checkbox,
+    disclosure, icon_button, pop_up_button, progress_bar, segmented_control, status_chip,
+    stepper_arrows, toggle_switch,
+};

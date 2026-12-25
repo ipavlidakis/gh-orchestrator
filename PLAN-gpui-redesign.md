@@ -245,6 +245,16 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - verification: Dashboard (440 × 620) and Settings (820 × 621) renders match the pinned base byte for byte in light and dark mode. One earlier light Dashboard pair crossed a minute boundary in its relative timestamps. The matched-time rerun passed all four pairs.
 - notes: The direct fixture launch bypassed the LaunchServices failure for the artifact bundle and substituted for the process-stopping `build_and_run.sh --verify` command. The backend fixture used installed Rust 1.100.0 because Rust 1.91.1 was unavailable. Intel, universal release packaging, production viewer admission, and VoiceOver were outside the exercised lanes.
 
+### #218 Standard controls
+
+- owner: `ipavlidakis`
+- status: `done`
+- steps: #271–#276.
+- verification: The isolated `render-fixture` gallery captures light and dark. All 17 specimens are within 1 pt of the AppKit references. Checked normal, hover, pressed, focused and disabled buttons, the switch spring, four icon-only tooltips and selected and expanded states.
+- verification: Tab and Shift-Tab traverse all 12 interactive targets in each appearance. Space and Return each activate the focused target. Left and Right change the selected segment. Disabled targets and read-only indicators stay outside the tab order. AccessKit reports roles, labels and applicable values and states. The owner deferred live VoiceOver.
+- verification: Rust formatting, workspace and fixture Clippy, locked workspace tests (44 passed, 1 ignored), locked fixture tests (26 passed), architecture and the arm64 native fixture build pass. Tuist 4.158.2 drops the storage environment during Swift manifest evaluation. The write guard blocked generation, leaving the full Xcode app build unverified.
+- notes: Base is #321 at `309474fa4fadcc6185dd3dbee0303a8efcdd980b`. Evidence is in AgentArtifacts run `other-21447c38ce1cb85b`. Surface adoption is scheduled in #221–#225. The pop-up control leaves menu presentation to its caller.
+
 ## Verification
 
 Each structure issue proves "no change":
