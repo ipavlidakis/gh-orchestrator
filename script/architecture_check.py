@@ -27,6 +27,7 @@ SHARED_FEATURE_UI = {
 # Rule 8: files that can be longer than MAX_LINES, each with a reason.
 LONG_FILES = {}
 MAX_LINES = 500
+COMPOSITION_UI = "Packages/PlatformComposition/PlatformCompositionUI"
 FORBID = "#![forbid(unsafe_code)]"
 NATIVE_CODE = re.compile(r'\bextern\s*"C(?:-unwind)?"|\bunsafe\s*(?:\{|fn\b|impl\b|trait\b)')
 
@@ -78,7 +79,7 @@ def check(graph, members, files):
                 continue  # The target reports its own violation.
             if layer_of(target) > layer:
                 errors.append(f"{name}: rule 1: depends on {dependency} in the higher layer {LAYERS[layer_of(target)][0]}")
-            if is_macos(target) and not is_macos(directory) and LAYERS[layer][0] != "Composition":
+            if is_macos(target) and not is_macos(directory) and directory != COMPOSITION_UI:
                 errors.append(f"{name}: rule 4: depends on the macOS crate {dependency}")
             if LAYERS[layer][0] == "Features" and layer_of(target) == layer and directory.split("/")[2] != target.split("/")[2]:
                 if target_folder.endswith("FeatureCore"):
@@ -110,7 +111,8 @@ def selftest():
             "dashboard_core": f"{features}/DashboardFeature/DashboardFeatureCore",
             "dashboard_ui": f"{features}/DashboardFeature/DashboardFeatureUI",
             "dashboard_macos": f"{features}/DashboardFeature/DashboardFeature-macOS",
-            "composition": "Packages/PlatformComposition/PlatformCompositionUI",
+            "composition_core": "Packages/PlatformComposition/PlatformCompositionCore",
+            "composition": COMPOSITION_UI,
             "application": "Applications/macOS/GHOrchestrator",
         }
         graph = {
@@ -122,7 +124,8 @@ def selftest():
             "dashboard_core": {"models", "checks_core"},
             "dashboard_ui": {"dashboard_core", "checks_ui", "design", "gpui"},
             "dashboard_macos": {"dashboard_core", "platform_macos"},
-            "composition": {"dashboard_ui", "dashboard_macos", "gpui"},
+            "composition_core": {"models", "dashboard_core"},
+            "composition": {"composition_core", "dashboard_ui", "dashboard_macos", "gpui"},
             "application": {"composition", "platform_macos"},
         }
         members = {name: (directory, [f"{directory}/src/lib.rs"]) for name, directory in directories.items()}
@@ -145,6 +148,10 @@ def selftest():
     expect("rule 3", lambda g, m, s: s[core_root].update({f"{core_root}/src/lib.rs": ""}))
     expect("rule 3", lambda g, m, s: s[core_root].update({f"{core_root}/src/callback.rs": 'extern "C" fn callback() {}'}))
     expect("rule 4", lambda g, m, s: g["dashboard_ui"].add("dashboard_macos"))
+    expect(
+        "composition_core: rule 4: depends on the macOS crate dashboard_macos",
+        lambda g, m, s: g["composition_core"].add("dashboard_macos"),
+    )
     expect("rule 5", lambda g, m, s: g["dashboard_macos"].add("checks_ui"))
     expect("rule 6", lambda g, m, s: g["checks_ui"].add("dashboard_ui"))
     expect("rule 8", lambda g, m, s: s[core_root].update({f"{core_root}/src/long.rs": "\n" * (MAX_LINES + 1)}))
