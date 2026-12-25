@@ -2,18 +2,20 @@
 
 mod backend;
 mod checks;
+mod clock;
 mod dashboard;
+mod failure;
 #[cfg(feature = "render-fixture")]
 mod fixture;
 mod notifications;
 mod platform;
 mod settings;
 mod storage;
-mod ui;
 mod updater;
 mod viewer;
 mod wire;
 
+use gh_design_system::{BackTab, Press, Tab};
 use gh_rust_frontend::frontend::{Effect, Event, Frontend};
 use gpui::{
     App, AppContext, Bounds, Global, KeyBinding, TitlebarOptions, WindowBackgroundAppearance,
@@ -25,7 +27,7 @@ use std::path::PathBuf;
 const DASHBOARD_WIDTH: f32 = 440.;
 const DASHBOARD_LIMIT: f32 = 620.;
 
-gpui::actions!(gh_frontend, [Tab, BackTab, Press, Dismiss]);
+gpui::actions!(gh_frontend, [Dismiss]);
 
 struct Shell {
     frontend: Frontend,
@@ -62,6 +64,7 @@ impl Shell {
 pub unsafe extern "C" fn gh_macos_frontend_run(host: u64, configured: bool, path: *const c_char) {
     let path = unsafe { CStr::from_ptr(path) };
     let path = PathBuf::from(path.to_string_lossy().as_ref());
+    gh_design_system::set_icon_source(&platform::Symbols);
     gpui_platform::application().run(move |cx| {
         let (document, settings_read_error) = storage::load(&path);
         cx.set_global(Shell {

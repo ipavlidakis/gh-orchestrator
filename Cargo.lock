@@ -1607,9 +1607,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "gh_design_system"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+]
+
+[[package]]
 name = "gh_macos_frontend"
 version = "0.1.0"
 dependencies = [
+ "gh_design_system",
  "gh_rust_frontend",
  "gpui",
  "gpui_platform",

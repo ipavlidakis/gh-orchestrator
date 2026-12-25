@@ -1,5 +1,5 @@
-use super::{group, notification_focus::Controls, setting_row};
-use crate::ui::{Palette, label, toggled};
+use super::notification_focus::Controls;
+use gh_design_system::{Palette, group, label, setting_row, toggled};
 use gh_rust_frontend::settings::{
     NotificationRule, NotificationTrigger, Repository, Settings, SettingsChange,
 };
@@ -335,7 +335,7 @@ impl Pane {
                 cx.defer(remove_menu.clone())
             });
             repositories = repositories.child(
-                crate::ui::row().child(row).child(
+                gh_design_system::row().child(row).child(
                     controls
                         .button(
                             format!("remove-{}", repo.id()),
@@ -389,7 +389,7 @@ impl Pane {
                 }
             }
         }
-        crate::ui::column().gap(px(20.))
+        gh_design_system::column().gap(px(20.))
             .child(permission_group(permission, controls, p, action.clone()))
             .child(repositories)
             .when_some(self.confirm_removal.as_ref(), |page, repo| {
@@ -397,7 +397,7 @@ impl Pane {
                     &format!("Remove {}?", repo.full_name()),
                     "This removes the saved notification rule and stops watching this repository.",
                     p,
-                ).child(crate::ui::row()
+                ).child(gh_design_system::row()
                     .child(controls.button("cancel-remove", "Cancel", p, bind(action.clone(), Action::CancelRemoval)))
                     .child(controls.button("confirm-remove", "Remove", p, bind(action.clone(), Action::Remove(repo.clone()))))))
             })
@@ -505,7 +505,7 @@ impl Pane {
             Action::ToggleJobs,
         );
         if !rule.enabled || (!self.showing_workflows && !self.showing_jobs) {
-            return crate::ui::column()
+            return gh_design_system::column()
                 .child(workflows_summary)
                 .child(jobs_summary);
         }
@@ -604,7 +604,7 @@ impl Pane {
                 )));
             }
         }
-        crate::ui::column()
+        gh_design_system::column()
             .gap(px(8.))
             .child(workflows_summary)
             .when(self.showing_workflows, |page| page.child(workflow_rows))

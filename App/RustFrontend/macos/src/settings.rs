@@ -5,14 +5,13 @@ pub(crate) mod notifications;
 pub use notification_host::fixture_select;
 pub use notification_host::{notification_event, notification_session_changed};
 
-use crate::{Shell, dashboard::auth_panel, dispatch, ui::*};
+use crate::{Shell, dashboard::auth_panel, dispatch, platform};
+use gh_design_system::*;
 use gh_rust_frontend::{
     frontend::Event,
     settings::{OpenDestination, QueryLimit, SettingsChange},
 };
-use gpui::{
-    App, Context, Div, FocusHandle, FontWeight, Role, SharedString, Window, div, prelude::*, px,
-};
+use gpui::{App, Context, Div, FocusHandle, FontWeight, Role, Window, prelude::*, px};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Pane {
@@ -103,8 +102,8 @@ impl Settings {
                     "dock",
                     "Show Dock icon",
                     show_dock,
-                    SettingsChange::HideDockIcon(show_dock),
                     p,
+                    change(SettingsChange::HideDockIcon(show_dock)),
                 )),
             )
             .child(separator(p))
@@ -112,8 +111,8 @@ impl Settings {
                 "login",
                 "Start at login",
                 start_login,
-                SettingsChange::StartAtLogin(!start_login),
                 p,
+                change(SettingsChange::StartAtLogin(!start_login)),
             )))
             .child(separator(p))
             .child(
@@ -121,8 +120,8 @@ impl Settings {
                     "updates",
                     "Automatically check for updates",
                     auto_update,
-                    SettingsChange::AutomaticallyCheckForUpdates(!auto_update),
                     p,
+                    change(SettingsChange::AutomaticallyCheckForUpdates(!auto_update)),
                 )),
             )
             .child(separator(p))
@@ -175,7 +174,7 @@ impl Settings {
                     900,
                     15,
                     " s",
-                    SettingsChange::PollingSeconds,
+                    |value, cx| apply(SettingsChange::PollingSeconds(value), cx),
                     p,
                 )),
             )
@@ -217,7 +216,7 @@ impl Settings {
                             max,
                             1,
                             "",
-                            move |value| SettingsChange::QueryLimit(limit, value),
+                            move |value, cx| apply(SettingsChange::QueryLimit(limit, value), cx),
                             p,
                         ))
                     },
@@ -275,7 +274,7 @@ impl Settings {
 
 impl gpui::Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = Palette::current();
+        let p = platform::palette();
         let shell = cx.global::<Shell>();
         let general = self.pane == Pane::General;
         let title = match self.pane {
@@ -356,87 +355,10 @@ impl gpui::Render for Settings {
     }
 }
 
-fn separator(p: Palette) -> Div {
-    div().h(px(1.)).bg(p.border)
+fn apply(change: SettingsChange, cx: &mut App) {
+    dispatch(Event::ChangeSettings(change), cx)
 }
 
-pub(crate) fn group(title: &str, p: Palette) -> Div {
-    column()
-        .gap_2()
-        .child(label(title.to_uppercase(), 12., p.secondary).font_weight(FontWeight::SEMIBOLD))
-        .child(div().h(px(1.)).bg(p.border))
-}
-
-pub(crate) fn setting_row(title: &str, subtitle: &str, p: Palette) -> Div {
-    let title: SharedString = title.to_owned().into();
-    let subtitle: SharedString = subtitle.to_owned().into();
-    row()
-        .min_h(px(39.))
-        .px(px(14.))
-        .py(px(4.))
-        .bg(p.card)
-        .rounded(px(7.))
-        .child(
-            column()
-                .gap_1()
-                .flex_1()
-                .child(label(title, 12.5, p.foreground).font_weight(FontWeight::MEDIUM))
-                .when(!subtitle.is_empty(), |title| {
-                    title.child(label(subtitle, 11.5, p.secondary))
-                }),
-        )
-}
-
-fn switch(
-    id: &'static str,
-    title: &'static str,
-    on: bool,
-    change: SettingsChange,
-    p: Palette,
-) -> impl IntoElement {
-    toggled(
-        control(id, if on { "On" } else { "Off" }, p, move |cx| {
-            dispatch(Event::ChangeSettings(change.clone()), cx)
-        })
-        .aria_label(title)
-        .min_w(px(50.))
-        .when(on, |button| {
-            button.bg(p.accent.opacity(0.12)).text_color(p.accent)
-        }),
-        on,
-        Role::Switch,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn stepper(
-    id: &'static str,
-    title: &'static str,
-    value: i64,
-    min: i64,
-    max: i64,
-    step: i64,
-    unit: &str,
-    change: impl Fn(i64) -> SettingsChange + Clone + 'static,
-    p: Palette,
-) -> Div {
-    let down = change.clone();
-    row()
-        .child(
-            control(format!("{id}-down"), "−", p, move |cx| {
-                dispatch(Event::ChangeSettings(down((value - step).max(min))), cx)
-            })
-            .aria_label(format!("Decrease {title}")),
-        )
-        .child(
-            label(format!("{value}{unit}"), 12.5, p.foreground)
-                .min_w(px(40.))
-                .text_center(),
-        )
-        .child(
-            control(format!("{id}-up"), "+", p, move |cx| {
-                dispatch(Event::ChangeSettings(change((value + step).min(max))), cx)
-            })
-            .aria_label(format!("Increase {title}")),
-        )
+fn change(change: SettingsChange) -> impl Fn(&mut App) + Clone + 'static {
+    move |cx| apply(change.clone(), cx)
 }

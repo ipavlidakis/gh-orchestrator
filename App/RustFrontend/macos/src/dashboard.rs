@@ -1,4 +1,7 @@
-use crate::{Dismiss, Shell, backend, dispatch, platform, resize_dashboard, ui::*};
+use crate::{
+    Dismiss, Shell, backend, clock::now_ms, dispatch, failure::failure, platform, resize_dashboard,
+};
+use gh_design_system::*;
 use gh_rust_frontend::{
     dashboard::{
         CheckState, CheckVerdict, DashboardRow, DashboardStatus, Mergeability, ReviewVerdict,
@@ -6,7 +9,7 @@ use gh_rust_frontend::{
     frontend::{BackendStatus, Event},
     settings::{Category, PullRequestSort, RepositorySort, SettingsChange},
 };
-use gpui::{App, Context, Div, FocusHandle, FontWeight, Role, Window, div, prelude::*, px};
+use gpui::{App, Context, Div, FocusHandle, FontWeight, Rgba, Role, Window, div, prelude::*, px};
 use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -374,7 +377,7 @@ impl Dashboard {
 
 impl gpui::Render for Dashboard {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = Palette::current();
+        let p = platform::palette();
         let background = if p.solid {
             p.background
         } else {
@@ -611,4 +614,14 @@ fn check_details(checks: &CheckState, p: Palette) -> Div {
     crate::checks::details(checks, p, |url, cx| {
         dispatch(Event::OpenGitHub(url.to_owned()), cx);
     })
+}
+
+fn verdict(value: CheckVerdict, p: Palette) -> (&'static str, Rgba) {
+    match value {
+        CheckVerdict::Pending => ("Checks pending", p.warning),
+        CheckVerdict::Passed => ("Checks passed", p.success),
+        CheckVerdict::Failed => ("Checks failed", p.danger),
+        CheckVerdict::Missing => ("No checks", p.secondary),
+        CheckVerdict::Withheld => ("Checks unavailable", p.secondary),
+    }
 }

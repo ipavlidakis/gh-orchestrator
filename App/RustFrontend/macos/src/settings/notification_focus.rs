@@ -1,4 +1,4 @@
-use crate::ui::{Palette, control};
+use gh_design_system::{Palette, control};
 use gpui::{
     App, Div, ElementId, FocusHandle, ScrollHandle, SharedString, Stateful, Window, canvas,
     prelude::*, px,
