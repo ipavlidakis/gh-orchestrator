@@ -9,7 +9,7 @@ This guide covers local source builds for the menu-bar app. For signed DMG relea
 - Tuist installed and available on `PATH`
 - A GitHub OAuth app that has device flow enabled
 
-GHOrchestrator targets macOS 15+ and uses SwiftPM for its two local packages.
+GHOrchestrator targets macOS 15+. The production graph uses a Rust frontend and backend, with Swift platform adapters.
 
 ## 1. Configure GitHub OAuth
 
@@ -87,15 +87,29 @@ What they do:
 After the app starts:
 
 1. Open Settings from the menu bar.
-2. In `Repositories`, add one or more repositories in `owner/repo` format.
-3. In `GitHub`, start `Sign in with GitHub`.
-4. Approve the one-time device code in your browser.
+2. In `GitHub`, choose `Sign in with GitHub`.
+3. Approve the one-time device code in your browser.
+
+Authored and review-requested pull requests appear automatically after sign-in. Search for repositories in **Settings → Notifications** to configure repository alerts.
 
 The dashboard refreshes on the configured polling interval whether the menu is hidden or visible. Opening the menu does not force an automatic refresh.
 
 ## 5. Verification
 
-The repo baseline verification flow is:
+### Production Rust graph
+
+Generate with the [Rust bridge archive](#2-generate-the-workspace) and run
+`./script/build_and_run.sh --verify` to check startup. Use the
+[production verification lanes](App/Sources/Backend/RustFrontendBridge/README.md#verification-lanes)
+for signed admission and shipping link and signature checks.
+
+### Swift reference graph
+
+Generate the explicit Swift reference graph before running its package and app
+tests. Use a separate verification run from the production graph.
+`TUIST_LEGACY_BACKEND_REFERENCE=1` and `TUIST_RUST_BACKEND_RELEASE_DIR` are
+mutually exclusive. Regenerate with the production archive after reference testing
+to return to the production graph.
 
 ```bash
 TUIST_LEGACY_BACKEND_REFERENCE=1 tuist generate --no-open
@@ -106,7 +120,6 @@ xcodebuild test \
   -scheme GHOrchestrator \
   -destination 'platform=macOS' \
   -derivedDataPath DerivedData
-./script/build_and_run.sh --verify
 ```
 
 Run the tests for each package you change. Run the app tests when app behavior or wiring changes.
