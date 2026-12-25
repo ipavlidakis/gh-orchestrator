@@ -274,6 +274,7 @@ fn focus_settings(
     handle
         .update(cx, |view, window, cx| {
             platform::activate_settings(window);
+            view.update_notification_toolbar(window);
             view.focus(window, cx);
         })
         .ok();

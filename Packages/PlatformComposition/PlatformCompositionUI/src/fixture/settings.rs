@@ -64,6 +64,40 @@ pub(super) fn command(composition: &Composition, command: &str, cx: &mut App) ->
         }
         return true;
     }
+    if let Some(offset) = command
+        .strip_prefix("notifications-scroll ")
+        .and_then(|offset| offset.parse::<f32>().ok())
+    {
+        crate::settings::fixture_scroll(composition, offset, cx);
+        return true;
+    }
+    match command {
+        "diagnostics-pane" => {
+            crate::settings::fixture_select(
+                composition,
+                settings_feature_core::Pane::Diagnostics,
+                cx,
+            );
+            return true;
+        }
+        "diagnostics-history" => {
+            composition.borrow_mut().diagnostics = serde_json::from_value(serde_json::json!([
+                {"id": "test-1", "method": "POST", "endpoint": "api.github.com/graphql",
+                 "operation": "DashboardPullRequests", "status": 200,
+                 "rateLimit": {"remaining": 4860, "resource": "graphql"}},
+                {"id": "test-2", "method": "GET", "endpoint": "api.github.com/fixture",
+                 "errorMessage": "GitHub transport failed."}
+            ]))
+            .expect("fixture diagnostics");
+            cx.refresh_windows();
+            return true;
+        }
+        "notification-catalog-failure" => {
+            crate::settings::fixture_catalog_failure(composition, cx);
+            return true;
+        }
+        _ => {}
+    }
     let key = match command {
         "settings-key tab" => Some("tab"),
         "settings-key shift-tab" => Some("shift-tab"),
@@ -73,6 +107,7 @@ pub(super) fn command(composition: &Composition, command: &str, cx: &mut App) ->
         "settings-key right" => Some("right"),
         "settings-key space" => Some("space"),
         "settings-key enter" => Some("enter"),
+        "settings-key backspace" => Some("backspace"),
         _ => None,
     };
     if let Some(key) = key {

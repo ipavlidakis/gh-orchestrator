@@ -46,7 +46,8 @@ pub fn table<const N: usize>(
                     .flex_1()
                     .min_w_0()
                     .px(px(10.))
-                    .truncate()
+                    .py_1()
+                    .whitespace_normal()
                     .when(header, |cell| cell.font_weight(FontWeight::SEMIBOLD))
             }))
     };

@@ -100,7 +100,11 @@ fn drive(composition: &crate::Composition, command: &str, cx: &mut App) {
     }
     match command.trim() {
         "status" => native::status(),
-        "notifications-pane" => crate::settings::fixture_select(composition, cx),
+        "notifications-pane" => crate::settings::fixture_select(
+            composition,
+            settings_feature_core::Pane::Notifications,
+            cx,
+        ),
         "notification-probe" => native::notification_probe(),
         "notification-denied" => native::notification_permission(false),
         "notification-allowed" => native::notification_permission(true),

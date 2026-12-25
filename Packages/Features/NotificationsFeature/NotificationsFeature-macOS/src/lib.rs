@@ -12,6 +12,7 @@ unsafe extern "C" {
     fn gh_macos_notifications_permission(request: bool);
     fn gh_macos_notifications_system_settings();
     fn gh_macos_notifications_repository_menu(repository: *const c_char);
+    fn gh_macos_notifications_focus_search(view: *mut c_void);
     fn gh_macos_notifications_toolbar(view: *mut c_void, query: *const c_char);
 }
 
@@ -81,6 +82,10 @@ pub fn repository_menu(repository: &str) {
     if let Ok(repository) = CString::new(repository) {
         unsafe { gh_macos_notifications_repository_menu(repository.as_ptr()) };
     }
+}
+
+pub fn focus_search(window: &impl HasWindowHandle) {
+    unsafe { gh_macos_notifications_focus_search(view(window)) };
 }
 
 pub fn toolbar(window: &impl HasWindowHandle, query: Option<&str>) {

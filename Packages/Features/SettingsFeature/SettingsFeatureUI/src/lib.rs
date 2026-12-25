@@ -252,24 +252,54 @@ pub fn diagnostics(
     ];
     column()
         .gap(px(20.))
-        .child(
-            group("Query limits", p).children(limit_values.into_iter().map(
-                |(label, limit, value, max)| {
-                    let apply = apply.clone();
-                    setting_row(label, "", p).child(stepper(
-                        label,
-                        label,
-                        i64::from(value),
-                        1,
-                        max,
-                        1,
-                        "",
-                        move |value, cx| apply(SettingsChange::QueryLimit(limit, value), cx),
-                        p,
-                    ))
-                },
-            )),
-        )
+        .child(form_group(
+            "Query limits",
+            limit_values.into_iter().map(|(label, limit, value, max)| {
+                let apply = apply.clone();
+                let value = i64::from(value);
+                let number = label;
+                form_row(
+                    number,
+                    None,
+                    row()
+                        .gap_2()
+                        .child(
+                            gh_design_system::label(
+                                value.to_string(),
+                                typography::BODY,
+                                p.foreground,
+                            )
+                            .w(px(48.))
+                            .h(px(24.))
+                            .px_2()
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .rounded(px(5.))
+                            .border_1()
+                            .border_color(p.border)
+                            .bg(p.content),
+                        )
+                        .child(stepper_arrows(
+                            number,
+                            number,
+                            value < max,
+                            value > 1,
+                            p,
+                            move |step, cx| {
+                                let next = match step {
+                                    Step::Increase => (value + 1).min(max),
+                                    Step::Decrease => (value - 1).max(1),
+                                };
+                                apply(SettingsChange::QueryLimit(limit, next), cx);
+                            },
+                        )),
+                    p,
+                )
+            }),
+            None,
+            p,
+        ))
         .child(
             group("Request history", p)
                 .when(history.is_empty(), |group| {
@@ -282,38 +312,28 @@ pub fn diagnostics(
                         .p_3(),
                     )
                 })
-                .children(history.iter().rev().map(|record| {
-                    let request = record
-                        .operation
-                        .clone()
-                        .unwrap_or_else(|| format!("{} {}", record.method, record.endpoint));
-                    let status = record
-                        .status
-                        .map_or_else(|| "No HTTP response".into(), |code| format!("HTTP {code}"));
-                    column()
-                        .id(record.id.clone())
-                        .p_3()
-                        .border_t_1()
-                        .border_color(p.border)
-                        .child(
-                            row()
-                                .justify_between()
-                                .child(
-                                    label(request, typography::BODY, p.foreground)
-                                        .font_weight(FontWeight::MEDIUM),
-                                )
-                                .child(label(status, typography::COMPACT_METADATA, p.secondary)),
-                        )
-                        .when_some(record.rate_limit.as_ref(), |entry, quota| {
-                            entry.child(label(
-                                format!("{} · {} remaining", quota.resource, quota.remaining),
-                                typography::COMPACT_METADATA,
-                                p.secondary,
-                            ))
-                        })
-                        .when_some(record.error_message.clone(), |entry, error| {
-                            entry.child(label(error, typography::BODY, p.warning))
-                        })
-                })),
+                .when(!history.is_empty(), |group| {
+                    group.child(table(
+                        "github-request-history",
+                        ["Method", "Request", "Status", "Calls left"].map(Into::into),
+                        history.iter().rev().map(|record| {
+                            let request = record.operation.as_ref().unwrap_or(&record.endpoint);
+                            let mut status = record
+                                .status
+                                .map_or_else(|| "No HTTP response".into(), |code| code.to_string());
+                            if let Some(error) = &record.error_message {
+                                status.push_str(": ");
+                                status.push_str(error);
+                            }
+                            let remaining = record.rate_limit.as_ref().map_or_else(
+                                || "—".into(),
+                                |quota| format!("{} · {}", quota.remaining, quota.resource),
+                            );
+                            [record.method.clone(), request.clone(), status, remaining]
+                                .map(Into::into)
+                        }),
+                        p,
+                    ))
+                }),
         )
 }

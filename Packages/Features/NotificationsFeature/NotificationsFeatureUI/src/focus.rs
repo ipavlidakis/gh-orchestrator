@@ -39,7 +39,7 @@ impl NotificationFocus {
 pub struct Controls<'a> {
     focus: &'a NotificationFocus,
     reveal: Option<FocusHandle>,
-    cx: &'a App,
+    pub(crate) cx: &'a App,
 }
 
 impl Controls<'_> {

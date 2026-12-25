@@ -7,7 +7,9 @@ pub use schedule::{Configuration, Schedule};
 use std::collections::BTreeMap;
 
 pub enum Load {
-    Loading(u64),
+    Queued(u64),
+    Submitted(u64),
+    WaitingForBackend(Query),
     Loaded(Catalog),
     Failed(String),
 }
@@ -75,6 +77,7 @@ impl Edit {
 
 #[derive(Clone)]
 pub enum Action {
+    FocusSearch,
     RequestPermission,
     SystemSettings,
     Load(Query),
@@ -104,6 +107,13 @@ impl Pane {
         let selected = match action {
             Action::Select(repo) => repo,
             Action::Add(repo) => {
+                if settings
+                    .repositories
+                    .iter()
+                    .any(|saved| saved.id() == repo.id())
+                {
+                    return None;
+                }
                 self.selection = Some(repo.id());
                 self.job_workflow = None;
                 let mut repositories = settings.repositories.clone();
@@ -111,7 +121,13 @@ impl Pane {
                 return Some(SettingsChange::Repositories(repositories));
             }
             Action::ConfirmRemoval(repo) => {
-                self.confirm_removal = Some(repo);
+                if settings
+                    .repositories
+                    .iter()
+                    .any(|saved| saved.id() == repo.id())
+                {
+                    self.confirm_removal = Some(repo);
+                }
                 return None;
             }
             Action::CancelRemoval => {
@@ -119,8 +135,18 @@ impl Pane {
                 return None;
             }
             Action::Remove(repo) => {
+                if self.confirm_removal.as_ref() != Some(&repo) {
+                    return None;
+                }
                 self.confirm_removal = None;
                 let id = repo.id();
+                if self
+                    .selected(settings)
+                    .is_some_and(|selected| selected.id() == id)
+                {
+                    self.selection = None;
+                    self.job_workflow = None;
+                }
                 self.catalogs
                     .retain(|key, _| *key != id && !key.starts_with(&format!("{id}/")));
                 return Some(SettingsChange::Repositories(
@@ -144,7 +170,11 @@ impl Pane {
                 self.job_workflow = Some(name);
                 return None;
             }
-            Action::Edit(repo, edit) => return edit.change(&repo, settings),
+            Action::Edit(repo, edit) => {
+                return (self.selected(settings) == Some(&repo))
+                    .then(|| edit.change(&repo, settings))
+                    .flatten();
+            }
             _ => return None,
         };
         self.selection = Some(selected.id());
@@ -181,19 +211,78 @@ impl Pane {
         (!self.catalogs.contains_key(&query.key())).then_some(query)
     }
 
+    pub fn can_load(&self, query: &Query, settings: &Settings) -> bool {
+        let repo = match query {
+            Query::Repositories => return true,
+            Query::Workflows(repo) => repo,
+            Query::Jobs(repo, workflow) => {
+                if !self.showing_jobs
+                    || self.job_workflow.as_deref() != Some(&normalized(&workflow.name))
+                {
+                    return false;
+                }
+                repo
+            }
+        };
+        self.selected(settings) == Some(repo)
+            && NotificationRule::for_repository(settings, repo).enabled
+    }
+
     pub fn begin(&mut self, query: &Query) -> Option<u64> {
         let key = query.key();
-        if matches!(self.catalogs.get(&key), Some(Load::Loading(_))) {
+        if matches!(
+            self.catalogs.get(&key),
+            Some(Load::Queued(_) | Load::Submitted(_))
+        ) {
             return None;
         }
         self.sequence += 1;
-        self.catalogs.insert(key, Load::Loading(self.sequence));
+        self.catalogs.insert(key, Load::Queued(self.sequence));
         Some(self.sequence)
+    }
+
+    pub fn is_queued(&self, query: &Query, id: u64) -> bool {
+        matches!(self.catalogs.get(&query.key()), Some(Load::Queued(active)) if *active == id)
+    }
+
+    pub fn prepare_submission(&mut self, query: &Query, id: u64, ready: bool) -> bool {
+        if !self.is_queued(query, id) {
+            return false;
+        }
+        let load = if ready {
+            Load::Submitted(id)
+        } else {
+            Load::WaitingForBackend(query.clone())
+        };
+        self.catalogs.insert(query.key(), load);
+        ready
+    }
+
+    pub fn resumable_catalogs(&self, settings: &Settings) -> Vec<Query> {
+        self.catalogs
+            .values()
+            .filter_map(|load| match load {
+                Load::WaitingForBackend(query) if self.can_load(query, settings) => {
+                    Some(query.clone())
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn is_loading(&self, query: &Query, id: u64) -> bool {
+        matches!(self.catalogs.get(&query.key()), Some(Load::Queued(active) | Load::Submitted(active)) if *active == id)
+    }
+
+    pub fn retire(&mut self, query: &Query, id: u64) {
+        if self.is_loading(query, id) {
+            self.catalogs.remove(&query.key());
+        }
     }
 
     pub fn finish(&mut self, query: &Query, id: u64, result: Result<Catalog, String>) {
         let key = query.key();
-        if matches!(self.catalogs.get(&key), Some(Load::Loading(active)) if *active == id) {
+        if self.is_loading(query, id) {
             self.catalogs.insert(
                 key,
                 match result {
@@ -201,6 +290,24 @@ impl Pane {
                     Err(message) => Load::Failed(message),
                 },
             );
+        }
+    }
+
+    pub fn retire_queued_catalogs(&mut self) {
+        self.catalogs
+            .retain(|_, load| !matches!(load, Load::Queued(_)));
+    }
+
+    pub fn retain_waiting_catalogs(&mut self) {
+        self.catalogs
+            .retain(|_, load| matches!(load, Load::WaitingForBackend(_)));
+    }
+
+    pub fn fail_waiting_catalogs(&mut self, message: &str) {
+        for load in self.catalogs.values_mut() {
+            if matches!(load, Load::WaitingForBackend(_)) {
+                *load = Load::Failed(message.into());
+            }
         }
     }
 
@@ -239,3 +346,6 @@ impl Pane {
 pub fn normalized(name: &str) -> String {
     name.trim().to_lowercase()
 }
+
+#[cfg(test)]
+mod tests;

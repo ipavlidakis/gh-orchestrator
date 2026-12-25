@@ -1,6 +1,8 @@
 use crate::{dispatch, platform, settings};
 pub use notifications_feature_core::{Configuration, Schedule};
-pub use notifications_feature_macos::{permission, repository_menu, system_settings, toolbar};
+pub use notifications_feature_macos::{
+    focus_search, permission, repository_menu, system_settings, toolbar,
+};
 use platform_composition_core::frontend::Event;
 use uuid::Uuid;
 

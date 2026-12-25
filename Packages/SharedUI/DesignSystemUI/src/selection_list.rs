@@ -5,8 +5,9 @@ use gpui::{
     ScrollStrategy, SharedString, Stateful, UniformListScrollHandle, Window, div, prelude::*, px,
     uniform_list,
 };
+use std::rc::Rc;
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ListItem {
     /// A unique, stable identity within this list. Labels may repeat.
     pub key: SharedString,
@@ -47,6 +48,9 @@ impl ListSelection {
     /// Preserve the scroll offset and keep a surviving selection by key.
     /// Clear selection if its key disappears.
     pub fn replace_items(&mut self, items: Vec<ListItem>, cx: &mut Context<Self>) {
+        if self.items == items {
+            return;
+        }
         self.selected = matching_index(&items, self.selected_item());
         self.items = items;
         cx.notify();
@@ -129,7 +133,7 @@ pub fn sidebar_list(
     p: Palette,
     cx: &App,
 ) -> Stateful<Div> {
-    selection_list(name, selection, height, true, p, cx)
+    selection_list(name, selection, height, true, None, p, cx)
 }
 
 /// A virtualized list with a caller-provided Add action and a Remove action.
@@ -143,7 +147,57 @@ pub fn selectable_list(
     p: Palette,
     cx: &App,
 ) -> Stateful<Div> {
+    list_with_actions(name, selection, height, add, on_remove, None, p, cx)
+}
+
+/// A list whose removal action leaves the selected item in place while the owner confirms.
+#[allow(clippy::too_many_arguments)]
+pub fn confirming_list(
+    name: SharedString,
+    selection: &Entity<ListSelection>,
+    height: f32,
+    add: impl Fn(&mut App) + Clone + 'static,
+    confirm: impl Fn(ListItem, &mut App) + Clone + 'static,
+    menu: impl Fn(ListItem, &mut App) + 'static,
+    p: Palette,
+    cx: &App,
+) -> Stateful<Div> {
+    list_with_actions(
+        name,
+        selection,
+        height,
+        add,
+        confirm.clone(),
+        Some(ListActions {
+            confirm: Rc::new(confirm),
+            menu: Rc::new(menu),
+        }),
+        p,
+        cx,
+    )
+}
+
+type ItemAction = Rc<dyn Fn(ListItem, &mut App)>;
+
+#[derive(Clone)]
+struct ListActions {
+    confirm: ItemAction,
+    menu: ItemAction,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn list_with_actions(
+    name: SharedString,
+    selection: &Entity<ListSelection>,
+    height: f32,
+    add: impl Fn(&mut App) + Clone + 'static,
+    on_remove: impl Fn(ListItem, &mut App) + Clone + 'static,
+    actions: Option<ListActions>,
+    p: Palette,
+    cx: &App,
+) -> Stateful<Div> {
     let remove = selection.clone();
+    let confirming = actions.is_some();
     column()
         .id(name.clone())
         .gap_0()
@@ -156,6 +210,7 @@ pub fn selectable_list(
             selection,
             height,
             false,
+            actions,
             p,
             cx,
         ))
@@ -167,16 +222,19 @@ pub fn selectable_list(
                 .child(control("add", "+", p, add).aria_label(format!("Add to {name}")))
                 .child(match selection.read(cx).selected() {
                     Some(_) => control_in_window("remove", "−", p, move |window, cx| {
-                        let removed = remove.update(cx, |state, cx| {
-                            let removed = state.remove_selected(cx);
-                            if state.is_empty() {
-                                window.focus(&state.focus, cx);
-                            }
-                            removed
-                        });
-                        if let Some(item) = removed {
+                        let item = if confirming {
+                            remove.read(cx).selected_item().cloned()
+                        } else {
+                            remove.update(cx, |state, cx| {
+                                let item = state.remove_selected(cx);
+                                if state.is_empty() {
+                                    window.focus(&state.focus, cx);
+                                }
+                                item
+                            })
+                        };
+                        if let Some(item) = item {
                             let on_remove = on_remove.clone();
-                            // The owner may need to update this window through its handle.
                             cx.defer(move |cx| on_remove(item, cx));
                         }
                     })
@@ -196,12 +254,14 @@ fn selection_list(
     selection: &Entity<ListSelection>,
     height: f32,
     sidebar: bool,
+    actions: Option<ListActions>,
     p: Palette,
     cx: &App,
 ) -> Stateful<Div> {
     let state = selection.read(cx);
     let list = selection.clone();
     let keys = selection.clone();
+    let confirm = actions.as_ref().map(|actions| actions.confirm.clone());
     div()
         .id(name.clone())
         .role(Role::ListBox)
@@ -210,7 +270,20 @@ fn selection_list(
         .border_1()
         .border_color(p.foreground.opacity(0.))
         .focus(move |style| style.border_color(p.accent))
-        .on_key_down(move |event, _, cx| keys.update(cx, |state, cx| state.key(event, cx)))
+        .on_key_down(move |event, window, cx| {
+            if event.keystroke.key == "backspace"
+                && !event.keystroke.modifiers.modified()
+                && keys.read(cx).is_focused(window)
+                && let (Some(confirm), Some(item)) =
+                    (&confirm, keys.read(cx).selected_item().cloned())
+            {
+                let confirm = confirm.clone();
+                cx.stop_propagation();
+                cx.defer(move |cx| confirm(item, cx));
+                return;
+            }
+            keys.update(cx, |state, cx| state.key(event, cx));
+        })
         .child(
             uniform_list("items", state.items.len(), move |range, _, cx| {
                 let state = list.read(cx);
@@ -223,6 +296,7 @@ fn selection_list(
                             sidebar,
                             p,
                             &list,
+                            actions.as_ref().map(|actions| actions.menu.clone()),
                         )
                     })
                     .collect()
@@ -240,6 +314,7 @@ fn item_row(
     sidebar: bool,
     p: Palette,
     list: &Entity<ListSelection>,
+    menu: Option<ItemAction>,
 ) -> Stateful<Div> {
     let list = list.clone();
     let key = item.key.clone();
@@ -277,6 +352,14 @@ fn item_row(
                 .truncate(),
         )
         .child(label(if selected { "✓" } else { "" }, 12., p.foreground).w(px(14.)))
+        .when_some(menu, |row, menu| {
+            let item = item.clone();
+            row.on_mouse_down(gpui::MouseButton::Right, move |_, _, cx| {
+                let item = item.clone();
+                let menu = menu.clone();
+                cx.defer(move |cx| menu(item, cx));
+            })
+        })
         .on_click(move |_, window, cx| click(window, cx))
         .on_a11y_action(AccessibleAction::Click, move |_, window, cx| {
             activate(window, cx)

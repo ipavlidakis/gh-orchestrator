@@ -3,15 +3,18 @@
 
 mod focus;
 pub use focus::{Controls, NotificationFocus};
-use gh_design_system::{Palette, group, label, setting_row, toggled, typography};
+use gh_design_system::{
+    ListSelection, Palette, checkbox, confirming_list, group, label, setting_row, toggle_switch,
+    toggled, typography,
+};
 use gh_settings::{NotificationRule, NotificationTrigger, Repository, Settings};
-use gpui::{App, Div, MouseButton, Role, div, prelude::*, px};
+use gpui::{App, Div, Entity, Role, div, prelude::*, px};
 use notifications_feature_core::{
     Action, Catalog, Edit, Load, Pane, Permission, Query, normalized,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-pub struct NotificationPane<'a>(pub &'a Pane);
+pub struct NotificationPane<'a>(pub &'a Pane, pub &'a Entity<ListSelection>);
 
 impl NotificationPane<'_> {
     pub fn render(
@@ -23,51 +26,27 @@ impl NotificationPane<'_> {
         action: impl Fn(Action, &mut App) + Clone + 'static,
     ) -> Div {
         let saved_ids: BTreeSet<_> = settings.repositories.iter().map(Repository::id).collect();
-        let selection = self.0.selected(settings).map(Repository::id);
-        let mut repositories = group("Repositories", p);
-        for repo in &settings.repositories {
-            let selected = selection.as_ref() == Some(&repo.id());
-            let remove = repo.clone();
-            let remove_key = bind(action.clone(), Action::ConfirmRemoval(remove.clone()));
-            let remove_menu = bind(action.clone(), Action::RepositoryMenu(remove.clone()));
-            let row = toggled(
-                controls
-                    .button(
-                        repo.id(),
-                        repo.full_name(),
-                        p,
-                        bind(action.clone(), Action::Select(repo.clone())),
-                    )
-                    .flex_1()
-                    .justify_start()
-                    .when(selected, |row| {
-                        row.bg(p.accent.opacity(0.12)).text_color(p.accent)
-                    }),
-                selected,
-                Role::RadioButton,
-            )
-            .on_key_down(move |event, _, cx| {
-                if event.keystroke.key == "backspace" {
-                    cx.stop_propagation();
-                    cx.defer(remove_key.clone());
+        let add = bind(action.clone(), Action::FocusSearch);
+        let confirm = action.clone();
+        let menu = action.clone();
+        let mut repositories = group("Repositories", p).child(confirming_list(
+            "Configured repositories".into(),
+            self.1,
+            30. * settings.repositories.len().clamp(1, 4) as f32,
+            add,
+            move |item, cx| {
+                if let Some(repo) = Repository::parse(&item.key) {
+                    confirm(Action::ConfirmRemoval(repo), cx);
                 }
-            })
-            .on_mouse_down(MouseButton::Right, move |_, _, cx| {
-                cx.defer(remove_menu.clone())
-            });
-            repositories = repositories.child(
-                gh_design_system::row().child(row).child(
-                    controls
-                        .button(
-                            format!("remove-{}", repo.id()),
-                            "Remove",
-                            p,
-                            bind(action.clone(), Action::ConfirmRemoval(remove)),
-                        )
-                        .aria_label(format!("Remove {}", repo.full_name())),
-                ),
-            );
-        }
+            },
+            move |item, cx| {
+                if let Some(repo) = Repository::parse(&item.key) {
+                    menu(Action::RepositoryMenu(repo), cx);
+                }
+            },
+            p,
+            controls.cx,
+        ));
         if settings.repositories.is_empty() {
             repositories = repositories.child(label(
                 "Search GitHub to configure a repository.",
@@ -75,55 +54,68 @@ impl NotificationPane<'_> {
                 p.secondary,
             ));
         }
-        if !self.0.search_text().is_empty() {
-            let query = Query::Repositories;
+        if let Some(repo) = self.0.confirmation() {
+            repositories = repositories.child(gh_design_system::card(p).child(
+                gh_design_system::form_row(
+                    format!("Remove {}?", repo.full_name()),
+                    Some("This removes the saved notification rule and stops watching this repository.".into()),
+                    gh_design_system::row()
+                        .child(controls.button("cancel-remove", "Cancel", p, bind(action.clone(), Action::CancelRemoval)))
+                        .child(controls.button("confirm-remove", "Remove", p, bind(action.clone(), Action::Remove(repo.clone())))),
+                    p,
+                ),
+            ));
+        }
+
+        let query = Query::Repositories;
+        if self.0.catalog(&query.key()).is_some() || !self.0.search_text().is_empty() {
             repositories = repositories.children(self.status(&query, controls, p, action.clone()));
-            if let Some(Load::Loaded(Catalog::Repositories(rows))) = self.0.catalog("") {
-                let mut seen = saved_ids;
-                let matches: Vec<_> = rows
-                    .iter()
-                    .filter(|repo| {
-                        let id = repo.id();
-                        id.contains(self.0.search_text()) && seen.insert(id)
-                    })
-                    .collect();
-                if matches.is_empty() {
-                    repositories = repositories.child(label(
-                        "No additional matching repositories.",
-                        typography::BODY,
-                        p.secondary,
-                    ));
-                }
-                for repo in matches {
-                    repositories = repositories.child(
-                        setting_row(&repo.full_name(), "", p).child(
-                            controls
-                                .button(
-                                    format!("add-{}", repo.id()),
-                                    "Configure",
-                                    p,
-                                    bind(action.clone(), Action::Add(repo.clone())),
-                                )
-                                .aria_label(format!("Configure {}", repo.full_name())),
-                        ),
-                    );
-                }
+        }
+        if !self.0.search_text().is_empty()
+            && let Some(Load::Loaded(Catalog::Repositories(rows))) = self.0.catalog("")
+        {
+            let mut seen = saved_ids;
+            let matches: Vec<_> = rows
+                .iter()
+                .filter(|repo| {
+                    let id = repo.id();
+                    id.contains(self.0.search_text()) && seen.insert(id)
+                })
+                .collect();
+            if matches.is_empty() {
+                repositories = repositories.child(label(
+                    "No additional matching repositories.",
+                    typography::BODY,
+                    p.secondary,
+                ));
+            }
+            for repo in matches {
+                repositories = repositories.child(
+                    setting_row(&repo.full_name(), "", p).child(
+                        controls
+                            .button(
+                                format!("add-{}", repo.id()),
+                                "Configure",
+                                p,
+                                bind(action.clone(), Action::Add(repo.clone())),
+                            )
+                            .aria_label(format!("Configure {}", repo.full_name())),
+                    ),
+                );
             }
         }
-        gh_design_system::column().gap(px(20.))
+        gh_design_system::column()
+            .gap(px(20.))
             .child(permission_group(permission, controls, p, action.clone()))
             .child(repositories)
-            .when_some(self.0.confirmation(), |page, repo| {
-                page.child(setting_row(
-                    &format!("Remove {}?", repo.full_name()),
-                    "This removes the saved notification rule and stops watching this repository.",
-                    p,
-                ).child(gh_design_system::row()
-                    .child(controls.button("cancel-remove", "Cancel", p, bind(action.clone(), Action::CancelRemoval)))
-                    .child(controls.button("confirm-remove", "Remove", p, bind(action.clone(), Action::Remove(repo.clone()))))))
-            })
             .when_some(self.0.selected(settings), |page, repo| {
-                page.child(self.rule(repo, &NotificationRule::for_repository(settings, repo), controls, p, action))
+                page.child(self.rule(
+                    repo,
+                    &NotificationRule::for_repository(settings, repo),
+                    controls,
+                    p,
+                    action,
+                ))
             })
     }
 
@@ -136,23 +128,20 @@ impl NotificationPane<'_> {
         action: impl Fn(Action, &mut App) + Clone + 'static,
     ) -> Div {
         let edit = move |edit| Action::Edit(repo.clone(), edit);
-        let mut rows = group(&repo.full_name(), p).child(
-            setting_row(
-                "Watch this repository",
-                "Evaluate all open pull requests in this repository.",
-                p,
-            )
-            .child(toggle(
+        let watch = bind(action.clone(), edit(Edit::Watch));
+        let mut rows = vec![gh_design_system::form_row(
+            "Watch this repository",
+            Some("Evaluate all open pull requests in this repository.".into()),
+            toggle_switch(
                 "watch-repo",
                 "Watch this repository",
                 rule.enabled,
                 true,
-                Role::Switch,
-                controls,
                 p,
-                bind(action.clone(), edit(Edit::Watch)),
-            )),
-        );
+                move |_, cx| watch(cx),
+            ),
+            p,
+        )];
         for trigger in NotificationTrigger::ALL {
             let title = match trigger {
                 NotificationTrigger::PullRequestCreated => "PR created",
@@ -162,18 +151,19 @@ impl NotificationPane<'_> {
                 NotificationTrigger::WorkflowRunCompleted => "Workflow run completed",
                 NotificationTrigger::WorkflowJobCompleted => "Workflow job completed",
             };
-            rows = rows.child(setting_row(title, "", p).ml(px(14.)).child(toggle(
+            let change = bind(action.clone(), edit(Edit::Trigger(trigger)));
+            rows.push(div().px_3().py_2().pl(px(28.)).child(checkbox(
                 trigger.as_str(),
                 title,
                 rule.triggers.contains(&trigger),
                 rule.enabled,
-                Role::CheckBox,
-                controls,
                 p,
-                bind(action.clone(), edit(Edit::Trigger(trigger))),
+                move |_, cx| change(cx),
             )));
         }
-        rows.child(self.filters(repo, rule, controls, p, action).ml(px(14.)))
+        let filters = self.filters(repo, rule, controls, p, action);
+        rows.push(filters.px_2().pl(px(14.)));
+        gh_design_system::form_group(repo.full_name(), rows, None, p)
     }
 
     fn filters(
@@ -343,10 +333,11 @@ impl NotificationPane<'_> {
         action: impl Fn(Action, &mut App) + Clone + 'static,
     ) -> Option<Div> {
         let text = match self.0.catalog(&query.key()) {
-            Some(Load::Loading(_)) => {
+            Some(Load::Queued(_) | Load::Submitted(_)) => {
                 return Some(label("Loading…", typography::COMPACT_METADATA, p.secondary));
             }
             Some(Load::Failed(message)) => Some(message.as_str()),
+            Some(Load::WaitingForBackend(_)) => Some("Waiting for GitHub to connect…"),
             Some(Load::Loaded(Catalog::Workflows(workflows))) if workflows.is_empty() => {
                 Some("No Actions workflows found.")
             }
