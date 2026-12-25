@@ -1,5 +1,5 @@
 use super::*;
-use gh_design_system::{WindowChrome, toolbar_control};
+use gh_design_system::{Toolbar, WindowChrome};
 
 impl Viewer {
     pub(super) fn toolbar(&self, p: Palette, compact: bool) -> impl IntoElement {

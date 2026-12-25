@@ -26,6 +26,11 @@ pub fn start(composition: &crate::Composition, cx: &mut App) {
 }
 
 pub fn start_driver(composition: &crate::Composition, cx: &App) {
+    let composition = composition.clone();
+    commands(cx, move |command, cx| drive(&composition, command, cx));
+}
+
+pub(super) fn commands(cx: &App, mut handle: impl FnMut(&str, &mut App) + 'static) {
     let (send, receive) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         for line in io::stdin().lock().lines().map_while(Result::ok) {
@@ -41,7 +46,7 @@ pub fn start_driver(composition: &crate::Composition, cx: &App) {
                 .timer(Duration::from_millis(50))
                 .await;
             match receive.try_recv() {
-                Ok(command) => cx.update(|cx| drive(&composition, &command, cx)),
+                Ok(command) => cx.update(|cx| handle(&command, cx)),
                 Err(std::sync::mpsc::TryRecvError::Empty) => (),
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
             }

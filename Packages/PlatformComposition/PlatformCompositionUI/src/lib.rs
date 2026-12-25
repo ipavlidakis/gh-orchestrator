@@ -4,6 +4,8 @@
 mod account;
 mod backend;
 mod clock;
+#[cfg(feature = "render-fixture")]
+mod control_gallery;
 mod dashboard;
 mod failure;
 #[cfg(feature = "render-fixture")]
@@ -83,7 +85,13 @@ pub fn start(cx: &mut App, adapters: Adapters, configured: bool, path: PathBuf, 
         KeyBinding::new("space", Press, None),
         KeyBinding::new("escape", Dismiss, None),
     ]);
-    platform::install(composition, cx, adapters.platform);
+    platform::install_services(adapters.platform);
+    #[cfg(feature = "render-fixture")]
+    if _synthetic && std::env::var_os("GHO_FRONTEND_CONTROL_GALLERY").is_some() {
+        control_gallery::run(cx);
+        return;
+    }
+    platform::install(composition, cx);
     viewer::install(composition, cx);
     notifications::install(composition);
     platform::set_dock(composition.borrow().frontend.dock_visible());

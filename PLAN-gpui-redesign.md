@@ -307,6 +307,19 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - owner: `ipavlidakis`
 - status: `in_progress`
 
+### #218 Standard controls
+
+- owner: `ipavlidakis`
+- status: `done`
+- steps: #271–#276.
+- verification: The isolated `render-fixture` gallery captures light and dark. All 17 specimens are within 1 pt of the AppKit references. Checked normal, hover, pressed, focused and disabled buttons, the switch spring, four icon-only tooltips and selected and expanded states.
+- verification: Tab and Shift-Tab traverse all 12 interactive targets in each appearance. Space and Return each activate the focused target. Left and Right change the selected segment. Disabled targets and read-only indicators stay outside the tab order. AccessKit reports roles, labels and applicable values and states. The owner deferred live VoiceOver.
+- verification: Rust formatting, workspace and fixture Clippy, locked workspace tests (44 passed, 1 ignored), locked fixture tests (26 passed), architecture and the arm64 native fixture build pass. Tuist 4.158.2 drops the storage environment during Swift manifest evaluation. The write guard blocked generation, leaving the full Xcode app build unverified.
+- verification: The light and dark fixture assertions passed again at `da9c400768d3111778a8f006f6153042b6091b16`. Direct Swift evaluation of both manifests under the Storage write guard emitted valid JSON with Tuist 4.158.2's ProjectDescription framework. Normal Tuist generation still failed with `permissionDenied` while evaluating `Tuist.swift`. The Xcode app build and launch check remain pending. A second hidden AppKit probe produced no enabled-state snapshot. Follow-up evidence is in AgentArtifacts run `other-6cb7a3b09efaf73a`.
+- verification: Review follow-up checks all 12 individual Shift-Tab stops and wraparound in both appearances. At each stepper bound, the focused arrow retains its dispatch position, drops out of the tab order, exposes no AccessKit Click action, and ignores Space and Return. Tab and Shift-Tab move to the correct adjacent stops without a focus reset. The control still sets the AccessKit disabled flag. The GPUI debug tree does not serialize that flag. Native AppKit AXEnabled remains inconclusive, and live VoiceOver remains deferred. Rust formatting, locked workspace and fixture tests, both Clippy lanes, and architecture checks passed. The driver and traces are in AgentArtifacts run `other-6cb7a3b09efaf73a` (review files).
+- verification: The second review follow-up verified upper and lower bounds in light and dark. When another control owns focus, pointer down and up on the disabled arrow leave that focus in place and dispatch no action. The GPUI debug tree reports neither Focus nor Click for that arrow. GPUI still registers focus for the already-focused arrow until traversal leaves it. Both traversal directions at both bounds and all 12 reverse stops passed again. Rust formatting, locked workspace and fixture tests, both Clippy lanes, architecture and the arm64 native fixture link passed. See the focus driver and logs in run `other-6cb7a3b09efaf73a`.
+- notes: Base is #321 at `309474fa4fadcc6185dd3dbee0303a8efcdd980b`. Evidence is in AgentArtifacts run `other-21447c38ce1cb85b`. Surface adoption is scheduled in #221–#225. The pop-up control leaves menu presentation to its caller.
+
 ## Verification
 
 Each structure issue proves "no change":

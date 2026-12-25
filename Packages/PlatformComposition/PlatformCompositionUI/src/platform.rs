@@ -14,9 +14,12 @@ thread_local! {
     static SERVICES: OnceCell<Box<dyn Platform>> = const { OnceCell::new() };
 }
 
-pub fn install(composition: &crate::Composition, cx: &App, services: Box<dyn Platform>) {
-    APP.set(Some(cx.to_async()));
+pub fn install_services(services: Box<dyn Platform>) {
     SERVICES.with(|slot| assert!(slot.set(services).is_ok(), "platform already installed"));
+}
+
+pub fn install(composition: &crate::Composition, cx: &App) {
+    APP.set(Some(cx.to_async()));
     let composition = std::rc::Rc::downgrade(composition);
     gh_platform_macos::install(move |event| {
         let Some(composition) = composition.upgrade() else {

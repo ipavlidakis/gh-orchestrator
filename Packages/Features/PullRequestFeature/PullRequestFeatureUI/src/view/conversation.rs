@@ -58,7 +58,7 @@ impl Viewer {
                 ));
             }
         }
-        gh_design_system::SidebarSurface::surface(p, 320.)
+        gh_design_system::Sidebar::surface(p, 320.)
             .id("viewer-inspector")
             .border_l_1()
             .border_color(p.border)
