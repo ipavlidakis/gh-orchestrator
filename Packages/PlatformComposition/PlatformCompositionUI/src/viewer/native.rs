@@ -11,12 +11,7 @@ pub(super) use pull_request_feature_macos::{
 };
 
 pub(super) fn relative_time(seconds: f64) -> String {
-    if !seconds.is_finite() {
-        return String::new();
-    }
-    const REFERENCE_DATE_UNIX_SECONDS: f64 = 978_307_200.;
-    let updated = ((seconds + REFERENCE_DATE_UNIX_SECONDS) * 1_000.) as i64;
-    platform_composition_core::time::relative_age(crate::clock::now_ms(), updated)
+    gh_platform_macos::viewer::relative_time(seconds)
 }
 
 pub(super) fn install(composition: &crate::Composition, window: &Window, id: u64) {

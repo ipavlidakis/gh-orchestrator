@@ -252,6 +252,18 @@ func ghViewerDigest(_ text: UnsafePointer<CChar>, _ output: UnsafeMutablePointer
     for (index, byte) in digest.enumerated() { output[index] = byte }
 }
 
+@_cdecl("gh_viewer_relative_time")
+func ghViewerRelativeTime(_ seconds: Double, _ output: UnsafeMutablePointer<UInt8>, _ capacity: Int) {
+    guard seconds.isFinite, capacity > 0 else { return }
+    let formatter = RelativeDateTimeFormatter()
+    formatter.unitsStyle = .short
+    let formatted = formatter.localizedString(for: Date(timeIntervalSinceReferenceDate: seconds), relativeTo: Date())
+    let bytes = Array(formatted.utf8)
+    guard bytes.count < capacity else { return }
+    for (index, byte) in bytes.enumerated() { output[index] = byte }
+    output[bytes.count] = 0
+}
+
 @_cdecl("gh_viewer_thread_title")
 func ghViewerThreadTitle(_ text: UnsafePointer<CChar>, _ output: UnsafeMutablePointer<UInt8>, _ capacity: Int) {
     let line = String(cString: text)
