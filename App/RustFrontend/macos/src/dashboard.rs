@@ -23,7 +23,6 @@ impl Host for DashboardHost {
             backend: frontend.backend_status(),
             account: shell.account.as_deref(),
             expanded_checks: frontend.expanded_checks(),
-            updated_at_ms: shell.dashboard_updated_at_ms,
             graphql_remaining: shell
                 .diagnostics
                 .iter()

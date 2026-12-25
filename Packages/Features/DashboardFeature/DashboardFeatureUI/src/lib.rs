@@ -13,8 +13,8 @@ use gh_models::dashboard::{
 };
 use gh_settings::{Category, Settings, SettingsChange};
 use gpui::{
-    App, Context, Div, FocusHandle, ListAlignment, ListSizingBehavior, ListState, Window, div,
-    list, prelude::*, px,
+    App, Context, Div, FocusHandle, ListAlignment, ListSizingBehavior, ListState, Role, Window,
+    div, list, prelude::*, px,
 };
 use menus::MenuKind;
 use pull_request::pull_request;
@@ -29,7 +29,6 @@ pub struct Data<'a> {
     pub backend: &'a BackendStatus,
     pub account: Option<&'a str>,
     pub expanded_checks: Option<(&'a PullRequestAddress, &'a CheckState)>,
-    pub updated_at_ms: Option<i64>,
     pub graphql_remaining: Option<u32>,
 }
 
@@ -99,13 +98,13 @@ impl<H: Host> Dashboard<H> {
             Category::Authored => "Authored by me",
             Category::ReviewRequested => "Needs my review",
         };
-        let selection = if data.dashboard.has_snapshot() {
-            format!(
-                "{category}   {}",
-                data.dashboard.filtered_rows(data.settings).count()
-            )
-        } else {
-            category.to_owned()
+        let selection = match data.dashboard.category_count() {
+            Some(total) if data.settings.focus.is_some() => {
+                let shown = data.dashboard.filtered_rows(data.settings).count();
+                format!("{category}   {shown}/{total}")
+            }
+            Some(total) => format!("{category}   {total}"),
+            None => category.to_owned(),
         };
         let tracked = self.menu.map(|(kind, _)| kind);
         let focus = data.settings.focus.clone();
@@ -191,6 +190,7 @@ impl<H: Host> Dashboard<H> {
             .dashboard
             .visible_sections_with(data.settings, H::compare_names);
         let empty = sections.is_empty();
+        let failed = matches!(data.dashboard.status(), DashboardStatus::Failed(_));
         let warning = match data.dashboard.status() {
             DashboardStatus::Loading => Some(("Refreshing pull requests…".into(), p.secondary)),
             DashboardStatus::Failed(error) => {
@@ -214,14 +214,27 @@ impl<H: Host> Dashboard<H> {
             .px(px(12.))
             .py(px(12.))
             .when_some(warning, |body, (message, color)| {
-                body.child(row().child(label(message, 12.5, color).flex_1()).when(
-                    matches!(data.dashboard.status(), DashboardStatus::Failed(_)),
-                    |row| {
-                        row.child(control("retry-dashboard", "Retry", p, |cx| {
-                            H::act(Action::Refresh, cx)
-                        }))
-                    },
-                ))
+                body.child(
+                    column()
+                        .w_full()
+                        .flex_none()
+                        .child(
+                            label(message.clone(), 12.5, color)
+                                .w_full()
+                                .whitespace_normal()
+                                .id("dashboard-refresh-status")
+                                .role(if failed { Role::Alert } else { Role::Status })
+                                .aria_label(message),
+                        )
+                        .when(failed, |warning| {
+                            warning.child(row().justify_end().child(control(
+                                "retry-dashboard",
+                                "Retry",
+                                p,
+                                |cx| H::act(Action::Refresh, cx),
+                            )))
+                        }),
+                )
             })
             .when_some(
                 auth_panel(data.backend, data.account, p, false, H::account, H::failure),
@@ -402,25 +415,18 @@ impl<H: Host> Dashboard<H> {
                     && row.mergeability == Mergeability::Mergeable
             })
             .count();
-        let count = format!(
-            "{} open   ·   {failing} failing   ·   {ready} ready",
-            rows.len()
-        );
+        let open = match data.dashboard.category_count() {
+            Some(total) if data.settings.focus.is_some() => {
+                format!("{} of {total} shown", rows.len())
+            }
+            _ => format!("{} open", rows.len()),
+        };
+        let count = format!("{open}   ·   {failing} failing   ·   {ready} ready");
         row()
             .h(px(39.))
             .px(px(14.))
             .border_t_1()
             .border_color(p.border)
-            .when_some(data.updated_at_ms, |footer, updated| {
-                footer.child(label(
-                    format!(
-                        "Updated {}",
-                        gh_models::time::relative_age(H::now_ms(), updated)
-                    ),
-                    11.5,
-                    p.secondary,
-                ))
-            })
             .child(label(count, 11.5, p.secondary).flex_1().truncate())
             .when_some(data.graphql_remaining, |footer, remaining| {
                 footer.child(label(format!("{remaining} calls left"), 11.5, p.secondary))

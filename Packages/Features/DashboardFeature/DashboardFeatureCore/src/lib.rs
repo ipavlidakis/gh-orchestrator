@@ -8,7 +8,6 @@ use gh_settings::{Repository, Settings};
 use std::collections::BTreeMap;
 
 pub struct DashboardState {
-    revision: u64,
     rows: Option<Vec<DashboardRow>>,
     status: DashboardStatus,
     before_loading: DashboardStatus,
@@ -17,7 +16,6 @@ pub struct DashboardState {
 impl Default for DashboardState {
     fn default() -> Self {
         Self {
-            revision: 0,
             rows: None,
             status: DashboardStatus::Idle,
             before_loading: DashboardStatus::Idle,
@@ -43,14 +41,13 @@ impl DashboardState {
         self.status = status;
     }
 
-    /// Advances only when a new scoped snapshot has been accepted.
-    pub fn revision(&self) -> u64 {
-        self.revision
+    /// Row count for the selected category before applying a repository filter.
+    pub fn category_count(&self) -> Option<usize> {
+        self.rows.as_ref().map(Vec::len)
     }
 
     pub fn set_rows(&mut self, rows: Vec<DashboardRow>) {
         self.rows = Some(rows);
-        self.revision = self.revision.wrapping_add(1);
     }
 
     pub fn retire_references(&mut self) {

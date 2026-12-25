@@ -45,7 +45,6 @@ struct Shell {
     opening_settings: bool,
     notification_permission: settings::notifications::Permission,
     dashboard_height: f32,
-    dashboard_updated_at_ms: Option<i64>,
     #[cfg(feature = "render-fixture")]
     synthetic: bool,
 }
@@ -83,7 +82,6 @@ fn run(host: u64, configured: bool, path: PathBuf) {
             opening_settings: false,
             notification_permission: settings::notifications::Permission::default(),
             dashboard_height: 152.,
-            dashboard_updated_at_ms: None,
             #[cfg(feature = "render-fixture")]
             synthetic: host == 0,
         });
@@ -287,14 +285,7 @@ fn dispatch(event: Event, cx: &mut App) {
         matches!(event, Event::ChangeSettings(_)).then(|| shell.frontend.settings().clone());
     let session_changed = matches!(event, Event::BackendChanged(_));
     let previous_backend = session_changed.then(|| shell.frontend.backend_status().clone());
-    let previous_revision = shell.frontend.dashboard().revision();
     let effects = shell.frontend.dispatch(event);
-    let dashboard = shell.frontend.dashboard();
-    if !dashboard.has_snapshot() {
-        shell.dashboard_updated_at_ms = None;
-    } else if dashboard.revision() != previous_revision {
-        shell.dashboard_updated_at_ms = Some(clock::now_ms());
-    }
     let login = shell.frontend.settings().start_at_login;
     let updates = shell.frontend.settings().automatically_check_for_updates;
     if previous_login != login {
