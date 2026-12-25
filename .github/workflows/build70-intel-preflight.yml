@@ -1,11 +1,13 @@
-name: Build 70 Intel preflight
+name: Build 70 signed Intel smoke
 on:
   push:
     branches: [verify/build70-intel-preflight]
 permissions:
   contents: read
 jobs:
-  preflight:
+  signed-smoke:
+    permissions:
+      contents: write
     runs-on: macos-15-intel
     timeout-minutes: 8
     steps:
@@ -29,18 +31,17 @@ jobs:
           SWIFT
           swift "$RUNNER_TEMP/Build70GUI.swift"
       - name: Check draft access and verify bytes if accessible
-        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          scratch=$(mktemp -d "$RUNNER_TEMP/build70.XXXXXX")
-          trap 'rm -rf "$scratch"' EXIT
+          scratch="$RUNNER_TEMP/build70"
+          mkdir -m 700 "$scratch"
           endpoint=https://api.github.com/repos/ipavlidakis/gh-orchestrator/releases
           status=$(curl -s --max-time 30 -o "$scratch/metadata" -w '%{http_code}' \
             -H "Authorization: Bearer $GH_TOKEN" "$endpoint/497820345")
           echo "Draft metadata HTTP $status"
-          if [[ "$status" != 200 ]]; then exit 0; fi
+          if [[ "$status" != 200 ]]; then exit 1; fi
           jq -e '(.draft == true) and
             (.target_commitish == "dec68da4036ad415a52084819a10207eb6ea14f9") and
             any(.assets[]; .id == 943271706 and .size == 20862084 and
@@ -51,6 +52,46 @@ jobs:
             -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/octet-stream' \
             "$endpoint/assets/943271706")
           echo "Draft asset HTTP $status"
-          if [[ "$status" != 200 ]]; then exit 0; fi
+          if [[ "$status" != 200 ]]; then exit 1; fi
           test "$(stat -f %z "$scratch/candidate.dmg")" = 20862084
           printf '%s  %s\n' dd00c296b8f8747a683b9755f1b1ee2aff3aca076454bdaa86929b0967e95da2 "$scratch/candidate.dmg" | shasum -a 256 -c -
+
+      - name: Validate and cold launch signed app
+        run: |
+          set -euo pipefail
+          scratch="$RUNNER_TEMP/build70"
+          dmg="$scratch/candidate.dmg"
+          mount="$scratch/mounted"
+          mkdir "$mount"
+          codesign --verify --strict "$dmg"
+          xcrun stapler validate "$dmg"
+          spctl --assess --type open --context context:primary-signature "$dmg"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$dmg" >/dev/null
+          app="$mount/GHOrchestrator.app"
+          helper=$(find "$app/Contents/XPCServices" -name '*.xpc' -type d)
+          test -d "$helper"
+          codesign --verify --deep --strict "$app"
+          spctl --assess --type execute --verbose=2 "$app"
+          codesign -dv --verbose=4 "$app" 2>&1 | grep -Fx 'TeamIdentifier=UBW6JB7T2F'
+          codesign -dv --verbose=4 "$helper" 2>&1 | grep -Fx 'TeamIdentifier=UBW6JB7T2F'
+          plist="$app/Contents/Info.plist"
+          test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = 0.9.0
+          test "$(plutil -extract CFBundleVersion raw "$plist")" = 70
+          executable=$(plutil -extract CFBundleExecutable raw "$plist")
+          open -n -g "$app"
+          sleep 12
+          pid=$(pgrep -x "$executable")
+          test "$(ps -p "$pid" -o uid= | tr -d ' ')" = "$(id -u)"
+          ps -p "$pid" -o comm= | grep -F "$app/Contents/MacOS/$executable"
+          echo "Signed build 70 remained running for cold-launch observation"
+          helper_exe=$(plutil -extract CFBundleExecutable raw "$helper/Contents/Info.plist")
+          ps -ax -o comm= | grep -F "$helper/Contents/MacOS/$helper_exe" || echo "Bundled helper not observed during signed-out launch"
+          kill -TERM "$pid"
+      - name: Remove task-owned runner files
+        if: always()
+        run: |
+          scratch="$RUNNER_TEMP/build70"
+          if [[ -d "$scratch/mounted/GHOrchestrator.app" ]]; then
+            hdiutil detach "$scratch/mounted" >/dev/null
+          fi
+          rm -rf "$scratch"
