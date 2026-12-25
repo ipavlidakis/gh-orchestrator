@@ -269,7 +269,7 @@ fn item_row(
                 .bg(p.accent.opacity(0.13))
                 .font_weight(FontWeight::SEMIBOLD)
         })
-        .children(item.symbol.and_then(|symbol| icon(symbol, p.accent)))
+        .children(item.symbol.map(|symbol| icon(symbol, p.accent)))
         .child(
             label(item.label.clone(), 13., p.foreground)
                 .flex_1()

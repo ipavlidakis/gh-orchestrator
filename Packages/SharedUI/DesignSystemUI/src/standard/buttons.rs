@@ -1,6 +1,6 @@
 use super::activation::{Availability, activate, surface, tooltip};
-use crate::{Palette, icon};
-use gpui::{App, Div, ElementId, FontWeight, Role, SharedString, Window, div, prelude::*, px, rgb};
+use crate::{Palette, icon::icon_image};
+use gpui::{App, ElementId, FontWeight, Role, SharedString, Window, div, prelude::*, px, rgb};
 
 /// The bezel and size of a text button.
 #[derive(Clone, Copy)]
@@ -50,29 +50,33 @@ pub fn icon_button(
     p: Palette,
     action: impl Fn(&mut Window, &mut App) + Clone + 'static,
 ) -> impl IntoElement {
+    let id = id.into();
     let title = title.into();
-    let fill = p.foreground.opacity(0.);
-    let view = surface(p)
-        .id(id)
-        .role(Role::Button)
-        .aria_label(title.clone())
-        .size(px(28.))
-        .rounded(px(8.))
-        .border_color(fill)
-        .bg(fill);
-    let view = match icon(symbol, p.secondary) {
-        Some(image) => view.child(image),
-        None => view
-            .w_auto()
-            .min_w(px(28.))
-            .px_2()
-            .text_size(px(11.))
-            .child(title.clone()),
-    };
-    Availability(
-        tooltip(activate(view, enabled, true, fill, p, action), title, p),
-        enabled,
-    )
+    ScaledIcon(move |scale| {
+        let fill = p.foreground.opacity(0.);
+        let view = surface(p)
+            .id(id)
+            .role(Role::Button)
+            .aria_label(title.clone())
+            .size(px(28.))
+            .rounded(px(8.))
+            .border_color(fill)
+            .bg(fill);
+        let view = match icon_image(symbol, p.secondary, scale) {
+            Some(image) => view.child(image),
+            None => view
+                .w_auto()
+                .min_w(px(28.))
+                .px_2()
+                .text_size(px(11.))
+                .child(title.clone()),
+        };
+        Availability(
+            tooltip(activate(view, enabled, true, fill, p, action), title, p),
+            enabled,
+        )
+        .into_any_element()
+    })
 }
 
 /// The button for a separately hosted menu. Pass the current selection and menu
@@ -154,10 +158,22 @@ pub(super) fn glyph(
     fallback: &'static str,
     tint: gpui::Rgba,
     size: f32,
-) -> Div {
-    let node = div().flex_none().text_color(tint).text_size(px(size));
-    match icon(symbol, tint) {
-        Some(image) => node.flex().child(image.size(px(size))),
-        None => node.line_height(px(size)).child(fallback),
+) -> impl IntoElement {
+    ScaledIcon(move |scale| {
+        let node = div().flex_none().text_color(tint).text_size(px(size));
+        match icon_image(symbol, tint, scale) {
+            Some(image) => node.flex().child(image.size(px(size))),
+            None => node.line_height(px(size)).child(fallback),
+        }
+        .into_any_element()
+    })
+}
+
+#[derive(IntoElement)]
+struct ScaledIcon<F: FnOnce(f32) -> gpui::AnyElement + 'static>(F);
+
+impl<F: FnOnce(f32) -> gpui::AnyElement + 'static> RenderOnce for ScaledIcon<F> {
+    fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
+        (self.0)(window.scale_factor())
     }
 }
