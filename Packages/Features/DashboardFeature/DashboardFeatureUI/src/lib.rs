@@ -2,6 +2,7 @@
 
 mod menus;
 mod pull_request;
+mod render;
 
 use account_feature_core::{AccountAction, BackendStatus};
 use account_feature_ui::auth_panel;
@@ -176,9 +177,13 @@ impl<H: Host> Dashboard<H> {
                             ButtonStyle::Small,
                             true,
                             p,
-                            |_, cx| {
-                                cx.defer(|cx| {
-                                    host.act(Action::ChangeSettings(SettingsChange::Focus(None)), cx)
+                            move |_, cx| {
+                                let host = host.clone();
+                                cx.defer(move |cx| {
+                                    host.act(
+                                        Action::ChangeSettings(SettingsChange::Focus(None)),
+                                        cx,
+                                    )
                                 });
                             },
                         )),
@@ -233,13 +238,26 @@ impl<H: Host> Dashboard<H> {
                                 "retry-dashboard",
                                 "Retry",
                                 p,
-                                { let host = self.host.clone(); move |cx| host.act(Action::Refresh, cx) },
+                                {
+                                    let host = self.host.clone();
+                                    move |cx| host.act(Action::Refresh, cx)
+                                },
                             )))
                         }),
                 )
             })
             .when_some(
-                auth_panel(data.backend, data.account, p, false, { let host = self.host.clone(); move |action, cx| host.account(action, cx) }, H::failure),
+                auth_panel(
+                    data.backend,
+                    data.account,
+                    p,
+                    false,
+                    {
+                        let host = self.host.clone();
+                        move |action, cx| host.account(action, cx)
+                    },
+                    H::failure,
+                ),
                 |body, panel| body.child(panel),
             )
             .when(empty && data.dashboard.has_snapshot(), |body| {
@@ -339,7 +357,7 @@ impl<H: Host> Dashboard<H> {
             505.
         };
         Some(
-            list(self.list.clone(), move |index, _, cx| match &items[index] {
+            list(self.list.clone(), move |index, _, _| match &items[index] {
                 Item::Repository {
                     id,
                     name,
@@ -381,8 +399,7 @@ impl<H: Host> Dashboard<H> {
                         )
                         .into_any_element()
                 }
-                Item::PullRequest { row, first, last } => {
-                    host.with_data(|data| {
+                Item::PullRequest { row, first, last } => host.with_data(|data| {
                     let checks = data
                         .expanded_checks
                         .filter(|(address, _)| *address == &row.address)
@@ -395,8 +412,7 @@ impl<H: Host> Dashboard<H> {
                         ))
                         .child(pull_request(host.clone(), row, checks, *first, *last, p))
                         .into_any_element()
-                    })
-                }
+                }),
             })
             .with_sizing_behavior(ListSizingBehavior::Infer)
             .w_full()
@@ -436,51 +452,5 @@ impl<H: Host> Dashboard<H> {
             .when_some(data.graphql_remaining, |footer, remaining| {
                 footer.child(label(format!("{remaining} calls left"), 11.5, p.secondary))
             })
-    }
-}
-
-impl<H: Host> gpui::Render for Dashboard<H> {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = H::palette(window);
-        let background = if p.solid {
-            p.background
-        } else {
-            p.background.opacity(0.96)
-        };
-        let host = self.host.clone();
-        let content = host.with_data(|data| column()
-            .gap_0()
-            .flex_none()
-            .max_h(px(620.))
-            .child(self.header(&data, p, cx))
-            .child(div().h(px(1.)).bg(p.border))
-            .child(self.listing(&data, p, cx))
-            .when(data.dashboard.has_snapshot(), |content| {
-                content.child(self.footer(&data, p))
-            }));
-        let resize_host = self.host.clone();
-        root(
-            column()
-                .gap_0()
-                .size_full()
-                .rounded(px(12.))
-                .bg(background)
-                .text_color(p.foreground)
-                .text_size(px(12.5))
-                .child(content)
-                .on_children_prepainted(move |bounds, window, _| {
-                    if let Some(bounds) = bounds.first() {
-                        let height: f32 = bounds.size.height.into();
-                        let host = resize_host.clone();
-                        window.on_next_frame(move |window, cx| host.resize(height, window, cx));
-                    }
-                }),
-            &self.focus,
-            cx,
-        )
-        .on_action(cx.listener(|view, _: &Dismiss, _, cx| {
-            let host = view.host.clone();
-            cx.defer(move |cx| host.dismiss(cx));
-        }))
     }
 }

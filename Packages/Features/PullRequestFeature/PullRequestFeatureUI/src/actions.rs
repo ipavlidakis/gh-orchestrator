@@ -57,9 +57,17 @@ pub fn row(state: &State, check: &Check, index: usize, window: u64, p: Palette, 
         );
     }
     match (selection, result) {
-        (Some(_), None) => body.child(label("Loading Actions details…", 12.5, p.secondary)),
+        (Some(_), None) => body.child(label(
+            "Loading Actions details…",
+            gh_design_system::typography::BODY,
+            p.secondary,
+        )),
         (_, Some(Err(BackendFailure::StaleReference))) => body.child((commands(cx).stale)(p)),
-        (_, Some(Err(error))) => body.child(label((commands(cx).failure)(error), 12.5, p.warning)),
+        (_, Some(Err(error))) => body.child(label(
+            (commands(cx).failure)(error),
+            gh_design_system::typography::BODY,
+            p.warning,
+        )),
         _ => body,
     }
 }

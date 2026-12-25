@@ -47,13 +47,21 @@ pub fn layout(
     row()
         .size_full()
         .gap_0()
-                .text_color(p.foreground)
+        .text_color(p.foreground)
         .text_size(px(typography::BODY))
         .child(sidebar(pane, p, select))
-        .child(column().flex_1().min_w_0().h_full().gap_0().bg(p.content)
-            .child(WindowChrome::row().px(px(spacing::CONTENT_INSET)).child(
-                WindowChrome::title(pane.title(), p).text_size(px(typography::PAGE_TITLE))))
-            .child(details))
+        .child(
+            column()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .gap_0()
+                .bg(p.content)
+                .child(WindowChrome::row().px(px(spacing::CONTENT_INSET)).child(
+                    WindowChrome::title(pane.title(), p).text_size(px(typography::PAGE_TITLE)),
+                ))
+                .child(details),
+        )
 }
 
 fn sidebar(selected: Pane, p: Palette, select: impl Fn(Pane, &mut App) + Clone + 'static) -> Div {

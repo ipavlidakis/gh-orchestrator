@@ -342,7 +342,7 @@ impl NotificationPane<'_> {
         p: Palette,
         action: impl Fn(Action, &mut App) + Clone + 'static,
     ) -> Option<Div> {
-        let text = match self.catalogs.get(&query.key()) {
+        let text = match self.0.catalog(&query.key()) {
             Some(Load::Loading(_)) => {
                 return Some(label("Loading…", typography::COMPACT_METADATA, p.secondary));
             }

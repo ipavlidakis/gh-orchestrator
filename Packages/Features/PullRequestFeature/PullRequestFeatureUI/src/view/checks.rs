@@ -8,11 +8,15 @@ impl Viewer {
             .gap_3()
             .max_w(px(840.))
             .w_full()
-            .child(gh_design_system::label("Checks", 21., p.foreground))
+            .child(gh_design_system::label(
+                "Checks",
+                gh_design_system::typography::DISPLAY_TITLE,
+                p.foreground,
+            ))
             .children(self.state.checks.head.as_ref().map(|head| {
                 gh_design_system::label(
                     format!("Commit {}", head.chars().take(7).collect::<String>()),
-                    12.,
+                    gh_design_system::typography::METADATA,
                     p.secondary,
                 )
             }));
@@ -27,13 +31,13 @@ impl Viewer {
         } else if checks.paging.loaded && checks.rows.is_empty() && checks.paging.next.is_none() {
             content = content.child(gh_design_system::label(
                 "No checks reported",
-                14.,
+                gh_design_system::typography::SECTION_TITLE,
                 p.secondary,
             ));
         } else if checks.paging.loaded {
             content = content.child(gh_design_system::label(
                 "Combined verdict unavailable",
-                12.5,
+                gh_design_system::typography::BODY,
                 p.secondary,
             ));
         }
@@ -46,14 +50,22 @@ impl Viewer {
             } else {
                 "Loading checks…"
             };
-            content = content.child(gh_design_system::label(text, 12.5, p.secondary));
+            content = content.child(gh_design_system::label(
+                text,
+                gh_design_system::typography::BODY,
+                p.secondary,
+            ));
         }
         if let Some(error) = self.state.errors.get(&Resource::Checks) {
             if checks.paging.loaded {
                 content = content.child((commands(cx).stale)(p));
             }
             content = content
-                .child(gh_design_system::label(error.clone(), 12.5, p.warning))
+                .child(gh_design_system::label(
+                    error.clone(),
+                    gh_design_system::typography::BODY,
+                    p.warning,
+                ))
                 .child(gh_design_system::control(
                     "viewer-retry-checks",
                     "Refresh checks",
@@ -100,6 +112,7 @@ impl Viewer {
             .id("viewer-checks-panel")
             .flex_1()
             .min_h_0()
+            .bg(p.content)
             .overflow_y_scroll()
             .child(div().flex().justify_center().child(content))
     }

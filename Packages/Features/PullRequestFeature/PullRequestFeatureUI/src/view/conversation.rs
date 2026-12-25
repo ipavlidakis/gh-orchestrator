@@ -6,28 +6,40 @@ impl Viewer {
         let mut content = gh_design_system::column().p_4();
         if let Some(summary) = &self.state.summary {
             content = content
-                .child(gh_design_system::label("Changes", 14., p.secondary))
+                .child(gh_design_system::label(
+                    "Changes",
+                    gh_design_system::typography::SECTION_TITLE,
+                    p.secondary,
+                ))
                 .child(
                     gh_design_system::row()
                         .child(gh_design_system::label(
                             format!("+{}", summary.additions),
-                            13.,
+                            gh_design_system::typography::TOOLBAR_TITLE,
                             p.success,
                         ))
                         .child(gh_design_system::label(
                             format!("−{}", summary.deletions),
-                            13.,
+                            gh_design_system::typography::TOOLBAR_TITLE,
                             p.danger,
                         ))
                         .children(summary.changed_files.map(|count| {
-                            gh_design_system::label(format!("{count} files"), 13., p.foreground)
+                            gh_design_system::label(
+                                format!("{count} files"),
+                                gh_design_system::typography::TOOLBAR_TITLE,
+                                p.foreground,
+                            )
                         })),
                 );
         }
         content = content
             .child(self.reviews_inspector(p))
             .child(self.threads_inspector(p))
-            .child(gh_design_system::label("Checks", 14., p.secondary))
+            .child(gh_design_system::label(
+                "Checks",
+                gh_design_system::typography::SECTION_TITLE,
+                p.secondary,
+            ))
             .child(gh_design_system::control(
                 "viewer-show-checks",
                 "View checks",
@@ -35,14 +47,18 @@ impl Viewer {
                 move |cx| update(id, cx, |view| view.state.select_section(Section::Checks)),
             ));
         if let Some(summary) = &self.state.summary {
-            content = content.child(gh_design_system::label("Merge status", 14., p.secondary));
+            content = content.child(gh_design_system::label(
+                "Merge status",
+                gh_design_system::typography::SECTION_TITLE,
+                p.secondary,
+            ));
             content = content.child(gh_design_system::label(
                 match summary.mergeable.as_str() {
                     "CONFLICTING" => "Merge conflicts",
                     "MERGEABLE" => "No merge conflicts",
                     _ => "Checking merge status",
                 },
-                13.,
+                gh_design_system::typography::TOOLBAR_TITLE,
                 p.foreground,
             ));
             if summary.mergeable == "CONFLICTING" {
@@ -88,7 +104,11 @@ impl Viewer {
                 "REVIEW_REQUIRED" => "Review required",
                 _ => "No review decision",
             };
-            group = group.child(gh_design_system::label(text, 12., p.secondary));
+            group = group.child(gh_design_system::label(
+                text,
+                gh_design_system::typography::METADATA,
+                p.secondary,
+            ));
         }
         let requests = summary.and_then(|summary| summary.review_requests.as_ref());
         let pr = self.state.link.canonical_url(Section::Conversation);
@@ -112,8 +132,19 @@ impl Viewer {
                     gh_design_system::row()
                         .gap_2()
                         .justify_between()
-                        .child(gh_design_system::label(login.clone(), 13., p.foreground).truncate())
-                        .child(gh_design_system::label("Requested", 12., p.secondary)),
+                        .child(
+                            gh_design_system::label(
+                                login.clone(),
+                                gh_design_system::typography::TOOLBAR_TITLE,
+                                p.foreground,
+                            )
+                            .truncate(),
+                        )
+                        .child(gh_design_system::label(
+                            "Requested",
+                            gh_design_system::typography::METADATA,
+                            p.secondary,
+                        )),
                 );
             }
         }
@@ -129,7 +160,7 @@ impl Viewer {
         if reviews.is_empty() && requests.is_none_or(|page| page.nodes.is_empty()) {
             group = group.child(gh_design_system::label(
                 "No loaded reviews",
-                12.,
+                gh_design_system::typography::METADATA,
                 p.secondary,
             ));
         }
@@ -155,7 +186,11 @@ impl Viewer {
                 .justify_between()
                 .gap_1()
                 .aria_label(format!("Go to {author}'s review. {status}"))
-                .child(gh_design_system::label(status, 11., color)),
+                .child(gh_design_system::label(
+                    status,
+                    gh_design_system::typography::CAPTION,
+                    color,
+                )),
             );
         }
         group
@@ -178,7 +213,7 @@ impl Viewer {
         if self.state.threads.rows.is_empty() {
             return group.child(gh_design_system::label(
                 "No loaded review threads",
-                12.,
+                gh_design_system::typography::METADATA,
                 p.secondary,
             ));
         }
@@ -225,7 +260,7 @@ impl Viewer {
                 .child(
                     gh_design_system::label(
                         format!("{status} · {}", thread.path),
-                        11.,
+                        gh_design_system::typography::CAPTION,
                         p.secondary,
                     )
                     .truncate(),

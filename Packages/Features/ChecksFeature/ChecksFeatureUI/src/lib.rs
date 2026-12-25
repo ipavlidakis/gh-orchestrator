@@ -49,7 +49,7 @@ pub fn status_line(status: CheckStatus, text: String, p: Palette) -> Div {
     row()
         .gap_1()
         .child(icon(symbol, tint))
-        .child(label(text, 11.5, tint))
+        .child(label(text, typography::COMPACT_METADATA, tint))
 }
 
 fn status_icon(status: CheckStatus, p: Palette) -> (&'static str, gpui::Rgba) {

@@ -20,8 +20,8 @@ use gh_backend::dashboard as wire;
 
 use gh_design_system::{BackTab, Press, Tab, WindowChrome};
 use gpui::{
-    App, AppContext, Bounds, KeyBinding, WindowBackgroundAppearance, WindowBounds,
-    WindowHandle, WindowKind, WindowOptions, px, size,
+    App, AppContext, Bounds, KeyBinding, WindowBackgroundAppearance, WindowBounds, WindowHandle,
+    WindowKind, WindowOptions, px, size,
 };
 use platform_composition_core::frontend::{Effect, Event, Frontend};
 use std::sync::Arc;
@@ -86,12 +86,12 @@ pub fn start(cx: &mut App, adapters: Adapters, configured: bool, path: PathBuf, 
         KeyBinding::new("escape", Dismiss, None),
     ]);
     platform::install_services(adapters.platform);
+    gh_design_system_macos::install_edit_menu(cx);
     #[cfg(feature = "render-fixture")]
     if _synthetic && std::env::var_os("GHO_FRONTEND_CONTROL_GALLERY").is_some() {
         control_gallery::run(cx);
         return;
     }
-    gh_design_system_macos::install_edit_menu(cx);
     platform::install(composition, cx);
     viewer::install(composition, cx);
     notifications::install(composition);

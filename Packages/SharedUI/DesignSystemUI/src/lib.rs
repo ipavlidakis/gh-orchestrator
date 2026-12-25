@@ -7,9 +7,9 @@ mod icon;
 mod layout;
 mod native_controls;
 mod palette;
+mod standard;
 mod tokens;
 mod window_chrome;
-mod standard;
 
 pub use controls::*;
 pub use focus::*;
@@ -21,13 +21,13 @@ pub use native_controls::{
 };
 pub use palette::*;
 
-pub use tokens::{radius, spacing, typography};
-pub use window_chrome::{Sidebar, Toolbar, WindowChrome};
 pub use standard::{
     ButtonStyle, Segment, SegmentSelection, SegmentSize, StatusTone, Step, badge, button, checkbox,
     disclosure, icon_button, pop_up_button, progress_bar, segmented_control, status_chip,
     stepper_arrows, toggle_switch,
 };
+pub use tokens::{radius, spacing, typography};
+pub use window_chrome::{Sidebar, Toolbar, WindowChrome};
 mod grouped_form;
 mod scroll_indicator;
 mod section_table;

@@ -45,7 +45,6 @@ pub(super) fn commands(cx: &App, mut handle: impl FnMut(&str, &mut App) + 'stati
             }
         }
     });
-    let composition = composition.clone();
     cx.spawn(async move |cx| {
         loop {
             cx.background_executor()
@@ -63,15 +62,18 @@ pub(super) fn commands(cx: &App, mut handle: impl FnMut(&str, &mut App) + 'stati
 
 fn drive(composition: &crate::Composition, command: &str, cx: &mut App) {
     let synthetic = composition.borrow().synthetic;
-    if synthetic && (grouped_lists::command(command.trim_end(), cx) || crate::viewer::fixture::command(composition, command.trim_end(), cx)) {
+    if synthetic
+        && (grouped_lists::command(command.trim_end(), cx)
+            || crate::viewer::fixture::command(composition, command.trim_end(), cx))
+    {
         return;
     }
     let fields = command.split_whitespace().collect::<Vec<_>>();
-    if cx.global::<Shell>().synthetic
+    if synthetic
         && let ["graphql-quota", remaining] = fields.as_slice()
         && let Ok(remaining) = remaining.parse()
     {
-        cx.global_mut::<Shell>().diagnostics = vec![crate::wire::Diagnostic {
+        composition.borrow_mut().diagnostics = vec![crate::wire::Diagnostic {
             id: "fixture-graphql".into(),
             method: "POST".into(),
             endpoint: "https://api.github.com/graphql".into(),

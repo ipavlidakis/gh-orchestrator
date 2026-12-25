@@ -77,7 +77,9 @@ pub fn set_login(enabled: bool) {
 }
 
 pub fn observe_appearance(window: &gpui::Window) {
-    window.observe_window_appearance(|window, _| window.refresh()).detach();
+    window
+        .observe_window_appearance(|window, _| window.refresh())
+        .detach();
 }
 
 pub fn palette(window: &gpui::Window) -> Palette {

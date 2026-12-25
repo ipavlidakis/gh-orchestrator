@@ -13,7 +13,6 @@ impl Viewer {
                     update(id, cx, |view| {
                         view.show_sidebar = !view.show_sidebar;
                         view.reveal_file |= view.shows_file_sidebar();
-                        view.reveal_file |= view.shows_file_sidebar();
                     });
                 }),
                 self.show_sidebar,
@@ -174,7 +173,11 @@ impl Viewer {
         let mut statuses = Vec::new();
         for resource in resources {
             if let Some(error) = self.state.errors.get(resource) {
-                statuses.push(gh_design_system::label(error.clone(), 12., p.danger));
+                statuses.push(gh_design_system::label(
+                    error.clone(),
+                    gh_design_system::typography::METADATA,
+                    p.danger,
+                ));
             } else if self.state.loading(resource) {
                 let text = match resource {
                     Resource::Summary => "Loading pull request…",
@@ -185,17 +188,29 @@ impl Viewer {
                     Resource::Patch => "Loading diff…",
                     Resource::Replies(_) | Resource::FileReplies(_) => "Loading replies…",
                 };
-                statuses.push(gh_design_system::label(text, 12., p.secondary));
+                statuses.push(gh_design_system::label(
+                    text,
+                    gh_design_system::typography::METADATA,
+                    p.secondary,
+                ));
             }
         }
         if let Some(error) = &self.state.renderer_error {
-            statuses.push(gh_design_system::label(error.clone(), 12., p.danger));
+            statuses.push(gh_design_system::label(
+                error.clone(),
+                gh_design_system::typography::METADATA,
+                p.danger,
+            ));
         }
         if self.state.writes.composer.is_none() {
             if let Some(message) = &self.state.writes.message {
                 let mut status = gh_design_system::row()
                     .gap_2()
-                    .child(gh_design_system::label(message.clone(), 12., p.secondary));
+                    .child(gh_design_system::label(
+                        message.clone(),
+                        gh_design_system::typography::METADATA,
+                        p.secondary,
+                    ));
                 if self.state.writes.phase() == Some(crate::review::Phase::Uncertain) {
                     let id = self.id;
                     status = status.child(gh_design_system::control(
@@ -221,7 +236,7 @@ impl Viewer {
             } else if self.state.writes.phase() == Some(crate::review::Phase::Sending) {
                 statuses.push(gh_design_system::label(
                     "Sending to GitHub…",
-                    12.,
+                    gh_design_system::typography::METADATA,
                     p.secondary,
                 ));
             }

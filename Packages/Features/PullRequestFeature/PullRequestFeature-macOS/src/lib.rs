@@ -13,22 +13,24 @@ pub use native::{
 
 pub const fn host(relative_time: fn(f64) -> String) -> NativeHost {
     NativeHost {
-    layout: |window, id, section, bounds| native::layout(window, id, section, rectangle(bounds)),
-    document: |window, id, section, generation, value| {
-        native::document(window, id, section, generation, &value.to_string());
-    },
-    review_sheet: |id, value| native::review_sheet(id, &value.to_string()),
-    layout_file_footer: |id, bounds, value| {
-        native::layout_file_footer(id, rectangle(bounds), &value.to_string());
-    },
-    focus: native::focus,
-    focus_footer: native::focus_footer,
-    focus_native: native::focus_native,
-    hide_file_footer: native::hide_file_footer,
-    retire_file_document: native::retire_file_document,
-    digest: native::digest,
-    relative_time,
-    thread_title: native::thread_title,
+        layout: |window, id, section, bounds| {
+            native::layout(window, id, section, rectangle(bounds))
+        },
+        document: |window, id, section, generation, value| {
+            native::document(window, id, section, generation, &value.to_string());
+        },
+        review_sheet: |id, value| native::review_sheet(id, &value.to_string()),
+        layout_file_footer: |id, bounds, value| {
+            native::layout_file_footer(id, rectangle(bounds), &value.to_string());
+        },
+        focus: native::focus,
+        focus_footer: native::focus_footer,
+        focus_native: native::focus_native,
+        hide_file_footer: native::hide_file_footer,
+        retire_file_document: native::retire_file_document,
+        digest: native::digest,
+        relative_time,
+        thread_title: native::thread_title,
     }
 }
 

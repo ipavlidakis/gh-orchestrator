@@ -14,7 +14,7 @@ impl Viewer {
                     self.state.changed_files,
                     self.sidebar.viewed
                 ),
-                13.,
+                gh_design_system::typography::TOOLBAR_TITLE,
                 p.secondary,
             ));
         let visible = self
@@ -41,7 +41,7 @@ impl Viewer {
         if self.sidebar.paths.is_empty() && !self.state.files.rows.is_empty() {
             sidebar = sidebar.child(gh_design_system::label(
                 "No matching files",
-                12.,
+                gh_design_system::typography::METADATA,
                 p.secondary,
             ));
         }
@@ -173,10 +173,7 @@ impl Viewer {
             .justify_between()
             .gap_1()
             .truncate()
-            .children(
-                viewed
-                    .then(|| gh_design_system::icon("eye.fill", p.foreground)),
-            );
+            .children(viewed.then(|| gh_design_system::icon("eye.fill", p.foreground)));
             if selected {
                 button = button.bg(p.accent.opacity(0.13));
             }

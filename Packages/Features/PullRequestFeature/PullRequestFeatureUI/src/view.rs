@@ -204,6 +204,10 @@ impl gpui::Render for Viewer {
         if !self.shows_file_sidebar() {
             (self.host.hide_file_footer)(self.id);
         }
+        let dark = matches!(
+            window.appearance(),
+            gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
+        );
         self.send_documents(window, dark);
         (self.host.review_sheet)(self.id, &crate::sheet::sheet(&self.state));
         let mut body = gh_design_system::column()
@@ -218,7 +222,9 @@ impl gpui::Render for Viewer {
                 if self.show_sidebar {
                     split = split.child(self.conversation_sidebar(p));
                 }
-                body = body.child(split).child(div().bg(p.content).child(self.conversation_controls(p)));
+                body = body
+                    .child(split)
+                    .child(div().bg(p.content).child(self.conversation_controls(p)));
             }
             Section::Checks => {
                 (self.host.layout)(window, self.id, -1, Default::default());
