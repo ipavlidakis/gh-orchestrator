@@ -1,4 +1,4 @@
-use gpui::{Rgba, rgb};
+use gpui::{Rgba, WindowAppearance, rgb};
 
 /// The colour tokens every shared component draws with.
 #[derive(Clone, Copy)]
@@ -13,9 +13,23 @@ pub struct Palette {
     pub danger: Rgba,
     pub warning: Rgba,
     pub solid: bool,
+    pub sidebar: Rgba,
+    pub toolbar: Rgba,
+    pub content: Rgba,
+    pub separator: Rgba,
 }
 
 impl Palette {
+    pub fn for_window(appearance: WindowAppearance, solid: bool) -> Self {
+        Self::new(
+            matches!(
+                appearance,
+                WindowAppearance::Dark | WindowAppearance::VibrantDark
+            ),
+            solid,
+        )
+    }
+
     /// The colours for a light or dark appearance. `solid` is true when the
     /// person asked the system for opaque surfaces.
     pub fn new(dark: bool, solid: bool) -> Self {
@@ -31,6 +45,10 @@ impl Palette {
                 danger: rgb(0xff7b72),
                 warning: rgb(0xf0a050),
                 solid,
+                sidebar: rgb(0x2c2c30).opacity(if solid { 1. } else { 0.78 }),
+                toolbar: rgb(0x28282b),
+                content: rgb(0x1e1e20),
+                separator: rgb(0xffffff).opacity(0.10),
             }
         } else {
             Self {
@@ -44,6 +62,10 @@ impl Palette {
                 danger: rgb(0xb4202b),
                 warning: rgb(0x8a4a00),
                 solid,
+                sidebar: rgb(0xeaeaee).opacity(if solid { 1. } else { 0.78 }),
+                toolbar: rgb(0xfafafc),
+                content: rgb(0xf4f4f6),
+                separator: rgb(0x000000).opacity(0.09),
             }
         }
     }

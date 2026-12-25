@@ -16,9 +16,9 @@ mod updater;
 mod viewer;
 use gh_backend::dashboard as wire;
 
-use gh_design_system::{BackTab, Press, Tab};
+use gh_design_system::{BackTab, Press, Tab, WindowChrome};
 use gpui::{
-    App, AppContext, Bounds, KeyBinding, TitlebarOptions, WindowBackgroundAppearance, WindowBounds,
+    App, AppContext, Bounds, KeyBinding, WindowBackgroundAppearance, WindowBounds,
     WindowHandle, WindowKind, WindowOptions, px, size,
 };
 use platform_composition_core::frontend::{Effect, Event, Frontend};
@@ -118,21 +118,21 @@ pub fn start(cx: &mut App, adapters: Adapters, configured: bool, path: PathBuf, 
 }
 
 fn window_options(title: Option<&str>, width: f32, height: f32, cx: &App) -> WindowOptions {
-    WindowOptions {
+    let mut options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,
             size(px(width), px(height)),
             cx,
         ))),
-        titlebar: title.map(|title| TitlebarOptions {
-            title: Some(title.into()),
-            appears_transparent: false,
-            traffic_light_position: None,
-        }),
+        titlebar: None,
         show: false,
         focus: false,
         ..Default::default()
+    };
+    if let Some(title) = title {
+        WindowChrome::configure(&mut options, title);
     }
+    options
 }
 
 fn open_dashboard(composition: &crate::Composition, cx: &mut App) {
@@ -149,6 +149,7 @@ fn open_dashboard(composition: &crate::Composition, cx: &mut App) {
     options.window_background = WindowBackgroundAppearance::Blurred;
     let window_composition = composition.clone();
     let open = cx.open_window(options, move |window, cx| {
+        platform::observe_appearance(window);
         platform::watch(window, true);
         cx.new(|cx| {
             let focus = cx.focus_handle();
@@ -232,6 +233,7 @@ fn show_settings(composition: &crate::Composition, cx: &mut App) {
     composition.borrow_mut().opening_settings = true;
     let window_composition = composition.clone();
     let open = cx.open_window(options, move |window, cx| {
+        platform::observe_appearance(window);
         platform::watch(window, false);
         cx.new(|cx| settings::Settings::new(cx.focus_handle(), window_composition))
     });

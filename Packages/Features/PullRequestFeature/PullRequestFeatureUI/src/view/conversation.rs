@@ -58,10 +58,8 @@ impl Viewer {
                 ));
             }
         }
-        div()
+        gh_design_system::SidebarSurface::surface(p, 320.)
             .id("viewer-inspector")
-            .w(px(320.))
-            .flex_none()
             .border_l_1()
             .border_color(p.border)
             .overflow_y_scroll()

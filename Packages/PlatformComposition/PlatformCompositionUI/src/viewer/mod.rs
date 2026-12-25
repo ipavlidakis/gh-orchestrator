@@ -196,6 +196,7 @@ fn open(composition: &crate::Composition, link: Link, cx: &mut App) {
     let host = cx.global::<Commands>().native_host;
     let window_composition = composition.clone();
     let pending = cx.open_window(options, move |window, cx| {
+        crate::platform::observe_appearance(window);
         native::install(&window_composition, window, id);
         cx.new(|cx| {
             let viewer = Viewer::new(

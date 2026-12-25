@@ -294,6 +294,19 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - open verification: full Tuist generation and build-and-run are blocked by the Storage-only resolver and nested SwiftPM sandbox constraints. The stock signed Dashboard, Settings and PR fixture journeys remain open. The background synthetic harness exercises native Settings routing with a fixture event. Foreground keyboard traversal and focus return remain unverified. Live VoiceOver is deferred.
 - reconciliation: apply parallel Dashboard, Settings and PR redesign edits targeting `App/RustFrontend/macos/src` to their moved files under `PlatformCompositionUI/src` or to the owning feature UI. Reconcile concurrent edits in `Project.swift` and the feature host interfaces with the new composition wiring.
 
+### #217 Tokens, unified title bar and sidebar material
+
+- owner: `ipavlidakis`
+- status: `blocked`
+- steps: #266–#270.
+- verification: Rust 1.100.0 on arm64 passed workspace formatting, locked tests (44 passed, 1 ignored), locked Clippy with warnings denied for workspace and fixture targets, and the architecture check (6 crates, 2 legacy, 0 violations). A Storage-guarded direct native fixture compared light and dark Settings (820×621) and PR Checks and Files (1180×821) against landed main at matched content sizes. It exercised the opaque sidebar override, live window appearance, and Files at 860×600. AppKit reported a full-size content view and native close-button center 27 pt into the 52 pt row. Tab and Return selected GitHub in the earlier fixture. In the final fixture, Command-comma opened Settings, focus was intermittent, and the post-keyboard frame stayed on General. Instrumented clicks reached AppKit’s window-move API from both Settings title segments and from PR title text, the status chip, toolbar gaps, vertical padding, and the trailing inset. Adjacent interactive controls excluded drag requests. Double-clicks delegate to the native title-bar preference handler. The pinned GPUI blur uses an active visual-effect state and the shared sidebar tint stays constant across activation.
+- acceptance blocker: #268 actual WindowServer movement and #269 foreground compositor material require task-owned WindowServer evidence. Verify native title-bar double-click preferences, traffic-light interaction, compositor material and native WebKit in foreground captures, the production GPUI accessibility subtree, reliable Settings keyboard traversal, and the integrated signed build. Live VoiceOver is deferred. WindowServer capture was unavailable in the fixture session. The direct fixture bypassed the previously failing nested SwiftPM sandbox and used synthetic backend responses.
+
+### #226 Incremental Dashboard integration rehearsal
+
+- owner: `ipavlidakis`
+- status: `in_progress`
+
 ## Verification
 
 Each structure issue proves "no change":

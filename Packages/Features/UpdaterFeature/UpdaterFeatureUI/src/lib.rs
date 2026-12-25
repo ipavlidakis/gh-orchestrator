@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 #![cfg(target_os = "macos")]
 
-use gh_design_system::{Palette, column, control, group, label, row, setting_row};
+use gh_design_system::{Palette, column, control, group, label, row, setting_row, typography};
 use gpui::{App, Div, prelude::*, px};
 use updater_feature_core::{CheckError, Status, Updater};
 
@@ -65,7 +65,7 @@ pub fn settings_panel(
         .child(setting_row(&title, time.as_deref().unwrap_or_default(), p).when(state.can_check(), |line| {
             line.child(control("check-for-updates", "Check Now", p, bind(action.clone(), Action::Check)).aria_label("Check for updates"))
         }))
-        .when(!text.is_empty(), |group| group.child(label(text, 12.5, feedback).px(px(14.))))
+        .when(!text.is_empty(), |group| group.child(label(text, typography::BODY, feedback).px(px(14.))))
         .when_some(state.offer(), |group, offer| {
             let url = offer.url.clone();
             let notes = offer.notes.as_ref().map(|text| text.chars().take(360).collect::<String>());
@@ -74,7 +74,7 @@ pub fn settings_panel(
                     .gap_2()
                     .px(px(14.))
                     .pb_2()
-                    .when_some(notes, |panel, notes| panel.child(label(notes, 12.5, p.foreground)))
+                    .when_some(notes, |panel, notes| panel.child(label(notes, typography::BODY, p.foreground)))
                     .child(
                         row()
                             .child(control("update-release-notes", "Release Notes", p, bind(action.clone(), Action::OpenUrl(url))))

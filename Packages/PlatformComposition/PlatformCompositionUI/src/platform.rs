@@ -78,9 +78,12 @@ pub fn set_login(enabled: bool) {
     with_services(|platform| platform.set_login_enabled(enabled));
 }
 
-pub fn palette() -> Palette {
-    let (dark, solid) = appearance();
-    Palette::new(dark, solid)
+pub fn observe_appearance(window: &gpui::Window) {
+    window.observe_window_appearance(|window, _| window.refresh()).detach();
+}
+
+pub fn palette(window: &gpui::Window) -> Palette {
+    Palette::for_window(window.appearance(), appearance().1)
 }
 
 pub struct Symbols;

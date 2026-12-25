@@ -3,7 +3,7 @@
 
 mod focus;
 pub use focus::{Controls, NotificationFocus};
-use gh_design_system::{Palette, group, label, setting_row, toggled};
+use gh_design_system::{Palette, group, label, setting_row, toggled, typography};
 use gh_settings::{NotificationRule, NotificationTrigger, Repository, Settings};
 use gpui::{App, Div, MouseButton, Role, div, prelude::*, px};
 use notifications_feature_core::{
@@ -71,7 +71,7 @@ impl NotificationPane<'_> {
         if settings.repositories.is_empty() {
             repositories = repositories.child(label(
                 "Search GitHub to configure a repository.",
-                12.5,
+                typography::BODY,
                 p.secondary,
             ));
         }
@@ -90,7 +90,7 @@ impl NotificationPane<'_> {
                 if matches.is_empty() {
                     repositories = repositories.child(label(
                         "No additional matching repositories.",
-                        12.5,
+                        typography::BODY,
                         p.secondary,
                     ));
                 }
@@ -342,8 +342,10 @@ impl NotificationPane<'_> {
         p: Palette,
         action: impl Fn(Action, &mut App) + Clone + 'static,
     ) -> Option<Div> {
-        let text = match self.0.catalog(&query.key()) {
-            Some(Load::Loading(_)) => return Some(label("Loading…", 11.5, p.secondary)),
+        let text = match self.catalogs.get(&query.key()) {
+            Some(Load::Loading(_)) => {
+                return Some(label("Loading…", typography::COMPACT_METADATA, p.secondary));
+            }
             Some(Load::Failed(message)) => Some(message.as_str()),
             Some(Load::Loaded(Catalog::Workflows(workflows))) if workflows.is_empty() => {
                 Some("No Actions workflows found.")
@@ -359,7 +361,15 @@ impl NotificationPane<'_> {
                 "Refresh"
             }
             None => "Load",
-            _ => return text.map(|message| label(message.to_owned(), 11.5, p.secondary)),
+            _ => {
+                return text.map(|message| {
+                    label(
+                        message.to_owned(),
+                        typography::COMPACT_METADATA,
+                        p.secondary,
+                    )
+                });
+            }
         };
         Some(
             setting_row(text.unwrap_or(""), "", p).child(controls.button(
@@ -403,7 +413,11 @@ fn toggle(
             ))
         })
         .when(!enabled, |row| {
-            row.child(label(text, 11.5, p.secondary).min_w(px(50.)).text_center())
+            row.child(
+                label(text, typography::COMPACT_METADATA, p.secondary)
+                    .min_w(px(50.))
+                    .text_center(),
+            )
         })
 }
 

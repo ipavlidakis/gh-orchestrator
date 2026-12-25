@@ -192,8 +192,8 @@ impl Viewer {
 
 impl gpui::Render for Viewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (dark, solid) = (commands(cx).appearance)();
-        let p = Palette::new(dark, solid);
+        let (_, solid) = (commands(cx).appearance)();
+        let p = Palette::for_window(window.appearance(), solid);
         if self.state.section == Section::Files {
             self.sidebar.refresh(
                 &self.state.files.rows,
@@ -209,17 +209,16 @@ impl gpui::Render for Viewer {
         let mut body = gh_design_system::column()
             .size_full()
             .gap_0()
-            .bg(p.background)
             .text_color(p.foreground)
-            .child(self.toolbar(p))
+            .child(self.toolbar(p, window.viewport_size().width < px(1000.)))
             .child(self.status(p));
         match self.state.section {
             Section::Conversation => {
-                let mut split = div().flex().flex_1().min_h_0().child(self.doc_panel());
+                let mut split = div().flex().flex_1().min_h_0().child(self.doc_panel(p));
                 if self.show_sidebar {
                     split = split.child(self.conversation_sidebar(p));
                 }
-                body = body.child(split).child(self.conversation_controls(p));
+                body = body.child(split).child(div().bg(p.content).child(self.conversation_controls(p)));
             }
             Section::Checks => {
                 (self.host.layout)(window, self.id, -1, Default::default());
@@ -230,7 +229,7 @@ impl gpui::Render for Viewer {
                 if self.show_sidebar {
                     split = split.child(self.file_tree(p));
                 }
-                body = body.child(split.child(self.doc_panel()));
+                body = body.child(split.child(self.doc_panel(p)));
             }
         }
         body.id("viewer-root")

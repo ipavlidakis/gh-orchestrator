@@ -76,11 +76,7 @@ impl Viewer {
             ));
         }
         let controls = serde_json::to_value(self.sidebar.controls()).unwrap_or_default();
-        div()
-            .flex()
-            .flex_col()
-            .w(px(260.))
-            .flex_none()
+        gh_design_system::SidebarSurface::surface(p, 260.)
             .border_r_1()
             .border_color(p.border)
             .child(

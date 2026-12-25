@@ -43,12 +43,11 @@ impl Settings {
 
 impl gpui::Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = platform::palette();
+        let p = platform::palette(window);
         let shell = self.composition.borrow();
         let pane = self.navigation.selected();
         let settings = shell.frontend.settings();
         let details = settings_feature_ui::page(
-            pane,
             p,
             shell.settings_read_error.as_deref(),
             shell.frontend.settings_error(),
