@@ -295,9 +295,11 @@ def run(scenario, mode):
     deadline = time.monotonic() + 12
     while True:
         viewer = scenario.request("viewer/trace")
-        if any(event["operation"] == "catalog" and event["status"] == 200 for event in viewer):
+        successful = {event["operation"] for event in viewer if event["status"] == 200}
+        if {"catalog", "patch"} <= successful:
             break
-        check(time.monotonic() < deadline, "Viewer binding did not fetch its file catalog")
+        missing = ", ".join(sorted({"catalog", "patch"} - successful))
+        check(time.monotonic() < deadline, f"Viewer did not fetch successful responses for {missing}")
         time.sleep(0.25)
     print(f"PASS {mode}: dashboard refresh, checks, viewer read, exact route, scoped reconnect/replacement, hidden polling, and window lifecycle")
 
