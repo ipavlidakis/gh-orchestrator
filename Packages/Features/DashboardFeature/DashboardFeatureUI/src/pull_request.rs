@@ -4,6 +4,7 @@ use gh_models::dashboard::{CheckState, CheckVerdict, DashboardRow, Mergeability,
 use gpui::{Div, FontWeight, Rgba, Role, prelude::*, px};
 
 pub(super) fn pull_request<H: Host>(
+    host: H,
     pr: &DashboardRow,
     checks: Option<&CheckState>,
     p: Palette,
@@ -31,11 +32,14 @@ pub(super) fn pull_request<H: Host>(
         let minutes = (H::now_ms().saturating_sub(updated) / 60_000).max(0);
         metadata.push_str(&format!("   ·   Updated {minutes} min ago"));
     }
+    let title_host = host.clone();
+    let checks_host = host.clone();
+    let review_host = host.clone();
     card(p)
         .id(format!("pr-{}", pr.address.number))
         .child(
             control("title", pr.title.clone(), p, move |cx| {
-                H::act(Action::OpenPullRequest(title_address.clone()), cx)
+                title_host.act(Action::OpenPullRequest(title_address.clone()), cx)
             })
             .role(Role::Link)
             .justify_start()
@@ -59,7 +63,7 @@ pub(super) fn pull_request<H: Host>(
             row()
                 .child(toggled(
                     control("checks", verdict, p, move |cx| {
-                        H::act(Action::ToggleChecks(check_address.clone()), cx)
+                        checks_host.act(Action::ToggleChecks(check_address.clone()), cx)
                     })
                     .flex_1()
                     .justify_start()
@@ -69,20 +73,20 @@ pub(super) fn pull_request<H: Host>(
                 ))
                 .child(
                     control("review-comments", "Review comments", p, move |cx| {
-                        H::act(Action::OpenReviewComments(review_address.clone()), cx)
+                        review_host.act(Action::OpenReviewComments(review_address.clone()), cx)
                     })
                     .aria_label(format!("Review comments on {}", pr.title))
                     .role(Role::Link),
                 ),
         )
         .when_some(checks, |card, checks| {
-            card.child(check_details::<H>(checks, p))
+            card.child(check_details(host, checks, p))
         })
 }
 
-fn check_details<H: Host>(checks: &CheckState, p: Palette) -> Div {
-    checks_feature_ui::details(checks, p, H::failure, |url, cx| {
-        H::act(Action::OpenGitHub(url.to_owned()), cx);
+fn check_details<H: Host>(host: H, checks: &CheckState, p: Palette) -> Div {
+    checks_feature_ui::details(checks, p, H::failure, move |url, cx| {
+        host.act(Action::OpenGitHub(url.to_owned()), cx);
     })
 }
 

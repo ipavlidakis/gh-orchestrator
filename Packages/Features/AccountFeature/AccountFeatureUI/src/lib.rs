@@ -10,7 +10,7 @@ pub fn auth_panel(
     account: Option<&str>,
     p: Palette,
     settings: bool,
-    act: fn(AccountAction, &mut App),
+    act: impl Fn(AccountAction, &mut App) + Clone + 'static,
     failure: fn(&BackendFailure) -> String,
 ) -> Option<Div> {
     let section = column();
@@ -47,6 +47,8 @@ pub fn auth_panel(
         } => {
             let code = user_code.clone();
             let url = verification_url.clone();
+            let copy = act.clone();
+            let open = act.clone();
             section
                 .child(label(
                     if code.is_empty() {
@@ -66,10 +68,10 @@ pub fn auth_panel(
                         .child(
                             row()
                                 .child(control("copy-code", "Copy code", p, move |cx| {
-                                    act(AccountAction::CopyCode(code.clone()), cx)
+                                    copy(AccountAction::CopyCode(code.clone()), cx)
                                 }))
                                 .child(control("open-device-page", "Open GitHub", p, move |cx| {
-                                    act(AccountAction::OpenVerificationPage(url.clone()), cx)
+                                    open(AccountAction::OpenVerificationPage(url.clone()), cx)
                                 })),
                         )
                 })
@@ -100,10 +102,11 @@ pub fn auth_panel(
             p.warning,
         )),
         BackendStatus::Failed(error) => {
+            let reconnect = act.clone();
             section.child(label(failure(error), 12.5, p.warning)).child(
                 row()
                     .child(control("retry-login", "Reconnect", p, move |cx| {
-                        act(AccountAction::Reconnect, cx)
+                        reconnect(AccountAction::Reconnect, cx)
                     }))
                     .child(control("sign-in", "Sign in with GitHub", p, move |cx| {
                         act(AccountAction::SignIn, cx)

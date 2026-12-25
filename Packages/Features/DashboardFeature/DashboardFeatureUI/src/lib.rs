@@ -13,7 +13,7 @@ use gh_models::dashboard::{
 use gh_settings::{Category, PullRequestSort, RepositorySort, Settings, SettingsChange};
 use gpui::{App, Context, Div, FocusHandle, Role, Window, div, prelude::*, px};
 use pull_request::pull_request;
-use std::{cmp::Ordering, collections::BTreeSet, marker::PhantomData};
+use std::{cmp::Ordering, collections::BTreeSet};
 
 gpui::actions!(gh_frontend, [Dismiss]);
 
@@ -27,6 +27,7 @@ pub struct Data<'a> {
     pub graphql_remaining: Option<u32>,
 }
 
+#[derive(Clone)]
 pub enum Action {
     ChangeSettings(SettingsChange),
     Refresh,
@@ -39,17 +40,17 @@ pub enum Action {
 }
 
 /// Connects dashboard controls to the host without giving the view transport or native handles.
-pub trait Host: Sized + 'static {
-    fn data(cx: &App) -> Data<'_>;
-    fn act(action: Action, cx: &mut App);
-    fn account(action: AccountAction, cx: &mut App);
+pub trait Host: Clone + 'static {
+    fn with_data<T>(&self, render: impl FnOnce(Data<'_>) -> T) -> T;
+    fn act(&self, action: Action, cx: &mut App);
+    fn account(&self, action: AccountAction, cx: &mut App);
     fn palette() -> Palette;
     fn compare_names(left: &str, right: &str) -> Ordering;
     fn failure(error: &BackendFailure) -> String;
     fn now_ms() -> i64;
     fn has_update(cx: &App) -> bool;
-    fn resize(height: f32, window: &mut Window, cx: &mut App);
-    fn dismiss(cx: &mut App);
+    fn resize(&self, height: f32, window: &mut Window, cx: &mut App);
+    fn dismiss(&self, cx: &mut App);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -61,16 +62,16 @@ enum Menu {
 }
 
 pub struct Dashboard<H> {
-    host: PhantomData<H>,
+    host: H,
     focus: FocusHandle,
     menu: Option<Menu>,
     collapsed: BTreeSet<String>,
 }
 
 impl<H: Host> Dashboard<H> {
-    pub fn new(focus: FocusHandle) -> Self {
+    pub fn new(focus: FocusHandle, host: H) -> Self {
         Self {
-            host: PhantomData,
+            host,
             focus,
             menu: None,
             collapsed: BTreeSet::new(),
@@ -84,6 +85,17 @@ impl<H: Host> Dashboard<H> {
 
     pub fn reset_focus(&self, window: &mut Window, cx: &mut App) {
         focus_first(&self.focus, window, cx);
+    }
+
+    fn action(
+        &self,
+        id: &'static str,
+        title: &'static str,
+        p: Palette,
+        action: Action,
+    ) -> gpui::Stateful<Div> {
+        let host = self.host.clone();
+        control(id, title, p, move |cx| host.act(action.clone(), cx))
     }
 
     fn header(&self, data: &Data<'_>, p: Palette, cx: &Context<Self>) -> Div {
@@ -160,9 +172,12 @@ impl<H: Host> Dashboard<H> {
                 header.child(
                     row()
                         .child(label(format!("Filtered to {focus}"), 11.5, p.secondary))
-                        .child(control("clear-filter", "Clear", p, |cx| {
-                            H::act(Action::ChangeSettings(SettingsChange::Focus(None)), cx)
-                        })),
+                        .child(self.action(
+                            "clear-filter",
+                            "Clear",
+                            p,
+                            Action::ChangeSettings(SettingsChange::Focus(None)),
+                        )),
                 )
             })
             .when_some(self.menu, |header, menu| {
@@ -179,13 +194,15 @@ impl<H: Host> Dashboard<H> {
     ) -> impl IntoElement {
         let settings = data.settings;
         let view = cx.entity().downgrade();
+        let host = self.host.clone();
         let choice = move |id: String, title: String, is_selected, change: SettingsChange| {
             let view = view.clone();
+            let host = host.clone();
             toggled(
                 control(id, title, p, move |cx| {
                     view.update(cx, |dashboard, cx| dashboard.close_menu(cx))
                         .ok();
-                    H::act(Action::ChangeSettings(change.clone()), cx);
+                    host.act(Action::ChangeSettings(change.clone()), cx);
                 })
                 .when(is_selected, |button| {
                     button.bg(p.accent.opacity(0.12)).text_color(p.accent)
@@ -278,20 +295,17 @@ impl<H: Host> Dashboard<H> {
             Menu::More => menu_card
                 .child({
                     let view = cx.entity().downgrade();
+                    let host = self.host.clone();
                     control("refresh", "Refresh", p, move |cx| {
                         view.update(cx, |dashboard, cx| dashboard.close_menu(cx))
                             .ok();
-                        H::act(Action::Refresh, cx);
+                        host.act(Action::Refresh, cx);
                     })
                 })
                 .when(H::has_update(cx), |menu| {
-                    menu.child(control("update", "Update…", p, |cx| {
-                        H::act(Action::OpenUpdate, cx)
-                    }))
+                    menu.child(self.action("update", "Update…", p, Action::OpenUpdate))
                 })
-                .child(control("settings", "Settings…", p, |cx| {
-                    H::act(Action::OpenSettings, cx)
-                }))
+                .child(self.action("settings", "Settings…", p, Action::OpenSettings))
                 .child(control("quit", "Quit GHOrchestrator", p, |cx| cx.quit())),
         }
     }
@@ -326,15 +340,21 @@ impl<H: Host> Dashboard<H> {
             .when_some(warning, |body, (message, color)| {
                 body.child(row().child(label(message, 12.5, color).flex_1()).when(
                     matches!(data.dashboard.status(), DashboardStatus::Failed(_)),
-                    |row| {
-                        row.child(control("retry-dashboard", "Retry", p, |cx| {
-                            H::act(Action::Refresh, cx)
-                        }))
-                    },
+                    |row| row.child(self.action("retry-dashboard", "Retry", p, Action::Refresh)),
                 ))
             })
             .when_some(
-                auth_panel(data.backend, data.account, p, false, H::account, H::failure),
+                auth_panel(
+                    data.backend,
+                    data.account,
+                    p,
+                    false,
+                    {
+                        let host = self.host.clone();
+                        move |action, cx| host.account(action, cx)
+                    },
+                    H::failure,
+                ),
                 |body, panel| body.child(panel),
             )
             .when(empty && data.dashboard.has_snapshot(), |body| {
@@ -376,6 +396,7 @@ impl<H: Host> Dashboard<H> {
                     .when(!is_collapsed, |group| {
                         group.children(section.rows.into_iter().map(|row| {
                             pull_request::<H>(
+                                self.host.clone(),
                                 row,
                                 expanded
                                     .filter(|(address, _)| *address == &row.address)
@@ -426,16 +447,18 @@ impl<H: Host> gpui::Render for Dashboard<H> {
         } else {
             p.background.opacity(0.96)
         };
-        let data = H::data(cx);
-        let content = column()
-            .gap_0()
-            .flex_none()
-            .child(self.header(&data, p, cx))
-            .child(div().h(px(1.)).bg(p.border))
-            .child(self.listing(&data, p, cx))
-            .when(data.dashboard.has_snapshot(), |content| {
-                content.child(self.footer(&data, p))
-            });
+        let content = self.host.with_data(|data| {
+            column()
+                .gap_0()
+                .flex_none()
+                .child(self.header(&data, p, cx))
+                .child(div().h(px(1.)).bg(p.border))
+                .child(self.listing(&data, p, cx))
+                .when(data.dashboard.has_snapshot(), |content| {
+                    content.child(self.footer(&data, p))
+                })
+        });
+        let host = self.host.clone();
         root(
             column()
                 .gap_0()
@@ -445,18 +468,20 @@ impl<H: Host> gpui::Render for Dashboard<H> {
                 .text_color(p.foreground)
                 .text_size(px(12.5))
                 .child(content)
-                .on_children_prepainted(|bounds, window, _| {
+                .on_children_prepainted(move |bounds, window, _| {
                     if let Some(bounds) = bounds.first() {
                         let height: f32 = bounds.size.height.into();
-                        window.on_next_frame(move |window, cx| H::resize(height, window, cx));
+                        let host = host.clone();
+                        window.on_next_frame(move |window, cx| host.resize(height, window, cx));
                     }
                 }),
             &self.focus,
             cx,
         )
         .overflow_y_scroll()
-        .on_action(cx.listener(|_, _: &Dismiss, _, cx| {
-            cx.defer(H::dismiss);
+        .on_action(cx.listener(|view, _: &Dismiss, _, cx| {
+            let host = view.host.clone();
+            cx.defer(move |cx| host.dismiss(cx));
         }))
     }
 }

@@ -21,7 +21,7 @@ fi
 export MACOSX_DEPLOYMENT_TARGET=15.0
 mkdir -p "$output"
 profile=debug
-cargo_flags=(--locked --package gh_macos_frontend)
+cargo_flags=(--locked --manifest-path Applications/macOS/GHOrchestrator/Cargo.toml)
 if [[ $configuration == Release ]]; then
     profile=release
     cargo_flags+=(--release)

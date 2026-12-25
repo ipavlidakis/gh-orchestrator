@@ -9,9 +9,9 @@ pub use storage::FileStorage;
 
 use gh_platform::{Appearance, Icon, Platform};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use std::cell::Cell;
 use std::cmp::Ordering;
 use std::ffi::{CString, c_char, c_void};
+use std::{cell::RefCell, rc::Rc};
 
 unsafe extern "C" {
     fn gh_macos_install(event: extern "C" fn(i32));
@@ -39,8 +39,10 @@ pub enum WindowEvent {
     VisibilityChanged,
 }
 
+type WindowListener = dyn Fn(WindowEvent);
+
 thread_local! {
-    static WINDOW_EVENT: Cell<Option<fn(WindowEvent)>> = const { Cell::new(None) };
+    static WINDOW_EVENT: RefCell<Option<Rc<WindowListener>>> = const { RefCell::new(None) };
 }
 
 /// Exports the entry point expected by the Swift host. The Rust shell provides
@@ -67,8 +69,8 @@ macro_rules! export_frontend_entry {
     };
 }
 
-pub fn install(event: fn(WindowEvent)) {
-    WINDOW_EVENT.set(Some(event));
+pub fn install(event: impl Fn(WindowEvent) + 'static) {
+    WINDOW_EVENT.with(|slot| slot.replace(Some(Rc::new(event))));
     unsafe { gh_macos_install(window_event) };
 }
 
@@ -81,7 +83,7 @@ extern "C" fn window_event(event: i32) {
         5 => WindowEvent::VisibilityChanged,
         _ => return,
     };
-    if let Some(callback) = WINDOW_EVENT.get() {
+    if let Some(callback) = WINDOW_EVENT.with(|slot| slot.borrow().clone()) {
         callback(event);
     }
 }

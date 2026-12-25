@@ -19,8 +19,6 @@ LAYERS = [  # low to high
     ("Composition", "Packages/PlatformComposition"),
     ("Application", "Applications"),
 ]
-# Crates that are not in a layer folder yet. Remove a path when its crate moves.
-LEGACY = {"App/RustFrontend", "App/RustFrontend/macos"}
 # Rule 6: feature UI crates that another feature UI crate can use.
 SHARED_FEATURE_UI = {
     "ChecksFeatureUI",  # Dashboard and Pull Request share check rendering.
@@ -68,8 +66,6 @@ def check(graph, members, files):
                 code = re.sub(r"(?m)^\s*//[^\n]*", "", source)
                 if NATIVE_CODE.search(code):
                     errors.append(f"{name}: rule 3: {path} declares native or unsafe code")
-        if directory in LEGACY:
-            continue
         layer = layer_of(directory)
         if layer is None:
             errors.append(f"{name}: {directory} is outside the layer folders")
@@ -78,9 +74,6 @@ def check(graph, members, files):
         for dependency in sorted(graph.get(name, set()) & set(members)):
             target = members[dependency][0]
             target_folder = target.rsplit("/", 1)[-1]
-            if target in LEGACY:
-                errors.append(f"{name}: depends on the legacy crate {dependency}")
-                continue
             if layer_of(target) is None:
                 continue  # The target reports its own violation.
             if layer_of(target) > layer:
@@ -95,7 +88,7 @@ def check(graph, members, files):
                         errors.append(f"{name}: rule 6: {dependency} is not in the list of shared feature UI crates")
                 else:
                     errors.append(f"{name}: rule 5: depends on {dependency}, which is not the Core crate of its feature")
-        if (LAYERS[layer][0] == "Cores" or folder.endswith("FeatureCore")) and reaches_gpui(graph, name):
+        if (LAYERS[layer][0] == "Cores" or folder.endswith(("FeatureCore", "CompositionCore"))) and reaches_gpui(graph, name):
             errors.append(f"{name}: rule 2: depends on GPUI")
         errors += [
             f"{name}: rule 8: {path} has {text.count(chr(10))} lines, the limit is {MAX_LINES}"
@@ -119,7 +112,6 @@ def selftest():
             "dashboard_macos": f"{features}/DashboardFeature/DashboardFeature-macOS",
             "composition": "Packages/PlatformComposition/PlatformCompositionUI",
             "application": "Applications/macOS/GHOrchestrator",
-            "legacy": "App/RustFrontend",
         }
         graph = {
             "models": set(),
@@ -132,7 +124,6 @@ def selftest():
             "dashboard_macos": {"dashboard_core", "platform_macos"},
             "composition": {"dashboard_ui", "dashboard_macos", "gpui"},
             "application": {"composition", "platform_macos"},
-            "legacy": {"models", "gpui"},
         }
         members = {name: (directory, [f"{directory}/src/lib.rs"]) for name, directory in directories.items()}
         sources = {directory: {f"{directory}/src/lib.rs": FORBID + "\n"} for directory in directories.values()}
@@ -153,13 +144,11 @@ def selftest():
     expect("rule 2", lambda g, m, s: g["models"].add("design"))
     expect("rule 3", lambda g, m, s: s[core_root].update({f"{core_root}/src/lib.rs": ""}))
     expect("rule 3", lambda g, m, s: s[core_root].update({f"{core_root}/src/callback.rs": 'extern "C" fn callback() {}'}))
-    expect("rule 3", lambda g, m, s: s["App/RustFrontend"].update({"App/RustFrontend/src/native.rs": "unsafe { call() }"}))
     expect("rule 4", lambda g, m, s: g["dashboard_ui"].add("dashboard_macos"))
     expect("rule 5", lambda g, m, s: g["dashboard_macos"].add("checks_ui"))
     expect("rule 6", lambda g, m, s: g["checks_ui"].add("dashboard_ui"))
     expect("rule 8", lambda g, m, s: s[core_root].update({f"{core_root}/src/long.rs": "\n" * (MAX_LINES + 1)}))
     expect("outside the layer folders", lambda g, m, s: m.update(tool=("Tools/Thing", [])))
-    expect("legacy crate", lambda g, m, s: g["models"].add("legacy"))
 
 
 def main():
@@ -190,8 +179,7 @@ def main():
     errors = check(graph, members, files)
     for error in errors:
         print(error, file=sys.stderr)
-    legacy = sum(directory in LEGACY for directory, _ in members.values())
-    print(f"{len(members)} crates, {legacy} legacy, {len(errors)} violations")
+    print(f"{len(members)} crates, {len(errors)} violations")
     return 1 if errors else 0
 
 

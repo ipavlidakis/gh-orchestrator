@@ -257,7 +257,7 @@ let admissionAppSources: [SourceFileGlob] = [
     "App/Sources/Backend/Settings/BackendXPCSettingsAdapter.swift"
 ]
 let rustFrontendAppSources: [SourceFileGlob] = [
-    "App/RustFrontend/Mac/**",
+    "Applications/macOS/GHOrchestrator/Swift/**",
     "Packages/Features/NotificationsFeature/NotificationsFeature-macOS/*.swift",
     "Packages/Features/UpdaterFeature/UpdaterFeature-macOS/*.swift",
     "Packages/Features/PullRequestFeature/PullRequestFeature-macOS/Swift/**",

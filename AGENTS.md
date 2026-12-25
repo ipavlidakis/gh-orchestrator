@@ -37,6 +37,7 @@
 ### Next stable release
 
 - Ship one Rust frontend and one signed Rust GitHub runtime on macOS 15+ for Apple Silicon and Intel. Rust owns UI composition, state, flows, settings policy and GitHub feature policy. The portable state and typed effects define the [Windows/Linux path](PLAN-rust-frontend.md#windows-and-linux-path).
+- `Packages/PlatformComposition/PlatformCompositionCore` owns the root reducer and effects. `PlatformCompositionUI` in the same layer owns the GPUI shell, windows and keybindings. `Applications/macOS/GHOrchestrator` contains the Swift entry point and the Rust static-library adapter wiring.
 - Require the production Rust capability through the typed signed v2 boundary. Retire both Swift authenticated runtimes, their selector paths and proof entry points from the shipping graph. The candidate ignores old selectors and preserves the saved override for signed 0.7.0 reinstall.
 - Thin Swift/ObjC adapters may provide signing and XPC, private Keychain/session provisioning, bounded HTTP and C ABI transport, codecs, diagnostics transport, and macOS services such as windowing, WebKit hosting, browser launch, login registration, notifications and installation primitives. Keep credentials inside the trusted boundary, and keep public updater policy and its anonymous request context independent of the authenticated runtime. See [runtime and platform boundary](PLAN-rust-frontend.md#runtime-and-platform-boundary).
 

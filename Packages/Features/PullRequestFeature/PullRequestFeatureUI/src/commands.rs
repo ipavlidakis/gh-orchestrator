@@ -6,15 +6,19 @@ use gh_models::{
 };
 use gpui::{App, Div, Global, WindowHandle};
 use pull_request_feature_core::actions::Request;
-use std::cmp::Ordering;
+use std::{cmp::Ordering, rc::Rc};
+
+pub type Drive = Rc<dyn Fn(u64, &mut App)>;
+pub type OpenBrowser = Rc<dyn Fn(&str, &App)>;
+pub type ReadActions = Rc<dyn Fn(u64, Request, &mut App)>;
 
 pub struct Commands {
     pub handle: fn(u64, &App) -> Option<WindowHandle<Viewer>>,
-    pub drive: fn(u64, &mut App),
-    pub open_browser: fn(&str, &App),
+    pub drive: Drive,
+    pub open_browser: OpenBrowser,
     pub open_review: fn(u64, &mut App),
     pub resume_review: fn(u64, &mut App),
-    pub read_actions: fn(u64, Request, &mut App),
+    pub read_actions: ReadActions,
     pub appearance: fn() -> (bool, bool),
     pub compare_names: fn(&str, &str) -> Ordering,
     pub status_line: fn(CheckStatus, String, Palette) -> Div,
@@ -43,7 +47,8 @@ pub fn update(id: u64, cx: &mut App, action: impl FnOnce(&mut Viewer)) {
                 cx.notify();
             })
             .ok();
-        (commands(cx).drive)(id, cx);
+        let drive = commands(cx).drive.clone();
+        drive(id, cx);
     }
 }
 
@@ -52,5 +57,6 @@ pub fn open_browser(url: &str, cx: &App) {
 }
 
 pub fn read_actions(id: u64, request: Request, cx: &mut App) {
-    (commands(cx).read_actions)(id, request, cx);
+    let read_actions = commands(cx).read_actions.clone();
+    read_actions(id, request, cx);
 }

@@ -1,7 +1,7 @@
 use super::view;
 use raw_window_handle::HasWindowHandle;
-use std::cell::Cell;
 use std::ffi::{CStr, CString, c_char, c_void};
+use std::{cell::RefCell, rc::Rc};
 
 unsafe extern "C" {
     fn gh_viewer_install(
@@ -29,19 +29,23 @@ unsafe extern "C" {
     fn gh_viewer_thread_title(text: *const c_char, out: *mut u8, capacity: usize);
 }
 
-type Event = fn(u64, i32, u64, &str);
+type Event = dyn Fn(u64, i32, u64, &str);
 
 thread_local! {
-    static EVENT: Cell<Option<Event>> = const { Cell::new(None) };
+    static EVENT: RefCell<Option<Rc<Event>>> = const { RefCell::new(None) };
 }
 
-pub fn install(window: &impl HasWindowHandle, id: u64, callback: Event) {
-    EVENT.set(Some(callback));
+pub fn install(
+    window: &impl HasWindowHandle,
+    id: u64,
+    callback: impl Fn(u64, i32, u64, &str) + 'static,
+) {
+    EVENT.with(|slot| slot.replace(Some(Rc::new(callback))));
     unsafe { gh_viewer_install(view(window), id, event) };
 }
 
 unsafe extern "C" fn event(id: u64, section: i32, generation: u64, json: *const c_char) {
-    if let Some(callback) = EVENT.get()
+    if let Some(callback) = EVENT.with(|slot| slot.borrow().clone())
         && let Ok(payload) = unsafe { CStr::from_ptr(json) }.to_str()
     {
         callback(id, section, generation, payload);

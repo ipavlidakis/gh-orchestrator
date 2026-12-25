@@ -3,8 +3,8 @@
 use notifications_feature_core::Permission;
 use raw_window_handle::HasWindowHandle;
 use raw_window_handle::RawWindowHandle;
-use std::cell::Cell;
 use std::ffi::{CStr, CString, c_char, c_void};
+use std::{cell::RefCell, rc::Rc};
 
 unsafe extern "C" {
     fn gh_macos_notifications_listen(callback: unsafe extern "C" fn(i32, *const c_char));
@@ -23,19 +23,19 @@ pub enum Event<'a> {
     Remove(&'a str),
 }
 
-type Listener = fn(Event<'_>);
+type Listener = dyn Fn(Event<'_>);
 
 thread_local! {
-    static EVENT: Cell<Option<Listener>> = const { Cell::new(None) };
+    static EVENT: RefCell<Option<Rc<Listener>>> = const { RefCell::new(None) };
 }
 
-pub fn install(callback: Listener) {
-    EVENT.set(Some(callback));
+pub fn install(callback: impl Fn(Event<'_>) + 'static) {
+    EVENT.with(|slot| slot.replace(Some(Rc::new(callback))));
     unsafe { gh_macos_notifications_listen(native_event) };
 }
 
 unsafe extern "C" fn native_event(event: i32, value: *const c_char) {
-    if let Some(callback) = EVENT.get()
+    if let Some(callback) = EVENT.with(|slot| slot.borrow().clone())
         && let Ok(value) = unsafe { CStr::from_ptr(value) }.to_str()
     {
         let event = match event {

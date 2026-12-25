@@ -6,8 +6,9 @@ members = [
     "Packages/Features/PullRequestFeature/PullRequestFeatureCore",
     "Packages/Features/PullRequestFeature/PullRequestFeatureUI",
     "Packages/Features/PullRequestFeature/PullRequestFeature-macOS",
-    "App/RustFrontend",
-    "App/RustFrontend/macos",
+    "Packages/PlatformComposition/PlatformCompositionCore",
+    "Packages/PlatformComposition/PlatformCompositionUI",
+    "Applications/macOS/GHOrchestrator",
     "Packages/Cores/Models",
     "Packages/Cores/Settings",
     "Packages/Cores/Presentation",
@@ -33,7 +34,7 @@ members = [
 ]
 default-members = [
     "Packages/Features/PullRequestFeature/PullRequestFeatureCore",
-    "App/RustFrontend",
+    "Packages/PlatformComposition/PlatformCompositionCore",
     "Packages/Cores/Models",
     "Packages/Cores/Settings",
     "Packages/Cores/Presentation",
