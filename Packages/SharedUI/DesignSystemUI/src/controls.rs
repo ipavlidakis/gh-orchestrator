@@ -1,7 +1,7 @@
 use crate::{Palette, Press, icon, label, row};
 use gpui::{
     AccessibleAction, App, Div, ElementId, FontWeight, Rgba, Role, SharedString, Stateful, Toggled,
-    div, prelude::*, px,
+    Window, div, prelude::*, px,
 };
 
 pub fn control(
@@ -11,7 +11,20 @@ pub fn control(
     action: impl Fn(&mut App) + Clone + 'static,
 ) -> Stateful<Div> {
     let text = text.into();
-    button(id, text.clone(), p, action).child(text)
+    button(id, text.clone(), p, move |_, cx| cx.defer(action.clone())).child(text)
+}
+
+pub(crate) fn control_in_window(
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    p: Palette,
+    action: impl Fn(&mut Window, &mut App) + Clone + 'static,
+) -> Stateful<Div> {
+    let text = text.into();
+    button(id, text.clone(), p, move |window, cx| {
+        window.defer(cx, action.clone());
+    })
+    .child(text)
 }
 
 pub fn icon_control(
@@ -22,7 +35,7 @@ pub fn icon_control(
     p: Palette,
     action: impl Fn(&mut App) + Clone + 'static,
 ) -> Stateful<Div> {
-    let button = button(id, text.clone(), p, action);
+    let button = button(id, text.clone(), p, move |_, cx| cx.defer(action.clone()));
     if let Some(image) = icon(symbol, tint) {
         button
             .w(px(28.))
@@ -38,7 +51,7 @@ fn button(
     id: impl Into<ElementId>,
     text: SharedString,
     p: Palette,
-    action: impl Fn(&mut App) + Clone + 'static,
+    action: impl Fn(&mut Window, &mut App) + Clone + 'static,
 ) -> Stateful<Div> {
     let mouse = action.clone();
     let keyboard = action.clone();
@@ -61,18 +74,15 @@ fn button(
         .hover(move |style| style.bg(p.accent.opacity(0.08)))
         .focus(move |style| style.border_color(p.accent))
         .cursor_pointer()
-        .on_click(move |_, _, cx| {
-            let mouse = mouse.clone();
-            cx.defer(mouse);
+        .on_click(move |_, window, cx| {
+            mouse(window, cx);
         })
-        .on_action(move |_: &Press, _, cx| {
-            let keyboard = keyboard.clone();
+        .on_action(move |_: &Press, window, cx| {
             cx.stop_propagation();
-            cx.defer(keyboard);
+            keyboard(window, cx);
         })
-        .on_a11y_action(AccessibleAction::Click, move |_, _, cx| {
-            let action = action.clone();
-            cx.defer(action);
+        .on_a11y_action(AccessibleAction::Click, move |_, window, cx| {
+            action(window, cx);
         })
 }
 

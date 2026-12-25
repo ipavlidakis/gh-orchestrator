@@ -1,3 +1,4 @@
+use crate::controls::control_in_window;
 use crate::{Palette, ScrollIndicator, column, control, icon, label, row};
 use gpui::{
     AccessibleAction, App, Context, Div, Entity, FocusHandle, FontWeight, KeyDownEvent, Role,
@@ -7,6 +8,8 @@ use gpui::{
 
 #[derive(Clone)]
 pub struct ListItem {
+    /// A unique, stable identity within this list. Labels may repeat.
+    pub key: SharedString,
     pub label: SharedString,
     pub symbol: Option<&'static str>,
 }
@@ -36,6 +39,25 @@ impl ListSelection {
         self.selected
     }
 
+    pub fn selected_item(&self) -> Option<&ListItem> {
+        self.selected.and_then(|index| self.items.get(index))
+    }
+
+    /// Replace the data without replacing the list entity or its focus handle.
+    /// Keep a surviving selection by key, and clear it if the key disappears.
+    pub fn replace_items(&mut self, items: Vec<ListItem>, cx: &mut Context<Self>) {
+        self.selected = matching_index(&items, self.selected_item());
+        self.items = items;
+        if let Some(index) = self.selected {
+            self.reveal(index);
+        }
+        cx.notify();
+    }
+
+    pub fn is_focused(&self, window: &Window) -> bool {
+        self.focus.is_focused(window)
+    }
+
     pub fn len(&self) -> usize {
         self.items.len()
     }
@@ -63,14 +85,16 @@ impl ListSelection {
         self.select(self.items.len() - 1, cx);
     }
 
-    pub fn remove_selected(&mut self, cx: &mut Context<Self>) {
-        if let Some(index) = self.selected.take() {
-            self.items.remove(index);
-            if let Some(last) = self.items.len().checked_sub(1) {
-                self.select(index.min(last), cx);
-            }
+    /// Return the removed item to the owner and select its nearest surviving neighbor.
+    pub fn remove_selected(&mut self, cx: &mut Context<Self>) -> Option<ListItem> {
+        let index = self.selected.take()?;
+        let removed = self.items.remove(index);
+        if let Some(last) = self.items.len().checked_sub(1) {
+            self.select(index.min(last), cx);
+        } else {
             cx.notify();
         }
+        Some(removed)
     }
 
     fn key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
@@ -83,6 +107,11 @@ impl ListSelection {
             cx.stop_propagation();
         }
     }
+}
+
+fn matching_index(items: &[ListItem], selected: Option<&ListItem>) -> Option<usize> {
+    let key = &selected?.key;
+    items.iter().position(|item| item.key == *key)
 }
 
 fn adjacent(selected: Option<usize>, len: usize, key: &str) -> Option<usize> {
@@ -112,6 +141,7 @@ pub fn selectable_list(
     selection: &Entity<ListSelection>,
     height: f32,
     add: impl Fn(&mut App) + Clone + 'static,
+    on_remove: impl Fn(ListItem, &mut App) + Clone + 'static,
     p: Palette,
     cx: &App,
 ) -> Stateful<Div> {
@@ -138,12 +168,24 @@ pub fn selectable_list(
                 .p_1()
                 .child(control("add", "+", p, add).aria_label(format!("Add to {name}")))
                 .child(match selection.read(cx).selected() {
-                    Some(_) => control("remove", "−", p, move |cx| {
-                        remove.update(cx, ListSelection::remove_selected);
+                    Some(_) => control_in_window("remove", "−", p, move |window, cx| {
+                        let removed = remove.update(cx, |state, cx| {
+                            let removed = state.remove_selected(cx);
+                            if state.is_empty() {
+                                window.focus(&state.focus, cx);
+                            }
+                            removed
+                        });
+                        if let Some(item) = removed {
+                            on_remove(item, cx);
+                        }
                     })
                     .aria_label(format!("Remove from {name}")),
                     None => label("−", 12., p.secondary.opacity(0.55))
                         .id("remove")
+                        .role(Role::Button)
+                        .aria_label(format!("Remove from {name}"))
+                        .aria_description("Unavailable without a selection")
                         .px_2(),
                 }),
         )
@@ -200,15 +242,18 @@ fn item_row(
     list: &Entity<ListSelection>,
 ) -> Stateful<Div> {
     let list = list.clone();
+    let key = item.key.clone();
     let activate = move |window: &mut Window, cx: &mut App| {
         list.update(cx, |state, cx| {
-            window.focus(&state.focus, cx);
-            state.select(index, cx);
+            if let Some(index) = state.items.iter().position(|item| item.key == key) {
+                window.focus(&state.focus, cx);
+                state.select(index, cx);
+            }
         });
     };
     let click = activate.clone();
     row()
-        .id(index)
+        .id(item.key.clone())
         .role(Role::ListBoxOption)
         .aria_label(item.label.clone())
         .aria_selected(selected)
@@ -220,7 +265,8 @@ fn item_row(
         .rounded(px(6.))
         .cursor_pointer()
         .when(selected, |row| {
-            row.bg(p.accent.opacity(0.13))
+            row.aria_active_descendant()
+                .bg(p.accent.opacity(0.13))
                 .font_weight(FontWeight::SEMIBOLD)
         })
         .children(item.symbol.and_then(|symbol| icon(symbol, p.accent)))
@@ -240,6 +286,21 @@ fn item_row(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replacement_matches_identity_across_reorder_and_filter() {
+        let item = |key: &'static str| ListItem {
+            key: key.into(),
+            label: "Duplicate label".into(),
+            symbol: None,
+        };
+        let selected = item("second");
+        assert_eq!(
+            matching_index(&[item("second"), item("first")], Some(&selected)),
+            Some(0)
+        );
+        assert_eq!(matching_index(&[item("first")], Some(&selected)), None);
+    }
 
     #[test]
     fn arrows_enter_selection_and_stop_at_boundaries() {

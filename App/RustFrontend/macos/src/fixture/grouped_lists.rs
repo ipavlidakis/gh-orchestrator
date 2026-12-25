@@ -15,6 +15,7 @@ impl Global for GalleryWindow {}
 struct Gallery {
     dark: bool,
     expanded: bool,
+    next_key: usize,
     focus: FocusHandle,
     sidebar: Entity<ListSelection>,
     repositories: Entity<ListSelection>,
@@ -25,6 +26,7 @@ impl Render for Gallery {
         let p = Palette::new(self.dark, true);
         let repositories = self.repositories.clone();
         let gallery = cx.entity();
+        let addition = gallery.clone();
         let content = column()
             .min_w_0()
             .flex_1()
@@ -67,9 +69,14 @@ impl Render for Gallery {
                     &self.repositories,
                     154.,
                     move |cx| {
+                        let key = addition.update(cx, |gallery, _| {
+                            gallery.next_key += 1;
+                            format!("added-{}", gallery.next_key)
+                        });
                         repositories.update(cx, |list, cx| {
                             list.append(
                                 ListItem {
+                                    key: key.into(),
                                     label: "Example repository".into(),
                                     symbol: None,
                                 },
@@ -77,6 +84,7 @@ impl Render for Gallery {
                             );
                         });
                     },
+                    |item, _| eprintln!("grouped lists removed {}", item.key),
                     p,
                     cx,
                 ))
@@ -115,11 +123,16 @@ impl Render for Gallery {
 
 fn open(dark: bool, cx: &mut App) {
     if let Some(window) = cx.try_global::<GalleryWindow>().map(|gallery| gallery.0) {
-        let _ = window.update(cx, |gallery, _, cx| {
-            gallery.dark = dark;
-            cx.notify();
-        });
-        return;
+        if window
+            .update(cx, |gallery, _, cx| {
+                gallery.dark = dark;
+                cx.notify();
+            })
+            .is_ok()
+        {
+            return;
+        }
+        cx.remove_global::<GalleryWindow>();
     }
     let mut options = crate::window_options(Some("Grouped lists"), 720., 560., cx);
     options.show = true;
@@ -134,6 +147,7 @@ fn open(dark: bool, cx: &mut App) {
                     ("Diagnostics", "stethoscope"),
                 ]
                 .map(|(label, symbol)| ListItem {
+                    key: symbol.into(),
                     label: label.into(),
                     symbol: Some(symbol),
                 })
@@ -147,6 +161,7 @@ fn open(dark: bool, cx: &mut App) {
             let mut list = ListSelection::new(
                 (1..=500)
                     .map(|index| ListItem {
+                        key: format!("repository-{index:03}").into(),
                         label: format!("example/repository-{index:03}").into(),
                         symbol: None,
                     })
@@ -162,6 +177,7 @@ fn open(dark: bool, cx: &mut App) {
             Gallery {
                 dark,
                 expanded: true,
+                next_key: 0,
                 focus,
                 sidebar,
                 repositories,
@@ -200,21 +216,42 @@ pub(super) fn command(line: &str, cx: &mut App) -> bool {
                     .render_to_image()
                     .and_then(|image| Ok(image.save(path)?))
                 {
-                    Ok(()) => eprintln!("grouped lists captured {mode} {command}"),
+                    Ok(()) => eprintln!(
+                        "grouped lists captured {mode} {command} auto-hide={}",
+                        cx.should_auto_hide_scrollbars()
+                    ),
                     Err(error) => eprintln!("grouped lists capture failed: {error}"),
                 }
+            }
+        }
+        "close" => window.remove_window(),
+        "single" => {
+            let view = view.downcast::<Gallery>().expect("gallery view");
+            view.read(cx).repositories.clone().update(cx, |list, cx| {
+                list.replace_items(vec![ListItem {
+                    key: "last".into(),
+                    label: "Last fixture row".into(),
+                    symbol: None,
+                }], cx);
+                list.select(0, cx);
+            });
+        }
+        "a11y" => {
+            if let Some(tree) = window.debug_a11y_tree_json() {
+                eprintln!("grouped lists a11y {tree}");
             }
         }
         "report" => {
             let view = view.downcast::<Gallery>().expect("gallery view");
             let gallery = view.read(cx);
             eprintln!(
-                "grouped lists sidebar={:?} selected={:?} count={} expanded={} auto-hide={}",
+                "grouped lists sidebar={:?} selected={:?} count={} expanded={} auto-hide={} list-focus={}",
                 gallery.sidebar.read(cx).selected(),
                 gallery.repositories.read(cx).selected(),
                 gallery.repositories.read(cx).len(),
                 gallery.expanded,
                 cx.should_auto_hide_scrollbars(),
+                gallery.repositories.read(cx).is_focused(window),
             );
         }
         "scroll" => scroll(window, cx),
