@@ -1,3 +1,5 @@
+mod grouped_lists;
+
 use crate::{backend, clock::now_ms, dispatch, platform};
 use gh_platform_macos::fixture as native;
 use gpui::{App, Window};
@@ -57,7 +59,7 @@ pub(super) fn commands(cx: &App, mut handle: impl FnMut(&str, &mut App) + 'stati
 
 fn drive(composition: &crate::Composition, command: &str, cx: &mut App) {
     let synthetic = composition.borrow().synthetic;
-    if synthetic && crate::viewer::fixture::command(composition, command.trim_end(), cx) {
+    if synthetic && (grouped_lists::command(command.trim_end(), cx) || crate::viewer::fixture::command(composition, command.trim_end(), cx)) {
         return;
     }
     let fields = command.split_whitespace().collect::<Vec<_>>();
