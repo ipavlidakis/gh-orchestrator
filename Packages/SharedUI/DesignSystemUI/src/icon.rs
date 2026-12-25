@@ -29,13 +29,14 @@ thread_local! {
 }
 
 pub fn icon(symbol: &'static str, tint: Rgba) -> Option<gpui::Img> {
+    let source = SOURCE.get()?;
     let color = u32::from(tint) >> 8;
     SYMBOLS
         .with(|symbols| {
             symbols
                 .borrow_mut()
                 .entry((symbol, color))
-                .or_insert_with(|| SOURCE.get()?.symbol(symbol, color).map(Arc::new))
+                .or_insert_with(|| source.symbol(symbol, color).map(Arc::new))
                 .clone()
         })
         .map(|symbol| img(symbol).w(px(14.)).h(px(14.)))
