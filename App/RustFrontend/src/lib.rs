@@ -2,9 +2,9 @@
 
 //! Toolkit-independent state, settings and shell effects for GHOrchestrator.
 
-pub mod checks;
-pub mod dashboard;
+pub use gh_models::{checks, dashboard};
+pub use gh_presentation as viewer;
+pub use gh_settings as settings;
+
 pub mod frontend;
-pub mod settings;
 pub mod updater;
-pub mod viewer;

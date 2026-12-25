@@ -1,6 +1,6 @@
 //! Portable projections of the signed backend's dashboard and check data.
 
-use crate::settings::{Category, PullRequestSort, Repository, RepositorySort};
+use gh_settings::{Category, PullRequestSort, Repository, RepositorySort};
 use std::cmp::Ordering;
 
 /// Host-issued identity of the verified session and helper incarnation.
@@ -81,7 +81,7 @@ pub struct DashboardRow {
     pub reference: Option<DashboardReference>,
 }
 
-pub(crate) fn sort_rows(
+pub fn sort_rows(
     rows: &mut [&DashboardRow],
     sort: PullRequestSort,
     compare_names: impl Fn(&str, &str) -> Ordering,
@@ -116,7 +116,7 @@ pub struct RepositorySection<'a> {
     pub rows: Vec<&'a DashboardRow>,
 }
 
-pub(crate) fn sort_sections(
+pub fn sort_sections(
     sections: &mut [RepositorySection<'_>],
     sort: RepositorySort,
     compare_names: impl Fn(&str, &str) -> Ordering,
@@ -150,7 +150,7 @@ pub(crate) fn sort_sections(
 }
 
 /// Portable case-insensitive ordering with numeric comparison of ASCII digit runs.
-pub(crate) fn compare_numbered_names(left: &str, right: &str) -> Ordering {
+pub fn compare_numbered_names(left: &str, right: &str) -> Ordering {
     let left_lower = left.to_lowercase();
     let right_lower = right.to_lowercase();
     let (mut left, mut right) = (left_lower.as_bytes(), right_lower.as_bytes());

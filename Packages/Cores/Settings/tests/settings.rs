@@ -1,4 +1,4 @@
-use gh_rust_frontend::settings::*;
+use gh_settings::*;
 use std::io::Write;
 use std::process::{Command, Stdio};
 

@@ -1,4 +1,4 @@
-use gh_rust_frontend::viewer::{Anchor, Lines, Link, Paging, Section};
+use gh_presentation::{Anchor, Lines, Link, Paging, Section};
 
 #[test]
 fn permalink_forms_keep_the_original() {

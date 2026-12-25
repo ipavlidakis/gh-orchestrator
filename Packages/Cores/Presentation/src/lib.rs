@@ -1,6 +1,9 @@
+#![forbid(unsafe_code)]
+
 //! Navigation and paging shared by the read-only viewer and its fixtures.
 
-use crate::{dashboard::PullRequestAddress, settings::Repository};
+use gh_models::dashboard::PullRequestAddress;
+use gh_settings::Repository;
 use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

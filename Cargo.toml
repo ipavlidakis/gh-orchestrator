@@ -2,8 +2,20 @@
 # has the layer rules. script/architecture_check.py enforces them.
 [workspace]
 resolver = "3"
-members = ["App/RustFrontend", "App/RustFrontend/macos", "Packages/SharedUI/DesignSystemUI"]
-default-members = ["App/RustFrontend"]
+members = [
+    "App/RustFrontend",
+    "App/RustFrontend/macos",
+    "Packages/Cores/Models",
+    "Packages/Cores/Settings",
+    "Packages/Cores/Presentation",
+    "Packages/SharedUI/DesignSystemUI",
+]
+default-members = [
+    "App/RustFrontend",
+    "Packages/Cores/Models",
+    "Packages/Cores/Settings",
+    "Packages/Cores/Presentation",
+]
 # Each excluded crate keeps its own lock file and its own toolchain.
 exclude = [
     "Packages/RustGitHubCore",
