@@ -176,6 +176,13 @@ pub struct FileFocus {
     pub lines: Option<Lines>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ChecksRecovery {
+    Current,
+    NeedsSummary,
+    AwaitingSummary,
+}
+
 pub struct State {
     pub link: Link,
     pub writes: super::review::Writes,
@@ -188,6 +195,7 @@ pub struct State {
     pub file_replies: BTreeMap<String, List<Comment>>,
     refresh_file_threads: bool,
     pub checks: CheckSlot,
+    checks_recovery: ChecksRecovery,
     pub files: List<File>,
     pub changed_files: usize,
     pub revision: Option<Revision>,
@@ -237,6 +245,7 @@ impl State {
             file_replies: BTreeMap::new(),
             refresh_file_threads: false,
             checks: CheckSlot::new(),
+            checks_recovery: ChecksRecovery::Current,
             files: List::default(),
             changed_files: 0,
             revision: None,
@@ -296,6 +305,7 @@ impl State {
             self.queue(Resource::Summary, None);
         }
         if self.section != Section::Files
+            && self.checks_recovery == ChecksRecovery::Current
             && !self.checks.rows.paging.loaded
             && !self.errors.contains_key(&Resource::Checks)
         {
@@ -322,9 +332,18 @@ impl State {
     }
 
     pub fn refresh_checks(&mut self) {
+        match self.checks_recovery {
+            ChecksRecovery::AwaitingSummary => return,
+            ChecksRecovery::NeedsSummary => {
+                self.checks_recovery = ChecksRecovery::AwaitingSummary;
+                self.active.remove(&Resource::Checks);
+                self.errors.remove(&Resource::Checks);
+                self.queue(Resource::Summary, None);
+            }
+            ChecksRecovery::Current => self.restart(Resource::Checks),
+        }
         self.checks.details = None;
         self.checks.rows.begin_refresh();
-        self.restart(Resource::Checks);
     }
 
     pub fn refresh(&mut self) {

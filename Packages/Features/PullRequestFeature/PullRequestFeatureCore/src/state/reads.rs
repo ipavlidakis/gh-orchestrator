@@ -31,6 +31,8 @@ impl State {
 
     pub fn loading(&self, resource: &Resource) -> bool {
         self.active.contains_key(resource)
+            || (*resource == Resource::Checks
+                && self.checks_recovery == ChecksRecovery::AwaitingSummary)
     }
 
     pub fn next(&mut self, resource: Resource) {
@@ -54,7 +56,9 @@ impl State {
                 };
                 &list.paging
             }
-            Resource::Checks => &self.checks.rows.paging,
+            Resource::Checks if self.checks_recovery == ChecksRecovery::Current => {
+                &self.checks.rows.paging
+            }
             Resource::Files => &self.files.paging,
             _ => return,
         };
@@ -119,6 +123,21 @@ impl State {
         let result = result
             .map_err(|error| error_text(&error))
             .and_then(|value| self.accept(&read, first, value).map_err(str::to_owned));
+        if read.resource == Resource::Summary
+            && self.checks_recovery == ChecksRecovery::AwaitingSummary
+        {
+            match &result {
+                Ok(_) => {
+                    self.checks_recovery = ChecksRecovery::Current;
+                    self.queue(Resource::Checks, None);
+                }
+                Err(error) => {
+                    self.checks_recovery = ChecksRecovery::NeedsSummary;
+                    self.checks.rows.fail();
+                    self.errors.insert(Resource::Checks, error.clone());
+                }
+            }
+        }
         match result {
             Ok(Some(next)) => self.queue(read.resource, Some(next)),
             Ok(None) => {}
@@ -160,6 +179,13 @@ impl State {
         match &read.resource {
             Resource::Summary => {
                 let summary: Summary = decode(value)?;
+                if self.checks_recovery == ChecksRecovery::AwaitingSummary
+                    && summary.head_ref_oid.is_none()
+                {
+                    return Err(
+                        "The current head commit is unavailable. Refresh checks to try again.",
+                    );
+                }
                 if let Some(revision) = summary.revision() {
                     let changed = self.summary.as_ref().and_then(Summary::revision).as_ref()
                         != Some(&revision);
@@ -252,6 +278,7 @@ impl State {
                     .zip(page.head_ref_oid.as_ref())
                     .is_some_and(|(summary, checks)| summary != checks)
                 {
+                    self.checks_recovery = ChecksRecovery::NeedsSummary;
                     return Err("The head commit changed. Refresh checks to load its results.");
                 }
                 if self.checks.rows.paging.loaded && self.checks.head != page.head_ref_oid {
@@ -270,6 +297,7 @@ impl State {
                         })
                     })?;
                 self.checks.head = page.head_ref_oid;
+                self.checks_recovery = ChecksRecovery::Current;
                 self.checks.rollup_state = page.rollup_state;
                 if self.checks.actions_reference != page.actions_reference {
                     self.checks.details = None;

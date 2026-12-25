@@ -346,3 +346,51 @@ fn conversation_checks_fail_and_recover_with_only_explicit_retries() {
     assert_eq!(state.checks.rows.rows.len(), initial_count);
     assert!(state.drain().is_empty());
 }
+
+#[test]
+fn checks_head_mismatch_retry_waits_for_current_summary() {
+    for section in [Section::Conversation, Section::Checks] {
+        let mut state = open("");
+        let initial = state.drain();
+        run(initial, &mut state);
+        state.select_section(section);
+        let head = "d7eaebdb9ec839e6afc56afe438b07cdc41350a5";
+
+        state.refresh_checks();
+        let mismatched = find(&mut state, &Resource::Checks);
+        let mut checks = response(&mismatched);
+        checks["headRefOid"] = json!(head);
+        checks["actionsReference"]["head"] = json!(head);
+        checks["checks"]["nodes"][0]["name"] = json!("New head check");
+        state.complete(mismatched.clone(), Ok(checks.clone()));
+        assert_ne!(state.checks.head.as_deref(), Some(head));
+        assert!(state.drain().is_empty());
+
+        state.refresh_checks();
+        let summary = find(&mut state, &Resource::Summary);
+        state.refresh_checks();
+        state.next(Resource::Checks);
+        state.complete(mismatched, Ok(checks.clone()));
+        assert!(state.loading(&Resource::Checks));
+        assert!(state.drain().is_empty());
+        state.complete(summary.clone(), Err(BackendFailure::Unavailable));
+        assert!(state.errors.contains_key(&Resource::Checks));
+        assert!(state.drain().is_empty());
+
+        state.refresh_checks();
+        let retry = find(&mut state, &Resource::Summary);
+        let mut fresh = response(&retry);
+        fresh["headRefOid"] = json!(head);
+        state.complete(summary, Ok(fresh.clone()));
+        assert!(state.drain().is_empty());
+        state.complete(retry, Ok(fresh));
+        let first = find(&mut state, &Resource::Checks);
+        assert!(first.after.is_none());
+        assert!(state.drain().is_empty());
+        state.complete(first, Ok(checks));
+        assert_eq!(state.checks.head.as_deref(), Some(head));
+        assert_eq!(state.checks.rows.rows[0].name, "New head check");
+        assert!(!state.errors.contains_key(&Resource::Checks));
+        assert!(state.drain().is_empty());
+    }
+}

@@ -189,6 +189,10 @@ pub(crate) fn command(composition: &crate::Composition, line: &str, cx: &mut App
             FAIL_CHECKS.set(true);
             update(id, cx, |view| view.state.refresh());
         }),
+        "viewer-mismatch-checks-head" => with_last(&ids, cx, |id, cx| {
+            REVISED.set(true);
+            update(id, cx, |view| view.state.refresh_checks());
+        }),
         "viewer-rotate-head" => with_last(&ids, cx, |id, cx| {
             REVISED.set(true);
             record("fixture", "head changed");
@@ -314,6 +318,9 @@ pub(super) fn submit(id: u64, read: Read, cx: &mut App) {
                 response["headRefOid"] = json!("d7eaebdb9ec839e6afc56afe438b07cdc41350a5");
                 if read.resource == Resource::Checks {
                     response["actionsReference"]["head"] = response["headRefOid"].clone();
+                    if read.after.is_none() {
+                        response["checks"]["nodes"][0]["name"] = json!("New head check");
+                    }
                 }
             }
             Resource::FileThreads => response = page(Vec::new(), None),
