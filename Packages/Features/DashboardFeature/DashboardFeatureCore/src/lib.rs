@@ -8,6 +8,7 @@ use gh_settings::{Repository, Settings};
 use std::collections::BTreeMap;
 
 pub struct DashboardState {
+    revision: u64,
     rows: Option<Vec<DashboardRow>>,
     status: DashboardStatus,
     before_loading: DashboardStatus,
@@ -16,6 +17,7 @@ pub struct DashboardState {
 impl Default for DashboardState {
     fn default() -> Self {
         Self {
+            revision: 0,
             rows: None,
             status: DashboardStatus::Idle,
             before_loading: DashboardStatus::Idle,
@@ -41,8 +43,14 @@ impl DashboardState {
         self.status = status;
     }
 
+    /// Advances only when a new scoped snapshot has been accepted.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
     pub fn set_rows(&mut self, rows: Vec<DashboardRow>) {
         self.rows = Some(rows);
+        self.revision = self.revision.wrapping_add(1);
     }
 
     pub fn retire_references(&mut self) {

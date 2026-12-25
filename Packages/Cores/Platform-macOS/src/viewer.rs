@@ -25,7 +25,6 @@ unsafe extern "C" {
     fn gh_viewer_focus_footer(id: u64, backwards: bool);
     fn gh_viewer_focus_native(view: *mut c_void);
     fn gh_viewer_digest(text: *const c_char, out: *mut u8);
-    fn gh_viewer_relative_time(seconds: f64, out: *mut u8, capacity: usize);
     fn gh_viewer_thread_title(text: *const c_char, out: *mut u8, capacity: usize);
 }
 
@@ -115,15 +114,6 @@ pub fn digest(path: &str) -> Option<String> {
     let mut out = [0; 32];
     unsafe { gh_viewer_digest(path.as_ptr(), out.as_mut_ptr()) };
     Some(out.iter().map(|byte| format!("{byte:02x}")).collect())
-}
-
-pub fn relative_time(seconds: f64) -> String {
-    let mut out = [0; 128];
-    unsafe { gh_viewer_relative_time(seconds, out.as_mut_ptr(), out.len()) };
-    CStr::from_bytes_until_nul(&out).map_or_else(
-        |_| String::new(),
-        |text| text.to_string_lossy().into_owned(),
-    )
 }
 
 pub fn thread_title(line: &str) -> String {

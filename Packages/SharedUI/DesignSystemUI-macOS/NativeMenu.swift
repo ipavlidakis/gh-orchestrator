@@ -69,6 +69,23 @@ final class DesignNativeMenu: NSObject {
         NSPoint(x: view.bounds.minX + x, y: view.isFlipped ? view.bounds.minY + y : view.bounds.maxY - y)
     }
 
+    func track(in view: NSView, window: NSWindow, at anchor: NSPoint) {
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(windowClosed), name: NSWindow.willCloseNotification, object: window)
+        let visibility = window.observe(\.isVisible, options: [.new]) { [weak self] _, change in
+            if change.newValue == false {
+                MainActor.assumeIsolated { self?.menu.cancelTracking() }
+            }
+        }
+        defer {
+            visibility.invalidate()
+            center.removeObserver(self, name: NSWindow.willCloseNotification, object: window)
+        }
+        menu.popUp(positioning: nil, at: anchor, in: view)
+    }
+
+    @objc private func windowClosed() { menu.cancelTracking() }
+
     @objc private func choose(_ item: NSMenuItem) {
         if item.isEnabled { selection = item.tag }
     }
@@ -85,12 +102,12 @@ func ghDesignMenuShow(
     let model = try? JSONDecoder().decode(DesignNativeMenu.Model.self, from: Data(bytes: bytes, count: count))
     // AppKit runs a nested tracking loop. Let the GPUI update finish first.
     DispatchQueue.main.async { [weak view] in
-        guard let view, view.window?.isVisible == true, let model else {
+        guard let view, let window = view.window, window.isVisible, let model else {
             complete(context, -1)
             return
         }
         let tracking = DesignNativeMenu(model)
-        tracking.menu.popUp(positioning: nil, at: DesignNativeMenu.anchor(in: view, x: x, y: y), in: view)
+        tracking.track(in: view, window: window, at: DesignNativeMenu.anchor(in: view, x: x, y: y))
         withExtendedLifetime(tracking) { complete(context, tracking.selection ?? -1) }
     }
 }

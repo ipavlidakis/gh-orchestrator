@@ -1,17 +1,20 @@
 use super::{Action, Host};
-use gh_design_system::{Palette, card, chip, control, label, row, toggled};
+use gh_design_system::{Palette, chip, column, control, icon, label, row};
 use gh_models::dashboard::{CheckState, CheckVerdict, DashboardRow, Mergeability, ReviewVerdict};
+use gh_models::time::relative_age;
 use gpui::{Div, FontWeight, Rgba, Role, prelude::*, px};
 
 pub(super) fn pull_request<H: Host>(
     pr: &DashboardRow,
     checks: Option<&CheckState>,
+    first: bool,
+    last: bool,
     p: Palette,
 ) -> impl IntoElement {
     let title_address = pr.address.clone();
     let check_address = pr.address.clone();
     let review_address = pr.address.clone();
-    let (verdict, tint) = verdict(pr.verdict, p);
+    let (verdict, symbol, tint) = verdict(pr.verdict, p);
     let review = match pr.review {
         ReviewVerdict::None => ("No reviews", p.secondary),
         ReviewVerdict::Required => ("Review required", p.warning),
@@ -28,22 +31,36 @@ pub(super) fn pull_request<H: Host>(
         metadata.push_str(&format!("   ·   by @{author}"));
     }
     if let Some(updated) = pr.updated_at_ms {
-        let minutes = (H::now_ms().saturating_sub(updated) / 60_000).max(0);
-        metadata.push_str(&format!("   ·   Updated {minutes} min ago"));
+        metadata.push_str(&format!(
+            "   ·   Updated {}",
+            relative_age(H::now_ms(), updated)
+        ));
     }
-    card(p)
+    let quiet = p.card.opacity(0.);
+    column()
+        .gap_1()
+        .px_3()
+        .py_2()
+        .bg(p.card)
+        .border_x_1()
+        .border_b_1()
+        .border_color(p.border)
+        .when(first, |row| row.border_t_1().rounded_t(px(9.)))
+        .when(last, |row| row.rounded_b(px(9.)))
         .id(format!("pr-{}", pr.address.number))
         .child(
-            control("title", pr.title.clone(), p, move |cx| {
+            control("title", "", p, move |cx| {
                 H::act(Action::OpenPullRequest(title_address.clone()), cx)
             })
+            .aria_label(pr.title.clone())
             .role(Role::Link)
             .justify_start()
-            .border_color(p.card)
+            .border_color(quiet)
             .text_color(p.accent)
             .text_size(px(14.))
             .font_weight(FontWeight::SEMIBOLD)
-            .px_0(),
+            .px_0()
+            .child(label(pr.title.clone(), 14., p.accent).truncate()),
         )
         .child(label(metadata, 11.5, p.secondary))
         .child(
@@ -57,22 +74,38 @@ pub(super) fn pull_request<H: Host>(
         )
         .child(
             row()
-                .child(toggled(
-                    control("checks", verdict, p, move |cx| {
+                .child(
+                    control("checks", "", p, move |cx| {
                         H::act(Action::ToggleChecks(check_address.clone()), cx)
                     })
+                    .aria_label(verdict)
+                    .aria_expanded(checks.is_some())
                     .flex_1()
                     .justify_start()
-                    .text_color(tint),
-                    checks.is_some(),
-                    Role::Button,
-                ))
+                    .border_color(quiet)
+                    .gap_1()
+                    .px_0()
+                    .child(icon(symbol, tint))
+                    .child(label(verdict, 11.5, tint).truncate())
+                    .child(icon(
+                        if checks.is_some() {
+                            "chevron.up"
+                        } else {
+                            "chevron.down"
+                        },
+                        p.secondary,
+                    )),
+                )
                 .child(
-                    control("review-comments", "Review comments", p, move |cx| {
+                    control("review-comments", "", p, move |cx| {
                         H::act(Action::OpenReviewComments(review_address.clone()), cx)
                     })
                     .aria_label(format!("Review comments on {}", pr.title))
-                    .role(Role::Link),
+                    .role(Role::Link)
+                    .border_color(quiet)
+                    .gap_1()
+                    .child(icon("bubble.left", p.secondary))
+                    .child(label("Review comments", 11.5, p.secondary)),
                 ),
         )
         .when_some(checks, |card, checks| {
@@ -81,17 +114,17 @@ pub(super) fn pull_request<H: Host>(
 }
 
 fn check_details<H: Host>(checks: &CheckState, p: Palette) -> Div {
-    checks_feature_ui::details(checks, p, H::failure, |url, cx| {
+    checks_feature_ui::compact_details(checks, p, H::failure, |url, cx| {
         H::act(Action::OpenGitHub(url.to_owned()), cx);
     })
 }
 
-fn verdict(value: CheckVerdict, p: Palette) -> (&'static str, Rgba) {
+fn verdict(value: CheckVerdict, p: Palette) -> (&'static str, &'static str, Rgba) {
     match value {
-        CheckVerdict::Pending => ("Checks pending", p.warning),
-        CheckVerdict::Passed => ("Checks passed", p.success),
-        CheckVerdict::Failed => ("Checks failed", p.danger),
-        CheckVerdict::Missing => ("No checks", p.secondary),
-        CheckVerdict::Withheld => ("Checks unavailable", p.secondary),
+        CheckVerdict::Pending => ("Checks pending", "clock", p.warning),
+        CheckVerdict::Passed => ("Checks passed", "checkmark", p.success),
+        CheckVerdict::Failed => ("Checks failed", "xmark.circle", p.danger),
+        CheckVerdict::Missing => ("No checks", "minus.circle", p.secondary),
+        CheckVerdict::Withheld => ("Checks unavailable", "questionmark.circle", p.secondary),
     }
 }

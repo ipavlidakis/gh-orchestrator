@@ -23,6 +23,7 @@ impl Host for DashboardHost {
             backend: frontend.backend_status(),
             account: shell.account.as_deref(),
             expanded_checks: frontend.expanded_checks(),
+            updated_at_ms: shell.dashboard_updated_at_ms,
             graphql_remaining: shell
                 .diagnostics
                 .iter()
@@ -46,6 +47,7 @@ impl Host for DashboardHost {
                 Event::Refresh
             }
             Action::OpenSettings => Event::OpenSettings,
+            Action::Quit => return cx.quit(),
             Action::OpenUpdate => return updater::open_settings(cx),
             Action::OpenPullRequest(address) => Event::OpenPullRequest(address),
             Action::ToggleChecks(address) => Event::ToggleChecks(address),
@@ -84,6 +86,10 @@ impl Host for DashboardHost {
 
     fn resize(height: f32, window: &mut Window, cx: &mut App) {
         crate::resize_dashboard(height, window, cx);
+    }
+
+    fn menu_port() -> &'static dyn gh_design_system::MenuPort {
+        &gh_design_system_macos::NativeControls
     }
 
     fn dismiss(cx: &mut App) {

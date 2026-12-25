@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod menus;
 mod pull_request;
 
 use account_feature_core::{AccountAction, BackendStatus};
@@ -10,8 +11,12 @@ use gh_models::dashboard::{
     BackendFailure, CheckState, CheckVerdict, DashboardStatus, Mergeability, PullRequestAddress,
     ReviewVerdict,
 };
-use gh_settings::{Category, PullRequestSort, RepositorySort, Settings, SettingsChange};
-use gpui::{App, Context, Div, FocusHandle, Role, Window, div, prelude::*, px};
+use gh_settings::{Category, Settings, SettingsChange};
+use gpui::{
+    App, Context, Div, FocusHandle, ListAlignment, ListSizingBehavior, ListState, Window, div,
+    list, prelude::*, px,
+};
+use menus::MenuKind;
 use pull_request::pull_request;
 use std::{cmp::Ordering, collections::BTreeSet, marker::PhantomData};
 
@@ -24,6 +29,7 @@ pub struct Data<'a> {
     pub backend: &'a BackendStatus,
     pub account: Option<&'a str>,
     pub expanded_checks: Option<(&'a PullRequestAddress, &'a CheckState)>,
+    pub updated_at_ms: Option<i64>,
     pub graphql_remaining: Option<u32>,
 }
 
@@ -32,6 +38,7 @@ pub enum Action {
     Refresh,
     OpenSettings,
     OpenUpdate,
+    Quit,
     OpenPullRequest(PullRequestAddress),
     ToggleChecks(PullRequestAddress),
     OpenReviewComments(PullRequestAddress),
@@ -50,21 +57,18 @@ pub trait Host: Sized + 'static {
     fn has_update(cx: &App) -> bool;
     fn resize(height: f32, window: &mut Window, cx: &mut App);
     fn dismiss(cx: &mut App);
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Menu {
-    Category,
-    Repositories,
-    Sort,
-    More,
+    fn menu_port() -> &'static dyn MenuPort;
 }
 
 pub struct Dashboard<H> {
     host: PhantomData<H>,
     focus: FocusHandle,
-    menu: Option<Menu>,
+    menu: Option<(MenuKind, u64)>,
+    menu_sequence: u64,
     collapsed: BTreeSet<String>,
+    list: ListState,
+    item_keys: Vec<String>,
+    open_index: Option<usize>,
 }
 
 impl<H: Host> Dashboard<H> {
@@ -73,7 +77,11 @@ impl<H: Host> Dashboard<H> {
             host: PhantomData,
             focus,
             menu: None,
+            menu_sequence: 0,
             collapsed: BTreeSet::new(),
+            list: ListState::new(0, ListAlignment::Top, px(100.)),
+            item_keys: Vec::new(),
+            open_index: None,
         }
     }
 
@@ -86,34 +94,27 @@ impl<H: Host> Dashboard<H> {
         focus_first(&self.focus, window, cx);
     }
 
-    fn header(&self, data: &Data<'_>, p: Palette, scale: f32, cx: &Context<Self>) -> Div {
+    fn header(&self, data: &Data<'_>, p: Palette, cx: &Context<Self>) -> Div {
         let category = match data.settings.category {
             Category::Authored => "Authored by me",
             Category::ReviewRequested => "Needs my review",
         };
-        let button = |id, label: String, menu, symbol, tint| {
-            let view = cx.entity().downgrade();
-            let action = move |cx: &mut App| {
-                view.update(cx, |dashboard, cx| {
-                    dashboard.menu = (dashboard.menu != Some(menu)).then_some(menu);
-                    cx.notify();
-                })
-                .ok();
-            };
-            let control = if let Some(symbol) = symbol {
-                icon_control(id, label.into(), symbol, tint, p, action, scale)
-            } else {
-                control(id, label, p, action)
-            };
-            toggled(control, self.menu == Some(menu), Role::Button)
-        };
-        let count = data.dashboard.visible_rows(data.settings).len();
-        let category_label = if data.dashboard.has_snapshot() {
-            format!("{category}   {count}")
+        let selection = if data.dashboard.has_snapshot() {
+            format!(
+                "{category}   {}",
+                data.dashboard.filtered_rows(data.settings).count()
+            )
         } else {
             category.to_owned()
         };
+        let tracked = self.menu.map(|(kind, _)| kind);
         let focus = data.settings.focus.clone();
+        let mut filter_palette = p;
+        filter_palette.secondary = if focus.is_some() {
+            p.accent
+        } else {
+            p.secondary
+        };
         column()
             .w_full()
             .px(px(14.))
@@ -122,181 +123,70 @@ impl<H: Host> Dashboard<H> {
             .child(
                 row()
                     .child(mark())
-                    .child(button(
-                        "category",
-                        category_label,
-                        Menu::Category,
-                        None,
-                        p.foreground,
-                    ))
+                    .child(self.menu_trigger(MenuKind::Category, cx, |open| {
+                        pop_up_button(
+                            "category",
+                            "Category",
+                            selection,
+                            tracked == Some(MenuKind::Category),
+                            true,
+                            p,
+                            move |window, cx| open(window, cx),
+                        )
+                    }))
                     .child(div().flex_1())
-                    .child(button(
-                        "filter",
-                        "Filter repositories".into(),
-                        Menu::Repositories,
-                        Some("line.3.horizontal.decrease"),
-                        if focus.is_some() {
-                            p.accent
-                        } else {
-                            p.foreground
-                        },
-                    ))
-                    .child(button(
-                        "sort",
-                        "Sort".into(),
-                        Menu::Sort,
-                        Some("arrow.up.arrow.down"),
-                        p.foreground,
-                    ))
-                    .child(button(
-                        "more",
-                        "More".into(),
-                        Menu::More,
-                        Some("ellipsis.circle"),
-                        p.foreground,
-                    )),
+                    .child(self.menu_trigger(MenuKind::Repositories, cx, |open| {
+                        icon_button(
+                            "filter",
+                            "Filter repositories",
+                            "line.3.horizontal.decrease",
+                            true,
+                            filter_palette,
+                            move |window, cx| open(window, cx),
+                        )
+                    }))
+                    .child(self.menu_trigger(MenuKind::Sort, cx, |open| {
+                        icon_button(
+                            "sort",
+                            "Sort",
+                            "arrow.up.arrow.down",
+                            true,
+                            p,
+                            move |window, cx| open(window, cx),
+                        )
+                    }))
+                    .child(self.menu_trigger(MenuKind::More, cx, |open| {
+                        icon_button("more", "More", "ellipsis", true, p, move |window, cx| {
+                            open(window, cx)
+                        })
+                    })),
             )
             .when_some(focus, |header, focus| {
                 header.child(
                     row()
-                        .child(label(format!("Filtered to {focus}"), 11.5, p.secondary))
-                        .child(control("clear-filter", "Clear", p, |cx| {
-                            H::act(Action::ChangeSettings(SettingsChange::Focus(None)), cx)
-                        })),
+                        .child(icon("line.3.horizontal.decrease", p.accent))
+                        .child(
+                            label(format!("Filtered to {focus}"), 11.5, p.secondary)
+                                .flex_1()
+                                .truncate(),
+                        )
+                        .child(button(
+                            "clear-filter",
+                            "Clear",
+                            ButtonStyle::Small,
+                            true,
+                            p,
+                            |_, cx| {
+                                cx.defer(|cx| {
+                                    H::act(Action::ChangeSettings(SettingsChange::Focus(None)), cx)
+                                });
+                            },
+                        )),
                 )
-            })
-            .when_some(self.menu, |header, menu| {
-                header.child(self.menu(data, menu, p, cx))
             })
     }
 
-    fn menu(
-        &self,
-        data: &Data<'_>,
-        menu: Menu,
-        p: Palette,
-        cx: &Context<Self>,
-    ) -> impl IntoElement {
-        let settings = data.settings;
-        let view = cx.entity().downgrade();
-        let choice = move |id: String, title: String, is_selected, change: SettingsChange| {
-            let view = view.clone();
-            toggled(
-                control(id, title, p, move |cx| {
-                    view.update(cx, |dashboard, cx| dashboard.close_menu(cx))
-                        .ok();
-                    H::act(Action::ChangeSettings(change.clone()), cx);
-                })
-                .when(is_selected, |button| {
-                    button.bg(p.accent.opacity(0.12)).text_color(p.accent)
-                }),
-                is_selected,
-                Role::RadioButton,
-            )
-        };
-        let menu_card = card(p)
-            .id("dashboard-menu")
-            .max_h(px(175.))
-            .overflow_y_scroll();
-        match menu {
-            Menu::Category => menu_card.children(
-                [
-                    (Category::Authored, "Authored by me"),
-                    (Category::ReviewRequested, "Needs my review"),
-                ]
-                .into_iter()
-                .map(|(category, title)| {
-                    choice(
-                        title.into(),
-                        title.into(),
-                        settings.category == category,
-                        SettingsChange::Category(category),
-                    )
-                }),
-            ),
-            Menu::Repositories => menu_card
-                .child(choice(
-                    "all-repositories".into(),
-                    "All repositories".into(),
-                    settings.focus.is_none(),
-                    SettingsChange::Focus(None),
-                ))
-                .children(
-                    data.dashboard
-                        .available_repositories(data.settings)
-                        .into_iter()
-                        .map(|repo| {
-                            choice(
-                                repo.id(),
-                                repo.full_name(),
-                                settings.focus.as_ref() == Some(&repo.id()),
-                                SettingsChange::Focus(Some(repo)),
-                            )
-                        }),
-                ),
-            Menu::Sort => menu_card
-                .child(label("Pull requests", 11.5, p.secondary))
-                .children(
-                    [
-                        (PullRequestSort::CreatedNewestFirst, "Newest created"),
-                        (PullRequestSort::CreatedOldestFirst, "Oldest created"),
-                        (PullRequestSort::Title, "Title"),
-                    ]
-                    .into_iter()
-                    .map(|(sort, title)| {
-                        choice(
-                            title.into(),
-                            title.into(),
-                            settings.pull_request_sort == sort,
-                            SettingsChange::PullRequestSort(sort),
-                        )
-                    }),
-                )
-                .child(label("Repositories", 11.5, p.secondary))
-                .children(
-                    [
-                        (RepositorySort::ModifiedNewestFirst, "Recently updated"),
-                        (
-                            RepositorySort::ModifiedOldestFirst,
-                            "Least recently updated",
-                        ),
-                        (RepositorySort::NameAscending, "Repository name A–Z"),
-                        (RepositorySort::NameDescending, "Repository name Z–A"),
-                        (RepositorySort::TeamAscending, "Owner A–Z"),
-                        (RepositorySort::TeamDescending, "Owner Z–A"),
-                    ]
-                    .into_iter()
-                    .map(|(sort, title)| {
-                        choice(
-                            title.into(),
-                            title.into(),
-                            settings.repository_sort == sort,
-                            SettingsChange::RepositorySort(sort),
-                        )
-                    }),
-                ),
-            Menu::More => menu_card
-                .child({
-                    let view = cx.entity().downgrade();
-                    control("refresh", "Refresh", p, move |cx| {
-                        view.update(cx, |dashboard, cx| dashboard.close_menu(cx))
-                            .ok();
-                        H::act(Action::Refresh, cx);
-                    })
-                })
-                .when(H::has_update(cx), |menu| {
-                    menu.child(control("update", "Update…", p, |cx| {
-                        H::act(Action::OpenUpdate, cx)
-                    }))
-                })
-                .child(control("settings", "Settings…", p, |cx| {
-                    H::act(Action::OpenSettings, cx)
-                }))
-                .child(control("quit", "Quit GHOrchestrator", p, |cx| cx.quit())),
-        }
-    }
-
-    fn listing(&self, data: &Data<'_>, p: Palette, cx: &Context<Self>) -> Div {
+    fn listing(&mut self, data: &Data<'_>, p: Palette, cx: &Context<Self>) -> Div {
         let sections = data
             .dashboard
             .visible_sections_with(data.settings, H::compare_names);
@@ -348,20 +238,107 @@ impl<H: Host> Dashboard<H> {
                     p.secondary,
                 ))
             })
-            .children(sections.into_iter().map(|section| {
-                let repo = section.repository.id();
-                let is_collapsed = self.collapsed.contains(&repo);
-                let view = cx.entity().downgrade();
-                let name = section.repository.full_name();
-                let expanded = data.expanded_checks;
-                column()
-                    .id(repo.clone())
-                    .child(
-                        control(
-                            "section-name",
-                            format!("{name}   {}", section.rows.len()),
-                            p,
-                            move |cx| {
+            .when_some(self.repository_list(sections, data, p, cx), |body, list| {
+                body.child(list)
+            })
+    }
+
+    fn repository_list(
+        &mut self,
+        sections: Vec<gh_models::dashboard::RepositorySection<'_>>,
+        data: &Data<'_>,
+        p: Palette,
+        cx: &Context<Self>,
+    ) -> Option<gpui::List> {
+        enum Item {
+            Repository {
+                id: String,
+                name: String,
+                count: usize,
+                collapsed: bool,
+            },
+            PullRequest {
+                row: gh_models::dashboard::DashboardRow,
+                first: bool,
+                last: bool,
+            },
+        }
+        let mut items = Vec::new();
+        let mut keys = Vec::new();
+        let mut open_index = None;
+        for section in sections {
+            let id = section.repository.id();
+            let collapsed = self.collapsed.contains(&id);
+            let count = section.rows.len();
+            keys.push(id.clone());
+            items.push(Item::Repository {
+                id: id.clone(),
+                name: section.repository.full_name(),
+                count,
+                collapsed,
+            });
+            if !collapsed {
+                for (index, row) in section.rows.into_iter().enumerate() {
+                    if data
+                        .expanded_checks
+                        .is_some_and(|(address, _)| address == &row.address)
+                    {
+                        open_index = Some(items.len());
+                    }
+                    keys.push(format!("{id}#{}", row.address.number));
+                    items.push(Item::PullRequest {
+                        row: row.clone(),
+                        first: index == 0,
+                        last: index + 1 == count,
+                    });
+                }
+            }
+        }
+        if keys != self.item_keys {
+            let mut offset = self.list.logical_scroll_top();
+            let retained = self
+                .item_keys
+                .get(offset.item_ix)
+                .and_then(|key| keys.iter().position(|candidate| candidate == key));
+            self.list.reset(items.len());
+            if let Some(index) = retained {
+                offset.item_ix = index;
+                self.list.scroll_to(offset);
+            }
+            self.item_keys = keys;
+        }
+        for index in [self.open_index, open_index].into_iter().flatten() {
+            if index < items.len() {
+                self.list.remeasure_items(index..index + 1);
+            }
+        }
+        self.open_index = open_index;
+        if items.is_empty() {
+            return None;
+        }
+        let view = cx.entity().downgrade();
+        let max_height = if data.settings.focus.is_some() {
+            470.
+        } else {
+            505.
+        };
+        Some(
+            list(self.list.clone(), move |index, _, cx| match &items[index] {
+                Item::Repository {
+                    id,
+                    name,
+                    count,
+                    collapsed,
+                } => {
+                    let repo = id.clone();
+                    let view = view.clone();
+                    let transparent = p.card.opacity(0.);
+                    column()
+                        .gap_0()
+                        .id(id.clone())
+                        .pt_2()
+                        .child(
+                            control("section-name", "", p, move |cx| {
                                 view.update(cx, |dashboard, cx| {
                                     if !dashboard.collapsed.remove(&repo) {
                                         dashboard.collapsed.insert(repo.clone());
@@ -369,22 +346,45 @@ impl<H: Host> Dashboard<H> {
                                     cx.notify();
                                 })
                                 .ok();
-                            },
+                            })
+                            .aria_label(format!("{name}, {count} pull requests"))
+                            .aria_expanded(!collapsed)
+                            .justify_start()
+                            .gap_2()
+                            .border_color(transparent)
+                            .child(icon(
+                                if *collapsed {
+                                    "chevron.right"
+                                } else {
+                                    "chevron.down"
+                                },
+                                p.secondary,
+                            ))
+                            .child(label(name.clone(), 12.5, p.foreground).flex_1().truncate())
+                            .child(chip(&count.to_string(), p.secondary)),
                         )
-                        .justify_start(),
-                    )
-                    .when(!is_collapsed, |group| {
-                        group.children(section.rows.into_iter().map(|row| {
-                            pull_request::<H>(
-                                row,
-                                expanded
-                                    .filter(|(address, _)| *address == &row.address)
-                                    .map(|(_, checks)| checks),
-                                p,
-                            )
-                        }))
-                    })
-            }))
+                        .into_any_element()
+                }
+                Item::PullRequest { row, first, last } => {
+                    let data = H::data(cx);
+                    let checks = data
+                        .expanded_checks
+                        .filter(|(address, _)| *address == &row.address)
+                        .map(|(_, checks)| checks);
+                    div()
+                        .id(format!(
+                            "{}#{}",
+                            row.address.repository.id(),
+                            row.address.number
+                        ))
+                        .child(pull_request::<H>(row, checks, *first, *last, p))
+                        .into_any_element()
+                }
+            })
+            .with_sizing_behavior(ListSizingBehavior::Infer)
+            .w_full()
+            .max_h(px(max_height)),
+        )
     }
 
     fn footer(&self, data: &Data<'_>, p: Palette) -> Div {
@@ -411,15 +411,25 @@ impl<H: Host> Dashboard<H> {
             .px(px(14.))
             .border_t_1()
             .border_color(p.border)
-            .child(label(count, 11.5, p.secondary).flex_1())
+            .when_some(data.updated_at_ms, |footer, updated| {
+                footer.child(label(
+                    format!(
+                        "Updated {}",
+                        gh_models::time::relative_age(H::now_ms(), updated)
+                    ),
+                    11.5,
+                    p.secondary,
+                ))
+            })
+            .child(label(count, 11.5, p.secondary).flex_1().truncate())
             .when_some(data.graphql_remaining, |footer, remaining| {
-                footer.child(label(format!("{remaining} points left"), 11.5, p.secondary))
+                footer.child(label(format!("{remaining} calls left"), 11.5, p.secondary))
             })
     }
 }
 
 impl<H: Host> gpui::Render for Dashboard<H> {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = H::palette();
         let background = if p.solid {
             p.background
@@ -430,7 +440,7 @@ impl<H: Host> gpui::Render for Dashboard<H> {
         let content = column()
             .gap_0()
             .flex_none()
-            .child(self.header(&data, p, window.scale_factor(), cx))
+            .child(self.header(&data, p, cx))
             .child(div().h(px(1.)).bg(p.border))
             .child(self.listing(&data, p, cx))
             .when(data.dashboard.has_snapshot(), |content| {

@@ -5,14 +5,23 @@ use gpui::{Bounds, Pixels, Window};
 use serde_json::Value;
 
 pub(super) use native::{
-    digest, focus, focus_footer, focus_native, hide_file_footer, relative_time, retire,
-    retire_file_document, thread_title,
+    digest, focus, focus_footer, focus_native, hide_file_footer, retire, retire_file_document,
+    thread_title,
 };
 #[cfg(feature = "render-fixture")]
 pub(super) use native::{
     fixture_arm_footer_menu, fixture_click, fixture_close, fixture_footer, fixture_report,
     fixture_scroll_end, fixture_space,
 };
+
+pub(super) fn relative_time(seconds: f64) -> String {
+    if !seconds.is_finite() {
+        return String::new();
+    }
+    const REFERENCE_DATE_UNIX_SECONDS: f64 = 978_307_200.;
+    let updated = ((seconds + REFERENCE_DATE_UNIX_SECONDS) * 1_000.) as i64;
+    gh_rust_frontend::time::relative_age(crate::clock::now_ms(), updated)
+}
 
 pub(super) fn install(window: &Window, id: u64) {
     native::install(window, id, event);

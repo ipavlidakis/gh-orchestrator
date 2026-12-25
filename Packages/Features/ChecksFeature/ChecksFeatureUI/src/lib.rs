@@ -6,7 +6,7 @@ use gh_models::{
     checks::{CheckEntry, CheckStatus},
     dashboard::{CheckDetails, CheckState},
 };
-use gpui::{App, Div, ElementId, FontWeight, Role, div, prelude::*};
+use gpui::{App, Div, ElementId, FontWeight, Role, div, prelude::*, px};
 
 pub fn check_row(
     id: impl Into<ElementId>,
@@ -44,7 +44,15 @@ pub fn check_row(
 }
 
 pub fn status_line(status: CheckStatus, text: String, p: Palette) -> Div {
-    let (symbol, tint) = match status {
+    let (symbol, tint) = status_icon(status, p);
+    row()
+        .gap_1()
+        .child(icon(symbol, tint))
+        .child(label(text, 11.5, tint))
+}
+
+fn status_icon(status: CheckStatus, p: Palette) -> (&'static str, gpui::Rgba) {
+    match status {
         CheckStatus::Pending => ("clock", p.warning),
         CheckStatus::Passed => ("checkmark", p.success),
         CheckStatus::Failed | CheckStatus::TimedOut | CheckStatus::ActionRequired => {
@@ -54,11 +62,7 @@ pub fn status_line(status: CheckStatus, text: String, p: Palette) -> Div {
         CheckStatus::Cancelled => ("minus.circle", p.secondary),
         CheckStatus::Neutral => ("circle", p.secondary),
         CheckStatus::Incomplete => ("questionmark.circle", p.secondary),
-    };
-    row()
-        .gap_1()
-        .child(icon(symbol, tint))
-        .child(label(text, 11.5, tint))
+    }
 }
 
 pub fn incomplete(p: Palette) -> Div {
@@ -81,15 +85,35 @@ pub fn details(
     failure: fn(&gh_models::dashboard::BackendFailure) -> String,
     open: impl Fn(&str, &mut App) + Clone + 'static,
 ) -> Div {
+    present_details(checks, p, failure, open, false)
+}
+
+/// Shows single-line job rows in the dashboard's bounded list.
+pub fn compact_details(
+    checks: &CheckState,
+    p: Palette,
+    failure: fn(&gh_models::dashboard::BackendFailure) -> String,
+    open: impl Fn(&str, &mut App) + Clone + 'static,
+) -> Div {
+    present_details(checks, p, failure, open, true)
+}
+
+fn present_details(
+    checks: &CheckState,
+    p: Palette,
+    failure: fn(&gh_models::dashboard::BackendFailure) -> String,
+    open: impl Fn(&str, &mut App) + Clone + 'static,
+    compact: bool,
+) -> Div {
     match checks {
-        CheckState::Ready(details) => detail_rows(details, p, open),
+        CheckState::Ready(details) => detail_rows(details, p, open, compact),
         CheckState::Stale { last_good, error } => column()
             .child(stale(p))
             .child(label(failure(error), 12.5, p.warning))
             .children(
                 last_good
                     .as_ref()
-                    .map(|details| detail_rows(details, p, open)),
+                    .map(|details| detail_rows(details, p, open, compact)),
             ),
         CheckState::Loading => label("Loading check details…", 12.5, p.secondary),
         CheckState::Failed(error) => label(failure(error), 12.5, p.warning),
@@ -105,8 +129,17 @@ fn detail_rows(
     details: &CheckDetails,
     p: Palette,
     open: impl Fn(&str, &mut App) + Clone + 'static,
+    compact: bool,
 ) -> Div {
+    let render = |id: ElementId, check: &CheckEntry| {
+        if compact {
+            compact_row(id, check, p, open.clone())
+        } else {
+            check_row(id, check, p, open.clone())
+        }
+    };
     column()
+        .when(compact, |body| body.gap_0())
         .when(!details.is_complete, |body| body.child(incomplete(p)))
         .when(
             details.entries.is_empty() && details.workflows.is_empty(),
@@ -120,16 +153,14 @@ fn detail_rows(
                 .map(|(index, workflow)| {
                     div()
                         .id(("workflow", index))
-                        .child(check_row("run", &workflow.run, p, open.clone()))
+                        .child(render("run".into(), &workflow.run))
                         .child(
                             column()
                                 .pl_3()
                                 .border_l_1()
                                 .border_color(p.border)
                                 .children(workflow.jobs.iter().enumerate().map(
-                                    |(job_index, job)| {
-                                        check_row(("job", job_index), job, p, open.clone())
-                                    },
+                                    |(job_index, job)| render(("job", job_index).into(), job),
                                 )),
                         )
                 }),
@@ -139,6 +170,62 @@ fn detail_rows(
                 .entries
                 .iter()
                 .enumerate()
-                .map(|(index, check)| check_row(("check-link", index), check, p, open.clone())),
+                .map(|(index, check)| render(("check-link", index).into(), check)),
         )
+}
+
+fn compact_row(
+    id: ElementId,
+    check: &CheckEntry,
+    p: Palette,
+    open: impl Fn(&str, &mut App) + Clone + 'static,
+) -> Div {
+    let (symbol, tint) = status_icon(check.status, p);
+    let status = status_text(check);
+    let duration = check.elapsed_seconds().map(|seconds| {
+        if seconds < 60 {
+            format!("{seconds}s")
+        } else {
+            format!("{}m {}s", seconds / 60, seconds % 60)
+        }
+    });
+    let content = row()
+        .w_full()
+        .gap_1()
+        .child(icon(symbol, tint))
+        .child(
+            label(check.name.clone(), 11.5, p.foreground)
+                .flex_1()
+                .truncate(),
+        )
+        .when_some(duration, |row, duration| {
+            row.child(label(duration, 11., p.secondary))
+        });
+    if let Some(url) = check.url.clone() {
+        div().child(
+            control(id, "", p, move |cx| open(&url, cx))
+                .aria_label(format!("Open {}, {status}", check.name))
+                .role(Role::Link)
+                .group("check-link")
+                .min_h(px(24.))
+                .border_color(p.border.opacity(0.))
+                .px_1()
+                .child(
+                    content.child(
+                        div()
+                            .invisible()
+                            .group_hover("check-link", |style| style.visible())
+                            .child(icon("arrow.up.right", p.secondary)),
+                    ),
+                ),
+        )
+    } else {
+        div().child(
+            content
+                .min_h(px(24.))
+                .px_1()
+                .id(id)
+                .aria_label(format!("{}, {status}", check.name)),
+        )
+    }
 }
