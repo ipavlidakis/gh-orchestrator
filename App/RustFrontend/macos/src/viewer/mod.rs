@@ -1,16 +1,9 @@
-mod actions;
-mod document;
 #[cfg(feature = "render-fixture")]
 pub(super) mod fixture;
-mod inspector;
 mod native;
-pub(super) mod review;
 #[cfg(feature = "render-fixture")]
 mod review_fixture;
 mod review_flow;
-mod sidebar;
-mod state;
-mod view;
 use gh_backend::viewer as wire;
 
 use crate::{Shell, backend, platform, sync_settings_visibility, window_options};
@@ -21,9 +14,13 @@ use gh_rust_frontend::{
     viewer::Link,
 };
 use gpui::{App, AppContext, Global, WindowHandle, WindowId, px, size};
+use pull_request_feature_core::{actions::Request, review, state};
+use pull_request_feature_ui::{
+    Viewer, actions,
+    commands::{Commands, update},
+};
 use state::{Read, State};
 use std::collections::BTreeMap;
-use view::Viewer;
 
 enum Transport {
     Scoped(backend::ViewerScope),
@@ -50,6 +47,24 @@ impl Global for Windows {}
 
 pub(super) fn install(cx: &mut App) {
     cx.set_global(Windows::default());
+    cx.set_global(Commands {
+        handle,
+        drive,
+        open_browser,
+        open_review: review_flow::open_review,
+        resume_review: review_flow::resume,
+        read_actions,
+        appearance: platform::appearance,
+        compare_names: platform::compare_names,
+        status_line: crate::checks::status_line,
+        check_row: |id, entry, palette| {
+            crate::checks::check_row(id, entry, palette, |url, cx| open_browser(url, cx))
+        },
+        incomplete: crate::checks::incomplete,
+        stale: crate::checks::stale,
+        failure: crate::failure::failure,
+        native_host: pull_request_feature_macos::HOST,
+    });
     cx.on_window_closed(closed).detach();
 }
 
@@ -154,6 +169,7 @@ fn open(link: Link, cx: &mut App) {
         },
     );
     let original = link.original.clone();
+    let host = cx.global::<Commands>().native_host;
     let pending = cx.open_window(options, move |window, cx| {
         native::install(window, id);
         cx.new(|cx| {
@@ -163,6 +179,7 @@ fn open(link: Link, cx: &mut App) {
                 cx.focus_handle(),
                 cx.focus_handle().tab_stop(true),
                 cx.focus_handle().tab_stop(true),
+                host,
             );
             viewer.install_focus(window, cx);
             viewer
@@ -302,18 +319,6 @@ fn handle(id: u64, cx: &App) -> Option<WindowHandle<Viewer>> {
         .handle
 }
 
-fn update(id: u64, cx: &mut App, action: impl FnOnce(&mut Viewer)) {
-    if let Some(handle) = handle(id, cx) {
-        handle
-            .update(cx, |view, _, cx| {
-                action(view);
-                cx.notify();
-            })
-            .ok();
-        drive(id, cx);
-    }
-}
-
 fn open_browser(url: &str, _cx: &App) {
     #[cfg(feature = "render-fixture")]
     if _cx.global::<Shell>().synthetic {
@@ -373,7 +378,7 @@ fn complete(id: u64, read: Read, result: Result<serde_json::Value, BackendFailur
     update(id, cx, move |viewer| viewer.state.complete(read, result));
 }
 
-fn read_actions(id: u64, request: actions::Request, cx: &mut App) {
+fn read_actions(id: u64, request: Request, cx: &mut App) {
     let active = cx.global::<Windows>();
     let Some(entry) = active.entries.values().find(|entry| entry.id == id) else {
         return;

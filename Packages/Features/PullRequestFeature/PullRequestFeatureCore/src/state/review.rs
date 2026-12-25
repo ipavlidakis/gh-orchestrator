@@ -1,8 +1,8 @@
 use super::*;
-use crate::viewer::review::{Action, Attempt, Confirmed, Event, Selection, Side, Target};
+use crate::review::{Action, Attempt, Confirmed, Event, Selection, Side, Target};
 
 impl State {
-    pub(in crate::viewer) fn review_revision(&self) -> Option<Revision> {
+    pub fn review_revision(&self) -> Option<Revision> {
         let revision = self.summary.as_ref()?.revision()?;
         if revision.id.is_empty()
             || revision.base_ref_oid.is_empty()
@@ -15,7 +15,7 @@ impl State {
         Some(revision)
     }
 
-    pub(in crate::viewer) fn review_allowed(&self, event: Event) -> bool {
+    pub fn review_allowed(&self, event: Event) -> bool {
         self.summary.as_ref().is_some_and(|summary| {
             let can_write = summary
                 .repository
@@ -29,7 +29,7 @@ impl State {
         })
     }
 
-    pub(in crate::viewer) fn write_thread(&self, id: &str) -> Option<&Thread> {
+    pub fn write_thread(&self, id: &str) -> Option<&Thread> {
         let (resource, list) = match self.section {
             Section::Files if self.review_revision().is_some() && self.files.refresh.is_none() => {
                 (Resource::FileThreads, &self.file_threads)
@@ -43,11 +43,7 @@ impl State {
         list.rows.iter().find(|thread| thread.id == id)
     }
 
-    pub(in crate::viewer) fn line_is_current(
-        &self,
-        selection: &Selection,
-        revision: &Revision,
-    ) -> bool {
+    pub fn line_is_current(&self, selection: &Selection, revision: &Revision) -> bool {
         if self.section != Section::Files
             || self.review_revision().as_ref() != Some(revision)
             || self.files.refresh.is_some()
@@ -73,7 +69,7 @@ impl State {
             && contains_lines(patch, endpoint(selection.end_side, selection.end))
     }
 
-    pub(in crate::viewer) fn can_submit_review_draft(&self) -> bool {
+    pub fn can_submit_review_draft(&self) -> bool {
         self.writes.phase().is_none()
             && self
                 .writes
@@ -113,7 +109,7 @@ impl State {
         }
     }
 
-    pub(in crate::viewer) fn submit_review_draft(&mut self) -> Option<Attempt> {
+    pub fn submit_review_draft(&mut self) -> Option<Attempt> {
         let mut known = BTreeSet::new();
         match self.writes.composer.as_ref()? {
             Target::Reply(id) => {
@@ -149,7 +145,7 @@ impl State {
         self.writes.begin(action)
     }
 
-    pub(in crate::viewer) fn resolve_thread(&mut self, id: String) -> Option<Attempt> {
+    pub fn resolve_thread(&mut self, id: String) -> Option<Attempt> {
         let action = Action::Resolve {
             resolved: !self.write_thread(&id)?.is_resolved,
             thread: id,
@@ -160,7 +156,7 @@ impl State {
         self.writes.begin(action)
     }
 
-    pub(in crate::viewer) fn add_review_annotation(&mut self) {
+    pub fn add_review_annotation(&mut self) {
         if let Some(Target::Line {
             selection,
             revision,
@@ -172,15 +168,11 @@ impl State {
         }
     }
 
-    pub(in crate::viewer) fn revalidate_review_revision(&mut self) {
+    pub fn revalidate_review_revision(&mut self) {
         self.refresh();
     }
 
-    pub(in crate::viewer) fn apply_review_receipt(
-        &mut self,
-        attempt: &Attempt,
-        outcome: Confirmed,
-    ) {
+    pub fn apply_review_receipt(&mut self, attempt: &Attempt, outcome: Confirmed) {
         self.writes.complete(attempt.id, &outcome);
         match (outcome, &attempt.action) {
             (Confirmed::Comment(comment), Action::Reply { thread, .. }) => {

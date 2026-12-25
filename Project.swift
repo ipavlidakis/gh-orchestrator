@@ -258,6 +258,7 @@ let admissionAppSources: [SourceFileGlob] = [
 ]
 let rustFrontendAppSources: [SourceFileGlob] = [
     "App/RustFrontend/Mac/**",
+    "Packages/Features/PullRequestFeature/PullRequestFeature-macOS/Swift/**",
     "Packages/Cores/Platform-macOS/FrontendPlatform.m",
     "App/Sources/Notifications/LocalNotificationDelivery.swift",
     "App/Sources/StartAtLoginController.swift",

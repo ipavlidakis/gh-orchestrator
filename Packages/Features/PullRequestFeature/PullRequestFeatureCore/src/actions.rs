@@ -1,25 +1,18 @@
-use super::{
-    handle, open_browser,
+use crate::{
     state::State,
     wire::{ActionsReference, Address, Check, CheckScope},
 };
-use crate::{
-    checks::{check_row, stale},
-    wire::milliseconds,
-};
-use gh_design_system::{Palette, column, control, label, row as controls};
-use gh_rust_frontend::{
+use gh_backend::dashboard::milliseconds;
+use gh_models::{
     checks::{CheckEntry, CheckStatus, short_context},
     dashboard::BackendFailure,
-    viewer::Section,
 };
-use gpui::{App, Div, prelude::*};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Target {
+pub enum Target {
     Run {
         id: u64,
         attempt: Option<u64>,
@@ -105,22 +98,22 @@ impl Target {
 }
 
 #[derive(Clone)]
-pub(super) struct Request {
-    token: Uuid,
+pub struct Request {
+    pub token: Uuid,
     reference: ActionsReference,
     check: String,
     name: String,
-    url: String,
-    target: Target,
+    pub url: String,
+    pub target: Target,
 }
 
-pub(super) struct Selection {
-    request: Request,
-    result: Option<Result<CheckEntry, BackendFailure>>,
+pub struct Selection {
+    pub request: Request,
+    pub result: Option<Result<CheckEntry, BackendFailure>>,
 }
 
 impl Request {
-    fn for_check(state: &State, check: &Check) -> Option<Self> {
+    pub fn for_check(state: &State, check: &Check) -> Option<Self> {
         let reference = state.checks.actions_reference.as_ref()?;
         let CheckScope::PullRequest(scope) = &reference.scope;
         let address = &state.link.address;
@@ -161,17 +154,17 @@ impl Request {
         })
     }
 
-    pub(super) fn wire(&self) -> Value {
+    pub fn wire(&self) -> Value {
         json!({"read":{"_0":{"actionsFeature":{"_0":{"details":{
             "_0":{"viewer":{"_0":self.reference}},"target":self.target.wire()
         }}}}}})
     }
 
-    fn same_occurrence(&self, other: &Self) -> bool {
+    pub fn same_occurrence(&self, other: &Self) -> bool {
         self.reference == other.reference && self.check == other.check && self.url == other.url
     }
 
-    fn decode(&self, value: Value) -> Result<CheckEntry, BackendFailure> {
+    pub fn decode(&self, value: Value) -> Result<CheckEntry, BackendFailure> {
         let receipt: Receipt =
             serde_json::from_value(value).map_err(|_| BackendFailure::Unavailable)?;
         if receipt.selection.address != self.reference.address {
@@ -256,114 +249,11 @@ fn check_key(check: &Check) -> String {
     check.id.clone().unwrap_or_else(|| check.name.clone())
 }
 
-fn check_status(check: &Check) -> CheckStatus {
+pub fn check_status(check: &Check) -> CheckStatus {
     CheckStatus::from_github(&check.status, check.conclusion.as_deref())
 }
 
-pub(super) fn row(state: &State, check: &Check, index: usize, window: u64, p: Palette) -> Div {
-    let request = Request::for_check(state, check);
-    let selection = request.as_ref().and_then(|request| {
-        state
-            .checks
-            .details
-            .as_ref()
-            .filter(|selected| selected.request.same_occurrence(request))
-    });
-    let result = selection.and_then(|selected| selected.result.as_ref());
-    let mut entry = match result {
-        Some(Ok(detail)) => detail.clone(),
-        _ => CheckEntry {
-            name: check.name.clone(),
-            status: check_status(check),
-            started_at_ms: None,
-            finished_at_ms: None,
-            context: None,
-            url: None,
-        },
-    };
-    entry.url = check.details_url.clone();
-    let mut body = column()
-        .p_2()
-        .gap_1()
-        .border_b_1()
-        .border_color(p.border)
-        .child(check_row(("viewer-check", index), &entry, p, |url, cx| {
-            open_browser(url, cx)
-        }));
-    if let Some(request) = request {
-        let expanded = selection.is_some();
-        let title = if expanded {
-            "Hide Actions details"
-        } else {
-            "Show Actions details"
-        };
-        let verb = if expanded { "Hide" } else { "Show" };
-        body = body.child(
-            controls().child(
-                control(("viewer-check-details", index), title, p, move |cx| {
-                    toggle(window, request.clone(), cx)
-                })
-                .aria_label(format!("{verb} Actions details for {}", check.name)),
-            ),
-        );
-    }
-    match (selection, result) {
-        (Some(_), None) => body.child(label("Loading Actions details…", 12.5, p.secondary)),
-        (_, Some(Err(BackendFailure::StaleReference))) => body.child(stale(p)),
-        (_, Some(Err(error))) => body.child(label(crate::failure::failure(error), 12.5, p.warning)),
-        _ => body,
-    }
-}
-
-#[cfg(feature = "render-fixture")]
-pub(super) fn open_fixture_job(window: u64, cx: &mut App) {
-    let Some(view) = handle(window, cx) else {
-        return;
-    };
-    let request = view
-        .update(cx, |viewer, _, _| {
-            viewer.state.checks.rows.rows.iter().find_map(|check| {
-                let request = Request::for_check(&viewer.state, check)?;
-                matches!(request.target, Target::Job { .. }).then_some(request)
-            })
-        })
-        .ok()
-        .flatten();
-    if let Some(request) = request {
-        toggle(window, request, cx);
-    }
-}
-
-fn toggle(window: u64, mut request: Request, cx: &mut App) {
-    request.token = Uuid::new_v4();
-    let Some(view) = handle(window, cx) else {
-        return;
-    };
-    let started = view
-        .update(cx, |viewer, _, cx| {
-            let state = &mut viewer.state;
-            if state.section != Section::Checks || !current(state, &request) {
-                return false;
-            }
-            let closing = state
-                .checks
-                .details
-                .as_ref()
-                .is_some_and(|selected| selected.request.same_occurrence(&request));
-            state.checks.details = (!closing).then(|| Selection {
-                request: request.clone(),
-                result: None,
-            });
-            cx.notify();
-            !closing
-        })
-        .unwrap_or(false);
-    if started {
-        super::read_actions(window, request, cx);
-    }
-}
-
-fn current(state: &State, request: &Request) -> bool {
+pub fn current(state: &State, request: &Request) -> bool {
     state.checks.rows.rows.iter().any(|check| {
         check_key(check) == request.check
             && check.details_url.as_deref() == Some(request.url.as_str())
@@ -372,36 +262,10 @@ fn current(state: &State, request: &Request) -> bool {
     })
 }
 
-pub(super) fn complete(
-    window: u64,
-    request: &Request,
-    result: Result<Value, BackendFailure>,
-    cx: &mut App,
-) {
-    let Some(view) = handle(window, cx) else {
-        return;
-    };
-    let _ = view.update(cx, |viewer, _, cx| {
-        let state = &mut viewer.state;
-        if state.section != Section::Checks || !current(state, request) {
-            return;
-        }
-        if let Some(selected) = state
-            .checks
-            .details
-            .as_mut()
-            .filter(|selected| selected.request.token == request.token)
-        {
-            selected.result = Some(result.and_then(|payload| request.decode(payload)));
-            cx.notify();
-        }
-    });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gh_rust_frontend::viewer::Link;
+    use gh_presentation::Link;
 
     const HEAD: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const URL: &str =

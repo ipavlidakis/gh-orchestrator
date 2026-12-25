@@ -1,51 +1,22 @@
 use super::{handle, open_browser, route, state::Resource, update};
 use crate::{platform, sync_settings_visibility};
-use gh_platform_macos::viewer as native;
-use gpui::{Bounds, Pixels, Window};
+use gpui::Window;
 use serde_json::Value;
 
-pub(super) use native::{
-    digest, focus, focus_footer, focus_native, hide_file_footer, relative_time, retire,
-    retire_file_document, thread_title,
-};
+pub(super) use pull_request_feature_macos::{digest, focus_native, retire};
 #[cfg(feature = "render-fixture")]
-pub(super) use native::{
+pub(super) use pull_request_feature_macos::{
     fixture_arm_footer_menu, fixture_click, fixture_close, fixture_footer, fixture_report,
     fixture_scroll_end, fixture_space,
 };
 
 pub(super) fn install(window: &Window, id: u64) {
-    native::install(window, id, event);
+    pull_request_feature_macos::install(window, id, event);
 }
 
 pub(super) fn show(window: &Window) {
     platform::show_settings(window);
     platform::activate_settings(window);
-}
-
-fn rectangle(bounds: Bounds<Pixels>) -> [f64; 4] {
-    [
-        bounds.origin.x.into(),
-        bounds.origin.y.into(),
-        bounds.size.width.into(),
-        bounds.size.height.into(),
-    ]
-}
-
-pub(super) fn layout(window: &Window, id: u64, section: i32, bounds: Bounds<Pixels>) {
-    native::layout(window, id, section, rectangle(bounds));
-}
-
-pub(super) fn document(window: &Window, id: u64, section: i32, generation: u64, value: &Value) {
-    native::document(window, id, section, generation, &value.to_string());
-}
-
-pub(super) fn review_sheet(id: u64, payload: &Value) {
-    native::review_sheet(id, &payload.to_string());
-}
-
-pub(super) fn layout_file_footer(id: u64, bounds: Bounds<Pixels>, value: &Value) {
-    native::layout_file_footer(id, rectangle(bounds), &value.to_string());
 }
 
 fn event(id: u64, section: i32, generation: u64, payload: &str) {

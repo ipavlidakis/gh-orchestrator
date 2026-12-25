@@ -7,7 +7,7 @@ use std::{
 };
 
 #[derive(Default)]
-pub(super) struct Sidebar {
+pub struct Sidebar {
     query: String,
     extensions: BTreeSet<String>,
     collapsed: BTreeSet<String>,
@@ -21,7 +21,7 @@ pub(super) struct Sidebar {
     pub visible_file: Option<String>,
 }
 
-pub(super) enum Node {
+pub enum Node {
     Folder {
         chain: Vec<String>,
         name: String,
@@ -37,7 +37,7 @@ struct Directory<'a> {
 }
 
 #[derive(Serialize)]
-pub(super) struct Controls<'a> {
+pub struct Controls<'a> {
     query: &'a str,
     available: &'a BTreeSet<String>,
     selected: &'a BTreeSet<String>,

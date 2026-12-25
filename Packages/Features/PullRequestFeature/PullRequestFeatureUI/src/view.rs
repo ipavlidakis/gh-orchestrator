@@ -1,0 +1,254 @@
+mod checks;
+mod chrome;
+mod conversation;
+mod documents;
+mod files;
+
+use super::{
+    commands::{commands, open_browser, update},
+    document,
+    host::NativeHost,
+    sidebar::{Node, Sidebar},
+    state::{Resource, State},
+};
+use gh_design_system::{BackTab, Palette, Tab};
+use gh_presentation::{Link, Section};
+use gpui::{
+    App, Context, Div, FocusHandle, Role, ScrollHandle, Stateful, Window, canvas, div, prelude::*,
+    px,
+};
+
+pub struct Viewer {
+    pub id: u64,
+    pub state: State,
+    host: NativeHost,
+    focus: FocusHandle,
+    document_focus: FocusHandle,
+    footer_focus: FocusHandle,
+    conversation_document: u64,
+    backwards: bool,
+    returning: bool,
+    conversation_sent: Option<(u64, u64, bool)>,
+    files_sent: Option<FilesSent>,
+    pub sidebar: Sidebar,
+    sidebar_scroll: ScrollHandle,
+    reveal_file: bool,
+    reviews_expanded: bool,
+    threads_expanded: bool,
+    show_sidebar: bool,
+    show_all_checks: bool,
+    style: &'static str,
+    wraps: bool,
+}
+
+#[derive(Clone, Copy)]
+struct FilesSent {
+    stamp: (u64, u64, u64, u64, bool, bool),
+    data_epochs: (u64, u64),
+    files: usize,
+    patches: usize,
+}
+
+impl Viewer {
+    pub fn new(
+        id: u64,
+        state: State,
+        focus: FocusHandle,
+        document_focus: FocusHandle,
+        footer_focus: FocusHandle,
+        host: NativeHost,
+    ) -> Self {
+        Self {
+            id,
+            state,
+            host,
+            focus,
+            document_focus,
+            footer_focus,
+            conversation_document: 1,
+            backwards: false,
+            returning: false,
+            conversation_sent: None,
+            files_sent: None,
+            sidebar: Sidebar::default(),
+            sidebar_scroll: ScrollHandle::new(),
+            reveal_file: false,
+            reviews_expanded: true,
+            threads_expanded: true,
+            show_sidebar: true,
+            show_all_checks: false,
+            style: "unified",
+            wraps: false,
+        }
+    }
+
+    pub fn install_focus(&self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.on_focus(&self.document_focus, window, |view, window, _| {
+            if !view.returning {
+                (view.host.focus)(window, view.id, view.section_number(), view.backwards);
+            }
+        })
+        .detach();
+        cx.on_focus(&self.footer_focus, window, |view, _, _| {
+            if !view.returning {
+                (view.host.focus_footer)(view.id, view.backwards);
+            }
+        })
+        .detach();
+    }
+
+    pub fn focus(&self, window: &mut Window, cx: &mut App) {
+        (self.host.focus_native)(window);
+        gh_design_system::focus_first(&self.focus, window, cx);
+    }
+
+    pub fn return_focus(
+        &mut self,
+        backwards: bool,
+        footer: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.returning = true;
+        self.backwards = backwards;
+        let focus = if footer {
+            &self.footer_focus
+        } else {
+            &self.document_focus
+        };
+        window.focus(focus, cx);
+        if backwards {
+            window.focus_prev(cx);
+        } else {
+            window.focus_next(cx);
+        }
+        self.returning = false;
+    }
+
+    pub fn present(&mut self, link: Link, cx: &mut Context<Self>) {
+        self.state.present(link);
+        cx.notify();
+    }
+
+    pub fn resolve_link(&mut self) -> Option<String> {
+        let navigation = self.state.navigation;
+        let fallback = self.state.resolve(self.host.digest);
+        if self.state.navigation != navigation
+            && let Some(file) = &self.state.selected
+        {
+            self.sidebar.reveal_link(&file.path);
+            self.reveal_file = true;
+            self.sidebar.visible_file = Some(file.path.clone());
+        }
+        fallback
+    }
+
+    pub fn follow_visible_file(&mut self, path: &str) -> bool {
+        if self.sidebar.follow_visible(path) {
+            self.reveal_file = true;
+            return true;
+        }
+        false
+    }
+
+    pub fn shows_file_sidebar(&self) -> bool {
+        self.state.section == Section::Files && self.show_sidebar
+    }
+
+    pub fn accepts(&self, section: i32, generation: u64) -> bool {
+        self.section_number() == section
+            && match section {
+                0 => self.conversation_document == generation,
+                1 => self.state.file_document == generation,
+                _ => false,
+            }
+    }
+
+    fn section_number(&self) -> i32 {
+        match self.state.section {
+            Section::Conversation => 0,
+            Section::Files => 1,
+            Section::Checks => -1,
+        }
+    }
+
+    fn refresh(&mut self) {
+        if self.state.renderer_error.is_some() {
+            match self.state.section {
+                Section::Conversation => {
+                    self.conversation_document += 1;
+                    self.conversation_sent = None;
+                }
+                Section::Files => {
+                    self.state.file_document += 1;
+                    self.files_sent = None;
+                }
+                Section::Checks => {}
+            }
+        }
+        self.state.refresh();
+    }
+}
+
+impl gpui::Render for Viewer {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (dark, solid) = (commands(cx).appearance)();
+        let p = Palette::new(dark, solid);
+        if self.state.section == Section::Files {
+            self.sidebar.refresh(
+                &self.state.files.rows,
+                self.state.file_data_epoch,
+                commands(cx).compare_names,
+            );
+        }
+        if !self.shows_file_sidebar() {
+            (self.host.hide_file_footer)(self.id);
+        }
+        self.send_documents(window, dark);
+        (self.host.review_sheet)(self.id, &crate::sheet::sheet(&self.state));
+        let mut body = gh_design_system::column()
+            .size_full()
+            .gap_0()
+            .bg(p.background)
+            .text_color(p.foreground)
+            .child(self.toolbar(p))
+            .child(self.status(p));
+        match self.state.section {
+            Section::Conversation => {
+                let mut split = div().flex().flex_1().min_h_0().child(self.doc_panel());
+                if self.show_sidebar {
+                    split = split.child(self.conversation_sidebar(p));
+                }
+                body = body.child(split).child(self.conversation_controls(p));
+            }
+            Section::Checks => {
+                (self.host.layout)(window, self.id, -1, Default::default());
+                body = body.child(self.checks_panel(p, cx));
+            }
+            Section::Files => {
+                let mut split = div().flex().flex_1().min_h_0();
+                if self.show_sidebar {
+                    split = split.child(self.file_tree(p));
+                }
+                body = body.child(split.child(self.doc_panel()));
+            }
+        }
+        body.id("viewer-root")
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|viewer, _: &Tab, window, cx| {
+                viewer.backwards = false;
+                window.focus_next(cx);
+            }))
+            .on_action(cx.listener(|viewer, _: &BackTab, window, cx| {
+                viewer.backwards = true;
+                window.focus_prev(cx);
+            }))
+    }
+}
+
+fn focus_conversation(id: u64, target: &str, cx: &mut App) {
+    update(id, cx, |view| {
+        view.state.comment_focus = Some(target.to_owned());
+        view.state.comment_navigation += 1;
+    });
+}

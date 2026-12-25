@@ -5,7 +5,7 @@ edition = "2024"
 publish = false
 
 [features]
-render-fixture = ["gpui_platform/test-support", "gh_platform_macos/fixture"]
+render-fixture = ["gpui_platform/test-support", "gh_platform_macos/fixture", "pull_request_feature_core/render-fixture", "pull_request_feature_ui/render-fixture", "pull_request_feature_macos/render-fixture"]
 
 [lib]
 crate-type = ["staticlib"]
@@ -26,3 +26,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 uuid = { version = "1", features = ["serde", "v4"] }
+pull_request_feature_core = { path = "../../../Packages/Features/PullRequestFeature/PullRequestFeatureCore" }
+pull_request_feature_ui = { path = "../../../Packages/Features/PullRequestFeature/PullRequestFeatureUI" }
+pull_request_feature_macos = { path = "../../../Packages/Features/PullRequestFeature/PullRequestFeature-macOS" }

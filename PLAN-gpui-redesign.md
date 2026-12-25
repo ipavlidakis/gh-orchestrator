@@ -245,6 +245,16 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - verification: Dashboard (440 × 620) and Settings (820 × 621) renders match the pinned base byte for byte in light and dark mode. One earlier light Dashboard pair crossed a minute boundary in its relative timestamps. The matched-time rerun passed all four pairs.
 - notes: The direct fixture launch bypassed the LaunchServices failure for the artifact bundle and substituted for the process-stopping `build_and_run.sh --verify` command. The backend fixture used installed Rust 1.100.0 because Rust 1.91.1 was unavailable. Intel, universal release packaging, production viewer admission, and VoiceOver were outside the exercised lanes.
 
+### #215 Pull request feature
+
+- owner: `ipavlidakis`
+- status: `blocked` on guarded Tuist and signed runtime verification. Structural implementation and isolated fixture verification are complete.
+- steps: #256, #257, #258, #259 and #260.
+- base: `4538c17c32d675dfcefdb1bc4f79ee683f7e2eaa` (unpublished #211 rehearsal atop #212).
+- verification: Rust 1.100.0 on arm64 passed formatting, locked default and all-feature workspace tests (54 and 55 passed, one existing ignored test each), strict Clippy in both configurations, and the architecture checker (13 crates, 2 legacy, zero violations). The lockfile adds only local crates. Swift viewer type-check and direct fixture manifest evaluation passed.
+- verification: Storage-confined synthetic Conversation, Files and Checks GPUI captures match the pinned base byte for byte in light and dark at 1180 × 821. Synthetic reply, resolve, formal review with line annotation and failed-job targets match. The direct Post comment fixture emits one matching `addLineComment` with the same draft, line and revision. Both sides reload Activity and FileThreads after simulated success and a second submit emits no write. The trace omits the raw receipt. Fixture traces cover native footer focus and Space input. Full keyboard traversal, native overlay pixels and live VoiceOver have no evidence in this lane.
+- follow-on: Tuist generation hit the Storage write guard. Signed admission and loopback runtime verification await a supported guarded route past nested SwiftPM sandboxing. Integrate after #321 lands and #211 is published. Coordinate the workspace manifests, build source list, viewer host and fixture driver with later feature branches.
+
 ## Verification
 
 Each structure issue proves "no change":

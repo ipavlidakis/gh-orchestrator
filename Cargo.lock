@@ -1647,6 +1647,9 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "image",
+ "pull_request_feature_core",
+ "pull_request_feature_macos",
+ "pull_request_feature_ui",
  "serde",
  "serde_json",
  "uuid",
@@ -3935,6 +3938,41 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "pull_request_feature_core"
+version = "0.1.0"
+dependencies = [
+ "gh_backend",
+ "gh_models",
+ "gh_presentation",
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
+name = "pull_request_feature_macos"
+version = "0.1.0"
+dependencies = [
+ "gh_platform_macos",
+ "gpui",
+ "pull_request_feature_ui",
+]
+
+[[package]]
+name = "pull_request_feature_ui"
+version = "0.1.0"
+dependencies = [
+ "gh_backend",
+ "gh_design_system",
+ "gh_models",
+ "gh_presentation",
+ "gpui",
+ "pull_request_feature_core",
+ "serde_json",
+ "uuid",
 ]
 
 [[package]]

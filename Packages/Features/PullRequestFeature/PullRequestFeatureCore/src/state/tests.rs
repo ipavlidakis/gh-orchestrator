@@ -1,6 +1,6 @@
 use super::*;
-use crate::viewer::fixture::response;
-use crate::viewer::sidebar::Sidebar;
+use crate::fixture::response;
+use crate::sidebar::Sidebar;
 
 const PR: &str = "https://github.com/octo-labs/workbench/pull/42";
 const DIGEST: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -219,7 +219,7 @@ fn checks_page_without_an_activity_or_file_read() {
 
 #[test]
 fn a_changed_diff_keeps_the_line_draft_but_rejects_its_old_coordinates() {
-    use crate::viewer::review::{Selection, Side, Target};
+    use crate::review::{Selection, Side, Target};
 
     let mut state = open("/files");
     next_batch(&mut state);
@@ -250,7 +250,7 @@ fn a_changed_diff_keeps_the_line_draft_but_rejects_its_old_coordinates() {
 
 #[test]
 fn a_reply_receipt_retires_older_reads_and_keeps_reply_paging_usable() {
-    use crate::viewer::review::Target;
+    use crate::review::Target;
 
     let mut state = open("");
     next_batch(&mut state);
