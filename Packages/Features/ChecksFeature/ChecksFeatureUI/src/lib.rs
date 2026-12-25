@@ -1,6 +1,8 @@
-use crate::failure::failure;
+#![forbid(unsafe_code)]
+
+use checks_feature_core::status_text;
 use gh_design_system::{Palette, column, control, icon, label, row};
-use gh_rust_frontend::{
+use gh_models::{
     checks::{CheckEntry, CheckStatus},
     dashboard::{CheckDetails, CheckState},
 };
@@ -12,18 +14,7 @@ pub fn check_row(
     p: Palette,
     open: impl Fn(&str, &mut App) + Clone + 'static,
 ) -> Div {
-    let status = match check.elapsed_seconds() {
-        Some(seconds) if seconds >= 60 => {
-            format!(
-                "{} · {}m {}s",
-                check.status.label(),
-                seconds / 60,
-                seconds % 60
-            )
-        }
-        Some(seconds) => format!("{} · {seconds}s", check.status.label()),
-        None => check.status.label().into(),
-    };
+    let status = status_text(check);
     row()
         .items_start()
         .py_1()
@@ -87,6 +78,7 @@ pub fn stale(p: Palette) -> Div {
 pub fn details(
     checks: &CheckState,
     p: Palette,
+    failure: fn(&gh_models::dashboard::BackendFailure) -> String,
     open: impl Fn(&str, &mut App) + Clone + 'static,
 ) -> Div {
     match checks {

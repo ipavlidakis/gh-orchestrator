@@ -267,6 +267,15 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - visual parity: Offscreen 720 × 560 Aqua and Dark Aqua AppKit comparisons cover sidebar, repository list and alternate table rows. Differences include row inset, inactive selection rendering and table stripe shape. Active-window selection and separate stock grouped form, disclosure, toolbar and scrollbar comparisons remain open.
 - blocker: The 500-row list is virtualized and scrolled in the native fixture. The inactive debug window delivered about 30 GPUI callbacks per second in the scroll probe. The 60 fps acceptance criterion still needs a foreground presentation measurement in a session where taking focus will not disrupt the user. Live VoiceOver and integrated Tuist/Xcode checks remain outstanding.
 - notes: #321 landed on main at `bcb8c9cd105a71f430992fdfaf4f51a06c620000` with the same tree as pinned head `e8895ca58226169ef60b15d20454b9630e1f1297`. Replaying the original candidate on landed main preserved its exact tree. Reconcile adjacent #218 exports and plan entries when combining the independent candidates. Fixture dispatch merged cleanly in the read-only review preview.
+### #213 Dashboard, Checks and Account features
+
+- owner: `ipavlidakis`
+- status: `blocked` on integrated verification. Structural extraction is complete.
+- steps: #248, #249, #250 and #251.
+- base: `2ca9686751011c79ec20d0b2cc9d7fd71fdfef19` (#322).
+- verification: Rust 1.100.0 on arm64 passed formatting, strict Clippy and locked workspace tests in default (44 passed) and all-feature (55 passed) configurations, including all 13 existing frontend journeys. Both runs skipped the stock Swift settings codec oracle. The architecture checker reports 16 crates, 2 legacy and 0 violations. All 626 external lockfile records match the base.
+- verification: Under the Storage guard, the native synthetic fixture produced byte-identical light and dark captures of the collapsed Dashboard, expanded Checks, Dashboard refresh error and Settings Account panel. The fixture dispatched the exact Actions attempt URL, dismissed Dashboard with Escape and opened Settings with Command-comma. The keyboard sequence sent Tab and Shift-Tab. Individual focus stops and focus return to the prior window remain unverified.
+- notes: The synthetic fixture links the real macOS platform and viewer adapters with fixture stubs. The earlier Storage-guarded Tuist/Xcode path failed in the nested SwiftPM sandbox. Required `tuist generate` and `./script/build_and_run.sh --verify` remain pending. Signed integration remains open, and live VoiceOver is deferred. The local candidate requires #322 on main. When combining with #325, wire the Pull Request viewer's injected check presenters to `checks_feature_ui`. Coordinate overlapping workspace manifests, lockfile, architecture allowlist and shared plan with the other feature extractions.
 
 ## Verification
 

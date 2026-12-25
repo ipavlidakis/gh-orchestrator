@@ -22,7 +22,10 @@ LAYERS = [  # low to high
 # Crates that are not in a layer folder yet. Remove a path when its crate moves.
 LEGACY = {"App/RustFrontend", "App/RustFrontend/macos"}
 # Rule 6: feature UI crates that another feature UI crate can use.
-SHARED_FEATURE_UI = {"ChecksFeatureUI", "AccountFeatureUI"}
+SHARED_FEATURE_UI = {
+    "ChecksFeatureUI",  # Dashboard and Pull Request share check rendering.
+    "AccountFeatureUI",  # Dashboard and Settings share the sign-in panel.
+}
 # Rule 8: files that can be longer than MAX_LINES, each with a reason.
 LONG_FILES = {}
 MAX_LINES = 500

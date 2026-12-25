@@ -731,7 +731,7 @@ impl Viewer {
         let checks = &self.state.checks.rows;
         if let Some(state) = self.state.checks.rollup_state.as_deref() {
             let verdict = gh_rust_frontend::checks::CheckStatus::from_github(state, None);
-            content = content.child(crate::checks::status_line(
+            content = content.child(checks_feature_ui::status_line(
                 verdict,
                 format!("Combined checks · {}", verdict.label()),
                 p,
@@ -750,7 +750,7 @@ impl Viewer {
             ));
         }
         if checks.paging.next.is_some() {
-            content = content.child(crate::checks::incomplete(p));
+            content = content.child(checks_feature_ui::incomplete(p));
         }
         if self.state.loading(&Resource::Checks) {
             let text = if checks.paging.loaded {
@@ -762,7 +762,7 @@ impl Viewer {
         }
         if let Some(error) = self.state.errors.get(&Resource::Checks) {
             if checks.paging.loaded {
-                content = content.child(crate::checks::stale(p));
+                content = content.child(checks_feature_ui::stale(p));
             }
             content = content
                 .child(gh_design_system::label(error.clone(), 12.5, p.warning))
