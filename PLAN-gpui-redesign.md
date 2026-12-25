@@ -245,6 +245,16 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - verification: Dashboard (440 × 620) and Settings (820 × 621) renders match the pinned base byte for byte in light and dark mode. One earlier light Dashboard pair crossed a minute boundary in its relative timestamps. The matched-time rerun passed all four pairs.
 - notes: The direct fixture launch bypassed the LaunchServices failure for the artifact bundle and substituted for the process-stopping `build_and_run.sh --verify` command. The backend fixture used installed Rust 1.100.0 because Rust 1.91.1 was unavailable. Intel, universal release packaging, production viewer admission, and VoiceOver were outside the exercised lanes.
 
+### #219 Native menus, text fields and icons
+
+- owner: `ipavlidakis`
+- status: `done`
+- steps: #277, #278, #279, #280, #281 and #282.
+- base: `2ca9686751011c79ec20d0b2cc9d7fd71fdfef19` (#322).
+- verification: Formatting, locked offline all-feature Clippy and tests (55 passed, 1 ignored), architecture check (11 crates, 2 legacy, 0 violations), unchanged external lockfile records, and Swift 6 type-checking of the AppKit adapters and both existing hosts passed.
+- verification: Isolated GPUI windows passed in light and dark appearance. Native keyboard tracking selected enabled menu items, dismissed with Escape and restored the field responder. Tab and Shift-Tab traversed GPUI and AppKit boundaries. Typing and Command-A replacement delivered edits, both fields exposed their accessible names and text-field roles, and the SF Symbol rendered with appearance tint at 1× and 2×.
+- follow-on: Integrate after #211 and reconcile the sibling foundation changes before signed product and surface verification. Keep #218's early service registration and #219's early symbol source registration before the first frame. The signed build, integrated window and menu visuals, and live VoiceOver remain release verification.
+
 ## Verification
 
 Each structure issue proves "no change":

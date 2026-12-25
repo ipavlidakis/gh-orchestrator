@@ -2,6 +2,8 @@
 
 //! Navigation and paging shared by the read-only viewer and its fixtures.
 
+pub mod menu;
+
 use gh_models::dashboard::PullRequestAddress;
 use gh_settings::Repository;
 use std::collections::BTreeSet;

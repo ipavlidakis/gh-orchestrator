@@ -2,7 +2,7 @@ import AppKit
 
 /// Native search editing and extension menu for the Files sidebar.
 @MainActor
-final class ViewerFileFooter: NSView, NSSearchFieldDelegate, NSMenuDelegate {
+final class ViewerFileFooter: NSView, NSMenuDelegate {
     struct Controls: Decodable, Equatable {
         let query: String
         let available: [String]
@@ -11,6 +11,7 @@ final class ViewerFileFooter: NSView, NSSearchFieldDelegate, NSMenuDelegate {
 
     private let filter = NSButton()
     private let search = NSSearchField()
+    private var searchBinding: DesignTextBinding?
     private let emit: ([String: Any]) -> Void
     private var controls: Controls?
 #if FRONTEND_RENDER_FIXTURE
@@ -28,12 +29,12 @@ final class ViewerFileFooter: NSView, NSSearchFieldDelegate, NSMenuDelegate {
         filter.action = #selector(showExtensions)
         filter.setAccessibilityLabel("File filters")
         filter.toolTip = "Filter file extensions"
-        search.placeholderString = "Filter files…"
-        search.setAccessibilityLabel("Filter files by name or path")
-        search.sendsSearchStringImmediately = true
-        search.delegate = self
-        search.target = self
-        search.action = #selector(searchChanged)
+        searchBinding = DesignTextBinding(
+            field: search, label: "Filter files by name or path", placeholder: "Filter files…", value: "",
+            immediateSearch: true
+        ) { [weak self] value in
+            self?.emit(["kind": "file-search", "query": value])
+        }
         addSubview(filter)
         addSubview(search)
     }
@@ -49,8 +50,8 @@ final class ViewerFileFooter: NSView, NSSearchFieldDelegate, NSMenuDelegate {
 
     func apply(_ value: Controls) {
         guard value != controls else { return }
-        if value.query != controls?.query && value.query != search.stringValue {
-            search.stringValue = value.query
+        if value.query != controls?.query {
+            searchBinding?.setValue(value.query)
         }
         controls = value
         let allSelected = value.selected.isEmpty
@@ -92,12 +93,6 @@ final class ViewerFileFooter: NSView, NSSearchFieldDelegate, NSMenuDelegate {
             responder.keyDown(with: event)
         }
         return true
-    }
-
-    func controlTextDidChange(_ notification: Notification) { searchChanged() }
-
-    @objc private func searchChanged() {
-        emit(["kind": "file-search", "query": search.stringValue])
     }
 
     @objc private func showExtensions() {

@@ -1,4 +1,5 @@
-use gh_design_system::{IconSource, Palette};
+use gh_design_system::Palette;
+pub use gh_design_system_macos::Symbols;
 use gh_platform::Platform;
 use gh_platform_macos::WindowEvent;
 use gpui::{App, AsyncApp};
@@ -40,12 +41,6 @@ fn with_services<T>(operation: impl FnOnce(&dyn Platform) -> T) -> T {
     SERVICES.with(|slot| operation(slot.get().expect("platform installed").as_ref()))
 }
 
-pub fn symbol(name: &str, color: u32) -> Option<gpui::RenderImage> {
-    let icon = with_services(|platform| platform.icon(name, color))?;
-    let buffer = image::RgbaImage::from_raw(icon.width, icon.height, icon.rgba)?;
-    Some(gpui::RenderImage::new([image::Frame::new(buffer)]))
-}
-
 pub fn compare_names(left: &str, right: &str) -> Ordering {
     with_services(|platform| platform.compare_names(left, right))
 }
@@ -74,12 +69,4 @@ pub fn set_login(enabled: bool) {
 pub fn palette() -> Palette {
     let (dark, solid) = appearance();
     Palette::new(dark, solid)
-}
-
-pub struct Symbols;
-
-impl IconSource for Symbols {
-    fn symbol(&self, name: &str, color: u32) -> Option<gpui::RenderImage> {
-        symbol(name, color)
-    }
 }

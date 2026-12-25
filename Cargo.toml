@@ -13,6 +13,7 @@ members = [
     "Packages/Cores/Platform",
     "Packages/Cores/Platform-macOS",
     "Packages/SharedUI/DesignSystemUI",
+    "Packages/SharedUI/DesignSystemUI-macOS",
 ]
 default-members = [
     "App/RustFrontend",

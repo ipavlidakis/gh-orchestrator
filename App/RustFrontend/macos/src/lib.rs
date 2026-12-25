@@ -90,6 +90,7 @@ fn run(host: u64, configured: bool, path: PathBuf) {
             KeyBinding::new("space", Press, None),
             KeyBinding::new("escape", Dismiss, None),
         ]);
+        gh_design_system_macos::install_edit_menu(cx);
         platform::install(cx, Box::new(gh_platform_macos::MacPlatform));
         viewer::install(cx);
         notifications::install();

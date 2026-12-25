@@ -991,11 +991,7 @@ impl Viewer {
             .justify_between()
             .gap_1()
             .truncate()
-            .children(
-                viewed
-                    .then(|| gh_design_system::icon("eye.fill", p.foreground))
-                    .flatten(),
-            );
+            .children(viewed.then(|| gh_design_system::icon("eye.fill", p.foreground)));
             if selected {
                 button = button.bg(p.accent.opacity(0.13));
             }

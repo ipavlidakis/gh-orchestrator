@@ -1,4 +1,4 @@
-use crate::{Palette, Press, icon, label, row};
+use crate::{Palette, Press, icon::icon_image, label, row};
 use gpui::{
     AccessibleAction, App, Div, ElementId, FontWeight, Rgba, Role, SharedString, Stateful, Toggled,
     div, prelude::*, px,
@@ -21,9 +21,10 @@ pub fn icon_control(
     tint: Rgba,
     p: Palette,
     action: impl Fn(&mut App) + Clone + 'static,
+    scale: f32,
 ) -> Stateful<Div> {
     let button = button(id, text.clone(), p, action);
-    if let Some(image) = icon(symbol, tint) {
+    if let Some(image) = icon_image(symbol, tint, scale) {
         button
             .w(px(28.))
             .px_0()

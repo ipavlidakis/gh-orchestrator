@@ -2,7 +2,7 @@ import AppKit
 
 /// The notification pane supplies the search and refresh actions. AppKit supplies search focus and toolbar placement.
 @MainActor
-private final class NotificationSearchToolbar: NSObject, NSToolbarDelegate, NSSearchFieldDelegate {
+private final class NotificationSearchToolbar: NSObject, NSToolbarDelegate {
     private static let searchID = NSToolbarItem.Identifier("NotificationRepositorySearch")
     private static let refreshID = NSToolbarItem.Identifier("NotificationRepositoryRefresh")
     static let shared = NotificationSearchToolbar()
@@ -12,6 +12,7 @@ private final class NotificationSearchToolbar: NSObject, NSToolbarDelegate, NSSe
     private var previousStyle: NSWindow.ToolbarStyle = .automatic
     private let toolbar = NSToolbar(identifier: "NotificationSettings")
     private var initialQuery = ""
+    private var searchBinding: DesignTextBinding?
 
     override init() {
         super.init()
@@ -31,9 +32,7 @@ private final class NotificationSearchToolbar: NSObject, NSToolbarDelegate, NSSe
         window.toolbarStyle = .unified
         window.toolbar = toolbar
         window.setFrame(frame, display: true)
-        if let item = toolbar.items.compactMap({ $0 as? NSSearchToolbarItem }).first {
-            item.searchField.stringValue = query
-        }
+        searchBinding?.setValue(query)
     }
 
     func hide() {
@@ -63,10 +62,11 @@ private final class NotificationSearchToolbar: NSObject, NSToolbarDelegate, NSSe
         case Self.searchID:
             let item = NSSearchToolbarItem(itemIdentifier: identifier)
             item.label = "Search repositories"
-            item.searchField.placeholderString = item.label
-            item.searchField.setAccessibilityLabel(item.label)
-            item.searchField.delegate = self
-            item.searchField.stringValue = initialQuery
+            searchBinding = DesignTextBinding(
+                field: item.searchField, label: item.label, placeholder: item.label, value: initialQuery
+            ) { query in
+                Task { FrontendNotifications.current?.send(3, query) }
+            }
             return item
         case Self.refreshID:
             let item = NSToolbarItem(itemIdentifier: identifier)
@@ -79,12 +79,6 @@ private final class NotificationSearchToolbar: NSObject, NSToolbarDelegate, NSSe
         default:
             return nil
         }
-    }
-
-    func controlTextDidChange(_ notification: Notification) {
-        guard let field = notification.object as? NSSearchField else { return }
-        let query = field.stringValue
-        Task { FrontendNotifications.current?.send(3, query) }
     }
 
     @objc private func refreshRepositories() {

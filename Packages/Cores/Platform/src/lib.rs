@@ -10,12 +10,6 @@ pub struct Appearance {
     pub solid: bool,
 }
 
-pub struct Icon {
-    pub width: u32,
-    pub height: u32,
-    pub rgba: Vec<u8>,
-}
-
 /// Desktop services used on the UI thread.
 pub trait Platform {
     fn open_url(&self, url: &str);
@@ -23,7 +17,6 @@ pub trait Platform {
     fn appearance(&self) -> Appearance;
     fn set_dock_visible(&self, visible: bool);
     fn set_login_enabled(&self, enabled: bool);
-    fn icon(&self, name: &str, color: u32) -> Option<Icon>;
     fn compare_names(&self, left: &str, right: &str) -> Ordering;
 }
 

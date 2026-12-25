@@ -44,7 +44,7 @@ impl Dashboard {
         focus_first(&self.focus, window, cx);
     }
 
-    fn header(&self, p: Palette, cx: &Context<Self>) -> Div {
+    fn header(&self, p: Palette, scale: f32, cx: &Context<Self>) -> Div {
         let shell = cx.global::<Shell>();
         let category = match shell.frontend.settings().category {
             Category::Authored => "Authored by me",
@@ -60,7 +60,7 @@ impl Dashboard {
                 .ok();
             };
             let control = if let Some(symbol) = symbol {
-                icon_control(id, label.into(), symbol, tint, p, action)
+                icon_control(id, label.into(), symbol, tint, p, action, scale)
             } else {
                 control(id, label, p, action)
             };
@@ -376,7 +376,7 @@ impl Dashboard {
 }
 
 impl gpui::Render for Dashboard {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = platform::palette();
         let background = if p.solid {
             p.background
@@ -386,7 +386,7 @@ impl gpui::Render for Dashboard {
         let content = column()
             .gap_0()
             .flex_none()
-            .child(self.header(p, cx))
+            .child(self.header(p, window.scale_factor(), cx))
             .child(div().h(px(1.)).bg(p.border))
             .child(self.listing(p, cx))
             .when(cx.global::<Shell>().frontend.has_snapshot(), |content| {

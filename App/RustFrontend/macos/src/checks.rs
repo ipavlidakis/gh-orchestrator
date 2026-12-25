@@ -66,21 +66,21 @@ pub fn status_line(status: CheckStatus, text: String, p: Palette) -> Div {
     };
     row()
         .gap_1()
-        .children(icon(symbol, tint))
+        .child(icon(symbol, tint))
         .child(label(text, 11.5, tint))
 }
 
 pub fn incomplete(p: Palette) -> Div {
     row()
         .gap_1()
-        .children(icon("ellipsis.circle", p.secondary))
+        .child(icon("ellipsis.circle", p.secondary))
         .child(label("Check details are incomplete.", 12.5, p.secondary))
 }
 
 pub fn stale(p: Palette) -> Div {
     row()
         .gap_1()
-        .children(icon("clock.arrow.circlepath", p.warning))
+        .child(icon("clock.arrow.circlepath", p.warning))
         .child(label("Check details may be out of date.", 12.5, p.warning))
 }
 
