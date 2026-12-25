@@ -44,13 +44,11 @@ impl ListSelection {
     }
 
     /// Replace the data without replacing the list entity or its focus handle.
-    /// Keep a surviving selection by key, and clear it if the key disappears.
+    /// Preserve the scroll offset and keep a surviving selection by key.
+    /// Clear selection if its key disappears.
     pub fn replace_items(&mut self, items: Vec<ListItem>, cx: &mut Context<Self>) {
         self.selected = matching_index(&items, self.selected_item());
         self.items = items;
-        if let Some(index) = self.selected {
-            self.reveal(index);
-        }
         cx.notify();
     }
 
@@ -177,7 +175,9 @@ pub fn selectable_list(
                             removed
                         });
                         if let Some(item) = removed {
-                            on_remove(item, cx);
+                            let on_remove = on_remove.clone();
+                            // The owner may need to update this window through its handle.
+                            cx.defer(move |cx| on_remove(item, cx));
                         }
                     })
                     .aria_label(format!("Remove from {name}")),

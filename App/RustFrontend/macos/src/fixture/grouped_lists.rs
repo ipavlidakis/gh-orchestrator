@@ -84,7 +84,18 @@ impl Render for Gallery {
                             );
                         });
                     },
-                    |item, _| eprintln!("grouped lists removed {}", item.key),
+                    |item, cx| {
+                        let window = cx.global::<GalleryWindow>().0;
+                        match window
+                            .update(cx, |gallery, _, cx| gallery.repositories.read(cx).len())
+                        {
+                            Ok(count) => eprintln!(
+                                "grouped lists removed {} owner window count={count}",
+                                item.key
+                            ),
+                            Err(error) => eprintln!("grouped lists owner window failed: {error}"),
+                        }
+                    },
                     p,
                     cx,
                 ))
@@ -119,6 +130,14 @@ impl Render for Gallery {
             cx,
         )
     }
+}
+
+fn repository_items() -> impl Iterator<Item = ListItem> {
+    (1..=500).map(|index| ListItem {
+        key: format!("repository-{index:03}").into(),
+        label: format!("example/repository-{index:03}").into(),
+        symbol: None,
+    })
 }
 
 fn open(dark: bool, cx: &mut App) {
@@ -158,16 +177,7 @@ fn open(dark: bool, cx: &mut App) {
             list
         });
         let repositories = cx.new(|cx| {
-            let mut list = ListSelection::new(
-                (1..=500)
-                    .map(|index| ListItem {
-                        key: format!("repository-{index:03}").into(),
-                        label: format!("example/repository-{index:03}").into(),
-                        symbol: None,
-                    })
-                    .collect(),
-                cx,
-            );
+            let mut list = ListSelection::new(repository_items().collect(), cx);
             list.select(2, cx);
             list
         });
@@ -225,6 +235,18 @@ pub(super) fn command(line: &str, cx: &mut App) -> bool {
             }
         }
         "close" => window.remove_window(),
+        "refresh" | "filter-tail" | "filter-selected" => {
+            let view = view.downcast::<Gallery>().expect("gallery view");
+            view.read(cx).repositories.clone().update(cx, |list, cx| {
+                let items = repository_items().filter(|item| match command {
+                    "filter-tail" => item.key != "repository-500",
+                    "filter-selected" => item.key != "repository-003",
+                    _ => true,
+                });
+                list.replace_items(items.collect(), cx);
+            });
+        }
+        "scroll-far" => scroll_by(-2400., window, cx),
         "single" => {
             let view = view.downcast::<Gallery>().expect("gallery view");
             view.read(cx).repositories.clone().update(cx, |list, cx| {
@@ -245,13 +267,14 @@ pub(super) fn command(line: &str, cx: &mut App) -> bool {
             let view = view.downcast::<Gallery>().expect("gallery view");
             let gallery = view.read(cx);
             eprintln!(
-                "grouped lists sidebar={:?} selected={:?} count={} expanded={} auto-hide={} list-focus={}",
+                "grouped lists sidebar={:?} selected={:?} count={} expanded={} auto-hide={} list-focus={} selected-key={:?}",
                 gallery.sidebar.read(cx).selected(),
                 gallery.repositories.read(cx).selected(),
                 gallery.repositories.read(cx).len(),
                 gallery.expanded,
                 cx.should_auto_hide_scrollbars(),
                 gallery.repositories.read(cx).is_focused(window),
+                gallery.repositories.read(cx).selected_item().map(|item| &item.key),
             );
         }
         "scroll" => scroll(window, cx),
@@ -279,10 +302,14 @@ fn key(key: &'static str, window: &mut Window, cx: &mut App) {
 }
 
 fn scroll(window: &mut Window, cx: &mut App) {
+    scroll_by(-24., window, cx);
+}
+
+fn scroll_by(delta: f32, window: &mut Window, cx: &mut App) {
     window.dispatch_event(
         PlatformInput::Scroll(ScrollEvent {
             position: point(px(380.), px(270.)),
-            delta: ScrollDelta::Pixels(point(px(0.), px(-24.))),
+            delta: ScrollDelta::Pixels(point(px(0.), px(delta))),
             ..Default::default()
         }),
         cx,
