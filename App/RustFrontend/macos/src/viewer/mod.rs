@@ -56,12 +56,12 @@ pub(super) fn install(cx: &mut App) {
         read_actions,
         appearance: platform::appearance,
         compare_names: platform::compare_names,
-        status_line: crate::checks::status_line,
+        status_line: checks_feature_ui::status_line,
         check_row: |id, entry, palette| {
-            crate::checks::check_row(id, entry, palette, |url, cx| open_browser(url, cx))
+            checks_feature_ui::check_row(id, entry, palette, |url, cx| open_browser(url, cx))
         },
-        incomplete: crate::checks::incomplete,
-        stale: crate::checks::stale,
+        incomplete: checks_feature_ui::incomplete,
+        stale: checks_feature_ui::stale,
         failure: crate::failure::failure,
         native_host: pull_request_feature_macos::HOST,
     });

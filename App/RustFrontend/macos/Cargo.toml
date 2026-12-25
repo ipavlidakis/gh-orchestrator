@@ -29,3 +29,7 @@ uuid = { version = "1", features = ["serde", "v4"] }
 pull_request_feature_core = { path = "../../../Packages/Features/PullRequestFeature/PullRequestFeatureCore" }
 pull_request_feature_ui = { path = "../../../Packages/Features/PullRequestFeature/PullRequestFeatureUI" }
 pull_request_feature_macos = { path = "../../../Packages/Features/PullRequestFeature/PullRequestFeature-macOS" }
+dashboard_feature_ui = { path = "../../../Packages/Features/DashboardFeature/DashboardFeatureUI" }
+checks_feature_ui = { path = "../../../Packages/Features/ChecksFeature/ChecksFeatureUI" }
+account_feature_core = { path = "../../../Packages/Features/AccountFeature/AccountFeatureCore" }
+account_feature_ui = { path = "../../../Packages/Features/AccountFeature/AccountFeatureUI" }

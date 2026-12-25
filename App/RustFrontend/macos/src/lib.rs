@@ -1,8 +1,8 @@
 #![cfg(target_os = "macos")]
 #![forbid(unsafe_code)]
 
+mod account;
 mod backend;
-mod checks;
 mod clock;
 mod dashboard;
 mod failure;
@@ -28,7 +28,7 @@ use std::sync::Arc;
 const DASHBOARD_WIDTH: f32 = 440.;
 const DASHBOARD_LIMIT: f32 = 620.;
 
-gpui::actions!(gh_frontend, [Dismiss]);
+use dashboard_feature_ui::Dismiss;
 
 struct Shell {
     frontend: Frontend,

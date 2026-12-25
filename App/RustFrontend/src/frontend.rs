@@ -5,36 +5,16 @@ use crate::{
     dashboard::{
         Authority, BackendFailure, CheckDetails, CheckState, DashboardReference, DashboardRow,
         DashboardScope, DashboardSnapshot, DashboardStatus, FeedId, PullRequestAddress,
-        RepositorySection, RequestId, compare_numbered_names, sort_rows, sort_sections,
+        RepositorySection, RequestId,
     },
     settings::{
         OpenDestination, Repository, SETTINGS_PATH, Settings, SettingsChange, SettingsDocument,
     },
 };
-use std::collections::BTreeMap;
+use checks_feature_core::Checks;
+use dashboard_feature_core::DashboardState;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum BackendStatus {
-    Starting,
-    NotConfigured,
-    SignedOut,
-    Authorizing {
-        user_code: String,
-        verification_url: String,
-    },
-    Ready(Authority),
-    Reconnecting(Authority),
-    Failed(BackendFailure),
-}
-
-impl BackendStatus {
-    fn authority(&self) -> Option<Authority> {
-        match self {
-            Self::Ready(authority) | Self::Reconnecting(authority) => Some(*authority),
-            _ => None,
-        }
-    }
-}
+pub use account_feature_core::BackendStatus;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Effect {
@@ -121,14 +101,6 @@ struct Feed {
 }
 
 #[derive(Default)]
-struct Checks {
-    selected: Option<PullRequestAddress>,
-    target: Option<DashboardReference>,
-    pending: Option<RequestId>,
-    state: CheckState,
-}
-
-#[derive(Default)]
 struct SettingsWrite {
     pending: Option<RequestId>,
     dirty: bool,
@@ -142,9 +114,7 @@ pub struct Frontend {
     backend: BackendStatus,
     feed: Option<Feed>,
     refresh: Option<(RequestId, Option<u64>)>,
-    rows: Option<Vec<DashboardRow>>,
-    dashboard: DashboardStatus,
-    before_loading: DashboardStatus,
+    dashboard: DashboardState,
     dashboard_visible: bool,
     utility_windows_visible: usize,
     checks: Checks,
@@ -159,9 +129,7 @@ impl Frontend {
             backend: BackendStatus::Starting,
             feed: None,
             refresh: None,
-            rows: None,
-            dashboard: DashboardStatus::Idle,
-            before_loading: DashboardStatus::Idle,
+            dashboard: DashboardState::default(),
             dashboard_visible: false,
             utility_windows_visible: 0,
             checks: Checks::default(),
@@ -185,96 +153,47 @@ impl Frontend {
     }
 
     pub fn dashboard_status(&self) -> &DashboardStatus {
-        &self.dashboard
+        self.dashboard.status()
     }
 
     /// True for a usable snapshot, including an authoritative empty snapshot.
     pub fn has_snapshot(&self) -> bool {
-        self.rows.is_some()
+        self.dashboard.has_snapshot()
+    }
+
+    pub fn dashboard(&self) -> &DashboardState {
+        &self.dashboard
     }
 
     pub fn visible_rows(&self) -> Vec<&DashboardRow> {
-        self.visible_sections()
-            .into_iter()
-            .flat_map(|section| section.rows)
-            .collect()
+        self.dashboard.visible_rows(self.settings())
     }
 
     pub fn visible_sections(&self) -> Vec<RepositorySection<'_>> {
-        self.visible_sections_with(compare_numbered_names)
+        self.dashboard.visible_sections(self.settings())
     }
 
-    /// Projects the same filtered rows using the host's natural name ordering.
     pub fn visible_sections_with(
         &self,
         compare_names: impl Fn(&str, &str) -> std::cmp::Ordering + Copy,
     ) -> Vec<RepositorySection<'_>> {
-        let mut groups = BTreeMap::<String, RepositorySection<'_>>::new();
-        for row in self.filtered_rows() {
-            let repository = &row.address.repository;
-            groups
-                .entry(repository.id())
-                .or_insert_with(|| RepositorySection {
-                    repository,
-                    rows: Vec::new(),
-                })
-                .rows
-                .push(row);
-        }
-        let mut sections: Vec<_> = groups.into_values().collect();
-        for section in &mut sections {
-            sort_rows(
-                &mut section.rows,
-                self.settings().pull_request_sort,
-                compare_names,
-            );
-        }
-        sort_sections(
-            &mut sections,
-            self.settings().repository_sort,
-            compare_names,
-        );
-        sections
+        self.dashboard
+            .visible_sections_with(self.settings(), compare_names)
     }
 
     fn filtered_rows(&self) -> impl Iterator<Item = &DashboardRow> {
-        let focus = &self.settings().focus;
-        self.rows.iter().flatten().filter(move |row| {
-            focus
-                .as_ref()
-                .is_none_or(|id| row.address.repository.id() == *id)
-        })
+        self.dashboard.filtered_rows(self.settings())
     }
 
-    /// Includes the saved focus even before discovery yields matching rows.
     pub fn available_repositories(&self) -> Vec<Repository> {
-        let mut repositories = BTreeMap::new();
-        let candidates = self
-            .settings()
-            .repositories
-            .iter()
-            .cloned()
-            .chain(
-                self.rows
-                    .iter()
-                    .flatten()
-                    .map(|row| row.address.repository.clone()),
-            )
-            .chain(self.settings().focus.as_deref().and_then(Repository::parse));
-        for repository in candidates {
-            repositories.entry(repository.id()).or_insert(repository);
-        }
-        repositories.into_values().collect()
+        self.dashboard.available_repositories(self.settings())
     }
 
     pub fn expanded_checks(&self) -> Option<(&PullRequestAddress, &CheckState)> {
         if !self.dashboard_visible {
             return None;
         }
-        self.checks
-            .selected
-            .as_ref()
-            .map(|address| (address, &self.checks.state))
+        self.checks.expanded()
     }
 
     pub fn dock_visible(&self) -> bool {
@@ -295,7 +214,7 @@ impl Frontend {
             Event::DashboardEnded { scope, failure } => {
                 if self.feed.as_ref().is_some_and(|feed| feed.scope == scope) {
                     self.stop_feed(&mut effects);
-                    self.dashboard = DashboardStatus::Failed(failure);
+                    self.dashboard.set_status(DashboardStatus::Failed(failure));
                 }
             }
             Event::Refresh => self.refresh(&mut effects),
@@ -308,9 +227,9 @@ impl Frontend {
                     if let Err(failure) = result
                         && failure != BackendFailure::Cancelled
                         && (sequence == current_sequence
-                            || self.dashboard == DashboardStatus::Loading)
+                            || *self.dashboard.status() == DashboardStatus::Loading)
                     {
-                        self.dashboard = DashboardStatus::Failed(failure);
+                        self.dashboard.set_status(DashboardStatus::Failed(failure));
                     }
                 }
             }
@@ -329,27 +248,12 @@ impl Frontend {
             Event::ToggleChecks(address) => {
                 if self.dashboard_visible && self.filtered_rows().any(|row| row.address == address)
                 {
-                    self.checks.selected =
-                        (self.checks.selected.as_ref() != Some(&address)).then_some(address);
+                    self.checks.toggle(address);
                     self.reconcile_checks(&mut effects);
                 }
             }
             Event::ChecksFinished { id, result } => {
-                if self.checks.pending == Some(id) {
-                    self.checks.pending = None;
-                    if result == Err(BackendFailure::StaleReference) {
-                        self.checks.state = CheckState::Stale {
-                            last_good: None,
-                            error: BackendFailure::StaleReference,
-                        };
-                    } else if result == Err(BackendFailure::Cancelled) {
-                        // Allow an explicit collapse/reopen or a changed revision to retry.
-                        self.checks.state = CheckState::Unavailable;
-                    } else {
-                        self.checks.state =
-                            result.map_or_else(CheckState::Failed, CheckState::Ready);
-                    }
-                }
+                self.checks.finish(id, result);
             }
             Event::OpenSettings => {
                 if self.dashboard_visible {
@@ -406,8 +310,7 @@ impl Frontend {
         }
         if self.backend.authority() != status.authority() {
             self.stop_feed(effects);
-            self.rows = None;
-            self.dashboard = DashboardStatus::Idle;
+            self.dashboard.clear();
             self.checks = Checks::default();
         }
         self.backend = status;
@@ -430,7 +333,7 @@ impl Frontend {
             scope,
             last_sequence: None,
         });
-        self.begin_loading();
+        self.dashboard.begin_loading();
         effects.push(Effect::WatchDashboard {
             scope,
             search_limit: self.settings().query_limits.search,
@@ -439,19 +342,14 @@ impl Frontend {
     }
 
     fn stop_feed(&mut self, effects: &mut Vec<Effect>) {
-        self.cancel_checks(effects);
+        effects.extend(self.checks.unavailable().map(Effect::Cancel));
         if let Some((id, _)) = self.refresh.take() {
             effects.push(Effect::Cancel(id));
         }
         if let Some(feed) = self.feed.take() {
             effects.push(Effect::StopDashboard(feed.scope));
         }
-        // Display rows can outlive a subscription, but its targets cannot.
-        for row in self.rows.iter_mut().flatten() {
-            row.reference = None;
-        }
-        self.checks.target = None;
-        self.checks.state = CheckState::Unavailable;
+        self.dashboard.retire_references();
     }
 
     fn refresh(&mut self, effects: &mut Vec<Effect>) {
@@ -485,101 +383,65 @@ impl Frontend {
             return;
         }
         feed.last_sequence = Some(sequence);
-        self.dashboard = match snapshot {
+        let status = match snapshot {
             DashboardSnapshot::Loading { last_good } => {
-                self.seed_last_good(last_good);
-                self.begin_loading();
+                self.dashboard.seed_last_good(last_good);
+                self.dashboard.begin_loading();
                 DashboardStatus::Loading
             }
             DashboardSnapshot::Stale { last_good, failure } => {
-                self.seed_last_good(last_good);
+                self.dashboard.seed_last_good(last_good);
                 if failure == BackendFailure::Cancelled {
-                    if self.dashboard == DashboardStatus::Loading {
-                        self.before_loading.clone()
-                    } else {
-                        self.dashboard.clone()
-                    }
+                    self.dashboard.status_after_cancel()
                 } else {
-                    if self.checks.selected.is_some() {
-                        self.cancel_checks(effects);
-                        self.checks.target = None;
-                        let last_good = match std::mem::take(&mut self.checks.state) {
-                            CheckState::Ready(details) => Some(details),
-                            CheckState::Stale { last_good, .. } => last_good,
-                            _ => None,
-                        };
-                        self.checks.state = CheckState::Stale {
-                            last_good,
-                            error: failure.clone(),
-                        };
+                    if self.checks.selected().is_some() {
+                        effects.extend(self.checks.stale(failure.clone()).map(Effect::Cancel));
                     }
                     DashboardStatus::Failed(failure)
                 }
             }
             DashboardSnapshot::Ready { rows, warnings } => {
-                self.rows = Some(rows);
+                self.dashboard.set_rows(rows);
                 self.reconcile_checks(effects);
                 DashboardStatus::Fresh { warnings }
             }
         };
-    }
-
-    fn begin_loading(&mut self) {
-        if self.dashboard != DashboardStatus::Loading {
-            self.before_loading = std::mem::replace(&mut self.dashboard, DashboardStatus::Loading);
-        }
-    }
-
-    fn seed_last_good(&mut self, rows: Vec<DashboardRow>) {
-        if self.rows.is_none() && !rows.is_empty() {
-            self.rows = Some(rows);
-        }
-    }
-
-    fn cancel_checks(&mut self, effects: &mut Vec<Effect>) {
-        if let Some(id) = self.checks.pending.take() {
-            effects.push(Effect::Cancel(id));
-        }
+        self.dashboard.set_status(status);
     }
 
     fn reconcile_checks(&mut self, effects: &mut Vec<Effect>) {
         let row = self
             .checks
-            .selected
-            .as_ref()
+            .selected()
             .and_then(|address| self.filtered_rows().find(|row| row.address == *address));
         let Some(row) = row else {
-            self.cancel_checks(effects);
+            effects.extend(self.checks.invalidate().map(Effect::Cancel));
             self.checks = Checks::default();
             return;
         };
         let reference = row.reference;
-        if reference != self.checks.target
-            || (!self.dashboard_visible && self.checks.pending.is_some())
-        {
-            self.cancel_checks(effects);
-            self.checks.target = None;
-            self.checks.state = CheckState::Unavailable;
-        }
+        effects.extend(
+            self.checks
+                .reconcile(reference, self.dashboard_visible)
+                .map(Effect::Cancel),
+        );
         if !self.dashboard_visible {
             return;
         }
         let Some(reference) = reference else {
-            self.checks.state = CheckState::Unavailable;
+            effects.extend(self.checks.unavailable().map(Effect::Cancel));
             return;
         };
-        if self.checks.target == Some(reference) {
+        if !self.checks.needs_read(reference) {
             return;
         }
         let (Some(feed), BackendStatus::Ready(_)) = (&self.feed, &self.backend) else {
-            self.checks.state = CheckState::Unavailable;
+            effects.extend(self.checks.unavailable().map(Effect::Cancel));
             return;
         };
         let scope = feed.scope;
         let id = RequestId(self.next_id());
-        self.checks.target = Some(reference);
-        self.checks.pending = Some(id);
-        self.checks.state = CheckState::Loading;
+        self.checks.begin(reference, id);
         effects.push(Effect::ReadChecks {
             id,
             scope,
@@ -604,16 +466,14 @@ impl Frontend {
         if feed_changed {
             self.stop_feed(effects);
             if category_changed {
-                self.rows = None;
+                self.dashboard.clear();
                 self.checks = Checks::default();
-                self.dashboard = DashboardStatus::Idle;
             }
             if let BackendStatus::Ready(authority) = self.backend {
                 self.start_feed(authority, effects);
             }
         } else if check_limit_changed {
-            self.cancel_checks(effects);
-            self.checks.target = None;
+            effects.extend(self.checks.invalidate().map(Effect::Cancel));
         }
         self.reconcile_checks(effects);
         self.update_dock(dock_visible, effects);

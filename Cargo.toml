@@ -16,6 +16,12 @@ members = [
     "Packages/Cores/Platform",
     "Packages/Cores/Platform-macOS",
     "Packages/SharedUI/DesignSystemUI",
+    "Packages/Features/DashboardFeature/DashboardFeatureCore",
+    "Packages/Features/DashboardFeature/DashboardFeatureUI",
+    "Packages/Features/ChecksFeature/ChecksFeatureCore",
+    "Packages/Features/ChecksFeature/ChecksFeatureUI",
+    "Packages/Features/AccountFeature/AccountFeatureCore",
+    "Packages/Features/AccountFeature/AccountFeatureUI",
 ]
 default-members = [
     "Packages/Features/PullRequestFeature/PullRequestFeatureCore",

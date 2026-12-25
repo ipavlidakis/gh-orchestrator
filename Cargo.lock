@@ -51,6 +51,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "account_feature_core"
+version = "0.1.0"
+dependencies = [
+ "gh_models",
+]
+
+[[package]]
+name = "account_feature_ui"
+version = "0.1.0"
+dependencies = [
+ "account_feature_core",
+ "gh_design_system",
+ "gh_models",
+ "gpui",
+]
+
+[[package]]
 name = "addr2line"
 version = "0.27.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -669,6 +686,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "checks_feature_core"
+version = "0.1.0"
+dependencies = [
+ "gh_models",
+]
+
+[[package]]
+name = "checks_feature_ui"
+version = "0.1.0"
+dependencies = [
+ "checks_feature_core",
+ "gh_design_system",
+ "gh_models",
+ "gpui",
+]
+
+[[package]]
 name = "ciborium"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1014,6 +1048,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "46e5308b8efe0682b61acf9a49226e64aadfad52dfe9d6e21566550b0bc3ae13"
 dependencies = [
  "cmov",
+]
+
+[[package]]
+name = "dashboard_feature_core"
+version = "0.1.0"
+dependencies = [
+ "gh_models",
+ "gh_settings",
+]
+
+[[package]]
+name = "dashboard_feature_ui"
+version = "0.1.0"
+dependencies = [
+ "account_feature_core",
+ "account_feature_ui",
+ "checks_feature_ui",
+ "dashboard_feature_core",
+ "gh_design_system",
+ "gh_models",
+ "gh_settings",
+ "gpui",
 ]
 
 [[package]]
@@ -1638,6 +1694,10 @@ dependencies = [
 name = "gh_macos_frontend"
 version = "0.1.0"
 dependencies = [
+ "account_feature_core",
+ "account_feature_ui",
+ "checks_feature_ui",
+ "dashboard_feature_ui",
  "gh_backend",
  "gh_backend_macos",
  "gh_design_system",
@@ -1687,6 +1747,9 @@ dependencies = [
 name = "gh_rust_frontend"
 version = "0.1.0"
 dependencies = [
+ "account_feature_core",
+ "checks_feature_core",
+ "dashboard_feature_core",
  "gh_models",
  "gh_presentation",
  "gh_settings",
