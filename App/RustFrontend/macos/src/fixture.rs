@@ -1,3 +1,5 @@
+mod grouped_lists;
+
 use crate::{Shell, backend, clock::now_ms, dispatch, platform};
 use gh_platform_macos::fixture as native;
 use gh_rust_frontend::checks::CheckStatus;
@@ -53,7 +55,10 @@ pub(super) fn commands(cx: &App, mut handle: impl FnMut(&str, &mut App) + 'stati
 }
 
 fn drive(command: &str, cx: &mut App) {
-    if cx.global::<Shell>().synthetic && crate::viewer::fixture::command(command.trim_end(), cx) {
+    if cx.global::<Shell>().synthetic
+        && (grouped_lists::command(command.trim_end(), cx)
+            || crate::viewer::fixture::command(command.trim_end(), cx))
+    {
         return;
     }
     let fields = command.split_whitespace().collect::<Vec<_>>();
