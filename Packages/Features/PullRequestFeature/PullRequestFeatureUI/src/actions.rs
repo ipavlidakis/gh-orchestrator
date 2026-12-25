@@ -5,9 +5,8 @@ use crate::{
 };
 use gh_design_system::{Palette, column, control, icon, label, row as controls, typography};
 use gh_models::{checks::CheckEntry, dashboard::BackendFailure};
-use gh_presentation::Section;
 use gpui::{App, Div, FontWeight, Role, prelude::*};
-use pull_request_feature_core::actions::{Request, Selection, check_status, current};
+use pull_request_feature_core::actions::{Request, check_status, complete_details, toggle_details};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -145,21 +144,11 @@ fn toggle(window: u64, mut request: Request, cx: &mut App) {
     };
     let started = view
         .update(cx, |viewer, _, cx| {
-            let state = &mut viewer.state;
-            if state.section != Section::Checks || !current(state, &request) {
-                return false;
+            let (changed, started) = toggle_details(&mut viewer.state, &request);
+            if changed {
+                cx.notify();
             }
-            let closing = state
-                .checks
-                .details
-                .as_ref()
-                .is_some_and(|selected| selected.request.same_occurrence(&request));
-            state.checks.details = (!closing).then(|| Selection {
-                request: request.clone(),
-                result: None,
-            });
-            cx.notify();
-            !closing
+            started
         })
         .unwrap_or(false);
     if started {
@@ -177,17 +166,7 @@ pub fn complete(
         return;
     };
     let _ = view.update(cx, |viewer, _, cx| {
-        let state = &mut viewer.state;
-        if state.section != Section::Checks || !current(state, request) {
-            return;
-        }
-        if let Some(selected) = state
-            .checks
-            .details
-            .as_mut()
-            .filter(|selected| selected.request.token == request.token)
-        {
-            selected.result = Some(result.and_then(|payload| request.decode(payload)));
+        if complete_details(&mut viewer.state, request, result) {
             cx.notify();
         }
     });

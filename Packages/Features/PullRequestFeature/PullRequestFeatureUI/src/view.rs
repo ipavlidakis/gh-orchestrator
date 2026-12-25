@@ -32,6 +32,8 @@ pub struct Viewer {
     files_sent: Option<FilesSent>,
     pub sidebar: Sidebar,
     sidebar_scroll: ScrollHandle,
+    inspector_scroll: ScrollHandle,
+    inspector_all_checks: bool,
     reveal_file: bool,
     reviews_expanded: bool,
     threads_expanded: bool,
@@ -72,6 +74,8 @@ impl Viewer {
             files_sent: None,
             sidebar: Sidebar::default(),
             sidebar_scroll: ScrollHandle::new(),
+            inspector_scroll: ScrollHandle::new(),
+            inspector_all_checks: false,
             reveal_file: false,
             reviews_expanded: true,
             threads_expanded: true,
@@ -218,13 +222,18 @@ impl gpui::Render for Viewer {
             .child(self.status(p));
         match self.state.section {
             Section::Conversation => {
-                let mut split = div().flex().flex_1().min_h_0().child(self.doc_panel(p));
+                let document = gh_design_system::column()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .gap_0()
+                    .child(self.doc_panel(p))
+                    .child(self.conversation_controls(p));
+                let mut split = div().flex().flex_1().min_h_0().child(document);
                 if self.show_sidebar {
-                    split = split.child(self.conversation_sidebar(p));
+                    split = split.child(self.conversation_sidebar(p, cx));
                 }
-                body = body
-                    .child(split)
-                    .child(div().bg(p.content).child(self.conversation_controls(p)));
+                body = body.child(split);
             }
             Section::Checks => {
                 (self.host.layout)(window, self.id, -1, Default::default());

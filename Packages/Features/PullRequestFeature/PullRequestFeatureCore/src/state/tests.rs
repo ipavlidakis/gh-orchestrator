@@ -41,17 +41,30 @@ fn conversation_open_and_refresh_never_request_a_catalog_or_patch() {
             .iter()
             .map(|read| &read.resource)
             .collect::<Vec<_>>(),
-        [&Resource::Summary, &Resource::Activity, &Resource::Threads]
+        [
+            &Resource::Summary,
+            &Resource::Checks,
+            &Resource::Activity,
+            &Resource::Threads
+        ]
     );
     run(requests, &mut state);
+    let first = state.checks.rows.rows.len();
+    assert!(first > 0);
     state.refresh();
+    assert_eq!(state.checks.rows.rows.len(), first);
     assert_eq!(
         state
             .drain()
             .iter()
             .map(|read| &read.resource)
             .collect::<Vec<_>>(),
-        [&Resource::Summary, &Resource::Activity, &Resource::Threads]
+        [
+            &Resource::Summary,
+            &Resource::Checks,
+            &Resource::Activity,
+            &Resource::Threads
+        ]
     );
 }
 
@@ -287,4 +300,49 @@ fn a_reply_receipt_retires_older_reads_and_keeps_reply_paging_usable() {
             .collect::<Vec<_>>(),
         ["thread-root", "thread-reply", "confirmed-reply"]
     );
+}
+
+#[test]
+fn conversation_checks_fail_and_recover_with_only_explicit_retries() {
+    let mut state = open("");
+    for read in state.drain() {
+        if read.resource == Resource::Checks {
+            state.complete(read, Err(BackendFailure::Unavailable));
+        } else {
+            run(vec![read], &mut state);
+        }
+    }
+    assert!(state.errors.contains_key(&Resource::Checks));
+    state.select_section(Section::Checks);
+    state.select_section(Section::Conversation);
+    assert!(state.drain().is_empty());
+
+    state.refresh_checks();
+    let first = find(&mut state, &Resource::Checks);
+    run(vec![first], &mut state);
+    let initial_count = state.checks.rows.rows.len();
+    assert!(initial_count > 0);
+    assert!(state.drain().is_empty());
+
+    state.next(Resource::Checks);
+    let page = find(&mut state, &Resource::Checks);
+    assert_eq!(page.after.as_deref(), Some("checks-2"));
+    state.complete(page, Err(BackendFailure::Unavailable));
+    assert_eq!(state.checks.rows.rows.len(), initial_count);
+    assert!(state.errors.contains_key(&Resource::Checks));
+    assert!(state.drain().is_empty());
+
+    state.refresh_checks();
+    let refresh = find(&mut state, &Resource::Checks);
+    assert!(refresh.after.is_none());
+    state.complete(refresh, Err(BackendFailure::Unavailable));
+    assert_eq!(state.checks.rows.rows.len(), initial_count);
+    assert!(state.drain().is_empty());
+
+    state.refresh_checks();
+    let retry = find(&mut state, &Resource::Checks);
+    run(vec![retry], &mut state);
+    assert!(!state.errors.contains_key(&Resource::Checks));
+    assert_eq!(state.checks.rows.rows.len(), initial_count);
+    assert!(state.drain().is_empty());
 }

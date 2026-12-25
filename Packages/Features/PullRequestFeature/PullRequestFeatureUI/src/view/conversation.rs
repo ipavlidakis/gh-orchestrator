@@ -1,98 +1,196 @@
 use super::*;
+use gh_design_system::{
+    ButtonStyle, Sidebar as SidebarSurface, button, form_group, icon, label, row_control,
+    typography,
+};
 
 impl Viewer {
-    pub(super) fn conversation_sidebar(&self, p: Palette) -> impl IntoElement {
-        let id = self.id;
-        let mut content = gh_design_system::column().p_4();
+    pub(super) fn conversation_sidebar(&self, p: Palette, cx: &App) -> impl IntoElement {
+        let mut content = gh_design_system::column().p_3().gap_3();
         if let Some(summary) = &self.state.summary {
-            content = content
-                .child(gh_design_system::label(
-                    "Changes",
-                    gh_design_system::typography::SECTION_TITLE,
-                    p.secondary,
+            let changes = gh_design_system::row()
+                .px_3()
+                .py_2()
+                .gap_2()
+                .children(summary.changed_files.map(|count| {
+                    label(format!("{count} files"), typography::BODY, p.foreground).flex_1()
+                }))
+                .child(label(
+                    format!("+{}", summary.additions),
+                    typography::METADATA,
+                    p.success,
                 ))
-                .child(
-                    gh_design_system::row()
-                        .child(gh_design_system::label(
-                            format!("+{}", summary.additions),
-                            gh_design_system::typography::TOOLBAR_TITLE,
-                            p.success,
-                        ))
-                        .child(gh_design_system::label(
-                            format!("−{}", summary.deletions),
-                            gh_design_system::typography::TOOLBAR_TITLE,
-                            p.danger,
-                        ))
-                        .children(summary.changed_files.map(|count| {
-                            gh_design_system::label(
-                                format!("{count} files"),
-                                gh_design_system::typography::TOOLBAR_TITLE,
-                                p.foreground,
-                            )
-                        })),
-                );
-        }
-        content = content
-            .child(self.reviews_inspector(p))
-            .child(self.threads_inspector(p))
-            .child(gh_design_system::label(
-                "Checks",
-                gh_design_system::typography::SECTION_TITLE,
-                p.secondary,
-            ))
-            .child(gh_design_system::control(
-                "viewer-show-checks",
-                "View checks",
-                p,
-                move |cx| update(id, cx, |view| view.state.select_section(Section::Checks)),
-            ));
-        if let Some(summary) = &self.state.summary {
-            content = content.child(gh_design_system::label(
-                "Merge status",
-                gh_design_system::typography::SECTION_TITLE,
-                p.secondary,
-            ));
-            content = content.child(gh_design_system::label(
-                match summary.mergeable.as_str() {
-                    "CONFLICTING" => "Merge conflicts",
-                    "MERGEABLE" => "No merge conflicts",
-                    _ => "Checking merge status",
-                },
-                gh_design_system::typography::TOOLBAR_TITLE,
-                p.foreground,
-            ));
-            if summary.mergeable == "CONFLICTING" {
-                let url = format!(
-                    "{}/conflicts",
-                    self.state.link.canonical_url(Section::Conversation)
-                );
-                content = content.child(gh_design_system::control(
-                    "viewer-conflicts",
-                    "Resolve conflicts on GitHub",
-                    p,
-                    move |cx| open_browser(&url, cx),
+                .child(label(
+                    format!("−{}", summary.deletions),
+                    typography::METADATA,
+                    p.danger,
                 ));
-            }
+            content = content.child(form_group("Changes", [changes], None, p));
         }
-        gh_design_system::Sidebar::surface(p, 320.)
+        SidebarSurface::surface(p, 320.)
             .id("viewer-inspector")
             .border_l_1()
             .border_color(p.border)
             .overflow_y_scroll()
-            .child(content)
+            .track_scroll(&self.inspector_scroll)
+            .child(
+                content
+                    .child(self.reviews_inspector(p))
+                    .child(self.threads_inspector(p))
+                    .child(self.checks_inspector(p, cx))
+                    .children(self.merge_inspector(p)),
+            )
+    }
+
+    fn checks_inspector(&self, p: Palette, cx: &App) -> Div {
+        let id = self.id;
+        let checks = &self.state.checks.rows;
+        let shown = if self.inspector_all_checks {
+            checks.rows.len()
+        } else {
+            4
+        };
+        let rows = checks
+            .rows
+            .iter()
+            .take(shown)
+            .enumerate()
+            .map(|(index, check)| {
+                crate::actions::row(&self.state, check, index, id, p, commands(cx).failure)
+            });
+        let mut controls = gh_design_system::row().flex_wrap().gap_1().p_2();
+        if checks.rows.len() > 4 {
+            let title = if self.inspector_all_checks {
+                "Show less"
+            } else {
+                "Show more"
+            };
+            controls = controls.child(button(
+                "viewer-inspector-check-disclosure",
+                title,
+                ButtonStyle::Small,
+                true,
+                p,
+                move |_, cx| {
+                    cx.defer(move |cx| {
+                        update(id, cx, |view| {
+                            view.inspector_all_checks = !view.inspector_all_checks;
+                        })
+                    })
+                },
+            ));
+        }
+        if checks.paging.next.is_some() {
+            controls = controls.child(button(
+                "viewer-inspector-next-checks",
+                "Load more checks",
+                ButtonStyle::Small,
+                true,
+                p,
+                move |_, cx| {
+                    cx.defer(move |cx| {
+                        update(id, cx, |view| {
+                            view.inspector_all_checks = true;
+                            view.state.next(Resource::Checks);
+                        })
+                    })
+                },
+            ));
+        }
+        controls = controls.child(button(
+            "viewer-show-checks",
+            "View checks",
+            ButtonStyle::Small,
+            true,
+            p,
+            move |_, cx| {
+                cx.defer(move |cx| {
+                    update(id, cx, |view| view.state.select_section(Section::Checks))
+                })
+            },
+        ));
+        form_group(
+            "Checks",
+            self.checks_status(p)
+                .into_iter()
+                .chain(rows)
+                .chain([controls]),
+            None,
+            p,
+        )
+    }
+
+    fn merge_inspector(&self, p: Palette) -> Option<Div> {
+        let summary = self.state.summary.as_ref()?;
+        let (symbol, text, tint) = match (summary.state.as_str(), summary.mergeable.as_str()) {
+            ("MERGED", _) => ("arrow.triangle.merge", "Merged", p.success),
+            ("CLOSED", _) => ("xmark.circle", "Closed", p.secondary),
+            (_, "CONFLICTING") => ("exclamationmark.triangle", "Merge conflicts", p.danger),
+            (_, "MERGEABLE") => ("checkmark.circle", "No merge conflicts", p.success),
+            _ => ("clock", "Checking merge status", p.secondary),
+        };
+        let conflicting = summary.state == "OPEN" && summary.mergeable == "CONFLICTING";
+        let mut status = gh_design_system::column().px_3().py_2().gap_2().child(
+            gh_design_system::row()
+                .gap_2()
+                .child(icon(symbol, tint))
+                .child(
+                    label(
+                        text,
+                        typography::BODY,
+                        if conflicting { tint } else { p.foreground },
+                    )
+                    .when(conflicting, |text| {
+                        text.font_weight(gpui::FontWeight::SEMIBOLD)
+                    }),
+                ),
+        );
+        if conflicting {
+            let url = format!(
+                "{}/conflicts",
+                self.state.link.canonical_url(Section::Conversation)
+            );
+            status = status
+                .child(label(
+                    format!("Use GitHub's web editor or the command line to resolve conflicts with {} before continuing.", summary.base_ref_name),
+                    typography::METADATA,
+                    p.secondary,
+                ))
+                .child(gh_design_system::row().child(button(
+                    "viewer-conflicts", "Resolve conflicts", ButtonStyle::Regular, true, p,
+                    move |_, cx| open_browser(&url, cx),
+                )));
+        }
+        Some(form_group("Merge status", [status], None, p))
     }
 
     fn reviews_inspector(&self, p: Palette) -> Div {
         let id = self.id;
-        let mut group = gh_design_system::column().gap_1().child(
-            gh_design_system::control("viewer-inspector-reviews", "Reviews", p, move |cx| {
-                update(id, cx, |view| {
-                    view.reviews_expanded = !view.reviews_expanded
-                });
-            })
-            .justify_start()
-            .aria_expanded(self.reviews_expanded),
-        );
+        let mut group = gh_design_system::column()
+            .gap_1()
+            .rounded(px(10.))
+            .border_1()
+            .border_color(p.border)
+            .bg(p.card)
+            .p_2()
+            .child(
+                row_control("viewer-inspector-reviews", "Reviews", p, move |cx| {
+                    update(id, cx, |view| {
+                        view.reviews_expanded = !view.reviews_expanded
+                    });
+                })
+                .aria_expanded(self.reviews_expanded)
+                .gap_2()
+                .child(icon(
+                    if self.reviews_expanded {
+                        "chevron.down"
+                    } else {
+                        "chevron.right"
+                    },
+                    p.secondary,
+                ))
+                .child(label("Reviews", typography::SECTION_TITLE, p.foreground)),
+            );
         if !self.reviews_expanded {
             return group;
         }
@@ -106,7 +204,7 @@ impl Viewer {
             };
             group = group.child(gh_design_system::label(
                 text,
-                gh_design_system::typography::METADATA,
+                typography::METADATA,
                 p.secondary,
             ));
         }
@@ -135,14 +233,14 @@ impl Viewer {
                         .child(
                             gh_design_system::label(
                                 login.clone(),
-                                gh_design_system::typography::TOOLBAR_TITLE,
+                                typography::TOOLBAR_TITLE,
                                 p.foreground,
                             )
                             .truncate(),
                         )
                         .child(gh_design_system::label(
                             "Requested",
-                            gh_design_system::typography::METADATA,
+                            typography::METADATA,
                             p.secondary,
                         )),
                 );
@@ -160,7 +258,7 @@ impl Viewer {
         if reviews.is_empty() && requests.is_none_or(|page| page.nodes.is_empty()) {
             group = group.child(gh_design_system::label(
                 "No loaded reviews",
-                gh_design_system::typography::METADATA,
+                typography::METADATA,
                 p.secondary,
             ));
         }
@@ -177,7 +275,7 @@ impl Viewer {
             };
             let target = review.id.clone();
             group = group.child(
-                gh_design_system::control(
+                row_control(
                     gpui::SharedString::from(format!("viewer-inspector-review:{target}")),
                     author.to_owned(),
                     p,
@@ -186,11 +284,12 @@ impl Viewer {
                 .justify_between()
                 .gap_1()
                 .aria_label(format!("Go to {author}'s review. {status}"))
-                .child(gh_design_system::label(
-                    status,
-                    gh_design_system::typography::CAPTION,
-                    color,
-                )),
+                .child(
+                    label(author.to_owned(), typography::BODY, p.foreground)
+                        .min_w_0()
+                        .truncate(),
+                )
+                .child(label(status, typography::CAPTION, color).flex_none()),
             );
         }
         group
@@ -198,22 +297,38 @@ impl Viewer {
 
     fn threads_inspector(&self, p: Palette) -> Div {
         let id = self.id;
-        let mut group = gh_design_system::column().gap_1().child(
-            gh_design_system::control("viewer-inspector-threads", "Threads", p, move |cx| {
-                update(id, cx, |view| {
-                    view.threads_expanded = !view.threads_expanded
-                });
-            })
-            .justify_start()
-            .aria_expanded(self.threads_expanded),
-        );
+        let mut group = gh_design_system::column()
+            .gap_1()
+            .rounded(px(10.))
+            .border_1()
+            .border_color(p.border)
+            .bg(p.card)
+            .p_2()
+            .child(
+                row_control("viewer-inspector-threads", "Threads", p, move |cx| {
+                    update(id, cx, |view| {
+                        view.threads_expanded = !view.threads_expanded
+                    });
+                })
+                .aria_expanded(self.threads_expanded)
+                .gap_2()
+                .child(icon(
+                    if self.threads_expanded {
+                        "chevron.down"
+                    } else {
+                        "chevron.right"
+                    },
+                    p.secondary,
+                ))
+                .child(label("Threads", typography::SECTION_TITLE, p.foreground)),
+            );
         if !self.threads_expanded {
             return group;
         }
         if self.state.threads.rows.is_empty() {
             return group.child(gh_design_system::label(
                 "No loaded review threads",
-                gh_design_system::typography::METADATA,
+                typography::METADATA,
                 p.secondary,
             ));
         }
@@ -242,9 +357,9 @@ impl Viewer {
             let title = (self.host.thread_title)(title);
             let target = comment.id.clone();
             group = group.child(
-                gh_design_system::control(
+                row_control(
                     gpui::SharedString::from(format!("viewer-inspector-thread:{}", thread.id)),
-                    title,
+                    title.clone(),
                     p,
                     move |cx| focus_conversation(id, &target, cx),
                 )
@@ -258,9 +373,14 @@ impl Viewer {
                     thread.path
                 ))
                 .child(
+                    label(title, typography::BODY, p.foreground)
+                        .w_full()
+                        .truncate(),
+                )
+                .child(
                     gh_design_system::label(
                         format!("{status} · {}", thread.path),
-                        gh_design_system::typography::CAPTION,
+                        typography::CAPTION,
                         p.secondary,
                     )
                     .truncate(),
@@ -276,6 +396,11 @@ impl Viewer {
         let mut controls = gh_design_system::row()
             .px_4()
             .py_2()
+            .flex_none()
+            .flex_wrap()
+            .border_t_1()
+            .border_color(p.border)
+            .bg(p.content)
             .child(gh_design_system::control(
                 "viewer-comment-browser",
                 "New comment on GitHub",

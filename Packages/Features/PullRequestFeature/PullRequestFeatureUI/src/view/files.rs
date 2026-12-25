@@ -1,60 +1,50 @@
 use super::*;
+use gh_design_system::{
+    Sidebar as SidebarSurface, icon, label, row_control, sidebar_row, typography,
+};
 
 impl Viewer {
     pub(super) fn file_tree(&mut self, p: Palette) -> impl IntoElement {
         let layout = self.host.layout_file_footer;
         let id = self.id;
-        let mut sidebar = gh_design_system::column()
-            .p_3()
-            .gap_1()
-            .child(gh_design_system::label(
+        let heading = gh_design_system::row()
+            .px_4()
+            .h(px(34.))
+            .flex_none()
+            .child(label(
                 format!(
                     "{} of {} files · {} viewed",
                     self.sidebar.paths.len(),
                     self.state.changed_files,
                     self.sidebar.viewed
                 ),
-                gh_design_system::typography::TOOLBAR_TITLE,
+                typography::METADATA,
                 p.secondary,
             ));
+        let reveal_file = std::mem::take(&mut self.reveal_file);
         let visible = self
             .sidebar
             .visible_file
             .as_deref()
             .or_else(|| self.state.selected.as_ref().map(|file| file.path.as_str()));
         let mut rows = Vec::new();
-        let mut visible_index = None;
-        self.tree_rows(
-            &mut rows,
-            &self.sidebar.tree,
-            0,
-            p,
-            visible,
-            &mut visible_index,
-        );
-        sidebar = sidebar.children(rows);
-        if std::mem::take(&mut self.reveal_file)
-            && let Some(index) = visible_index
+        self.tree_rows(&mut rows, &self.sidebar.tree, 0, p, visible);
+        if reveal_file
+            && let Some(index) = rows
+                .iter()
+                .position(|(path, _)| path.is_some() && *path == visible)
         {
-            self.sidebar_scroll.scroll_to_item(index + 1);
+            self.sidebar_scroll.scroll_to_item(index);
         }
+        let mut sidebar = gh_design_system::column()
+            .px_2()
+            .gap_0()
+            .children(rows.into_iter().map(|(_, row)| row));
         if self.sidebar.paths.is_empty() && !self.state.files.rows.is_empty() {
-            sidebar = sidebar.child(gh_design_system::label(
+            sidebar = sidebar.child(label(
                 "No matching files",
-                gh_design_system::typography::METADATA,
+                typography::METADATA,
                 p.secondary,
-            ));
-        }
-        if let Some(selection) = &self.state.selected {
-            let url = (self.host.digest)(&selection.path).map_or_else(
-                || self.state.link.canonical_url(Section::Files),
-                |digest| self.state.link.github_file_url(&digest),
-            );
-            sidebar = sidebar.child(gh_design_system::control(
-                "viewer-viewed-browser",
-                "Manage viewed on GitHub",
-                p,
-                move |cx| open_browser(&url, cx),
             ));
         }
         if self.state.files.paging.next.is_some() {
@@ -76,9 +66,10 @@ impl Viewer {
             ));
         }
         let controls = serde_json::to_value(self.sidebar.controls()).unwrap_or_default();
-        gh_design_system::Sidebar::surface(p, 260.)
+        SidebarSurface::surface(p, 260.)
             .border_r_1()
             .border_color(p.border)
+            .child(heading)
             .child(
                 sidebar
                     .id(("viewer-file-tree", self.sidebar.epoch()))
@@ -108,76 +99,104 @@ impl Viewer {
             )
     }
 
-    fn tree_rows(
-        &self,
-        rows: &mut Vec<Stateful<Div>>,
-        nodes: &[Node],
+    fn tree_rows<'a>(
+        &'a self,
+        rows: &mut Vec<(Option<&'a str>, Stateful<Div>)>,
+        nodes: &'a [Node],
         depth: usize,
         p: Palette,
         visible: Option<&str>,
-        visible_index: &mut Option<usize>,
     ) {
         let id = self.id;
-        let row_palette = Palette {
-            border: p.foreground.opacity(0.),
-            ..p
-        };
+        let inset = px(8. + (depth.min(8) as f32 * 14.));
         for node in nodes {
-            let row = match node {
+            let file = match node {
                 Node::Folder {
                     chain,
                     name,
                     children,
                 } => {
                     let expanded = self.sidebar.expanded(chain);
-                    let title = format!("{}  {name}", if expanded { "⌄" } else { "›" });
                     let key = gpui::SharedString::from(format!("viewer-folder:{}", chain[0]));
                     let target = chain.clone();
-                    rows.push(
-                        gh_design_system::control(key, title, row_palette, move |cx| {
-                            update(id, cx, |view| view.sidebar.toggle(&target));
-                        })
-                        .aria_label(name.clone())
-                        .aria_expanded(expanded)
-                        .ml(px(depth as f32 * 12.))
-                        .min_h(px(22.))
-                        .justify_start()
-                        .truncate(),
-                    );
+                    let control = row_control(key, name.clone(), p, move |cx| {
+                        update(id, cx, |view| view.sidebar.toggle(&target));
+                    });
+                    rows.push((
+                        None,
+                        sidebar_row(control, false, p)
+                            .aria_expanded(expanded)
+                            .pl(inset)
+                            .gap_1()
+                            .child(icon(
+                                if expanded {
+                                    "chevron.down"
+                                } else {
+                                    "chevron.right"
+                                },
+                                p.secondary,
+                            ))
+                            .child(
+                                label(name.clone(), typography::BODY, p.foreground)
+                                    .min_w_0()
+                                    .truncate(),
+                            ),
+                    ));
                     if expanded {
-                        self.tree_rows(rows, children, depth + 1, p, visible, visible_index);
+                        self.tree_rows(rows, children, depth + 1, p, visible);
                     }
                     continue;
                 }
                 Node::File(index) => &self.state.files.rows[*index],
             };
-            let path = row.path.clone();
-            let viewed = row.viewer_viewed_state == "VIEWED";
-            let name = path.rsplit('/').next().unwrap_or(&path);
-            let name = gpui::SharedString::from(name.to_owned());
+            let path = file.path.clone();
+            let viewed = file.viewer_viewed_state == "VIEWED";
+            let name = path.rsplit('/').next().unwrap_or(&path).to_owned();
             let selected = visible == Some(path.as_str());
-            if selected {
-                *visible_index = Some(rows.len());
-            }
             let key = gpui::SharedString::from(format!("viewer-file:{path}"));
-            let mut button = gh_design_system::control(key, name, row_palette, move |cx| {
+            let control = row_control(key, path.clone(), p, move |cx| {
                 update(id, cx, |view| {
                     view.follow_visible_file(&path);
                     view.state.focus_file(path.clone());
                 });
-            })
-            .aria_selected(selected)
-            .aria_value(if viewed { "Viewed" } else { "Unviewed" })
-            .ml(px(depth as f32 * 12.))
-            .min_h(px(22.))
-            .justify_between()
-            .gap_1()
-            .truncate()
-            .children(viewed.then(|| gh_design_system::icon("eye.fill", p.foreground)));
-            if selected {
-                button = button.bg(p.accent.opacity(0.13));
-            }
-            rows.push(button);
+            });
+            let trailing = if viewed {
+                div().flex_none().child(icon("eye.fill", p.foreground))
+            } else {
+                gh_design_system::row()
+                    .flex_none()
+                    .gap_1()
+                    .child(label(
+                        format!("+{}", file.additions),
+                        typography::CAPTION,
+                        p.success,
+                    ))
+                    .child(label(
+                        format!("−{}", file.deletions),
+                        typography::CAPTION,
+                        p.danger,
+                    ))
+            };
+            rows.push((
+                Some(&file.path),
+                sidebar_row(control, selected, p)
+                    .aria_selected(selected)
+                    .aria_value(if viewed {
+                        "Viewed".to_owned()
+                    } else {
+                        format!("{} additions, {} deletions", file.additions, file.deletions)
+                    })
+                    .pl(inset)
+                    .gap_1()
+                    .child(icon("doc", p.secondary))
+                    .child(
+                        label(name, typography::BODY, p.foreground)
+                            .flex_1()
+                            .min_w_0()
+                            .truncate(),
+                    )
+                    .child(trailing),
+            ));
         }
     }
 }

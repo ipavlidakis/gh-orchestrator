@@ -284,6 +284,49 @@ pub fn current(state: &State, request: &Request) -> bool {
     })
 }
 
+/// Toggles the exact check occurrence and reports whether to issue a read.
+pub fn toggle_details(state: &mut State, request: &Request) -> (bool, bool) {
+    if !details_available(state, request) {
+        return (false, false);
+    }
+    let closing = state
+        .checks
+        .details
+        .as_ref()
+        .is_some_and(|selected| selected.request.same_occurrence(request));
+    state.checks.details = (!closing).then(|| Selection {
+        request: request.clone(),
+        result: None,
+    });
+    (true, !closing)
+}
+
+/// Applies a response if the original selection still owns its request token.
+pub fn complete_details(
+    state: &mut State,
+    request: &Request,
+    result: Result<Value, BackendFailure>,
+) -> bool {
+    if !details_available(state, request) {
+        return false;
+    }
+    let Some(selected) = state
+        .checks
+        .details
+        .as_mut()
+        .filter(|selected| selected.request.token == request.token)
+    else {
+        return false;
+    };
+    selected.result = Some(result.and_then(|payload| request.decode(payload)));
+    true
+}
+
+fn details_available(state: &State, request: &Request) -> bool {
+    use gh_presentation::Section;
+    matches!(state.section, Section::Checks | Section::Conversation) && current(state, request)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -364,5 +407,47 @@ mod tests {
         state.checks.actions_reference = issued;
         state.checks.head = Some("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb".into());
         assert!(!current(&state, &request));
+    }
+    #[test]
+    fn conversation_accepts_only_the_current_details_selection() {
+        use gh_presentation::Section;
+        let mut state = state();
+        state.select_section(Section::Conversation);
+        let mut first = Request::for_check(&state, &state.checks.rows.rows[0]).unwrap();
+        first.token = Uuid::new_v4();
+        assert_eq!(toggle_details(&mut state, &first), (true, true));
+        assert!(complete_details(
+            &mut state,
+            &first,
+            Err(BackendFailure::Unavailable)
+        ));
+        assert!(matches!(
+            state.checks.details.as_ref().unwrap().result,
+            Some(Err(BackendFailure::Unavailable))
+        ));
+
+        state.select_section(Section::Files);
+        assert_eq!(toggle_details(&mut state, &first), (false, false));
+        assert!(!complete_details(
+            &mut state,
+            &first,
+            Err(BackendFailure::Unavailable)
+        ));
+        state.select_section(Section::Conversation);
+        let mut second = first.clone();
+        second.token = Uuid::new_v4();
+        assert_eq!(toggle_details(&mut state, &second), (true, true));
+        assert!(!complete_details(
+            &mut state,
+            &first,
+            Err(BackendFailure::Unavailable)
+        ));
+        assert!(state.checks.details.as_ref().unwrap().result.is_none());
+        assert_eq!(toggle_details(&mut state, &second), (true, false));
+        assert!(!complete_details(
+            &mut state,
+            &second,
+            Err(BackendFailure::Unavailable)
+        ));
     }
 }

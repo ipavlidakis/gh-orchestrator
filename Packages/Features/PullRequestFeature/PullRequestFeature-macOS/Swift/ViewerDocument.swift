@@ -5,15 +5,18 @@ import WebKit
 final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
     struct FileHeader {
         let path: String
-        let label: String
+        let additions: Int
+        let deletions: Int
+        let viewed: Bool
 
         init?(_ value: [String: Any]) {
             guard let path = value["path"] as? String,
                   let additions = value["additions"] as? Int,
                   let deletions = value["deletions"] as? Int else { return nil }
-            let viewed = value["viewerViewedState"] as? String == "VIEWED" ? "  ·  Viewed" : ""
             self.path = path
-            self.label = "\(path)  +\(additions)  −\(deletions)\(viewed)"
+            self.additions = additions
+            self.deletions = deletions
+            self.viewed = value["viewerViewedState"] as? String == "VIEWED"
         }
     }
 
@@ -32,9 +35,13 @@ final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMessageHandl
     private var payload: [String: Any]?
     var fileHeaders: [String: FileHeader] = [:]
     var headerButtons: [String: NSButton] = [:]
+    var headerCounts: [String: ViewerHeaderCounts] = [:]
+    var commentButtons: [String: NSButton] = [:]
     var viewedButtons: [String: NSButton] = [:]
     var lineButton: NSButton?
-    var selectedLines: ViewerLineSelection?
+    var selectedLines: ViewerLineSelection? {
+        didSet { updateHeaderCommentAvailability() }
+    }
     var lineTarget: ViewerLineSelection?
     var allowsLineComments = false
     var collapsed: Set<String> = []
@@ -138,6 +145,7 @@ final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMessageHandl
         let known = Set(fileHeaders.keys)
         let reset = payload["reset"] as? Bool == true
         if reset {
+            selectedLines = nil
             fileHeaders.removeAll()
             textPatches.removeAll()
         }
@@ -158,6 +166,7 @@ final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMessageHandl
         }
         let state = payload["state"] as? [String: Any] ?? [:]
         collapsed = Set(state["collapsed"] as? [String] ?? [])
+        updateHeaderCommentAvailability()
         let paths = Set(payload["paths"] as? [String] ?? [])
         let expanded = textPatches.intersection(paths).subtracting(collapsed)
         let nextDiffs = reset ? expanded : preparedDiffs.intersection(paths).union(expanded)
@@ -185,8 +194,10 @@ final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMessageHandl
 
     private var reviewControls: [NSButton] {
         let buttons = inlineCards.values.sorted { $0.frame.maxY > $1.frame.maxY }.flatMap(\.keyboardButtons)
-        let viewed = viewedButtons.values.sorted { $0.frame.maxY > $1.frame.maxY }
-        return buttons + viewed + [lineButton].compactMap { $0 }.filter { !$0.isHidden }
+        let headers = headerButtons.sorted { $0.value.frame.maxY > $1.value.frame.maxY }.flatMap { path, button in
+            [button, commentButtons[path], viewedButtons[path]].compactMap { $0 }
+        }
+        return (buttons + headers + [lineButton].compactMap { $0 }).filter { $0.isEnabled && !$0.isHidden }
     }
 
     func ownsReviewButton(_ button: NSButton) -> Bool {

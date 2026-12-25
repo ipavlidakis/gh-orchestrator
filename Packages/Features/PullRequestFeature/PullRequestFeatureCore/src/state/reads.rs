@@ -177,7 +177,7 @@ impl State {
                     if self.checks.head.is_some() && self.checks.head != summary.head_ref_oid {
                         self.checks = CheckSlot::new();
                         self.active.remove(&Resource::Checks);
-                        if self.section == Section::Checks {
+                        if self.section != Section::Files {
                             self.queue(Resource::Checks, None);
                         }
                     }

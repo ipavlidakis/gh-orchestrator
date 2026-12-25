@@ -14,6 +14,18 @@ pub fn control(
     button(id, text.clone(), p, move |_, cx| cx.defer(action.clone())).child(text)
 }
 
+/// A button whose contents are composed by the caller.
+pub fn row_control(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    p: Palette,
+    action: impl Fn(&mut App) + Clone + 'static,
+) -> Stateful<Div> {
+    button(id, label.into(), p, move |_, cx| cx.defer(action.clone()))
+        .border_color(p.foreground.opacity(0.))
+        .justify_start()
+}
+
 pub(crate) fn control_in_window(
     id: impl Into<ElementId>,
     text: impl Into<SharedString>,

@@ -307,6 +307,20 @@ fn selection_list(
         )
 }
 
+/// Shared source-list geometry and selection treatment. Hierarchical callers
+/// provide their own focus, disclosure and activation semantics.
+pub fn sidebar_row<T: Styled + FluentBuilder>(row: T, selected: bool, p: Palette) -> T {
+    row.w_full()
+        .h(px(28.))
+        .pl_2()
+        .pr(px(10.))
+        .rounded(px(6.))
+        .when(selected, |row| {
+            row.bg(p.accent.opacity(0.13))
+                .font_weight(FontWeight::SEMIBOLD)
+        })
+}
+
 fn item_row(
     index: usize,
     item: &ListItem,
@@ -327,23 +341,26 @@ fn item_row(
         });
     };
     let click = activate.clone();
-    row()
-        .id(item.key.clone())
-        .role(Role::ListBoxOption)
+    let row = row().id(item.key.clone());
+    let row = if sidebar {
+        sidebar_row(row, selected, p)
+    } else {
+        row.w_full()
+            .h(px(30.))
+            .pl_2()
+            .pr(px(10.))
+            .rounded(px(6.))
+            .when(selected, |row| {
+                row.bg(p.accent.opacity(0.13))
+                    .font_weight(FontWeight::SEMIBOLD)
+            })
+    };
+    row.role(Role::ListBoxOption)
         .aria_label(item.label.clone())
         .aria_selected(selected)
         .aria_position_in_set(index + 1)
-        .w_full()
-        .h(px(if sidebar { 28. } else { 30. }))
-        .pl_2()
-        .pr(px(10.))
-        .rounded(px(6.))
         .cursor_pointer()
-        .when(selected, |row| {
-            row.aria_active_descendant()
-                .bg(p.accent.opacity(0.13))
-                .font_weight(FontWeight::SEMIBOLD)
-        })
+        .when(selected, |row| row.aria_active_descendant())
         .children(item.symbol.map(|symbol| icon(symbol, p.accent)))
         .child(
             label(item.label.clone(), 13., p.foreground)

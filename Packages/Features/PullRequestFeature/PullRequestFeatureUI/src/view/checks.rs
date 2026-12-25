@@ -4,6 +4,37 @@ use gh_models::checks::CheckStatus;
 use pull_request_feature_core::actions::{check_status, workflow_run};
 
 impl Viewer {
+    pub(super) fn checks_status(&self, p: Palette) -> Vec<Div> {
+        let id = self.id;
+        let checks = &self.state.checks.rows;
+        let mut statuses = Vec::new();
+        if self.state.loading(&Resource::Checks) {
+            let text = if checks.paging.loaded {
+                "Updating checks…"
+            } else {
+                "Loading checks…"
+            };
+            statuses.push(gh_design_system::label(text, typography::BODY, p.secondary));
+        }
+        if let Some(error) = self.state.errors.get(&Resource::Checks) {
+            if checks.paging.loaded {
+                statuses.push(checks_feature_ui::stale(p));
+            }
+            statuses.push(gh_design_system::label(
+                error.clone(),
+                typography::BODY,
+                p.warning,
+            ));
+            statuses.push(gpui::div().child(gh_design_system::control(
+                "viewer-retry-checks",
+                "Refresh checks",
+                p,
+                move |cx| update(id, cx, |view| view.state.refresh_checks()),
+            )));
+        }
+        statuses
+    }
+
     pub(super) fn checks_panel(&self, p: Palette, cx: &App) -> impl IntoElement {
         let id = self.id;
         let mut header = gh_design_system::row().gap_3().flex_wrap();
@@ -101,33 +132,7 @@ impl Viewer {
         if checks.paging.next.is_some() {
             content = content.child(checks_feature_ui::incomplete(p));
         }
-        if self.state.loading(&Resource::Checks) {
-            let text = if checks.paging.loaded {
-                "Updating checks…"
-            } else {
-                "Loading checks…"
-            };
-            content = content.child(gh_design_system::label(text, typography::BODY, p.secondary));
-        }
-        if let Some(error) = self.state.errors.get(&Resource::Checks) {
-            if checks.paging.loaded {
-                content = content.child(checks_feature_ui::stale(p));
-            }
-            content = content
-                .child(gh_design_system::label(
-                    error.clone(),
-                    typography::BODY,
-                    p.warning,
-                ))
-                .child(gh_design_system::control(
-                    "viewer-retry-checks",
-                    "Refresh checks",
-                    p,
-                    move |cx| {
-                        update(id, cx, |view| view.state.refresh());
-                    },
-                ));
-        }
+        content = content.children(self.checks_status(p));
         let visible = if self.show_all_checks {
             checks.rows.len()
         } else {

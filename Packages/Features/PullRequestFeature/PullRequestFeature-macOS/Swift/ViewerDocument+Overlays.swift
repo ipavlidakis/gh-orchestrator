@@ -74,44 +74,102 @@ extension ViewerDocument {
                   let y = item["y"] as? Double, y.isFinite,
                   let width = item["width"] as? Double, width.isFinite, width > 0 else { continue }
             visible.insert(path)
-            let button = headerButtons[path] ?? NSButton()
+            let button = headerButtons[path] ?? headerButton(path, action: #selector(toggleFile(_:)))
+            let counts = headerCounts[path] ?? ViewerHeaderCounts(labelWithString: "")
+            let comment = commentButtons[path] ?? headerButton(path, action: #selector(commentOnSelection(_:)))
+            let viewed = viewedButtons[path] ?? headerButton(path, action: #selector(viewedOnGitHub(_:)))
             if headerButtons[path] == nil {
-                button.target = self
-                button.action = #selector(toggleFile(_:))
-                button.bezelStyle = .rounded
+                button.isBordered = false
                 button.alignment = .left
-                button.font = .monospacedSystemFont(ofSize: 12, weight: .medium)
+                button.imagePosition = .imageLeft
+                button.font = .monospacedSystemFont(ofSize: 12, weight: .semibold)
                 button.lineBreakMode = .byTruncatingMiddle
-                button.identifier = NSUserInterfaceItemIdentifier(path)
                 button.toolTip = path
-                container.addSubview(button, positioned: .above, relativeTo: web)
+                button.setAccessibilityLabel(path)
+
+                counts.setAccessibilityElement(false)
+                container.addSubview(counts, positioned: .above, relativeTo: button)
+
+                configureHeaderAction(comment, symbol: "bubble", label: "Comment on selected lines in \(path)")
+                configureHeaderAction(viewed, symbol: "eye", label: "Change viewed status for \(path) on GitHub")
                 headerButtons[path] = button
-            }
-            let isCollapsed = collapsed.contains(path)
-            button.title = (isCollapsed ? "  ›  " : "  ⌄  ") + file.label
-            button.setAccessibilityLabel(file.label)
-            button.setAccessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
-            let frame = NSRect(x: x, y: container.bounds.height - y - 41, width: width, height: 38)
-            button.frame = frame
-            let viewed = viewedButtons[path] ?? NSButton()
-            if viewedButtons[path] == nil {
-                viewed.bezelStyle = .rounded
-                viewed.target = self
-                viewed.action = #selector(viewedOnGitHub(_:))
-                viewed.identifier = NSUserInterfaceItemIdentifier(path)
-                viewed.image = NSImage(systemSymbolName: "eye", accessibilityDescription: "Change viewed status on GitHub")
-                viewed.toolTip = "Change viewed status on GitHub"
-                viewed.setAccessibilityLabel("Change viewed status for \(path) on GitHub")
-                container.addSubview(viewed, positioned: .above, relativeTo: button)
+                headerCounts[path] = counts
+                commentButtons[path] = comment
                 viewedButtons[path] = viewed
             }
-            button.frame.size.width = max(0, width - 32)
-            viewed.frame = NSRect(x: frame.maxX - 30, y: frame.midY - 12, width: 26, height: 24)
+            let isCollapsed = collapsed.contains(path)
+            button.title = file.path
+            button.image = NSImage(systemSymbolName: isCollapsed ? "chevron.right" : "chevron.down", accessibilityDescription: nil)
+            button.setAccessibilityValue(
+                "\(isCollapsed ? "Collapsed" : "Expanded"), \(file.additions) additions, \(file.deletions) deletions"
+            )
+            viewed.image = NSImage(systemSymbolName: file.viewed ? "eye.fill" : "eye", accessibilityDescription: nil)
+            viewed.setAccessibilityValue(file.viewed ? "Viewed" : "Unviewed")
+            comment.isEnabled = canCommentOnSelection(path)
+
+            let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+            let changes = NSMutableAttributedString(string: "+\(file.additions)", attributes: [
+                .foregroundColor: NSColor.systemGreen, .font: font
+            ])
+            changes.append(NSAttributedString(string: "  −\(file.deletions)", attributes: [
+                .foregroundColor: NSColor.systemRed, .font: font
+            ]))
+            counts.attributedStringValue = changes
+            let countWidth = ceil(changes.size().width) + 2
+            let frame = NSRect(x: x, y: container.bounds.height - y - 41, width: width, height: 38)
+            let actionsStart = frame.maxX - 68
+            button.frame = frame
+            // Reserve the count lane while leaving its area clickable as part of the header.
+            (button.cell as? ViewerHeaderCell)?.trailingInset = frame.maxX - actionsStart + countWidth + 8
+            counts.frame = NSRect(x: actionsStart - countWidth - 4, y: frame.midY - 8, width: countWidth, height: 16)
+            comment.frame = NSRect(x: actionsStart + 2, y: frame.midY - 14, width: 28, height: 28)
+            viewed.frame = NSRect(x: frame.maxX - 34, y: frame.midY - 14, width: 28, height: 28)
         }
         for path in Set(headerButtons.keys).subtracting(visible) {
-            headerButtons.removeValue(forKey: path)?.removeFromSuperview()
-            viewedButtons.removeValue(forKey: path)?.removeFromSuperview()
+            for control in [headerButtons.removeValue(forKey: path),
+                            commentButtons.removeValue(forKey: path), viewedButtons.removeValue(forKey: path)] {
+                if let control, container.window?.firstResponder === control { _ = focusWeb(backwards: false) }
+                control?.removeFromSuperview()
+            }
+            headerCounts.removeValue(forKey: path)?.removeFromSuperview()
         }
+    }
+
+    private func headerButton(_ path: String, action: Selector) -> NSButton {
+        let button = ViewerHeaderButton()
+        if action == #selector(toggleFile(_:)) { button.cell = ViewerHeaderCell(textCell: "") }
+        button.target = self
+        button.action = action
+        button.identifier = NSUserInterfaceItemIdentifier(path)
+        button.forwardScroll = { [weak self] event in self?.web.scrollWheel(with: event) }
+        container.addSubview(button, positioned: .above, relativeTo: nil)
+        return button
+    }
+
+    private func configureHeaderAction(_ button: NSButton, symbol: String, label: String) {
+        if #available(macOS 26, *) { button.bezelStyle = .glass }
+        else { button.bezelStyle = .circular }
+        button.imagePosition = .imageOnly
+        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        button.toolTip = label
+        button.setAccessibilityLabel(label)
+    }
+
+    private func canCommentOnSelection(_ path: String) -> Bool {
+        allowsLineComments && selectedLines?.path == path && textPatches.contains(path) && !collapsed.contains(path)
+    }
+
+    func updateHeaderCommentAvailability() {
+        for (path, button) in commentButtons {
+            button.isEnabled = canCommentOnSelection(path)
+            if !button.isEnabled, container.window?.firstResponder === button { _ = focusWeb(backwards: false) }
+        }
+    }
+
+    @objc private func commentOnSelection(_ sender: NSButton) {
+        guard let path = sender.identifier?.rawValue, fileHeaders[path] != nil,
+              canCommentOnSelection(path), let selection = selectedLines else { return }
+        emit(["kind": "line-comment", "selection": selection.payload])
     }
 
     func updateLineButton(_ item: [String: Any]?) {
@@ -167,4 +225,26 @@ extension ViewerDocument {
         return cardReports + [control].compactMap { $0 }
     }
 #endif
+}
+
+
+@MainActor
+final class ViewerHeaderCounts: NSTextField {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+private final class ViewerHeaderCell: NSButtonCell {
+    var trailingInset: CGFloat = 0
+
+    override func drawInterior(withFrame cellFrame: NSRect, in controlView: NSView) {
+        var titleFrame = cellFrame.insetBy(dx: 8, dy: 0)
+        titleFrame.size.width = max(0, titleFrame.width - trailingInset)
+        super.drawInterior(withFrame: titleFrame, in: controlView)
+    }
+}
+
+private final class ViewerHeaderButton: NSButton {
+    var forwardScroll: ((NSEvent) -> Void)?
+
+    override func scrollWheel(with event: NSEvent) { forwardScroll?(event) }
 }

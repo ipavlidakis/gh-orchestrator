@@ -295,6 +295,12 @@ impl State {
         if self.summary.is_none() {
             self.queue(Resource::Summary, None);
         }
+        if self.section != Section::Files
+            && !self.checks.rows.paging.loaded
+            && !self.errors.contains_key(&Resource::Checks)
+        {
+            self.queue(Resource::Checks, None);
+        }
         match self.section {
             Section::Conversation => {
                 if !self.activity.paging.loaded {
@@ -304,11 +310,7 @@ impl State {
                     self.queue(Resource::Threads, None);
                 }
             }
-            Section::Checks => {
-                if !self.checks.rows.paging.loaded {
-                    self.queue(Resource::Checks, None);
-                }
-            }
+            Section::Checks => {}
             Section::Files => {
                 if !self.files.paging.loaded {
                     self.queue(Resource::Files, None);
@@ -319,9 +321,18 @@ impl State {
         }
     }
 
+    pub fn refresh_checks(&mut self) {
+        self.checks.details = None;
+        self.checks.rows.begin_refresh();
+        self.restart(Resource::Checks);
+    }
+
     pub fn refresh(&mut self) {
         self.renderer_error = None;
         self.restart(Resource::Summary);
+        if self.section != Section::Files {
+            self.refresh_checks();
+        }
         match self.section {
             Section::Conversation => {
                 self.activity.begin_refresh();
@@ -341,11 +352,7 @@ impl State {
                     self.restart(Resource::Replies(id));
                 }
             }
-            Section::Checks => {
-                self.checks.details = None;
-                self.checks.rows.begin_refresh();
-                self.restart(Resource::Checks);
-            }
+            Section::Checks => {}
             Section::Files => {
                 self.files.begin_refresh();
                 self.refresh_file_threads = true;
