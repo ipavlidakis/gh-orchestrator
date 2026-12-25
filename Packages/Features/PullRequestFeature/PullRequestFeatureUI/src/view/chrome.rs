@@ -1,136 +1,240 @@
 use super::*;
-use gh_design_system::{Toolbar, WindowChrome};
+use gh_design_system::{
+    ButtonStyle, IconButtonKind, Segment, SegmentSelection, SegmentSize, StatusTone, Toolbar,
+    WindowChrome, button, icon_button, icon_button_with_kind, segmented_control, status_chip,
+    typography,
+};
+use gh_presentation::menu::{Menu, MenuEntry, MenuItem};
+use std::{cell::Cell, rc::Rc};
 
 impl Viewer {
     pub(super) fn toolbar(&self, p: Palette, compact: bool) -> impl IntoElement {
         let id = self.id;
-        let toolbar_control =
-            |button: Stateful<Div>| button.occlude().when(compact, |button| button.px_1());
         let mut toolbar = Toolbar::row(p).when(compact, |row| row.gap_1());
         if self.state.section != Section::Checks {
-            toolbar = toolbar.child(toolbar_control(gh_design_system::toggled(
-                gh_design_system::control("viewer-sidebar", "Sidebar", p, move |cx| {
-                    update(id, cx, |view| {
-                        view.show_sidebar = !view.show_sidebar;
-                        view.reveal_file |= view.shows_file_sidebar();
-                    });
-                }),
-                self.show_sidebar,
-                Role::Button,
-            )));
-        }
-        let status = self.state.summary.as_ref().map(|summary| {
-            if summary.is_draft {
-                ("Draft", p.secondary)
-            } else {
-                match summary.state.as_str() {
-                    "OPEN" => ("Open", p.success),
-                    "MERGED" => ("Merged", p.accent),
-                    "CLOSED" => ("Closed", p.danger),
-                    _ => ("Pull request", p.secondary),
-                }
-            }
-        });
-        toolbar = toolbar
-            .children(status.map(|(status, color)| gh_design_system::chip(status, color)))
-            .child(
-                WindowChrome::title(
-                    format!(
-                        "{} #{}",
-                        self.state.link.address.repository.full_name(),
-                        self.state.link.address.number
-                    ),
-                    p,
-                )
-                .flex_1(),
-            );
-        let mut sections = gh_design_system::row().gap_1().flex_none();
-        for (element, text, section) in [
-            ("viewer-conversation", "Conversation", Section::Conversation),
-            ("viewer-checks", "Checks", Section::Checks),
-            ("viewer-files", "Files changed", Section::Files),
-        ] {
-            let selected = section == self.state.section;
-            let mut button = gh_design_system::toggled(
-                gh_design_system::control(element, text, p, move |cx| {
-                    update(id, cx, |view| {
-                        view.state.select_section(section);
-                    });
-                }),
-                selected,
-                Role::Tab,
-            );
-            if selected {
-                button = button.bg(p.accent.opacity(0.13));
-            }
-            sections = sections.child(toolbar_control(button));
-        }
-        let url = self.state.link.github_url(self.state.section);
-        let mut actions = gh_design_system::row()
-            .gap_2()
-            .when(compact, |row| row.gap_1())
-            .flex_none()
-            .child(toolbar_control(gh_design_system::control(
-                "viewer-refresh",
-                "Refresh",
+            toolbar = toolbar.child(toolbar_controls(div()).child(icon_button_with_kind(
+                "viewer-sidebar",
+                if self.show_sidebar {
+                    "Hide sidebar"
+                } else {
+                    "Show sidebar"
+                },
+                "sidebar.left",
+                IconButtonKind::Toggle(self.show_sidebar),
+                true,
                 p,
-                move |cx| update(id, cx, Self::refresh),
-            )))
-            .child(toolbar_control(gh_design_system::control(
-                "viewer-browser",
-                "Open GitHub",
-                p,
-                move |cx| open_browser(&url, cx),
-            )));
-        if self.state.section == Section::Files {
-            let style = if self.style == "split" {
-                "Unified diff"
-            } else {
-                "Split diff"
-            };
-            actions = actions
-                .child(toolbar_control(gh_design_system::control(
-                    "viewer-diff-style",
-                    style,
-                    p,
-                    move |cx| {
+                move |_, cx| {
+                    cx.defer(move |cx| {
                         update(id, cx, |view| {
-                            view.style = if view.style == "split" {
-                                "unified"
-                            } else {
-                                "split"
-                            };
-                            view.state.files_version += 1;
-                        });
-                    },
-                )))
-                .child(toolbar_control(gh_design_system::toggled(
-                    gh_design_system::control("viewer-wrap", "Wrap lines", p, move |cx| {
-                        update(id, cx, |view| {
-                            view.wraps = !view.wraps;
-                            view.state.files_version += 1;
-                        });
-                    }),
-                    self.wraps,
-                    Role::Button,
-                )));
-        }
-        if self.state.section != Section::Checks
-            && (self.state.writes.formal.revision.is_some()
-                || (self.state.review_revision().is_some()
-                    && self.state.review_allowed(crate::review::Event::Comment)))
-            && self.state.writes.phase().is_none()
-        {
-            actions = actions.child(toolbar_control(gh_design_system::control(
-                "viewer-review",
-                "Review…",
-                p,
-                move |cx| {
-                    (commands(cx).open_review)(id, cx);
+                            view.show_sidebar = !view.show_sidebar;
+                            view.reveal_file |= view.shows_file_sidebar();
+                        })
+                    });
                 },
             )));
         }
-        toolbar.child(sections).child(actions)
+        let summary = self.state.summary.as_ref();
+        let address = &self.state.link.address;
+        let mut title = gh_design_system::column().gap_0().flex_1().min_w_0();
+        if let Some(summary) = summary.filter(|summary| !compact && !summary.title.is_empty()) {
+            title = title.child(WindowChrome::title(summary.title.clone(), p));
+        }
+        let mut metadata = gh_design_system::row().gap_1().min_w_0();
+        if let Some(summary) = summary {
+            let (label, tone) = if summary.is_draft {
+                ("Draft", StatusTone::Neutral)
+            } else {
+                match summary.state.as_str() {
+                    "OPEN" => ("Open", StatusTone::Success),
+                    "MERGED" => ("Merged", StatusTone::Neutral),
+                    "CLOSED" => ("Closed", StatusTone::Danger),
+                    _ => ("Pull request", StatusTone::Neutral),
+                }
+            };
+            metadata = metadata.child(status_chip("viewer-pr-state", label, tone, p));
+        }
+        title = title.child(
+            metadata
+                .child(
+                    gh_design_system::label(
+                        address.repository.full_name(),
+                        typography::METADATA,
+                        p.secondary,
+                    )
+                    .min_w_0()
+                    .truncate(),
+                )
+                .child(
+                    gh_design_system::label(
+                        format!("#{}", address.number),
+                        typography::METADATA,
+                        p.secondary,
+                    )
+                    .flex_none(),
+                ),
+        );
+        let sections = [Section::Conversation, Section::Checks, Section::Files];
+        let counts = [
+            self.state
+                .activity
+                .paging
+                .loaded
+                .then_some(self.state.activity.rows.len() as u64),
+            self.state
+                .checks
+                .rows
+                .paging
+                .loaded
+                .then_some(self.state.checks.rows.rows.len() as u64),
+            self.state
+                .files
+                .paging
+                .loaded
+                .then_some(self.state.files.rows.len() as u64),
+        ];
+        let segments = ["Conversation", "Checks", "Files changed"]
+            .into_iter()
+            .zip(counts)
+            .map(|(title, count)| Segment {
+                title: title.into(),
+                count,
+            })
+            .collect::<Vec<_>>();
+        let selection = sections
+            .iter()
+            .position(|section| *section == self.state.section)
+            .unwrap_or(0);
+        let tabs = segmented_control(
+            "viewer-sections",
+            "Pull request sections",
+            &segments,
+            SegmentSelection {
+                index: selection,
+                enabled: true,
+            },
+            if compact {
+                SegmentSize::Regular
+            } else {
+                SegmentSize::Large
+            },
+            p,
+            move |index, cx| {
+                cx.defer(move |cx| {
+                    update(id, cx, |view| {
+                        view.state.select_section(sections[index]);
+                    })
+                })
+            },
+        );
+        let url = self.state.link.github_url(self.state.section);
+        let mut actions = toolbar_controls(gh_design_system::row().gap_1())
+            .child(icon_button(
+                "viewer-refresh",
+                "Refresh",
+                "arrow.clockwise",
+                true,
+                p,
+                move |_, cx| cx.defer(move |cx| update(id, cx, Self::refresh)),
+            ))
+            .child(icon_button(
+                "viewer-browser",
+                "Open GitHub",
+                "arrow.up.right.square",
+                true,
+                p,
+                move |_, cx| open_browser(&url, cx),
+            ));
+        if self.state.section == Section::Files {
+            actions = actions.child(self.diff_settings(p));
+        }
+        if (self.state.writes.formal.revision.is_some()
+            || (self.state.review_revision().is_some()
+                && self.state.review_allowed(crate::review::Event::Comment)))
+            && self.state.writes.phase().is_none()
+        {
+            actions = actions.child(button(
+                "viewer-review",
+                "Review…",
+                ButtonStyle::Primary,
+                true,
+                p,
+                move |_, cx| cx.defer(move |cx| (commands(cx).open_review)(id, cx)),
+            ));
+        }
+        toolbar
+            .child(title)
+            .child(toolbar_controls(div().flex_none()).child(tabs))
+            .child(div().flex().flex_1().justify_end().child(actions))
+    }
+
+    fn diff_settings(&self, p: Palette) -> Div {
+        let id = self.id;
+        let model = Menu {
+            title: "Diff settings".into(),
+            entries: [
+                ("unified", "Unified diff", self.style == "unified"),
+                ("split", "Split diff", self.style == "split"),
+                ("wrap", "Wrap lines", self.wraps),
+            ]
+            .into_iter()
+            .map(|(id, title, checked)| {
+                MenuEntry::Item(MenuItem {
+                    id: id.into(),
+                    title: title.into(),
+                    checked,
+                    enabled: true,
+                    shortcut: None,
+                })
+            })
+            .collect(),
+        };
+        let anchor = Rc::new(Cell::new(None));
+        let layout = anchor.clone();
+        div()
+            .relative()
+            .child(icon_button_with_kind(
+                "viewer-diff-settings",
+                "Diff settings",
+                "gearshape",
+                IconButtonKind::Menu,
+                true,
+                p,
+                move |window, cx| {
+                    if let Some(anchor) = anchor.get() {
+                        (commands(cx).show_menu)(
+                            &model,
+                            anchor,
+                            window,
+                            Box::new(move |choice, cx| {
+                                let Some(choice) = choice else { return };
+                                update(id, cx, |view| {
+                                    if view.state.section != Section::Files {
+                                        return;
+                                    }
+                                    match choice.as_str() {
+                                        "unified" if view.style != "unified" => {
+                                            view.style = "unified"
+                                        }
+                                        "split" if view.style != "split" => view.style = "split",
+                                        "wrap" => view.wraps = !view.wraps,
+                                        _ => return,
+                                    }
+                                    view.state.files_version += 1;
+                                });
+                            }),
+                            cx,
+                        );
+                    }
+                },
+            ))
+            .child(
+                canvas(
+                    move |bounds, _, _| layout.set(Some(bounds)),
+                    |_, (), _, _| {},
+                )
+                .absolute()
+                .size_full(),
+            )
     }
 
     pub(super) fn doc_panel(&self, p: Palette) -> Div {
@@ -167,7 +271,7 @@ impl Viewer {
             Section::Conversation => {
                 &[Resource::Summary, Resource::Activity, Resource::Threads][..]
             }
-            Section::Checks => &[Resource::Checks][..],
+            Section::Checks => &[Resource::Summary][..],
             Section::Files => &[Resource::Files, Resource::FileThreads, Resource::Patch][..],
         };
         let mut statuses = Vec::new();
@@ -175,7 +279,7 @@ impl Viewer {
             if let Some(error) = self.state.errors.get(resource) {
                 statuses.push(gh_design_system::label(
                     error.clone(),
-                    gh_design_system::typography::METADATA,
+                    typography::METADATA,
                     p.danger,
                 ));
             } else if self.state.loading(resource) {
@@ -190,7 +294,7 @@ impl Viewer {
                 };
                 statuses.push(gh_design_system::label(
                     text,
-                    gh_design_system::typography::METADATA,
+                    typography::METADATA,
                     p.secondary,
                 ));
             }
@@ -198,7 +302,7 @@ impl Viewer {
         if let Some(error) = &self.state.renderer_error {
             statuses.push(gh_design_system::label(
                 error.clone(),
-                gh_design_system::typography::METADATA,
+                typography::METADATA,
                 p.danger,
             ));
         }
@@ -208,7 +312,7 @@ impl Viewer {
                     .gap_2()
                     .child(gh_design_system::label(
                         message.clone(),
-                        gh_design_system::typography::METADATA,
+                        typography::METADATA,
                         p.secondary,
                     ));
                 if self.state.writes.phase() == Some(crate::review::Phase::Uncertain) {
@@ -236,7 +340,7 @@ impl Viewer {
             } else if self.state.writes.phase() == Some(crate::review::Phase::Sending) {
                 statuses.push(gh_design_system::label(
                     "Sending to GitHub…",
-                    gh_design_system::typography::METADATA,
+                    typography::METADATA,
                     p.secondary,
                 ));
             }
@@ -245,10 +349,19 @@ impl Viewer {
             div()
         } else {
             gh_design_system::row()
+                .bg(p.content)
                 .flex_wrap()
                 .px_4()
                 .py_1()
                 .children(statuses)
         }
     }
+}
+
+fn toolbar_controls(container: Div) -> Div {
+    container
+        .occlude()
+        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
+            cx.stop_propagation();
+        })
 }

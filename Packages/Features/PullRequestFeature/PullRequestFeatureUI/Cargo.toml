@@ -8,6 +8,7 @@ publish = false
 render-fixture = ["pull_request_feature_core/render-fixture"]
 
 [dependencies]
+checks_feature_ui = { path = "../../ChecksFeature/ChecksFeatureUI" }
 gh_backend = { path = "../../../Cores/Backend" }
 gh_models = { path = "../../../Cores/Models" }
 gh_presentation = { path = "../../../Cores/Presentation" }

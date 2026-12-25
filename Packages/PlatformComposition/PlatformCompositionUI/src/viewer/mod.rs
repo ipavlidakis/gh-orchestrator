@@ -72,14 +72,20 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
         }),
         appearance: platform::appearance,
         compare_names: platform::compare_names,
-        status_line: checks_feature_ui::status_line,
-        check_row: |id, entry, palette| {
-            checks_feature_ui::check_row(id, entry, palette, |url, cx| {
-                pull_request_feature_ui::commands::open_browser(url, cx)
-            })
+        show_menu: |model, anchor, window, completion, _cx| {
+            #[cfg(feature = "render-fixture")]
+            if std::env::var_os("GHO_FRONTEND_VIEWER_MENU_FIXTURE").is_some() {
+                fixture::show_menu(model, anchor, window, completion, _cx);
+                return;
+            }
+            use gh_design_system::MenuPort;
+            gh_design_system_macos::NativeControls.show_menu(
+                model,
+                anchor,
+                window,
+                Box::new(move |choice| platform::update(|cx| completion(choice, cx))),
+            );
         },
-        incomplete: checks_feature_ui::incomplete,
-        stale: checks_feature_ui::stale,
         failure: crate::failure::failure,
         native_host: pull_request_feature_macos::host(native::relative_time),
     });

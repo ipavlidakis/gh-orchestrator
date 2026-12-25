@@ -1,19 +1,49 @@
+use super::BackendFailure;
 use super::{
     Windows, complete, handle, native, route,
     state::{Read, Resource},
     update,
 };
-use gpui::App;
+use gh_design_system::menu::{Menu, MenuEntry};
+use gpui::{App, Bounds, FocusHandle, Pixels, Window};
 use platform_composition_core::viewer::Section;
 use serde_json::json;
 use std::time::Duration;
 
+type MenuCompletion = Box<dyn FnOnce(Option<String>, &mut App)>;
+
 thread_local! {
+    static MENU: std::cell::RefCell<Option<(Option<FocusHandle>, MenuCompletion)>> =
+        const { std::cell::RefCell::new(None) };
+    static FAIL_CHECKS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static REVISED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 pub(in crate::viewer) fn record(kind: &str, value: &str) {
     eprintln!("viewer {kind} {value}");
+}
+
+pub(super) fn show_menu(
+    model: &Menu,
+    anchor: Bounds<Pixels>,
+    window: &Window,
+    completion: MenuCompletion,
+    cx: &App,
+) {
+    let focused = window.focused(cx);
+    let entries: Vec<_> = model
+        .entries
+        .iter()
+        .filter_map(|entry| match entry {
+            MenuEntry::Item(item) => Some((item.id.as_str(), item.checked)),
+            _ => None,
+        })
+        .collect();
+    eprintln!(
+        "viewer diff menu opened anchor={anchor:?} focused={} entries={entries:?}",
+        focused.is_some()
+    );
+    MENU.replace(Some((focused, completion)));
 }
 
 pub(crate) fn command(composition: &crate::Composition, line: &str, cx: &mut App) -> bool {
@@ -42,6 +72,23 @@ pub(crate) fn command(composition: &crate::Composition, line: &str, cx: &mut App
         .values()
         .map(|entry| entry.id)
         .collect();
+    if let Some(choice) = line.strip_prefix("viewer-diff-menu-result ") {
+        if let Some((focused, completion)) = MENU.take() {
+            with_last(&ids, cx, |id, cx| {
+                let Some(handle) = handle(id, cx) else { return };
+                let before = handle
+                    .update(cx, |viewer, _, _| viewer.state.files_version)
+                    .ok();
+                completion((choice != "cancel").then(|| choice.into()), cx);
+                let _ = handle.update(cx, |viewer, window, cx| {
+                    let retained = focused.is_some() && window.focused(cx) == focused;
+                    let after = viewer.state.files_version;
+                    eprintln!("viewer diff menu result={choice} focus_retained={retained} version_before={before:?} version_after={after}");
+                });
+            });
+        }
+        return true;
+    }
     if let Some(query) = line.strip_prefix("viewer-search ") {
         with_last(&ids, cx, |id, _| {
             native::fixture_footer(id, true, Some(query))
@@ -68,7 +115,66 @@ pub(crate) fn command(composition: &crate::Composition, line: &str, cx: &mut App
         });
         return true;
     }
+    if let Some((x, y)) = line
+        .strip_prefix("viewer-gpui-click ")
+        .and_then(|point| point.split_once(' '))
+        && let (Ok(x), Ok(y)) = (x.parse::<f32>(), y.parse::<f32>())
+    {
+        with_last(&ids, cx, |id, cx| {
+            if let Some(window) = handle(id, cx) {
+                let _ = gpui::AnyWindowHandle::from(window).update(cx, |_, window, cx| {
+                    window.draw(cx).clear(cx);
+                    let position = gpui::point(gpui::px(x), gpui::px(y));
+                    window.dispatch_event(
+                        gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+                            position,
+                            click_count: 1,
+                            ..Default::default()
+                        }),
+                        cx,
+                    );
+                    window.dispatch_event(
+                        gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
+                            position,
+                            click_count: 1,
+                            ..Default::default()
+                        }),
+                        cx,
+                    );
+                });
+            }
+        });
+        return true;
+    }
+    let key = match line {
+        "viewer-key tab" => Some("tab"),
+        "viewer-key space" => Some("space"),
+        "viewer-key left" => Some("left"),
+        "viewer-key right" => Some("right"),
+        _ => None,
+    };
+    if let Some(key) = key
+        && let Ok(key) = gpui::Keystroke::parse(key)
+    {
+        with_last(&ids, cx, |id, cx| {
+            if let Some(window) = handle(id, cx) {
+                let _ = gpui::AnyWindowHandle::from(window).update(cx, |_, window, cx| {
+                    window.draw(cx).clear(cx);
+                    let handled = window.dispatch_keystroke(key, cx);
+                    record("key-handled", &handled.to_string());
+                });
+            }
+        });
+        return true;
+    }
     match line {
+        "viewer-minimum-size" => with_last(&ids, cx, |id, cx| {
+            if let Some(window) = handle(id, cx) {
+                let _ = window.update(cx, |_, window, _| {
+                    window.resize(gpui::size(gpui::px(860.), gpui::px(600.)));
+                });
+            }
+        }),
         "viewer-scroll-end" => with_last(&ids, cx, |id, _| native::fixture_scroll_end(id)),
         "viewer-arm-footer-menu" => {
             with_last(&ids, cx, |id, _| native::fixture_arm_footer_menu(id))
@@ -79,6 +185,10 @@ pub(crate) fn command(composition: &crate::Composition, line: &str, cx: &mut App
         "viewer-all-extensions" => {
             with_last(&ids, cx, |id, _| native::fixture_footer(id, false, None))
         }
+        "viewer-fail-checks-refresh" => with_last(&ids, cx, |id, cx| {
+            FAIL_CHECKS.set(true);
+            update(id, cx, |view| view.state.refresh());
+        }),
         "viewer-rotate-head" => with_last(&ids, cx, |id, cx| {
             REVISED.set(true);
             record("fixture", "head changed");
@@ -125,7 +235,8 @@ pub(crate) fn command(composition: &crate::Composition, line: &str, cx: &mut App
             };
             let Some(view) = handle(id, cx) else { return };
             let path = std::path::PathBuf::from(directory).join("viewer-checks.png");
-            let _ = view.update(cx, |_, window, _| {
+            let _ = gpui::AnyWindowHandle::from(view).update(cx, |_, window, cx| {
+                window.draw(cx).clear(cx);
                 crate::fixture::capture_window(window, path)
             });
         }),
@@ -159,6 +270,23 @@ pub(super) fn submit(id: u64, read: Read, cx: &mut App) {
         read.resource, read.after, read.offset
     );
     let mut response = response(&read);
+    let fail = read.resource == Resource::Checks && FAIL_CHECKS.replace(false);
+    if read.resource == Resource::Checks && read.after.is_none() {
+        match std::env::var("GHO_FRONTEND_VIEWER_CHECKS_FIXTURE").as_deref() {
+            Ok("empty") => {
+                response["checks"] = page(Vec::new(), None);
+                response["rollupState"] = serde_json::Value::Null;
+                response["actionsReference"] = serde_json::Value::Null;
+                record("fixture", "empty checks page");
+            }
+            Ok("skipped") => {
+                response["checks"]["nodes"][1]["conclusion"] = json!("SKIPPED");
+                record("fixture", "one skipped check on first page");
+            }
+            _ => {}
+        }
+    }
+
     if std::env::var_os("GHO_FRONTEND_VIEWER_SCROLL_FIXTURE").is_some() {
         match read.resource {
             Resource::Summary => response["changedFiles"] = json!(73),
@@ -200,7 +328,16 @@ pub(super) fn submit(id: u64, read: Read, cx: &mut App) {
                 75
             }))
             .await;
-        cx.update(|cx| complete(id, read, Ok(response), cx));
+        let result = if fail {
+            record("fixture", "checks refresh failed");
+            Err(BackendFailure::Request {
+                status: Some(503),
+                message: "Synthetic checks service unavailable".into(),
+            })
+        } else {
+            Ok(response)
+        };
+        cx.update(|cx| complete(id, read, result, cx));
     })
     .detach();
 }

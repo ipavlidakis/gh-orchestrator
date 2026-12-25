@@ -4084,6 +4084,7 @@ dependencies = [
 name = "pull_request_feature_ui"
 version = "0.1.0"
 dependencies = [
+ "checks_feature_ui",
  "gh_backend",
  "gh_design_system",
  "gh_models",

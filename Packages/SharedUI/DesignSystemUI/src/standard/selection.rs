@@ -1,4 +1,4 @@
-use super::activation::{Availability, activate, focus_ring, surface};
+use super::activation::{Availability, activate, focus_ring, surface, tooltip};
 use super::buttons::{glyph, primary_fill};
 use super::indicators::badge;
 use crate::{Palette, Press};
@@ -200,9 +200,13 @@ pub fn segmented_control(
             ));
         }
         group = group.child(Availability(
-            activate(view, enabled, false, background, p, move |_, cx| {
-                choose(index, cx);
-            }),
+            tooltip(
+                activate(view, enabled, false, background, p, move |_, cx| {
+                    choose(index, cx);
+                }),
+                segment.title.clone(),
+                p,
+            ),
             enabled,
         ));
     }

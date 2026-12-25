@@ -97,6 +97,28 @@ impl Target {
     }
 }
 
+/// The run and attempt explicitly identified by the original check URL.
+pub fn workflow_run(state: &State, check: &Check) -> Option<(u64, Option<u64>)> {
+    if check.check_suite.as_ref()?.app.as_ref()?.slug.as_deref() != Some("github-actions") {
+        return None;
+    }
+    let address = &state.link.address;
+    let address = Address {
+        owner: address.repository.owner().into(),
+        repository: address.repository.name().into(),
+        number: address.number,
+    };
+    match Target::parse(check.details_url.as_deref()?, &address)? {
+        Target::Run { id, attempt }
+        | Target::Job {
+            run: Some(id),
+            attempt,
+            ..
+        } => Some((id, attempt)),
+        Target::Job { run: None, .. } => None,
+    }
+}
+
 #[derive(Clone)]
 pub struct Request {
     pub token: Uuid,

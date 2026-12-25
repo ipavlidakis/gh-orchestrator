@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use checks_feature_core::status_text;
+pub use checks_feature_core::status_text;
 use gh_design_system::{Palette, column, control, icon, label, row, typography};
 use gh_models::{
     checks::{CheckEntry, CheckStatus},
@@ -45,14 +45,20 @@ pub fn check_row(
 }
 
 pub fn status_line(status: CheckStatus, text: String, p: Palette) -> Div {
-    let (symbol, tint) = status_icon(status, p);
-    row()
-        .gap_1()
-        .child(icon(symbol, tint))
-        .child(label(text, typography::COMPACT_METADATA, tint))
+    let (_, tint) = status_appearance(status, p);
+    row().gap_1().child(status_icon(status, p)).child(label(
+        text,
+        typography::COMPACT_METADATA,
+        tint,
+    ))
 }
 
-fn status_icon(status: CheckStatus, p: Palette) -> (&'static str, gpui::Rgba) {
+pub fn status_icon(status: CheckStatus, p: Palette) -> impl IntoElement {
+    let (symbol, tint) = status_appearance(status, p);
+    icon(symbol, tint)
+}
+
+fn status_appearance(status: CheckStatus, p: Palette) -> (&'static str, gpui::Rgba) {
     match status {
         CheckStatus::Pending => ("clock", p.warning),
         CheckStatus::Passed => ("checkmark", p.success),
@@ -195,7 +201,7 @@ fn compact_row(
     p: Palette,
     open: impl Fn(&str, &mut App) + Clone + 'static,
 ) -> Div {
-    let (symbol, tint) = status_icon(check.status, p);
+    let (symbol, tint) = status_appearance(check.status, p);
     let status = status_text(check);
     let duration = check.elapsed_seconds().map(|seconds| {
         if seconds < 60 {

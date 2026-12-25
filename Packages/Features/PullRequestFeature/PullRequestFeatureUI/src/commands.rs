@@ -1,16 +1,16 @@
 use crate::{Viewer, host::NativeHost};
-use gh_design_system::Palette;
-use gh_models::{
-    checks::{CheckEntry, CheckStatus},
-    dashboard::BackendFailure,
-};
-use gpui::{App, Div, Global, WindowHandle};
+use gh_models::dashboard::BackendFailure;
+use gh_presentation::menu::Menu;
+use gpui::{App, Bounds, Global, Pixels, Window, WindowHandle};
 use pull_request_feature_core::actions::Request;
 use std::{cmp::Ordering, rc::Rc};
 
 pub type Drive = Rc<dyn Fn(u64, &mut App)>;
 pub type OpenBrowser = Rc<dyn Fn(&str, &App)>;
 pub type ReadActions = Rc<dyn Fn(u64, Request, &mut App)>;
+
+pub type ShowMenu =
+    fn(&Menu, Bounds<Pixels>, &Window, Box<dyn FnOnce(Option<String>, &mut App)>, &App);
 
 pub struct Commands {
     pub handle: fn(u64, &App) -> Option<WindowHandle<Viewer>>,
@@ -21,10 +21,7 @@ pub struct Commands {
     pub read_actions: ReadActions,
     pub appearance: fn() -> (bool, bool),
     pub compare_names: fn(&str, &str) -> Ordering,
-    pub status_line: fn(CheckStatus, String, Palette) -> Div,
-    pub check_row: fn((&'static str, usize), &CheckEntry, Palette) -> Div,
-    pub incomplete: fn(Palette) -> Div,
-    pub stale: fn(Palette) -> Div,
+    pub show_menu: ShowMenu,
     pub failure: fn(&BackendFailure) -> String,
     pub native_host: NativeHost,
 }

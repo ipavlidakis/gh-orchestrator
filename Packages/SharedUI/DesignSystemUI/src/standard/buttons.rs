@@ -34,6 +34,7 @@ pub fn button_with_accessible_name(
     p: Palette,
     action: impl Fn(&mut Window, &mut App) + Clone + 'static,
 ) -> impl IntoElement {
+    let title: SharedString = title.into();
     let primary = matches!(style, ButtonStyle::Primary);
     let small = matches!(style, ButtonStyle::Small);
     let fill = if primary { primary_fill() } else { p.card };
@@ -49,8 +50,19 @@ pub fn button_with_accessible_name(
         .when(primary, |view| {
             view.bg(fill).text_color(rgb(0xffffff)).border_color(fill)
         })
-        .child(title.into());
-    Availability(activate(view, enabled, true, fill, p, action), enabled)
+        .child(title.clone());
+    Availability(
+        tooltip(activate(view, enabled, true, fill, p, action), title, p),
+        enabled,
+    )
+}
+
+/// The accessibility behavior of an icon-only control.
+#[derive(Clone, Copy)]
+pub enum IconButtonKind {
+    Push,
+    Toggle(bool),
+    Menu,
 }
 
 /// A quiet icon button with a 28 pt minimum target and a tooltip. The title
@@ -63,13 +75,37 @@ pub fn icon_button(
     p: Palette,
     action: impl Fn(&mut Window, &mut App) + Clone + 'static,
 ) -> impl IntoElement {
+    icon_button_with_kind(id, title, symbol, IconButtonKind::Push, enabled, p, action)
+}
+
+/// An icon button that exposes its toggle state or pop-up role.
+pub fn icon_button_with_kind(
+    id: impl Into<ElementId>,
+    title: impl Into<SharedString>,
+    symbol: &'static str,
+    kind: IconButtonKind,
+    enabled: bool,
+    p: Palette,
+    action: impl Fn(&mut Window, &mut App) + Clone + 'static,
+) -> impl IntoElement {
     let id = id.into();
     let title = title.into();
     ScaledIcon(move |scale| {
         let fill = p.foreground.opacity(0.);
         let view = surface(p)
             .id(id)
-            .role(Role::Button)
+            .role(match kind {
+                IconButtonKind::Menu => Role::ComboBox,
+                IconButtonKind::Push | IconButtonKind::Toggle(_) => Role::Button,
+            })
+            .when_some(
+                match kind {
+                    IconButtonKind::Toggle(true) => Some(gpui::Toggled::True),
+                    IconButtonKind::Toggle(false) => Some(gpui::Toggled::False),
+                    _ => None,
+                },
+                |view, toggled| view.aria_toggled(toggled),
+            )
             .aria_label(title.clone())
             .size(px(28.))
             .rounded(px(8.))
