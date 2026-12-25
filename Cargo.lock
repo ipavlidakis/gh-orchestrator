@@ -1621,7 +1621,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "gh_models"
+version = "0.1.0"
+dependencies = [
+ "gh_settings",
+]
+
+[[package]]
+name = "gh_presentation"
+version = "0.1.0"
+dependencies = [
+ "gh_models",
+ "gh_settings",
+]
+
+[[package]]
 name = "gh_rust_frontend"
+version = "0.1.0"
+dependencies = [
+ "gh_models",
+ "gh_presentation",
+ "gh_settings",
+]
+
+[[package]]
+name = "gh_settings"
 version = "0.1.0"
 
 [[package]]
