@@ -1,0 +1,56 @@
+name: Build 70 Intel preflight
+on:
+  push:
+    branches: [verify/build70-intel-preflight]
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: macos-15-intel
+    timeout-minutes: 8
+    steps:
+      - name: Inspect isolated runner
+        run: |
+          uname -m
+          sw_vers
+          test "$(uname -m)" = x86_64
+          [[ "$(sw_vers -productVersion)" == 15.* ]]
+          cat > "$RUNNER_TEMP/Build70GUI.swift" <<'SWIFT'
+          import AppKit
+          import Metal
+          let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+          let onConsole = session?["kCGSSessionOnConsoleKey"] as? Bool ?? false
+          print("Console GUI session: \(onConsole)")
+          print("Default Metal device available: \(MTLCreateSystemDefaultDevice() != nil)")
+          if onConsole {
+              _ = NSApplication.shared
+              print("AppKit initialized in the runner session")
+          }
+          SWIFT
+          swift "$RUNNER_TEMP/Build70GUI.swift"
+      - name: Check draft access and verify bytes if accessible
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          scratch=$(mktemp -d "$RUNNER_TEMP/build70.XXXXXX")
+          trap 'rm -rf "$scratch"' EXIT
+          endpoint=https://api.github.com/repos/ipavlidakis/gh-orchestrator/releases
+          status=$(curl -s --max-time 30 -o "$scratch/metadata" -w '%{http_code}' \
+            -H "Authorization: Bearer $GH_TOKEN" "$endpoint/497820345")
+          echo "Draft metadata HTTP $status"
+          if [[ "$status" != 200 ]]; then exit 0; fi
+          jq -e '(.draft == true) and
+            (.target_commitish == "dec68da4036ad415a52084819a10207eb6ea14f9") and
+            any(.assets[]; .id == 943271706 and .size == 20862084 and
+              .digest == "sha256:dd00c296b8f8747a683b9755f1b1ee2aff3aca076454bdaa86929b0967e95da2")' \
+            "$scratch/metadata" >/dev/null
+          status=$(curl -sL --max-time 60 --max-filesize 20862084 --proto '=https' --proto-redir '=https' \
+            -o "$scratch/candidate.dmg" -w '%{http_code}' \
+            -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/octet-stream' \
+            "$endpoint/assets/943271706")
+          echo "Draft asset HTTP $status"
+          if [[ "$status" != 200 ]]; then exit 0; fi
+          test "$(stat -f %z "$scratch/candidate.dmg")" = 20862084
+          printf '%s  %s\n' dd00c296b8f8747a683b9755f1b1ee2aff3aca076454bdaa86929b0967e95da2 "$scratch/candidate.dmg" | shasum -a 256 -c -
