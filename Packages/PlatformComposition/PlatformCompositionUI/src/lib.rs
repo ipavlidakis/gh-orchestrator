@@ -91,6 +91,7 @@ pub fn start(cx: &mut App, adapters: Adapters, configured: bool, path: PathBuf, 
         control_gallery::run(cx);
         return;
     }
+    gh_design_system_macos::install_edit_menu(cx);
     platform::install(composition, cx);
     viewer::install(composition, cx);
     notifications::install(composition);

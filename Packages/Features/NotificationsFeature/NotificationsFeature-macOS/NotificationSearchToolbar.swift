@@ -1,8 +1,19 @@
 import AppKit
 
+@MainActor
+private final class NotificationSearchItem: NSSearchToolbarItem {
+    private(set) lazy var binding = DesignTextBinding(
+        search: true, hostedField: searchField, label: label, placeholder: label, value: initialQuery
+    ) { [weak self] query in
+        self?.edited?(query)
+    }
+    var initialQuery = ""
+    var edited: ((String) -> Void)?
+}
+
 /// The notification pane supplies the search and refresh actions. AppKit supplies search focus and toolbar placement.
 @MainActor
-private final class NotificationSearchToolbar: NSObject, NSToolbarDelegate, NSSearchFieldDelegate {
+private final class NotificationSearchToolbar: NSObject, NSToolbarDelegate {
     private static let searchID = NSToolbarItem.Identifier("NotificationRepositorySearch")
     private static let refreshID = NSToolbarItem.Identifier("NotificationRepositoryRefresh")
     static let shared = NotificationSearchToolbar()
@@ -11,7 +22,12 @@ private final class NotificationSearchToolbar: NSObject, NSToolbarDelegate, NSSe
     private var previous: NSToolbar?
     private var previousStyle: NSWindow.ToolbarStyle = .automatic
     private let toolbar = NSToolbar(identifier: "NotificationSettings")
-    private var initialQuery = ""
+    private var currentQuery = ""
+    private var paneRevision: UInt64 = 0
+    private var acceptingEdits = false
+    private var liveSearchItem: NotificationSearchItem? {
+        toolbar.items.compactMap { $0 as? NotificationSearchItem }.first
+    }
 
     override init() {
         super.init()
@@ -23,7 +39,8 @@ private final class NotificationSearchToolbar: NSObject, NSToolbarDelegate, NSSe
     func show(in window: NSWindow, query: String) {
         guard self.window !== window else { return }
         hide()
-        initialQuery = query
+        currentQuery = query
+        acceptingEdits = true
         self.window = window
         previous = window.toolbar
         previousStyle = window.toolbarStyle
@@ -31,13 +48,20 @@ private final class NotificationSearchToolbar: NSObject, NSToolbarDelegate, NSSe
         window.toolbarStyle = .unified
         window.toolbar = toolbar
         window.setFrame(frame, display: true)
-        if let item = toolbar.items.compactMap({ $0 as? NSSearchToolbarItem }).first {
-            item.searchField.stringValue = query
-        }
+        liveSearchItem?.binding.setValue(query)
+    }
+
+    func invalidateEdits() {
+        acceptingEdits = false
+        paneRevision &+= 1
     }
 
     func hide() {
+        invalidateEdits()
         if let window, window.toolbar === toolbar {
+            if liveSearchItem?.binding.owns(window.firstResponder) == true {
+                window.makeFirstResponder(window.contentView)
+            }
             let frame = window.frame
             window.toolbar = previous
             window.toolbarStyle = previousStyle
@@ -61,12 +85,14 @@ private final class NotificationSearchToolbar: NSObject, NSToolbarDelegate, NSSe
     ) -> NSToolbarItem? {
         switch identifier {
         case Self.searchID:
-            let item = NSSearchToolbarItem(itemIdentifier: identifier)
+            let item = NotificationSearchItem(itemIdentifier: identifier)
             item.label = "Search repositories"
-            item.searchField.placeholderString = item.label
-            item.searchField.setAccessibilityLabel(item.label)
-            item.searchField.delegate = self
-            item.searchField.stringValue = initialQuery
+            item.initialQuery = currentQuery
+            item.edited = { [weak self, weak item] query in
+                guard let self, let item else { return }
+                self.queueEdit(query, from: item)
+            }
+            _ = item.binding
             return item
         case Self.refreshID:
             let item = NSToolbarItem(itemIdentifier: identifier)
@@ -81,10 +107,19 @@ private final class NotificationSearchToolbar: NSObject, NSToolbarDelegate, NSSe
         }
     }
 
-    func controlTextDidChange(_ notification: Notification) {
-        guard let field = notification.object as? NSSearchField else { return }
-        let query = field.stringValue
-        Task { FrontendNotifications.current?.send(3, query) }
+    private func queueEdit(_ query: String, from item: NotificationSearchItem) {
+        guard acceptsEdits(from: item), let receiver = FrontendNotifications.current else { return }
+        currentQuery = query
+        let revision = paneRevision
+        DispatchQueue.main.async { [weak self, weak item, weak receiver] in
+            guard let self, let item, let receiver, self.paneRevision == revision,
+                  self.acceptsEdits(from: item), FrontendNotifications.current === receiver else { return }
+            receiver.send(3, query)
+        }
+    }
+
+    private func acceptsEdits(from item: NotificationSearchItem) -> Bool {
+        acceptingEdits && window?.toolbar === toolbar && liveSearchItem === item
     }
 
     @objc private func refreshRepositories() {
@@ -93,18 +128,18 @@ private final class NotificationSearchToolbar: NSObject, NSToolbarDelegate, NSSe
 }
 
 @_cdecl("gh_macos_notifications_toolbar")
+@MainActor
 func ghMacOSNotificationsToolbar(_ view: UnsafeMutableRawPointer, _ query: UnsafePointer<CChar>?) {
-    MainActor.assumeIsolated {
-        let view = Unmanaged<NSView>.fromOpaque(view).takeUnretainedValue()
-        let search = query.map { String(cString: $0) }
-        // AppKit resizes the content view when the toolbar changes. Allow GPUI to receive
-        // that resize after its current window update has finished.
-        DispatchQueue.main.async { [weak view] in
-            if let search, let window = view?.window {
-                NotificationSearchToolbar.shared.show(in: window, query: search)
-            } else {
-                NotificationSearchToolbar.shared.hide()
-            }
+    let view = Unmanaged<NSView>.fromOpaque(view).takeUnretainedValue()
+    let search = query.map { String(cString: $0) }
+    if search == nil { NotificationSearchToolbar.shared.invalidateEdits() }
+    // AppKit resizes the content view when the toolbar changes. Allow GPUI to receive
+    // that resize after its current window update has finished.
+    DispatchQueue.main.async { [weak view] in
+        if let search, let window = view?.window {
+            NotificationSearchToolbar.shared.show(in: window, query: search)
+        } else {
+            NotificationSearchToolbar.shared.hide()
         }
     }
 }

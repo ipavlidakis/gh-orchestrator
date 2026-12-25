@@ -31,6 +31,8 @@ members = [
     "Packages/Features/UpdaterFeature/UpdaterFeatureCore",
     "Packages/Features/UpdaterFeature/UpdaterFeatureUI",
     "Packages/Features/UpdaterFeature/UpdaterFeature-macOS",
+
+    "Packages/SharedUI/DesignSystemUI-macOS",
 ]
 default-members = [
     "Packages/Features/PullRequestFeature/PullRequestFeatureCore",

@@ -1,0 +1,50 @@
+use gpui::{App, Bounds, FocusHandle, NativeView, Pixels, Window};
+
+use gh_presentation::menu::Menu;
+
+/// Shows a menu below the anchor in window coordinates. Completion runs once
+/// with the selected ID, or `None` if dismissed or the window is unavailable.
+pub trait MenuPort {
+    fn show_menu(
+        &self,
+        model: &Menu,
+        anchor: Bounds<Pixels>,
+        window: &Window,
+        completion: Box<dyn FnOnce(Option<String>)>,
+    );
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextFieldKind {
+    Text,
+    Search,
+}
+
+pub struct TextFieldModel {
+    pub kind: TextFieldKind,
+    pub label: String,
+    pub placeholder: String,
+    pub value: String,
+}
+
+pub trait TextFieldPort {
+    /// Mount once per window and retain the handle while rendering the field.
+    /// The edit callback runs after the AppKit event, on the UI thread.
+    fn mount_text_field(
+        &self,
+        model: &TextFieldModel,
+        edited: Box<dyn Fn(String)>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<Box<dyn TextFieldHandle>>;
+}
+
+pub trait TextFieldHandle {
+    /// Paint in a sized GPUI region. Content covering it must be transparent.
+    fn view(&self) -> NativeView;
+
+    fn focus_handle(&self) -> FocusHandle;
+
+    /// Apply a new model value. Echoing the current edit preserves its caret.
+    fn set_value(&self, value: &str);
+}

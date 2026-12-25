@@ -5,6 +5,7 @@ mod controls;
 mod focus;
 mod icon;
 mod layout;
+mod native_controls;
 mod palette;
 mod tokens;
 mod window_chrome;
@@ -12,8 +13,12 @@ mod standard;
 
 pub use controls::*;
 pub use focus::*;
+pub use gh_presentation::menu;
 pub use icon::*;
 pub use layout::*;
+pub use native_controls::{
+    MenuPort, TextFieldHandle, TextFieldKind, TextFieldModel, TextFieldPort,
+};
 pub use palette::*;
 
 pub use tokens::{radius, spacing, typography};

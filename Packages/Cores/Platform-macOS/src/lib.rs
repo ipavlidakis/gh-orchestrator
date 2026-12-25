@@ -7,7 +7,7 @@ pub mod viewer;
 
 pub use storage::FileStorage;
 
-use gh_platform::{Appearance, Icon, Platform};
+use gh_platform::{Appearance, Platform};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::cmp::Ordering;
 use std::ffi::{CString, c_char, c_void};
@@ -25,7 +25,6 @@ unsafe extern "C" {
     fn gh_macos_appearance() -> u32;
     fn gh_macos_open_url(url: *const c_char);
     fn gh_macos_copy(text: *const c_char);
-    fn gh_macos_symbol(name: *const c_char, color: u32, pixels: *mut u8) -> bool;
     fn gh_macos_compare_names(left: *const c_char, right: *const c_char) -> i32;
     fn gh_macos_set_login(enabled: bool);
 }
@@ -154,20 +153,6 @@ impl Platform for MacPlatform {
 
     fn set_login_enabled(&self, enabled: bool) {
         unsafe { gh_macos_set_login(enabled) };
-    }
-
-    fn icon(&self, name: &str, color: u32) -> Option<Icon> {
-        const SIDE: u32 = 32;
-        let name = CString::new(name).ok()?;
-        let mut rgba = vec![0; (SIDE * SIDE * 4) as usize];
-        if !unsafe { gh_macos_symbol(name.as_ptr(), color, rgba.as_mut_ptr()) } {
-            return None;
-        }
-        Some(Icon {
-            width: SIDE,
-            height: SIDE,
-            rgba,
-        })
     }
 
     fn compare_names(&self, left: &str, right: &str) -> Ordering {

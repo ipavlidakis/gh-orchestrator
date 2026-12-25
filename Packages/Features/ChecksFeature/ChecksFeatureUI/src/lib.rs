@@ -56,7 +56,7 @@ pub fn status_line(status: CheckStatus, text: String, p: Palette) -> Div {
         CheckStatus::Neutral => ("circle", p.secondary),
         CheckStatus::Incomplete => ("questionmark.circle", p.secondary),
     };
-    row().gap_1().children(icon(symbol, tint)).child(label(
+    row().gap_1().child(icon(symbol, tint)).child(label(
         text,
         typography::COMPACT_METADATA,
         tint,
@@ -66,7 +66,7 @@ pub fn status_line(status: CheckStatus, text: String, p: Palette) -> Div {
 pub fn incomplete(p: Palette) -> Div {
     row()
         .gap_1()
-        .children(icon("ellipsis.circle", p.secondary))
+        .child(icon("ellipsis.circle", p.secondary))
         .child(label(
             "Check details are incomplete.",
             typography::BODY,
@@ -77,7 +77,7 @@ pub fn incomplete(p: Palette) -> Div {
 pub fn stale(p: Palette) -> Div {
     row()
         .gap_1()
-        .children(icon("clock.arrow.circlepath", p.warning))
+        .child(icon("clock.arrow.circlepath", p.warning))
         .child(label(
             "Check details may be out of date.",
             typography::BODY,

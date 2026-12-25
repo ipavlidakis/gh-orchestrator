@@ -1687,7 +1687,20 @@ dependencies = [
 name = "gh_design_system"
 version = "0.1.0"
 dependencies = [
+ "gh_presentation",
  "gpui",
+]
+
+[[package]]
+name = "gh_design_system_macos"
+version = "0.1.0"
+dependencies = [
+ "gh_design_system",
+ "gh_presentation",
+ "gpui",
+ "image",
+ "raw-window-handle",
+ "serde_json",
 ]
 
 [[package]]
@@ -3818,10 +3831,10 @@ dependencies = [
  "dashboard_feature_ui",
  "gh_backend",
  "gh_design_system",
+ "gh_design_system_macos",
  "gh_platform",
  "gh_platform_macos",
  "gpui",
- "image",
  "notifications_feature_core",
  "notifications_feature_macos",
  "notifications_feature_ui",

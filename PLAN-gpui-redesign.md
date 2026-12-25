@@ -320,6 +320,19 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - verification: The second review follow-up verified upper and lower bounds in light and dark. When another control owns focus, pointer down and up on the disabled arrow leave that focus in place and dispatch no action. The GPUI debug tree reports neither Focus nor Click for that arrow. GPUI still registers focus for the already-focused arrow until traversal leaves it. Both traversal directions at both bounds and all 12 reverse stops passed again. Rust formatting, locked workspace and fixture tests, both Clippy lanes, architecture and the arm64 native fixture link passed. See the focus driver and logs in run `other-6cb7a3b09efaf73a`.
 - notes: Base is #321 at `309474fa4fadcc6185dd3dbee0303a8efcdd980b`. Evidence is in AgentArtifacts run `other-21447c38ce1cb85b`. Surface adoption is scheduled in #221–#225. The pop-up control leaves menu presentation to its caller.
 
+### #219 Native menus, text fields and icons
+
+- owner: `ipavlidakis`
+- status: `partial`
+- steps: #277, #278, #279, #280, #281 and #282.
+- base: `2ca9686751011c79ec20d0b2cc9d7fd71fdfef19` (#322).
+- verification: Formatting, locked offline all-feature Clippy and tests (55 passed, 1 ignored), architecture check (11 crates, 2 legacy, 0 violations), unchanged external lockfile records, and Swift 6 type-checking of the AppKit adapters and both existing hosts passed.
+- verification: Isolated GPUI windows passed in light and dark appearance. Native keyboard tracking selected enabled menu items, dismissed with Escape and restored the field responder. Tab and Shift-Tab traversed GPUI and AppKit boundaries. Typing and Command-A replacement delivered edits, both fields exposed their accessible names and text-field roles, and the SF Symbol rendered with appearance tint at 1× and 2×.
+- follow-on: Integrate after #211 and reconcile the sibling foundation changes before signed product and surface verification. Keep #218's early service registration and #219's early symbol source registration before the first frame. The signed build, integrated window and menu visuals, and live VoiceOver remain release verification.
+- review follow-up: The shared AppKit field adapter creates standalone fields and configures the search field owned by `NSSearchToolbarItem`. The toolbar item and viewer footer retain their own bindings and use AppKit focus inside their existing hosts. The GPUI mount owns its own native view and focus handle. The hidden AppKit fixture covers stale queued edits, equal echoes, selection retention, synthetic marked-text commit, detached toolbar item requests, and toolbar focus teardown.
+- host delivery follow-up: A hidden fixture through the production Viewer ABI verified that authoritative query changes and footer hide invalidate queued search edits, while equal echoes preserve delivery. The actual Notifications toolbar verified final edits in the live pane, current query seeding for recreated items, detached item fencing, hide and reinsertion, and receiver replacement using a synthetic receiver.
+- open acceptance: Production Dashboard menus remain inline pending #221. Menu placement relative to the invoking button, screen-edge overflow, repeated opens and closing the parent during nested tracking remain unverified. #282 uses the common native field adapter, with signed host integration and visual parity still pending. Live VoiceOver, keyboard clipboard routing and system IME testing are also pending.
+
 ## Verification
 
 Each structure issue proves "no change":
