@@ -1,0 +1,169 @@
+use crate::{Palette, Press};
+use gpui::{
+    AccessibleAction, App, Bounds, BoxShadow, Context, Div, Element, ElementId, GlobalElementId,
+    InspectorElementId, LayoutId, Pixels, Render, Rgba, SharedString, Stateful, Window, accesskit,
+    div, prelude::*, px, rgb,
+};
+
+pub(super) fn surface(p: Palette) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .border_1()
+        .border_color(p.border)
+        .bg(p.card)
+        .text_color(p.foreground)
+        .line_height(px(16.))
+}
+
+pub(super) fn focus_ring(control: Stateful<Div>, accent: Rgba) -> Stateful<Div> {
+    control.focus_visible(move |style| {
+        style.shadow(vec![
+            BoxShadow::new(px(0.), px(0.), accent.into()).spread_radius(px(2.)),
+        ])
+    })
+}
+
+pub(super) fn activate(
+    control: Stateful<Div>,
+    enabled: bool,
+    keyboard_stop: bool,
+    fill: Rgba,
+    p: Palette,
+    action: impl Fn(&mut Window, &mut App) + Clone + 'static,
+) -> Stateful<Div> {
+    if !enabled {
+        return control.opacity(0.45);
+    }
+
+    let mouse = action.clone();
+    let accessibility = action.clone();
+    let hover = if fill == p.accent {
+        rgb(0xffffff).opacity(0.12)
+    } else {
+        p.accent.opacity(0.10)
+    };
+    let control = control
+        .cursor_pointer()
+        .hover(move |style| style.bg(interaction_fill(fill, hover)))
+        .active(move |style| style.bg(interaction_fill(fill, p.foreground.opacity(0.22))))
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            mouse(window, cx);
+        })
+        .on_a11y_action(AccessibleAction::Click, move |_, window, cx| {
+            accessibility(window, cx);
+        });
+
+    if keyboard_stop {
+        focus_ring(control.focusable().tab_stop(true), p.accent)
+            .aria_keyshortcuts("Space Enter")
+            .on_action(move |_: &Press, window, cx| {
+                cx.stop_propagation();
+                action(window, cx);
+            })
+    } else {
+        control
+    }
+}
+
+fn interaction_fill(fill: Rgba, overlay: Rgba) -> Rgba {
+    if fill.a == 0. {
+        overlay
+    } else {
+        fill.blend(overlay)
+    }
+}
+
+pub(super) fn tooltip(control: Stateful<Div>, title: SharedString, p: Palette) -> Stateful<Div> {
+    control.tooltip(move |_, cx| {
+        cx.new(|_| Tooltip {
+            title: title.clone(),
+            palette: p,
+        })
+        .into()
+    })
+}
+
+struct Tooltip {
+    title: SharedString,
+    palette: Palette,
+}
+
+impl Render for Tooltip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        surface(self.palette)
+            .h(px(22.))
+            .px_2()
+            .rounded(px(5.))
+            .shadow_sm()
+            .text_size(px(11.))
+            .child(self.title.clone())
+    }
+}
+
+/// GPUI's Div has no disabled-state setter. Keep its existing focus and
+/// action registration and add AccessKit's actual disabled flag at the node.
+pub(super) struct Availability(pub Stateful<Div>, pub bool);
+
+impl Element for Availability {
+    type RequestLayoutState = <Stateful<Div> as Element>::RequestLayoutState;
+    type PrepaintState = <Stateful<Div> as Element>::PrepaintState;
+
+    fn id(&self) -> Option<ElementId> {
+        Element::id(&self.0)
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        self.0.source_location()
+    }
+
+    fn a11y_role(&self) -> Option<accesskit::Role> {
+        self.0.a11y_role()
+    }
+
+    fn write_a11y_info(&self, node: &mut accesskit::Node) {
+        self.0.write_a11y_info(node);
+        if !self.1 {
+            node.set_disabled();
+        }
+    }
+
+    fn request_layout(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        self.0.request_layout(id, inspector, window, cx)
+    }
+
+    fn prepaint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        layout: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        self.0.prepaint(id, inspector, bounds, layout, window, cx)
+    }
+
+    fn paint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        layout: &mut Self::RequestLayoutState,
+        prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.0
+            .paint(id, inspector, bounds, layout, prepaint, window, cx);
+    }
+}

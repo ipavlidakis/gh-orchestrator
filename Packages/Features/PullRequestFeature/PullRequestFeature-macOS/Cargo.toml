@@ -1,0 +1,13 @@
+[package]
+name = "pull_request_feature_macos"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[features]
+render-fixture = ["gh_platform_macos/fixture"]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+gh_platform_macos = { path = "../../../Cores/Platform-macOS" }
+pull_request_feature_ui = { path = "../PullRequestFeatureUI" }
+gpui = { git = "https://github.com/zed-industries/gpui", rev = "531fd5df2f7fb9c6f8406f885c5254dfa5755ba9", default-features = false }

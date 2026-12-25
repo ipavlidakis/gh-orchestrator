@@ -1,0 +1,46 @@
+use super::view;
+use raw_window_handle::HasWindowHandle;
+use std::ffi::c_void;
+
+unsafe extern "C" {
+    fn gh_macos_fixture_status();
+    fn gh_macos_notifications_fixture_probe();
+    fn gh_macos_notifications_fixture_permission(allowed: bool);
+    fn gh_macos_fixture_key(key: u16, modifiers: u32);
+    fn gh_macos_fixture_click(dashboard: bool, x: f64, y: f64);
+    fn gh_macos_fixture_focus();
+    fn gh_macos_fixture_order_out(view: *mut c_void);
+    fn gh_macos_fixture_control(operation: i32);
+}
+
+pub fn status() {
+    unsafe { gh_macos_fixture_status() };
+}
+
+pub fn notification_probe() {
+    unsafe { gh_macos_notifications_fixture_probe() };
+}
+
+pub fn notification_permission(allowed: bool) {
+    unsafe { gh_macos_notifications_fixture_permission(allowed) };
+}
+
+pub fn key(key: u16, modifiers: u32) {
+    unsafe { gh_macos_fixture_key(key, modifiers) };
+}
+
+pub fn click(dashboard: bool, x: f64, y: f64) {
+    unsafe { gh_macos_fixture_click(dashboard, x, y) };
+}
+
+pub fn focus() {
+    unsafe { gh_macos_fixture_focus() };
+}
+
+pub fn order_out(window: &impl HasWindowHandle) {
+    unsafe { gh_macos_fixture_order_out(view(window)) };
+}
+
+pub fn control(operation: i32) {
+    unsafe { gh_macos_fixture_control(operation) };
+}

@@ -1,0 +1,48 @@
+import AppKit
+
+@MainActor
+enum DesignNativeSymbol {
+    /// Writes straight BGRA for GPUI, at the requested backing dimensions.
+    static func render(
+        _ name: String, tint: UInt32, points: Double, pixels: Int,
+        into buffer: UnsafeMutablePointer<UInt8>
+    ) -> Bool {
+        guard points.isFinite, points > 0, (1...256).contains(pixels),
+              let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: points * 13 / 16, weight: .medium)),
+              symbol.size.width > 0, symbol.size.height > 0,
+              let bitmap = CGContext(
+                data: buffer, width: pixels, height: pixels, bitsPerComponent: 8,
+                bytesPerRow: pixels * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+              ) else { return false }
+
+        bitmap.clear(CGRect(x: 0, y: 0, width: pixels, height: pixels))
+        bitmap.scaleBy(x: Double(pixels) / points, y: Double(pixels) / points)
+        let inset = points / 16
+        let ratio = (points - inset) / max(symbol.size.width, symbol.size.height)
+        let width = symbol.size.width * ratio
+        let height = symbol.size.height * ratio
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: bitmap, flipped: false)
+        symbol.draw(in: NSRect(x: (points - width) / 2, y: (points - height) / 2, width: width, height: height))
+        NSGraphicsContext.restoreGraphicsState()
+
+        // Keep only the AppKit glyph's coverage. Rust supplies the appearance token.
+        for index in stride(from: 0, to: pixels * pixels * 4, by: 4) {
+            buffer[index] = UInt8(truncatingIfNeeded: tint)
+            buffer[index + 1] = UInt8(truncatingIfNeeded: tint >> 8)
+            buffer[index + 2] = UInt8(truncatingIfNeeded: tint >> 16)
+        }
+        return true
+    }
+}
+
+@_cdecl("gh_design_symbol")
+@MainActor
+func ghDesignSymbol(
+    _ name: UnsafePointer<CChar>, _ tint: UInt32, _ points: Double,
+    _ pixels: Int, _ buffer: UnsafeMutablePointer<UInt8>
+) -> Bool {
+    DesignNativeSymbol.render(String(cString: name), tint: tint, points: points, pixels: pixels, into: buffer)
+}

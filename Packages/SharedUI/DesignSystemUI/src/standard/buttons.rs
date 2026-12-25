@@ -1,0 +1,228 @@
+use super::activation::{Availability, activate, surface, tooltip};
+use crate::{Palette, icon::icon_image};
+use gpui::{App, ElementId, FontWeight, Role, SharedString, Window, div, prelude::*, px, rgb};
+
+/// The bezel and size of a text button.
+#[derive(Clone, Copy)]
+pub enum ButtonStyle {
+    Regular,
+    Primary,
+    Small,
+}
+
+/// A labeled push button. Bind the design-system `Press` action to Space and
+/// Return in the containing window to support keyboard activation.
+pub fn button(
+    id: impl Into<ElementId>,
+    title: impl Into<SharedString>,
+    style: ButtonStyle,
+    enabled: bool,
+    p: Palette,
+    action: impl Fn(&mut Window, &mut App) + Clone + 'static,
+) -> impl IntoElement {
+    let title = title.into();
+    button_with_accessible_name(id, title.clone(), title, style, enabled, p, action)
+}
+
+/// A push button whose accessible name adds context to its visible title.
+pub fn button_with_accessible_name(
+    id: impl Into<ElementId>,
+    title: impl Into<SharedString>,
+    name: impl Into<SharedString>,
+    style: ButtonStyle,
+    enabled: bool,
+    p: Palette,
+    action: impl Fn(&mut Window, &mut App) + Clone + 'static,
+) -> impl IntoElement {
+    let title: SharedString = title.into();
+    let primary = matches!(style, ButtonStyle::Primary);
+    let small = matches!(style, ButtonStyle::Small);
+    let fill = if primary { primary_fill() } else { p.card };
+    let view = surface(p)
+        .id(id)
+        .role(Role::Button)
+        .aria_label(name)
+        .h(px(if small { 20. } else { 24. }))
+        .px(px(if small { 9. } else { 11. }))
+        .rounded(px(if small { 5. } else { 6. }))
+        .text_size(px(if small { 11. } else { 13. }))
+        .font_weight(FontWeight::MEDIUM)
+        .when(primary, |view| {
+            view.bg(fill).text_color(rgb(0xffffff)).border_color(fill)
+        })
+        .child(title.clone());
+    Availability(
+        tooltip(activate(view, enabled, true, fill, p, action), title, p),
+        enabled,
+    )
+}
+
+/// The accessibility behavior of an icon-only control.
+#[derive(Clone, Copy)]
+pub enum IconButtonKind {
+    Push,
+    Toggle(bool),
+    Menu,
+}
+
+/// A quiet icon button with a 28 pt minimum target and a tooltip. The title
+/// also supplies the accessible name and the text fallback for a missing icon.
+pub fn icon_button(
+    id: impl Into<ElementId>,
+    title: impl Into<SharedString>,
+    symbol: &'static str,
+    enabled: bool,
+    p: Palette,
+    action: impl Fn(&mut Window, &mut App) + Clone + 'static,
+) -> impl IntoElement {
+    icon_button_with_kind(id, title, symbol, IconButtonKind::Push, enabled, p, action)
+}
+
+/// An icon button that exposes its toggle state or pop-up role.
+pub fn icon_button_with_kind(
+    id: impl Into<ElementId>,
+    title: impl Into<SharedString>,
+    symbol: &'static str,
+    kind: IconButtonKind,
+    enabled: bool,
+    p: Palette,
+    action: impl Fn(&mut Window, &mut App) + Clone + 'static,
+) -> impl IntoElement {
+    let id = id.into();
+    let title = title.into();
+    ScaledIcon(move |scale| {
+        let fill = p.foreground.opacity(0.);
+        let view = surface(p)
+            .id(id)
+            .role(match kind {
+                IconButtonKind::Menu => Role::ComboBox,
+                IconButtonKind::Push | IconButtonKind::Toggle(_) => Role::Button,
+            })
+            .when_some(
+                match kind {
+                    IconButtonKind::Toggle(true) => Some(gpui::Toggled::True),
+                    IconButtonKind::Toggle(false) => Some(gpui::Toggled::False),
+                    _ => None,
+                },
+                |view, toggled| view.aria_toggled(toggled),
+            )
+            .aria_label(title.clone())
+            .size(px(28.))
+            .rounded(px(8.))
+            .border_color(fill)
+            .bg(fill);
+        let view = match icon_image(symbol, p.secondary, scale) {
+            Some(image) => view.child(image),
+            None => view
+                .w_auto()
+                .min_w(px(28.))
+                .px_2()
+                .text_size(px(11.))
+                .child(title.clone()),
+        };
+        Availability(
+            tooltip(activate(view, enabled, true, fill, p, action), title, p),
+            enabled,
+        )
+        .into_any_element()
+    })
+}
+
+/// The button for a separately hosted menu. Pass the current selection and menu
+/// state, and open the menu from the activation callback.
+pub fn pop_up_button(
+    id: impl Into<ElementId>,
+    name: impl Into<SharedString>,
+    selection: impl Into<SharedString>,
+    expanded: bool,
+    enabled: bool,
+    p: Palette,
+    open: impl Fn(&mut Window, &mut App) + Clone + 'static,
+) -> impl IntoElement {
+    let selection = selection.into();
+    let view = surface(p)
+        .id(id)
+        .role(Role::ComboBox)
+        .aria_label(name)
+        .aria_value(selection.clone())
+        .aria_expanded(expanded)
+        .h(px(24.))
+        .pl(px(12.))
+        .pr(px(6.))
+        .gap(px(12.))
+        .rounded(px(6.))
+        .text_size(px(13.))
+        .child(selection)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(px(16.))
+                .rounded(px(4.))
+                .bg(primary_fill())
+                .child(glyph("chevron.up.chevron.down", "⌃", rgb(0xffffff), 9.)),
+        );
+    Availability(activate(view, enabled, true, p.card, p, open), enabled)
+}
+
+/// An icon-only disclosure for content owned by the caller.
+pub fn disclosure(
+    id: impl Into<ElementId>,
+    title: impl Into<SharedString>,
+    expanded: bool,
+    enabled: bool,
+    p: Palette,
+    change: impl Fn(bool, &mut App) + Clone + 'static,
+) -> impl IntoElement {
+    let title = title.into();
+    let fill = p.foreground.opacity(0.);
+    let (symbol, fallback) = if expanded {
+        ("chevron.down", "⌄")
+    } else {
+        ("chevron.right", "›")
+    };
+    let view = surface(p)
+        .id(id)
+        .role(Role::DisclosureTriangle)
+        .aria_label(title.clone())
+        .aria_expanded(expanded)
+        .size(px(13.))
+        .rounded(px(3.))
+        .border_color(fill)
+        .bg(fill)
+        .child(glyph(symbol, fallback, p.secondary, 10.));
+    let view = activate(view, enabled, true, fill, p, move |_, cx| {
+        change(!expanded, cx)
+    });
+    Availability(tooltip(view, title, p), enabled)
+}
+
+pub(super) fn primary_fill() -> gpui::Rgba {
+    rgb(0x3b2f88)
+}
+
+pub(super) fn glyph(
+    symbol: &'static str,
+    fallback: &'static str,
+    tint: gpui::Rgba,
+    size: f32,
+) -> impl IntoElement {
+    ScaledIcon(move |scale| {
+        let node = div().flex_none().text_color(tint).text_size(px(size));
+        match icon_image(symbol, tint, scale) {
+            Some(image) => node.flex().child(image.size(px(size))),
+            None => node.line_height(px(size)).child(fallback),
+        }
+        .into_any_element()
+    })
+}
+
+#[derive(IntoElement)]
+struct ScaledIcon<F: FnOnce(f32) -> gpui::AnyElement + 'static>(F);
+
+impl<F: FnOnce(f32) -> gpui::AnyElement + 'static> RenderOnce for ScaledIcon<F> {
+    fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
+        (self.0)(window.scale_factor())
+    }
+}

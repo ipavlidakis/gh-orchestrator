@@ -40,7 +40,12 @@ actor XPCBackendRequestScope: XPCBackendRequesting {
         guard !closed else { throw BackendXPCFailure.expiredReference }
         if let account, account != context.generation.account { throw BackendXPCFailure.staleGeneration }
         account = context.generation.account
-        if let address, context.peer.capabilities.contains(.rustGitHub), !matches(bound, context) {
+#if FRONTEND_LOOPBACK_FIXTURE
+        let viewerCapability: BackendXPCCapability = .rustIntegratedFixture
+#else
+        let viewerCapability: BackendXPCCapability = .rustGitHub
+#endif
+        if let address, context.peer.capabilities.contains(viewerCapability), !matches(bound, context) {
             if !matches(binding?.context, context) {
                 binding?.work.cancel()
                 binding = (context, Task { [connection, viewer] in
