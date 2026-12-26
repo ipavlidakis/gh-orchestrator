@@ -352,6 +352,14 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - evidence: AgentArtifacts run `other-4ee5a84ec46c3e6f`, indexed in `Dashboard-221-evidence.md` and `Dashboard-221-review-evidence.md`. The latter links matched stale and recovery captures at 440 × 610 pt, natural-height captures, and AppKit accessibility, menu and long-list logs. `Dashboard-221-traversal-evidence.md` indexes the matched wheel captures, light/dark stale reflow, and anchor and accessibility evidence. Earlier Tuist generation left matching-time temp locks naming shared SwiftPM and DerivedData paths. The review run used manifest evaluation and did not rerun generation or modify shared caches.
 - remaining: The snapshot contract lacks an authoritative Dashboard refresh time, aggregate check counts and unresolved-thread counts. The footer omits the refresh time, rows retain PR-relative ages, and compact checks retain the verdict and exact link. The Viewer retains failure context. Run/job hierarchy and disclosure styling and the mockup's More shortcut hints remain design deltas. Keep physical wheel and trackpad traversal, anchor precision and performance, native edge containment, hardware menu selection, cross-app focus restore, foreground material, live VoiceOver and the signed app open. The existing nested SwiftPM sandbox failure was not retried. #219 retains its native adapter acceptance.
 
+### Dashboard toolbar glass and table-row highlights
+
+- owner: `ipavlidakis`
+- status: `done` for the focused appearance candidate.
+- base: `32c47624d63f41dcebb4b33f81ec5b245b0dc2b5`. Candidate source: `24a06008bdc04988b4b304468f22497efea275a8`.
+- verification: Rust formatting, locked all-target/all-feature Clippy, locked workspace tests (82 passed, one ignored) and architecture checks (29 crates, zero violations). The synthetic AppKit fixture captured native panel and toolbar glass in light and dark at 440 × 474 pt. The PR Checks and grouped-list captures used matched before and after sizes. Dashboard natural height changed from 472 to 474 pt. AppKit reported a 106 × 30 pt toolbar group, three icons, filter tint state, pointer passthrough and decorative accessibility exclusion. The keyboard fixture reopened Filter with Return after native dismissal, then used Tab and Return to open Sort and More. Dismissal was observed for each.
+- remaining: The row-edge hover probe was inconclusive. Live VoiceOver and signed-app verification remain open. Evidence is indexed in `Dashboard-appearance-evidence.md` in AgentArtifacts run `other-4ee5a84ec46c3e6f`.
+
 ### #226 Incremental Dashboard integration rehearsal
 
 - owner: `ipavlidakis`

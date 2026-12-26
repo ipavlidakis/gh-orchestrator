@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub use checks_feature_core::status_text;
-use gh_design_system::{Palette, column, control, icon, label, row, typography};
+use gh_design_system::{Palette, column, control, icon, inset_row_control, label, row, typography};
 use gh_models::{
     checks::{CheckEntry, CheckStatus},
     dashboard::{CheckDetails, CheckState},
@@ -224,13 +224,12 @@ fn compact_row(
         });
     if let Some(url) = check.url.clone() {
         div().child(
-            control(id, "", p, move |cx| open(&url, cx))
+            inset_row_control(id, "", "check-link", p, move |cx| open(&url, cx))
                 .aria_label(format!("Open {}, {status}", check.name))
                 .role(Role::Link)
-                .group("check-link")
                 .min_h(px(24.))
                 .border_color(p.border.opacity(0.))
-                .px_1()
+                .px_2()
                 .child(
                     content.child(
                         div()
@@ -244,7 +243,7 @@ fn compact_row(
         div().child(
             content
                 .min_h(px(24.))
-                .px_1()
+                .px_2()
                 .id(id)
                 .aria_label(format!("{}, {status}", check.name)),
         )

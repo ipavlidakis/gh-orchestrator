@@ -11,7 +11,10 @@ pub fn control(
     action: impl Fn(&mut App) + Clone + 'static,
 ) -> Stateful<Div> {
     let text = text.into();
-    button(id, text.clone(), p, move |_, cx| cx.defer(action.clone())).child(text)
+    button(id, text.clone(), p, true, move |_, cx| {
+        cx.defer(action.clone())
+    })
+    .child(text)
 }
 
 /// A button whose contents are composed by the caller.
@@ -21,9 +24,39 @@ pub fn row_control(
     p: Palette,
     action: impl Fn(&mut App) + Clone + 'static,
 ) -> Stateful<Div> {
-    button(id, label.into(), p, move |_, cx| cx.defer(action.clone()))
-        .border_color(p.foreground.opacity(0.))
-        .justify_start()
+    inset_row_control(id, label, "row-control", p, action).justify_start()
+}
+
+pub fn inset_row_control(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    group: &'static str,
+    p: Palette,
+    action: impl Fn(&mut App) + Clone + 'static,
+) -> Stateful<Div> {
+    button(id, label.into(), p, false, move |_, cx| {
+        cx.defer(action.clone())
+    })
+    .border_color(p.foreground.opacity(0.))
+    .relative()
+    .group(group)
+    .child(row_highlight(group, false, p))
+}
+
+/// A visual highlight inset from the full-width interactive row.
+pub fn row_highlight(group: &'static str, selected: bool, p: Palette) -> Stateful<Div> {
+    div()
+        .id(("row-highlight", usize::from(selected)))
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .left(px(4.))
+        .right(px(4.))
+        .rounded(px(6.))
+        .when(selected, |fill| fill.bg(p.accent.opacity(0.13)))
+        .when(!selected, |fill| {
+            fill.group_hover(group, move |style| style.bg(p.accent.opacity(0.08)))
+        })
 }
 
 pub(crate) fn control_in_window(
@@ -33,7 +66,7 @@ pub(crate) fn control_in_window(
     action: impl Fn(&mut Window, &mut App) + Clone + 'static,
 ) -> Stateful<Div> {
     let text = text.into();
-    button(id, text.clone(), p, move |window, cx| {
+    button(id, text.clone(), p, true, move |window, cx| {
         window.defer(cx, action.clone());
     })
     .child(text)
@@ -48,7 +81,9 @@ pub fn icon_control(
     action: impl Fn(&mut App) + Clone + 'static,
     scale: f32,
 ) -> Stateful<Div> {
-    let button = button(id, text.clone(), p, move |_, cx| cx.defer(action.clone()));
+    let button = button(id, text.clone(), p, true, move |_, cx| {
+        cx.defer(action.clone())
+    });
     if let Some(image) = icon_image(symbol, tint, scale) {
         button
             .w(px(28.))
@@ -64,6 +99,7 @@ fn button(
     id: impl Into<ElementId>,
     text: SharedString,
     p: Palette,
+    hover: bool,
     action: impl Fn(&mut Window, &mut App) + Clone + 'static,
 ) -> Stateful<Div> {
     let mouse = action.clone();
@@ -84,7 +120,9 @@ fn button(
         .rounded(px(radius::BUTTON))
         .border_1()
         .border_color(p.border)
-        .hover(move |style| style.bg(p.accent.opacity(0.08)))
+        .when(hover, |control| {
+            control.hover(move |style| style.bg(p.accent.opacity(0.08)))
+        })
         .focus(move |style| style.border_color(p.accent))
         .cursor_pointer()
         .on_click(move |_, window, cx| {

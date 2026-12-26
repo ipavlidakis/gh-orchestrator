@@ -1,5 +1,5 @@
 use crate::controls::control_in_window;
-use crate::{Palette, ScrollIndicator, column, control, icon, label, row};
+use crate::{Palette, ScrollIndicator, column, control, icon, label, row, row_highlight};
 use gpui::{
     AccessibleAction, App, Context, Div, Entity, FocusHandle, FontWeight, KeyDownEvent, Role,
     ScrollStrategy, SharedString, Stateful, UniformListScrollHandle, Window, div, prelude::*, px,
@@ -309,15 +309,14 @@ fn selection_list(
 
 /// Shared source-list geometry and selection treatment. Hierarchical callers
 /// provide their own focus, disclosure and activation semantics.
-pub fn sidebar_row<T: Styled + FluentBuilder>(row: T, selected: bool, p: Palette) -> T {
+pub fn sidebar_row(row: Stateful<Div>, selected: bool, p: Palette) -> Stateful<Div> {
     row.w_full()
         .h(px(28.))
         .pl_2()
         .pr(px(10.))
-        .rounded(px(6.))
+        .when(selected, |row| row.font_weight(FontWeight::SEMIBOLD))
         .when(selected, |row| {
-            row.bg(p.accent.opacity(0.13))
-                .font_weight(FontWeight::SEMIBOLD)
+            row.child(row_highlight("row-control", true, p))
         })
 }
 
@@ -342,20 +341,15 @@ fn item_row(
     };
     let click = activate.clone();
     let row = row().id(item.key.clone());
-    let row = if sidebar {
-        sidebar_row(row, selected, p)
-    } else {
-        row.w_full()
-            .h(px(30.))
-            .pl_2()
-            .pr(px(10.))
-            .rounded(px(6.))
-            .when(selected, |row| {
-                row.bg(p.accent.opacity(0.13))
-                    .font_weight(FontWeight::SEMIBOLD)
-            })
-    };
-    row.role(Role::ListBoxOption)
+    row.relative()
+        .group("selectable-row")
+        .w_full()
+        .h(px(if sidebar { 28. } else { 30. }))
+        .pl_2()
+        .pr(px(10.))
+        .when(selected, |row| row.font_weight(FontWeight::SEMIBOLD))
+        .child(row_highlight("selectable-row", selected, p))
+        .role(Role::ListBoxOption)
         .aria_label(item.label.clone())
         .aria_selected(selected)
         .aria_position_in_set(index + 1)

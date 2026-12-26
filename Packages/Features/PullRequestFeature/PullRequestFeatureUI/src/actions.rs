@@ -3,7 +3,9 @@ use crate::{
     state::State,
     wire::Check,
 };
-use gh_design_system::{Palette, column, control, icon, label, row as controls, typography};
+use gh_design_system::{
+    Palette, column, control, icon, inset_row_control, label, row as controls, typography,
+};
 use gh_models::{checks::CheckEntry, dashboard::BackendFailure};
 use gpui::{App, Div, FontWeight, Role, prelude::*};
 use pull_request_feature_core::actions::{Request, check_status, complete_details, toggle_details};
@@ -56,26 +58,30 @@ pub fn row(
         ));
     let heading = match check.details_url.clone() {
         Some(url) => controls().child(
-            control(("viewer-check", index), "", p, move |cx| {
-                open_browser(&url, cx)
-            })
+            inset_row_control(
+                ("viewer-check", index),
+                "",
+                "viewer-check-row",
+                p,
+                move |cx| open_browser(&url, cx),
+            )
             .aria_label(format!("Open {} · {status}", check.name))
             .role(Role::Link)
             .w_full()
             .border_color(p.border.opacity(0.))
-            .px_0()
+            .px_3()
             .child(heading.child(icon("arrow.up.right", p.secondary))),
         ),
-        None => heading,
+        None => heading.px_3(),
     };
     let mut body = column()
         .bg(p.card)
-        .px_3()
         .py_1()
         .gap_1()
         .child(heading)
         .children(entry.context.map(|text| {
             label(text, typography::COMPACT_METADATA, p.secondary)
+                .mx_3()
                 .px_2()
                 .py_1()
                 .rounded(gpui::px(gh_design_system::radius::CONTROL))
@@ -90,7 +96,7 @@ pub fn row(
         };
         let verb = if expanded { "Hide" } else { "Show" };
         body = body.child(
-            controls().child(
+            controls().px_3().child(
                 control(("viewer-check-details", index), title, p, move |cx| {
                     toggle(window, request.clone(), cx)
                 })
@@ -99,17 +105,25 @@ pub fn row(
         );
     }
     match (selection, result) {
-        (Some(_), None) => body.child(label(
-            "Loading Actions details…",
-            gh_design_system::typography::BODY,
-            p.secondary,
-        )),
-        (_, Some(Err(BackendFailure::StaleReference))) => body.child(checks_feature_ui::stale(p)),
-        (_, Some(Err(error))) => body.child(label(
-            failure(error),
-            gh_design_system::typography::BODY,
-            p.warning,
-        )),
+        (Some(_), None) => body.child(
+            label(
+                "Loading Actions details…",
+                gh_design_system::typography::BODY,
+                p.secondary,
+            )
+            .px_3(),
+        ),
+        (_, Some(Err(BackendFailure::StaleReference))) => {
+            body.child(checks_feature_ui::stale(p).px_3())
+        }
+        (_, Some(Err(error))) => body.child(
+            label(
+                failure(error),
+                gh_design_system::typography::BODY,
+                p.warning,
+            )
+            .px_3(),
+        ),
         _ => body,
     }
 }
