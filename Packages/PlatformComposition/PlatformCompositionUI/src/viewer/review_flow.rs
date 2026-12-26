@@ -1,4 +1,4 @@
-use super::{Transport, Windows, drive, handle, open_browser, review::*, state::Resource, wire};
+use super::{Transport, Windows, drive, handle, review::*, state::Resource, wire};
 use crate::backend;
 use gpui::App;
 use platform_composition_core::viewer::Paging;
@@ -74,29 +74,22 @@ pub(super) fn document_action(
                 }
             });
         }
-        "viewed-on-github" => {
+        "file-comment" => {
             let Some(path) = value["path"].as_str() else {
                 return;
             };
-            if let Some(url) = handle(id, cx).and_then(|window| {
-                window
-                    .update(cx, |view, _, _| {
-                        view.state
-                            .files
-                            .rows
-                            .iter()
-                            .any(|file| file.path == path)
-                            .then(|| {
-                                pull_request_feature_macos::digest(path)
-                                    .map(|digest| view.state.link.github_file_url(&digest))
-                            })
-                            .flatten()
-                    })
-                    .ok()
-                    .flatten()
-            }) {
-                open_browser(composition, &url, cx);
-            }
+            super::update(id, cx, |view| {
+                let state = &mut view.state;
+                if let Some(revision) = state.review_revision()
+                    && state.review_allowed(Event::Comment)
+                    && state.file_is_current(path, &revision)
+                {
+                    state.writes.open(Target::File {
+                        path: path.into(),
+                        revision,
+                    });
+                }
+            });
         }
         _ => {}
     }

@@ -75,23 +75,24 @@ extension ViewerDocument {
                   let width = item["width"] as? Double, width.isFinite, width > 0 else { continue }
             visible.insert(path)
             let button = headerButtons[path] ?? headerButton(path, action: #selector(toggleFile(_:)))
-            let counts = headerCounts[path] ?? ViewerHeaderCounts(labelWithString: "")
-            let comment = commentButtons[path] ?? headerButton(path, action: #selector(commentOnSelection(_:)))
-            let viewed = viewedButtons[path] ?? headerButton(path, action: #selector(viewedOnGitHub(_:)))
+            let counts = headerCounts[path] ?? ViewerHeaderCounts(frame: .zero)
+            let comment = commentButtons[path] ?? headerButton(path, action: #selector(commentOnFile(_:)))
+            let viewed = viewedButtons[path] ?? headerButton(path, action: #selector(setFileViewed(_:)))
             if headerButtons[path] == nil {
                 button.isBordered = false
                 button.alignment = .left
                 button.imagePosition = .imageLeft
-                button.font = .monospacedSystemFont(ofSize: 12, weight: .semibold)
+                button.font = .systemFont(ofSize: 12)
                 button.lineBreakMode = .byTruncatingMiddle
                 button.toolTip = path
                 button.setAccessibilityLabel(path)
+                button.setAccessibilityRole(.disclosureTriangle)
 
                 counts.setAccessibilityElement(false)
                 container.addSubview(counts, positioned: .above, relativeTo: button)
 
-                configureHeaderAction(comment, symbol: "text.bubble", label: "Comment on selected lines in \(path)")
-                configureHeaderAction(viewed, symbol: "eye", label: "Change viewed status for \(path) on GitHub")
+                configureHeaderAction(comment, symbol: "text.bubble", label: "Comment on \(path)")
+                configureHeaderAction(viewed, symbol: "eye", label: "Mark \(path) viewed")
                 headerButtons[path] = button
                 headerCounts[path] = counts
                 commentButtons[path] = comment
@@ -99,32 +100,21 @@ extension ViewerDocument {
             }
             let isCollapsed = collapsed.contains(path)
             button.title = file.path
-            button.image = NSImage(systemSymbolName: isCollapsed ? "chevron.right" : "chevron.down", accessibilityDescription: nil)
-            button.setAccessibilityValue(
-                "\(isCollapsed ? "Collapsed" : "Expanded"), \(file.additions) additions, \(file.deletions) deletions"
-            )
-            viewed.image = headerActionImage(file.viewed ? "eye.fill" : "eye")
-            viewed.state = file.viewed ? .on : .off
-            viewed.setAccessibilityValue(file.viewed ? "Viewed" : "Unviewed")
-            comment.isEnabled = canCommentOnSelection(path)
+            button.image = headerActionImage(isCollapsed ? "chevron.right" : "chevron.down")
+            button.contentTintColor = .labelColor
+            button.setAccessibilityExpanded(!isCollapsed)
+            button.setAccessibilityValue("\(file.additions) additions, \(file.deletions) deletions")
+            counts.update(additions: file.additions, deletions: file.deletions)
+            updateHeaderActions(path, file: file, comment: comment, viewed: viewed)
 
-            let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-            let changes = NSMutableAttributedString(string: "+\(file.additions)", attributes: [
-                .foregroundColor: NSColor.systemGreen, .font: font
-            ])
-            changes.append(NSAttributedString(string: "  −\(file.deletions)", attributes: [
-                .foregroundColor: NSColor.systemRed, .font: font
-            ]))
-            counts.attributedStringValue = changes
-            let countWidth = ceil(changes.size().width) + 2
             let frame = NSRect(x: x, y: container.bounds.height - y - 41, width: width, height: 38)
             let actionSize = ViewerHeaderButton.actionDiameter
             let actionGap: CGFloat = 4
             let actionsStart = frame.maxX - (2 * actionSize + 2 * actionGap)
             button.frame = frame
-            // Reserve the count lane while leaving its area clickable as part of the header.
-            (button.cell as? ViewerHeaderCell)?.trailingInset = frame.maxX - actionsStart + countWidth + 8
-            counts.frame = NSRect(x: actionsStart - countWidth - 4, y: frame.midY - 8, width: countWidth, height: 16)
+            let countWidth = ViewerHeaderCounts.columnWidth * 2 + ViewerHeaderCounts.spacing
+            (button.cell as? ViewerHeaderCell)?.trailingInset = frame.maxX - actionsStart + countWidth + 12
+            counts.frame = NSRect(x: actionsStart - countWidth - 8, y: frame.midY - 8, width: countWidth, height: 16)
             comment.layoutAction(in: NSRect(x: actionsStart, y: frame.midY - actionSize / 2, width: actionSize, height: actionSize))
             viewed.layoutAction(in: NSRect(x: actionsStart + actionSize + actionGap, y: frame.midY - actionSize / 2,
                                           width: actionSize, height: actionSize))
@@ -156,7 +146,8 @@ extension ViewerDocument {
             button, selector: #selector(ViewerHeaderButton.displayOptionsChanged(_:)),
             name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil
         )
-        button.controlSize = .regular
+        button.controlSize = .small
+        button.contentTintColor = .labelColor
         button.imagePosition = .imageOnly
         button.image = headerActionImage(symbol)
         button.toolTip = label
@@ -165,24 +156,34 @@ extension ViewerDocument {
 
     private func headerActionImage(_ name: String) -> NSImage? {
         NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 15, weight: .medium))
+            .withSymbolConfiguration(.init(pointSize: 12, weight: .medium))
     }
 
-    private func canCommentOnSelection(_ path: String) -> Bool {
-        allowsLineComments && selectedLines?.path == path && textPatches.contains(path) && !collapsed.contains(path)
+    private func updateHeaderActions(
+        _ path: String, file: FileHeader, comment: ViewerHeaderButton, viewed: ViewerHeaderButton
+    ) {
+        let status = viewedStatuses[path]
+        let isViewed = status?["viewed"] as? Bool ?? file.viewed
+        let pending = status?["pending"] as? Bool == true
+        let retry = status?["retry"] as? Bool == true
+        let error = status?["error"] as? String
+        let label = retry ? "Check viewed status for \(path)"
+            : (isViewed ? "Mark \(path) unviewed" : "Mark \(path) viewed")
+        viewed.image = headerActionImage(retry ? "exclamationmark.triangle" : (isViewed ? "eye.fill" : "eye"))
+        viewed.contentTintColor = error == nil ? .labelColor : .systemOrange
+        viewed.state = isViewed ? .on : .off
+        viewed.setAccessibilityLabel(label)
+        viewed.setAccessibilityHelp(error)
+        viewed.setAccessibilityValue(pending ? "Checking with GitHub" : (isViewed ? "Viewed" : "Unviewed"))
+        viewed.toolTip = error ?? label
+        viewed.isEnabled = allowsFileViewed && !pending
+        comment.isEnabled = allowsLineComments
     }
 
-    func updateHeaderCommentAvailability() {
-        for (path, button) in commentButtons {
-            button.isEnabled = canCommentOnSelection(path)
-            if !button.isEnabled, container.window?.firstResponder === button { _ = focusWeb(backwards: false) }
-        }
-    }
-
-    @objc private func commentOnSelection(_ sender: NSButton) {
+    @objc private func commentOnFile(_ sender: NSButton) {
         guard let path = sender.identifier?.rawValue, fileHeaders[path] != nil,
-              canCommentOnSelection(path), let selection = selectedLines else { return }
-        emit(["kind": "line-comment", "selection": selection.payload])
+              allowsLineComments, sender.isEnabled else { return }
+        emit(["kind": "file-comment", "path": path])
     }
 
     func updateLineButton(_ item: [String: Any]?) {
@@ -220,9 +221,9 @@ extension ViewerDocument {
         emit(["kind": "line-comment", "selection": selection.payload])
     }
 
-    @objc private func viewedOnGitHub(_ sender: NSButton) {
-        if let path = sender.identifier?.rawValue, fileHeaders[path] != nil {
-            emit(["kind": "viewed-on-github", "path": path])
+    @objc private func setFileViewed(_ sender: NSButton) {
+        if let path = sender.identifier?.rawValue, fileHeaders[path] != nil, sender.isEnabled {
+            emit(["kind": "set-viewed", "path": path])
         }
     }
 
@@ -251,7 +252,41 @@ extension ViewerDocument {
 
 
 @MainActor
-final class ViewerHeaderCounts: NSTextField {
+final class ViewerHeaderCounts: NSView {
+    // At 11 points, a sign and up to six tabular digits fit in each lane.
+    static let columnWidth: CGFloat = 53
+    static let spacing: CGFloat = 8
+
+    private let additionsLabel = NSTextField(labelWithString: "")
+    private let deletionsLabel = NSTextField(labelWithString: "")
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        for label in [additionsLabel, deletionsLabel] {
+            label.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+            label.alignment = .right
+            label.lineBreakMode = .byTruncatingHead
+            label.setAccessibilityElement(false)
+            addSubview(label)
+        }
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func layout() {
+        super.layout()
+        let width = Self.columnWidth
+        additionsLabel.frame = NSRect(x: 0, y: 0, width: width, height: bounds.height)
+        deletionsLabel.frame = NSRect(x: width + Self.spacing, y: 0, width: width, height: bounds.height)
+    }
+
+    func update(additions: Int, deletions: Int) {
+        additionsLabel.stringValue = "+\(additions)"
+        deletionsLabel.stringValue = "−\(deletions)"
+        additionsLabel.textColor = additions == 0 ? .secondaryLabelColor : .systemGreen
+        deletionsLabel.textColor = deletions == 0 ? .secondaryLabelColor : .systemRed
+    }
+
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
@@ -268,7 +303,7 @@ private final class ViewerHeaderCell: NSButtonCell {
 final class ViewerHeaderButton: NSButton {
     var forwardScroll: ((NSEvent) -> Void)?
 
-    static let actionDiameter: CGFloat = 32
+    static let actionDiameter: CGFloat = 28
     private weak var glassContainer: NSView?
     var actionContainer: NSView { glassContainer ?? self }
 
@@ -276,7 +311,10 @@ final class ViewerHeaderButton: NSButton {
 
     func layoutAction(in frame: NSRect) {
         actionContainer.frame = frame
-        if let superview, glassContainer != nil { self.frame = superview.bounds }
+        if let superview, glassContainer != nil {
+            glassContainer?.layoutSubtreeIfNeeded()
+            self.frame = superview.bounds
+        }
     }
 
     func updateActionSurface() {

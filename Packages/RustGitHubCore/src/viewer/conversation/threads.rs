@@ -59,6 +59,7 @@ impl Eq for ViewerThreadReference {}
 pub struct ViewerReviewThread {
     pub reference: ViewerThreadReference,
     pub path: String,
+    pub subject_type: Option<String>,
     pub line: Option<i64>,
     pub diff_side: Option<String>,
     pub start_line: Option<i64>,
@@ -86,6 +87,7 @@ pub(crate) fn decode_threads(
         Ok(ViewerReviewThread {
             reference: ViewerThreadReference(Arc::from(id)),
             path: field(node, "path", string)?,
+            subject_type: optional(node, "subjectType", string)?,
             line: optional(node, "line", swift_integer)?,
             diff_side: optional(node, "diffSide", string)?,
             start_line: optional(node, "startLine", swift_integer)?,

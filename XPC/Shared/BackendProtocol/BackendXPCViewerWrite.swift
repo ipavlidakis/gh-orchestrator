@@ -16,6 +16,7 @@ struct BackendXPCViewerWrite: Codable, Equatable, Sendable {
         case merge(PRMergeRequest)
         case setFileViewed(path: String, viewed: Bool, expected: PRDiffRevision)
         case addLineComment(selection: PRDiffLineSelection, body: String, expected: PRDiffRevision)
+        case addFileComment(path: String, body: String, expected: PRDiffRevision)
         case submitReview(PRReviewSubmission)
         case updateLifecycle(action: PRLifecycleAction, expected: PRLifecycleStatus)
         case updateComment(PRCommentTarget, body: String, expected: PRCommentVersion)
@@ -28,7 +29,7 @@ struct BackendXPCViewerWrite: Codable, Equatable, Sendable {
         case (.addComment, .comment), (.reply, .comment), (.deleteComment, .acknowledged),
              (.setResolved, .resolution), (.setReaction, .reaction), (.setDescriptionTask, .description),
              (.updateText, .text), (.requestReviewers, .reviewers), (.merge, .merge),
-             (.setFileViewed, .acknowledged), (.addLineComment, .comment), (.submitReview, .review),
+             (.setFileViewed, .acknowledged), (.addLineComment, .comment), (.addFileComment, .comment), (.submitReview, .review),
              (.updateLifecycle, .lifecycle), (.updateComment, .comment):
             true
         default:

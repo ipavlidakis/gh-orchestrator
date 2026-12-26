@@ -319,6 +319,22 @@ pub(super) fn submit(id: u64, read: Read, cx: &mut App) {
             _ => {}
         }
     }
+    if std::env::var_os("GHO_FRONTEND_FILE_HEADER_FIXTURE").is_some()
+        && read.resource == Resource::Files
+    {
+        if read.after.is_none() {
+            response["files"]["nodes"][0]["additions"] = json!(1234);
+            response["files"]["nodes"][0]["deletions"] = json!(1);
+            response["files"]["nodes"][1] = file(
+                "Tests/BranchCache/Fixtures/RepeatedReconnect/PreviouslyPersistedSnapshots/BranchCacheCompatibilityRegressionTests.swift",
+                0,
+                2048,
+                "VIEWED",
+            );
+        } else {
+            response["files"]["nodes"][0]["additions"] = json!(1);
+        }
+    }
     if REVISED.get() {
         match read.resource {
             Resource::Summary | Resource::Files | Resource::Checks => {

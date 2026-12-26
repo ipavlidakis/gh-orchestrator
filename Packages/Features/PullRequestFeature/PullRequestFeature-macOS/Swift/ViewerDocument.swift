@@ -39,11 +39,11 @@ final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMessageHandl
     var commentButtons: [String: ViewerHeaderButton] = [:]
     var viewedButtons: [String: ViewerHeaderButton] = [:]
     var lineButton: NSButton?
-    var selectedLines: ViewerLineSelection? {
-        didSet { updateHeaderCommentAvailability() }
-    }
+    var selectedLines: ViewerLineSelection?
     var lineTarget: ViewerLineSelection?
     var allowsLineComments = false
+    var allowsFileViewed = false
+    var viewedStatuses: [String: [String: Any]] = [:]
     var collapsed: Set<String> = []
     var textPatches: Set<String> = []
     private var preparedDiffs: Set<String> = []
@@ -52,6 +52,7 @@ final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMessageHandl
     var inlineHeights: [String: CGFloat] = [:]
     private var visibleFile: String?
     private var visibleReviewSlots: [[String: Any]] = []
+    private var visibleHeaderSlots: [[String: Any]] = []
 
     var channel: String { section == 0 ? "prViewer" : "prDiff" }
 
@@ -141,6 +142,8 @@ final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMessageHandl
 
     private func flushFiles(_ payload: [String: Any]) {
         allowsLineComments = payload["canComment"] as? Bool == true
+        allowsFileViewed = payload["canSetViewed"] as? Bool == true
+        viewedStatuses = payload["viewedStatuses"] as? [String: [String: Any]] ?? [:]
         if !allowsLineComments { updateLineButton(nil) }
         let known = Set(fileHeaders.keys)
         let reset = payload["reset"] as? Bool == true
@@ -166,7 +169,7 @@ final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMessageHandl
         }
         let state = payload["state"] as? [String: Any] ?? [:]
         collapsed = Set(state["collapsed"] as? [String] ?? [])
-        updateHeaderCommentAvailability()
+        updateHeaders(visibleHeaderSlots)
         let paths = Set(payload["paths"] as? [String] ?? [])
         let expanded = textPatches.intersection(paths).subtracting(collapsed)
         let nextDiffs = reset ? expanded : preparedDiffs.intersection(paths).union(expanded)
@@ -299,7 +302,8 @@ final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMessageHandl
         case (0, "replies"), (0, "diff-thread"), (0, "reply"), (0, "resolve"):
             if let id = value["id"] as? String { emit(["kind": kind, "id": id]) }
         case (1, "chrome"):
-            updateHeaders(value["headers"] as? [[String: Any]] ?? [])
+            visibleHeaderSlots = value["headers"] as? [[String: Any]] ?? []
+            updateHeaders(visibleHeaderSlots)
             visibleReviewSlots = value["threads"] as? [[String: Any]] ?? []
             updateInlineReviews(visibleReviewSlots)
             let path = value["visiblePath"] as? String

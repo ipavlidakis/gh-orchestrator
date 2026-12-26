@@ -12,6 +12,7 @@ pub enum Phase {
 pub struct Writes {
     replies: HashMap<String, String>,
     lines: HashMap<Selection, String>,
+    files: HashMap<String, String>,
     pub formal: FormalDraft,
     pub composer: Option<Target>,
     pub composer_epoch: u64,
@@ -56,6 +57,7 @@ impl Writes {
         match target {
             Target::Reply(thread) => self.replies.get(thread).map_or("", String::as_str),
             Target::Line { selection, .. } => self.lines.get(selection).map_or("", String::as_str),
+            Target::File { path, .. } => self.files.get(path).map_or("", String::as_str),
             Target::Review => &self.formal.body,
             Target::Resolution(_) => "",
         }
@@ -71,6 +73,9 @@ impl Writes {
             }
             Some(Target::Line { selection, .. }) => {
                 self.lines.insert(selection.clone(), body);
+            }
+            Some(Target::File { path, .. }) => {
+                self.files.insert(path.clone(), body);
             }
             Some(Target::Review) => self.formal.body = body,
             _ => {}
@@ -140,6 +145,11 @@ impl Writes {
                 revision: revision.clone(),
                 evidence: Evidence::new(body.to_owned(), known_ids),
             },
+            Target::File { path, revision } if !body.trim().is_empty() => Action::File {
+                path: path.clone(),
+                revision: revision.clone(),
+                evidence: Evidence::new(body.to_owned(), known_ids),
+            },
             Target::Review => Action::Review(self.formal.submission()?),
             _ => return None,
         })
@@ -206,6 +216,9 @@ impl Writes {
             }
             Target::Line { selection, .. } => {
                 self.lines.remove(selection);
+            }
+            Target::File { path, .. } => {
+                self.files.remove(path);
             }
             Target::Review => self.formal = FormalDraft::default(),
             Target::Resolution(_) => {}

@@ -342,7 +342,9 @@ pub fn files(
         "reset": changes.reset,
         "threads": threads,
         "threadCards": cards,
-        "canComment": can_comment(state),
+        "canComment": can_comment(state) && state.file_actions_available(),
+        "canSetViewed": state.file_actions_available(),
+        "viewedStatuses": state.viewed_statuses(),
         "state": {
             "collapsed": collapsed,
             "selectedPath": state.selected.as_ref().map(|selection| &selection.path),

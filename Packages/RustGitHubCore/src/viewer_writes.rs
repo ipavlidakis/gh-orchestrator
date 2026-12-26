@@ -32,8 +32,9 @@ pub use lifecycle::{
     LifecycleSubmission,
 };
 pub use line_comment::{
-    DiffLineSelection, DiffSide, LineCommentAdmission, LineCommentCommand, LineCommentFailure,
-    LineCommentPreflight, LineCommentSubmission, LineConfirmationAdmission, LineConfirmationRead,
+    DiffCommentCommand, DiffCommentLocation, DiffLineSelection, DiffSide, LineCommentAdmission,
+    LineCommentCommand, LineCommentFailure, LineCommentPreflight, LineCommentSubmission,
+    LineConfirmationAdmission, LineConfirmationRead,
 };
 pub use merge::{
     MergeAction, MergeAdmission, MergeCommand, MergeDispatch, MergeFailure, MergeMutation,
@@ -528,6 +529,21 @@ enum MutationFailure {
 fn mutation_envelope(
     response: Result<Response, TransportFailure>,
 ) -> Result<Value, MutationFailure> {
+    let response = write_response(response)?;
+    let envelope =
+        json::parse(&response.body, RESPONSE_LIMIT).map_err(|_| MutationFailure::Uncertain)?;
+    match graph_ql_errors(&envelope) {
+        Some(Errors::None) => Ok(envelope),
+        Some(Errors::Rejected) => Err(MutationFailure::Rejected(
+            ViewerWriteRejection::GraphQlRejected,
+        )),
+        _ => Err(MutationFailure::Uncertain),
+    }
+}
+
+fn write_response(
+    response: Result<Response, TransportFailure>,
+) -> Result<Response, MutationFailure> {
     let response = response.map_err(|_| MutationFailure::Uncertain)?;
     let rejected = MutationFailure::Rejected;
     if let Some(limit) = response.rate_limit {
@@ -538,13 +554,7 @@ fn mutation_envelope(
         200..=299 => {}
         status => return Err(rejected(ViewerWriteRejection::HttpStatus(status))),
     }
-    let envelope =
-        json::parse(&response.body, RESPONSE_LIMIT).map_err(|_| MutationFailure::Uncertain)?;
-    match graph_ql_errors(&envelope) {
-        Some(Errors::None) => Ok(envelope),
-        Some(Errors::Rejected) => Err(rejected(ViewerWriteRejection::GraphQlRejected)),
-        _ => Err(MutationFailure::Uncertain),
-    }
+    Ok(response)
 }
 
 fn graphql_body(query: &str) -> String {

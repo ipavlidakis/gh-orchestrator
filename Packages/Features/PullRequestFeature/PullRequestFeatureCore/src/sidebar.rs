@@ -131,11 +131,11 @@ impl Sidebar {
         if self.catalog != Some(catalog) {
             self.catalog = Some(catalog);
             self.available_extensions = files.iter().map(|file| extension(&file.path)).collect();
-            self.viewed = files
-                .iter()
-                .filter(|file| file.viewer_viewed_state == "VIEWED")
-                .count();
         }
+        self.viewed = files
+            .iter()
+            .filter(|file| file.viewer_viewed_state == "VIEWED")
+            .count();
         let projection = (catalog.0, catalog.1, self.epoch);
         if self.projection == Some(projection) {
             return;

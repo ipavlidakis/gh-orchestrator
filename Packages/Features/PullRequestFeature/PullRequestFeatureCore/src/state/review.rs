@@ -43,13 +43,22 @@ impl State {
         list.rows.iter().find(|thread| thread.id == id)
     }
 
+    pub fn file_is_current(&self, path: &str, revision: &Revision) -> bool {
+        self.section == Section::Files
+            && self.has_current_file_revision(revision)
+            && self.files.rows.iter().any(|file| file.path == path)
+    }
+
+    pub(super) fn has_current_file_revision(&self, revision: &Revision) -> bool {
+        self.revision.as_ref() == Some(revision)
+            && self.review_revision().as_ref() == Some(revision)
+            && self.files.refresh.is_none()
+            && !self.loading(&Resource::Summary)
+            && !self.errors.contains_key(&Resource::Files)
+    }
+
     pub fn line_is_current(&self, selection: &Selection, revision: &Revision) -> bool {
-        if self.section != Section::Files
-            || self.review_revision().as_ref() != Some(revision)
-            || self.files.refresh.is_some()
-            || self.errors.contains_key(&Resource::Files)
-            || !selection.valid()
-        {
+        if !self.file_is_current(&selection.path, revision) || !selection.valid() {
             return false;
         }
         let Some(patch) = self
@@ -86,10 +95,9 @@ impl State {
                 selection,
                 revision,
                 ..
-            } => {
-                !self.loading(&Resource::Summary)
-                    && self.review_allowed(Event::Comment)
-                    && self.line_is_current(selection, revision)
+            } => self.review_allowed(Event::Comment) && self.line_is_current(selection, revision),
+            Action::File { path, revision, .. } => {
+                self.review_allowed(Event::Comment) && self.file_is_current(path, revision)
             }
             Action::Review(submission) => {
                 !self.loading(&Resource::Summary)
@@ -119,13 +127,18 @@ impl State {
                     }
                 }
             }
-            Target::Line { selection, .. } => {
+            target => {
+                let path = match target {
+                    Target::File { path, .. } => path,
+                    Target::Line { selection, .. } => &selection.path,
+                    _ => "",
+                };
                 for thread in self
                     .threads
                     .rows
                     .iter()
                     .chain(&self.file_threads.rows)
-                    .filter(|thread| thread.path == selection.path)
+                    .filter(|thread| thread.path == path)
                 {
                     known.extend(
                         thread
@@ -136,7 +149,6 @@ impl State {
                     );
                 }
             }
-            _ => {}
         }
         let action = self.writes.draft_action(known)?;
         if !self.allows_review_action(&action) {
@@ -219,7 +231,7 @@ impl State {
                     self.reload_review_threads();
                 }
             }
-            (Confirmed::Comment(_), Action::Line { .. }) => {
+            (Confirmed::Comment(_), Action::Line { .. } | Action::File { .. }) => {
                 self.activity.begin_refresh();
                 self.restart(Resource::Activity);
                 self.reload_review_threads();

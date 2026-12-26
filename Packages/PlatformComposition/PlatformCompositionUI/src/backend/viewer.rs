@@ -132,8 +132,15 @@ pub fn write_viewer(
                             .reply
                             .pointer("/written/_0/viewer/_0")
                             .and_then(|viewer| viewer.get(expected))
-                            .and_then(|payload| payload.get("_0"))
-                            .cloned()
+                            .and_then(|payload| {
+                                if expected == "acknowledged"
+                                    && payload.as_object().is_some_and(|object| object.is_empty())
+                                {
+                                    Some(Value::Null)
+                                } else {
+                                    payload.get("_0").cloned()
+                                }
+                            })
                             .ok_or(WriteFailure::Uncertain)
                     }
                     Message::Success(_) => Err(WriteFailure::Uncertain),

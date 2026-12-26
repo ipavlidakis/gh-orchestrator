@@ -16,14 +16,14 @@ use gh_rust_github_core::viewer_writes::{
     CommentEditDispatch, CommentEditFailure, CommentEditNext, CommentEditOutcome,
     CommentEditPreflight, CommentEditReadback, CommentEditSubmission, ConversationAction,
     ConversationCommand, ConversationFailure, ConversationOutcome, ConversationSubmission,
-    ConversationUpdate, DeleteCommentPreflight, FileViewedOutcome, FileViewedPreflight,
-    FileViewedPreflightError, FileViewedSubmission, LifecycleDispatch, LifecycleFailure,
-    LifecycleNext, LifecycleOutcome, LifecyclePreflight, LifecycleReadback, LifecycleSubmission,
-    MergeDispatch, MergeFailure, MergeNext, MergeOutcome, MergePreflight, MergeReadback,
-    MergeSubmission, ReviewersDispatch, ReviewersFailure, ReviewersOutcome, ReviewersPreflight,
-    ReviewersSubmission, TextDispatch, TextFailure, TextOutcome, TextPreflight, TextSubmission,
-    ViewerWriteAdmissionError, ViewerWritePost, ViewerWriteRejection, ViewerWriteScope,
-    ViewerWrites,
+    ConversationUpdate, DeleteCommentPreflight, DiffCommentLocation, FileViewedOutcome,
+    FileViewedPreflight, FileViewedPreflightError, FileViewedSubmission, LifecycleDispatch,
+    LifecycleFailure, LifecycleNext, LifecycleOutcome, LifecyclePreflight, LifecycleReadback,
+    LifecycleSubmission, MergeDispatch, MergeFailure, MergeNext, MergeOutcome, MergePreflight,
+    MergeReadback, MergeSubmission, ReviewersDispatch, ReviewersFailure, ReviewersOutcome,
+    ReviewersPreflight, ReviewersSubmission, TextDispatch, TextFailure, TextOutcome, TextPreflight,
+    TextSubmission, ViewerWriteAdmissionError, ViewerWritePost, ViewerWriteRejection,
+    ViewerWriteScope, ViewerWrites,
 };
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
@@ -265,7 +265,9 @@ impl Bridge {
             return STALE;
         }
         let mut input = Input(bytes);
-        let Some(binding) = self.viewer_key(&mut input) else { return STALE };
+        let Some(binding) = self.viewer_key(&mut input) else {
+            return STALE;
+        };
         let Some((generation, id, operation)) =
             codec::decode(command.code, input.0, scope.credential().session)
         else {
@@ -280,7 +282,11 @@ impl Bridge {
         {
             return FULL;
         }
-        let Some(bound) = self.viewers.get_mut(&binding).filter(|bound| bound.scope == scope) else {
+        let Some(bound) = self
+            .viewers
+            .get_mut(&binding)
+            .filter(|bound| bound.scope == scope)
+        else {
             return STALE;
         };
         if generation != bound.generation {
@@ -405,10 +411,10 @@ impl Bridge {
                 self.route_viewer_write_post(owner, command, mutation, post);
                 return OK;
             }
-            codec::Operation::Line(line) => {
+            codec::Operation::DiffComment(line) => {
                 let attempt = LineAttempt::new(&line);
                 let result =
-                    writes.begin_line_comment(line, context, &endpoints, &mut self.coordinator);
+                    writes.begin_diff_comment(line, context, &endpoints, &mut self.coordinator);
                 (
                     result
                         .preflight
@@ -448,7 +454,7 @@ impl Bridge {
                     result.invalidated,
                 )
             }
-            codec::Operation::ConfirmLine(selection, confirmation) => {
+            codec::Operation::ConfirmDiffComment(selection, confirmation) => {
                 let Some(expected) = bound.line_attempts.revision(
                     &selection,
                     &confirmation.body,
@@ -457,7 +463,7 @@ impl Bridge {
                     self.viewer_write_code(owner, 0);
                     return OK;
                 };
-                let result = writes.begin_line_confirmation(
+                let result = writes.begin_diff_confirmation(
                     selection,
                     expected,
                     confirmation,
@@ -787,9 +793,20 @@ impl Bridge {
 
     fn queue_viewer_post(&mut self, owner: Owner, mutation: Mutation, post: ViewerWritePost) {
         let endpoints = endpoints(self.origin.clone());
+        let file_comment = matches!(
+            &mutation,
+            Mutation::Line(_, Some(attempt)) if matches!(attempt.location, DiffCommentLocation::File(_))
+        );
+        let valid_route = if file_comment {
+            post.origin == endpoints.rest_origin
+                && self.viewers.get(&owner.binding).is_some_and(|viewer| {
+                    post.target == endpoints.file_comment_target(viewer.reads.address())
+                })
+        } else {
+            post.origin == endpoints.graphql_origin && post.target == endpoints.graphql_target
+        };
         if post.command_id != owner.command
-            || post.origin != endpoints.graphql_origin
-            || post.target != endpoints.graphql_target
+            || !valid_route
             || self.coordinator.scope(Partition::Authenticated) != Some(post.scope)
         {
             return self.viewer_write_code(owner, 1);
@@ -814,7 +831,7 @@ impl Bridge {
                 scope: owner.scope,
                 token: effect,
                 tag: START,
-                code: 3,
+                code: if file_comment { 4 } else { 3 },
                 value: target as u64,
                 count: payload.len() as u32,
             },
@@ -838,8 +855,15 @@ impl Bridge {
             return STALE;
         };
         // This method runs inside the Swift physical lease lock and emits no events.
-        let dashboard = DashboardScope { generation: owner.generation, catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()) };
-        if bound.reads.validate_origin(dashboard, &self.coordinator).is_err() {
+        let dashboard = DashboardScope {
+            generation: owner.generation,
+            catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
+        };
+        if bound
+            .reads
+            .validate_origin(dashboard, &self.coordinator)
+            .is_err()
+        {
             return STALE;
         }
         let Stage::Post {
@@ -1215,9 +1239,7 @@ impl Bridge {
             let started = match stage {
                 Stage::Read(read) => {
                     let subscription = read.subscription();
-                    if let Some(bound) = self
-                        .viewers.get_mut(&owner.binding)
-                    {
+                    if let Some(bound) = self.viewers.get_mut(&owner.binding) {
                         bound
                             .reads
                             .cancel_conversation(subscription, &mut self.coordinator);

@@ -56,6 +56,19 @@ enum RustBackendHTTPRoute {
         return gitHubURL(target: target)
     }
 
+    static func gitHubFileCommentTarget(_ target: String) -> URL? {
+        let parts = target.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 7, parts[0].isEmpty, parts[1] == "repos",
+              parts[2...3].allSatisfy({ part in
+                  !part.isEmpty && part != "." && part != ".." && part.utf8.allSatisfy {
+                      (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || [45, 46, 95].contains($0)
+                  }
+              }), parts[4] == "pulls",
+              let number = Int64(parts[5]), number > 0, String(number) == parts[5],
+              parts[6] == "comments" else { return nil }
+        return gitHubURL(target: target)
+    }
+
     static func request(to url: URL) -> URLRequest {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         request.httpShouldHandleCookies = false

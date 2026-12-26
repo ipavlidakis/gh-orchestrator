@@ -812,11 +812,13 @@ final class RustBackendRuntime {
                 throw BackendXPCFailure.unavailable
             }
             let isPost = event.code == GH_BRIDGE_GRAPHQL_POST
-            guard !viewerMutation || (lease.viewerWrites && isPost && target == "/graphql") else {
+            let fileComment = viewerMutation && event.code == GH_BRIDGE_VIEWER_FILE_COMMENT_POST
+            let commentURL = fileComment ? RustBackendHTTPRoute.gitHubFileCommentTarget(target) : nil
+            guard !viewerMutation || (lease.viewerWrites && (commentURL != nil || (isPost && target == "/graphql"))) else {
                 throw BackendXPCFailure.denied
             }
 #if RUST_ONLY_BACKEND
-            guard let url = RustBackendHTTPRoute.gitHubReadTarget(target, post: isPost) else {
+            guard let url = commentURL ?? RustBackendHTTPRoute.gitHubReadTarget(target, post: isPost) else {
                 throw BackendXPCFailure.unavailable
             }
             let payload = data.dropFirst(Int(event.value))
@@ -824,6 +826,9 @@ final class RustBackendRuntime {
 #else
             let endpoint: URL?
             switch lease.mode {
+            case .integrated where fileComment, .viewerConversation where fileComment:
+                endpoint = lease.route.isGitHub ? commentURL :
+                    commentURL.flatMap { _ in URL(string: "http://127.0.0.1:\(lease.port)" + target) }
             case .integrated where lease.route.isGitHub:
                 endpoint = RustBackendHTTPRoute.gitHubReadTarget(target, post: isPost)
             case .integrated:
@@ -860,7 +865,10 @@ final class RustBackendRuntime {
             }
 #endif
             switch Int(event.code) {
-            case GH_BRIDGE_GRAPHQL_POST where lease.mode != .user && !payload.isEmpty:
+            case GH_BRIDGE_GRAPHQL_POST, GH_BRIDGE_VIEWER_FILE_COMMENT_POST:
+                guard (isPost || fileComment), lease.mode != .user, !payload.isEmpty else {
+                    throw BackendXPCFailure.invalidMessage
+                }
                 request.httpMethod = "POST"
                 request.httpBody = Data(payload)
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")

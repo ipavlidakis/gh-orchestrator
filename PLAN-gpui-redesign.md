@@ -25,6 +25,7 @@
 - 2026-12-17: The two crates in `App/RustFrontend` are legacy crates in the check script until they move. A layer crate does not depend on a legacy crate.
 - 2026-12-17: The owner excluded VoiceOver checks from this milestone. Controls still get accessibility roles and labels, because GPUI supplies them at low cost.
 - 2026-12-26: The viewer keeps the native toolbar capsule. Its symbols and complete interaction outlines share one AppKit content layer, driven by the existing GPUI controls.
+- 2026-12-26: File headers use compact circular actions with the toolbar symbol styling. The header toggles disclosure, Viewed uses the confirmed GitHub state, and Comment opens a standalone file review comment composer.
 
 ## The problem today
 
@@ -417,6 +418,14 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - verification: Locked workspace tests, strict Clippy for all targets and features, architecture checks, and both unsigned arm64 fixture builds passed. AppKit layout diagnostics reproduced clipped symbols in the 0.9.1 source on first layout. The fix centered all symbols and drew full outlines at first layout and after section changes.
 - capture verification: Foreground `fixture/project #1` WindowServer captures on macOS 27.2.1 match the 0.9.1 baseline and light candidate at 1180 × 821 on first display and 860 × 600 for Files, Conversation, and Refresh hover and press. Dark and forced-solid candidate captures cover the same sizes. In light and dark the focus outline appeared on keyboard focus and returned after moving focus away and back. Captures are in AgentArtifacts run `other-c72aa67161c7222c`, under `screenshots/toolbar/followup-*.png`.
 - verification gaps: Live VoiceOver, a system Reduce Transparency toggle, and full physical keyboard traversal remain open. Refresh reproduced the existing diff renderer error in both the baseline and candidate fixture.
+
+### Files changed header actions
+
+- owner: `ipavlidakis`
+- status: `done` for the local fix and verification.
+- base: `7a647e2ddbb1c8d1622a4abb41175a5d0ffa4bd7`
+- scope: Verify full-row disclosure, independent Viewed and Comment actions, and the typed standalone file comment flow with compact synthetic fixtures.
+- verification: In the foreground macOS 27.2.1 arm64 fixture at 860 × 600, the 28 pt action targets and the addition and deletion columns stayed aligned for long paths and 0, 1, and 4-digit counts. Clicking the counts and blank space toggled disclosure. Viewed waited for a fresh read, and a second check after uncertainty sent only a read. The separate file composer retained its body on rejection and checked for the original comment after a lost response. The Rust GitHub core and XPC bridge tests passed. Captures are under `screenshots/file-header/header-c-*.png` in the same AgentArtifacts run.
 
 ## Verification
 
