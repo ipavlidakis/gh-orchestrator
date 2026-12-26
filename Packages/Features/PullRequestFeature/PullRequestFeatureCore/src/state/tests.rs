@@ -303,3 +303,101 @@ fn a_reply_receipt_retires_older_reads_and_keeps_reply_paging_usable() {
 }
 
 mod checks_recovery;
+
+#[test]
+fn signed_activity_rows_load_alongside_summary_threads_and_checks() {
+    let mut state = open("");
+    next_batch(&mut state);
+    assert!(state.errors.is_empty());
+    assert!(state.summary.is_some());
+    assert!(!state.threads.rows.is_empty());
+    assert!(!state.checks.rows.rows.is_empty());
+    assert!(
+        state
+            .activity
+            .rows
+            .iter()
+            .any(|row| row.kind == "IssueComment")
+    );
+    assert!(
+        state
+            .activity
+            .rows
+            .iter()
+            .any(|row| row.kind == "PullRequestReview")
+    );
+    state.next(Resource::Activity);
+    next_batch(&mut state);
+    assert_eq!(state.activity.rows.len(), 3);
+    assert!(state.errors.is_empty());
+}
+
+#[test]
+fn malformed_activity_refresh_keeps_loaded_content_and_can_retry() {
+    let mut state = open("");
+    next_batch(&mut state);
+    state.next(Resource::Activity);
+    next_batch(&mut state);
+    state.refresh();
+    for read in state.drain() {
+        let mut reply = response(&read);
+        if read.resource == Resource::Activity {
+            reply["nodes"][0]["__typename"] = json!(null);
+        }
+        state.complete(read, Ok(reply));
+    }
+
+    assert_eq!(state.activity.rows.len(), 3);
+    assert!(state.summary.is_some());
+    assert!(!state.threads.rows.is_empty());
+    assert!(!state.checks.rows.rows.is_empty());
+    assert_eq!(state.errors.len(), 1);
+    assert_eq!(
+        state.errors[&Resource::Activity],
+        "Pull request activity could not be read."
+    );
+    state.next(Resource::Activity);
+    next_batch(&mut state);
+    next_batch(&mut state);
+    assert_eq!(state.activity.rows.len(), 3);
+    assert!(state.errors.is_empty());
+}
+
+#[test]
+fn malformed_summary_still_reports_the_pull_request_error() {
+    let mut state = open("");
+    let summary = find(&mut state, &Resource::Summary);
+    state.complete(summary, Ok(json!({})));
+    assert!(state.summary.is_none());
+    assert_eq!(
+        state.errors[&Resource::Summary],
+        "The pull request response could not be read."
+    );
+}
+
+#[test]
+fn malformed_initial_activity_does_not_hide_independent_reads() {
+    let mut state = open("");
+    for read in state.drain() {
+        let reply = if read.resource == Resource::Activity {
+            json!({})
+        } else {
+            response(&read)
+        };
+        state.complete(read, Ok(reply));
+    }
+
+    assert!(state.activity.rows.is_empty());
+    assert!(state.summary.is_some());
+    assert!(!state.threads.rows.is_empty());
+    assert!(!state.checks.rows.rows.is_empty());
+    assert_eq!(state.errors.len(), 1);
+    assert_eq!(
+        state.errors[&Resource::Activity],
+        "Pull request activity could not be read."
+    );
+    state.next(Resource::Activity);
+    next_batch(&mut state);
+    assert!(!state.activity.rows.is_empty());
+    assert!(state.errors.is_empty());
+}

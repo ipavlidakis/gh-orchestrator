@@ -6,7 +6,7 @@ pub fn page(nodes: Vec<Value>, after: Option<&str>) -> Value {
 }
 
 fn comment(id: &str, fragment: &str, body: &str, author: &str, time: f64) -> Value {
-    json!({"id":id,"kind":"IssueComment", "createdAt":time,"body":body,
+    json!({"id":id,"__typename":"IssueComment", "createdAt":time,"body":body,
         "bodyHTML":format!("<p>{body}</p>"),"author":{"login":author,"url":format!("https://github.com/{author}")},
         "url":format!("https://github.com/octo-labs/workbench/pull/42#{fragment}")})
 }
@@ -36,7 +36,7 @@ pub fn response(read: &Read) -> Value {
                     "fixture-reviewer",
                     819_123_500.0,
                 ),
-                json!({"id":"review-7","kind":"PullRequestReview","body":"The offline path looks good. One question about the cache key.",
+                json!({"id":"review-7","__typename":"PullRequestReview","body":"The offline path looks good. One question about the cache key.",
                 "bodyHTML":"<p>The offline path looks good. One question about the cache key.</p>","createdAt":819_124_500.0,
                 "url":"https://github.com/octo-labs/workbench/pull/42#pullrequestreview-7",
                 "state":"COMMENTED","author":{"login":"fixture-reviewer"}}),
