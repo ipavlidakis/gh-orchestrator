@@ -110,6 +110,11 @@ enum RustBackendViewerWriteCodec {
             try text(body, to: &bytes)
             try encode(revision, to: &bytes)
             route = (UInt32(GH_BRIDGE_VIEWER_WRITE_LINE_COMMENT), .comment)
+        case .addFileComment(let path, let body, let revision):
+            try text(path, to: &bytes)
+            try text(body, to: &bytes)
+            try encode(revision, to: &bytes)
+            route = (UInt32(GH_BRIDGE_VIEWER_WRITE_FILE_COMMENT), .comment)
         case .submitReview(let review):
             RustBackendDashboardCodec.append(UUID(), to: &bytes)
             try encode(review.revision, to: &bytes)
@@ -146,6 +151,10 @@ enum RustBackendViewerWriteCodec {
             try encode(selection, to: &bytes)
             try encode(confirmation, to: &bytes)
             route = (UInt32(GH_BRIDGE_VIEWER_CONFIRM_LINE), .confirmedComment)
+        case .confirmFileComment(let path, let confirmation):
+            try text(path, to: &bytes)
+            try encode(confirmation, to: &bytes)
+            route = (UInt32(GH_BRIDGE_VIEWER_CONFIRM_FILE_COMMENT), .confirmedComment)
         case .confirmReview(let attempt):
             RustBackendDashboardCodec.append(attempt, to: &bytes)
             route = (UInt32(GH_BRIDGE_VIEWER_CONFIRM_REVIEW), .confirmedReview)

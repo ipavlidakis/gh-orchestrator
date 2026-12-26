@@ -42,6 +42,18 @@ func gh_viewer_layout_toolbar_glass(
 #endif
 }
 
+@_cdecl("gh_viewer_draw_toolbar_outline")
+func gh_viewer_draw_toolbar_outline(_ id: UInt64, _ leading: Bool, _ index: UInt8, _ rgba: UInt32) {
+#if compiler(>=6.2)
+    MainActor.assumeIsolated {
+        guard #available(macOS 26.0, *),
+              let glass = ViewerMount.mounts[id]?.toolbarGlass[leading ? 0 : 1] as? ViewerToolbarGlass
+        else { return }
+        glass.drawOutline(index: Int(index), rgba: rgba)
+    }
+#endif
+}
+
 #if compiler(>=6.2)
 /// The chrome paint layer follows GPUI's control bounds. Input, accessible names,
 /// toggle semantics, focus and tooltip delivery stay with the underlying controls.
@@ -49,7 +61,7 @@ func gh_viewer_layout_toolbar_glass(
 @MainActor
 private final class ViewerToolbarGlass: NSGlassEffectView {
     private var variant: UInt8?
-    private var icons: [NSImageView] = []
+    private var outlines: [NSView] = []
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func isAccessibilityElement() -> Bool { false }
@@ -61,30 +73,54 @@ private final class ViewerToolbarGlass: NSGlassEffectView {
         let symbols = leading
             ? ["sidebar.left"]
             : ["arrow.clockwise", "arrow.up.right.square"] + (variant == 1 ? ["gearshape"] : [])
-        let content = NSView()
-        icons = symbols.map { symbol in
-            let icon = NSImageView()
+        let content = NSStackView()
+        content.frame = bounds
+        content.orientation = .horizontal
+        content.alignment = .centerY
+        content.distribution = .fillEqually
+        content.spacing = 8
+        content.autoresizingMask = [.width, .height]
+        let diameter: CGFloat = leading ? 26 : 22
+        outlines = symbols.map { symbol in
+            let icon = NSImageView(frame: NSRect(x: 0, y: 0, width: diameter, height: diameter))
             icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
                 .withSymbolConfiguration(.init(pointSize: leading ? 14 : 12, weight: .medium))
             icon.contentTintColor = .labelColor
             icon.imageScaling = .scaleNone
-            content.addSubview(icon)
-            return icon
+            let outline = NSView()
+            outline.wantsLayer = true
+            outline.layer?.cornerRadius = diameter / 2
+            outline.translatesAutoresizingMaskIntoConstraints = false
+            outline.addSubview(icon)
+            let slot = NSView()
+            slot.addSubview(outline)
+            content.addArrangedSubview(slot)
+            NSLayoutConstraint.activate([
+                slot.heightAnchor.constraint(equalToConstant: diameter),
+                outline.centerXAnchor.constraint(equalTo: slot.centerXAnchor),
+                outline.centerYAnchor.constraint(equalTo: slot.centerYAnchor),
+                outline.widthAnchor.constraint(equalToConstant: diameter),
+                outline.heightAnchor.constraint(equalToConstant: diameter),
+            ])
+            return outline
         }
         cornerRadius = leading ? 14 : 12
         contentView = content
-        needsLayout = true
     }
 
-    override func layout() {
-        super.layout()
-        guard let contentView, !icons.isEmpty else { return }
-        let first = contentView.bounds.minX + 12
-        let last = contentView.bounds.maxX - 12
-        for (index, icon) in icons.enumerated() {
-            let center = icons.count == 1 ? contentView.bounds.midX
-                : first + (last - first) * CGFloat(index) / CGFloat(icons.count - 1)
-            icon.frame = NSRect(x: center - 15, y: contentView.bounds.minY, width: 30, height: contentView.bounds.height)
+    func drawOutline(index: Int, rgba: UInt32) {
+        guard outlines.indices.contains(index), let layer = outlines[index].layer else { return }
+        let alpha = CGFloat(rgba & 0xFF) / 255
+        if alpha == 0 {
+            layer.borderWidth = 0
+        } else {
+            layer.borderColor = NSColor(
+                srgbRed: CGFloat((rgba >> 24) & 0xFF) / 255,
+                green: CGFloat((rgba >> 16) & 0xFF) / 255,
+                blue: CGFloat((rgba >> 8) & 0xFF) / 255,
+                alpha: alpha
+            ).cgColor
+            layer.borderWidth = 2
         }
     }
 }

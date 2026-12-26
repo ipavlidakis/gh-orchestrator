@@ -401,3 +401,55 @@ fn malformed_initial_activity_does_not_hide_independent_reads() {
     assert!(!state.activity.rows.is_empty());
     assert!(state.errors.is_empty());
 }
+
+#[test]
+fn viewed_uses_issued_page_and_changes_only_after_readback() {
+    let mut state = open("/files");
+    next_batch(&mut state);
+    next_batch(&mut state);
+    state.next(Resource::Files);
+    next_batch(&mut state);
+    let path = "README.md";
+    state.expanded.insert(path.into());
+    let collapsed = |state: &State| {
+        state.is_collapsed(
+            state
+                .files
+                .rows
+                .iter()
+                .find(|file| file.path == path)
+                .unwrap(),
+        )
+    };
+    assert!(!collapsed(&state));
+
+    let Some(ViewedRequest::Write(write)) = state.begin_file_viewed(path) else {
+        panic!("expected a viewed mutation");
+    };
+    assert_eq!(write.after.as_deref(), Some("files-2"));
+    assert!(write.desired);
+    assert!(state.begin_file_viewed(path).is_none());
+    state.finish_file_viewed(&write, None);
+    assert!(!collapsed(&state));
+    let Some(ViewedRequest::Check(check)) = state.begin_file_viewed(path) else {
+        panic!("ambiguous write must retry the read only");
+    };
+    state.finish_file_viewed(&write, Some(true));
+    assert!(!collapsed(&state));
+    state.finish_file_viewed(&check, Some(true));
+    assert!(collapsed(&state));
+
+    let Some(ViewedRequest::Write(unmark)) = state.begin_file_viewed(path) else {
+        panic!("expected an unviewed mutation");
+    };
+    assert!(!unmark.desired);
+    state.finish_file_viewed(&unmark, Some(false));
+    assert!(!collapsed(&state));
+
+    let Some(ViewedRequest::Write(stale)) = state.begin_file_viewed(path) else {
+        panic!("expected a viewed mutation");
+    };
+    state.reset_files();
+    state.finish_file_viewed(&stale, Some(true));
+    assert!(state.viewed_statuses().is_empty());
+}

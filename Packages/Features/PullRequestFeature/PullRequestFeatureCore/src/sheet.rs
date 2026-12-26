@@ -25,6 +25,13 @@ pub fn sheet(state: &crate::state::State) -> Value {
             state.can_submit_review_draft() && writes.can_annotate(selection, revision),
             Some(revision),
         ),
+        Target::File { path, revision } => (
+            "Comment on file",
+            Some(path.clone()),
+            "Post comment",
+            false,
+            Some(revision),
+        ),
         Target::Review => (
             "Review pull request",
             None,
@@ -41,11 +48,14 @@ pub fn sheet(state: &crate::state::State) -> Value {
             "The pull request revision changed. Review the current changes before submitting."
         } else if formal {
             "The pull request revision changed. Remove annotations and reselect lines on the current diff."
+        } else if matches!(target, Target::File { .. }) {
+            "The diff changed. Close this sheet and reopen the comment on the current file."
         } else {
             "The diff changed. Close this sheet and select lines on the current diff."
         })
     } else { None });
-    let annotations: Vec<_> = writes.formal.annotations.iter().map(|annotation| json!({
+    let annotations: Vec<_> = writes.formal.annotations.iter().filter(|_| formal).map(|annotation| json!({
+        "id":annotation.id,
         "selection":annotation.selection,
         "context":format!("{} · {}", annotation.selection.path, annotation.selection.label()),
         "body":annotation.body

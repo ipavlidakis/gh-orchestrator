@@ -7,11 +7,11 @@ use gh_rust_github_core::viewer::{
     ViewerMergeMethod, ViewerReaction, ViewerReactionContent,
 };
 use gh_rust_github_core::viewer_writes::{
-    CommentConfirmation, CommentEditCommand, DeleteCommentCommand, DiffLineSelection, DiffSide,
-    FileViewedCommand, LifecycleAction, LifecycleCommand, LineCommentCommand, MergeAction,
-    MergeCommand, MergeUpdate, ReactionUpdate, ReviewAnnotation, ReviewCommand, ReviewEvent,
-    ReviewRequest, ReviewersCommand, ReviewersUpdate, TextChange, TextCommand, TextUpdate,
-    ThreadResolutionUpdate,
+    CommentConfirmation, CommentEditCommand, DeleteCommentCommand, DiffCommentCommand,
+    DiffCommentLocation, DiffLineSelection, DiffSide, FileViewedCommand, LifecycleAction,
+    LifecycleCommand, MergeAction, MergeCommand, MergeUpdate, ReactionUpdate, ReviewAnnotation,
+    ReviewCommand, ReviewEvent, ReviewRequest, ReviewersCommand, ReviewersUpdate, TextChange,
+    TextCommand, TextUpdate, ThreadResolutionUpdate,
 };
 use std::time::SystemTime;
 
@@ -29,10 +29,10 @@ pub(super) enum Operation<'a> {
         reply: bool,
         body: String,
     },
-    Line(LineCommentCommand),
+    DiffComment(DiffCommentCommand),
     Review(ReviewCommand),
     ConfirmComment(Option<String>, CommentConfirmation),
-    ConfirmLine(DiffLineSelection, CommentConfirmation),
+    ConfirmDiffComment(DiffCommentLocation, CommentConfirmation),
     ConfirmReview(u128),
 }
 
@@ -184,9 +184,13 @@ pub(super) fn decode(
             reply: code == 11,
             body: text(&mut input)?.into(),
         },
-        12 => Operation::Line(LineCommentCommand {
+        12 | 17 => Operation::DiffComment(DiffCommentCommand {
             id,
-            selection: selection(&mut input)?,
+            location: if code == 12 {
+                DiffCommentLocation::Line(selection(&mut input)?)
+            } else {
+                DiffCommentLocation::File(text(&mut input)?.into())
+            },
             body: text(&mut input)?.into(),
             expected: revision(&mut input)?,
         }),
@@ -234,7 +238,14 @@ pub(super) fn decode(
             },
             confirmation(&mut input)?,
         ),
-        15 => Operation::ConfirmLine(selection(&mut input)?, confirmation(&mut input)?),
+        15 | 18 => Operation::ConfirmDiffComment(
+            if code == 15 {
+                DiffCommentLocation::Line(selection(&mut input)?)
+            } else {
+                DiffCommentLocation::File(text(&mut input)?.into())
+            },
+            confirmation(&mut input)?,
+        ),
         16 => Operation::ConfirmReview(u128::from_be_bytes(input.read()?)),
         _ => return None,
     };

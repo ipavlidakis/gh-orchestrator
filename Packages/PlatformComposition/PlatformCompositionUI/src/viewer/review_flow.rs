@@ -1,4 +1,4 @@
-use super::{Transport, Windows, drive, handle, open_browser, review::*, state::Resource, wire};
+use super::{Transport, Windows, drive, handle, review::*, state::Resource, wire};
 use crate::backend;
 use gpui::App;
 use platform_composition_core::viewer::Paging;
@@ -74,28 +74,31 @@ pub(super) fn document_action(
                 }
             });
         }
-        "viewed-on-github" => {
+        "file-comment" => {
             let Some(path) = value["path"].as_str() else {
                 return;
             };
-            if let Some(url) = handle(id, cx).and_then(|window| {
-                window
-                    .update(cx, |view, _, _| {
-                        view.state
-                            .files
-                            .rows
-                            .iter()
-                            .any(|file| file.path == path)
-                            .then(|| {
-                                pull_request_feature_macos::digest(path)
-                                    .map(|digest| view.state.link.github_file_url(&digest))
-                            })
-                            .flatten()
-                    })
-                    .ok()
-                    .flatten()
-            }) {
-                open_browser(composition, &url, cx);
+            super::update(id, cx, |view| {
+                let state = &mut view.state;
+                if let Some(revision) = state.review_revision()
+                    && state.review_allowed(Event::Comment)
+                    && state.file_is_current(path, &revision)
+                {
+                    state.writes.open(Target::File {
+                        path: path.into(),
+                        revision,
+                    });
+                }
+            });
+        }
+        "remove-inline-annotation" => {
+            if let Some(annotation) = value["id"]
+                .as_str()
+                .and_then(|id| uuid::Uuid::parse_str(id).ok())
+            {
+                super::update(id, cx, |view| {
+                    view.state.remove_inline_annotation(annotation)
+                });
             }
         }
         _ => {}
@@ -151,15 +154,20 @@ pub(super) fn sheet_action(
                 if state.writes.phase().is_none()
                     && state.writes.composer == Some(Target::Review) =>
             {
-                if let Some(index) = value["index"]
-                    .as_u64()
-                    .and_then(|index| usize::try_from(index).ok())
-                    && index < state.writes.formal.annotations.len()
+                if let Some(annotation) = value["id"]
+                    .as_str()
+                    .and_then(|id| uuid::Uuid::parse_str(id).ok())
                 {
-                    if value["kind"] == "remove-annotation" {
-                        state.writes.formal.annotations.remove(index);
-                    } else if let Some(body) = value["body"].as_str() {
-                        state.writes.formal.annotations[index].body = body.to_owned();
+                    match value["kind"].as_str() {
+                        Some("remove-annotation") => {
+                            state.update_review_annotation(annotation, None)
+                        }
+                        Some("edit-annotation") => {
+                            if let Some(body) = value["body"].as_str() {
+                                state.update_review_annotation(annotation, Some(body.to_owned()));
+                            }
+                        }
+                        _ => {}
                     }
                 }
             }

@@ -2,7 +2,7 @@ use super::{Bridge, Callbacks, Command, Failed, Owner, Read, Stage, codec};
 use crate::settings::Platform;
 use gh_rust_github_core::viewer::{DiffRevision, ViewerReadError};
 use gh_rust_github_core::viewer_writes::{
-    CommentCreateFailure, CommentCreateOutcome, DiffLineSelection, LineCommentCommand,
+    CommentCreateFailure, CommentCreateOutcome, DiffCommentCommand, DiffCommentLocation,
     LineCommentFailure, ReviewConfirmation, ReviewConfirmationNext, ReviewFailure,
 };
 use std::collections::VecDeque;
@@ -11,15 +11,15 @@ use std::time::{Duration, SystemTime};
 const LINE_ATTEMPT_LIMIT: usize = 32;
 
 pub(super) struct LineAttempt {
-    selection: DiffLineSelection,
+    pub(super) location: DiffCommentLocation,
     body: String,
     pub(super) revision: DiffRevision,
 }
 
 impl LineAttempt {
-    pub(super) fn new(command: &LineCommentCommand) -> Self {
+    pub(super) fn new(command: &DiffCommentCommand) -> Self {
         Self {
-            selection: command.selection.clone(),
+            location: command.location.clone(),
             body: command.body.clone(),
             revision: command.expected.clone(),
         }
@@ -49,7 +49,7 @@ impl LineAttempts {
 
     pub(super) fn revision(
         &self,
-        selection: &DiffLineSelection,
+        location: &DiffCommentLocation,
         body: &str,
         started: SystemTime,
     ) -> Option<DiffRevision> {
@@ -62,7 +62,7 @@ impl LineAttempts {
         let mut revisions = self.recent.iter().filter_map(|(attempt, posted)| {
             // The bridge clock truncates to milliseconds.
             (started < *posted + Duration::from_millis(1)
-                && &attempt.selection == selection
+                && &attempt.location == location
                 && attempt.body == body)
                 .then_some(&attempt.revision)
         });
@@ -181,13 +181,14 @@ impl Bridge {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gh_rust_github_core::viewer_writes::DiffSide;
+    use gh_rust_github_core::viewer_writes::{DiffLineSelection, DiffSide};
     use std::time::UNIX_EPOCH;
 
     #[test]
     fn a_line_confirmation_keeps_the_issuing_revision_across_new_attempts() {
-        let selection =
-            DiffLineSelection::new("file".into(), 1, 1, DiffSide::Right, DiffSide::Right).unwrap();
+        let selection = DiffCommentLocation::Line(
+            DiffLineSelection::new("file".into(), 1, 1, DiffSide::Right, DiffSide::Right).unwrap(),
+        );
         let body = "Original draft";
         let revision = DiffRevision {
             id: "pr".into(),
@@ -200,7 +201,7 @@ mod tests {
         };
         let sent = |second| UNIX_EPOCH + Duration::from_secs(second);
         let attempt = |revision, body: &str| LineAttempt {
-            selection: selection.clone(),
+            location: selection.clone(),
             body: body.into(),
             revision,
         };

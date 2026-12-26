@@ -1,6 +1,10 @@
 use super::*;
 
-fn files_stamp(state: &State, sidebar_epoch: u64, dark: bool) -> (u64, u64, u64, u64, bool, bool) {
+fn files_stamp(
+    state: &State,
+    sidebar_epoch: u64,
+    dark: bool,
+) -> (u64, u64, u64, u64, bool, bool, bool) {
     (
         state.file_document,
         state.files_version,
@@ -8,6 +12,7 @@ fn files_stamp(state: &State, sidebar_epoch: u64, dark: bool) -> (u64, u64, u64,
         sidebar_epoch,
         dark,
         document::can_comment(state),
+        state.file_actions_available(),
     )
 }
 

@@ -139,6 +139,17 @@ impl ViewerReads {
 }
 
 impl ViewerEndpoints {
+    /// REST write path for a standalone review comment on a bound pull request.
+    pub fn file_comment_target(&self, address: &DashboardAddress) -> String {
+        format!(
+            "{}/repos/{}/{}/pulls/{}/comments",
+            self.rest_base_path.trim_end_matches('/'),
+            address.owner,
+            address.repository,
+            address.number,
+        )
+    }
+
     fn request(
         &self,
         address: &DashboardAddress,

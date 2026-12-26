@@ -7,6 +7,7 @@ use serde_json::Value;
 pub struct NativeHost {
     pub supports_toolbar_glass: fn(u64) -> bool,
     pub layout_toolbar_glass: fn(u64, bool, Option<Bounds<Pixels>>, u8),
+    pub draw_toolbar_outline: fn(u64, bool, u8, u32),
     pub layout: fn(&Window, u64, i32, Bounds<Pixels>),
     pub document: fn(&Window, u64, i32, u64, &Value),
     pub review_sheet: fn(u64, &Value),

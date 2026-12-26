@@ -343,10 +343,24 @@ impl State {
                 }
                 self.revision = Some(page.revision);
                 self.changed_files = page.changed_files;
-                let replacement = first || self.files.refresh.is_some();
+                let refreshing = self.files.refresh.is_some();
+                let replacement = first || refreshing;
+                let paths = page
+                    .files
+                    .nodes
+                    .iter()
+                    .map(|file| file.path.clone())
+                    .collect();
                 let next = self
                     .files
                     .accept(page.files, first, CATALOG_LIMIT, |row| row.path.clone())?;
+                self.viewed_files.accept_page(
+                    first,
+                    read.after.clone(),
+                    paths,
+                    refreshing,
+                    next.is_none(),
+                );
                 if next.is_none() {
                     if replacement {
                         self.file_data_epoch += 1;
@@ -385,6 +399,7 @@ impl State {
 
     pub(super) fn reset_files(&mut self) {
         self.files = List::default();
+        self.viewed_files = viewed::ViewedFiles::default();
         self.file_threads = List::default();
         self.file_replies.clear();
         self.refresh_file_threads = false;

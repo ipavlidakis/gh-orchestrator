@@ -81,6 +81,8 @@ impl Event {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Annotation {
+    #[serde(skip)]
+    pub id: Uuid,
     pub selection: Selection,
     pub body: String,
 }
@@ -129,6 +131,10 @@ pub enum Target {
         selection: Selection,
         revision: Revision,
     },
+    File {
+        path: String,
+        revision: Revision,
+    },
     Review,
     Resolution(String),
 }
@@ -141,6 +147,11 @@ pub enum Action {
     },
     Line {
         selection: Selection,
+        revision: Revision,
+        evidence: Evidence,
+    },
+    File {
+        path: String,
         revision: Revision,
         evidence: Evidence,
     },
@@ -192,6 +203,10 @@ impl Attempt {
                 selection: selection.clone(),
                 revision: revision.clone(),
             },
+            Action::File { path, revision, .. } => Target::File {
+                path: path.clone(),
+                revision: revision.clone(),
+            },
             Action::Review(_) => Target::Review,
             Action::Resolve { thread, .. } => Target::Resolution(thread.clone()),
         }
@@ -211,6 +226,15 @@ impl Attempt {
             } => (
                 "addLineComment",
                 json!({"selection":selection,"body":evidence.body,"expected":revision}),
+                "comment",
+            ),
+            Action::File {
+                path,
+                revision,
+                evidence,
+            } => (
+                "addFileComment",
+                json!({"path":path,"body":evidence.body,"expected":revision}),
                 "comment",
             ),
             Action::Review(submission) => ("submitReview", json!({"_0":submission}), "review"),
@@ -238,6 +262,11 @@ impl Attempt {
                 json!({"selection":selection,"confirmation":evidence}),
                 "confirmedComment",
             ),
+            Action::File { path, evidence, .. } => (
+                "confirmFileComment",
+                json!({"path":path,"confirmation":evidence}),
+                "confirmedComment",
+            ),
             Action::Review(_) => (
                 "confirmReview",
                 json!({"attempt":self.id}),
@@ -249,7 +278,9 @@ impl Attempt {
 
     pub fn outcome(&self, value: Value) -> Option<Confirmed> {
         match &self.action {
-            Action::Reply { evidence, .. } | Action::Line { evidence, .. } => {
+            Action::Reply { evidence, .. }
+            | Action::Line { evidence, .. }
+            | Action::File { evidence, .. } => {
                 let comment: Comment = serde_json::from_value(value).ok()?;
                 (!comment.id.is_empty() && !evidence.known_ids.contains(&comment.id))
                     .then_some(Confirmed::Comment(comment))

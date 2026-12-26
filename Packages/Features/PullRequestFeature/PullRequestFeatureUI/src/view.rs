@@ -45,7 +45,7 @@ pub struct Viewer {
 
 #[derive(Clone, Copy)]
 struct FilesSent {
-    stamp: (u64, u64, u64, u64, bool, bool),
+    stamp: (u64, u64, u64, u64, bool, bool, bool),
     data_epochs: (u64, u64),
     files: usize,
     patches: usize,

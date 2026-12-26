@@ -13,6 +13,7 @@ struct BackendXPCViewerRead: Codable, Equatable, Sendable {
         case replies(threadID: String, after: String?)
         case confirmComment(threadID: String?, confirmation: PRCommentConfirmation)
         case confirmLineComment(selection: PRDiffLineSelection, confirmation: PRCommentConfirmation)
+        case confirmFileComment(path: String, confirmation: PRCommentConfirmation)
         case reviewers(query: String, after: String?)
         case files(after: String?)
         case patchPage(BackendXPCViewerPatchPage, offset: Int)
@@ -32,7 +33,7 @@ struct BackendXPCViewerRead: Codable, Equatable, Sendable {
         case (.patchPage(let page, let offset), .patchPage(let chunk)):
             return chunk.isValid(for: page, offset: offset)
         case (.summary, .summary), (.activity, .activity), (.threads, .threads), (.replies, .replies),
-             (.confirmComment, .confirmedComment), (.confirmLineComment, .confirmedComment),
+             (.confirmComment, .confirmedComment), (.confirmLineComment, .confirmedComment), (.confirmFileComment, .confirmedComment),
              (.reviewers, .reviewers), (.files, .files), (.fileViewed, .fileViewed),
              (.confirmReview, .confirmedReview), (.lifecycleStatus, .lifecycleStatus), (.comment, .comment),
              (.invalidate, .invalidated):

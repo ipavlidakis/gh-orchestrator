@@ -131,3 +131,55 @@ pub(super) fn read(
     })
     .detach();
 }
+
+pub(super) fn send_viewed(
+    composition: &crate::Composition,
+    id: u64,
+    attempt: super::state::ViewedAttempt,
+    request: Value,
+    cx: &mut App,
+) {
+    fixture::record("review-write", &request.to_string());
+    let result = FIXTURE.with_borrow_mut(|fixture| match fixture.next.as_str() {
+        "denied" => {
+            fixture.next.clear();
+            Err(WriteFailure::Rejected {
+                message: "GitHub denied this change.".into(),
+                stale_diff: false,
+            })
+        }
+        "lost-http" | "lost-xpc" | "unconfirmed" => Err(WriteFailure::Uncertain),
+        _ => Ok(Value::Null),
+    });
+    let composition = std::rc::Rc::downgrade(composition);
+    cx.spawn(async move |cx| {
+        cx.background_executor()
+            .timer(Duration::from_millis(150))
+            .await;
+        cx.update(|cx| {
+            if let Some(composition) = composition.upgrade() {
+                super::viewed::finish_write(&composition, id, attempt, result, cx);
+            }
+        });
+    })
+    .detach();
+}
+
+pub(super) fn read_viewed(
+    id: u64,
+    attempt: super::state::ViewedAttempt,
+    request: Value,
+    cx: &mut App,
+) {
+    fixture::record("review-read", &request.to_string());
+    let status = FIXTURE.with_borrow_mut(|fixture| {
+        (std::mem::take(&mut fixture.next) != "unconfirmed").then_some(attempt.desired)
+    });
+    cx.spawn(async move |cx| {
+        cx.background_executor()
+            .timer(Duration::from_millis(100))
+            .await;
+        cx.update(|cx| super::viewed::finish_check(id, &attempt, status, cx));
+    })
+    .detach();
+}

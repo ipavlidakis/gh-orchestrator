@@ -3,7 +3,9 @@ use crate::{
     Palette,
     icon::{icon_image, sized_icon_image},
 };
-use gpui::{App, ElementId, FontWeight, Role, SharedString, Window, div, prelude::*, px, rgb};
+use gpui::{
+    App, ElementId, FontWeight, Rgba, Role, SharedString, Window, div, prelude::*, px, rgb,
+};
 
 /// The bezel and size of a text button.
 #[derive(Clone, Copy)]
@@ -54,7 +56,7 @@ pub fn button_with_accessible_name(
             view.bg(fill).text_color(rgb(0xffffff)).border_color(fill)
         })
         .child(title.clone());
-    Availability(
+    Availability::new(
         tooltip(activate(view, enabled, true, fill, p, action), title, p),
         enabled,
     )
@@ -102,13 +104,14 @@ pub fn icon_button_with_kind(
     )
 }
 
-/// A window toolbar control with a larger symbol and target.
+/// A window toolbar control with a larger symbol and target. A native surface
+/// draws the symbol and receives the outline color when supplied.
 pub fn toolbar_icon_button(
     id: impl Into<ElementId>,
     title: impl Into<SharedString>,
     symbol: &'static str,
     kind: IconButtonKind,
-    native_symbol: bool,
+    native_outline: Option<Box<dyn Fn(Rgba)>>,
     p: Palette,
     action: impl Fn(&mut Window, &mut App) + Clone + 'static,
 ) -> impl IntoElement {
@@ -117,15 +120,19 @@ pub fn toolbar_icon_button(
         title,
         symbol,
         kind,
-        IconPresentation::Toolbar { native_symbol },
+        IconPresentation::Toolbar { native_outline },
         p,
         action,
     )
 }
 
 enum IconPresentation {
-    Standard { enabled: bool },
-    Toolbar { native_symbol: bool },
+    Standard {
+        enabled: bool,
+    },
+    Toolbar {
+        native_outline: Option<Box<dyn Fn(Rgba)>>,
+    },
 }
 
 fn icon_button_surface(
@@ -139,12 +146,11 @@ fn icon_button_surface(
 ) -> impl IntoElement {
     let toolbar = matches!(presentation, IconPresentation::Toolbar { .. });
     let enabled = !matches!(presentation, IconPresentation::Standard { enabled: false });
-    let native_symbol = matches!(
-        presentation,
-        IconPresentation::Toolbar {
-            native_symbol: true
-        }
-    );
+    let native_outline = match presentation {
+        IconPresentation::Toolbar { native_outline } => native_outline,
+        IconPresentation::Standard { .. } => None,
+    };
+    let native_symbol = native_outline.is_some();
     let id = id.into();
     let title = title.into();
     ScaledIcon(move |scale| {
@@ -198,7 +204,7 @@ fn icon_button_surface(
                 .text_size(px(11.))
                 .child(title.clone()),
         };
-        let view = view.when(native_symbol, |view| view.rounded(target / 2.).border_2());
+        let view = view.when(native_symbol, |view| view.opacity(0.));
         let control = super::activation::activate_with_outline(
             view,
             enabled,
@@ -208,7 +214,12 @@ fn icon_button_surface(
             native_symbol,
             action,
         );
-        Availability(tooltip(control, title, p), enabled).into_any_element()
+        let control = Availability::new(tooltip(control, title, p), enabled);
+        match native_outline {
+            Some(outline) => control.with_native_outline(outline),
+            None => control,
+        }
+        .into_any_element()
     })
 }
 
@@ -247,7 +258,7 @@ pub fn pop_up_button(
                 .bg(primary_fill())
                 .child(glyph("chevron.up.chevron.down", "⌃", rgb(0xffffff), 9.)),
         );
-    Availability(activate(view, enabled, true, p.card, p, open), enabled)
+    Availability::new(activate(view, enabled, true, p.card, p, open), enabled)
 }
 
 /// An icon-only disclosure for content owned by the caller.
@@ -279,7 +290,7 @@ pub fn disclosure(
     let view = activate(view, enabled, true, fill, p, move |_, cx| {
         change(!expanded, cx)
     });
-    Availability(tooltip(view, title, p), enabled)
+    Availability::new(tooltip(view, title, p), enabled)
 }
 
 pub(super) fn primary_fill() -> gpui::Rgba {

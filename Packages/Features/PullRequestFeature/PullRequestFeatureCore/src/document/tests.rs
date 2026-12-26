@@ -1,0 +1,153 @@
+use super::*;
+use crate::{
+    fixture::response,
+    review::{Selection, Side, Target},
+    state::Resource,
+};
+use gh_presentation::Link;
+
+#[test]
+fn pending_annotations_bind_to_the_exact_side_and_ignore_stale_removals() {
+    let mut state =
+        State::new(Link::parse("https://github.com/octo-labs/workbench/pull/42/files").unwrap());
+    for _ in 0..2 {
+        for read in state.drain() {
+            let result = response(&read);
+            state.complete(read, Ok(result));
+        }
+    }
+    let path = "Sources/Branches.swift".to_owned();
+    let paths = vec![path.clone()];
+    let revision = state.review_revision().unwrap();
+    let add = |state: &mut State, start, end, side, body: &str| {
+        state.writes.open(Target::Line {
+            selection: Selection {
+                path: path.clone(),
+                start,
+                end,
+                start_side: side,
+                end_side: side,
+            },
+            revision: revision.clone(),
+        });
+        state.writes.edit_body(body.to_owned());
+        state.add_review_annotation();
+    };
+    add(&mut state, 2, 2, Side::Left, "Old line");
+    add(&mut state, 2, 3, Side::Right, "New range");
+    let retired = state.writes.formal.annotations[1].id;
+    add(&mut state, 2, 3, Side::Right, "Replacement range");
+    let current = state.writes.formal.annotations[1].id;
+    assert_ne!(retired, current);
+    let (slots, cards) = inline_threads(&state, &paths, |_| String::new());
+    let published_slots = slots.len() - 2;
+    assert_eq!(slots[published_slots]["line"], 2);
+    assert_eq!(slots[published_slots]["side"], "deletions");
+    assert_eq!(slots[published_slots + 1]["line"], 3);
+    assert_eq!(slots[published_slots + 1]["side"], "additions");
+    assert!(cards[published_slots].thread_id.is_none());
+    assert_eq!(cards[published_slots + 1].coordinates, "New lines 2–3");
+    assert_eq!(
+        cards[published_slots + 1].draft.as_ref().unwrap().body,
+        "Replacement range"
+    );
+    state.remove_inline_annotation(retired);
+    assert_eq!(state.writes.formal.annotations.len(), 2);
+    state.remove_inline_annotation(current);
+    assert_eq!(state.writes.formal.annotations.len(), 1);
+    let (slots, _) = inline_threads(&state, &paths, |_| String::new());
+    assert_eq!(slots.len(), published_slots + 1);
+
+    state.writes.open(Target::Review);
+    let draft_id = state.writes.formal.annotations[0].id;
+    let sheet = crate::sheet::sheet(&state);
+    assert_eq!(sheet["annotations"].as_array().unwrap().len(), 1);
+    assert_eq!(sheet["annotations"][0]["id"], json!(draft_id));
+    let attempt = state.submit_review_draft().unwrap();
+    assert!(
+        attempt.operation().1["_0"]["annotations"][0]
+            .get("id")
+            .is_none()
+    );
+    state.remove_inline_annotation(draft_id);
+    assert_eq!(state.writes.formal.annotations.len(), 1);
+    state.writes.reject(attempt.id, "Fixture rejection".into());
+
+    state.refresh();
+    let summary = state
+        .drain()
+        .into_iter()
+        .find(|read| read.resource == Resource::Summary)
+        .unwrap();
+    let mut value = response(&summary);
+    value["headRefOid"] = json!("d7eaebdb9ec839e6afc56afe438b07cdc41350a5");
+    state.complete(summary, Ok(value));
+    state.remove_inline_annotation(draft_id);
+    assert!(state.inline_review_annotations().is_empty());
+    assert_eq!(state.writes.formal.annotations[0].id, draft_id);
+}
+
+#[test]
+fn inline_review_and_replies_bind_to_file_side_line_and_catalog_revision() {
+    let mut state =
+        State::new(Link::parse("https://github.com/octo-labs/workbench/pull/42/files").unwrap());
+    let initial = state.drain();
+    assert!(
+        initial
+            .iter()
+            .all(|read| matches!(read.resource, Resource::Summary | Resource::Files))
+    );
+    for read in initial {
+        let value = response(&read);
+        state.complete(read, Ok(value));
+    }
+    let paths = vec!["Sources/Branches.swift".to_owned()];
+    let reads = state.drain();
+    let scoped_threads = reads
+        .iter()
+        .find(|read| read.resource == Resource::FileThreads)
+        .unwrap();
+    let value = response(scoped_threads);
+    state.complete(scoped_threads.clone(), Ok(value));
+    let (annotations, cards) = inline_threads(&state, &paths, |_| "recently".into());
+    assert_eq!(
+        annotations,
+        vec![json!({
+            "id": "file-thread:thread-3",
+            "path": "Sources/Branches.swift",
+            "line": 2,
+            "side": "additions"
+        })]
+    );
+    assert_eq!(cards[0].coordinates, "New line 2");
+    assert_eq!(
+        cards[0].comments[0].body,
+        "Can we keep the branch name in the cached snapshot?"
+    );
+    assert!(cards[0].has_more);
+    assert!(state.threads.rows.is_empty());
+
+    state.next(Resource::FileReplies("thread-3".into()));
+    let pending_reply = state.drain().pop().unwrap();
+    assert_eq!(pending_reply.after.as_deref(), Some("reply-2"));
+    let value = response(&pending_reply);
+    state.complete(pending_reply.clone(), Ok(value.clone()));
+    let (_, cards) = inline_threads(&state, &paths, |_| "recently".into());
+    assert_eq!(cards[0].comments.len(), 2);
+    assert!(!cards[0].has_more);
+
+    state.refresh();
+    let summary = state
+        .drain()
+        .into_iter()
+        .find(|read| read.resource == Resource::Summary)
+        .unwrap();
+    let mut new_revision = response(&summary);
+    new_revision["headRefOid"] = json!("d7eaebdb9ec839e6afc56afe438b07cdc41350a5");
+    state.complete(summary, Ok(new_revision));
+    state.complete(pending_reply, Ok(value));
+    state.complete(scoped_threads.clone(), Ok(response(scoped_threads)));
+    let (annotations, cards) = inline_threads(&state, &paths, |_| "recently".into());
+    assert!(annotations.is_empty());
+    assert!(cards.is_empty());
+}

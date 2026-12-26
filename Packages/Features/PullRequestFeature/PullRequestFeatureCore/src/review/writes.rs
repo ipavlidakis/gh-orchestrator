@@ -12,6 +12,7 @@ pub enum Phase {
 pub struct Writes {
     replies: HashMap<String, String>,
     lines: HashMap<Selection, String>,
+    files: HashMap<String, String>,
     pub formal: FormalDraft,
     pub composer: Option<Target>,
     pub composer_epoch: u64,
@@ -56,6 +57,7 @@ impl Writes {
         match target {
             Target::Reply(thread) => self.replies.get(thread).map_or("", String::as_str),
             Target::Line { selection, .. } => self.lines.get(selection).map_or("", String::as_str),
+            Target::File { path, .. } => self.files.get(path).map_or("", String::as_str),
             Target::Review => &self.formal.body,
             Target::Resolution(_) => "",
         }
@@ -71,6 +73,9 @@ impl Writes {
             }
             Some(Target::Line { selection, .. }) => {
                 self.lines.insert(selection.clone(), body);
+            }
+            Some(Target::File { path, .. }) => {
+                self.files.insert(path.clone(), body);
             }
             Some(Target::Review) => self.formal.body = body,
             _ => {}
@@ -92,36 +97,42 @@ impl Writes {
                     .any(|annotation| &annotation.selection == selection))
     }
 
-    pub fn add_annotation(&mut self) {
+    pub fn add_annotation(&mut self) -> bool {
         let Some(Target::Line {
             selection,
             revision,
         }) = self.composer.clone()
         else {
-            return;
+            return false;
         };
         if !self.can_annotate(&selection, &revision) {
-            return;
+            return false;
         }
         let Some(body) = self
             .lines
             .remove(&selection)
             .filter(|body| !body.trim().is_empty())
         else {
-            return;
+            return false;
         };
         self.formal.revision = Some(revision);
+        let replacement = Annotation {
+            id: Uuid::new_v4(),
+            selection,
+            body,
+        };
         if let Some(annotation) = self
             .formal
             .annotations
             .iter_mut()
-            .find(|annotation| annotation.selection == selection)
+            .find(|annotation| annotation.selection == replacement.selection)
         {
-            annotation.body = body;
+            *annotation = replacement;
         } else {
-            self.formal.annotations.push(Annotation { selection, body });
+            self.formal.annotations.push(replacement);
         }
         self.composer = None;
+        true
     }
 
     pub fn draft_action(&self, known_ids: BTreeSet<String>) -> Option<Action> {
@@ -137,6 +148,11 @@ impl Writes {
                 revision,
             } if selection.valid() && !body.trim().is_empty() => Action::Line {
                 selection: selection.clone(),
+                revision: revision.clone(),
+                evidence: Evidence::new(body.to_owned(), known_ids),
+            },
+            Target::File { path, revision } if !body.trim().is_empty() => Action::File {
+                path: path.clone(),
                 revision: revision.clone(),
                 evidence: Evidence::new(body.to_owned(), known_ids),
             },
@@ -206,6 +222,9 @@ impl Writes {
             }
             Target::Line { selection, .. } => {
                 self.lines.remove(selection);
+            }
+            Target::File { path, .. } => {
+                self.files.remove(path);
             }
             Target::Review => self.formal = FormalDraft::default(),
             Target::Resolution(_) => {}

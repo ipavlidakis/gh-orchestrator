@@ -2,6 +2,9 @@ mod links;
 mod patch;
 mod reads;
 mod review;
+mod viewed;
+
+pub use viewed::{ViewedAttempt, ViewedRequest};
 
 use super::wire::*;
 use gh_models::dashboard::BackendFailure;
@@ -203,6 +206,7 @@ pub struct State {
     pub checks: CheckSlot,
     checks_recovery: ChecksRecovery,
     pub files: List<File>,
+    viewed_files: viewed::ViewedFiles,
     pub changed_files: usize,
     pub revision: Option<Revision>,
     pub patches: Vec<Patch>,
@@ -253,6 +257,7 @@ impl State {
             checks: CheckSlot::new(),
             checks_recovery: ChecksRecovery::Current,
             files: List::default(),
+            viewed_files: viewed::ViewedFiles::default(),
             changed_files: 0,
             revision: None,
             patches: Vec::new(),

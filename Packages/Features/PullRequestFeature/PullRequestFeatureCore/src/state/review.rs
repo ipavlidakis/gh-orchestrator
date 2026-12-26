@@ -1,5 +1,5 @@
 use super::*;
-use crate::review::{Action, Attempt, Confirmed, Event, Selection, Side, Target};
+use crate::review::{Action, Annotation, Attempt, Confirmed, Event, Selection, Side, Target};
 
 impl State {
     pub fn review_revision(&self) -> Option<Revision> {
@@ -43,13 +43,22 @@ impl State {
         list.rows.iter().find(|thread| thread.id == id)
     }
 
+    pub fn file_is_current(&self, path: &str, revision: &Revision) -> bool {
+        self.section == Section::Files
+            && self.has_current_file_revision(revision)
+            && self.files.rows.iter().any(|file| file.path == path)
+    }
+
+    pub(super) fn has_current_file_revision(&self, revision: &Revision) -> bool {
+        self.revision.as_ref() == Some(revision)
+            && self.review_revision().as_ref() == Some(revision)
+            && self.files.refresh.is_none()
+            && !self.loading(&Resource::Summary)
+            && !self.errors.contains_key(&Resource::Files)
+    }
+
     pub fn line_is_current(&self, selection: &Selection, revision: &Revision) -> bool {
-        if self.section != Section::Files
-            || self.review_revision().as_ref() != Some(revision)
-            || self.files.refresh.is_some()
-            || self.errors.contains_key(&Resource::Files)
-            || !selection.valid()
-        {
+        if !self.file_is_current(&selection.path, revision) || !selection.valid() {
             return false;
         }
         let Some(patch) = self
@@ -86,10 +95,9 @@ impl State {
                 selection,
                 revision,
                 ..
-            } => {
-                !self.loading(&Resource::Summary)
-                    && self.review_allowed(Event::Comment)
-                    && self.line_is_current(selection, revision)
+            } => self.review_allowed(Event::Comment) && self.line_is_current(selection, revision),
+            Action::File { path, revision, .. } => {
+                self.review_allowed(Event::Comment) && self.file_is_current(path, revision)
             }
             Action::Review(submission) => {
                 !self.loading(&Resource::Summary)
@@ -119,13 +127,18 @@ impl State {
                     }
                 }
             }
-            Target::Line { selection, .. } => {
+            target => {
+                let path = match target {
+                    Target::File { path, .. } => path,
+                    Target::Line { selection, .. } => &selection.path,
+                    _ => "",
+                };
                 for thread in self
                     .threads
                     .rows
                     .iter()
                     .chain(&self.file_threads.rows)
-                    .filter(|thread| thread.path == selection.path)
+                    .filter(|thread| thread.path == path)
                 {
                     known.extend(
                         thread
@@ -136,7 +149,6 @@ impl State {
                     );
                 }
             }
-            _ => {}
         }
         let action = self.writes.draft_action(known)?;
         if !self.allows_review_action(&action) {
@@ -163,9 +175,49 @@ impl State {
         }) = self.writes.composer.as_ref()
             && self.review_allowed(Event::Comment)
             && self.line_is_current(selection, revision)
+            && self.writes.add_annotation()
         {
-            self.writes.add_annotation();
+            self.files_version += 1;
         }
+    }
+
+    pub fn inline_review_annotations(&self) -> &[Annotation] {
+        if self.file_actions_available()
+            && self.writes.formal.revision.as_ref() == self.revision.as_ref()
+        {
+            &self.writes.formal.annotations
+        } else {
+            &[]
+        }
+    }
+
+    pub fn remove_inline_annotation(&mut self, id: Uuid) {
+        if let Some(annotation) = self
+            .inline_review_annotations()
+            .iter()
+            .find(|row| row.id == id)
+            && let Some(revision) = self.writes.formal.revision.as_ref()
+            && self.line_is_current(&annotation.selection, revision)
+        {
+            self.update_review_annotation(id, None);
+        }
+    }
+
+    pub fn update_review_annotation(&mut self, id: Uuid, body: Option<String>) {
+        if self.writes.phase().is_some() {
+            return;
+        }
+        let annotations = &mut self.writes.formal.annotations;
+        let Some(index) = annotations.iter().position(|row| row.id == id) else {
+            return;
+        };
+        match body {
+            Some(body) => annotations[index].body = body,
+            None => {
+                annotations.remove(index);
+            }
+        }
+        self.files_version += 1;
     }
 
     pub fn revalidate_review_revision(&mut self) {
@@ -219,7 +271,7 @@ impl State {
                     self.reload_review_threads();
                 }
             }
-            (Confirmed::Comment(_), Action::Line { .. }) => {
+            (Confirmed::Comment(_), Action::Line { .. } | Action::File { .. }) => {
                 self.activity.begin_refresh();
                 self.restart(Resource::Activity);
                 self.reload_review_threads();

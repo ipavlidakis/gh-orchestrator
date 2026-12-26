@@ -117,6 +117,8 @@ function itemFor(file, patch) {
 window.prDiff = {
   setThreads(threads) {
     threadsByPath.clear(); threadVersion++;
+    const active = new Set(threads.map(thread => thread.id));
+    for (const id of threadHeights.keys()) if (id !== 'viewer-permalink' && !active.has(id)) threadHeights.delete(id);
     for (const thread of threads) {
       const group = threadsByPath.get(thread.path) ?? [];
       group.push(thread); threadsByPath.set(thread.path, group);
@@ -183,10 +185,11 @@ window.prDiff = {
       if (entry?.item.type === 'diff') {
         if (entry.item.collapsed !== collapsed.has(path)) entry.item = { ...entry.item, collapsed: collapsed.has(path), version: ++itemVersion };
         if (entry.threadVersion !== threadVersion) {
-          const annotations = (threadsByPath.get(path) ?? []).map(thread => {
+          const annotations = (threadsByPath.get(path) ?? []).flatMap(thread => {
             const side = thread.side, prefix = side === 'deletions' ? 'deletion' : 'addition';
             const inPatch = entry.item.fileDiff.hunks.some(hunk => thread.line >= hunk[prefix + 'Start'] && thread.line < hunk[prefix + 'Start'] + hunk[prefix + 'Count']);
-            return { side, lineNumber: inPatch ? thread.line : 0, metadata: { threadID: thread.id, path } };
+            if (!inPatch && thread.lineOnly) return [];
+            return [{ side, lineNumber: inPatch ? thread.line : 0, metadata: { threadID: thread.id, path } }];
           });
           entry.item = { ...entry.item, annotations, version: ++itemVersion }; entry.threadVersion = threadVersion;
         }
@@ -199,7 +202,7 @@ window.prDiff = {
       }
       if (entry.item.collapsed !== headerOnly || entry.threadVersion !== threadVersion) {
         entry.item = { ...entry.item, collapsed: headerOnly,
-          annotations: headerOnly ? [] : [{ lineNumber: 0, metadata: { path } }, ...(threadsByPath.get(path) ?? []).map(thread => ({ lineNumber: 0, metadata: { threadID: thread.id, path } }))], version: ++itemVersion };
+          annotations: headerOnly ? [] : [{ lineNumber: 0, metadata: { path } }, ...(threadsByPath.get(path) ?? []).filter(thread => !thread.lineOnly).map(thread => ({ lineNumber: 0, metadata: { threadID: thread.id, path } }))], version: ++itemVersion };
         entry.threadVersion = threadVersion;
       }
       return entry.item;

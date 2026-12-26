@@ -4,6 +4,7 @@ mod native;
 #[cfg(feature = "render-fixture")]
 mod review_fixture;
 mod review_flow;
+mod viewed;
 use gh_backend::viewer as wire;
 
 use crate::{backend, platform, sync_settings_visibility, window_options};

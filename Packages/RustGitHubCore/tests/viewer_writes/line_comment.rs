@@ -422,3 +422,96 @@ impl DetailFields for DateFields {
         SummaryFields.date(value)
     }
 }
+
+#[test]
+fn standalone_file_comment_sends_a_revision_pinned_rest_post_after_preflight() {
+    use gh_rust_github_core::viewer_writes::{DiffCommentCommand, DiffCommentLocation};
+    let mut f = Fixture::new();
+    for (id, current) in [
+        (COMMAND, CURRENT.replace(HEAD, "changed")),
+        (COMMAND + 1, CURRENT.into()),
+    ] {
+        let start = f
+            .writes
+            .begin_diff_comment(
+                DiffCommentCommand {
+                    id,
+                    location: DiffCommentLocation::File(PATH.into()),
+                    body: BODY.into(),
+                    expected: revision(),
+                },
+                context(&mut f.viewer, &f.catalog, VIEWER),
+                &f.endpoints,
+                &mut f.reads,
+            )
+            .preflight
+            .unwrap();
+        assert_eq!(f.last_request_body(), PREFLIGHT);
+        let reply = f.last_reply(200, &current);
+        let sent = submit(&mut f, start, reply, VIEWER);
+        if id == COMMAND {
+            assert_eq!(sent.err(), Some(LineCommentFailure::TargetChanged));
+            assert!(f.posts.is_empty());
+            continue;
+        }
+        let post = f.posts.last().unwrap();
+        assert_eq!(post.operation, "addPullRequestFileComment");
+        assert!(post.origin == f.endpoints.rest_origin);
+        assert_eq!(post.target, "/repos/fixture/project/pulls/1/comments");
+        assert_eq!(
+            std::str::from_utf8(&post.body).unwrap(),
+            r#"{"body":"  Draft \/ Café\n\"quoted\"  ","commit_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","path":"Sources\/quoted \"é\".swift","subject_type":"file"}"#
+        );
+        let ack = format!(
+            r#"{{"node_id":"created","path":"Sources/quoted \"é\".swift","commit_id":"{HEAD}","body":"Draft","html_url":"https://github.com/fixture/project/pull/1#r","created_at":"2026-10-10T00:00:00.500Z"}}"#
+        );
+        let outcome = finish(&mut f, sent.unwrap(), Ok(response(201, &ack)), VIEWER);
+        assert!(
+            matches!(outcome, CommentCreateOutcome::Confirmed(comment) if comment.id == "created")
+        );
+    }
+    assert_eq!(f.posts.len(), 1);
+}
+
+#[test]
+fn standalone_file_comment_recovers_only_a_file_thread_on_its_original_revision() {
+    use gh_rust_github_core::viewer_writes::DiffCommentLocation;
+    let mut f = Fixture::new();
+    let line = thread(NODE);
+    let file = line.replace(r#""line":15"#, r#""subjectType":"FILE","line":null"#);
+    let wrong_path = file.replace("Sources", "Docs");
+    for (row, current, expected) in [
+        (line, HEAD, Ok(None)),
+        (wrong_path, HEAD, Ok(None)),
+        (
+            file.clone(),
+            "changed",
+            Err(LineCommentFailure::TargetChanged),
+        ),
+        (file, HEAD, Ok(Some("created".to_string()))),
+    ] {
+        let read = f
+            .writes
+            .begin_diff_confirmation(
+                DiffCommentLocation::File(PATH.into()),
+                revision(),
+                confirmation(&[]),
+                context(&mut f.viewer, &f.catalog, VIEWER),
+                &f.endpoints,
+                &mut f.reads,
+            )
+            .read
+            .unwrap();
+        assert!(f.last_request_body().contains("subjectType"));
+        let body = recent(&row).replace(
+            "\"pullRequest\":{",
+            &format!("\"pullRequest\":{{\"id\":\"fixture-pr\",\"baseRefOid\":\"fixture-base\",\"headRefOid\":\"{current}\","),
+        );
+        let reply = f.last_reply(200, &body);
+        assert_eq!(
+            complete(&mut f, read, reply, VIEWER).map(|result| result.map(|comment| comment.id)),
+            expected
+        );
+    }
+    assert!(f.posts.is_empty());
+}
