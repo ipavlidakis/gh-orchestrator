@@ -110,6 +110,16 @@ impl ReleasePolicy {
             .or_else(|| entry.last_modified.clone().map(Validator::LastModified))
     }
 
+    pub(crate) fn throttle_deadline(&self) -> Option<u64> {
+        self.throttle
+    }
+
+    pub(crate) fn expire_throttle(&mut self, now: u64) {
+        if self.throttle.is_some_and(|deadline| deadline <= now) {
+            self.throttle = None;
+        }
+    }
+
     pub(crate) fn throttle(&self, now: u64) -> Option<u64> {
         self.throttle.filter(|retry_at| *retry_at > now)
     }

@@ -117,6 +117,10 @@ impl Updater {
         )
     }
 
+    pub fn check_retry_at(&self, now: u64) -> Option<u64> {
+        self.policy.throttle(now)
+    }
+
     pub fn start(&mut self, now: u64) {
         self.next_regular
             .get_or_insert(now.saturating_add(STARTUP_DELAY));
@@ -132,6 +136,7 @@ impl Updater {
     pub fn next_deadline(&self) -> Option<u64> {
         [
             self.next_regular,
+            self.policy.throttle_deadline(),
             self.automatic_retry,
             self.check.as_ref().and_then(|check| check.retry_at),
         ]
@@ -141,6 +146,7 @@ impl Updater {
     }
 
     pub fn tick(&mut self, now: u64) -> Option<Effect> {
+        self.policy.expire_throttle(now);
         let regular = self.next_regular.is_some_and(|time| time <= now);
         if regular {
             self.next_regular = Some(now.saturating_add(DAILY_INTERVAL));

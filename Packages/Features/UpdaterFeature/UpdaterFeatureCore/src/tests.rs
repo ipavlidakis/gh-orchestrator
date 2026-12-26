@@ -192,13 +192,20 @@ fn anonymous_throttle_has_its_own_deadline_and_one_short_wire_retry() {
     updater.checked(id, Ok(latest("v9.0.0")), 102);
     assert_eq!(updater.status(), &Status::Checking);
     let mut limit = response(429);
-    limit.headers.retry_after = Some(300);
+    limit.headers.retry_after = Some(200);
+    limit.headers.remaining = Some(0);
+    limit.headers.reset_at = Some(300);
     updater.checked(retry, Ok(limit), 103);
     assert_eq!(
         updater.status(),
         &Status::CheckFailed(CheckError::Throttled { retry_at: 300 })
     );
+    assert_eq!(updater.check_retry_at(299), Some(300));
+    assert_eq!(updater.next_deadline(), Some(300));
     assert_eq!(updater.check_now(299), None);
+    assert_eq!(updater.tick(300), None);
+    assert_eq!(updater.next_deadline(), None);
+    assert_eq!(updater.check_retry_at(300), None);
     let id = check_id(updater.check_now(300));
     updater.checked(id, Ok(latest("v0.8.0")), 301);
     assert_eq!(updater.status(), &Status::Available);
