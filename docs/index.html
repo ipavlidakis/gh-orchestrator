@@ -11,10 +11,9 @@
   <meta property="og:title" content="GHOrchestrator — GitHub, in your menu bar">
   <meta property="og:description" content="Less tab chaos. More room to ship. Conversations, code diffs and inline reviews in a native Mac window. Actions and alerts in your menu bar.">
   <meta property="og:url" content="https://ipavlidakis.github.io/gh-orchestrator/">
-  <meta property="og:image" content="https://ipavlidakis.github.io/gh-orchestrator/assets/intro-poster.webp?v=0.5.9">
-  <meta name="twitter:card" content="summary_large_image">
+  <meta property="og:image" content="https://ipavlidakis.github.io/gh-orchestrator/assets/app-icon.png">
+  <meta name="twitter:card" content="summary">
   <link rel="icon" type="image/png" href="assets/app-icon.png">
-  <link rel="preload" as="image" href="assets/intro-poster.webp?v=0.5.9" fetchpriority="high">
   <style>
 :root {
   color-scheme: light;
@@ -48,14 +47,13 @@
   --radius: 12px;
   --media-radius: 24px;
   --shadow: 0 8px 32px rgb(32 26 51 / 8%);
-  --video-shadow: 0 24px 64px rgb(32 26 51 / 14%);
   --transition: 160ms ease;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--ink); font: var(--body)/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
 a { color: var(--accent); text-underline-offset: var(--space-1); }
 button { font: inherit; cursor: pointer; }
-a:focus-visible, button:focus-visible, video:focus-visible { outline: 3px solid var(--accent); outline-offset: var(--space-1); }
+a:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outline-offset: var(--space-1); }
 img { display: block; max-width: 100%; height: auto; }
 p, h1, h2, h3, figure { margin: 0; }
 .shell { width: min(100% - var(--space-20), 1120px); margin-inline: auto; }
@@ -76,9 +74,6 @@ h1 span { color: var(--accent); }
 .button-primary:hover { background: var(--accent-hover); }
 .button-primary:active { background: var(--ink); }
 .compatibility { color: var(--muted); font-size: var(--small); }
-.video-frame { overflow: hidden; background: var(--paper); border-radius: var(--media-radius); box-shadow: var(--video-shadow); }
-video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: var(--ink); }
-.video-frame figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2) var(--space-6); padding: var(--space-4) var(--space-6); color: var(--muted); font-size: var(--small); }
 .section { margin-top: var(--space-24); scroll-margin-top: var(--space-8); }
 .section-heading { max-width: 760px; margin-bottom: var(--space-8); }
 h2 { font-size: var(--heading); font-weight: 650; line-height: 1.15; letter-spacing: -0.045em; }
@@ -102,7 +97,7 @@ h3 { font-size: var(--lead); letter-spacing: -0.02em; font-weight: 650; }
 .screenshot-viewer .screenshot-image { min-height: 0; }
 .screenshot-viewer .screenshot-image img { width: 100%; max-height: none; }
 .screenshot-viewer figcaption p { max-width: 72ch; }
-.demo-note { margin-top: var(--space-8); }
+.demo-note { margin: 0 0 var(--space-8); }
 .footer { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-6); margin-top: var(--space-24); padding-block: var(--space-8); border-top: 1px solid var(--line); font-size: var(--small); color: var(--muted); }
 .footer a { display: inline-flex; align-items: center; min-height: 44px; }
 .skip-link { position: fixed; top: var(--space-4); left: var(--space-4); padding: var(--space-3) var(--space-4); background: var(--paper); border-radius: var(--radius); transform: translateY(-200%); z-index: 1; }
@@ -123,7 +118,6 @@ h3 { font-size: var(--lead); letter-spacing: -0.02em; font-weight: 650; }
 @media (max-width: 639px) {
   .screenshot-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-10); }
   .screenshot-wide { grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
-  .video-frame figcaption { padding-inline: var(--space-4); }
   pre { font-size: var(--small); padding: var(--space-6); }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
@@ -155,20 +149,13 @@ h3 { font-size: var(--lead); letter-spacing: -0.02em; font-weight: 650; }
           <p class="compatibility">macOS 15+ · Apple Silicon &amp; Intel</p>
         </div>
       </div>
-      <figure class="video-frame">
-        <video controls playsinline preload="none" poster="assets/intro-poster.webp?v=0.5.9" width="1920" height="1080" aria-label="GHOrchestrator introduction: pull requests, checks, the native Conversation and Files changed views with inline comments, Actions insights and customizable workflow-job alerts">
-          <source src="assets/intro.mp4?v=0.5.9" type="video/mp4">
-          <p>Your browser cannot play this video. <a href="assets/intro.mp4?v=0.5.9">Download the introduction.</a></p>
-        </video>
-        <figcaption><span>A little less switching. A lot more focus.</span><span>34 seconds · Silent demo</span></figcaption>
-      </figure>
     </section>
 
     <section id="install" class="install section" aria-labelledby="install-title">
       <div class="section-heading">
         <p class="eyebrow">Up and running</p>
         <h2 id="install-title">Two commands. Then back to work.</h2>
-        <p>Install with Homebrew, open GHOrchestrator and sign in with GitHub. Your authored and review-requested PRs appear automatically. Search for repositories in Settings to configure notifications and Insights.</p>
+        <p>Install with Homebrew, open GHOrchestrator and sign in with GitHub. Your authored and review-requested PRs appear automatically. Search for repositories in Settings → Notifications to configure alerts.</p>
       </div>
       <div class="terminal">
         <div class="terminal-header"><span>Homebrew</span><button class="copy-button" type="button" hidden>Copy commands</button></div>
@@ -182,8 +169,9 @@ brew install --cask ipavlidakis/gh-orchestrator/gh-orchestrator</code></pre>
       <div class="section-heading">
         <p class="eyebrow">One clear view</p>
         <h2 id="screenshots-title">Know what needs you.</h2>
-        <p>Your PRs, their checks, the conversation and the code. Choose In App as your pull request destination in General Settings to open the native viewer.</p>
+        <p>Your PRs, their checks, the conversation and the code. Choose In App under Settings → General → Open pull requests to open the native viewer.</p>
       </div>
+      <p class="demo-note">Screenshots from the previous SwiftUI app with fictional repositories and pull requests.</p>
       <div class="screenshot-grid">
         <figure class="screenshot screenshot-viewer">
           <a class="screenshot-image" href="assets/pr-viewer-conversation.webp?v=0.5.9" aria-label="Open full-size native pull request conversation screenshot">
@@ -195,7 +183,7 @@ brew install --cask ipavlidakis/gh-orchestrator/gh-orchestrator</code></pre>
           <a class="screenshot-image" href="assets/pr-viewer-files.webp?v=0.5.9" aria-label="Open full-size Files changed screenshot with inline review comment">
             <img src="assets/pr-viewer-files.webp?v=0.5.9" width="1440" height="952" loading="lazy" decoding="async" alt="Files changed view with a folder tree, file search and filters, Swift code diff, viewed-file icons and an inline review thread beside the changed lines.">
           </a>
-          <figcaption><h3>Review the code. Keep your place.</h3><p>Browse the file tree, search by name or filter by extension. Comment on a line or a range, expand the diffs you need and sync viewed files with GitHub. Choose unified or split diffs and line wrapping from Settings.</p></figcaption>
+          <figcaption><h3>Review the code. Keep your place.</h3><p>Browse the file tree, search by name or filter by extension. Comment on a line or a range, expand the diffs you need and sync viewed files with GitHub. Choose unified or split diffs and line wrapping from the Files changed toolbar.</p></figcaption>
         </figure>
         <figure class="screenshot">
           <a class="screenshot-image" href="assets/dashboard-overview.webp?v=0.5.8" aria-label="Open full-size pull request dashboard screenshot">
@@ -207,19 +195,13 @@ brew install --cask ipavlidakis/gh-orchestrator/gh-orchestrator</code></pre>
           <a class="screenshot-image" href="assets/dashboard-pr-details.webp?v=0.5.8" aria-label="Open full-size checks and workflows screenshot">
             <img src="assets/dashboard-pr-details.webp?v=0.5.8" width="880" height="950" loading="lazy" decoding="async" alt="Expanded App Build, CodeQL and Smoke Checks workflows showing job status and duration.">
           </a>
-          <figcaption><h3>Checks, without the chase.</h3><p>Inspect workflows and jobs inline. Retry failed jobs when GitHub allows it.</p></figcaption>
+          <figcaption><h3>Checks, without the chase.</h3><p>Inspect workflows and jobs inline. Open GitHub for full logs and, with the required permissions, to rerun failed jobs.</p></figcaption>
         </figure>
         <figure class="screenshot">
           <a class="screenshot-image" href="assets/dashboard-comments.webp?v=0.5.8" aria-label="Open full-size unresolved review comments screenshot">
             <img src="assets/dashboard-comments.webp?v=0.5.8" width="880" height="1240" loading="lazy" decoding="async" alt="Unresolved review comments asking about offline edits and preserving local changes in FavoritesStore.swift.">
           </a>
           <figcaption><h3>Keep reviews moving.</h3><p>Find unresolved comments in the menu bar, then open them in the app or on GitHub.</p></figcaption>
-        </figure>
-        <figure class="screenshot">
-          <a class="screenshot-image" href="assets/settings-insights.webp?v=0.5.8" aria-label="Open full-size Actions insights screenshot">
-            <img src="assets/settings-insights.webp?v=0.5.8" width="1640" height="2304" loading="lazy" decoding="async" alt="Insights selected in the Settings sidebar, with repository search and refresh in the toolbar, a saved repository, workflow filters and Actions metrics.">
-          </a>
-          <figcaption><h3>See the bigger picture.</h3><p>Search for a repository in Insights, then explore Actions success rates and durations by workflow and job. Your configured repositories stay visible.</p></figcaption>
         </figure>
         <figure class="screenshot screenshot-wide" id="notifications">
           <a class="screenshot-image" href="assets/settings-notifications.webp?v=0.5.8" aria-label="Open full-size notification customization screenshot">
@@ -228,7 +210,6 @@ brew install --cask ipavlidakis/gh-orchestrator/gh-orchestrator</code></pre>
           <figcaption><p class="eyebrow">Workflow job alerts</p><h3>Success or failure. Stay in the loop.</h3><p>Get native macOS notifications when a job in a pull request's workflow completes, whether it succeeds or fails.</p><p>Search for a repository in Settings → Notifications, then choose its events, workflows and jobs. Your saved repositories and alert rules stay on this Mac.</p></figcaption>
         </figure>
       </div>
-      <p class="demo-note">Real app views, fictional repositories and pull requests. Settings shown with the flat appearance.</p>
     </section>
   </main>
   <footer class="footer shell">

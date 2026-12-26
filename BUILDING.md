@@ -9,7 +9,7 @@ This guide covers local source builds for the menu-bar app. For signed DMG relea
 - Tuist installed and available on `PATH`
 - A GitHub OAuth app that has device flow enabled
 
-GHOrchestrator targets macOS 15+ and uses SwiftPM for its two local packages.
+GHOrchestrator targets macOS 15+. The production graph uses a Rust frontend and backend, with Swift platform adapters.
 
 ## 1. Configure GitHub OAuth
 
@@ -49,11 +49,16 @@ The checked-in manifests are the source of truth. The generated `.xcworkspace` a
 tuist generate --no-open
 ```
 
-Re-run this whenever `Project.swift`, `Workspace.swift`, or package wiring changes. The default source graph uses the same Rust-only admission as the Release graph. Without a bridge archive, the helper offers no Rust capabilities. To build the working GitHub backend, use Rust 1.91.1 with both macOS targets and generate with the archive:
+Re-run generation whenever `Project.swift`, `Workspace.swift`, or package wiring changes. The default source graph uses the same Rust-only admission as the Release graph. Without a bridge archive, the helper offers no Rust capabilities.
+
+The GPUI frontend build uses Rust **1.100.0**, pinned in the root `rust-toolchain.toml`. The backend bridge builder selects Rust **1.91.1** from the bridge directory and needs both macOS targets, `aarch64-apple-darwin` and `x86_64-apple-darwin`.
+
+Set the archive directory to an absolute path. This example uses the artifact environment's absolute workspace directory. Keep the variable exported in the shell that runs the build helper, since the helper can regenerate the workspace.
 
 ```bash
-./script/build_rust_backend_bridge.sh "$AGENT_WORKSPACE_ARTIFACTS/build/rust-backend"
-TUIST_RUST_BACKEND_RELEASE_DIR="$AGENT_WORKSPACE_ARTIFACTS/build/rust-backend" tuist generate --no-open
+export TUIST_RUST_BACKEND_RELEASE_DIR="${AGENT_WORKSPACE_ARTIFACTS:?Set this to an absolute artifact directory}/build/rust-backend"
+./script/build_rust_backend_bridge.sh "$TUIST_RUST_BACKEND_RELEASE_DIR"
+tuist generate --no-open
 ```
 
 Authenticated calls require an app and helper signed for the configured team. See the [backend verification lanes](App/Sources/Backend/RustFrontendBridge/README.md#rust-only-production-graph) for production membership, signing, and the explicit reference graph.
@@ -87,18 +92,33 @@ What they do:
 After the app starts:
 
 1. Open Settings from the menu bar.
-2. In `Repositories`, add one or more repositories in `owner/repo` format.
-3. In `GitHub`, start `Sign in with GitHub`.
-4. Approve the one-time device code in your browser.
+2. In `GitHub`, choose `Sign in with GitHub`.
+3. Approve the one-time device code in your browser.
+
+Authored and review-requested pull requests appear automatically after sign-in. Search for repositories in **Settings → Notifications** to configure repository alerts.
 
 The dashboard refreshes on the configured polling interval whether the menu is hidden or visible. Opening the menu does not force an automatic refresh.
 
 ## 5. Verification
 
-The repo baseline verification flow is:
+### Production Rust graph
+
+Build the [Rust bridge archive](#2-generate-the-workspace) and run
+`./script/build_and_run.sh --verify` with `TUIST_RUST_BACKEND_RELEASE_DIR` still
+exported to check startup. Use the
+[production verification lanes](App/Sources/Backend/RustFrontendBridge/README.md#verification-lanes)
+for signed admission and shipping link and signature checks.
+
+### Swift reference graph
+
+Generate the explicit Swift reference graph before running its package and app
+tests. Use a separate verification run from the production graph.
+`TUIST_LEGACY_BACKEND_REFERENCE=1` and `TUIST_RUST_BACKEND_RELEASE_DIR` are
+mutually exclusive. Regenerate with the production archive after reference testing
+to return to the production graph.
 
 ```bash
-TUIST_LEGACY_BACKEND_REFERENCE=1 tuist generate --no-open
+env -u TUIST_RUST_BACKEND_RELEASE_DIR TUIST_LEGACY_BACKEND_REFERENCE=1 tuist generate --no-open
 swift test --package-path Packages/GHOrchestratorCore
 swift test --package-path Packages/GitHubCore
 xcodebuild test \
@@ -106,7 +126,6 @@ xcodebuild test \
   -scheme GHOrchestrator \
   -destination 'platform=macOS' \
   -derivedDataPath DerivedData
-./script/build_and_run.sh --verify
 ```
 
 Run the tests for each package you change. Run the app tests when app behavior or wiring changes.
