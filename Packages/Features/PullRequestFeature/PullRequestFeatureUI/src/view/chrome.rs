@@ -146,7 +146,7 @@ impl Viewer {
         let url = self.state.link.github_url(self.state.section);
         let mut icons = gh_design_system::row()
             .relative()
-            .gap_1()
+            .gap(px(2.))
             .child(toolbar_icon_button(
                 "viewer-refresh",
                 "Refresh",
