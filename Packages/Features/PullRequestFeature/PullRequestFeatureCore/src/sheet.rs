@@ -54,7 +54,8 @@ pub fn sheet(state: &crate::state::State) -> Value {
             "The diff changed. Close this sheet and select lines on the current diff."
         })
     } else { None });
-    let annotations: Vec<_> = writes.formal.annotations.iter().map(|annotation| json!({
+    let annotations: Vec<_> = writes.formal.annotations.iter().filter(|_| formal).map(|annotation| json!({
+        "id":annotation.id,
         "selection":annotation.selection,
         "context":format!("{} · {}", annotation.selection.path, annotation.selection.label()),
         "body":annotation.body

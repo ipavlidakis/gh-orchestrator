@@ -29,12 +29,16 @@ extension ViewerDocument {
                         emit(["kind": "browser", "url": url])
                     },
                     loadMore: { [weak self] in
-                        guard let self, inlineReviews[id] == review else { return }
-                        emit(["kind": "file-replies", "id": review.threadId])
+                        guard let self, inlineReviews[id] == review, let thread = review.threadId else { return }
+                        emit(["kind": "file-replies", "id": thread])
                     },
                     act: { [weak self] action in
                         guard let self, inlineReviews[id] == review else { return }
-                        emit(["kind": action, "id": review.threadId])
+                        if action == "remove-inline-annotation", let draft = review.draft, draft.canRemove {
+                            emit(["kind": action, "id": draft.id])
+                        } else if let thread = review.threadId {
+                            emit(["kind": action, "id": thread])
+                        }
                     },
                     scroll: { [weak self] event in self?.web.scrollWheel(with: event) }
                 )

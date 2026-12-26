@@ -5,6 +5,7 @@ import AppKit
 final class ViewerReviewSheet: NSObject, NSTextViewDelegate {
     struct Model: Decodable, Equatable {
         struct Annotation: Decodable, Equatable {
+            let id: String
             let context: String
             let body: String
         }
@@ -45,7 +46,7 @@ final class ViewerReviewSheet: NSObject, NSTextViewDelegate {
     private let annotations = NSStackView()
     private let annotationScroll = NSScrollView()
     private var annotationEditors: [NSTextView] = []
-    private var annotationLabels: [String] = []
+    private var annotationIDs: [String] = []
     private var removeButtons: [NSButton] = []
     private let submit = NSButton()
     private let add = NSButton()
@@ -168,7 +169,7 @@ final class ViewerReviewSheet: NSObject, NSTextViewDelegate {
     var fixtureReport: String {
         let focused = panel.firstResponder === editor
         let editorLabel = editor.accessibilityLabel() ?? ""
-        return "viewer review sheet number=\(panel.windowNumber) focused=\(focused) label=\(editorLabel) submit=\(submit.isEnabled) check=\(!check.isHidden)"
+        return "viewer review sheet number=\(panel.windowNumber) focused=\(focused) label=\(editorLabel) submit=\(submit.isEnabled) check=\(!check.isHidden) annotations=\(annotationIDs.count)"
     }
 #endif
 
@@ -211,21 +212,22 @@ final class ViewerReviewSheet: NSObject, NSTextViewDelegate {
     }
 
     private func applyAnnotations(_ model: Model, previous: Model?) {
-        let labels = model.annotations.map(\.context)
-        if labels != annotationLabels {
+        let ids = model.annotations.map(\.id)
+        if ids != annotationIDs {
             if annotationEditors.contains(where: { $0 === panel.firstResponder }) { panel.makeFirstResponder(editor) }
             for row in annotations.arrangedSubviews { row.removeFromSuperview() }
             annotationEditors.removeAll()
             removeButtons.removeAll()
-            annotationLabels = labels
-            for (index, label) in labels.enumerated() {
+            annotationIDs = ids
+            for annotation in model.annotations {
+                let label = annotation.context
                 let context = NSTextField(labelWithString: label)
                 context.lineBreakMode = .byTruncatingMiddle
                 context.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
                 let remove = NSButton()
                 button(remove, "Remove", #selector(removeAnnotation(_:)))
                 remove.setAccessibilityLabel("Remove annotation at \(label)")
-                remove.tag = index
+                remove.identifier = NSUserInterfaceItemIdentifier(annotation.id)
                 let header = NSStackView(views: [context, remove])
                 annotations.addArrangedSubview(header)
                 header.widthAnchor.constraint(equalTo: annotations.widthAnchor).isActive = true
@@ -237,7 +239,7 @@ final class ViewerReviewSheet: NSObject, NSTextViewDelegate {
                 removeButtons.append(remove)
             }
         }
-        annotationScroll.isHidden = labels.isEmpty
+        annotationScroll.isHidden = ids.isEmpty
         for (index, annotation) in model.annotations.enumerated() {
             let editor = annotationEditors[index]
             let previousBody = previous.flatMap { $0.annotations.indices.contains(index) ? $0.annotations[index].body : nil }
@@ -286,7 +288,7 @@ final class ViewerReviewSheet: NSObject, NSTextViewDelegate {
             editor.needsDisplay = true
             emit(["kind": "edit", "body": editor.string])
         } else if let index = annotationEditors.firstIndex(where: { $0 === changed }) {
-            emit(["kind": "edit-annotation", "index": index, "body": changed.string])
+            emit(["kind": "edit-annotation", "id": annotationIDs[index], "body": changed.string])
         }
     }
 
@@ -296,7 +298,9 @@ final class ViewerReviewSheet: NSObject, NSTextViewDelegate {
     @objc private func checkReceipt() { emit(["kind": "check"]) }
     @objc private func refreshRevision() { emit(["kind": "refresh"]) }
     @objc private func adoptRevision() { emit(["kind": "use-revision"]) }
-    @objc private func removeAnnotation(_ sender: NSButton) { emit(["kind": "remove-annotation", "index": sender.tag]) }
+    @objc private func removeAnnotation(_ sender: NSButton) {
+        if let id = sender.identifier?.rawValue { emit(["kind": "remove-annotation", "id": id]) }
+    }
     @objc private func changeOutcome() {
         if Self.events.indices.contains(outcome.selectedSegment) {
             emit(["kind": "event", "event": Self.events[outcome.selectedSegment]])

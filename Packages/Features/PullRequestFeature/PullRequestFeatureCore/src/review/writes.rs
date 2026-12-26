@@ -97,36 +97,42 @@ impl Writes {
                     .any(|annotation| &annotation.selection == selection))
     }
 
-    pub fn add_annotation(&mut self) {
+    pub fn add_annotation(&mut self) -> bool {
         let Some(Target::Line {
             selection,
             revision,
         }) = self.composer.clone()
         else {
-            return;
+            return false;
         };
         if !self.can_annotate(&selection, &revision) {
-            return;
+            return false;
         }
         let Some(body) = self
             .lines
             .remove(&selection)
             .filter(|body| !body.trim().is_empty())
         else {
-            return;
+            return false;
         };
         self.formal.revision = Some(revision);
+        let replacement = Annotation {
+            id: Uuid::new_v4(),
+            selection,
+            body,
+        };
         if let Some(annotation) = self
             .formal
             .annotations
             .iter_mut()
-            .find(|annotation| annotation.selection == selection)
+            .find(|annotation| annotation.selection == replacement.selection)
         {
-            annotation.body = body;
+            *annotation = replacement;
         } else {
-            self.formal.annotations.push(Annotation { selection, body });
+            self.formal.annotations.push(replacement);
         }
         self.composer = None;
+        true
     }
 
     pub fn draft_action(&self, known_ids: BTreeSet<String>) -> Option<Action> {

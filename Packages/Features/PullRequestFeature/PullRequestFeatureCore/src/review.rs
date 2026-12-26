@@ -81,6 +81,8 @@ impl Event {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Annotation {
+    #[serde(skip)]
+    pub id: Uuid,
     pub selection: Selection,
     pub body: String,
 }

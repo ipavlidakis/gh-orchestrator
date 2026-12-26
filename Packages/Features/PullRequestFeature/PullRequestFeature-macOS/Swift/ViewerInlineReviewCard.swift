@@ -8,8 +8,14 @@ struct ViewerInlineReview: Decodable, Equatable {
         let url: String
     }
 
+    struct Draft: Decodable, Equatable {
+        let id: String
+        let body: String
+        let canRemove: Bool
+    }
+
     let id: String
-    let threadId: String
+    let threadId: String?
     let path: String
     let title: String
     let coordinates: String
@@ -20,6 +26,7 @@ struct ViewerInlineReview: Decodable, Equatable {
     let isResolved: Bool
     let loading: Bool
     let error: String?
+    let draft: Draft?
 }
 
 /// A native overlay for a mounted Pierre annotation slot. The payload supplies
@@ -63,6 +70,17 @@ final class ViewerInlineReviewCard: NSView {
 
         let title = [review.title, review.coordinates].filter { !$0.isEmpty }.joined(separator: "  ·  ")
         append(title, color: .secondaryLabelColor, font: .systemFont(ofSize: 12, weight: .medium))
+        if let draft = review.draft {
+            appendCommentBody(draft.body)
+            if draft.canRemove {
+                let remove = NSButton(title: "Remove", target: self, action: #selector(removeDraft))
+                remove.controlSize = .small
+                remove.setAccessibilityLabel("Remove pending comment on \(review.path), \(review.coordinates)")
+                buttons.append(remove)
+                stack.addArrangedSubview(remove)
+            }
+            return
+        }
         if fileLevel && !review.coordinates.isEmpty {
             append("The original line is outside the available diff.", color: .secondaryLabelColor, font: .systemFont(ofSize: 11))
         }
@@ -79,12 +97,7 @@ final class ViewerInlineReviewCard: NSView {
             let row = NSStackView(views: [author, browser])
             row.spacing = 10
             stack.addArrangedSubview(row)
-            let body = append(comment.body, color: .labelColor, font: .systemFont(ofSize: 13))
-            if let formatted = try? AttributedString(
-                markdown: comment.body, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-            ) {
-                body.attributedStringValue = NSAttributedString(formatted)
-            }
+            appendCommentBody(comment.body)
         }
         if review.hasMore || review.error != nil || review.loading {
             let button = NSButton(
@@ -136,7 +149,13 @@ final class ViewerInlineReviewCard: NSView {
     var fixtureAccessibility: String {
         let heading = accessibilityLabel() ?? ""
         let texts = wrappingLabels.map { $0.accessibilityValue() ?? $0.stringValue }
-        return ([heading] + texts).joined(separator: " | ")
+        let actions = buttons.compactMap { button in
+            button.accessibilityLabel().map { label in
+                "\(label) frame=\(NSStringFromRect(button.convert(button.bounds, to: nil)))"
+            }
+        }
+        let identity = review.draft.map { ["draft=\($0.id)"] } ?? []
+        return ([heading] + texts + actions + identity).joined(separator: " | ")
     }
 #endif
 
@@ -151,6 +170,15 @@ final class ViewerInlineReviewCard: NSView {
         stack.addArrangedSubview(field)
         wrappingLabels.append(field)
         return field
+    }
+
+    private func appendCommentBody(_ text: String) {
+        let body = append(text, color: .labelColor, font: .systemFont(ofSize: 13))
+        if let formatted = try? AttributedString(
+            markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        ) {
+            body.attributedStringValue = NSAttributedString(formatted)
+        }
     }
 
     func measure(width: CGFloat) -> CGFloat {
@@ -168,6 +196,7 @@ final class ViewerInlineReviewCard: NSView {
 
     @objc private func replyToThread() { act("reply") }
     @objc private func resolveThread() { act("resolve") }
+    @objc private func removeDraft() { act("remove-inline-annotation") }
 
     @objc private func loadReplies() { loadMore() }
 }

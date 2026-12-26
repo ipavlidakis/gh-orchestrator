@@ -91,6 +91,16 @@ pub(super) fn document_action(
                 }
             });
         }
+        "remove-inline-annotation" => {
+            if let Some(annotation) = value["id"]
+                .as_str()
+                .and_then(|id| uuid::Uuid::parse_str(id).ok())
+            {
+                super::update(id, cx, |view| {
+                    view.state.remove_inline_annotation(annotation)
+                });
+            }
+        }
         _ => {}
     }
 }
@@ -144,15 +154,20 @@ pub(super) fn sheet_action(
                 if state.writes.phase().is_none()
                     && state.writes.composer == Some(Target::Review) =>
             {
-                if let Some(index) = value["index"]
-                    .as_u64()
-                    .and_then(|index| usize::try_from(index).ok())
-                    && index < state.writes.formal.annotations.len()
+                if let Some(annotation) = value["id"]
+                    .as_str()
+                    .and_then(|id| uuid::Uuid::parse_str(id).ok())
                 {
-                    if value["kind"] == "remove-annotation" {
-                        state.writes.formal.annotations.remove(index);
-                    } else if let Some(body) = value["body"].as_str() {
-                        state.writes.formal.annotations[index].body = body.to_owned();
+                    match value["kind"].as_str() {
+                        Some("remove-annotation") => {
+                            state.update_review_annotation(annotation, None)
+                        }
+                        Some("edit-annotation") => {
+                            if let Some(body) = value["body"].as_str() {
+                                state.update_review_annotation(annotation, Some(body.to_owned()));
+                            }
+                        }
+                        _ => {}
                     }
                 }
             }

@@ -1,5 +1,5 @@
 use super::*;
-use crate::review::{Action, Attempt, Confirmed, Event, Selection, Side, Target};
+use crate::review::{Action, Annotation, Attempt, Confirmed, Event, Selection, Side, Target};
 
 impl State {
     pub fn review_revision(&self) -> Option<Revision> {
@@ -175,9 +175,49 @@ impl State {
         }) = self.writes.composer.as_ref()
             && self.review_allowed(Event::Comment)
             && self.line_is_current(selection, revision)
+            && self.writes.add_annotation()
         {
-            self.writes.add_annotation();
+            self.files_version += 1;
         }
+    }
+
+    pub fn inline_review_annotations(&self) -> &[Annotation] {
+        if self.file_actions_available()
+            && self.writes.formal.revision.as_ref() == self.revision.as_ref()
+        {
+            &self.writes.formal.annotations
+        } else {
+            &[]
+        }
+    }
+
+    pub fn remove_inline_annotation(&mut self, id: Uuid) {
+        if let Some(annotation) = self
+            .inline_review_annotations()
+            .iter()
+            .find(|row| row.id == id)
+            && let Some(revision) = self.writes.formal.revision.as_ref()
+            && self.line_is_current(&annotation.selection, revision)
+        {
+            self.update_review_annotation(id, None);
+        }
+    }
+
+    pub fn update_review_annotation(&mut self, id: Uuid, body: Option<String>) {
+        if self.writes.phase().is_some() {
+            return;
+        }
+        let annotations = &mut self.writes.formal.annotations;
+        let Some(index) = annotations.iter().position(|row| row.id == id) else {
+            return;
+        };
+        match body {
+            Some(body) => annotations[index].body = body,
+            None => {
+                annotations.remove(index);
+            }
+        }
+        self.files_version += 1;
     }
 
     pub fn revalidate_review_revision(&mut self) {

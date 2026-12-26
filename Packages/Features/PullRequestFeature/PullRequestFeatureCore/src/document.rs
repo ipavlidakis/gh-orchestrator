@@ -185,7 +185,7 @@ fn login(actor: Option<&Actor>) -> &str {
 #[serde(rename_all = "camelCase")]
 struct InlineCard<'a> {
     id: String,
-    thread_id: &'a str,
+    thread_id: Option<&'a str>,
     path: &'a str,
     title: &'static str,
     coordinates: String,
@@ -196,6 +196,15 @@ struct InlineCard<'a> {
     is_resolved: bool,
     loading: bool,
     error: Option<&'a str>,
+    draft: Option<InlineDraft<'a>>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InlineDraft<'a> {
+    id: uuid::Uuid,
+    body: &'a str,
+    can_remove: bool,
 }
 
 #[derive(Serialize)]
@@ -269,7 +278,7 @@ fn inline_threads<'a>(
         let resource = super::state::Resource::FileReplies(thread.id.clone());
         cards.push(InlineCard {
             id,
-            thread_id: &thread.id,
+            thread_id: Some(&thread.id),
             path: &thread.path,
             title: if thread.is_outdated {
                 "Outdated conversation"
@@ -295,6 +304,40 @@ fn inline_threads<'a>(
             is_resolved: thread.is_resolved,
             loading: state.loading(&resource),
             error: state.errors.get(&resource).map(String::as_str),
+            draft: None,
+        });
+    }
+    for annotation in state.inline_review_annotations() {
+        use crate::review::Side;
+
+        let selection = &annotation.selection;
+        if !paths.contains(selection.path.as_str()) {
+            continue;
+        }
+        let id = format!("pending-review:{}", annotation.id);
+        annotations.push(json!({
+            "id": id, "path": selection.path, "line": selection.end,
+            "side": if selection.end_side == Side::Left { "deletions" } else { "additions" },
+            "lineOnly": true,
+        }));
+        cards.push(InlineCard {
+            id,
+            thread_id: None,
+            path: &selection.path,
+            title: "Pending",
+            coordinates: selection.label(),
+            comments: Vec::new(),
+            has_more: false,
+            can_reply: false,
+            can_resolve: false,
+            is_resolved: false,
+            loading: false,
+            error: None,
+            draft: Some(InlineDraft {
+                id: annotation.id,
+                body: &annotation.body,
+                can_remove: state.writes.phase().is_none(),
+            }),
         });
     }
     (annotations, cards)
@@ -357,74 +400,4 @@ pub fn files(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{fixture::response, state::Resource};
-    use gh_presentation::Link;
-
-    #[test]
-    fn inline_review_and_replies_bind_to_file_side_line_and_catalog_revision() {
-        let mut state = State::new(
-            Link::parse("https://github.com/octo-labs/workbench/pull/42/files").unwrap(),
-        );
-        let initial = state.drain();
-        assert!(
-            initial
-                .iter()
-                .all(|read| matches!(read.resource, Resource::Summary | Resource::Files))
-        );
-        for read in initial {
-            let value = response(&read);
-            state.complete(read, Ok(value));
-        }
-        let paths = vec!["Sources/Branches.swift".to_owned()];
-        let reads = state.drain();
-        let scoped_threads = reads
-            .iter()
-            .find(|read| read.resource == Resource::FileThreads)
-            .unwrap();
-        let value = response(scoped_threads);
-        state.complete(scoped_threads.clone(), Ok(value));
-        let (annotations, cards) = inline_threads(&state, &paths, |_| "recently".into());
-        assert_eq!(
-            annotations,
-            vec![json!({
-                "id": "file-thread:thread-3",
-                "path": "Sources/Branches.swift",
-                "line": 2,
-                "side": "additions"
-            })]
-        );
-        assert_eq!(cards[0].coordinates, "New line 2");
-        assert_eq!(
-            cards[0].comments[0].body,
-            "Can we keep the branch name in the cached snapshot?"
-        );
-        assert!(cards[0].has_more);
-        assert!(state.threads.rows.is_empty());
-
-        state.next(Resource::FileReplies("thread-3".into()));
-        let pending_reply = state.drain().pop().unwrap();
-        assert_eq!(pending_reply.after.as_deref(), Some("reply-2"));
-        let value = response(&pending_reply);
-        state.complete(pending_reply.clone(), Ok(value.clone()));
-        let (_, cards) = inline_threads(&state, &paths, |_| "recently".into());
-        assert_eq!(cards[0].comments.len(), 2);
-        assert!(!cards[0].has_more);
-
-        state.refresh();
-        let summary = state
-            .drain()
-            .into_iter()
-            .find(|read| read.resource == Resource::Summary)
-            .unwrap();
-        let mut new_revision = response(&summary);
-        new_revision["headRefOid"] = json!("d7eaebdb9ec839e6afc56afe438b07cdc41350a5");
-        state.complete(summary, Ok(new_revision));
-        state.complete(pending_reply, Ok(value));
-        state.complete(scoped_threads.clone(), Ok(response(scoped_threads)));
-        let (annotations, cards) = inline_threads(&state, &paths, |_| "recently".into());
-        assert!(annotations.is_empty());
-        assert!(cards.is_empty());
-    }
-}
+mod tests;

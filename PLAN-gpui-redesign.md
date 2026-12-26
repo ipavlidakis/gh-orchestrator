@@ -427,6 +427,13 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - scope: Verify full-row disclosure, independent Viewed and Comment actions, and the typed standalone file comment flow with compact synthetic fixtures.
 - verification: In the foreground macOS 27.2.1 arm64 fixture at 860 × 600, the 28 pt action targets and the addition and deletion columns stayed aligned for long paths and 0, 1, and 4-digit counts. Clicking the counts and blank space toggled disclosure. Viewed waited for a fresh read, and a second check after uncertainty sent only a read. The separate file composer retained its body on rejection and checked for the original comment after a lost response. The Rust GitHub core and XPC bridge tests passed. Captures are under `screenshots/file-header/header-c-*.png` in the same AgentArtifacts run.
 
+### Pending inline review annotations
+
+- owner: `ipavlidakis`
+- status: `done` for the local fix and verification.
+- scope: Show and remove the owning review draft's annotations on the current diff. Keep replacement and revision checks local to the viewer.
+- verification: The foreground arm64 fixture at 860 × 600 showed Pending on old line 2 and new lines 3–4. Native Remove updated the open diff and the formal review sheet without a write. The replacement at the same range and the original draft after a head change both survived stale removal requests. Synthetic AppKit Tab reached both Remove buttons. Live VoiceOver remains open. Locked workspace tests, strict Clippy, formatting and architecture checks passed. See the `pending-review` captures and logs in AgentArtifacts run `other-c72aa67161c7222c`.
+
 ## Verification
 
 Each structure issue proves "no change":

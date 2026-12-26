@@ -59,7 +59,7 @@ fn event(composition: &crate::Composition, id: u64, section: i32, generation: u6
             "reply" | "resolve" if section == 0 || section == 1 => {
                 super::review_flow::document_action(composition, id, kind, &value, cx);
             }
-            "line-comment" | "file-comment" if section == 1 => {
+            "line-comment" | "file-comment" | "remove-inline-annotation" if section == 1 => {
                 super::review_flow::document_action(composition, id, kind, &value, cx);
             }
             "set-viewed" if section == 1 => {
