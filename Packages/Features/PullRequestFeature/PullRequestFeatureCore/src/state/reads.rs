@@ -70,6 +70,14 @@ impl State {
             );
         } else if !paging.loaded || next.is_some() {
             self.queue(resource, next);
+        } else if self.errors.contains_key(&resource) {
+            // A failed refresh can leave a complete older page with no next cursor.
+            match resource {
+                Resource::Activity => self.activity.begin_refresh(),
+                Resource::Threads => self.threads.begin_refresh(),
+                _ => return,
+            }
+            self.queue(resource, None);
         }
     }
 
@@ -222,9 +230,12 @@ impl State {
             }
             Resource::Activity => {
                 self.conversation_version += 1;
-                return self
-                    .activity
-                    .accept(decode(value)?, first, PAGE_LIMIT, |row| row.id.clone());
+                return self.activity.accept(
+                    decode(value).map_err(|_| "Pull request activity could not be read.")?,
+                    first,
+                    PAGE_LIMIT,
+                    |row| row.id.clone(),
+                );
             }
             Resource::Threads | Resource::FileThreads => {
                 let (threads, replies, version) = if read.resource == Resource::FileThreads {
@@ -241,8 +252,8 @@ impl State {
                     )
                 };
                 let replacement = first || threads.refresh.is_some();
-                let next =
-                    threads.accept(decode(value)?, first, PAGE_LIMIT, |row| row.id.clone())?;
+                let page = decode(value).map_err(|_| "Review threads could not be read.")?;
+                let next = threads.accept(page, first, PAGE_LIMIT, |row| row.id.clone())?;
                 if next.is_none() {
                     let current: BTreeSet<_> =
                         threads.rows.iter().map(|thread| &thread.id).collect();

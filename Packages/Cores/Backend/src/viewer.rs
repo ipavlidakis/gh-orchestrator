@@ -100,6 +100,8 @@ impl Summary {
 #[serde(rename_all = "camelCase")]
 pub struct Activity {
     pub id: String,
+    // The signed Swift DTO encodes PRActivity with this GraphQL key.
+    #[serde(alias = "__typename")]
     pub kind: String,
     pub body: String,
     #[serde(rename = "bodyHTML")]

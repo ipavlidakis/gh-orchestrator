@@ -17,7 +17,7 @@ type Version = fn(&str, &str);
 type Completed = fn(u64, Reply);
 
 unsafe extern "C" {
-    fn gh_macos_updater_start(wake: extern "C" fn());
+    fn gh_macos_updater_start(time_changed: extern "C" fn(bool));
     fn gh_macos_updater_stop();
     fn gh_macos_updater_version(complete: Completion);
     fn gh_macos_updater_request(
@@ -30,15 +30,15 @@ unsafe extern "C" {
 }
 
 thread_local! {
-    static WAKE: Cell<Option<fn()>> = const { Cell::new(None) };
+    static TIME_CHANGED: Cell<Option<fn(bool)>> = const { Cell::new(None) };
     static VERSION: Cell<Option<Version>> = const { Cell::new(None) };
     static REPLY: Cell<Option<Completed>> = const { Cell::new(None) };
 }
 
-pub fn start(wake: fn(), reply: Completed) {
-    WAKE.set(Some(wake));
+pub fn start(time_changed: fn(bool), reply: Completed) {
+    TIME_CHANGED.set(Some(time_changed));
     REPLY.set(Some(reply));
-    unsafe { gh_macos_updater_start(woke) };
+    unsafe { gh_macos_updater_start(time_changed_received) };
 }
 
 pub fn stop() {
@@ -65,9 +65,9 @@ pub fn request(effect: Effect) {
     unsafe { gh_macos_updater_request(kind, id, bytes.as_ptr(), bytes.len(), completed) };
 }
 
-extern "C" fn woke() {
-    if let Some(wake) = WAKE.get() {
-        wake();
+extern "C" fn time_changed_received(woke: bool) {
+    if let Some(time_changed) = TIME_CHANGED.get() {
+        time_changed(woke);
     }
 }
 

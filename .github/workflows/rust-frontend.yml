@@ -16,6 +16,7 @@ on:
       - 'Packages/GHOrchestratorCore/**'
       - 'Packages/GitHubCore/**'
       - 'Project.swift'
+      - 'Tuist.swift'
       - 'XPC/**'
       - 'script/build_rust_frontend.sh'
       - 'script/architecture_check.py'
@@ -80,9 +81,22 @@ jobs:
           TARGET_ARCH: ${{ matrix.arch }}
         run: |
           ./script/build_rust_frontend.sh "$RUNNER_TEMP/frontend-archive" Debug "$TARGET_ARCH"
-          TUIST_RUST_FRONTEND_DIR="$RUNNER_TEMP/frontend-archive" tuist generate --no-open
+          TUIST_RUST_FRONTEND_DIR="$RUNNER_TEMP/frontend-archive" \
+            TUIST_PACKAGE_RESOLUTION_BUILD_PATH="$RUNNER_TEMP/tuist-package-resolution" \
+            tuist generate --no-open
           xcodebuild build -workspace GHOrchestrator.xcworkspace -scheme GHOrchestrator \
             -destination "platform=macOS,arch=$TARGET_ARCH" \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             -resultBundlePath "$RUNNER_TEMP/RustFrontend.xcresult" \
             CODE_SIGNING_ALLOWED=NO
+      - name: Report Tuist resolver directory
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          resolver_dir="$RUNNER_TEMP/tuist-package-resolution"
+          printf 'Tuist resolver directory: %s\n' "$resolver_dir"
+          if [[ -d "$resolver_dir" ]]; then
+            du -h -d 2 "$resolver_dir"
+          else
+            printf 'Resolver directory was not created.\n'
+          fi
