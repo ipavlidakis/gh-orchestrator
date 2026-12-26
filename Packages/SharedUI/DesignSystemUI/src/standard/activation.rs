@@ -34,6 +34,18 @@ pub(super) fn activate(
     p: Palette,
     action: impl Fn(&mut Window, &mut App) + Clone + 'static,
 ) -> Stateful<Div> {
+    activate_with_outline(control, enabled, keyboard_stop, fill, p, false, action)
+}
+
+pub(super) fn activate_with_outline(
+    control: Stateful<Div>,
+    enabled: bool,
+    keyboard_stop: bool,
+    fill: Rgba,
+    p: Palette,
+    outline: bool,
+    action: impl Fn(&mut Window, &mut App) + Clone + 'static,
+) -> Stateful<Div> {
     if !enabled {
         return control.opacity(0.45);
     }
@@ -47,8 +59,20 @@ pub(super) fn activate(
     };
     let control = control
         .cursor_pointer()
-        .hover(move |style| style.bg(interaction_fill(fill, hover)))
-        .active(move |style| style.bg(interaction_fill(fill, p.foreground.opacity(0.22))))
+        .hover(move |style| {
+            if outline {
+                style.border_color(p.secondary)
+            } else {
+                style.bg(interaction_fill(fill, hover))
+            }
+        })
+        .active(move |style| {
+            if outline {
+                style.border_color(p.foreground)
+            } else {
+                style.bg(interaction_fill(fill, p.foreground.opacity(0.22)))
+            }
+        })
         .on_click(move |_, window, cx| {
             cx.stop_propagation();
             mouse(window, cx);

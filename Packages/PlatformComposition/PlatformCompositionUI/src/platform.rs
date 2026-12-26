@@ -35,7 +35,10 @@ pub fn install(composition: &crate::Composition, cx: &App) {
                 cx,
             ),
             WindowEvent::DismissDashboard => crate::dismiss_dashboard(composition, true, cx),
-            WindowEvent::AppearanceChanged => cx.refresh_windows(),
+            WindowEvent::AppearanceChanged => {
+                crate::viewer::refresh_appearance(cx);
+                cx.refresh_windows();
+            }
             WindowEvent::VisibilityChanged => crate::sync_settings_visibility(composition, cx),
         });
     });

@@ -394,6 +394,19 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - scope: AppKit Settings source list and stable native toolbar geometry across all four panes. Keep Rust pane navigation and Notifications routing.
 - verification: Rust formatting, Swift syntax parsing, diff whitespace and the architecture check passed. The checkout inode differs from the AI Butler cache registration. The independent Settings review checkout will run the native fixture. Remaining gates include compilation, exact window-button rectangles across all four panes, matched light and dark captures, foreground focus and accessibility, macOS 15, and live VoiceOver.
 
+### Pull request viewer toolbar and file actions
+
+- owner: `ipavlidakis`
+- status: `blocked` on remaining interaction and accessibility verification.
+- base: `0ac415eac2e273ab3d4a13f01890d3e748f45b77`.
+- scope: Make the leading sidebar toggle, trailing toolbar icons and in-content file actions easier to see and use. AppKit supplies toolbar glass on macOS 26+ with the established solid fallback. Existing viewer controls own their actions and focus.
+- verification: Formatting, locked workspace check, strict Clippy for all targets and features, architecture checks, and four focused Rust tests passed. The arm64 AppKit fixture linked with a macOS 15 deployment target. Inactive light and dark Files fixtures exercised 1180 × 821 and 860 × 600, sidebar visibility, gear and Wrap, refresh, browser routing, and same-window navigation. The forced solid fixture omitted both glass groups. Native accessibility inspection confirmed file-action labels, viewed values and 32 pt targets. The renderer stopped after Refresh in both the matched baseline and candidate fixture.
+- review verification: The foreground synthetic Files fixture confirmed a key and active window at both sizes after loading a long title, stable close-button geometry, window-targeted AppKit clicks that hid and restored the sidebar, handled GPUI Tab and Space, and Review summary focus at minimum size. Inactive file-action accessibility inspection confirmed native glass bezels in light and dark and rounded bezels in forced solid. Strict workspace Clippy passed after the fixes.
+- SDK compatibility: GitHub's Xcode 16.4 build uses the macOS 15.5 SDK, which does not declare `NSGlassEffectView`. Swift compiles the glass view and button bezel with Xcode 26 or newer. Builds with the older toolchain retain the solid controls, and macOS 26 availability still gates the glass at runtime.
+- capture verification: Foreground WindowServer PNGs in AgentArtifacts workspace `gh-orchestrator/f625f97740fb02b6`, run `other-980f9fe666a5cf3b`, `screenshots/native-ui/viewer-*.png`. The synthetic `fixture/project #1` Files window is 860 × 600 at 1×. Light baseline `0ac415eac2e273ab3d4a13f01890d3e748f45b77` is matched to light candidate `0445b81fab80dd0436fc06baa6b93d33884d5d7f`. Dark and forced-solid light captures use the same candidate and size. The light candidate shows a focus ring around the leading sidebar control. Capture logs report a key window in all four cases.
+- main integration verification: With main at `c924c7bfdc3875beef7f394256a83d98b1784964`, workspace formatting, locked tests, strict Clippy for all targets, architecture checks, and the unsigned arm64 Tuist/Xcode build passed locally on Xcode 27.2. The CI Xcode 16.4 toolchain and Intel build were outside this local verification.
+- follow-up: Full physical keyboard traversal, hover and pressed visuals, title-bar drag, live VoiceOver and a live system Reduce Transparency toggle remain unverified. Earlier fixture evidence is retained in run `other-ee8ccc98863e1cb9`, results `viewer-toolbar`.
+
 ## Verification
 
 Each structure issue proves "no change":

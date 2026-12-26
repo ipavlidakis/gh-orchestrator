@@ -90,7 +90,7 @@ extension ViewerDocument {
                 counts.setAccessibilityElement(false)
                 container.addSubview(counts, positioned: .above, relativeTo: button)
 
-                configureHeaderAction(comment, symbol: "bubble", label: "Comment on selected lines in \(path)")
+                configureHeaderAction(comment, symbol: "text.bubble", label: "Comment on selected lines in \(path)")
                 configureHeaderAction(viewed, symbol: "eye", label: "Change viewed status for \(path) on GitHub")
                 headerButtons[path] = button
                 headerCounts[path] = counts
@@ -103,7 +103,8 @@ extension ViewerDocument {
             button.setAccessibilityValue(
                 "\(isCollapsed ? "Collapsed" : "Expanded"), \(file.additions) additions, \(file.deletions) deletions"
             )
-            viewed.image = NSImage(systemSymbolName: file.viewed ? "eye.fill" : "eye", accessibilityDescription: nil)
+            viewed.image = headerActionImage(file.viewed ? "eye.fill" : "eye")
+            viewed.state = file.viewed ? .on : .off
             viewed.setAccessibilityValue(file.viewed ? "Viewed" : "Unviewed")
             comment.isEnabled = canCommentOnSelection(path)
 
@@ -117,13 +118,15 @@ extension ViewerDocument {
             counts.attributedStringValue = changes
             let countWidth = ceil(changes.size().width) + 2
             let frame = NSRect(x: x, y: container.bounds.height - y - 41, width: width, height: 38)
-            let actionsStart = frame.maxX - 68
+            let actionSize: CGFloat = 32
+            let actionGap: CGFloat = 4
+            let actionsStart = frame.maxX - (2 * actionSize + 2 * actionGap)
             button.frame = frame
             // Reserve the count lane while leaving its area clickable as part of the header.
             (button.cell as? ViewerHeaderCell)?.trailingInset = frame.maxX - actionsStart + countWidth + 8
             counts.frame = NSRect(x: actionsStart - countWidth - 4, y: frame.midY - 8, width: countWidth, height: 16)
-            comment.frame = NSRect(x: actionsStart + 2, y: frame.midY - 14, width: 28, height: 28)
-            viewed.frame = NSRect(x: frame.maxX - 34, y: frame.midY - 14, width: 28, height: 28)
+            comment.frame = NSRect(x: actionsStart, y: frame.midY - actionSize / 2, width: actionSize, height: actionSize)
+            viewed.frame = NSRect(x: comment.frame.maxX + actionGap, y: comment.frame.minY, width: actionSize, height: actionSize)
         }
         for path in Set(headerButtons.keys).subtracting(visible) {
             for control in [headerButtons.removeValue(forKey: path),
@@ -135,7 +138,7 @@ extension ViewerDocument {
         }
     }
 
-    private func headerButton(_ path: String, action: Selector) -> NSButton {
+    private func headerButton(_ path: String, action: Selector) -> ViewerHeaderButton {
         let button = ViewerHeaderButton()
         if action == #selector(toggleFile(_:)) { button.cell = ViewerHeaderCell(textCell: "") }
         button.target = self
@@ -146,15 +149,22 @@ extension ViewerDocument {
         return button
     }
 
-    private func configureHeaderAction(_ button: NSButton, symbol: String, label: String) {
-        button.bezelStyle = .circular
-        #if compiler(>=6.2)
-        if #available(macOS 26, *) { button.bezelStyle = .glass }
-        #endif
+    private func configureHeaderAction(_ button: ViewerHeaderButton, symbol: String, label: String) {
+        button.updateActionBezel()
+        NSWorkspace.shared.notificationCenter.addObserver(
+            button, selector: #selector(ViewerHeaderButton.displayOptionsChanged(_:)),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil
+        )
+        button.controlSize = .regular
         button.imagePosition = .imageOnly
-        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        button.image = headerActionImage(symbol)
         button.toolTip = label
         button.setAccessibilityLabel(label)
+    }
+
+    private func headerActionImage(_ name: String) -> NSImage? {
+        NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 16, weight: .medium))
     }
 
     private func canCommentOnSelection(_ path: String) -> Bool {
@@ -222,9 +232,18 @@ extension ViewerDocument {
 #if FRONTEND_RENDER_FIXTURE
     var fixtureAccessibility: [String] {
         let cardReports = inlineCards.values.map { "viewer AX inline \($0.fixtureAccessibility)" }
+        let headerActions = viewedButtons.keys.sorted().compactMap { path -> String? in
+            guard let comment = commentButtons[path], let viewed = viewedButtons[path] else { return nil }
+            let label = comment.accessibilityLabel() ?? ""
+            let viewedLabel = viewed.accessibilityLabel() ?? ""
+            return "viewer AX file actions comment=\(label) enabled=\(comment.isEnabled) "
+                + "viewed=\(viewedLabel) value=\(viewed.accessibilityValue() ?? "") "
+                + "targets=\(NSStringFromSize(comment.frame.size))/\(NSStringFromSize(viewed.frame.size)) "
+                + "bezels=\(comment.bezelStyle.rawValue)/\(viewed.bezelStyle.rawValue)"
+        }
         let focused = container.window?.firstResponder as? NSButton
         let control = focused.map { "viewer AX focused control=\($0.accessibilityLabel() ?? $0.title)" }
-        return cardReports + [control].compactMap { $0 }
+        return cardReports + headerActions + [control].compactMap { $0 }
     }
 #endif
 }
@@ -245,8 +264,28 @@ private final class ViewerHeaderCell: NSButtonCell {
     }
 }
 
-private final class ViewerHeaderButton: NSButton {
+final class ViewerHeaderButton: NSButton {
     var forwardScroll: ((NSEvent) -> Void)?
+
+    @objc func displayOptionsChanged(_ notification: Notification) { updateActionBezel() }
+
+    func updateActionBezel() {
+        let style = actionBezel
+        if bezelStyle != style { bezelStyle = style }
+    }
+
+    private var actionBezel: NSButton.BezelStyle {
+#if compiler(>=6.2)
+        var solid = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+#if FRONTEND_RENDER_FIXTURE
+        solid = solid || ProcessInfo.processInfo.environment["GHO_FRONTEND_FIXTURE_SOLID"] == "1"
+#endif
+        if #available(macOS 26.0, *), !solid {
+            return .glass
+        }
+#endif
+        return .rounded
+    }
 
     override func scrollWheel(with event: NSEvent) { forwardScroll?(event) }
 }

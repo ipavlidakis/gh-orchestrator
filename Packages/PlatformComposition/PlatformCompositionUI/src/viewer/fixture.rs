@@ -205,6 +205,13 @@ pub(crate) fn command(composition: &crate::Composition, line: &str, cx: &mut App
                     .ok();
             }
         }),
+        "viewer-long-title" => with_last(&ids, cx, |id, cx| {
+            update(id, cx, |view| {
+                if let Some(summary) = view.state.summary.as_mut() {
+                    summary.title = "Keep cached branch metadata available during repeated reconnects while preserving review drafts and pending comments across every changed file".into();
+                }
+            });
+        }),
         "viewer-report" => {
             record("window-count", &ids.len().to_string());
             for id in ids {

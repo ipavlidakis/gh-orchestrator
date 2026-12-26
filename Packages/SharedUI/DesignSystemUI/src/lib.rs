@@ -25,6 +25,7 @@ pub use standard::{
     ButtonStyle, IconButtonKind, Segment, SegmentSelection, SegmentSize, StatusTone, Step, badge,
     button, button_with_accessible_name, checkbox, disclosure, icon_button, icon_button_with_kind,
     pop_up_button, progress_bar, segmented_control, status_chip, stepper_arrows, toggle_switch,
+    toolbar_icon_button,
 };
 pub use tokens::{radius, spacing, typography};
 pub use window_chrome::{Sidebar, Toolbar, WindowChrome};

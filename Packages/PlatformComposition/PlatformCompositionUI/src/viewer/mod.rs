@@ -97,6 +97,18 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
     .detach();
 }
 
+pub(super) fn refresh_appearance(cx: &mut App) {
+    let handles: Vec<_> = cx
+        .global::<Windows>()
+        .entries
+        .values()
+        .filter_map(|entry| entry.handle)
+        .collect();
+    for handle in handles {
+        let _ = handle.update(cx, |_, _, cx| cx.notify());
+    }
+}
+
 pub(super) fn window_count(cx: &mut App) -> usize {
     let handles: Vec<_> = cx
         .global::<Windows>()
