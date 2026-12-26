@@ -450,6 +450,15 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - scope: Show and remove the owning review draft's annotations on the current diff. Keep replacement and revision checks local to the viewer.
 - verification: The foreground arm64 fixture at 860 × 600 showed Pending on old line 2 and new lines 3–4. Native Remove updated the open diff and the formal review sheet without a write. The replacement at the same range and the original draft after a head change both survived stale removal requests. Synthetic AppKit Tab reached both Remove buttons. Live VoiceOver remains open. Locked workspace tests, strict Clippy, formatting and architecture checks passed. See the `pending-review` captures and logs in AgentArtifacts run `other-c72aa67161c7222c`.
 
+### Files Changed sidebar and review-window close
+
+- owner: `ipavlidakis`
+- status: `done`
+- base: `32c47624d63f41dcebb4b33f81ec5b245b0dc2b5`
+- scope: Synchronize file disclosure and sidebar indicators with confirmed Viewed changes, space the header title, resize the sidebar, update its native footer, and support Command-W in the pull-request window.
+- decision: Keep the sidebar width within the viewer session and reserve space for the diff. Keep AppKit's search field and use native glass on supported systems. Route Close through AppKit on the active viewer window and leave its attached sheet in charge of modal input.
+- verification: Locked workspace tests, strict Clippy, architecture and renderer reproducibility checks, Tuist generation, and the unsigned arm64 Xcode build passed. The native fixture verified a rejected Viewed change, cached diff expansion, independent comment action, search and filter keyboard behavior, and closing only the active viewer from WebKit or the search field while preserving an attached review sheet and draft. Matched captures at 1180 × 821 and 860 × 600 cover the sidebar at default and dragged widths, dark appearance, and forced solid controls. See `files-sidebar` in AgentArtifacts run `other-c72aa67161c7222c`. Live VoiceOver, macOS 15, and Intel were outside this fixture run.
+
 ## Verification
 
 Each structure issue proves "no change":

@@ -46,8 +46,20 @@ final class ViewerMount {
             })
         }
         keyboardMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, let window = self.root?.window, event.window === window,
-                  event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return event }
+            guard let self, let window = self.root?.window, event.window === window else { return event }
+            let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            if modifiers == .command, event.charactersIgnoringModifiers == "w",
+               window.isKeyWindow, window.attachedSheet == nil, NSApp.modalWindow == nil {
+                if !event.isARepeat {
+                    DispatchQueue.main.async { [weak window] in
+                        guard let window, window.isKeyWindow,
+                              window.attachedSheet == nil, NSApp.modalWindow == nil else { return }
+                        window.performClose(nil)
+                    }
+                }
+                return nil
+            }
+            guard modifiers.intersection([.command, .control, .option]).isEmpty else { return event }
             if self.fileFooter?.handleKey(event, firstResponder: window.firstResponder) == true {
                 return nil
             }

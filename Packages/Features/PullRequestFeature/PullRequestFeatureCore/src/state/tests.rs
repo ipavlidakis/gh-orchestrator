@@ -453,3 +453,5 @@ fn viewed_uses_issued_page_and_changes_only_after_readback() {
     state.finish_file_viewed(&stale, Some(true));
     assert!(state.viewed_statuses().is_empty());
 }
+
+mod viewed;

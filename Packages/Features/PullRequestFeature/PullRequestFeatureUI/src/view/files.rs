@@ -2,9 +2,71 @@ use super::*;
 use gh_design_system::{
     Sidebar as SidebarSurface, icon, label, row_control, sidebar_row, typography,
 };
+use gpui::{MouseDownEvent, MouseMoveEvent, Pixels};
+
+pub(super) const DEFAULT_SIDEBAR_WIDTH: f32 = 260.;
+const MIN_SIDEBAR_WIDTH: f32 = 180.;
+const MAX_SIDEBAR_WIDTH: f32 = 480.;
+const DIVIDER_WIDTH: f32 = 6.;
+const MIN_DIFF_WIDTH: f32 = 520.;
+
+pub(super) fn sidebar_width(window: &Window, requested: f32) -> f32 {
+    constrained_width(window.viewport_size().width, requested)
+}
+
+fn constrained_width(viewport: Pixels, requested: f32) -> f32 {
+    let available = f32::from(viewport) - MIN_DIFF_WIDTH - DIVIDER_WIDTH;
+    requested.clamp(
+        MIN_SIDEBAR_WIDTH,
+        available.clamp(MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH),
+    )
+}
 
 impl Viewer {
-    pub(super) fn file_tree(&mut self, p: Palette) -> impl IntoElement {
+    pub(super) fn file_divider(
+        &self,
+        p: Palette,
+        width: f32,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
+        div()
+            .w(px(DIVIDER_WIDTH))
+            .flex()
+            .flex_none()
+            .justify_center()
+            .bg(p.sidebar)
+            .cursor_col_resize()
+            .child(div().w(px(1.)).h_full().bg(p.border))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |view, event: &MouseDownEvent, _, cx| {
+                    view.file_sidebar_drag_offset = Some(f32::from(event.position.x) - width);
+                    cx.stop_propagation();
+                }),
+            )
+    }
+
+    pub(super) fn drag_file_divider(
+        &mut self,
+        event: &MouseMoveEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(offset) = self.file_sidebar_drag_offset else {
+            return;
+        };
+        if !event.dragging() {
+            self.file_sidebar_drag_offset = None;
+            return;
+        }
+        let width = sidebar_width(window, f32::from(event.position.x) - offset);
+        if width != sidebar_width(window, self.file_sidebar_width) {
+            self.file_sidebar_width = width;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn file_tree(&mut self, p: Palette, width: f32) -> impl IntoElement {
         let layout = self.host.layout_file_footer;
         let id = self.id;
         let heading = gh_design_system::row()
@@ -66,9 +128,7 @@ impl Viewer {
             ));
         }
         let controls = serde_json::to_value(self.sidebar.controls()).unwrap_or_default();
-        SidebarSurface::surface(p, 260.)
-            .border_r_1()
-            .border_color(p.border)
+        SidebarSurface::surface(p, width)
             .child(heading)
             .child(
                 sidebar
@@ -198,5 +258,18 @@ impl Viewer {
                     .child(trailing),
             ));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sidebar_width_keeps_the_diff_readable_at_both_window_sizes() {
+        assert_eq!(constrained_width(px(1180.), 400.), 400.);
+        assert_eq!(constrained_width(px(1180.), 700.), MAX_SIDEBAR_WIDTH);
+        assert_eq!(constrained_width(px(860.), 400.), 334.);
+        assert_eq!(constrained_width(px(860.), 100.), MIN_SIDEBAR_WIDTH);
     }
 }

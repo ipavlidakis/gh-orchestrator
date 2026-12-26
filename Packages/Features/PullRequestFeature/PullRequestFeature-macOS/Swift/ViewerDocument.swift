@@ -34,10 +34,10 @@ final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMessageHandl
     private var navigationRevision: UInt64?
     private var payload: [String: Any]?
     var fileHeaders: [String: FileHeader] = [:]
-    var headerButtons: [String: ViewerHeaderButton] = [:]
+    var headerButtons: [String: ViewerActionButton] = [:]
     var headerCounts: [String: ViewerHeaderCounts] = [:]
-    var commentButtons: [String: ViewerHeaderButton] = [:]
-    var viewedButtons: [String: ViewerHeaderButton] = [:]
+    var commentButtons: [String: ViewerActionButton] = [:]
+    var viewedButtons: [String: ViewerActionButton] = [:]
     var lineButton: NSButton?
     var selectedLines: ViewerLineSelection?
     var lineTarget: ViewerLineSelection?
