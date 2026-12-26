@@ -2,11 +2,16 @@ import AppKit
 
 @_cdecl("gh_viewer_supports_toolbar_glass")
 func gh_viewer_supports_toolbar_glass(_ id: UInt64) -> Bool {
+#if compiler(>=6.2)
     MainActor.assumeIsolated {
         guard #available(macOS 26.0, *) else { return false }
         return ViewerMount.mounts[id]?.root != nil
             && !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
     }
+#else
+    // Xcode 16 builds against the macOS 15 SDK, which has no glass view.
+    false
+#endif
 }
 
 @_cdecl("gh_viewer_layout_toolbar_glass")
@@ -14,6 +19,7 @@ func gh_viewer_layout_toolbar_glass(
     _ id: UInt64, _ leading: Bool, _ x: Double, _ y: Double,
     _ width: Double, _ height: Double, _ variant: UInt8
 ) {
+#if compiler(>=6.2)
     MainActor.assumeIsolated {
         guard #available(macOS 26.0, *), let mount = ViewerMount.mounts[id],
               let root = mount.root else { return }
@@ -33,8 +39,10 @@ func gh_viewer_layout_toolbar_glass(
             root.addSubview(glass, positioned: .above, relativeTo: nil)
         }
     }
+#endif
 }
 
+#if compiler(>=6.2)
 /// The chrome paint layer follows GPUI's control bounds. Input, accessible names,
 /// toggle semantics, focus and tooltip delivery stay with the underlying controls.
 @available(macOS 26.0, *)
@@ -80,3 +88,4 @@ private final class ViewerToolbarGlass: NSGlassEffectView {
         }
     }
 }
+#endif

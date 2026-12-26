@@ -270,17 +270,21 @@ final class ViewerHeaderButton: NSButton {
     @objc func displayOptionsChanged(_ notification: Notification) { updateActionBezel() }
 
     func updateActionBezel() {
-        let style: NSButton.BezelStyle
+        let style = actionBezel
+        if bezelStyle != style { bezelStyle = style }
+    }
+
+    private var actionBezel: NSButton.BezelStyle {
+#if compiler(>=6.2)
         var solid = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
 #if FRONTEND_RENDER_FIXTURE
         solid = solid || ProcessInfo.processInfo.environment["GHO_FRONTEND_FIXTURE_SOLID"] == "1"
 #endif
         if #available(macOS 26.0, *), !solid {
-            style = .glass
-        } else {
-            style = .rounded
+            return .glass
         }
-        if bezelStyle != style { bezelStyle = style }
+#endif
+        return .rounded
     }
 
     override func scrollWheel(with event: NSEvent) { forwardScroll?(event) }
