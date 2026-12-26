@@ -29,9 +29,9 @@ final class SettingsSidebar: NSVisualEffectView, NSOutlineViewDataSource, NSOutl
         super.init(frame: frame)
         material = .sidebar
         blendingMode = .behindWindow
-        state = .followsWindowActive
+        state = .followsWindowActiveState
 
-        let column = NSTableColumn(identifier: "pane")
+        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("pane"))
         column.resizingMask = .autoresizingMask
         outline.addTableColumn(column)
         outline.outlineTableColumn = column
