@@ -73,6 +73,23 @@ impl State {
                 .is_some_and(|revision| self.has_current_file_revision(revision))
     }
 
+    pub fn file_viewed_available(&self) -> bool {
+        self.section == Section::Files
+            && self
+                .revision
+                .as_ref()
+                .is_some_and(|revision| self.has_viewed_catalog(revision))
+    }
+
+    fn has_viewed_catalog(&self, revision: &Revision) -> bool {
+        self.revision.as_ref() == Some(revision)
+            && !revision.id.is_empty()
+            && !revision.base_ref_oid.is_empty()
+            && !revision.head_ref_oid.is_empty()
+            && self.files.refresh.is_none()
+            && !self.files.rows.is_empty()
+    }
+
     pub fn viewed_statuses(&self) -> BTreeMap<&str, ViewedStatus<'_>> {
         self.files
             .rows
@@ -103,7 +120,9 @@ impl State {
 
     pub fn begin_file_viewed(&mut self, path: &str) -> Option<ViewedRequest> {
         let revision = self.revision.clone()?;
-        if !self.file_is_current(path, &revision) {
+        // Viewed is scoped to the issued catalog. The backend checks that file
+        // and revision again before writing, independently of Summary.
+        if !self.file_viewed_available() {
             return None;
         }
         let after = self.viewed_files.cursors.get(path)?.clone();
@@ -154,8 +173,7 @@ impl State {
         if !self.is_pending_viewed(attempt) {
             return;
         }
-        let Some(viewed) = status.filter(|_| self.has_current_file_revision(&attempt.revision))
-        else {
+        let Some(viewed) = status.filter(|_| self.has_viewed_catalog(&attempt.revision)) else {
             self.set_viewed_change(attempt, ViewedChange::Retry(attempt.clone()));
             return;
         };

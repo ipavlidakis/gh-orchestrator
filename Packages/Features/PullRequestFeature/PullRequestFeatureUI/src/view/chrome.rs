@@ -12,44 +12,39 @@ impl Viewer {
         let id = self.id;
         let glass = !p.solid && (self.host.supports_toolbar_glass)(id);
         let layout = self.host.layout_toolbar_glass;
-        if !glass || self.state.section == Section::Checks {
-            layout(id, true, None, 0);
-        }
         if !glass {
+            layout(id, true, None, 0);
             layout(id, false, None, 0);
         }
-        let mut toolbar = Toolbar::row(p).when(compact, |row| row.gap_1());
-        if self.state.section != Section::Checks {
-            toolbar = toolbar.child(
-                toolbar_controls(div().relative())
-                    .child(toolbar_icon_button(
-                        "viewer-sidebar",
-                        if self.show_sidebar {
-                            "Hide sidebar"
-                        } else {
-                            "Show sidebar"
-                        },
-                        "sidebar.left",
-                        IconButtonKind::Toggle(self.show_sidebar),
-                        self.toolbar_outline(glass, true, 0),
-                        p,
-                        move |_, cx| {
-                            cx.defer(move |cx| {
-                                update(id, cx, |view| {
-                                    view.show_sidebar = !view.show_sidebar;
-                                    view.reveal_file |= view.shows_file_sidebar();
-                                })
-                            });
-                        },
-                    ))
-                    .when(glass, |group| {
-                        let shown = self.show_sidebar;
-                        group.child(glass_frame(move |bounds, _, _| {
-                            layout(id, true, Some(bounds), u8::from(shown));
-                        }))
-                    }),
-            );
-        }
+        let toolbar = Toolbar::row(p).when(compact, |row| row.gap_1()).child(
+            toolbar_controls(div().relative())
+                .child(toolbar_icon_button(
+                    "viewer-sidebar",
+                    if self.show_sidebar {
+                        "Hide sidebar"
+                    } else {
+                        "Show sidebar"
+                    },
+                    "sidebar.left",
+                    IconButtonKind::Toggle(self.show_sidebar),
+                    self.toolbar_outline(glass, true, 0),
+                    p,
+                    move |_, cx| {
+                        cx.defer(move |cx| {
+                            update(id, cx, |view| {
+                                view.show_sidebar = !view.show_sidebar;
+                                view.reveal_file |= view.shows_file_sidebar();
+                            })
+                        });
+                    },
+                ))
+                .when(glass, |group| {
+                    let shown = self.show_sidebar;
+                    group.child(glass_frame(move |bounds, _, _| {
+                        layout(id, true, Some(bounds), u8::from(shown));
+                    }))
+                }),
+        );
         let summary = self.state.summary.as_ref();
         let address = &self.state.link.address;
         let mut title = gh_design_system::column().gap_0().flex_1().min_w_0();

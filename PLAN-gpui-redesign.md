@@ -26,6 +26,7 @@
 - 2026-12-17: The owner excluded VoiceOver checks from this milestone. Controls still get accessibility roles and labels, because GPUI supplies them at low cost.
 - 2026-12-26: The viewer keeps the native toolbar capsule. Its symbols and complete interaction outlines share one AppKit content layer, driven by the existing GPUI controls.
 - 2026-12-26: File headers use compact circular actions with the toolbar symbol styling. The header toggles disclosure, Viewed uses the confirmed GitHub state, and Comment opens a standalone file review comment composer.
+- 2026-12-26: Keep the native search field's bezel and editing geometry in the Files footer. Checks shares the viewer's sidebar toggle and moves the existing check summary into a trailing sidebar while it is visible.
 
 ## The problem today
 
@@ -458,6 +459,14 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - scope: Synchronize file disclosure and sidebar indicators with confirmed Viewed changes, space the header title, resize the sidebar, update its native footer, and support Command-W in the pull-request window.
 - decision: Keep the sidebar width within the viewer session and reserve space for the diff. Keep AppKit's search field and use native glass on supported systems. Route Close through AppKit on the active viewer window and leave its attached sheet in charge of modal input.
 - verification: Locked workspace tests, strict Clippy, architecture and renderer reproducibility checks, Tuist generation, and the unsigned arm64 Xcode build passed. The native fixture verified a rejected Viewed change, cached diff expansion, independent comment action, search and filter keyboard behavior, and closing only the active viewer from WebKit or the search field while preserving an attached review sheet and draft. Matched captures at 1180 × 821 and 860 × 600 cover the sidebar at default and dragged widths, dark appearance, and forced solid controls. See `files-sidebar` in AgentArtifacts run `other-c72aa67161c7222c`. Live VoiceOver, macOS 15, and Intel were outside this fixture run.
+
+### Viewer regressions in 0.9.3
+
+- owner: `ipavlidakis`
+- status: `done`
+- base: `afc1877df21cb4a9c35d3cbd89e61a91399d2c92`
+- scope: Fix Viewed confirmation during partial reads, native search focus and editing, and the missing Checks sidebar toggle. Compare the 0.9.3 and candidate viewers with the same synthetic data.
+- verification: The signed arm64 loopback builds exercised native Viewed clicks through the bundled XPC service and typed GitHub adapters. With the Summary read failing, mark and unmark updated the sidebar count, eye and disclosure after confirmation. A pending click sent no duplicate write, and a failed confirmation recovered through a read-only retry. A changed base revision blocked the write and refreshed the catalog. At 1180 × 821 and 860 × 600, the light and dark native UI fixtures exercised search focus, typing, filtering, clearing and keyboard traversal, plus Checks sidebar visibility across tabs. Matched PNGs and logs live under `pr093` in AgentArtifacts run `other-c72aa67161c7222c`. Locked workspace, Rust GitHub core and XPC bridge tests, frontend format and Clippy, architecture checks, Tuist generation and arm64 Xcode builds passed. Live GitHub writes, VoiceOver and hands-on Intel/macOS 15 UI were outside the fixture run.
 
 ## Verification
 

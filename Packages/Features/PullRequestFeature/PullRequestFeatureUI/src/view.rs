@@ -242,7 +242,15 @@ impl gpui::Render for Viewer {
             }
             Section::Checks => {
                 (self.host.layout)(window, self.id, -1, Default::default());
-                body = body.child(self.checks_panel(p, cx));
+                let mut split = div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .child(self.checks_panel(p, cx));
+                if self.show_sidebar {
+                    split = split.child(self.checks_sidebar(p));
+                }
+                body = body.child(split);
             }
             Section::Files => {
                 let mut split = div().flex().flex_1().min_h_0();

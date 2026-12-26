@@ -168,7 +168,9 @@ impl From<FileViewedPreflightError> for Failed {
             FileViewedPreflightError::DuplicateCommand => Self::Code(ALREADY_SUBMITTED),
             FileViewedPreflightError::CapacityExceeded => Self::Code(CAPACITY),
             FileViewedPreflightError::StaleViewer(error) => Self::Read(error.into()),
-            FileViewedPreflightError::TargetChanged => Self::Code(8),
+            FileViewedPreflightError::TargetChanged => {
+                Self::Read(ViewerError::DiffRevisionChanged.into())
+            }
             FileViewedPreflightError::Read(error) => Self::Read(ViewerReadError::Read(error)),
             FileViewedPreflightError::GraphQlRejected => Self::Code(15),
             _ => Self::Code(8),
