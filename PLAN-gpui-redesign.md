@@ -355,10 +355,10 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 ### Dashboard toolbar glass and table-row highlights
 
 - owner: `ipavlidakis`
-- status: `blocked` on native composited visual and input verification before PR.
-- base: `32c47624d63f41dcebb4b33f81ec5b245b0dc2b5`. Candidate source: `742d5c953f02956ddd52ccf5dc4fbe9a842ad587`.
-- verification: Rust formatting, locked all-target/all-feature Clippy, locked workspace tests (82 passed, one ignored) and architecture checks (29 crates, zero violations). A standalone synthetic AppKit fixture captured both appearances at matched PR Checks and grouped-list sizes. Dashboard natural height changed from 472 to 474 pt with the 30 pt header controls. AppKit reported a 106 × 30 pt toolbar group, three icons, filter tint state, pointer passthrough and decorative accessibility exclusion in both appearances. The fixture retained the existing Dashboard panel appearance after the panel glass experiment.
-- remaining: The GPUI capture omits AppKit compositing. Verify the glass against the native window background, row hover at the leading and trailing edges, toolbar keyboard focus and menu activation, and end-to-end assistive technology on supported systems. Evidence is indexed in `Dashboard-appearance-evidence.md` in AgentArtifacts run `other-4ee5a84ec46c3e6f`.
+- status: `done` for the focused appearance candidate.
+- base: `32c47624d63f41dcebb4b33f81ec5b245b0dc2b5`. Candidate source: `24a06008bdc04988b4b304468f22497efea275a8`.
+- verification: Rust formatting, locked all-target/all-feature Clippy, locked workspace tests (82 passed, one ignored) and architecture checks (29 crates, zero violations). The synthetic AppKit fixture captured native panel and toolbar glass in light and dark at 440 × 474 pt. The PR Checks and grouped-list captures used matched before and after sizes. Dashboard natural height changed from 472 to 474 pt. AppKit reported a 106 × 30 pt toolbar group, three icons, filter tint state, pointer passthrough and decorative accessibility exclusion. The keyboard fixture reopened Filter with Return after native dismissal, then used Tab and Return to open Sort and More. Dismissal was observed for each.
+- remaining: The row-edge hover probe was inconclusive. Live VoiceOver and signed-app verification remain open. Evidence is indexed in `Dashboard-appearance-evidence.md` in AgentArtifacts run `other-4ee5a84ec46c3e6f`.
 
 ### #226 Incremental Dashboard integration rehearsal
 
