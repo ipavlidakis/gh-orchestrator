@@ -257,7 +257,12 @@ let admissionAppSources: [SourceFileGlob] = [
     "App/Sources/Backend/Settings/BackendXPCSettingsAdapter.swift"
 ]
 let rustFrontendAppSources: [SourceFileGlob] = [
-    "App/RustFrontend/Mac/**",
+    "Applications/macOS/GHOrchestrator/Swift/**",
+    "Packages/Features/NotificationsFeature/NotificationsFeature-macOS/*.swift",
+    "Packages/Features/UpdaterFeature/UpdaterFeature-macOS/*.swift",
+    "Packages/Features/PullRequestFeature/PullRequestFeature-macOS/Swift/**",
+    "Packages/Cores/Platform-macOS/FrontendPlatform.m",
+    "Packages/SharedUI/DesignSystemUI-macOS/*.swift",
     "App/Sources/Notifications/LocalNotificationDelivery.swift",
     "App/Sources/StartAtLoginController.swift",
     "App/Sources/Backend/AppGitHubCredentials.swift",
@@ -278,7 +283,7 @@ let rustFrontendEntrySources: [SourceFileGlob] = frontendLoopbackFixture ? [
     "XPC/Shared/BackendProtocol/BackendXPCDashboardEngine.swift"
 ] : ["App/Sources/GitHubAuthController.swift"]
 let rustFrontendLinkSettings: SettingsDictionary = rustFrontend ? [
-    "SWIFT_OBJC_BRIDGING_HEADER": "$(SRCROOT)/App/RustFrontend/Mac/FrontendPlatform.h",
+    "SWIFT_OBJC_BRIDGING_HEADER": "$(SRCROOT)/Packages/Cores/Platform-macOS/FrontendPlatform.h",
     "LIBRARY_SEARCH_PATHS": .array(["$(inherited)", frontendArchiveDirectory]),
     "OTHER_LDFLAGS": "$(inherited) -lgh_macos_frontend -liconv -framework ApplicationServices -framework CoreVideo -framework Carbon -framework CoreText -framework Security -framework UserNotifications -framework QuartzCore -framework CoreGraphics -framework UniformTypeIdentifiers -framework Metal",
     "ENABLE_USER_SCRIPT_SANDBOXING": "NO",

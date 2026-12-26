@@ -3,7 +3,6 @@ name: Rust frontend
 on:
   pull_request:
     paths:
-      - 'App/RustFrontend/**'
       - 'Applications/**'
       - 'Packages/Cores/**'
       - 'Packages/Features/**'

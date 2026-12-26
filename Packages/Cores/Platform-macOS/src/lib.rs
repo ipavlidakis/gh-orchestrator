@@ -1,0 +1,164 @@
+#![cfg(target_os = "macos")]
+
+#[cfg(feature = "fixture")]
+pub mod fixture;
+mod storage;
+pub mod viewer;
+
+pub use storage::FileStorage;
+
+use gh_platform::{Appearance, Platform};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use std::cmp::Ordering;
+use std::ffi::{CString, c_char, c_void};
+use std::{cell::RefCell, rc::Rc};
+
+unsafe extern "C" {
+    fn gh_macos_install(event: extern "C" fn(i32));
+    fn gh_macos_watch(view: *mut c_void, dashboard: bool);
+    fn gh_macos_dashboard(view: *mut c_void, show: bool, height: f64, restore_focus: bool) -> bool;
+    fn gh_macos_resize_dashboard(view: *mut c_void, height: f64);
+    fn gh_macos_visible(view: *mut c_void) -> bool;
+    fn gh_macos_show_settings(view: *mut c_void);
+    fn gh_macos_activate_settings(view: *mut c_void);
+    fn gh_macos_set_dock(visible: bool);
+    fn gh_macos_appearance() -> u32;
+    fn gh_macos_open_url(url: *const c_char);
+    fn gh_macos_copy(text: *const c_char);
+    fn gh_macos_compare_names(left: *const c_char, right: *const c_char) -> i32;
+    fn gh_macos_set_login(enabled: bool);
+}
+
+#[derive(Clone, Copy)]
+pub enum WindowEvent {
+    ToggleDashboard,
+    OpenSettings,
+    DismissDashboard,
+    AppearanceChanged,
+    VisibilityChanged,
+}
+
+type WindowListener = dyn Fn(WindowEvent);
+
+thread_local! {
+    static WINDOW_EVENT: RefCell<Option<Rc<WindowListener>>> = const { RefCell::new(None) };
+}
+
+/// Exports the entry point expected by the Swift host. The Rust shell provides
+/// a safe function receiving the copied settings path.
+#[macro_export]
+macro_rules! export_frontend_entry {
+    ($run:path) => {
+        /// # Safety
+        /// The native caller must pass a valid NUL-terminated settings path
+        /// and call this function on the macOS main thread.
+        #[unsafe(no_mangle)]
+        pub unsafe extern "C" fn gh_macos_frontend_run(
+            host: u64,
+            configured: bool,
+            path: *const ::std::ffi::c_char,
+        ) {
+            let path = unsafe { ::std::ffi::CStr::from_ptr(path) };
+            $run(
+                host,
+                configured,
+                ::std::path::PathBuf::from(path.to_string_lossy().as_ref()),
+            );
+        }
+    };
+}
+
+pub fn install(event: impl Fn(WindowEvent) + 'static) {
+    WINDOW_EVENT.with(|slot| slot.replace(Some(Rc::new(event))));
+    unsafe { gh_macos_install(window_event) };
+}
+
+extern "C" fn window_event(event: i32) {
+    let event = match event {
+        1 => WindowEvent::ToggleDashboard,
+        2 => WindowEvent::OpenSettings,
+        3 => WindowEvent::DismissDashboard,
+        4 => WindowEvent::AppearanceChanged,
+        5 => WindowEvent::VisibilityChanged,
+        _ => return,
+    };
+    if let Some(callback) = WINDOW_EVENT.with(|slot| slot.borrow().clone()) {
+        callback(event);
+    }
+}
+
+fn view(window: &impl HasWindowHandle) -> *mut c_void {
+    let RawWindowHandle::AppKit(handle) = window.window_handle().expect("AppKit window").as_raw()
+    else {
+        unreachable!("macOS frontend requires AppKit");
+    };
+    handle.ns_view.as_ptr()
+}
+
+pub fn watch(window: &impl HasWindowHandle, dashboard: bool) {
+    unsafe { gh_macos_watch(view(window), dashboard) };
+}
+
+pub fn visible(window: &impl HasWindowHandle) -> bool {
+    unsafe { gh_macos_visible(view(window)) }
+}
+
+pub fn dashboard(
+    window: &impl HasWindowHandle,
+    show: bool,
+    height: f32,
+    restore_focus: bool,
+) -> bool {
+    unsafe { gh_macos_dashboard(view(window), show, height.into(), restore_focus) }
+}
+
+pub fn resize_dashboard(window: &impl HasWindowHandle, height: f32) {
+    unsafe { gh_macos_resize_dashboard(view(window), height.into()) };
+}
+
+pub fn show_settings(window: &impl HasWindowHandle) {
+    unsafe { gh_macos_show_settings(view(window)) };
+}
+
+pub fn activate_settings(window: &impl HasWindowHandle) {
+    unsafe { gh_macos_activate_settings(view(window)) };
+}
+
+pub struct MacPlatform;
+
+impl Platform for MacPlatform {
+    fn appearance(&self) -> Appearance {
+        let flags = unsafe { gh_macos_appearance() };
+        Appearance {
+            dark: flags & 1 != 0,
+            solid: flags & 2 != 0,
+        }
+    }
+
+    fn set_dock_visible(&self, visible: bool) {
+        unsafe { gh_macos_set_dock(visible) };
+    }
+
+    fn open_url(&self, url: &str) {
+        if let Ok(url) = CString::new(url) {
+            unsafe { gh_macos_open_url(url.as_ptr()) };
+        }
+    }
+
+    fn copy(&self, text: &str) {
+        if let Ok(text) = CString::new(text) {
+            unsafe { gh_macos_copy(text.as_ptr()) };
+        }
+    }
+
+    fn set_login_enabled(&self, enabled: bool) {
+        unsafe { gh_macos_set_login(enabled) };
+    }
+
+    fn compare_names(&self, left: &str, right: &str) -> Ordering {
+        let (Ok(first), Ok(second)) = (CString::new(left), CString::new(right)) else {
+            return left.cmp(right);
+        };
+        unsafe { gh_macos_compare_names(first.as_ptr(), second.as_ptr()) }.cmp(&0)
+    }
+}

@@ -1,0 +1,228 @@
+use super::*;
+use gh_design_system::typography;
+use gh_models::checks::CheckStatus;
+use pull_request_feature_core::actions::{check_status, workflow_run};
+
+impl Viewer {
+    pub(super) fn checks_status(&self, p: Palette) -> Vec<Div> {
+        let id = self.id;
+        let checks = &self.state.checks.rows;
+        let mut statuses = Vec::new();
+        if self.state.loading(&Resource::Checks) {
+            let text = if checks.paging.loaded {
+                "Updating checks…"
+            } else {
+                "Loading checks…"
+            };
+            statuses.push(gh_design_system::label(text, typography::BODY, p.secondary));
+        }
+        if let Some(error) = self.state.errors.get(&Resource::Checks) {
+            if checks.paging.loaded {
+                statuses.push(checks_feature_ui::stale(p));
+            }
+            statuses.push(gh_design_system::label(
+                error.clone(),
+                typography::BODY,
+                p.warning,
+            ));
+            statuses.push(gpui::div().child(gh_design_system::control(
+                "viewer-retry-checks",
+                "Refresh checks",
+                p,
+                move |cx| update(id, cx, |view| view.state.refresh_checks()),
+            )));
+        }
+        statuses
+    }
+
+    pub(super) fn checks_panel(&self, p: Palette, cx: &App) -> impl IntoElement {
+        let id = self.id;
+        let mut header = gh_design_system::row().gap_3().flex_wrap();
+        if let Some(head) = &self.state.checks.head {
+            header = header.child(gh_design_system::label(
+                format!("Commit {}", head.chars().take(7).collect::<String>()),
+                typography::METADATA,
+                p.secondary,
+            ));
+        }
+        let checks = &self.state.checks.rows;
+        let mut content = gh_design_system::column()
+            .px_5()
+            .py_6()
+            .gap_3()
+            .max_w(px(800.))
+            .w_full()
+            .child(gh_design_system::label(
+                "Checks",
+                typography::DISPLAY_TITLE,
+                p.foreground,
+            ));
+        if checks.rows.is_empty() {
+            content = content.child(header);
+        } else {
+            let statuses = [
+                (CheckStatus::Failed, "failed", p.danger),
+                (CheckStatus::Passed, "passed", p.success),
+                (CheckStatus::Pending, "pending", p.warning),
+                (CheckStatus::Skipped, "skipped", p.secondary),
+                (CheckStatus::Incomplete, "other", p.secondary),
+            ];
+            let mut counts = [0; 5];
+            for check in &checks.rows {
+                let index = match check_status(check) {
+                    status if status.is_failure() => 0,
+                    CheckStatus::Passed => 1,
+                    CheckStatus::Pending => 2,
+                    CheckStatus::Skipped => 3,
+                    _ => 4,
+                };
+                counts[index] += 1;
+            }
+            if checks.paging.next.is_some() {
+                header = header.child(gh_design_system::label(
+                    "Loaded checks",
+                    typography::METADATA,
+                    p.secondary,
+                ));
+            }
+            let mut progress = div()
+                .flex()
+                .gap(px(1.))
+                .h(px(6.))
+                .rounded_full()
+                .overflow_hidden();
+            for ((status, label, tint), count) in statuses.into_iter().zip(counts) {
+                if count > 0 {
+                    header = header.child(checks_feature_ui::status_line(
+                        status,
+                        format!("{count} {label}"),
+                        p,
+                    ));
+                    progress = progress.child(
+                        div()
+                            .flex_basis(px(0.))
+                            .flex_grow(count as f32)
+                            .h_full()
+                            .bg(tint),
+                    );
+                }
+            }
+            content = content.child(header).child(progress);
+        }
+        if let Some(state) = self.state.checks.rollup_state.as_deref() {
+            let verdict = gh_models::checks::CheckStatus::from_github(state, None);
+            content = content.child(checks_feature_ui::status_line(
+                verdict,
+                format!("Combined checks · {}", verdict.label()),
+                p,
+            ));
+        } else if checks.paging.loaded && checks.rows.is_empty() && checks.paging.next.is_none() {
+            content = content.child(gh_design_system::label(
+                "No checks reported",
+                typography::SECTION_TITLE,
+                p.secondary,
+            ));
+        } else if checks.paging.loaded {
+            content = content.child(gh_design_system::label(
+                "Combined verdict unavailable",
+                typography::BODY,
+                p.secondary,
+            ));
+        }
+        if checks.paging.next.is_some() {
+            content = content.child(checks_feature_ui::incomplete(p));
+        }
+        content = content.children(self.checks_status(p));
+        let visible = if self.show_all_checks {
+            checks.rows.len()
+        } else {
+            checks.rows.len().min(4)
+        };
+        let mut groups = Vec::<(String, Vec<Div>)>::new();
+        for (index, check) in checks.rows.iter().take(visible).enumerate() {
+            let provider = check
+                .check_suite
+                .as_ref()
+                .and_then(|suite| suite.app.as_ref())
+                .and_then(|app| app.slug.as_deref());
+            let title = match workflow_run(&self.state, check) {
+                Some((run, Some(attempt))) => {
+                    format!("GitHub Actions · Run {run} · Attempt {attempt}")
+                }
+                Some((run, None)) => format!("GitHub Actions · Run {run}"),
+                None => match provider {
+                    Some("github-actions") => "GitHub Actions".into(),
+                    Some(provider) => provider.into(),
+                    None => "Other checks".into(),
+                },
+            };
+            let row = crate::actions::row(&self.state, check, index, id, p, commands(cx).failure);
+            if let Some((_, rows)) = groups.iter_mut().find(|(name, _)| *name == title) {
+                rows.push(row);
+            } else {
+                groups.push((title, vec![row]));
+            }
+        }
+        content = content.children(groups.into_iter().map(|(title, rows)| {
+            let heading = gh_design_system::row()
+                .gap_2()
+                .child(gh_design_system::icon("checklist", p.secondary))
+                .child(
+                    gh_design_system::label(title, typography::SECTION_TITLE, p.foreground)
+                        .flex_1(),
+                )
+                .child(gh_design_system::label(
+                    format!("{} shown", rows.len()),
+                    typography::METADATA,
+                    p.secondary,
+                ));
+            gh_design_system::column().gap_2().child(heading).child(
+                gh_design_system::column()
+                    .gap(px(1.))
+                    .rounded(px(gh_design_system::radius::SETTINGS_CARD))
+                    .overflow_hidden()
+                    .border_1()
+                    .border_color(p.border)
+                    .bg(p.border)
+                    .children(rows),
+            )
+        }));
+        let mut disclosure = gh_design_system::row().gap_2();
+        if checks.rows.len() > 4 {
+            let title = if self.show_all_checks {
+                "Show fewer checks".into()
+            } else {
+                format!("Show {} more checks", checks.rows.len() - visible)
+            };
+            disclosure = disclosure.child(gh_design_system::control(
+                "viewer-check-disclosure",
+                title,
+                p,
+                move |cx| update(id, cx, |view| view.show_all_checks = !view.show_all_checks),
+            ));
+        }
+        if checks.paging.next.is_some() {
+            disclosure = disclosure.child(gh_design_system::control(
+                "viewer-more-checks",
+                "Load more checks",
+                p,
+                move |cx| {
+                    update(id, cx, |view| {
+                        view.show_all_checks = true;
+                        view.state.next(Resource::Checks);
+                    })
+                },
+            ));
+        }
+        if checks.rows.len() > 4 || checks.paging.next.is_some() {
+            content = content.child(disclosure);
+        }
+        div()
+            .id("viewer-checks-panel")
+            .bg(p.content)
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .child(div().flex().justify_center().child(content))
+    }
+}

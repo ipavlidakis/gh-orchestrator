@@ -1,0 +1,251 @@
+use super::*;
+use crate::review::{Action, Attempt, Confirmed, Event, Selection, Side, Target};
+
+impl State {
+    pub fn review_revision(&self) -> Option<Revision> {
+        let revision = self.summary.as_ref()?.revision()?;
+        if revision.id.is_empty()
+            || revision.base_ref_oid.is_empty()
+            || revision.head_ref_oid.is_empty()
+            || self.errors.contains_key(&Resource::Summary)
+            || (self.section == Section::Files && self.revision.as_ref() != Some(&revision))
+        {
+            return None;
+        }
+        Some(revision)
+    }
+
+    pub fn review_allowed(&self, event: Event) -> bool {
+        self.summary.as_ref().is_some_and(|summary| {
+            let can_write = summary
+                .repository
+                .as_ref()
+                .and_then(|repo| repo.viewer_permission.as_deref())
+                .is_some_and(|permission| matches!(permission, "WRITE" | "MAINTAIN" | "ADMIN"));
+            summary.state == "OPEN"
+                && summary.is_archived != Some(true)
+                && (summary.locked == Some(false) || can_write)
+                && (event == Event::Comment || summary.viewer_did_author == Some(false))
+        })
+    }
+
+    pub fn write_thread(&self, id: &str) -> Option<&Thread> {
+        let (resource, list) = match self.section {
+            Section::Files if self.review_revision().is_some() && self.files.refresh.is_none() => {
+                (Resource::FileThreads, &self.file_threads)
+            }
+            Section::Conversation => (Resource::Threads, &self.threads),
+            _ => return None,
+        };
+        if self.loading(&resource) || self.errors.contains_key(&resource) {
+            return None;
+        }
+        list.rows.iter().find(|thread| thread.id == id)
+    }
+
+    pub fn line_is_current(&self, selection: &Selection, revision: &Revision) -> bool {
+        if self.section != Section::Files
+            || self.review_revision().as_ref() != Some(revision)
+            || self.files.refresh.is_some()
+            || self.errors.contains_key(&Resource::Files)
+            || !selection.valid()
+        {
+            return false;
+        }
+        let Some(patch) = self
+            .patches
+            .iter()
+            .find(|patch| patch.filename == selection.path)
+            .and_then(|patch| patch.patch.as_deref())
+        else {
+            return false;
+        };
+        let endpoint = |side, line| Lines {
+            left: side == Side::Left,
+            first: line,
+            last: line,
+        };
+        contains_lines(patch, endpoint(selection.start_side, selection.start))
+            && contains_lines(patch, endpoint(selection.end_side, selection.end))
+    }
+
+    pub fn can_submit_review_draft(&self) -> bool {
+        self.writes.phase().is_none()
+            && self
+                .writes
+                .draft_action(BTreeSet::new())
+                .is_some_and(|action| self.allows_review_action(&action))
+    }
+
+    fn allows_review_action(&self, action: &Action) -> bool {
+        match action {
+            Action::Reply { thread, .. } => self
+                .write_thread(thread)
+                .is_some_and(|thread| thread.viewer_can_reply == Some(true)),
+            Action::Line {
+                selection,
+                revision,
+                ..
+            } => {
+                !self.loading(&Resource::Summary)
+                    && self.review_allowed(Event::Comment)
+                    && self.line_is_current(selection, revision)
+            }
+            Action::Review(submission) => {
+                !self.loading(&Resource::Summary)
+                    && self.review_allowed(self.writes.formal.event)
+                    && self.review_revision().as_ref() == Some(&submission.revision)
+            }
+            Action::Resolve { thread, resolved } => {
+                self.write_thread(thread).is_some_and(|thread| {
+                    thread.is_resolved != *resolved
+                        && if *resolved {
+                            thread.viewer_can_resolve == Some(true)
+                        } else {
+                            thread.viewer_can_unresolve == Some(true)
+                        }
+                })
+            }
+        }
+    }
+
+    pub fn submit_review_draft(&mut self) -> Option<Attempt> {
+        let mut known = BTreeSet::new();
+        match self.writes.composer.as_ref()? {
+            Target::Reply(id) => {
+                for list in [&self.replies, &self.file_replies] {
+                    if let Some(replies) = list.get(id) {
+                        known.extend(replies.rows.iter().map(|comment| comment.id.clone()));
+                    }
+                }
+            }
+            Target::Line { selection, .. } => {
+                for thread in self
+                    .threads
+                    .rows
+                    .iter()
+                    .chain(&self.file_threads.rows)
+                    .filter(|thread| thread.path == selection.path)
+                {
+                    known.extend(
+                        thread
+                            .comments
+                            .nodes
+                            .iter()
+                            .map(|comment| comment.id.clone()),
+                    );
+                }
+            }
+            _ => {}
+        }
+        let action = self.writes.draft_action(known)?;
+        if !self.allows_review_action(&action) {
+            return None;
+        }
+        self.writes.begin(action)
+    }
+
+    pub fn resolve_thread(&mut self, id: String) -> Option<Attempt> {
+        let action = Action::Resolve {
+            resolved: !self.write_thread(&id)?.is_resolved,
+            thread: id,
+        };
+        if !self.allows_review_action(&action) {
+            return None;
+        }
+        self.writes.begin(action)
+    }
+
+    pub fn add_review_annotation(&mut self) {
+        if let Some(Target::Line {
+            selection,
+            revision,
+        }) = self.writes.composer.as_ref()
+            && self.review_allowed(Event::Comment)
+            && self.line_is_current(selection, revision)
+        {
+            self.writes.add_annotation();
+        }
+    }
+
+    pub fn revalidate_review_revision(&mut self) {
+        self.refresh();
+    }
+
+    pub fn apply_review_receipt(&mut self, attempt: &Attempt, outcome: Confirmed) {
+        self.writes.complete(attempt.id, &outcome);
+        match (outcome, &attempt.action) {
+            (Confirmed::Comment(comment), Action::Reply { thread, .. }) => {
+                // Reads issued before the receipt cannot replace the confirmed reply.
+                self.retire_review_thread_reads();
+                for (resource, replies) in [
+                    (Resource::Replies(thread.clone()), &mut self.replies),
+                    (
+                        Resource::FileReplies(thread.clone()),
+                        &mut self.file_replies,
+                    ),
+                ] {
+                    self.active.remove(&resource);
+                    if let Some(list) = replies.get_mut(thread) {
+                        list.fail();
+                        if !list.rows.iter().any(|row| row.id == comment.id) {
+                            list.rows.push(comment.clone());
+                        }
+                    }
+                }
+            }
+            (Confirmed::Resolution(value), Action::Resolve { .. }) => {
+                self.retire_review_thread_reads();
+                for thread in self
+                    .threads
+                    .rows
+                    .iter_mut()
+                    .chain(&mut self.file_threads.rows)
+                    .filter(|thread| thread.id == value.id)
+                {
+                    thread.is_resolved = value.is_resolved;
+                    thread.viewer_can_resolve = value.viewer_can_resolve;
+                    thread.viewer_can_unresolve = value.viewer_can_unresolve;
+                }
+            }
+            (Confirmed::Review(review), Action::Review(submission)) => {
+                self.active.remove(&Resource::Activity);
+                self.activity.fail();
+                if !self.activity.rows.iter().any(|row| row.id == review.id) {
+                    self.activity.rows.push(review);
+                }
+                self.restart(Resource::Summary);
+                if !submission.annotations.is_empty() {
+                    self.reload_review_threads();
+                }
+            }
+            (Confirmed::Comment(_), Action::Line { .. }) => {
+                self.activity.begin_refresh();
+                self.restart(Resource::Activity);
+                self.reload_review_threads();
+            }
+            _ => {}
+        }
+        self.conversation_version += 1;
+        self.files_version += 1;
+    }
+
+    fn retire_review_thread_reads(&mut self) {
+        self.active.remove(&Resource::Threads);
+        self.active.remove(&Resource::FileThreads);
+        self.threads.fail();
+        self.file_threads.fail();
+    }
+
+    fn reload_review_threads(&mut self) {
+        self.refresh_file_threads = true;
+        if self.section == Section::Files {
+            self.load_file_threads();
+            // Reload the Conversation copy when it next becomes active.
+            self.threads.paging.loaded = false;
+        } else {
+            self.threads.begin_refresh();
+            self.restart(Resource::Threads);
+        }
+    }
+}

@@ -1,0 +1,16 @@
+[package]
+name = "pull_request_feature_core"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[features]
+render-fixture = []
+
+[dependencies]
+gh_backend = { path = "../../../Cores/Backend" }
+gh_models = { path = "../../../Cores/Models" }
+gh_presentation = { path = "../../../Cores/Presentation" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["serde", "v4"] }

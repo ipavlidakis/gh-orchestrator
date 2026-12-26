@@ -1,0 +1,209 @@
+use super::view;
+use raw_window_handle::HasWindowHandle;
+use std::ffi::{CStr, CString, c_char, c_void};
+use std::{cell::RefCell, rc::Rc};
+
+unsafe extern "C" {
+    fn gh_viewer_install(
+        view: *mut c_void,
+        id: u64,
+        callback: unsafe extern "C" fn(u64, i32, u64, *const c_char),
+    );
+    fn gh_viewer_retire(view: *mut c_void, id: u64);
+    fn gh_viewer_retire_file_document(id: u64, generation: u64);
+    fn gh_viewer_layout(view: *mut c_void, id: u64, section: i32, x: f64, y: f64, w: f64, h: f64);
+    fn gh_viewer_document(
+        view: *mut c_void,
+        id: u64,
+        section: i32,
+        generation: u64,
+        json: *const c_char,
+    );
+    fn gh_viewer_focus(view: *mut c_void, id: u64, section: i32, backwards: bool) -> bool;
+    fn gh_viewer_layout_footer(id: u64, x: f64, y: f64, w: f64, h: f64, json: *const c_char);
+    fn gh_viewer_hide_footer(id: u64);
+    fn gh_viewer_focus_footer(id: u64, backwards: bool);
+    fn gh_viewer_focus_native(view: *mut c_void);
+    fn gh_viewer_digest(text: *const c_char, out: *mut u8);
+    fn gh_viewer_relative_time(seconds: f64, out: *mut u8, capacity: usize);
+    fn gh_viewer_thread_title(text: *const c_char, out: *mut u8, capacity: usize);
+}
+
+type Event = dyn Fn(u64, i32, u64, &str);
+
+thread_local! {
+    static EVENT: RefCell<Option<Rc<Event>>> = const { RefCell::new(None) };
+}
+
+pub fn install(
+    window: &impl HasWindowHandle,
+    id: u64,
+    callback: impl Fn(u64, i32, u64, &str) + 'static,
+) {
+    EVENT.with(|slot| slot.replace(Some(Rc::new(callback))));
+    unsafe { gh_viewer_install(view(window), id, event) };
+}
+
+unsafe extern "C" fn event(id: u64, section: i32, generation: u64, json: *const c_char) {
+    if let Some(callback) = EVENT.with(|slot| slot.borrow().clone())
+        && let Ok(payload) = unsafe { CStr::from_ptr(json) }.to_str()
+    {
+        callback(id, section, generation, payload);
+    }
+}
+
+pub fn retire(window: &impl HasWindowHandle, id: u64) {
+    unsafe { gh_viewer_retire(view(window), id) };
+}
+
+pub fn retire_file_document(id: u64, generation: u64) {
+    unsafe { gh_viewer_retire_file_document(id, generation) };
+}
+
+pub fn layout(
+    window: &impl HasWindowHandle,
+    id: u64,
+    section: i32,
+    [x, y, width, height]: [f64; 4],
+) {
+    unsafe {
+        gh_viewer_layout(view(window), id, section, x, y, width, height);
+    }
+}
+
+pub fn document(
+    window: &impl HasWindowHandle,
+    id: u64,
+    section: i32,
+    generation: u64,
+    value: &str,
+) {
+    if let Ok(payload) = CString::new(value) {
+        unsafe { gh_viewer_document(view(window), id, section, generation, payload.as_ptr()) };
+    }
+}
+
+pub fn review_sheet(id: u64, payload: &str) {
+    unsafe extern "C" {
+        fn gh_viewer_review_sheet(id: u64, payload: *const c_char);
+    }
+    if let Ok(payload) = CString::new(payload) {
+        unsafe { gh_viewer_review_sheet(id, payload.as_ptr()) };
+    }
+}
+
+pub fn focus(window: &impl HasWindowHandle, id: u64, section: i32, backwards: bool) -> bool {
+    unsafe { gh_viewer_focus(view(window), id, section, backwards) }
+}
+
+pub fn focus_native(window: &impl HasWindowHandle) {
+    unsafe { gh_viewer_focus_native(view(window)) };
+}
+
+pub fn layout_file_footer(id: u64, [x, y, width, height]: [f64; 4], value: &str) {
+    if let Ok(payload) = CString::new(value) {
+        unsafe { gh_viewer_layout_footer(id, x, y, width, height, payload.as_ptr()) };
+    }
+}
+
+pub fn hide_file_footer(id: u64) {
+    unsafe { gh_viewer_hide_footer(id) };
+}
+
+pub fn focus_footer(id: u64, backwards: bool) {
+    unsafe { gh_viewer_focus_footer(id, backwards) };
+}
+
+pub fn digest(path: &str) -> Option<String> {
+    let path = CString::new(path).ok()?;
+    let mut out = [0; 32];
+    unsafe { gh_viewer_digest(path.as_ptr(), out.as_mut_ptr()) };
+    Some(out.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+pub fn relative_time(seconds: f64) -> String {
+    let mut out = [0; 128];
+    unsafe { gh_viewer_relative_time(seconds, out.as_mut_ptr(), out.len()) };
+    CStr::from_bytes_until_nul(&out).map_or_else(
+        |_| String::new(),
+        |text| text.to_string_lossy().into_owned(),
+    )
+}
+
+pub fn thread_title(line: &str) -> String {
+    let Ok(input) = CString::new(line) else {
+        return line.to_owned();
+    };
+    let mut buffer = [0; 1024];
+    unsafe { gh_viewer_thread_title(input.as_ptr(), buffer.as_mut_ptr(), buffer.len()) };
+    CStr::from_bytes_until_nul(&buffer)
+        .ok()
+        .filter(|text| !text.is_empty())
+        .map_or_else(
+            || line.to_owned(),
+            |text| text.to_string_lossy().into_owned(),
+        )
+}
+
+#[cfg(feature = "fixture")]
+pub fn fixture_click(window: &impl HasWindowHandle, x: f64, y: f64) {
+    unsafe extern "C" {
+        fn gh_viewer_fixture_click(view: *mut c_void, x: f64, y: f64);
+    }
+    unsafe { gh_viewer_fixture_click(view(window), x, y) };
+}
+
+#[cfg(feature = "fixture")]
+pub fn fixture_scroll_end(id: u64) {
+    unsafe extern "C" {
+        fn gh_viewer_fixture_scroll_end(id: u64);
+    }
+    unsafe { gh_viewer_fixture_scroll_end(id) };
+}
+
+#[cfg(feature = "fixture")]
+pub fn fixture_arm_footer_menu(id: u64) {
+    unsafe extern "C" {
+        fn gh_viewer_fixture_arm_footer_menu(id: u64);
+    }
+    unsafe { gh_viewer_fixture_arm_footer_menu(id) };
+}
+
+#[cfg(feature = "fixture")]
+pub fn fixture_footer(id: u64, query: bool, value: Option<&str>) {
+    unsafe extern "C" {
+        fn gh_viewer_fixture_footer(id: u64, query: bool, value: *const c_char);
+    }
+    let value = value.and_then(|value| CString::new(value).ok());
+    unsafe {
+        gh_viewer_fixture_footer(
+            id,
+            query,
+            value.as_ref().map_or(std::ptr::null(), |v| v.as_ptr()),
+        )
+    };
+}
+
+#[cfg(feature = "fixture")]
+pub fn fixture_report(window: &impl HasWindowHandle) {
+    unsafe extern "C" {
+        fn gh_viewer_fixture_report(view: *mut c_void);
+    }
+    unsafe { gh_viewer_fixture_report(view(window)) };
+}
+
+#[cfg(feature = "fixture")]
+pub fn fixture_close(window: &impl HasWindowHandle) {
+    unsafe extern "C" {
+        fn gh_viewer_fixture_close(view: *mut c_void);
+    }
+    unsafe { gh_viewer_fixture_close(view(window)) };
+}
+
+#[cfg(feature = "fixture")]
+pub fn fixture_space(window: &impl HasWindowHandle) {
+    unsafe extern "C" {
+        fn gh_viewer_fixture_space(view: *mut c_void);
+    }
+    unsafe { gh_viewer_fixture_space(view(window)) };
+}

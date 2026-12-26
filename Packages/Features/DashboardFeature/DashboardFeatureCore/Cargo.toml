@@ -1,0 +1,9 @@
+[package]
+name = "dashboard_feature_core"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+gh_models = { path = "../../../Cores/Models" }
+gh_settings = { path = "../../../Cores/Settings" }

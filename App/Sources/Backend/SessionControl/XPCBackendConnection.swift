@@ -35,6 +35,9 @@ actor XPCBackendConnection: XPCBackendRequesting {
     private var context: Context?
     private var contextSetup: ContextSetup?
     private var configuration: BackendXPCConfigurationChange?
+#if FRONTEND_LOOPBACK_FIXTURE
+    private var loopbackViewer: (id: UUID, peer: BackendXPCPeer, subscription: UUID)?
+#endif
     private var configurationAccount: UUID?
     private var scopedConfiguration: (id: UUID, peer: BackendXPCPeer)?
 
@@ -282,18 +285,30 @@ actor XPCBackendConnection: XPCBackendRequesting {
     func bindViewer(address: BackendXPCAddress, viewer: UUID, in context: Context) async throws {
         let session = context.session
         try await broker.checkCurrent(session.receipt)
+#if FRONTEND_LOOPBACK_FIXTURE
+        let subscription = try await bindFixtureViewer(address: address, in: context)
+        loopbackViewer = (viewer, session.peer, subscription)
+#else
         let operation = BackendXPCRustViewerFilesOperation.bindAddress(address: address, viewer: viewer, generation: context.generation)
         guard case .acknowledged = try await client.send(.rustViewerFiles(operation), on: session.peer) else {
             throw BackendXPCFailure.invalidMessage
         }
         try await broker.checkCurrent(session.receipt)
+#endif
     }
 
     func closeViewer(address: BackendXPCAddress, viewer: UUID, in context: Context) async {
         let session = context.session
         guard (try? await broker.checkCurrent(session.receipt)) != nil else { return }
+#if FRONTEND_LOOPBACK_FIXTURE
+        guard let binding = loopbackViewer, binding.id == viewer, binding.peer == session.peer else { return }
+        loopbackViewer = nil
+        _ = try? await client.send(.rustViewerFiles(.unbind), on: session.peer)
+        _ = try? await client.send(.unsubscribe(binding.subscription), on: session.peer)
+#else
         let operation = BackendXPCRustViewerFilesOperation.closeAddress(address: address, viewer: viewer, generation: context.generation)
         _ = try? await client.send(.rustViewerFiles(operation), on: session.peer)
+#endif
     }
 
     /// Delete the app-owned session first. Then clear retained state on a verified cleanup channel.
@@ -438,11 +453,9 @@ actor XPCBackendConnection: XPCBackendRequesting {
         return pending
     }
 
-#if BACKEND_NATIVE_PROBE
-#if RUST_BACKEND_NATIVE_PROBE
-    /// Resolve the probe's visible row against the existing signed dashboard checkpoint.
-    func probeBindViewer(address: BackendXPCAddress) async throws {
-        let context = try await requestContext()
+#if FRONTEND_LOOPBACK_FIXTURE || (BACKEND_NATIVE_PROBE && RUST_BACKEND_NATIVE_PROBE)
+    /// Bind an issued dashboard reference on the signed fixture peer.
+    private func bindFixtureViewer(address: BackendXPCAddress, in context: Context) async throws -> UUID {
         let peer = context.session.peer
         guard peer.capabilities.contains(.rustIntegratedFixture), let configuration else {
             throw BackendXPCFailure.unavailable
@@ -458,10 +471,18 @@ actor XPCBackendConnection: XPCBackendRequesting {
             let result = try await client.send(.rustViewerFiles(.bind(reference: reference, subscription: subscription.id)), on: peer)
             guard result == .acknowledged else { throw BackendXPCFailure.invalidMessage }
             try await broker.checkCurrent(context.session.receipt)
+            return subscription.id
         } catch {
             _ = try? await client.send(.unsubscribe(subscription.id), on: peer)
             throw error
         }
+    }
+#endif
+
+#if BACKEND_NATIVE_PROBE
+#if RUST_BACKEND_NATIVE_PROBE
+    func probeBindViewer(address: BackendXPCAddress) async throws {
+        _ = try await bindFixtureViewer(address: address, in: requestContext())
     }
 #endif
 
