@@ -8,6 +8,8 @@ use gh_design_system::{
 use gpui::{App, Div, prelude::*};
 use updater_feature_core::{CheckError, Status, Updater};
 
+const COOLDOWN_MESSAGE: &str = "GitHub temporarily limited update checks. Check Now will become available when the cooldown ends.";
+
 #[derive(Clone)]
 pub enum Action {
     Check,
@@ -27,6 +29,7 @@ pub fn settings_panel(
     action: impl Fn(Action, &mut App) + Clone + 'static,
 ) -> Div {
     let status = state.status();
+    let waiting = state.check_retry_at(now).is_some();
     let version = state.current();
     let offered_version = state.offer().map_or("", |offer| offer.version.as_str());
     let text = match status {
@@ -86,10 +89,14 @@ pub fn settings_panel(
                 let action = action.clone();
                 line.child(button_with_accessible_name(
                     "check-for-updates",
-                    "Check Now",
-                    "Check for updates",
+                    if waiting { "Waiting" } else { "Check Now" },
+                    if waiting {
+                        "Check for updates unavailable during GitHub cooldown"
+                    } else {
+                        "Check for updates"
+                    },
                     ButtonStyle::Regular,
-                    true,
+                    !waiting,
                     p,
                     move |_, cx| action(Action::Check, cx),
                 ))
@@ -128,6 +135,14 @@ pub fn settings_panel(
                 ),
         );
     }
+    if waiting
+        && !matches!(
+            status,
+            Status::Checking | Status::CheckFailed(CheckError::Throttled { .. })
+        )
+    {
+        rows.push(label(COOLDOWN_MESSAGE, typography::CAPTION, p.warning));
+    }
     form_group("Software Update", rows, None, p).when(!text.is_empty(), |group| {
         group.child(label(text, typography::CAPTION, feedback).ml_0p5())
     })
@@ -142,11 +157,10 @@ fn check_failure(error: &CheckError, now: u64) -> String {
             format!("Update check failed (HTTP {status}). {message}")
         }
         CheckError::Throttled { retry_at } => {
-            let minutes = retry_at.saturating_sub(now).div_ceil(60);
-            if minutes == 0 {
+            if *retry_at <= now {
                 "GitHub temporarily limited update checks. Check again.".into()
             } else {
-                format!("GitHub temporarily limited update checks. Try again in {minutes} min.")
+                COOLDOWN_MESSAGE.into()
             }
         }
     }
