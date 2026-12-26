@@ -116,9 +116,12 @@ extension ViewerDocument {
             let actionGap: CGFloat = 4
             let actionsStart = frame.maxX - (2 * actionSize + 2 * actionGap)
             button.frame = frame
-            let countWidth = ViewerHeaderCounts.columnWidth * 2 + ViewerHeaderCounts.spacing
+            let countSize = counts.intrinsicContentSize
+            let countTrailing = actionsStart - 8
+            let countWidth = min(countSize.width, max(0, countTrailing - frame.minX - 28))
             (button.cell as? ViewerHeaderCell)?.trailingInset = frame.maxX - actionsStart + countWidth + 12
-            counts.frame = NSRect(x: actionsStart - countWidth - 8, y: frame.midY - 8, width: countWidth, height: 16)
+            counts.frame = NSRect(x: countTrailing - countWidth, y: frame.midY - countSize.height / 2,
+                                  width: countWidth, height: countSize.height)
             comment.layoutAction(in: NSRect(x: actionsStart, y: frame.midY - actionSize / 2, width: actionSize, height: actionSize))
             viewed.layoutAction(in: NSRect(x: actionsStart + actionSize + actionGap, y: frame.midY - actionSize / 2,
                                           width: actionSize, height: actionSize))
@@ -257,9 +260,9 @@ extension ViewerDocument {
 
 @MainActor
 final class ViewerHeaderCounts: NSView {
-    // At 11 points, a sign and up to six tabular digits fit in each lane.
-    static let columnWidth: CGFloat = 53
-    static let spacing: CGFloat = 8
+    // The label cells contribute 2 points on each side of the gap.
+    private static let spacing: CGFloat = 2
+    private static let height: CGFloat = 16
 
     private let additionsLabel = NSTextField(labelWithString: "")
     private let deletionsLabel = NSTextField(labelWithString: "")
@@ -277,11 +280,22 @@ final class ViewerHeaderCounts: NSView {
 
     required init?(coder: NSCoder) { nil }
 
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: fittingWidth(of: additionsLabel) + Self.spacing + fittingWidth(of: deletionsLabel),
+               height: Self.height)
+    }
+
+    private func fittingWidth(of label: NSTextField) -> CGFloat {
+        ceil(label.sizeThatFits(NSSize(width: .greatestFiniteMagnitude, height: Self.height)).width)
+    }
+
     override func layout() {
         super.layout()
-        let width = Self.columnWidth
-        additionsLabel.frame = NSRect(x: 0, y: 0, width: width, height: bounds.height)
-        deletionsLabel.frame = NSRect(x: width + Self.spacing, y: 0, width: width, height: bounds.height)
+        let deletionsWidth = min(fittingWidth(of: deletionsLabel), bounds.width)
+        let deletionsX = bounds.maxX - deletionsWidth
+        let additionsWidth = max(0, deletionsX - Self.spacing - bounds.minX)
+        additionsLabel.frame = NSRect(x: bounds.minX, y: bounds.minY, width: additionsWidth, height: bounds.height)
+        deletionsLabel.frame = NSRect(x: deletionsX, y: bounds.minY, width: deletionsWidth, height: bounds.height)
     }
 
     func update(additions: Int, deletions: Int) {
@@ -289,6 +303,7 @@ final class ViewerHeaderCounts: NSView {
         deletionsLabel.stringValue = "−\(deletions)"
         additionsLabel.textColor = additions == 0 ? .secondaryLabelColor : .systemGreen
         deletionsLabel.textColor = deletions == 0 ? .secondaryLabelColor : .systemRed
+        needsLayout = true
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }

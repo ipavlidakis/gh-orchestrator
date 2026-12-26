@@ -427,6 +427,14 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - scope: Verify full-row disclosure, independent Viewed and Comment actions, and the typed standalone file comment flow with compact synthetic fixtures.
 - verification: In the foreground macOS 27.2.1 arm64 fixture at 860 × 600, the 28 pt action targets and the addition and deletion columns stayed aligned for long paths and 0, 1, and 4-digit counts. Clicking the counts and blank space toggled disclosure. Viewed waited for a fresh read, and a second check after uncertainty sent only a read. The separate file composer retained its body on rejection and checked for the original comment after a lost response. The Rust GitHub core and XPC bridge tests passed. Captures are under `screenshots/file-header/header-c-*.png` in the same AgentArtifacts run.
 
+### Compact file-header counts
+
+- owner: `ipavlidakis`
+- status: `done` for the local fix and verification.
+- base: `a982103672675f8ad9036ffa8faffc0202bbe66c`
+- decision: Size both tabular counts to their displayed text, with a compact gap and a shared trailing edge beside the file actions.
+- verification: Matched light captures at 860 × 600 show a 7–8 px visible gap for the four-digit and zero-count rows, with the same trailing edge and action targets in both rows. Synthetic clicks on the counts and blank space toggle disclosure. AppKit accessibility exposes the full path, counts and expanded state on the row, while Comment and Viewed remain separate actions. The arm64 fixture build, locked workspace tests and architecture checks passed. Evidence is under `results/pr339-count-spacing` in AgentArtifacts run `other-c72aa67161c7222c`. Live VoiceOver remains open.
+
 ### Pending inline review annotations
 
 - owner: `ipavlidakis`
