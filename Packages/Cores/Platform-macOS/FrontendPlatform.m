@@ -20,6 +20,7 @@ enum { StatusClick = 1, OpenSettings, DismissDashboard, AppearanceChanged, Windo
 @property NSStatusItem *statusItem;
 @property (weak) NSWindow *dashboard;
 @property NSView *dashboardGlass;
+@property NSView *dashboardMaterial;
 @property (weak) NSRunningApplication *previousApp;
 @property (weak) NSWindow *previousWindow;
 @property (weak) NSWindow *settings;
@@ -170,9 +171,20 @@ void gh_macos_dashboard_glass(double x, double y, double width, double height, b
         NSView *root = platform.dashboard.contentView;
         BOOL supported = root && width > 0 && gh_macos_dashboard_has_glass();
         if (!supported) {
+            [platform.dashboardMaterial removeFromSuperview];
+            platform.dashboardMaterial = nil;
             [platform.dashboardGlass removeFromSuperview];
             platform.dashboardGlass = nil;
             return;
+        }
+
+        if (platform.dashboardMaterial.superview != root) {
+            [platform.dashboardMaterial removeFromSuperview];
+            GHODashboardGlass *material = [[GHODashboardGlass alloc] initWithFrame:root.bounds];
+            material.cornerRadius = 12;
+            material.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+            [root addSubview:material positioned:NSWindowBelow relativeTo:nil];
+            platform.dashboardMaterial = material;
         }
 
         NSRect frame = NSMakeRect(x, root.isFlipped ? y : NSHeight(root.bounds) - y - height, width, height);

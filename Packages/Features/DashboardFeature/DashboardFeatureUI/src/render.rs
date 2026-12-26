@@ -5,6 +5,8 @@ impl<H: Host> gpui::Render for Dashboard<H> {
         let p = H::palette(window);
         let background = if p.solid {
             p.background
+        } else if H::has_glass() {
+            p.background.opacity(0.85)
         } else {
             p.background.opacity(0.96)
         };
