@@ -20,6 +20,7 @@ final class ViewerMount {
     var footerSearchRevision: UInt64 = 0
     var observers: [any NSObjectProtocol] = []
     var keyboardMonitor: Any?
+    var toolbarGlass: [Int: NSView] = [:]
 
     init(id: UInt64, root: NSView, callback: ViewerCallback) {
         self.id = id
@@ -75,6 +76,8 @@ final class ViewerMount {
         reviewSheet = nil
         hideFileFooter()
         fileFooter?.removeFromSuperview()
+        toolbarGlass.values.forEach { $0.removeFromSuperview() }
+        toolbarGlass.removeAll()
     }
 
     func document(section: Int32, generation: UInt64, baseURL: URL?) -> ViewerDocument? {
@@ -333,6 +336,12 @@ func ghViewerFixtureReport(_ root: UnsafeMutableRawPointer) {
         let report = "viewer native title=\(title) number=\(window.windowNumber) content=\(Int(content.width))x\(Int(content.height)) scale=\(scale) responder=\(responder)\n"
         try? FileHandle.standardError.write(contentsOf: Data(report.utf8))
         if let mount = ViewerMount.mounts.values.first(where: { $0.root === view }) {
+            let leadingGlass = mount.toolbarGlass[0].map { NSStringFromRect($0.frame) } ?? "none"
+            let trailingGlass = mount.toolbarGlass[1].map { NSStringFromRect($0.frame) } ?? "none"
+            let appearance = window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua])?.rawValue ?? "unknown"
+            let lights = window.standardWindowButton(.closeButton).map { NSStringFromRect($0.frame) } ?? "none"
+            let glass = "viewer toolbar glass leading=\(leadingGlass) trailing=\(trailingGlass) appearance=\(appearance) close=\(lights) key=\(window.isKeyWindow) active=\(NSApp.isActive)\n"
+            try? FileHandle.standardError.write(contentsOf: Data(glass.utf8))
             if let sheet = mount.reviewSheet {
                 try? FileHandle.standardError.write(contentsOf: Data((sheet.fixtureReport + "\n").utf8))
             }

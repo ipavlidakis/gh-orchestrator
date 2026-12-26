@@ -5,6 +5,8 @@ use serde_json::Value;
 /// and layout coordinates, and the app routes its validated callbacks.
 #[derive(Clone, Copy)]
 pub struct NativeHost {
+    pub supports_toolbar_glass: fn(u64) -> bool,
+    pub layout_toolbar_glass: fn(u64, bool, Option<Bounds<Pixels>>, u8),
     pub layout: fn(&Window, u64, i32, Bounds<Pixels>),
     pub document: fn(&Window, u64, i32, u64, &Value),
     pub review_sheet: fn(u64, &Value),

@@ -21,23 +21,32 @@ pub fn set_icon_source(source: &'static dyn IconSource) {
 }
 
 const ICON_POINTS: u16 = 14;
-type SymbolCache = BTreeMap<(&'static str, u32, u16), Arc<RenderImage>>;
+type SymbolCache = BTreeMap<(&'static str, u32, u16, u16), Arc<RenderImage>>;
 
 thread_local! {
     static SYMBOLS: RefCell<SymbolCache> = const { RefCell::new(BTreeMap::new()) };
 }
 
 pub(crate) fn icon_image(symbol: &'static str, tint: Rgba, scale: f32) -> Option<gpui::Img> {
+    sized_icon_image(symbol, tint, scale, ICON_POINTS)
+}
+
+pub(crate) fn sized_icon_image(
+    symbol: &'static str,
+    tint: Rgba,
+    scale: f32,
+    point_size: u16,
+) -> Option<gpui::Img> {
     let source = SOURCE.get()?;
     let color = u32::from(tint) >> 8;
-    let points = f32::from(ICON_POINTS);
+    let points = f32::from(point_size);
     let pixels = (points * scale).round() as u16;
-    let key = (symbol, color, pixels);
+    let key = (symbol, color, point_size, pixels);
     let cached = SYMBOLS.with(|symbols| symbols.borrow().get(&key).cloned());
     let image = match cached {
         Some(image) => image,
         None => {
-            let image = Arc::new(source.symbol(symbol, color, ICON_POINTS, pixels)?);
+            let image = Arc::new(source.symbol(symbol, color, point_size, pixels)?);
             SYMBOLS.with(|symbols| symbols.borrow_mut().insert(key, image.clone()));
             image
         }
@@ -76,18 +85,18 @@ mod tests {
     use super::*;
     use std::sync::Mutex;
 
-    struct TestSource(Mutex<Vec<(u32, u16)>>);
+    struct TestSource(Mutex<Vec<(u32, u16, u16)>>);
 
     impl IconSource for TestSource {
-        fn symbol(&self, _: &str, tint: u32, _: u16, pixels: u16) -> Option<RenderImage> {
+        fn symbol(&self, _: &str, tint: u32, points: u16, pixels: u16) -> Option<RenderImage> {
             let mut attempts = self.0.lock().unwrap();
-            attempts.push((tint, pixels));
+            attempts.push((tint, points, pixels));
             (attempts.len() != 1).then(|| RenderImage::new(Vec::new()))
         }
     }
 
     #[test]
-    fn retries_failures_and_caches_successes_by_tint_and_scale() {
+    fn retries_failures_and_caches_successes_by_tint_and_size() {
         static SOURCE: TestSource = TestSource(Mutex::new(Vec::new()));
         set_icon_source(&SOURCE);
         assert!(icon_image("fixture", rgb(0x123456), 1.).is_none());
@@ -99,13 +108,16 @@ mod tests {
         ] {
             assert!(icon_image("fixture", rgb(tint), scale).is_some());
         }
+        assert!(sized_icon_image("fixture", rgb(0x123456), 1.4, 20).is_some());
+        assert!(sized_icon_image("fixture", rgb(0x123456), 1.4, 20).is_some());
         assert_eq!(
             *SOURCE.0.lock().unwrap(),
             [
-                (0x123456, 14),
-                (0x123456, 14),
-                (0x123456, 28),
-                (0x654321, 14)
+                (0x123456, 14, 14),
+                (0x123456, 14, 14),
+                (0x123456, 14, 28),
+                (0x654321, 14, 14),
+                (0x123456, 20, 28)
             ]
         );
     }

@@ -386,6 +386,15 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - review follow-up: On integrated parent `07419fa2f675fe7a0f94c4a42f218dd0012361c3`, an inline Checks retry could loop against a stale cached Summary after a head change. The retry now waits for current Summary before requesting one first Checks page. Ordinary service failures still retry Checks alone. Ticket checks reject late responses and failed Summary leaves an explicit retry. The regression and inactive Checks and Conversation fixture evidence are in run `other-6b8fa245fc6f3f5f`, results `checks-recovery/evidence.md`. Toolbar overlap coverage verifies that a compatible in-flight Summary clears recovery before the first Checks page, while an older Summary keeps the scoped retry available without rereading Checks for the rejected head. Follow-up evidence is in `checks-recovery/overlap/evidence.md`. The reverse order is also covered. If Summary completes first and Checks reports the older head before any page has been accepted, an explicitly newer Summary ticket can confirm the cached head and authorize one first page. Evidence is in `checks-recovery/summary-first/evidence.md`.
 - remaining: Actual WebKit/Pierre rendering, rendered anchors and review sheet focus remain open. The reviewed hidden renderer layout error remains a baseline limitation. Native keyboard/menu, short-work-area geometry, accessibility, live VoiceOver, Intel and signed production verification remain open. Authoritative workflow names, counts and duration still require typed source data. Keep #331 separate.
 
+### Pull request viewer toolbar and file actions
+
+- owner: `ipavlidakis`
+- status: `blocked` on foreground verification and capture access.
+- base: `0ac415eac2e273ab3d4a13f01890d3e748f45b77`.
+- scope: Make the leading sidebar toggle, trailing toolbar icons and in-content file actions easier to see and use. AppKit supplies toolbar glass on macOS 26+ with the established solid fallback. Existing viewer controls own their actions and focus.
+- verification: Formatting, locked workspace check, strict Clippy for all targets and features, architecture checks, and four focused Rust tests passed. The arm64 AppKit fixture linked with a macOS 15 deployment target. Inactive light and dark Files fixtures exercised 1180 × 821 and 860 × 600, sidebar visibility, gear and Wrap, refresh, browser routing, and same-window navigation. The forced solid fixture omitted both glass groups. Native accessibility inspection confirmed file-action labels, viewed values and 32 pt targets. The renderer stopped after Refresh in both the matched baseline and candidate fixture.
+- follow-up: Run a key-window pass for pointer targets, traffic lights, title-bar drag, physical keyboard and VoiceOver, and capture matched light and dark PNGs. The inactive fixture cannot exercise native clicks, and Screen Recording preflight was false. Evidence is retained in AgentArtifacts run `other-ee8ccc98863e1cb9`, results `viewer-toolbar`.
+
 ## Verification
 
 Each structure issue proves "no change":

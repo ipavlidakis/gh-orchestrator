@@ -60,6 +60,29 @@ pub fn retire_file_document(id: u64, generation: u64) {
     unsafe { gh_viewer_retire_file_document(id, generation) };
 }
 
+pub fn supports_toolbar_glass(id: u64) -> bool {
+    unsafe extern "C" {
+        fn gh_viewer_supports_toolbar_glass(id: u64) -> bool;
+    }
+    unsafe { gh_viewer_supports_toolbar_glass(id) }
+}
+
+pub fn layout_toolbar_glass(id: u64, leading: bool, frame: Option<[f64; 4]>, variant: u8) {
+    unsafe extern "C" {
+        fn gh_viewer_layout_toolbar_glass(
+            id: u64,
+            leading: bool,
+            x: f64,
+            y: f64,
+            width: f64,
+            height: f64,
+            variant: u8,
+        );
+    }
+    let [x, y, width, height] = frame.unwrap_or_default();
+    unsafe { gh_viewer_layout_toolbar_glass(id, leading, x, y, width, height, variant) }
+}
+
 pub fn layout(
     window: &impl HasWindowHandle,
     id: u64,

@@ -1,37 +1,54 @@
 use super::*;
 use gh_design_system::{
     ButtonStyle, IconButtonKind, Segment, SegmentSelection, SegmentSize, StatusTone, Toolbar,
-    WindowChrome, button, icon_button, icon_button_with_kind, segmented_control, status_chip,
-    typography,
+    WindowChrome, button, segmented_control, status_chip, toolbar_icon_button, typography,
 };
 use gh_presentation::menu::{Menu, MenuEntry, MenuItem};
+use gpui::{Bounds, Pixels};
 use std::{cell::Cell, rc::Rc};
 
 impl Viewer {
     pub(super) fn toolbar(&self, p: Palette, compact: bool) -> impl IntoElement {
         let id = self.id;
+        let glass = !p.solid && (self.host.supports_toolbar_glass)(id);
+        let layout = self.host.layout_toolbar_glass;
+        if !glass || self.state.section == Section::Checks {
+            layout(id, true, None, 0);
+        }
+        if !glass {
+            layout(id, false, None, 0);
+        }
         let mut toolbar = Toolbar::row(p).when(compact, |row| row.gap_1());
         if self.state.section != Section::Checks {
-            toolbar = toolbar.child(toolbar_controls(div()).child(icon_button_with_kind(
-                "viewer-sidebar",
-                if self.show_sidebar {
-                    "Hide sidebar"
-                } else {
-                    "Show sidebar"
-                },
-                "sidebar.left",
-                IconButtonKind::Toggle(self.show_sidebar),
-                true,
-                p,
-                move |_, cx| {
-                    cx.defer(move |cx| {
-                        update(id, cx, |view| {
-                            view.show_sidebar = !view.show_sidebar;
-                            view.reveal_file |= view.shows_file_sidebar();
-                        })
-                    });
-                },
-            )));
+            toolbar = toolbar.child(
+                toolbar_controls(div().relative())
+                    .child(toolbar_icon_button(
+                        "viewer-sidebar",
+                        if self.show_sidebar {
+                            "Hide sidebar"
+                        } else {
+                            "Show sidebar"
+                        },
+                        "sidebar.left",
+                        IconButtonKind::Toggle(self.show_sidebar),
+                        glass,
+                        p,
+                        move |_, cx| {
+                            cx.defer(move |cx| {
+                                update(id, cx, |view| {
+                                    view.show_sidebar = !view.show_sidebar;
+                                    view.reveal_file |= view.shows_file_sidebar();
+                                })
+                            });
+                        },
+                    ))
+                    .when(glass, |group| {
+                        let shown = self.show_sidebar;
+                        group.child(glass_frame(move |bounds, _, _| {
+                            layout(id, true, Some(bounds), u8::from(shown));
+                        }))
+                    }),
+            );
         }
         let summary = self.state.summary.as_ref();
         let address = &self.state.link.address;
@@ -127,26 +144,37 @@ impl Viewer {
             },
         );
         let url = self.state.link.github_url(self.state.section);
-        let mut actions = toolbar_controls(gh_design_system::row().gap_1())
-            .child(icon_button(
+        let mut icons = gh_design_system::row()
+            .relative()
+            .gap_1()
+            .child(toolbar_icon_button(
                 "viewer-refresh",
                 "Refresh",
                 "arrow.clockwise",
-                true,
+                IconButtonKind::Push,
+                glass,
                 p,
                 move |_, cx| cx.defer(move |cx| update(id, cx, Self::refresh)),
             ))
-            .child(icon_button(
+            .child(toolbar_icon_button(
                 "viewer-browser",
-                "Open GitHub",
+                "Open in GitHub",
                 "arrow.up.right.square",
-                true,
+                IconButtonKind::Push,
+                glass,
                 p,
                 move |_, cx| open_browser(&url, cx),
             ));
-        if self.state.section == Section::Files {
-            actions = actions.child(self.diff_settings(p));
+        let files = self.state.section == Section::Files;
+        if files {
+            icons = icons.child(self.diff_settings(p, glass));
         }
+        if glass {
+            icons = icons.child(glass_frame(move |bounds, _, _| {
+                layout(id, false, Some(bounds), u8::from(files));
+            }));
+        }
+        let mut actions = toolbar_controls(gh_design_system::row().gap_1()).child(icons);
         if (self.state.writes.formal.revision.is_some()
             || (self.state.review_revision().is_some()
                 && self.state.review_allowed(crate::review::Event::Comment)))
@@ -167,7 +195,7 @@ impl Viewer {
             .child(div().flex().flex_1().justify_end().child(actions))
     }
 
-    fn diff_settings(&self, p: Palette) -> Div {
+    fn diff_settings(&self, p: Palette, glass: bool) -> Div {
         let id = self.id;
         let mut model = Menu {
             title: "Diff settings".into(),
@@ -208,12 +236,12 @@ impl Viewer {
         let layout = anchor.clone();
         div()
             .relative()
-            .child(icon_button_with_kind(
+            .child(toolbar_icon_button(
                 "viewer-diff-settings",
                 "Diff settings",
                 "gearshape",
                 IconButtonKind::Menu,
-                true,
+                glass,
                 p,
                 move |window, cx| {
                     if let Some(anchor) = anchor.get() {
@@ -258,6 +286,8 @@ impl Viewer {
                     |_, (), _, _| {},
                 )
                 .absolute()
+                .top_0()
+                .left_0()
                 .size_full(),
             )
     }
@@ -389,4 +419,14 @@ fn toolbar_controls(container: Div) -> Div {
         .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
             cx.stop_propagation();
         })
+}
+
+fn glass_frame(
+    layout: impl FnOnce(Bounds<Pixels>, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    canvas(layout, |_, (), _, _| {})
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
 }

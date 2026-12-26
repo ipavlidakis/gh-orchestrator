@@ -1,5 +1,8 @@
 use super::activation::{Availability, activate, surface, tooltip};
-use crate::{Palette, icon::icon_image};
+use crate::{
+    Palette,
+    icon::{icon_image, sized_icon_image},
+};
 use gpui::{App, ElementId, FontWeight, Role, SharedString, Window, div, prelude::*, px, rgb};
 
 /// The bezel and size of a text button.
@@ -88,10 +91,69 @@ pub fn icon_button_with_kind(
     p: Palette,
     action: impl Fn(&mut Window, &mut App) + Clone + 'static,
 ) -> impl IntoElement {
+    icon_button_surface(
+        id,
+        title,
+        symbol,
+        kind,
+        IconPresentation::Standard { enabled },
+        p,
+        action,
+    )
+}
+
+/// A window toolbar control with a larger symbol and target.
+pub fn toolbar_icon_button(
+    id: impl Into<ElementId>,
+    title: impl Into<SharedString>,
+    symbol: &'static str,
+    kind: IconButtonKind,
+    native_symbol: bool,
+    p: Palette,
+    action: impl Fn(&mut Window, &mut App) + Clone + 'static,
+) -> impl IntoElement {
+    icon_button_surface(
+        id,
+        title,
+        symbol,
+        kind,
+        IconPresentation::Toolbar { native_symbol },
+        p,
+        action,
+    )
+}
+
+enum IconPresentation {
+    Standard { enabled: bool },
+    Toolbar { native_symbol: bool },
+}
+
+fn icon_button_surface(
+    id: impl Into<ElementId>,
+    title: impl Into<SharedString>,
+    symbol: &'static str,
+    kind: IconButtonKind,
+    presentation: IconPresentation,
+    p: Palette,
+    action: impl Fn(&mut Window, &mut App) + Clone + 'static,
+) -> impl IntoElement {
+    let toolbar = matches!(presentation, IconPresentation::Toolbar { .. });
+    let enabled = !matches!(presentation, IconPresentation::Standard { enabled: false });
+    let native_symbol = matches!(
+        presentation,
+        IconPresentation::Toolbar {
+            native_symbol: true
+        }
+    );
     let id = id.into();
     let title = title.into();
     ScaledIcon(move |scale| {
-        let fill = p.foreground.opacity(0.);
+        let fill = if toolbar && matches!(kind, IconButtonKind::Toggle(true)) {
+            p.accent.opacity(0.16)
+        } else {
+            p.foreground.opacity(0.)
+        };
+        let target = px(if toolbar { 34. } else { 28. });
         let view = surface(p)
             .id(id)
             .role(match kind {
@@ -106,16 +168,29 @@ pub fn icon_button_with_kind(
                 },
                 |view, toggled| view.aria_toggled(toggled),
             )
+            .when_some(
+                match kind {
+                    IconButtonKind::Toggle(shown) if toolbar => Some(shown),
+                    _ => None,
+                },
+                |view, shown| view.aria_expanded(shown),
+            )
             .aria_label(title.clone())
-            .size(px(28.))
+            .size(target)
             .rounded(px(8.))
             .border_color(fill)
             .bg(fill);
-        let view = match icon_image(symbol, p.secondary, scale) {
-            Some(image) => view.child(image),
-            None => view
+        let image = if toolbar {
+            sized_icon_image(symbol, p.foreground, scale, 20)
+        } else {
+            icon_image(symbol, p.secondary, scale)
+        };
+        let view = match (native_symbol, image) {
+            (true, _) => view,
+            (_, Some(image)) => view.child(image),
+            (_, None) => view
                 .w_auto()
-                .min_w(px(28.))
+                .min_w(target)
                 .px_2()
                 .text_size(px(11.))
                 .child(title.clone()),
