@@ -129,7 +129,7 @@ impl State {
         self.active.remove(&read.resource);
         let first = read.after.is_none();
         let result = result
-            .map_err(|error| error_text(&error))
+            .map_err(|error| error_text(&read.resource, &error))
             .and_then(|value| self.accept(&read, first, value).map_err(str::to_owned));
         if let (Resource::Summary, ChecksRecovery::AwaitingSummary(mismatch), Err(error)) =
             (&read.resource, &self.checks_recovery, &result)
@@ -164,7 +164,6 @@ impl State {
                     }
                     Resource::Patch => {
                         self.patch_transfer = None;
-                        self.patch_finished = true;
                     }
                     Resource::Summary => {}
                 }
@@ -443,7 +442,7 @@ fn decode<T: DeserializeOwned>(value: Value) -> Result<T, &'static str> {
     serde_json::from_value(value).map_err(|_| "The pull request response could not be read.")
 }
 
-fn error_text(error: &BackendFailure) -> String {
+fn error_text(resource: &Resource, error: &BackendFailure) -> String {
     match error {
         BackendFailure::AuthenticationRequired => {
             "Sign in to GitHub to load the pull request.".into()
@@ -455,7 +454,15 @@ fn error_text(error: &BackendFailure) -> String {
         BackendFailure::RateLimited { .. } => {
             "GitHub rate limited this request. Try refreshing later.".into()
         }
+        BackendFailure::Request { message, .. } if *resource == Resource::Patch => {
+            format!("The diff could not be loaded. {message}")
+        }
         BackendFailure::Request { message, .. } => message.clone(),
+        _ if *resource == Resource::Patch => "The diff could not be loaded.".into(),
+        _ if *resource == Resource::FileThreads => {
+            "File review threads could not be loaded.".into()
+        }
+        _ if *resource == Resource::Files => "The changed files could not be loaded.".into(),
         _ => "The pull request read did not finish. Refresh to try again.".into(),
     }
 }

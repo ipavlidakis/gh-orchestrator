@@ -309,6 +309,10 @@ fn unsuccessful_acknowledgement_preserves_uncertainty_without_an_automatic_read_
         Ok(response(200, &ack("PR_fixture", None, BODY, Some(HTML)))),
         Ok(response(200, &ack("PR_fixture", Some(TITLE), BODY, None))),
         Ok(response(200, &partial)),
+        Ok(response(
+            200,
+            r#"{"data":null,"errors":[{"message":"Fixture denied","extensions":{"code":"FORBIDDEN"},"path":["updatePullRequest"]}]}"#,
+        )),
     ]
     .into_iter()
     .enumerate()
@@ -332,8 +336,8 @@ fn unsuccessful_acknowledgement_preserves_uncertainty_without_an_automatic_read_
         finish(&mut f, sent, Ok(response(200, &denied)), VIEWER),
         TextOutcome::Rejected(FileViewedRejection::GraphQlRejected)
     );
-    assert_eq!(f.posts.len(), 7);
-    assert_eq!(f.wire.0.borrow().len(), 7);
+    assert_eq!(f.posts.len(), 8);
+    assert_eq!(f.wire.0.borrow().len(), 8);
 }
 
 #[test]

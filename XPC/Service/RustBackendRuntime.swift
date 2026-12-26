@@ -1045,7 +1045,14 @@ final class RustBackendRuntime {
                 guard event.value < reasons.count else { return .failed(.invalidMessage) }
                 return .failed(.viewer(.reviewRejected(reasons[Int(event.value)])))
             case GH_BRIDGE_VIEWER_REVISION_CHANGED: return .failed(.viewer(.diffRevisionChanged))
-            case GH_BRIDGE_VIEWER_GRAPHQL_REJECTED: return .failed(.viewer(.gitHub(.graphQLRejected)))
+            case GH_BRIDGE_VIEWER_GRAPHQL_REJECTED:
+                // Zero is the generic rejection. Viewed uses 1–3 for its preflight and 4–6 for its POST.
+                guard (1...6).contains(event.value) else { return .failed(.viewer(.gitHub(.graphQLRejected))) }
+                let reasons: [BackendXPCViewerFailure.FileViewedReason] = [.accessDenied, .targetUnavailable, .rejected]
+                return .failed(.viewer(.fileViewedGraphQL(
+                    stage: event.value <= 3 ? .preflight : .mutation,
+                    reason: reasons[Int((event.value - 1) % 3)]
+                )))
             case GH_BRIDGE_VIEWER_HTTP_STATUS: return .failed(.viewer(.gitHub(.httpStatus(Int(clamping: event.value)))))
             case GH_BRIDGE_VIEWER_TRANSPORT: return .failed(.viewer(.gitHub(.transportUnavailable)))
             case GH_BRIDGE_INVALID_RESPONSE: return .failed(.viewer(.gitHub(.invalidResponse)))

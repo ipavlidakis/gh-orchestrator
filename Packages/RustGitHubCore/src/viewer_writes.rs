@@ -138,8 +138,16 @@ pub enum FileViewedPreflightError {
     TargetChanged,
     UnexpectedCompletion,
     Read(ReadError),
-    GraphQlRejected,
+    GraphQlRejected(FileViewedGraphQlFailure),
     InvalidResponse,
+}
+
+/// Allowlisted classification of a GraphQL error, without GitHub's message.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FileViewedGraphQlFailure {
+    AccessDenied,
+    TargetUnavailable,
+    Rejected,
 }
 
 /// The preflight subscriber and any matching reads it replaced. Route those
@@ -180,6 +188,7 @@ pub enum ViewerWriteRejection {
     HttpStatus(u16),
     RateLimited(RateLimit),
     GraphQlRejected,
+    FileViewedGraphQl(FileViewedGraphQlFailure),
 }
 
 pub type FileViewedRejection = ViewerWriteRejection;
@@ -366,7 +375,7 @@ impl FileViewedSubmission {
         if self.0.check(context, reads).is_err() {
             return uncertain;
         }
-        let envelope = match mutation_envelope(response) {
+        let envelope = match file_viewed_envelope(response) {
             Ok(data) => data,
             Err(MutationFailure::Rejected(error)) => {
                 return FileViewedOutcome::Rejected(error);
@@ -424,7 +433,7 @@ fn subscribe_write_revision(
 enum DiffPreflightFailure {
     UnexpectedCompletion,
     Read(ReadError),
-    GraphQlRejected,
+    GraphQlRejected(FileViewedGraphQlFailure),
     InvalidResponse,
     TargetChanged,
 }
@@ -434,7 +443,7 @@ impl From<DiffPreflightFailure> for FileViewedPreflightError {
         match error {
             DiffPreflightFailure::UnexpectedCompletion => Self::UnexpectedCompletion,
             DiffPreflightFailure::Read(error) => Self::Read(error),
-            DiffPreflightFailure::GraphQlRejected => Self::GraphQlRejected,
+            DiffPreflightFailure::GraphQlRejected(reason) => Self::GraphQlRejected(reason),
             DiffPreflightFailure::InvalidResponse => Self::InvalidResponse,
             DiffPreflightFailure::TargetChanged => Self::TargetChanged,
         }
@@ -453,9 +462,14 @@ fn complete_write_revision(
     let bytes = completion.result.map_err(DiffPreflightFailure::Read)?;
     let envelope =
         json::parse(&bytes, RESPONSE_LIMIT).map_err(|_| DiffPreflightFailure::InvalidResponse)?;
-    match graph_ql_errors(&envelope) {
+    match graph_ql_errors(&envelope, true) {
         Some(Errors::None) => {}
-        Some(_) => return Err(DiffPreflightFailure::GraphQlRejected),
+        Some(Errors::Rejected(reason)) => return Err(DiffPreflightFailure::GraphQlRejected(reason)),
+        Some(Errors::Ambiguous) => {
+            let reason =
+                common_viewed_graph_ql_reason(&envelope).unwrap_or(FileViewedGraphQlFailure::Rejected);
+            return Err(DiffPreflightFailure::GraphQlRejected(reason));
+        }
         None => return Err(DiffPreflightFailure::InvalidResponse),
     }
     let data = envelope
@@ -529,16 +543,46 @@ enum MutationFailure {
 fn mutation_envelope(
     response: Result<Response, TransportFailure>,
 ) -> Result<Value, MutationFailure> {
+    let (envelope, errors) = mutation_response(response, false)?;
+    match errors {
+        Errors::None => Ok(envelope),
+        Errors::Rejected(_) => Err(MutationFailure::Rejected(
+            ViewerWriteRejection::GraphQlRejected,
+        )),
+        Errors::Ambiguous => Err(MutationFailure::Uncertain),
+    }
+}
+
+fn file_viewed_envelope(
+    response: Result<Response, TransportFailure>,
+) -> Result<Value, MutationFailure> {
+    let (envelope, errors) = mutation_response(response, true)?;
+    match errors {
+        Errors::None => Ok(envelope),
+        Errors::Rejected(reason)
+            if envelope.get("data").is_none_or(|data| {
+                data.is_null()
+                    || data.as_object().is_some_and(|object| object.is_empty())
+                    || data.get("action").is_some_and(Value::is_null)
+            }) =>
+        {
+            Err(MutationFailure::Rejected(
+                ViewerWriteRejection::FileViewedGraphQl(reason),
+            ))
+        }
+        _ => Err(MutationFailure::Uncertain),
+    }
+}
+
+fn mutation_response(
+    response: Result<Response, TransportFailure>,
+    allow_extension_codes: bool,
+) -> Result<(Value, Errors), MutationFailure> {
     let response = write_response(response)?;
     let envelope =
         json::parse(&response.body, RESPONSE_LIMIT).map_err(|_| MutationFailure::Uncertain)?;
-    match graph_ql_errors(&envelope) {
-        Some(Errors::None) => Ok(envelope),
-        Some(Errors::Rejected) => Err(MutationFailure::Rejected(
-            ViewerWriteRejection::GraphQlRejected,
-        )),
-        _ => Err(MutationFailure::Uncertain),
-    }
+    let errors = graph_ql_errors(&envelope, allow_extension_codes).ok_or(MutationFailure::Uncertain)?;
+    Ok((envelope, errors))
 }
 
 fn write_response(
@@ -592,17 +636,17 @@ fn revision_matches(revision: Option<&Value>, expected: &DiffRevision) -> Option
 
 enum Errors {
     None,
-    Rejected,
+    Rejected(FileViewedGraphQlFailure),
     Ambiguous,
 }
 
-fn graph_ql_errors(envelope: &Value) -> Option<Errors> {
+fn graph_ql_errors(envelope: &Value, allow_extension_codes: bool) -> Option<Errors> {
     envelope.as_object()?;
     let errors = match envelope.get("errors") {
         None | Some(Value::Null) => return Some(Errors::None),
         Some(errors) => errors.as_array()?,
     };
-    let mut result = Errors::None;
+    let mut common = None;
     for error in errors {
         if error.get("message")?.as_str()?.trim().is_empty() {
             continue;
@@ -611,20 +655,42 @@ fn graph_ql_errors(envelope: &Value) -> Option<Errors> {
             None | Some(Value::Null) => true,
             Some(path) => path.as_array().is_some_and(|path| path.len() <= 1),
         };
-        let definite = matches!(
-            error.get("type").and_then(Value::as_str),
-            Some(
-                "FORBIDDEN"
-                    | "UNAUTHORIZED"
-                    | "INSUFFICIENT_SCOPES"
-                    | "NOT_FOUND"
-                    | "UNPROCESSABLE"
-            )
-        );
-        if !top_level || !definite {
+        if !top_level {
             return Some(Errors::Ambiguous);
         }
-        result = Errors::Rejected;
+        let Some(reason) = graph_ql_reason(error, allow_extension_codes) else {
+            return Some(Errors::Ambiguous);
+        };
+        common = Some(match common {
+            Some(previous) if previous != reason => FileViewedGraphQlFailure::Rejected,
+            _ => reason,
+        });
     }
-    Some(result)
+    Some(common.map_or(Errors::None, Errors::Rejected))
+}
+
+fn graph_ql_reason(error: &Value, allow_extension_codes: bool) -> Option<FileViewedGraphQlFailure> {
+    let code = error.get("type").and_then(Value::as_str).or_else(|| {
+        if allow_extension_codes {
+            error.get("extensions")?.get("code")?.as_str()
+        } else {
+            None
+        }
+    })?;
+    match code {
+        "FORBIDDEN" | "UNAUTHORIZED" | "INSUFFICIENT_SCOPES" => {
+            Some(FileViewedGraphQlFailure::AccessDenied)
+        }
+        "NOT_FOUND" => Some(FileViewedGraphQlFailure::TargetUnavailable),
+        "UNPROCESSABLE" => Some(FileViewedGraphQlFailure::Rejected),
+        _ => None,
+    }
+}
+
+fn common_viewed_graph_ql_reason(envelope: &Value) -> Option<FileViewedGraphQlFailure> {
+    let mut errors = envelope.get("errors")?.as_array()?.iter();
+    let reason = graph_ql_reason(errors.next()?, true)?;
+    errors
+        .all(|error| graph_ql_reason(error, true) == Some(reason))
+        .then_some(reason)
 }

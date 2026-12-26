@@ -14,7 +14,7 @@ use gh_rust_github_core::{
         ViewerError, ViewerReads,
     },
     viewer_writes::{
-        FileViewedAdmission, FileViewedCommand, FileViewedOutcome, FileViewedPost,
+        FileViewedAdmission, FileViewedCommand, FileViewedGraphQlFailure, FileViewedOutcome, FileViewedPost,
         FileViewedPreflight, FileViewedPreflightError, FileViewedRejection, FileViewedScope,
         FileViewedSubmission, FileViewedWrites,
     },
@@ -161,7 +161,14 @@ fn changed_node_base_head_or_path_and_denied_preflight_send_no_post() {
     let held = f.last_reply(200, &partial);
     assert_eq!(
         f.submit(preflight, held, VIEWER).err(),
-        Some(FileViewedPreflightError::GraphQlRejected)
+        Some(FileViewedPreflightError::GraphQlRejected(FileViewedGraphQlFailure::AccessDenied))
+    );
+    let preflight = f.begin(command(COMMAND + 8, true)).preflight.unwrap();
+    let missing = r#"{"data":{"repository":null},"errors":[{"message":"Fixture target missing","extensions":{"code":"NOT_FOUND"},"path":["repository"]}]}"#;
+    let held = f.last_reply(200, missing);
+    assert_eq!(
+        f.submit(preflight, held, VIEWER).err(),
+        Some(FileViewedPreflightError::GraphQlRejected(FileViewedGraphQlFailure::TargetUnavailable))
     );
     assert!(f.posts.is_empty());
 }
@@ -229,12 +236,12 @@ fn mutation_preserves_definite_denials_and_marks_ambiguous_evidence_uncertain() 
         );
         assert_eq!(f.write(id, response(status, body)), expected);
     }
-    for (index, kind) in [
-        "FORBIDDEN",
-        "UNAUTHORIZED",
-        "INSUFFICIENT_SCOPES",
-        "NOT_FOUND",
-        "UNPROCESSABLE",
+    for (index, (kind, reason)) in [
+        ("FORBIDDEN", FileViewedGraphQlFailure::AccessDenied),
+        ("UNAUTHORIZED", FileViewedGraphQlFailure::AccessDenied),
+        ("INSUFFICIENT_SCOPES", FileViewedGraphQlFailure::AccessDenied),
+        ("NOT_FOUND", FileViewedGraphQlFailure::TargetUnavailable),
+        ("UNPROCESSABLE", FileViewedGraphQlFailure::Rejected),
     ]
     .into_iter()
     .enumerate()
@@ -242,7 +249,7 @@ fn mutation_preserves_definite_denials_and_marks_ambiguous_evidence_uncertain() 
         let denial = envelope_error(r#"{"data":{"action":null}}"#, kind, r#"["action"]"#);
         assert_eq!(
             f.write(COMMAND + 20 + index as u128, response(200, &denial)),
-            FileViewedOutcome::Rejected(FileViewedRejection::GraphQlRejected)
+            FileViewedOutcome::Rejected(FileViewedRejection::FileViewedGraphQl(reason))
         );
     }
     let limit = RateLimit {

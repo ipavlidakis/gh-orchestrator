@@ -46,10 +46,21 @@ impl State {
         self.files_version += 1;
     }
 
+    pub fn retry_patch(&mut self) {
+        if self.errors.contains_key(&Resource::Patch) {
+            self.load_patch(true);
+        }
+    }
+
     pub(super) fn load_selected_patch(&mut self) {
+        self.load_patch(false);
+    }
+
+    fn load_patch(&mut self, retry: bool) {
         if self.section != Section::Files
             || self.patch_finished
             || self.files.refresh.is_some()
+            || (!retry && self.errors.contains_key(&Resource::Patch))
             || self.loading(&Resource::Patch)
         {
             return;
@@ -72,7 +83,7 @@ impl State {
                     .any(|patch| patch.filename == selected.path)
         });
         let refresh = self.patch_pages < self.patch_refresh_pages;
-        if has_selected_patch && !refresh {
+        if has_selected_patch && !refresh && !retry {
             return;
         }
         let number = self.patch_pages + 1;

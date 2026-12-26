@@ -347,11 +347,21 @@ impl Viewer {
         }
         for resource in resources {
             if let Some(error) = self.state.errors.get(resource) {
-                statuses.push(gh_design_system::label(
-                    error.clone(),
-                    typography::METADATA,
-                    p.danger,
-                ));
+                let message =
+                    gh_design_system::label(error.clone(), typography::METADATA, p.danger);
+                if *resource == Resource::Patch {
+                    let id = self.id;
+                    statuses.push(gh_design_system::row().gap_2().child(message).child(
+                        gh_design_system::control(
+                            "viewer-retry-patch",
+                            "Retry diff",
+                            p,
+                            move |cx| update(id, cx, |view| view.state.retry_patch()),
+                        ),
+                    ));
+                } else {
+                    statuses.push(message);
+                }
             } else if self.state.loading(resource) {
                 let text = match resource {
                     Resource::Summary => "Loading pull request…",

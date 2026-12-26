@@ -192,6 +192,49 @@ fn failed_refresh_keeps_the_complete_loaded_prefix_and_ignores_superseded_reads(
 }
 
 #[test]
+fn failed_patch_stops_until_retried() {
+    let mut state = open("/files");
+    next_batch(&mut state);
+    let old_patch = find(&mut state, &Resource::Patch);
+    state.complete(old_patch.clone(), Err(BackendFailure::Unavailable));
+    let files_count = state.files.rows.len();
+    assert_eq!(
+        state.errors[&Resource::Patch],
+        "The diff could not be loaded."
+    );
+    state.load_selected_patch();
+    assert!(state.drain().is_empty());
+
+    state.retry_patch();
+    let retry = find(&mut state, &Resource::Patch);
+    assert_eq!(retry.offset, 0);
+    assert_ne!(retry.ticket, old_patch.ticket);
+    assert_ne!(
+        retry.patch.as_ref().unwrap().id,
+        old_patch.patch.as_ref().unwrap().id
+    );
+    state.complete(old_patch.clone(), Ok(response(&old_patch)));
+    assert!(state.loading(&Resource::Patch));
+    state.complete(retry.clone(), Ok(response(&retry)));
+    assert_eq!(state.files.rows.len(), files_count);
+    assert!(!state.patches.is_empty());
+    assert!(!state.errors.contains_key(&Resource::Patch));
+}
+
+#[test]
+fn refreshing_files_can_retry_a_failed_patch() {
+    let mut state = open("/files");
+    next_batch(&mut state);
+    let patch = find(&mut state, &Resource::Patch);
+    state.complete(patch, Err(BackendFailure::Unavailable));
+
+    state.refresh();
+    assert!(!state.errors.contains_key(&Resource::Patch));
+    next_batch(&mut state);
+    assert!(state.loading(&Resource::Patch));
+}
+
+#[test]
 fn changed_base_retires_patch_coordinates_and_rejects_late_chunk() {
     let mut state = open("/files");
     next_batch(&mut state);

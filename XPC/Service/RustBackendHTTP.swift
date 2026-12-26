@@ -38,10 +38,27 @@ final class RustBackendHTTP: NSObject, URLSessionDataDelegate, @unchecked Sendab
             let rateLimit = status == nil ? nil : Self.rateLimit(response.headers)
             return GitHubRequestRecord(
                 timestamp: Date(), method: method, endpoint: endpoint, statusCode: status,
-                rateLimit: rateLimit, errorMessage: status == nil ? "GitHub transport failed." : nil,
+                rateLimit: rateLimit, errorMessage: error(response, status: status),
                 isAuthenticated: true, operation: operation, transportDuration: start.duration(to: .now),
                 decodedResponseBytes: status == nil ? nil : response.body.count
             )
+        }
+
+        private func error(_ response: Response, status: Int?) -> String? {
+            if response.code == GH_BRIDGE_HTTP_OVERFLOW { return "GitHub response exceeded the size limit." }
+            guard let status else { return "GitHub transport failed." }
+            guard (200...299).contains(status), endpoint.hasSuffix("/graphql") || operation == "PRFileViewed" else {
+                return nil
+            }
+            // The HTTP collector has already bounded the body. Keep only the envelope outcome.
+            guard let envelope = (try? JSONSerialization.jsonObject(with: response.body)) as? [String: Any] else {
+                return "GitHub returned an invalid GraphQL response."
+            }
+            switch envelope["errors"] {
+            case nil, is NSNull: return nil
+            case let errors as [Any]: return errors.isEmpty ? nil : "GitHub GraphQL request failed."
+            default: return "GitHub returned an invalid GraphQL response."
+            }
         }
 
         private static func rateLimit(_ headers: Data) -> GitHubRateLimitStatus? {

@@ -16,8 +16,8 @@ use gh_rust_github_core::viewer_writes::{
     CommentEditDispatch, CommentEditFailure, CommentEditNext, CommentEditOutcome,
     CommentEditPreflight, CommentEditReadback, CommentEditSubmission, ConversationAction,
     ConversationCommand, ConversationFailure, ConversationOutcome, ConversationSubmission,
-    ConversationUpdate, DeleteCommentPreflight, DiffCommentLocation, FileViewedOutcome,
-    FileViewedPreflight, FileViewedPreflightError, FileViewedSubmission, LifecycleDispatch,
+    ConversationUpdate, DeleteCommentPreflight, DiffCommentLocation, FileViewedGraphQlFailure,
+    FileViewedOutcome, FileViewedPreflight, FileViewedPreflightError, FileViewedSubmission, LifecycleDispatch,
     LifecycleFailure, LifecycleNext, LifecycleOutcome, LifecyclePreflight, LifecycleReadback,
     LifecycleSubmission, MergeDispatch, MergeFailure, MergeNext, MergeOutcome, MergePreflight,
     MergeReadback, MergeSubmission, ReviewersDispatch, ReviewersFailure, ReviewersOutcome,
@@ -150,6 +150,16 @@ enum Failed {
     Read(ViewerReadError),
     Rejected(ViewerWriteRejection),
     ReviewRejected(u64),
+    FileViewedPreflightGraphQl(FileViewedGraphQlFailure),
+}
+
+// Values paired with GH_BRIDGE_VIEWER_GRAPHQL_REJECTED in the Swift runtime.
+fn viewed_graph_ql_reason(reason: FileViewedGraphQlFailure) -> u64 {
+    match reason {
+        FileViewedGraphQlFailure::AccessDenied => 1,
+        FileViewedGraphQlFailure::TargetUnavailable => 2,
+        FileViewedGraphQlFailure::Rejected => 3,
+    }
 }
 
 impl From<ViewerWriteAdmissionError> for Failed {
@@ -172,7 +182,9 @@ impl From<FileViewedPreflightError> for Failed {
                 Self::Read(ViewerError::DiffRevisionChanged.into())
             }
             FileViewedPreflightError::Read(error) => Self::Read(ViewerReadError::Read(error)),
-            FileViewedPreflightError::GraphQlRejected => Self::Code(15),
+            FileViewedPreflightError::GraphQlRejected(reason) => {
+                Self::FileViewedPreflightGraphQl(reason)
+            }
             _ => Self::Code(8),
         }
     }
@@ -1195,9 +1207,19 @@ impl Bridge {
             Failed::ReviewRejected(reason) => {
                 return self.emit_terminal(owner.scope, owner.token, 49, reason, Arc::from([]));
             }
+            Failed::FileViewedPreflightGraphQl(reason) => {
+                return self.emit_terminal(
+                    owner.scope, owner.token, 15, viewed_graph_ql_reason(reason), Arc::from([]),
+                );
+            }
             Failed::Read(error) => error,
             Failed::Rejected(ViewerWriteRejection::GraphQlRejected) => {
                 return self.viewer_write_code(owner, 15);
+            }
+            Failed::Rejected(ViewerWriteRejection::FileViewedGraphQl(reason)) => {
+                return self.emit_terminal(
+                    owner.scope, owner.token, 15, 3 + viewed_graph_ql_reason(reason), Arc::from([]),
+                );
             }
             Failed::Rejected(ViewerWriteRejection::HttpStatus(status)) => {
                 ViewerReadError::Read(ReadError::HttpStatus(status))

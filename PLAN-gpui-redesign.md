@@ -483,6 +483,14 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - scope: Preserve confirmed Viewed changes during a same-revision catalog refresh and show failed changes in Files changed.
 - verification: The signed arm64 native loopback verified that mark collapses the diff and adds the sidebar eye and count, and unmark reverses all three. It also verified the error banner and read-only retry when GitHub's response could not confirm the write. Captures and network traces are in AgentArtifacts run `other-980f9fe666a5cf3b`, under `pr093/verified-partial-1798323007324827000`. A reducer regression verified that stale pages from an overlapping catalog refresh preserve the confirmed change. The native run did not reproduce that overlap. The focused core tests, UI compile check, formatting and architecture checks passed. Live GitHub and VoiceOver were outside the fixture run.
 
+### Viewer reliability and support diagnostics
+
+- owner: `Codex`
+- status: `done`
+- scope: Diagnose Viewed preflight and mutation failures, prevent Conversation rows from overlapping, make failed Files changed reads recoverable in context, and let users share a redacted diagnostic report.
+- verification: The signed arm64 loopback exercised HTTP 200 GraphQL Viewed denial and rejection, confirmed Viewed collapse and sidebar state, 63-file diff retry after HTTP 503, and Conversation layout on initial display and resize. A separate native WebKit fixture reproduced the original overlap and verified row replacement. The support fixture opened and cancelled the native panel, wrote a redacted file using a simulated Save acceptance, and verified the issue composer URL with browser launch intercepted. The Rust workspace, GitHub core and bridge tests, frontend Clippy, architecture and signed Xcode build passed.
+- follow-up: Live company failures, manual save acceptance, and VoiceOver remain unverified. The Developer ID fixture runs outside the App Sandbox.
+
 ## Verification
 
 Each structure issue proves "no change":

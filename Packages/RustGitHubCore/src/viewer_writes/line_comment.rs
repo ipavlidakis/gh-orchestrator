@@ -175,7 +175,7 @@ impl From<DiffPreflightFailure> for LineCommentFailure {
         match error {
             DiffPreflightFailure::UnexpectedCompletion => Self::UnexpectedCompletion,
             DiffPreflightFailure::Read(error) => Self::Read(error),
-            DiffPreflightFailure::GraphQlRejected => Self::GraphQlRejected,
+            DiffPreflightFailure::GraphQlRejected(_) => Self::GraphQlRejected,
             DiffPreflightFailure::InvalidResponse => Self::InvalidResponse,
             DiffPreflightFailure::TargetChanged => Self::TargetChanged,
         }

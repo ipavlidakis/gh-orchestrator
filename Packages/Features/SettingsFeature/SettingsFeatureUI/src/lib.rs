@@ -180,6 +180,9 @@ pub fn diagnostics(
     history: &[Diagnostic],
     p: Palette,
     apply: impl Fn(SettingsChange, &mut App) + Clone + 'static,
+    export: impl Fn(&mut App) + Clone + 'static,
+    report: impl Fn(&mut App) + Clone + 'static,
+    export_failed: bool,
 ) -> Div {
     let limits = settings.query_limits;
     let limit_values = [
@@ -251,6 +254,25 @@ pub fn diagnostics(
                 )
             }),
             None,
+            p,
+        ))
+        .child(form_group(
+            "Support",
+            [
+                form_row(
+                    "Diagnostics report",
+                    Some("Save a text file with recent request outcomes. Review it before attaching it on GitHub.".into()),
+                    control("export-diagnostics", "Save Diagnostics…", p, export),
+                    p,
+                ),
+                form_row(
+                    "Report a bug",
+                    Some("Open a new issue draft on GitHub and attach the report if you choose.".into()),
+                    control("report-bug", "Open GitHub…", p, report),
+                    p,
+                ),
+            ],
+            export_failed.then_some("Could not save diagnostics. Choose a writable location and try again.".into()),
             p,
         ))
         .child(

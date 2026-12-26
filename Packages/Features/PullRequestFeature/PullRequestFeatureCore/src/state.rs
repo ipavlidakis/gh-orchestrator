@@ -396,6 +396,7 @@ impl State {
                 self.patch_finished = false;
                 self.patch_transfer = None;
                 self.active.remove(&Resource::Patch);
+                self.errors.remove(&Resource::Patch);
                 self.restart(Resource::Files);
             }
         }

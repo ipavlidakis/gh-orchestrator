@@ -1,3 +1,6 @@
+mod read_failure;
+pub(crate) use read_failure::read_failure;
+
 use gh_models::dashboard::PullRequestAddress;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -317,6 +320,7 @@ pub fn write_failure(value: Option<&Value>, id: Uuid) -> WriteFailure {
         };
     }
     let viewer = backend.pointer("/viewer/_0").unwrap_or(&Value::Null);
+    let github = viewer.pointer("/gitHub/_0").unwrap_or(&Value::Null);
     let (message, stale_diff) = if viewer.get("diffRevisionChanged").is_some()
         || viewer.pointer("/reviewRejected/_0/staleRevision").is_some()
     {
@@ -324,9 +328,32 @@ pub fn write_failure(value: Option<&Value>, id: Uuid) -> WriteFailure {
             "The base or head commit changed on GitHub. Review the current diff.",
             true,
         )
-    } else if backend.get("signedOut").is_some() {
+    } else if let Some(graphql) = viewer.get("fileViewedGraphQL") {
+        let message = match (graphql["stage"].as_str(), graphql["reason"].as_str()) {
+            (_, Some("accessDenied")) => {
+                "GitHub denied access while changing Viewed. Check your GitHub session and repository permissions."
+            }
+            (_, Some("targetUnavailable")) => {
+                "GitHub could not find this pull request or file. Check your repository access and refresh the pull request."
+            }
+            (Some("preflight"), _) => {
+                "GitHub could not verify the current diff. Refresh the pull request before changing Viewed."
+            }
+            (Some("mutation"), _) => {
+                "GitHub rejected the Viewed change. Refresh the pull request and try again."
+            }
+            _ => return WriteFailure::Uncertain,
+        };
+        (message, false)
+    } else if backend.get("signedOut").is_some()
+        || github.get("missingSession").is_some()
+        || github.pointer("/httpStatus/_0").and_then(Value::as_u64) == Some(401)
+    {
         ("Sign in to GitHub and reopen this pull request.", false)
-    } else if backend.get("denied").is_some() || viewer.get("actionRejected").is_some() {
+    } else if backend.get("denied").is_some()
+        || viewer.get("actionRejected").is_some()
+        || github.pointer("/httpStatus/_0").and_then(Value::as_u64) == Some(403)
+    {
         (
             "GitHub denied this change. Check your permissions and refresh the pull request.",
             false,
@@ -339,8 +366,22 @@ pub fn write_failure(value: Option<&Value>, id: Uuid) -> WriteFailure {
             "This pull request changed. Refresh it before trying again.",
             false,
         )
-    } else if backend.get("throttled").is_some() || viewer.pointer("/gitHub/_0/throttled").is_some()
-    {
+    } else if github.pointer("/httpStatus/_0").and_then(Value::as_u64) == Some(404) {
+        (
+            "GitHub could not find this pull request or file. Check your repository access and refresh the pull request.",
+            false,
+        )
+    } else if github.get("transportUnavailable").is_some() {
+        (
+            "Could not reach GitHub. Check your connection and try again.",
+            false,
+        )
+    } else if github.get("invalidResponse").is_some() {
+        (
+            "GitHub returned an unreadable response. Refresh the pull request and try again.",
+            false,
+        )
+    } else if backend.get("throttled").is_some() || github.get("throttled").is_some() {
         (
             "GitHub is limiting requests. Wait before trying again.",
             false,
@@ -366,6 +407,44 @@ pub fn write_failure(value: Option<&Value>, id: Uuid) -> WriteFailure {
 #[cfg(test)]
 mod viewer_write_tests {
     use super::*;
+
+    #[test]
+    fn viewed_failures_distinguish_http_and_graphql_outcomes() {
+        let id = Uuid::new_v4();
+        for (viewer, expected) in [
+            (
+                json!({"gitHub":{"_0":{"httpStatus":{"_0":401}}}}),
+                "Sign in",
+            ),
+            (json!({"gitHub":{"_0":{"httpStatus":{"_0":403}}}}), "denied"),
+            (
+                json!({"gitHub":{"_0":{"transportUnavailable":{}}}}),
+                "connection",
+            ),
+            (
+                json!({"fileViewedGraphQL":{"stage":"preflight","reason":"accessDenied"}}),
+                "permissions",
+            ),
+            (
+                json!({"fileViewedGraphQL":{"stage":"preflight","reason":"rejected"}}),
+                "verify the current diff",
+            ),
+            (
+                json!({"fileViewedGraphQL":{"stage":"mutation","reason":"targetUnavailable"}}),
+                "could not find",
+            ),
+            (
+                json!({"fileViewedGraphQL":{"stage":"mutation","reason":"rejected"}}),
+                "rejected the Viewed change",
+            ),
+        ] {
+            let failure = json!({"backend":{"_0":{"viewer":{"_0":viewer}}}});
+            assert!(matches!(
+                write_failure(Some(&failure), id),
+                WriteFailure::Rejected { message, stale_diff: false } if message.contains(expected)
+            ));
+        }
+    }
 
     #[test]
     fn typed_uncertainty_is_fenced_to_the_original_command() {
