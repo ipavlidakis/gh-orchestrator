@@ -130,27 +130,46 @@ impl Render for Tooltip {
 
 /// GPUI's Div has no disabled-state setter. Keep its existing focus and
 /// action registration and add AccessKit's actual disabled flag at the node.
-pub(super) struct Availability(pub Stateful<Div>, pub bool);
+pub(super) struct Availability {
+    control: Stateful<Div>,
+    enabled: bool,
+    native_outline: Option<Box<dyn Fn(Rgba)>>,
+}
+
+impl Availability {
+    pub fn new(control: Stateful<Div>, enabled: bool) -> Self {
+        Self {
+            control,
+            enabled,
+            native_outline: None,
+        }
+    }
+
+    pub fn with_native_outline(mut self, outline: Box<dyn Fn(Rgba)>) -> Self {
+        self.native_outline = Some(outline);
+        self
+    }
+}
 
 impl Element for Availability {
     type RequestLayoutState = <Stateful<Div> as Element>::RequestLayoutState;
     type PrepaintState = <Stateful<Div> as Element>::PrepaintState;
 
     fn id(&self) -> Option<ElementId> {
-        Element::id(&self.0)
+        Element::id(&self.control)
     }
 
     fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
-        self.0.source_location()
+        self.control.source_location()
     }
 
     fn a11y_role(&self) -> Option<accesskit::Role> {
-        self.0.a11y_role()
+        self.control.a11y_role()
     }
 
     fn write_a11y_info(&self, node: &mut accesskit::Node) {
-        self.0.write_a11y_info(node);
-        if !self.1 {
+        self.control.write_a11y_info(node);
+        if !self.enabled {
             node.set_disabled();
         }
     }
@@ -162,7 +181,7 @@ impl Element for Availability {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
-        self.0.request_layout(id, inspector, window, cx)
+        self.control.request_layout(id, inspector, window, cx)
     }
 
     fn prepaint(
@@ -174,7 +193,8 @@ impl Element for Availability {
         window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
-        self.0.prepaint(id, inspector, bounds, layout, window, cx)
+        self.control
+            .prepaint(id, inspector, bounds, layout, window, cx)
     }
 
     fn paint(
@@ -187,7 +207,19 @@ impl Element for Availability {
         window: &mut Window,
         cx: &mut App,
     ) {
-        self.0
+        if let Some(draw_outline) = &self.native_outline {
+            let style =
+                self.control
+                    .interactivity()
+                    .compute_style(id, prepaint.as_ref(), window, cx);
+            let color = style
+                .box_shadow
+                .first()
+                .map(|shadow| shadow.color)
+                .or(style.border_color);
+            draw_outline(color.map_or_else(Rgba::default, Rgba::from));
+        }
+        self.control
             .paint(id, inspector, bounds, layout, prepaint, window, cx);
     }
 }

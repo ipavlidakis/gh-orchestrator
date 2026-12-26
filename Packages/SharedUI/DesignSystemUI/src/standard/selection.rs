@@ -51,7 +51,7 @@ pub fn toggle_switch(
                     |knob, left: f32| knob.left(px(left)),
                 ),
         );
-    Availability(
+    Availability::new(
         activate(view, enabled, true, fill, p, move |_, cx| change(!on, cx)),
         enabled,
     )
@@ -92,7 +92,7 @@ pub fn checkbox(
                 }),
         )
         .child(title);
-    Availability(
+    Availability::new(
         activate(view, enabled, true, transparent, p, move |_, cx| {
             change(!checked, cx);
         }),
@@ -199,7 +199,7 @@ pub fn segmented_control(
                 p,
             ));
         }
-        group = group.child(Availability(
+        group = group.child(Availability::new(
             tooltip(
                 activate(view, enabled, false, background, p, move |_, cx| {
                     choose(index, cx);
@@ -210,7 +210,7 @@ pub fn segmented_control(
             enabled,
         ));
     }
-    Availability(group, enabled)
+    Availability::new(group, enabled)
 }
 
 fn toggled(on: bool) -> Toggled {

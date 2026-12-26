@@ -17,6 +17,7 @@ pub const fn host(relative_time: fn(f64) -> String) -> NativeHost {
         layout_toolbar_glass: |id, leading, bounds, variant| {
             native::layout_toolbar_glass(id, leading, bounds.map(rectangle), variant)
         },
+        draw_toolbar_outline: native::draw_toolbar_outline,
         layout: |window, id, section, bounds| {
             native::layout(window, id, section, rectangle(bounds))
         },

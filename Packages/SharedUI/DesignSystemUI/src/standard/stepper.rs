@@ -83,7 +83,7 @@ impl<F: Fn(Step, &mut App) + Clone + 'static> RenderOnce for StepperArrows<F> {
             } else {
                 view.on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             };
-            Availability(tooltip(view, label, p), enabled)
+            Availability::new(tooltip(view, label, p), enabled)
         };
         surface(p)
             .id(id)

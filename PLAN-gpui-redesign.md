@@ -24,6 +24,7 @@
 - 2026-12-17: The worker on #209 made the dependency rules exact, so that a script can check them. A crate can depend on its own layer. The Application crate counts as a `-macOS` crate. A `-macOS` crate can depend on another `-macOS` crate. The file limit is 500 lines with a list of exceptions. Rule 7 stays a review rule.
 - 2026-12-17: The two crates in `App/RustFrontend` are legacy crates in the check script until they move. A layer crate does not depend on a legacy crate.
 - 2026-12-17: The owner excluded VoiceOver checks from this milestone. Controls still get accessibility roles and labels, because GPUI supplies them at low cost.
+- 2026-12-26: The viewer keeps the native toolbar capsule. Its symbols and complete interaction outlines share one AppKit content layer, driven by the existing GPUI controls.
 
 ## The problem today
 
@@ -406,6 +407,16 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - capture verification: Foreground WindowServer PNGs in AgentArtifacts workspace `gh-orchestrator/f625f97740fb02b6`, run `other-980f9fe666a5cf3b`, `screenshots/native-ui/viewer-*.png`. The synthetic `fixture/project #1` Files window is 860 × 600 at 1×. Light baseline `0ac415eac2e273ab3d4a13f01890d3e748f45b77` is matched to light candidate `0445b81fab80dd0436fc06baa6b93d33884d5d7f`. Dark and forced-solid light captures use the same candidate and size. The light candidate shows a focus ring around the leading sidebar control. Capture logs report a key window in all four cases.
 - main integration verification: With main at `c924c7bfdc3875beef7f394256a83d98b1784964`, workspace formatting, locked tests, strict Clippy for all targets, architecture checks, and the unsigned arm64 Tuist/Xcode build passed locally on Xcode 27.2. The CI Xcode 16.4 toolchain and Intel build were outside this local verification.
 - follow-up: Full physical keyboard traversal, hover and pressed visuals, title-bar drag, live VoiceOver and a live system Reduce Transparency toggle remain unverified. Earlier fixture evidence is retained in run `other-ee8ccc98863e1cb9`, results `viewer-toolbar`.
+
+### Viewer toolbar glass interaction
+
+- owner: `ipavlidakis`
+- status: `done` for the local fix and verification.
+- base: `155e60f39397c0107cabed08fd121b1d37a8afe3`
+- scope: Center toolbar symbols on first display and section changes. Draw complete hover, press, and keyboard focus outlines on the glass surface.
+- verification: Locked workspace tests, strict Clippy for all targets and features, architecture checks, and both unsigned arm64 fixture builds passed. AppKit layout diagnostics reproduced clipped symbols in the 0.9.1 source on first layout. The fix centered all symbols and drew full outlines at first layout and after section changes.
+- capture verification: Foreground `fixture/project #1` WindowServer captures on macOS 27.2.1 match the 0.9.1 baseline and light candidate at 1180 × 821 on first display and 860 × 600 for Files, Conversation, and Refresh hover and press. Dark and forced-solid candidate captures cover the same sizes. In light and dark the focus outline appeared on keyboard focus and returned after moving focus away and back. Captures are in AgentArtifacts run `other-c72aa67161c7222c`, under `screenshots/toolbar/followup-*.png`.
+- verification gaps: Live VoiceOver, a system Reduce Transparency toggle, and full physical keyboard traversal remain open. Refresh reproduced the existing diff renderer error in both the baseline and candidate fixture.
 
 ## Verification
 

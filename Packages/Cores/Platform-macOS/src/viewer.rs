@@ -83,6 +83,13 @@ pub fn layout_toolbar_glass(id: u64, leading: bool, frame: Option<[f64; 4]>, var
     unsafe { gh_viewer_layout_toolbar_glass(id, leading, x, y, width, height, variant) }
 }
 
+pub fn draw_toolbar_outline(id: u64, leading: bool, index: u8, rgba: u32) {
+    unsafe extern "C" {
+        fn gh_viewer_draw_toolbar_outline(id: u64, leading: bool, index: u8, rgba: u32);
+    }
+    unsafe { gh_viewer_draw_toolbar_outline(id, leading, index, rgba) }
+}
+
 pub fn layout(
     window: &impl HasWindowHandle,
     id: u64,

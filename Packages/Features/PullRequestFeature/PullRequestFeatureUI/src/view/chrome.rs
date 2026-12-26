@@ -4,7 +4,7 @@ use gh_design_system::{
     WindowChrome, button, segmented_control, status_chip, toolbar_icon_button, typography,
 };
 use gh_presentation::menu::{Menu, MenuEntry, MenuItem};
-use gpui::{Bounds, Pixels};
+use gpui::{Bounds, Pixels, Rgba};
 use std::{cell::Cell, rc::Rc};
 
 impl Viewer {
@@ -31,7 +31,7 @@ impl Viewer {
                         },
                         "sidebar.left",
                         IconButtonKind::Toggle(self.show_sidebar),
-                        glass,
+                        self.toolbar_outline(glass, true, 0),
                         p,
                         move |_, cx| {
                             cx.defer(move |cx| {
@@ -152,7 +152,7 @@ impl Viewer {
                 "Refresh",
                 "arrow.clockwise",
                 IconButtonKind::Push,
-                glass,
+                self.toolbar_outline(glass, false, 0),
                 p,
                 move |_, cx| cx.defer(move |cx| update(id, cx, Self::refresh)),
             ))
@@ -161,7 +161,7 @@ impl Viewer {
                 "Open in GitHub",
                 "arrow.up.right.square",
                 IconButtonKind::Push,
-                glass,
+                self.toolbar_outline(glass, false, 1),
                 p,
                 move |_, cx| open_browser(&url, cx),
             ));
@@ -193,6 +193,17 @@ impl Viewer {
             .child(title)
             .child(toolbar_controls(div().flex_none()).child(tabs))
             .child(div().flex().flex_1().justify_end().child(actions))
+    }
+
+    fn toolbar_outline(&self, glass: bool, leading: bool, index: u8) -> Option<Box<dyn Fn(Rgba)>> {
+        if !glass {
+            return None;
+        }
+        let id = self.id;
+        let draw = self.host.draw_toolbar_outline;
+        Some(Box::new(move |color| {
+            draw(id, leading, index, color.into())
+        }))
     }
 
     fn diff_settings(&self, p: Palette, glass: bool) -> Div {
@@ -241,7 +252,7 @@ impl Viewer {
                 "Diff settings",
                 "gearshape",
                 IconButtonKind::Menu,
-                glass,
+                self.toolbar_outline(glass, false, 2),
                 p,
                 move |window, cx| {
                     if let Some(anchor) = anchor.get() {
