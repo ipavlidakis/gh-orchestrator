@@ -468,6 +468,14 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - scope: Fix Viewed confirmation during partial reads, native search focus and editing, and the missing Checks sidebar toggle. Compare the 0.9.3 and candidate viewers with the same synthetic data.
 - verification: The signed arm64 loopback builds exercised native Viewed clicks through the bundled XPC service and typed GitHub adapters. With the Summary read failing, mark and unmark updated the sidebar count, eye and disclosure after confirmation. A pending click sent no duplicate write, and a failed confirmation recovered through a read-only retry. A changed base revision blocked the write and refreshed the catalog. At 1180 × 821 and 860 × 600, the light and dark native UI fixtures exercised search focus, typing, filtering, clearing and keyboard traversal, plus Checks sidebar visibility across tabs. Matched PNGs and logs live under `pr093` in AgentArtifacts run `other-c72aa67161c7222c`. Locked workspace, Rust GitHub core and XPC bridge tests, frontend format and Clippy, architecture checks, Tuist generation and arm64 Xcode builds passed. Live GitHub writes, VoiceOver and hands-on Intel/macOS 15 UI were outside the fixture run.
 
+### Apply confirmed Viewed writes immediately
+
+- owner: `Codex`
+- status: `done`
+- decision: A mutation receipt that matches the current pull request and diff confirms the Viewed change. Use a fresh catalog read to recover when the receipt is uncertain.
+- scope: Update the sidebar eye, viewed count, and diff disclosure from the same confirmed state.
+- verification: In the signed arm64 native loopback, the previous build left the file expanded and the sidebar unchanged after a successful mark followed by a catalog 403. The candidate collapsed the file, displayed the sidebar eye, and incremented the count without requesting a catalog refresh. Unmark restored the expanded file and count. An uncertain receipt recovered through a read-only retry. The run used synthetic GitHub data and native clicks with a failing Summary read. Matched captures and traces are in AgentArtifacts run `other-980f9fe666a5cf3b`. Focused Rust tests, formatting, architecture checks, Tuist generation and the signed Xcode fixture build passed.
+
 ## Verification
 
 Each structure issue proves "no change":

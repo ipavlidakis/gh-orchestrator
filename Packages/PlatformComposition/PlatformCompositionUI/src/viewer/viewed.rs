@@ -89,13 +89,16 @@ pub(super) fn finish_write(
     cx: &mut App,
 ) {
     match result {
+        Ok(_) => finish_check(id, &attempt, Some(attempt.desired), cx),
         Err(WriteFailure::Rejected {
             message,
             stale_diff,
         }) => super::update(id, cx, |view| {
             view.state.reject_file_viewed(&attempt, message, stale_diff);
         }),
-        _ => check(composition, id, attempt, cx),
+        Err(WriteFailure::Uncertain | WriteFailure::InvalidReceipt) => {
+            check(composition, id, attempt, cx)
+        }
     }
 }
 
