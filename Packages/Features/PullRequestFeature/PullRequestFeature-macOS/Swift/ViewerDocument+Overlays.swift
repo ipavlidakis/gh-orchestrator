@@ -138,7 +138,7 @@ extension ViewerDocument {
         }
     }
 
-    private func headerButton(_ path: String, action: Selector) -> NSButton {
+    private func headerButton(_ path: String, action: Selector) -> ViewerHeaderButton {
         let button = ViewerHeaderButton()
         if action == #selector(toggleFile(_:)) { button.cell = ViewerHeaderCell(textCell: "") }
         button.target = self
@@ -149,8 +149,12 @@ extension ViewerDocument {
         return button
     }
 
-    private func configureHeaderAction(_ button: NSButton, symbol: String, label: String) {
-        button.bezelStyle = .rounded
+    private func configureHeaderAction(_ button: ViewerHeaderButton, symbol: String, label: String) {
+        button.updateActionBezel()
+        NSWorkspace.shared.notificationCenter.addObserver(
+            button, selector: #selector(ViewerHeaderButton.displayOptionsChanged(_:)),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil
+        )
         button.controlSize = .regular
         button.imagePosition = .imageOnly
         button.image = headerActionImage(symbol)
@@ -234,7 +238,8 @@ extension ViewerDocument {
             let viewedLabel = viewed.accessibilityLabel() ?? ""
             return "viewer AX file actions comment=\(label) enabled=\(comment.isEnabled) "
                 + "viewed=\(viewedLabel) value=\(viewed.accessibilityValue() ?? "") "
-                + "targets=\(NSStringFromSize(comment.frame.size))/\(NSStringFromSize(viewed.frame.size))"
+                + "targets=\(NSStringFromSize(comment.frame.size))/\(NSStringFromSize(viewed.frame.size)) "
+                + "bezels=\(comment.bezelStyle.rawValue)/\(viewed.bezelStyle.rawValue)"
         }
         let focused = container.window?.firstResponder as? NSButton
         let control = focused.map { "viewer AX focused control=\($0.accessibilityLabel() ?? $0.title)" }
@@ -259,8 +264,24 @@ private final class ViewerHeaderCell: NSButtonCell {
     }
 }
 
-private final class ViewerHeaderButton: NSButton {
+final class ViewerHeaderButton: NSButton {
     var forwardScroll: ((NSEvent) -> Void)?
+
+    @objc func displayOptionsChanged(_ notification: Notification) { updateActionBezel() }
+
+    func updateActionBezel() {
+        let style: NSButton.BezelStyle
+        var solid = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+#if FRONTEND_RENDER_FIXTURE
+        solid = solid || ProcessInfo.processInfo.environment["GHO_FRONTEND_FIXTURE_SOLID"] == "1"
+#endif
+        if #available(macOS 26.0, *), !solid {
+            style = .glass
+        } else {
+            style = .rounded
+        }
+        if bezelStyle != style { bezelStyle = style }
+    }
 
     override func scrollWheel(with event: NSEvent) { forwardScroll?(event) }
 }

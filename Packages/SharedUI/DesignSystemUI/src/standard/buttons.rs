@@ -195,11 +195,17 @@ fn icon_button_surface(
                 .text_size(px(11.))
                 .child(title.clone()),
         };
-        Availability(
-            tooltip(activate(view, enabled, true, fill, p, action), title, p),
+        let view = view.when(native_symbol, |view| view.rounded(px(17.)).border_2());
+        let control = super::activation::activate_with_outline(
+            view,
             enabled,
-        )
-        .into_any_element()
+            true,
+            fill,
+            p,
+            native_symbol,
+            action,
+        );
+        Availability(tooltip(control, title, p), enabled).into_any_element()
     })
 }
 

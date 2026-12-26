@@ -34,10 +34,10 @@ final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMessageHandl
     private var navigationRevision: UInt64?
     private var payload: [String: Any]?
     var fileHeaders: [String: FileHeader] = [:]
-    var headerButtons: [String: NSButton] = [:]
+    var headerButtons: [String: ViewerHeaderButton] = [:]
     var headerCounts: [String: ViewerHeaderCounts] = [:]
-    var commentButtons: [String: NSButton] = [:]
-    var viewedButtons: [String: NSButton] = [:]
+    var commentButtons: [String: ViewerHeaderButton] = [:]
+    var viewedButtons: [String: ViewerHeaderButton] = [:]
     var lineButton: NSButton?
     var selectedLines: ViewerLineSelection? {
         didSet { updateHeaderCommentAvailability() }

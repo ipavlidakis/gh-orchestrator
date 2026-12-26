@@ -25,7 +25,7 @@ func gh_viewer_layout_toolbar_glass(
         }
         let glass = existing ?? ViewerToolbarGlass()
         let origin = root.isFlipped ? y : root.bounds.height - y - height
-        let frame = NSRect(x: x, y: origin, width: width, height: height).insetBy(dx: 2, dy: 2)
+        let frame = NSRect(x: x, y: origin, width: width, height: height).insetBy(dx: 3, dy: 3)
         if glass.frame != frame { glass.frame = frame }
         glass.apply(leading: leading, variant: variant)
         if existing == nil {
@@ -63,7 +63,7 @@ private final class ViewerToolbarGlass: NSGlassEffectView {
             content.addSubview(icon)
             return icon
         }
-        cornerRadius = 15
+        cornerRadius = 14
         contentView = content
         needsLayout = true
     }
