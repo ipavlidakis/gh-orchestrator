@@ -118,21 +118,22 @@ extension ViewerDocument {
             counts.attributedStringValue = changes
             let countWidth = ceil(changes.size().width) + 2
             let frame = NSRect(x: x, y: container.bounds.height - y - 41, width: width, height: 38)
-            let actionSize: CGFloat = 32
+            let actionSize = ViewerHeaderButton.actionDiameter
             let actionGap: CGFloat = 4
             let actionsStart = frame.maxX - (2 * actionSize + 2 * actionGap)
             button.frame = frame
             // Reserve the count lane while leaving its area clickable as part of the header.
             (button.cell as? ViewerHeaderCell)?.trailingInset = frame.maxX - actionsStart + countWidth + 8
             counts.frame = NSRect(x: actionsStart - countWidth - 4, y: frame.midY - 8, width: countWidth, height: 16)
-            comment.frame = NSRect(x: actionsStart, y: frame.midY - actionSize / 2, width: actionSize, height: actionSize)
-            viewed.frame = NSRect(x: comment.frame.maxX + actionGap, y: comment.frame.minY, width: actionSize, height: actionSize)
+            comment.layoutAction(in: NSRect(x: actionsStart, y: frame.midY - actionSize / 2, width: actionSize, height: actionSize))
+            viewed.layoutAction(in: NSRect(x: actionsStart + actionSize + actionGap, y: frame.midY - actionSize / 2,
+                                          width: actionSize, height: actionSize))
         }
         for path in Set(headerButtons.keys).subtracting(visible) {
             for control in [headerButtons.removeValue(forKey: path),
                             commentButtons.removeValue(forKey: path), viewedButtons.removeValue(forKey: path)] {
                 if let control, container.window?.firstResponder === control { _ = focusWeb(backwards: false) }
-                control?.removeFromSuperview()
+                control?.actionContainer.removeFromSuperview()
             }
             headerCounts.removeValue(forKey: path)?.removeFromSuperview()
         }
@@ -150,7 +151,7 @@ extension ViewerDocument {
     }
 
     private func configureHeaderAction(_ button: ViewerHeaderButton, symbol: String, label: String) {
-        button.updateActionBezel()
+        button.updateActionSurface()
         NSWorkspace.shared.notificationCenter.addObserver(
             button, selector: #selector(ViewerHeaderButton.displayOptionsChanged(_:)),
             name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil
@@ -164,7 +165,7 @@ extension ViewerDocument {
 
     private func headerActionImage(_ name: String) -> NSImage? {
         NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 16, weight: .medium))
+            .withSymbolConfiguration(.init(pointSize: 15, weight: .medium))
     }
 
     private func canCommentOnSelection(_ path: String) -> Bool {
@@ -239,7 +240,7 @@ extension ViewerDocument {
             return "viewer AX file actions comment=\(label) enabled=\(comment.isEnabled) "
                 + "viewed=\(viewedLabel) value=\(viewed.accessibilityValue() ?? "") "
                 + "targets=\(NSStringFromSize(comment.frame.size))/\(NSStringFromSize(viewed.frame.size)) "
-                + "bezels=\(comment.bezelStyle.rawValue)/\(viewed.bezelStyle.rawValue)"
+                + "glass=\(comment.actionContainer !== comment)/\(viewed.actionContainer !== viewed)"
         }
         let focused = container.window?.firstResponder as? NSButton
         let control = focused.map { "viewer AX focused control=\($0.accessibilityLabel() ?? $0.title)" }
@@ -267,24 +268,60 @@ private final class ViewerHeaderCell: NSButtonCell {
 final class ViewerHeaderButton: NSButton {
     var forwardScroll: ((NSEvent) -> Void)?
 
-    @objc func displayOptionsChanged(_ notification: Notification) { updateActionBezel() }
+    static let actionDiameter: CGFloat = 32
+    private weak var glassContainer: NSView?
+    var actionContainer: NSView { glassContainer ?? self }
 
-    func updateActionBezel() {
-        let style = actionBezel
-        if bezelStyle != style { bezelStyle = style }
+    @objc func displayOptionsChanged(_ notification: Notification) { updateActionSurface() }
+
+    func layoutAction(in frame: NSRect) {
+        actionContainer.frame = frame
+        if let superview, glassContainer != nil { self.frame = superview.bounds }
     }
 
-    private var actionBezel: NSButton.BezelStyle {
+    func updateActionSurface() {
 #if compiler(>=6.2)
         var solid = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
 #if FRONTEND_RENDER_FIXTURE
         solid = solid || ProcessInfo.processInfo.environment["GHO_FRONTEND_FIXTURE_SOLID"] == "1"
 #endif
         if #available(macOS 26.0, *), !solid {
-            return .glass
+            guard glassContainer == nil, let parent = superview else { return }
+            let window = self.window
+            let focused = window?.firstResponder === self
+            let glass = NSGlassEffectView(frame: NSRect(
+                origin: frame.origin, size: NSSize(width: Self.actionDiameter, height: Self.actionDiameter)
+            ))
+            glass.cornerRadius = Self.actionDiameter / 2
+            glass.setAccessibilityElement(false)
+            parent.addSubview(glass, positioned: .above, relativeTo: self)
+            removeFromSuperview()
+            isBordered = false
+            glassContainer = glass
+            let content = NSView(frame: glass.bounds)
+            frame = content.bounds
+            autoresizingMask = [.width, .height]
+            content.addSubview(self)
+            glass.contentView = content
+            if focused { window?.makeFirstResponder(self) }
+            return
+        }
+        if #available(macOS 26.0, *), let glass = glassContainer as? NSGlassEffectView,
+           let parent = glass.superview {
+            let window = self.window
+            let focused = window?.firstResponder === self
+            removeFromSuperview()
+            glass.contentView = nil
+            glassContainer = nil
+            autoresizingMask = []
+            frame = glass.frame
+            parent.addSubview(self, positioned: .above, relativeTo: glass)
+            glass.removeFromSuperview()
+            if focused { window?.makeFirstResponder(self) }
         }
 #endif
-        return .rounded
+        isBordered = true
+        bezelStyle = .circular
     }
 
     override func scrollWheel(with event: NSEvent) { forwardScroll?(event) }

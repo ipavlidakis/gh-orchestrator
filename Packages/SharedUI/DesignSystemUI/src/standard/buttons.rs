@@ -148,12 +148,15 @@ fn icon_button_surface(
     let id = id.into();
     let title = title.into();
     ScaledIcon(move |scale| {
-        let fill = if toolbar && matches!(kind, IconButtonKind::Toggle(true)) {
-            p.accent.opacity(0.16)
+        let fill = p.foreground.opacity(0.);
+        let leading = matches!(kind, IconButtonKind::Toggle(_));
+        let target = px(if toolbar && leading {
+            34.
+        } else if toolbar {
+            30.
         } else {
-            p.foreground.opacity(0.)
-        };
-        let target = px(if toolbar { 34. } else { 28. });
+            28.
+        });
         let view = surface(p)
             .id(id)
             .role(match kind {
@@ -181,7 +184,7 @@ fn icon_button_surface(
             .border_color(fill)
             .bg(fill);
         let image = if toolbar {
-            sized_icon_image(symbol, p.foreground, scale, 20)
+            sized_icon_image(symbol, p.foreground, scale, if leading { 14 } else { 12 })
         } else {
             icon_image(symbol, p.secondary, scale)
         };
@@ -195,7 +198,7 @@ fn icon_button_surface(
                 .text_size(px(11.))
                 .child(title.clone()),
         };
-        let view = view.when(native_symbol, |view| view.rounded(px(17.)).border_2());
+        let view = view.when(native_symbol, |view| view.rounded(target / 2.).border_2());
         let control = super::activation::activate_with_outline(
             view,
             enabled,

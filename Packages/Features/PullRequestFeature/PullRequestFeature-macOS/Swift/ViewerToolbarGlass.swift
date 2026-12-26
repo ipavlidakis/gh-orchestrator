@@ -65,13 +65,13 @@ private final class ViewerToolbarGlass: NSGlassEffectView {
         icons = symbols.map { symbol in
             let icon = NSImageView()
             icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-                .withSymbolConfiguration(.init(pointSize: 20, weight: .medium))
-            icon.contentTintColor = leading && variant == 1 ? .controlAccentColor : .labelColor
+                .withSymbolConfiguration(.init(pointSize: leading ? 14 : 12, weight: .medium))
+            icon.contentTintColor = .labelColor
             icon.imageScaling = .scaleNone
             content.addSubview(icon)
             return icon
         }
-        cornerRadius = 14
+        cornerRadius = leading ? 14 : 12
         contentView = content
         needsLayout = true
     }
@@ -79,8 +79,8 @@ private final class ViewerToolbarGlass: NSGlassEffectView {
     override func layout() {
         super.layout()
         guard let contentView, !icons.isEmpty else { return }
-        let first = contentView.bounds.minX + 15
-        let last = contentView.bounds.maxX - 15
+        let first = contentView.bounds.minX + 12
+        let last = contentView.bounds.maxX - 12
         for (index, icon) in icons.enumerated() {
             let center = icons.count == 1 ? contentView.bounds.midX
                 : first + (last - first) * CGFloat(index) / CGFloat(icons.count - 1)
