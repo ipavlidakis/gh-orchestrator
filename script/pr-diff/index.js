@@ -103,7 +103,6 @@ view.setup(root);
 pool.initialize().then(() => view.render(true)).catch(error => post({ kind: 'error', message: error.message || 'Diff highlighting could not start. Refresh files to retry.' }));
 
 function itemFor(file, patch) {
-  if (!patch?.patch) return null;
   const oldPath = file.changeType === 'ADDED' ? '/dev/null' : 'a/file';
   const newPath = file.changeType === 'DELETED' ? '/dev/null' : 'b/file';
   const parsed = parsePatchFiles(`diff --git a/file b/file\n--- ${oldPath}\n+++ ${newPath}\n${patch.patch}\n`, patch.sha + ':' + file.path, true);
@@ -173,10 +172,12 @@ window.prDiff = {
     const collapsed = new Set(state.collapsed);
     view.setItems(paths.filter(path => files.has(path)).map(path => {
       let entry = items.get(path);
-      if (!entry && !collapsed.has(path) && !failedPatches.has(path)) {
+      const patch = patches.get(path);
+      // An already-loaded patch can replace the placeholder when its file expands.
+      if (entry?.item.type !== 'diff' && !collapsed.has(path) && patch?.patch && !failedPatches.has(path)) {
         try {
-          const item = itemFor(files.get(path), patches.get(path));
-          if (item) { entry = { item, patch: patches.get(path)?.patch }; items.set(path, entry); }
+          entry = { item: itemFor(files.get(path), patch) };
+          items.set(path, entry);
         } catch (error) {
           failedPatches.add(path);
           post({ kind: 'file-error', path, message: error.message || 'This patch could not be rendered. Open it on GitHub.' });

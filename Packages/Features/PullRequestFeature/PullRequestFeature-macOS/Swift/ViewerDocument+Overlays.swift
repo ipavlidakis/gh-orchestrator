@@ -112,7 +112,7 @@ extension ViewerDocument {
             updateHeaderActions(path, file: file, comment: comment, viewed: viewed)
 
             let frame = NSRect(x: x, y: container.bounds.height - y - 41, width: width, height: 38)
-            let actionSize = ViewerHeaderButton.actionDiameter
+            let actionSize = ViewerActionButton.actionDiameter
             let actionGap: CGFloat = 4
             let actionsStart = frame.maxX - (2 * actionSize + 2 * actionGap)
             button.frame = frame
@@ -136,8 +136,8 @@ extension ViewerDocument {
         }
     }
 
-    private func headerButton(_ path: String, action: Selector) -> ViewerHeaderButton {
-        let button = ViewerHeaderButton()
+    private func headerButton(_ path: String, action: Selector) -> ViewerActionButton {
+        let button = ViewerActionButton()
         if action == #selector(toggleFile(_:)) { button.cell = ViewerHeaderCell(textCell: "") }
         button.target = self
         button.action = action
@@ -147,10 +147,10 @@ extension ViewerDocument {
         return button
     }
 
-    private func configureHeaderAction(_ button: ViewerHeaderButton, symbol: String, label: String) {
+    private func configureHeaderAction(_ button: ViewerActionButton, symbol: String, label: String) {
         button.updateActionSurface()
         NSWorkspace.shared.notificationCenter.addObserver(
-            button, selector: #selector(ViewerHeaderButton.displayOptionsChanged(_:)),
+            button, selector: #selector(ViewerActionButton.displayOptionsChanged(_:)),
             name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil
         )
         button.controlSize = .small
@@ -167,7 +167,7 @@ extension ViewerDocument {
     }
 
     private func updateHeaderActions(
-        _ path: String, file: FileHeader, comment: ViewerHeaderButton, viewed: ViewerHeaderButton
+        _ path: String, file: FileHeader, comment: ViewerActionButton, viewed: ViewerActionButton
     ) {
         let status = viewedStatuses[path]
         let isViewed = status?["viewed"] as? Bool ?? file.viewed
@@ -317,9 +317,15 @@ private final class ViewerHeaderCell: NSButtonCell {
         titleFrame.size.width = max(0, titleFrame.width - trailingInset)
         super.drawInterior(withFrame: titleFrame, in: controlView)
     }
+
+    override func drawTitle(_ title: NSAttributedString, withFrame frame: NSRect, in controlView: NSView) -> NSRect {
+        let gap: CGFloat = 4
+        let inset = NSRect(x: frame.minX + gap, y: frame.minY, width: max(0, frame.width - gap), height: frame.height)
+        return super.drawTitle(title, withFrame: inset, in: controlView)
+    }
 }
 
-final class ViewerHeaderButton: NSButton {
+final class ViewerActionButton: NSButton {
     var forwardScroll: ((NSEvent) -> Void)?
 
     static let actionDiameter: CGFloat = 28

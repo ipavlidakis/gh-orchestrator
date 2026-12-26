@@ -164,8 +164,8 @@ impl State {
             self.viewed_files.changes.remove(path);
             return;
         };
-        file.viewer_viewed_state = if viewed { "VIEWED" } else { "UNVIEWED" }.into();
         if viewed == attempt.desired {
+            file.viewer_viewed_state = if viewed { "VIEWED" } else { "UNVIEWED" }.into();
             if viewed {
                 self.expanded.remove(path);
                 self.collapsed.insert(path.clone());

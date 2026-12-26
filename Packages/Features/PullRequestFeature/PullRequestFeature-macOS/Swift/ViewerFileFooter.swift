@@ -9,7 +9,8 @@ final class ViewerFileFooter: NSView, NSMenuDelegate {
         let selected: Set<String>
     }
 
-    private let filter = NSButton()
+    private let filter = ViewerActionButton()
+    private var searchGlass: NSView?
     private var search: NSTextField { searchBinding.field }
     private lazy var searchBinding = DesignTextBinding(
         search: true, label: "Filter files by name or path", placeholder: "Filter files…", value: "",
@@ -29,13 +30,19 @@ final class ViewerFileFooter: NSView, NSMenuDelegate {
         super.init(frame: .zero)
 
         filter.imagePosition = .imageOnly
-        filter.bezelStyle = .accessoryBarAction
+        filter.controlSize = .small
+        filter.contentTintColor = .labelColor
         filter.target = self
         filter.action = #selector(showExtensions)
         filter.setAccessibilityLabel("File filters")
         filter.toolTip = "Filter file extensions"
         addSubview(filter)
         addSubview(search)
+        updateMaterial()
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(displayOptionsChanged(_:)),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil
+        )
     }
 
     required init?(coder: NSCoder) { nil }
@@ -43,8 +50,43 @@ final class ViewerFileFooter: NSView, NSMenuDelegate {
     override func layout() {
         super.layout()
         let center = bounds.midY
-        filter.frame = NSRect(x: 10, y: center - 13, width: 28, height: 26)
-        search.frame = NSRect(x: 46, y: center - 12, width: max(0, bounds.width - 56), height: 24)
+        let diameter = ViewerActionButton.actionDiameter
+        filter.layoutAction(in: NSRect(x: 10, y: center - diameter / 2, width: diameter, height: diameter))
+        let searchSurface = NSRect(x: 46, y: center - 14, width: max(0, bounds.width - 56), height: 28)
+        searchGlass?.frame = searchSurface
+        search.frame = searchSurface.insetBy(dx: searchGlass == nil ? 0 : 5, dy: 2)
+    }
+
+    @objc private func displayOptionsChanged(_ notification: Notification) {
+        updateMaterial()
+    }
+
+    private func updateMaterial() {
+        filter.updateActionSurface()
+#if compiler(>=6.2)
+        var solid = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+#if FRONTEND_RENDER_FIXTURE
+        solid = solid || ProcessInfo.processInfo.environment["GHO_FRONTEND_FIXTURE_SOLID"] == "1"
+#endif
+        if #available(macOS 26.0, *), !solid {
+            if searchGlass == nil {
+                let glass = NSGlassEffectView()
+                glass.cornerRadius = 14
+                glass.setAccessibilityElement(false)
+                addSubview(glass, positioned: .below, relativeTo: search)
+                searchGlass = glass
+                search.isBezeled = false
+                search.drawsBackground = false
+                needsLayout = true
+            }
+            return
+        }
+#endif
+        searchGlass?.removeFromSuperview()
+        searchGlass = nil
+        search.isBezeled = true
+        search.drawsBackground = true
+        needsLayout = true
     }
 
     func apply(_ value: Controls) -> Bool {
@@ -53,7 +95,8 @@ final class ViewerFileFooter: NSView, NSMenuDelegate {
         controls = value
         let allSelected = value.selected.isEmpty
         let symbol = allSelected ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill"
-        filter.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        filter.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 12, weight: .medium))
         filter.setAccessibilityValue(allSelected ? "All extensions" : "\(value.selected.count) extensions selected")
         return replacedQuery
     }
@@ -177,6 +220,7 @@ final class ViewerFileFooter: NSView, NSMenuDelegate {
         let focused = owns(current) ? (current === filter ? "filter" : "search") : "outside"
         let selected = controls?.selected.sorted().joined(separator: ",") ?? ""
         return "viewer footer query=\(search.stringValue.debugDescription) extensions=\(selected) focus=\(focused)"
+            + " width=\(Int(bounds.width)) searchGlass=\(searchGlass != nil) filterGlass=\(filter.actionContainer !== filter)"
     }
 #endif
 }

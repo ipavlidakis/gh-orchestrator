@@ -14,8 +14,8 @@ use super::{
 use gh_design_system::{BackTab, Palette, Tab};
 use gh_presentation::{Link, Section};
 use gpui::{
-    App, Context, Div, FocusHandle, Role, ScrollHandle, Stateful, Window, canvas, div, prelude::*,
-    px,
+    App, Context, Div, FocusHandle, MouseButton, Role, ScrollHandle, Stateful, Window, canvas, div,
+    prelude::*, px,
 };
 
 pub struct Viewer {
@@ -32,6 +32,8 @@ pub struct Viewer {
     files_sent: Option<FilesSent>,
     pub sidebar: Sidebar,
     sidebar_scroll: ScrollHandle,
+    file_sidebar_width: f32,
+    file_sidebar_drag_offset: Option<f32>,
     inspector_scroll: ScrollHandle,
     inspector_all_checks: bool,
     reveal_file: bool,
@@ -74,6 +76,8 @@ impl Viewer {
             files_sent: None,
             sidebar: Sidebar::default(),
             sidebar_scroll: ScrollHandle::new(),
+            file_sidebar_width: files::DEFAULT_SIDEBAR_WIDTH,
+            file_sidebar_drag_offset: None,
             inspector_scroll: ScrollHandle::new(),
             inspector_all_checks: false,
             reveal_file: false,
@@ -206,6 +210,7 @@ impl gpui::Render for Viewer {
             );
         }
         if !self.shows_file_sidebar() {
+            self.file_sidebar_drag_offset = None;
             (self.host.hide_file_footer)(self.id);
         }
         let dark = matches!(
@@ -242,13 +247,29 @@ impl gpui::Render for Viewer {
             Section::Files => {
                 let mut split = div().flex().flex_1().min_h_0();
                 if self.show_sidebar {
-                    split = split.child(self.file_tree(p));
+                    let width = files::sidebar_width(window, self.file_sidebar_width);
+                    split = split
+                        .child(self.file_tree(p, width))
+                        .child(self.file_divider(p, width, cx));
                 }
                 body = body.child(split.child(self.doc_panel(p)));
             }
         }
         body.id("viewer-root")
             .track_focus(&self.focus)
+            .on_mouse_move(cx.listener(Self::drag_file_divider))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|view, _, _, _| {
+                    view.file_sidebar_drag_offset = None;
+                }),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|view, _, _, _| {
+                    view.file_sidebar_drag_offset = None;
+                }),
+            )
             .on_action(cx.listener(|viewer, _: &Tab, window, cx| {
                 viewer.backwards = false;
                 window.focus_next(cx);
