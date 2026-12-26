@@ -64,6 +64,28 @@ impl Host for DashboardHost {
         account::act(&self.0, action, cx);
     }
 
+    fn has_glass() -> bool {
+        gh_platform_macos::dashboard_has_glass()
+    }
+
+    fn glass_layout(bounds: Option<gpui::Bounds<gpui::Pixels>>, filtered: bool) {
+        gh_platform_macos::dashboard_glass(
+            bounds.map(|bounds| {
+                [
+                    f64::from(f32::from(bounds.origin.x)),
+                    f64::from(f32::from(bounds.origin.y)),
+                    f64::from(f32::from(bounds.size.width)),
+                    f64::from(f32::from(bounds.size.height)),
+                ]
+            }),
+            filtered,
+        );
+    }
+
+    fn glass_outline(index: u8, color: gpui::Rgba) {
+        gh_platform_macos::dashboard_glass_outline(index, color.into());
+    }
+
     fn palette(window: &Window) -> Palette {
         platform::palette(window)
     }

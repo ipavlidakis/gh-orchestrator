@@ -50,6 +50,9 @@ pub trait Host: Clone + 'static {
     fn with_data<T>(&self, render: impl FnOnce(Data<'_>) -> T) -> T;
     fn act(&self, action: Action, cx: &mut App);
     fn account(&self, action: AccountAction, cx: &mut App);
+    fn has_glass() -> bool;
+    fn glass_layout(bounds: Option<gpui::Bounds<gpui::Pixels>>, filtered: bool);
+    fn glass_outline(index: u8, color: gpui::Rgba);
     fn palette(window: &Window) -> Palette;
     fn compare_names(left: &str, right: &str) -> Ordering;
     fn failure(error: &BackendFailure) -> String;
@@ -111,10 +114,10 @@ impl<H: Host> Dashboard<H> {
         let tracked = self.menu.map(|(kind, _)| kind);
         let focus = data.settings.focus.clone();
         let mut filter_palette = p;
-        filter_palette.secondary = if focus.is_some() {
+        filter_palette.foreground = if focus.is_some() {
             p.accent
         } else {
-            p.secondary
+            p.foreground
         };
         column()
             .w_full()
@@ -136,31 +139,7 @@ impl<H: Host> Dashboard<H> {
                         )
                     }))
                     .child(div().flex_1())
-                    .child(self.menu_trigger(MenuKind::Repositories, cx, |open| {
-                        icon_button(
-                            "filter",
-                            "Filter repositories",
-                            "line.3.horizontal.decrease",
-                            true,
-                            filter_palette,
-                            move |window, cx| open(window, cx),
-                        )
-                    }))
-                    .child(self.menu_trigger(MenuKind::Sort, cx, |open| {
-                        icon_button(
-                            "sort",
-                            "Sort",
-                            "arrow.up.arrow.down",
-                            true,
-                            p,
-                            move |window, cx| open(window, cx),
-                        )
-                    }))
-                    .child(self.menu_trigger(MenuKind::More, cx, |open| {
-                        icon_button("more", "More", "ellipsis", true, p, move |window, cx| {
-                            open(window, cx)
-                        })
-                    })),
+                    .child(self.header_actions(filter_palette, p, focus.is_some(), cx)),
             )
             .when_some(focus, |header, focus| {
                 header.child(
@@ -187,6 +166,63 @@ impl<H: Host> Dashboard<H> {
                                 });
                             },
                         )),
+                )
+            })
+    }
+
+    fn header_actions(
+        &self,
+        filter_palette: Palette,
+        p: Palette,
+        filtered: bool,
+        cx: &Context<Self>,
+    ) -> Div {
+        let glass = !p.solid && H::has_glass();
+        if !glass {
+            H::glass_layout(None, false);
+        }
+        let actions = [
+            (
+                MenuKind::Repositories,
+                "filter",
+                "Filter repositories",
+                "line.3.horizontal.decrease",
+                filter_palette,
+            ),
+            (MenuKind::Sort, "sort", "Sort", "arrow.up.arrow.down", p),
+            (MenuKind::More, "more", "More", "ellipsis", p),
+        ];
+        row()
+            .relative()
+            .children(actions.into_iter().enumerate().map(
+                |(index, (menu, id, label, symbol, palette))| {
+                    self.menu_trigger(menu, cx, move |open| {
+                        let outline = glass.then(|| {
+                            Box::new(move |color| H::glass_outline(index as u8, color))
+                                as Box<dyn Fn(gpui::Rgba)>
+                        });
+                        toolbar_icon_button(
+                            id,
+                            label,
+                            symbol,
+                            IconButtonKind::Push,
+                            outline,
+                            palette,
+                            move |window, cx| open(window, cx),
+                        )
+                    })
+                },
+            ))
+            .when(glass, |group| {
+                group.child(
+                    gpui::canvas(
+                        move |bounds, _, _| H::glass_layout(Some(bounds), filtered),
+                        |_, (), _, _| {},
+                    )
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
                 )
             })
     }

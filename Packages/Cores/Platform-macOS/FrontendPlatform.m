@@ -1,11 +1,25 @@
 #import "FrontendPlatform.h"
 #import <AppKit/AppKit.h>
 
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
+API_AVAILABLE(macos(26.0))
+@interface GHODashboardGlass : NSGlassEffectView
+@property NSArray<NSImageView *> *icons;
+@end
+
+@implementation GHODashboardGlass
+- (NSView *)hitTest:(NSPoint)point { return nil; }
+- (BOOL)isAccessibilityElement { return NO; }
+- (NSArray *)accessibilityChildren { return @[]; }
+@end
+#endif
+
 enum { StatusClick = 1, OpenSettings, DismissDashboard, AppearanceChanged, WindowVisibility };
 
 @interface GHOFrontendPlatform : NSObject
 @property NSStatusItem *statusItem;
 @property (weak) NSWindow *dashboard;
+@property NSView *dashboardGlass;
 @property (weak) NSRunningApplication *previousApp;
 @property (weak) NSWindow *previousWindow;
 @property (weak) NSWindow *settings;
@@ -138,6 +152,72 @@ void gh_macos_watch(void *view, bool dashboard) {
 #if FRONTEND_RENDER_FIXTURE
     fprintf(stderr, "window role=%s id=%ld scale=%.2f\n", dashboard ? "dashboard" : "settings",
         (long)window.windowNumber, window.backingScaleFactor);
+#endif
+}
+
+bool gh_macos_dashboard_has_glass(void) {
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
+    if (@available(macOS 26.0, *)) {
+        return !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency;
+    }
+#endif
+    return false;
+}
+
+void gh_macos_dashboard_glass(double x, double y, double width, double height, bool filtered) {
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
+    if (@available(macOS 26.0, *)) {
+        NSView *root = platform.dashboard.contentView;
+        BOOL supported = root && width > 0 && gh_macos_dashboard_has_glass();
+        if (!supported) {
+            [platform.dashboardGlass removeFromSuperview];
+            platform.dashboardGlass = nil;
+            return;
+        }
+
+        NSRect frame = NSMakeRect(x, root.isFlipped ? y : NSHeight(root.bounds) - y - height, width, height);
+        GHODashboardGlass *glass = (GHODashboardGlass *)platform.dashboardGlass;
+        if (!glass) {
+            glass = [[GHODashboardGlass alloc] initWithFrame:frame];
+            glass.cornerRadius = 13;
+            NSView *content = [[NSView alloc] initWithFrame:glass.bounds];
+            NSMutableArray<NSImageView *> *icons = [NSMutableArray array];
+            for (NSString *symbol in @[@"line.3.horizontal.decrease", @"arrow.up.arrow.down", @"ellipsis"]) {
+                NSImageView *icon = [NSImageView new];
+                icon.image = [[NSImage imageWithSystemSymbolName:symbol accessibilityDescription:nil]
+                    imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:12 weight:NSFontWeightMedium]];
+                icon.imageScaling = NSImageScaleNone;
+                icon.wantsLayer = YES;
+                icon.layer.cornerRadius = 11;
+                [content addSubview:icon];
+                [icons addObject:icon];
+            }
+            glass.icons = icons;
+            glass.contentView = content;
+            platform.dashboardGlass = glass;
+        }
+        if (glass.superview != root) [root addSubview:glass positioned:NSWindowAbove relativeTo:nil];
+        if (!NSEqualRects(glass.frame, frame)) glass.frame = frame;
+        for (NSUInteger index = 0; index < glass.icons.count; index++) {
+            NSImageView *icon = glass.icons[index];
+            icon.frame = NSMakeRect(4 + index * 38, (height - 22) / 2, 22, 22);
+            icon.contentTintColor = index == 0 && filtered ? NSColor.controlAccentColor : NSColor.labelColor;
+        }
+    }
+#endif
+}
+
+void gh_macos_dashboard_glass_outline(uint8_t index, uint32_t rgba) {
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
+    if (@available(macOS 26.0, *)) {
+        GHODashboardGlass *glass = (GHODashboardGlass *)platform.dashboardGlass;
+        if (index >= glass.icons.count) return;
+        CALayer *layer = glass.icons[index].layer;
+        layer.borderWidth = (rgba & 255) ? 2 : 0;
+        layer.borderColor = [NSColor colorWithSRGBRed:((rgba >> 24) & 255) / 255.
+            green:((rgba >> 16) & 255) / 255. blue:((rgba >> 8) & 255) / 255.
+            alpha:(rgba & 255) / 255.].CGColor;
+    }
 #endif
 }
 
