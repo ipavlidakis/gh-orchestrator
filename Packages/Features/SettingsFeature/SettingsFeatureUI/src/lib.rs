@@ -4,7 +4,7 @@
 use gh_backend::dashboard::Diagnostic;
 use gh_design_system::*;
 use gh_settings::{OpenDestination, QueryLimit, Settings, SettingsChange};
-use gpui::{App, Div, Entity, FontWeight, ScrollHandle, Stateful, prelude::*, px};
+use gpui::{App, Div, NativeView, ScrollHandle, Stateful, prelude::*, px};
 use settings_feature_core::Pane;
 
 pub fn page(
@@ -44,20 +44,20 @@ pub fn page(
         )
 }
 
-pub fn layout(
-    pane: Pane,
-    details: Stateful<Div>,
-    p: Palette,
-    selection: &Entity<ListSelection>,
-    version: &str,
-    cx: &App,
-) -> Div {
+pub fn layout(pane: Pane, details: Stateful<Div>, p: Palette, sidebar_focus: &NativeView) -> Div {
     row()
         .size_full()
         .gap_0()
         .text_color(p.foreground)
         .text_size(px(typography::BODY))
-        .child(sidebar(selection, version, p, cx))
+        .child(
+            Sidebar::surface(p, 212.)
+                .h_full()
+                .border_r_1()
+                .border_color(p.separator)
+                .child(WindowChrome::row().child(WindowChrome::traffic_light_lane()))
+                .children(sidebar.map(|view| gpui::div().flex_1().min_h_0().w_full().child(view))),
+        )
         .child(
             column()
                 .flex_1()
@@ -69,53 +69,6 @@ pub fn layout(
                     WindowChrome::title(pane.title(), p).text_size(px(typography::PAGE_TITLE)),
                 ))
                 .child(details),
-        )
-}
-
-pub fn sidebar_items() -> Vec<ListItem> {
-    Pane::ALL
-        .into_iter()
-        .map(|pane| ListItem {
-            key: pane.title().into(),
-            label: pane.title().into(),
-            symbol: Some(match pane {
-                Pane::General => "gearshape",
-                Pane::Account => "person.crop.circle",
-                Pane::Notifications => "bell",
-                Pane::Diagnostics => "waveform.path",
-            }),
-        })
-        .collect()
-}
-
-fn sidebar(selection: &Entity<ListSelection>, version: &str, p: Palette, cx: &App) -> Div {
-    Sidebar::surface(p, 212.)
-        .h_full()
-        .border_r_1()
-        .border_color(p.separator)
-        .child(WindowChrome::row().child(WindowChrome::traffic_light_lane()))
-        .child(
-            sidebar_list(
-                "Settings panes".into(),
-                selection,
-                28. * Pane::ALL.len() as f32,
-                p,
-                cx,
-            )
-            .mx(px(10.)),
-        )
-        .child(
-            row()
-                .mt_auto()
-                .mx(px(18.))
-                .mb_3()
-                .gap_2()
-                .child(mark().w(px(20.)).h(px(20.)).rounded(px(5.)))
-                .child(
-                    label("GHOrchestrator", typography::CAPTION, p.foreground)
-                        .font_weight(FontWeight::SEMIBOLD),
-                )
-                .child(label(version.to_owned(), typography::CAPTION, p.secondary)),
         )
 }
 

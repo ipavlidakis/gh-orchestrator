@@ -54,62 +54,58 @@ private final class NotificationSearchToolbar: NSObject, NSToolbarDelegate {
         window.isVisible && !window.isMiniaturized
     }
 
-    func show(in window: NSWindow, query: String) {
-        if self.window === window, window.toolbar === toolbar {
-            if currentQuery != query {
-                paneRevision &+= 1
-                currentQuery = query
-                liveSearchItem?.binding.setValue(query)
-            }
-            acceptingEdits = true
-            return
-        }
-        hide()
-        currentQuery = query
-        acceptingEdits = true
-        self.window = window
-        visibilityObservation = window.observe(\.isVisible, options: [.new]) { [weak self] observed, _ in
-            MainActor.assumeIsolated {
-                if let self, self.window === observed, !self.isVisible(observed) {
-                    self.paneRevision &+= 1
+    private func update(in window: NSWindow, host: NSView, query: String?) {
+        if self.window !== window || window.toolbar !== toolbar {
+            hide()
+            self.window = window
+            visibilityObservation = window.observe(\.isVisible, options: [.new]) { [weak self] observed, _ in
+                MainActor.assumeIsolated {
+                    if let self, self.window === observed, !self.isVisible(observed) {
+                        self.paneRevision &+= 1
+                    }
                 }
             }
+            previous = window.toolbar
+            previousStyle = window.toolbarStyle
+            let frame = window.frame
+            window.toolbarStyle = .unified
+            window.toolbar = toolbar
+            window.setFrame(frame, display: true)
         }
-        previous = window.toolbar
-        previousStyle = window.toolbarStyle
-        let frame = window.frame
-        window.toolbarStyle = .unified
-        window.toolbar = toolbar
-        window.setFrame(frame, display: true)
+
+        guard let query else {
+            if liveSearchItem?.binding.owns(window.firstResponder) == true {
+                window.makeFirstResponder(host)
+            }
+            for index in toolbar.items.indices.reversed()
+            where toolbar.items[index].itemIdentifier != .flexibleSpace {
+                toolbar.removeItem(at: index)
+            }
+            return
+        }
+        currentQuery = query
+        if liveSearchItem == nil {
+            toolbar.insertItem(withItemIdentifier: Self.refreshID, at: toolbar.items.count)
+            toolbar.insertItem(withItemIdentifier: Self.searchID, at: toolbar.items.count)
+        }
         liveSearchItem?.binding.setValue(query)
+        acceptingEdits = true
     }
 
     func request(for view: NSView, query: String?) {
         guard let window = view.window else { return }
-        // Changing the toolbar resizes the content view. Let GPUI finish its current update first.
-        guard let query else {
-            if requestedWindow === window {
-                requestRevision &+= 1
-                requestedWindow = nil
-            }
-            guard self.window === window else { return }
-            invalidateEdits()
-            DispatchQueue.main.async { [weak self, weak window] in
-                guard let self, let window, self.window === window else { return }
-                self.hide()
-            }
-            return
-        }
-        if self.window !== window || currentQuery != query { invalidateEdits() }
+        if self.window !== window || query != currentQuery { invalidateEdits() }
         requestedWindow = window
         requestRevision &+= 1
         let revision = requestRevision
         let receiver = FrontendNotifications.current
+        // Toolbar installation can resize the host. Finish the GPUI update first.
         DispatchQueue.main.async { [weak self, weak view, weak window, weak receiver] in
             guard let self, self.requestRevision == revision else { return }
             self.requestedWindow = nil
-            guard let window, view?.window === window, FrontendNotifications.current === receiver else { return }
-            self.show(in: window, query: query)
+            guard let window, let view, view.window === window,
+                  FrontendNotifications.current === receiver else { return }
+            self.update(in: window, host: view, query: query)
         }
     }
 
@@ -129,6 +125,10 @@ private final class NotificationSearchToolbar: NSObject, NSToolbarDelegate {
             window.toolbar = previous
             window.toolbarStyle = previousStyle
             window.setFrame(frame, display: true)
+        }
+        for index in toolbar.items.indices.reversed()
+        where toolbar.items[index].itemIdentifier != .flexibleSpace {
+            toolbar.removeItem(at: index)
         }
         window = nil
         previous = nil
@@ -159,7 +159,7 @@ private final class NotificationSearchToolbar: NSObject, NSToolbarDelegate {
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        toolbarAllowedItemIdentifiers(toolbar)
+        [.flexibleSpace]
     }
 
     func toolbar(

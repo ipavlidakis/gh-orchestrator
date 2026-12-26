@@ -386,6 +386,14 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - review follow-up: On integrated parent `07419fa2f675fe7a0f94c4a42f218dd0012361c3`, an inline Checks retry could loop against a stale cached Summary after a head change. The retry now waits for current Summary before requesting one first Checks page. Ordinary service failures still retry Checks alone. Ticket checks reject late responses and failed Summary leaves an explicit retry. The regression and inactive Checks and Conversation fixture evidence are in run `other-6b8fa245fc6f3f5f`, results `checks-recovery/evidence.md`. Toolbar overlap coverage verifies that a compatible in-flight Summary clears recovery before the first Checks page, while an older Summary keeps the scoped retry available without rereading Checks for the rejected head. Follow-up evidence is in `checks-recovery/overlap/evidence.md`. The reverse order is also covered. If Summary completes first and Checks reports the older head before any page has been accepted, an explicitly newer Summary ticket can confirm the cached head and authorize one first page. Evidence is in `checks-recovery/summary-first/evidence.md`.
 - remaining: Actual WebKit/Pierre rendering, rendered anchors and review sheet focus remain open. The reviewed hidden renderer layout error remains a baseline limitation. Native keyboard/menu, short-work-area geometry, accessibility, live VoiceOver, Intel and signed production verification remain open. Authoritative workflow names, counts and duration still require typed source data. Keep #331 separate.
 
+### Native Settings sidebar and stable window controls
+
+- owner: `ipavlidakis`
+- status: `blocked` for local native verification, with a source candidate ready for independent verification.
+- base: `a8068fade120f6e56b249f22b11b767fa8a4e2fe`
+- scope: AppKit Settings source list and stable native toolbar geometry across all four panes. Keep Rust pane navigation and Notifications routing.
+- verification: Rust formatting, Swift syntax parsing, diff whitespace and the architecture check passed. The checkout inode differs from the AI Butler cache registration. The independent Settings review checkout will run the native fixture. Remaining gates include compilation, exact window-button rectangles across all four panes, matched light and dark captures, foreground focus and accessibility, macOS 15, and live VoiceOver.
+
 ## Verification
 
 Each structure issue proves "no change":

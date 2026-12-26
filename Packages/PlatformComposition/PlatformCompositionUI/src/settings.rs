@@ -7,6 +7,7 @@ pub use notification_host::{notification_event, notification_session_changed};
 use crate::{Composition, account, dispatch, failure::failure, platform, updater};
 use account_feature_ui::settings_account;
 use gh_design_system::{ListItem, ListSelection, focus_first, root};
+use gh_design_system_macos::MountedSettingsSidebar;
 use gpui::{App, Context, Entity, FocusHandle, Window, prelude::*};
 use notifications_feature_ui::{NotificationFocus, NotificationPane};
 use platform_composition_core::{frontend::Event, settings::SettingsChange};
@@ -16,7 +17,7 @@ pub struct Settings {
     composition: Composition,
     navigation: Navigation,
     focus: FocusHandle,
-    sidebar: Entity<ListSelection>,
+    sidebar: Option<MountedSettingsSidebar>,
     notifications: notifications::Pane,
     repository_list: Entity<ListSelection>,
     notification_focus: NotificationFocus,
@@ -25,21 +26,7 @@ pub struct Settings {
 }
 
 impl Settings {
-    pub fn new(cx: &mut Context<Self>, composition: Composition) -> Self {
-        let sidebar = cx.new(|cx| {
-            let mut list = ListSelection::new(settings_feature_ui::sidebar_items(), cx);
-            list.select(0, cx);
-            list
-        });
-        cx.observe(&sidebar, |settings, selection, cx| {
-            if let Some(index) = selection.read(cx).selected() {
-                let pane = Pane::ALL[index];
-                if pane != settings.navigation.selected() {
-                    settings.select_pane(pane, cx);
-                }
-            }
-        })
-        .detach();
+    pub fn new(window: &mut Window, cx: &mut Context<Self>, composition: Composition) -> Self {
         let repository_list = cx.new(|cx| ListSelection::new(Vec::new(), cx));
         cx.observe(&repository_list, |view, selection, cx| {
             let composition = view.composition.borrow();
@@ -64,7 +51,7 @@ impl Settings {
             composition,
             navigation: Navigation::default(),
             focus: cx.focus_handle(),
-            sidebar,
+            sidebar: MountedSettingsSidebar::new(window, cx),
             repository_list,
             notifications: notifications::Pane::default(),
             notification_focus: NotificationFocus::default(),
@@ -170,14 +157,15 @@ impl gpui::Render for Settings {
                 apply(&self.composition),
             )),
         };
-        let layout = settings_feature_ui::layout(
-            pane,
-            details,
-            p,
-            &self.sidebar,
-            updates.state.current(),
-            cx,
-        );
+        let sidebar = self.sidebar.as_ref().map(|sidebar| {
+            let index = Pane::ALL
+                .iter()
+                .position(|item| *item == pane)
+                .expect("Settings pane");
+            sidebar.update(index as isize, updates.state.current());
+            sidebar.view()
+        });
+        let layout = settings_feature_ui::layout(pane, details, p, sidebar);
         root(layout, &self.focus, cx)
     }
 }
