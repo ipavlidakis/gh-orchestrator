@@ -44,7 +44,7 @@ pub fn page(
         )
 }
 
-pub fn layout(pane: Pane, details: Stateful<Div>, p: Palette, sidebar_focus: &NativeView) -> Div {
+pub fn layout(pane: Pane, details: Stateful<Div>, p: Palette, sidebar: Option<NativeView>) -> Div {
     row()
         .size_full()
         .gap_0()
