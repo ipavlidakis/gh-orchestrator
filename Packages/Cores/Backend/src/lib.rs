@@ -5,6 +5,7 @@
 pub mod dashboard;
 pub mod public_releases;
 pub mod settings;
+pub mod support;
 pub mod viewer;
 
 use gh_models::dashboard::{Authority, BackendFailure, PullRequestAddress};

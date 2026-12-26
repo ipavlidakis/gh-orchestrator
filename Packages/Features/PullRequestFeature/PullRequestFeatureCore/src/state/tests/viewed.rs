@@ -1,6 +1,41 @@
 use super::*;
 
 #[test]
+fn confirmed_viewed_survives_an_overlapping_files_refresh() {
+    let mut state = open("/files");
+    next_batch(&mut state);
+    next_batch(&mut state);
+    let path = "Tests/BranchCache/Fixtures/BranchCacheTests.swift";
+    let mut sidebar = Sidebar::default();
+    let mut check = |state: &State, viewed: bool| {
+        sidebar.refresh(&state.files.rows, state.file_data_epoch, str::cmp);
+        let file = state
+            .files
+            .rows
+            .iter()
+            .find(|file| file.path == path)
+            .unwrap();
+        assert_eq!(file.viewer_viewed_state == "VIEWED", viewed);
+        assert_eq!(sidebar.viewed, usize::from(viewed));
+        assert_eq!(state.is_collapsed(file), viewed);
+        assert_eq!(state.file_viewed_error(), None);
+    };
+
+    check(&state, true);
+    let Some(ViewedRequest::Write(unmark)) = state.begin_file_viewed(path) else {
+        panic!("expected an unviewed mutation");
+    };
+    state.refresh();
+    assert!(state.files.refresh.is_some());
+    state.finish_file_viewed(&unmark, Some(false));
+    check(&state, false);
+    next_batch(&mut state);
+    next_batch(&mut state);
+    assert!(state.files.refresh.is_none());
+    check(&state, false);
+}
+
+#[test]
 fn confirmed_viewed_uses_the_accepted_catalog_during_partial_reads() {
     let mut state = open("/files");
     let reads = state.drain();
@@ -72,6 +107,10 @@ fn confirmed_viewed_updates_disclosure_and_sidebar_while_failed_changes_keep_bot
         panic!("expected an unviewed mutation");
     };
     state.reject_file_viewed(&denied, "Rejected".into(), false);
+    assert_eq!(
+        state.file_viewed_error(),
+        Some(("BranchCacheTests.swift", "Rejected"))
+    );
     check(&state, true, true);
     let Some(ViewedRequest::Write(unviewed)) = state.begin_file_viewed(path) else {
         panic!("expected an unviewed mutation");

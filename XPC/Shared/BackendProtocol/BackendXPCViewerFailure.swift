@@ -5,7 +5,16 @@ enum BackendXPCViewerFailure: Codable, Equatable, Sendable {
     case diffRevisionChanged
     case actionRejected(PRActionRejection)
     case reviewRejected(PRReviewRejection)
+    case fileViewedGraphQL(stage: FileViewedStage, reason: FileViewedReason)
     case gitHub(BackendXPCViewerGitHubFailure)
+
+    enum FileViewedStage: String, Codable, Sendable {
+        case preflight, mutation
+    }
+
+    enum FileViewedReason: String, Codable, Sendable {
+        case accessDenied, targetUnavailable, rejected
+    }
 }
 
 /// Carries only bounded, typed GitHub failure information across the viewer wire.

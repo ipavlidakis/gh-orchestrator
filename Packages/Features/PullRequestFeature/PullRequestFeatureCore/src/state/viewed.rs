@@ -20,6 +20,7 @@ pub(super) struct ViewedFiles {
     cursors: BTreeMap<String, Option<String>>,
     replacement: BTreeMap<String, Option<String>>,
     changes: BTreeMap<String, ViewedChange>,
+    confirmed_during_refresh: BTreeMap<String, bool>,
 }
 
 enum ViewedChange {
@@ -37,6 +38,19 @@ pub struct ViewedStatus<'a> {
 }
 
 impl ViewedFiles {
+    pub(super) fn finish_refresh(&mut self, files: &mut [File]) {
+        let confirmations = std::mem::take(&mut self.confirmed_during_refresh);
+        for file in files {
+            if let Some(viewed) = confirmations.get(&file.path) {
+                file.viewer_viewed_state = viewed_value(*viewed);
+            }
+        }
+    }
+
+    pub(super) fn fail_refresh(&mut self) {
+        self.confirmed_during_refresh.clear();
+    }
+
     pub(super) fn accept_page(
         &mut self,
         first: bool,
@@ -58,8 +72,23 @@ impl ViewedFiles {
         }
         if replacing && finished {
             self.cursors = std::mem::take(&mut self.replacement);
-            self.changes
-                .retain(|_, change| !matches!(change, ViewedChange::Settled(_)));
+            self.changes.retain(|path, change| {
+                self.cursors.contains_key(path) && !matches!(change, ViewedChange::Settled(None))
+            });
+        }
+    }
+}
+
+fn viewed_value(viewed: bool) -> String {
+    if viewed { "VIEWED" } else { "UNVIEWED" }.into()
+}
+
+impl ViewedChange {
+    fn error(&self) -> Option<&str> {
+        match self {
+            Self::Pending(_) => None,
+            Self::Retry(_) => Some("GitHub did not confirm the change. Check viewed status again."),
+            Self::Settled(error) => error.as_deref(),
         }
     }
 }
@@ -75,6 +104,7 @@ impl State {
 
     pub fn file_viewed_available(&self) -> bool {
         self.section == Section::Files
+            && self.files.refresh.is_none()
             && self
                 .revision
                 .as_ref()
@@ -86,8 +116,14 @@ impl State {
             && !revision.id.is_empty()
             && !revision.base_ref_oid.is_empty()
             && !revision.head_ref_oid.is_empty()
-            && self.files.refresh.is_none()
             && !self.files.rows.is_empty()
+    }
+
+    pub fn file_viewed_error(&self) -> Option<(&str, &str)> {
+        self.viewed_files.changes.iter().find_map(|(path, change)| {
+            let error = change.error()?;
+            Some((path.rsplit('/').next().unwrap_or(path), error))
+        })
     }
 
     pub fn viewed_statuses(&self) -> BTreeMap<&str, ViewedStatus<'_>> {
@@ -96,22 +132,13 @@ impl State {
             .iter()
             .filter_map(|file| {
                 let change = self.viewed_files.changes.get(&file.path)?;
-                let (pending, retry, error) = match change {
-                    ViewedChange::Pending(_) => (true, false, None),
-                    ViewedChange::Retry(_) => (
-                        false,
-                        true,
-                        Some("GitHub did not confirm the change. Check viewed status again."),
-                    ),
-                    ViewedChange::Settled(error) => (false, false, error.as_deref()),
-                };
                 Some((
                     file.path.as_str(),
                     ViewedStatus {
-                        pending,
-                        retry,
+                        pending: matches!(change, ViewedChange::Pending(_)),
+                        retry: matches!(change, ViewedChange::Retry(_)),
                         viewed: file.viewer_viewed_state == "VIEWED",
-                        error,
+                        error: change.error(),
                     },
                 ))
             })
@@ -183,7 +210,13 @@ impl State {
             return;
         };
         if viewed == attempt.desired {
-            file.viewer_viewed_state = if viewed { "VIEWED" } else { "UNVIEWED" }.into();
+            file.viewer_viewed_state = viewed_value(viewed);
+            if self.files.refresh.is_some() {
+                // Replacement pages may have been fetched before the write completed.
+                self.viewed_files
+                    .confirmed_during_refresh
+                    .insert(path.clone(), viewed);
+            }
             if viewed {
                 self.expanded.remove(path);
                 self.collapsed.insert(path.clone());

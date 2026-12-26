@@ -270,6 +270,11 @@ fn backend_failure(value: &Value) -> BackendFailure {
         }
         "throttled" => serde_json::from_value::<Throttle>(value["throttled"]["_0"].clone())
             .map_or(BackendFailure::Unavailable, Throttle::failure),
+        "responseTooLarge" => BackendFailure::Request {
+            status: None,
+            message: "The GitHub response exceeded the size limit.".into(),
+        },
+        "viewer" => crate::viewer::read_failure(&value["viewer"]["_0"]),
         "dashboard" => {
             let failure = &value["dashboard"]["_0"];
             let status = failure
