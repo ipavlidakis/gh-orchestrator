@@ -65,7 +65,7 @@ private final class ViewerToolbarGlass: NSGlassEffectView {
         icons = symbols.map { symbol in
             let icon = NSImageView()
             icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-                .withSymbolConfiguration(.init(pointSize: leading ? 20 : 16, weight: .medium))
+                .withSymbolConfiguration(.init(pointSize: leading ? 14 : 12, weight: .medium))
             icon.contentTintColor = .labelColor
             icon.imageScaling = .scaleNone
             content.addSubview(icon)

@@ -184,7 +184,7 @@ fn icon_button_surface(
             .border_color(fill)
             .bg(fill);
         let image = if toolbar {
-            sized_icon_image(symbol, p.foreground, scale, if leading { 20 } else { 16 })
+            sized_icon_image(symbol, p.foreground, scale, if leading { 14 } else { 12 })
         } else {
             icon_image(symbol, p.secondary, scale)
         };
