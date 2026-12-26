@@ -41,13 +41,6 @@ impl Settings {
             self.removal_ticket = None;
             self.notifications.retire_queued_catalogs();
             self.notification_focus.reset();
-            let index = Pane::ALL.iter().position(|item| *item == pane);
-            if let Some(index) =
-                index.filter(|index| self.sidebar.read(cx).selected() != Some(*index))
-            {
-                self.sidebar
-                    .update(cx, |sidebar, cx| sidebar.select(index, cx));
-            }
         }
         let handle = self.composition.borrow().settings;
         cx.defer(move |cx| {
@@ -299,6 +292,14 @@ pub fn notification_event(
                             );
                         }
                     })
+                    .ok();
+            }
+        }
+        NativeEvent::SelectSettingsPane(index) => {
+            let handle = composition.borrow().settings;
+            if let (Some(handle), Some(&pane)) = (handle, Pane::ALL.get(index)) {
+                handle
+                    .update(cx, |settings, _, cx| settings.select_pane(pane, cx))
                     .ok();
             }
         }

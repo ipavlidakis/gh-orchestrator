@@ -22,6 +22,7 @@ pub enum Event<'a> {
     Search(&'a str),
     Browse,
     Remove(&'a str),
+    SelectSettingsPane(usize),
 }
 
 type Listener = dyn Fn(Event<'_>);
@@ -53,6 +54,10 @@ unsafe extern "C" fn native_event(event: i32, value: *const c_char) {
             3 => Event::Search(value),
             4 => Event::Browse,
             5 => Event::Remove(value),
+            6 => match value.parse() {
+                Ok(index) => Event::SelectSettingsPane(index),
+                Err(_) => return,
+            },
             _ => return,
         };
         callback(event);
