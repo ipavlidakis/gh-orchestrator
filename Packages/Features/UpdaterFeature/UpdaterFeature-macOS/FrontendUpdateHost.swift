@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 
 private typealias Completion = @convention(c) @Sendable (UInt64, Int32, UnsafePointer<UInt8>?, Int) -> Void
-private typealias Wake = @convention(c) @Sendable () -> Void
+private typealias TimeChanged = @convention(c) @Sendable (Bool) -> Void
 
 /// Supplies metadata bytes and native install effects to the Rust updater.
 @MainActor
@@ -12,22 +12,32 @@ private final class FrontendUpdateHost {
     private let installer = NativeUpdateInstaller()
     private var prepared: (UInt64, NativeUpdateInstaller.Prepared)?
     private var task: Task<Void, Never>?
-    private var observer: NSObjectProtocol?
+    private var wakeObserver: NSObjectProtocol?
+    private var clockObserver: NSObjectProtocol?
 
-    func start(wake: @escaping Wake) {
-        guard observer == nil else { return }
-        observer = NSWorkspace.shared.notificationCenter.addObserver(
+    func start(timeChanged: @escaping TimeChanged) {
+        guard wakeObserver == nil else { return }
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { _ in
-            wake()
+            timeChanged(true)
+        }
+        clockObserver = NotificationCenter.default.addObserver(
+            forName: .NSSystemClockDidChange, object: nil, queue: .main
+        ) { _ in
+            timeChanged(false)
         }
     }
 
     func stop() {
-        if let observer {
-            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+        if let wakeObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
         }
-        observer = nil
+        if let clockObserver {
+            NotificationCenter.default.removeObserver(clockObserver)
+        }
+        wakeObserver = nil
+        clockObserver = nil
         task?.cancel()
         task = nil
         if let (_, update) = prepared {
@@ -172,9 +182,9 @@ private final class FrontendUpdateHost {
 }
 
 @_cdecl("gh_macos_updater_start")
-func ghMacOSUpdaterStart(_ wake: @escaping @convention(c) @Sendable () -> Void) {
+func ghMacOSUpdaterStart(_ timeChanged: @escaping @convention(c) @Sendable (Bool) -> Void) {
 #if !FRONTEND_RENDER_FIXTURE
-    MainActor.assumeIsolated { FrontendUpdateHost.shared.start(wake: wake) }
+    MainActor.assumeIsolated { FrontendUpdateHost.shared.start(timeChanged: timeChanged) }
 #endif
 }
 

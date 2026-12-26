@@ -39,7 +39,7 @@ pub fn start(automatic: bool, _synthetic: bool, cx: &mut App) {
     if fixture::start(cx) {
         return;
     }
-    native::start(wake, completed);
+    native::start(time_changed, completed);
     cx.global_mut::<Updates>().state.start(now());
     arm_timer(cx);
 }
@@ -120,9 +120,16 @@ fn dispatch(effect: Option<Effect>, cx: &mut App) {
     cx.refresh_windows();
 }
 
-fn wake() {
+fn time_changed(woke: bool) {
     platform::update(|cx| {
-        let effect = cx.global_mut::<Updates>().state.wake(now());
+        let updates = cx.global_mut::<Updates>();
+        // The deadline is wall-clock time, but the armed delay is relative.
+        updates.timer = None;
+        let effect = if woke {
+            updates.state.wake(now())
+        } else {
+            None
+        };
         dispatch(effect, cx);
     });
 }
