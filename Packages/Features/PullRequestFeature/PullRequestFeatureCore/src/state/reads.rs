@@ -158,7 +158,10 @@ impl State {
                         }
                     }
                     Resource::Checks => self.checks.rows.fail(),
-                    Resource::Files => self.files.fail(),
+                    Resource::Files => {
+                        self.files.fail();
+                        self.viewed_files.fail_refresh();
+                    }
                     Resource::Patch => {
                         self.patch_transfer = None;
                         self.patch_finished = true;
@@ -362,6 +365,9 @@ impl State {
                     next.is_none(),
                 );
                 if next.is_none() {
+                    if refreshing {
+                        self.viewed_files.finish_refresh(&mut self.files.rows);
+                    }
                     if replacement {
                         self.file_data_epoch += 1;
                         self.file_digests.retain(|path, _| {

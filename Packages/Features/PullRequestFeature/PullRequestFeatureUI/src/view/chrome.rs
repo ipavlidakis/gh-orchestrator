@@ -336,6 +336,15 @@ impl Viewer {
             Section::Files => &[Resource::Files, Resource::FileThreads, Resource::Patch][..],
         };
         let mut statuses = Vec::new();
+        if self.state.section == Section::Files
+            && let Some((file, error)) = self.state.file_viewed_error()
+        {
+            statuses.push(gh_design_system::label(
+                format!("Couldn’t update Viewed for {file}. {error}"),
+                typography::METADATA,
+                p.danger,
+            ));
+        }
         for resource in resources {
             if let Some(error) = self.state.errors.get(resource) {
                 statuses.push(gh_design_system::label(
