@@ -47,6 +47,12 @@
 
 ## Task Board
 
+### PV33: Repair GPUI Conversation timeline decoding
+- status: `done`
+- owner: `codex/fix-pr-conversation-read`
+- goal: Decode signed viewer timeline entries and identify failed Conversation reads by resource.
+- verification: The wire-shaped timeline fixture failed with the old decoder and passed after the fix. Locked default Rust tests passed (72 passed, one ignored), along with formatting, focused strict Clippy and the architecture check. Fixtures cover independent reads, stale activity retention and retry, and malformed Summary. Signed app runtime and live account testing were outside local verification.
+
 ### PV32: Pull request lifecycle and comment editing
 - status: `done`
 - owner: `github-pr-lifecycle-comment-editing`
