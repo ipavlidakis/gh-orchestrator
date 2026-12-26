@@ -386,7 +386,7 @@ pub fn files(
         "threads": threads,
         "threadCards": cards,
         "canComment": can_comment(state) && state.file_actions_available(),
-        "canSetViewed": state.file_actions_available(),
+        "canSetViewed": state.file_viewed_available(),
         "viewedStatuses": state.viewed_statuses(),
         "state": {
             "collapsed": collapsed,

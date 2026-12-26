@@ -35,8 +35,7 @@ impl Viewer {
         statuses
     }
 
-    pub(super) fn checks_panel(&self, p: Palette, cx: &App) -> impl IntoElement {
-        let id = self.id;
+    fn checks_summary(&self, p: Palette) -> Div {
         let mut header = gh_design_system::row().gap_3().flex_wrap();
         if let Some(head) = &self.state.checks.head {
             header = header.child(gh_design_system::label(
@@ -46,17 +45,7 @@ impl Viewer {
             ));
         }
         let checks = &self.state.checks.rows;
-        let mut content = gh_design_system::column()
-            .px_5()
-            .py_6()
-            .gap_3()
-            .max_w(px(800.))
-            .w_full()
-            .child(gh_design_system::label(
-                "Checks",
-                typography::DISPLAY_TITLE,
-                p.foreground,
-            ));
+        let mut content = gh_design_system::column().gap_3();
         if checks.rows.is_empty() {
             content = content.child(header);
         } else {
@@ -132,7 +121,45 @@ impl Viewer {
         if checks.paging.next.is_some() {
             content = content.child(checks_feature_ui::incomplete(p));
         }
-        content = content.children(self.checks_status(p));
+        content.children(self.checks_status(p))
+    }
+
+    pub(super) fn checks_sidebar(&self, p: Palette) -> impl IntoElement {
+        gh_design_system::Sidebar::surface(p, 260.)
+            .id("viewer-checks-sidebar")
+            .border_l_1()
+            .border_color(p.border)
+            .overflow_y_scroll()
+            .child(
+                gh_design_system::column()
+                    .p_4()
+                    .gap_3()
+                    .child(gh_design_system::label(
+                        "Check summary",
+                        typography::SECTION_TITLE,
+                        p.foreground,
+                    ))
+                    .child(self.checks_summary(p)),
+            )
+    }
+
+    pub(super) fn checks_panel(&self, p: Palette, cx: &App) -> impl IntoElement {
+        let id = self.id;
+        let checks = &self.state.checks.rows;
+        let mut content = gh_design_system::column()
+            .px_5()
+            .py_6()
+            .gap_3()
+            .max_w(px(800.))
+            .w_full()
+            .child(gh_design_system::label(
+                "Checks",
+                typography::DISPLAY_TITLE,
+                p.foreground,
+            ))
+            .when(!self.show_sidebar, |column| {
+                column.child(self.checks_summary(p))
+            });
         let visible = if self.show_all_checks {
             checks.rows.len()
         } else {
@@ -221,6 +248,7 @@ impl Viewer {
             .id("viewer-checks-panel")
             .bg(p.content)
             .flex_1()
+            .min_w_0()
             .min_h_0()
             .overflow_y_scroll()
             .child(div().flex().justify_center().child(content))

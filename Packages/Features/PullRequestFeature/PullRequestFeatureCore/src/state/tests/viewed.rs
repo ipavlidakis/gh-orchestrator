@@ -1,6 +1,41 @@
 use super::*;
 
 #[test]
+fn confirmed_viewed_uses_the_accepted_catalog_during_partial_reads() {
+    let mut state = open("/files");
+    let reads = state.drain();
+    for read in reads {
+        if read.resource == Resource::Summary {
+            state.complete(read, Err(BackendFailure::Unavailable));
+        } else {
+            let reply = response(&read);
+            state.complete(read, Ok(reply));
+        }
+    }
+    assert!(state.file_viewed_available());
+    assert!(!state.file_actions_available());
+
+    let path = "Tests/BranchCache/Fixtures/BranchCacheTests.swift";
+    let Some(ViewedRequest::Write(unmark)) = state.begin_file_viewed(path) else {
+        panic!("the issued file can be marked unviewed without Summary");
+    };
+    assert!(!unmark.desired);
+    state.finish_file_viewed(&unmark, Some(false));
+    assert!(state.expanded.contains(path));
+
+    let Some(ViewedRequest::Write(mark)) = state.begin_file_viewed(path) else {
+        panic!("the confirmed file can be marked viewed again");
+    };
+    assert!(mark.desired);
+    state.finish_file_viewed(&mark, Some(true));
+    assert!(state.collapsed.contains(path));
+
+    state.refresh();
+    assert!(!state.file_viewed_available());
+    assert!(state.begin_file_viewed(path).is_none());
+}
+
+#[test]
 fn confirmed_viewed_updates_disclosure_and_sidebar_while_failed_changes_keep_both() {
     let mut state = open("/files");
     next_batch(&mut state);

@@ -177,7 +177,12 @@ impl Bridge {
                     _ => return INVALID,
                 };
                 if !input.0.is_empty() { return INVALID; }
-                bound.reads.request_files().and_then(|request| match request {
+                let refresh = if after.is_none() && bound.reads.catalog().is_some() {
+                    bound.reads.refresh_files()
+                } else {
+                    Ok(())
+                };
+                refresh.and_then(|()| bound.reads.request_files()).and_then(|request| match request {
                     Some(request) if matches!(request.read(), ViewerRead::Files { after: cursor } if cursor.as_deref() == after) => Ok(request),
                     Some(request) => {
                         bound.reads.abandon(&request);

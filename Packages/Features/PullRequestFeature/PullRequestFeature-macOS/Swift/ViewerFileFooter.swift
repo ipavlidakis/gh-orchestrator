@@ -10,7 +10,6 @@ final class ViewerFileFooter: NSView, NSMenuDelegate {
     }
 
     private let filter = ViewerActionButton()
-    private var searchGlass: NSView?
     private var search: NSTextField { searchBinding.field }
     private lazy var searchBinding = DesignTextBinding(
         search: true, label: "Filter files by name or path", placeholder: "Filter files…", value: "",
@@ -38,7 +37,7 @@ final class ViewerFileFooter: NSView, NSMenuDelegate {
         filter.toolTip = "Filter file extensions"
         addSubview(filter)
         addSubview(search)
-        updateMaterial()
+        filter.updateActionSurface()
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(displayOptionsChanged(_:)),
             name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil
@@ -52,41 +51,13 @@ final class ViewerFileFooter: NSView, NSMenuDelegate {
         let center = bounds.midY
         let diameter = ViewerActionButton.actionDiameter
         filter.layoutAction(in: NSRect(x: 10, y: center - diameter / 2, width: diameter, height: diameter))
-        let searchSurface = NSRect(x: 46, y: center - 14, width: max(0, bounds.width - 56), height: 28)
-        searchGlass?.frame = searchSurface
-        search.frame = searchSurface.insetBy(dx: searchGlass == nil ? 0 : 5, dy: 2)
+        let searchHeight = search.intrinsicContentSize.height
+        search.frame = NSRect(x: 46, y: center - searchHeight / 2,
+                              width: max(0, bounds.width - 56), height: searchHeight)
     }
 
     @objc private func displayOptionsChanged(_ notification: Notification) {
-        updateMaterial()
-    }
-
-    private func updateMaterial() {
         filter.updateActionSurface()
-#if compiler(>=6.2)
-        var solid = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
-#if FRONTEND_RENDER_FIXTURE
-        solid = solid || ProcessInfo.processInfo.environment["GHO_FRONTEND_FIXTURE_SOLID"] == "1"
-#endif
-        if #available(macOS 26.0, *), !solid {
-            if searchGlass == nil {
-                let glass = NSGlassEffectView()
-                glass.cornerRadius = 14
-                glass.setAccessibilityElement(false)
-                addSubview(glass, positioned: .below, relativeTo: search)
-                searchGlass = glass
-                search.isBezeled = false
-                search.drawsBackground = false
-                needsLayout = true
-            }
-            return
-        }
-#endif
-        searchGlass?.removeFromSuperview()
-        searchGlass = nil
-        search.isBezeled = true
-        search.drawsBackground = true
-        needsLayout = true
     }
 
     func apply(_ value: Controls) -> Bool {
@@ -220,7 +191,7 @@ final class ViewerFileFooter: NSView, NSMenuDelegate {
         let focused = owns(current) ? (current === filter ? "filter" : "search") : "outside"
         let selected = controls?.selected.sorted().joined(separator: ",") ?? ""
         return "viewer footer query=\(search.stringValue.debugDescription) extensions=\(selected) focus=\(focused)"
-            + " width=\(Int(bounds.width)) searchGlass=\(searchGlass != nil) filterGlass=\(filter.actionContainer !== filter)"
+            + " width=\(Int(bounds.width)) searchBezel=\(search.isBezeled) filterGlass=\(filter.actionContainer !== filter)"
     }
 #endif
 }

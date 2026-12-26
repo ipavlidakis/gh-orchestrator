@@ -11,8 +11,8 @@ fn files_stamp(
         state.navigation,
         sidebar_epoch,
         dark,
-        document::can_comment(state),
-        state.file_actions_available(),
+        document::can_comment(state) && state.file_actions_available(),
+        state.file_viewed_available(),
     )
 }
 
