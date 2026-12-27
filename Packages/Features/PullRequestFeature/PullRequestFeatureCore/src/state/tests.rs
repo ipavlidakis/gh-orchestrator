@@ -33,42 +33,6 @@ fn digest(path: &str) -> Option<String> {
 }
 
 #[test]
-fn conversation_open_and_refresh_never_request_a_catalog_or_patch() {
-    let mut state = open("");
-    let requests = state.drain();
-    assert_eq!(
-        requests
-            .iter()
-            .map(|read| &read.resource)
-            .collect::<Vec<_>>(),
-        [
-            &Resource::Summary,
-            &Resource::Checks,
-            &Resource::Activity,
-            &Resource::Threads
-        ]
-    );
-    run(requests, &mut state);
-    let first = state.checks.rows.rows.len();
-    assert!(first > 0);
-    state.refresh();
-    assert_eq!(state.checks.rows.rows.len(), first);
-    assert_eq!(
-        state
-            .drain()
-            .iter()
-            .map(|read| &read.resource)
-            .collect::<Vec<_>>(),
-        [
-            &Resource::Summary,
-            &Resource::Checks,
-            &Resource::Activity,
-            &Resource::Threads
-        ]
-    );
-}
-
-#[test]
 fn reused_files_window_resolves_file_then_comment_through_delayed_pages() {
     let mut state = open("/files");
     next_batch(&mut state);
@@ -253,7 +217,7 @@ fn changed_base_retires_patch_coordinates_and_rejects_late_chunk() {
 }
 
 #[test]
-fn checks_page_without_an_activity_or_file_read() {
+fn checks_initial_reads_exclude_activity_and_catalog() {
     let mut state = open("/checks");
     let requests = state.drain();
     assert_eq!(
@@ -309,6 +273,7 @@ fn a_reply_receipt_retires_older_reads_and_keeps_reply_paging_usable() {
     use crate::review::Target;
 
     let mut state = open("");
+    next_batch(&mut state);
     next_batch(&mut state);
     let thread = "thread-3".to_owned();
     state.writes.open(Target::Reply(thread.clone()));
@@ -497,4 +462,5 @@ fn viewed_uses_issued_page_and_changes_only_after_readback() {
     assert!(state.viewed_statuses().is_empty());
 }
 
+mod files_prefetch;
 mod viewed;

@@ -65,10 +65,22 @@ pub(super) fn commands(cx: &App, mut handle: impl FnMut(&str, &mut App) + 'stati
 
 fn drive(composition: &crate::Composition, command: &str, cx: &mut App) {
     let synthetic = composition.borrow().synthetic;
+    let command = command.trim_end();
     if synthetic
-        && (grouped_lists::command(command.trim_end(), cx)
-            || settings::command(composition, command.trim_end(), cx)
-            || crate::viewer::fixture::command(composition, command.trim_end(), cx))
+        && (grouped_lists::command(command, cx) || settings::command(composition, command, cx))
+    {
+        return;
+    }
+    let loopback_viewer_control = matches!(
+        command,
+        "viewer-open https://github.com/fixture/project/pull/1"
+            | "viewer-report"
+            | "viewer-capture"
+            | "viewer-close"
+    ) || command.starts_with("viewer-click ")
+        || command.starts_with("viewer-key ");
+    if (synthetic || loopback_viewer_control)
+        && crate::viewer::fixture::command(composition, command, cx)
     {
         return;
     }

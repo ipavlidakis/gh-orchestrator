@@ -37,6 +37,7 @@ pub struct Read {
     pub resource: Resource,
     pub ticket: u64,
     pub after: Option<String>,
+    file_document: u64,
     pub patch: Option<PatchPage>,
     pub offset: usize,
 }
@@ -336,8 +337,7 @@ impl State {
                 if !self.files.paging.loaded {
                     self.queue(Resource::Files, None);
                 }
-                self.load_file_threads();
-                self.load_selected_patch();
+                self.load_file_details();
             }
         }
     }
@@ -397,7 +397,9 @@ impl State {
                 self.patch_transfer = None;
                 self.active.remove(&Resource::Patch);
                 self.errors.remove(&Resource::Patch);
-                self.restart(Resource::Files);
+                if self.files.paging.loaded || !self.loading(&Resource::Files) {
+                    self.restart(Resource::Files);
+                }
             }
         }
     }

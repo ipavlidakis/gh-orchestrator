@@ -10,6 +10,7 @@ fn conversation_checks_fail_and_recover_with_only_explicit_retries() {
             run(vec![read], &mut state);
         }
     }
+    next_batch(&mut state);
     assert!(state.errors.contains_key(&Resource::Checks));
     state.select_section(Section::Checks);
     state.select_section(Section::Conversation);
@@ -106,6 +107,7 @@ fn checks_mismatch_during_toolbar_refresh_reuses_compatible_summary() {
                 run(vec![read], &mut state);
             }
         }
+        next_batch(&mut state);
         state.select_section(Section::Checks);
         state.refresh();
         let reads = state.drain();
@@ -148,6 +150,7 @@ fn checks_mismatch_during_toolbar_refresh_rejects_joined_old_summary() {
     let mut state = open("");
     let initial = state.drain();
     run(initial, &mut state);
+    next_batch(&mut state);
     state.select_section(Section::Checks);
     state.refresh();
     let reads = state.drain();
@@ -195,6 +198,7 @@ fn summary_first_checks_refresh_can_confirm_the_same_head_on_a_new_ticket() {
                 run(vec![read], &mut state);
             }
         }
+        next_batch(&mut state);
         state.select_section(Section::Checks);
         assert!(state.drain().is_empty());
         state.refresh();
@@ -206,12 +210,23 @@ fn summary_first_checks_refresh_can_confirm_the_same_head_on_a_new_ticket() {
         let mut fresh = response(summary);
         fresh["headRefOid"] = json!(head);
         state.complete(summary.clone(), Ok(fresh.clone()));
+        let mut queued = state.drain();
+        let catalog = queued.remove(0);
+        assert_eq!(catalog.resource, Resource::Files);
+        let mut files = response(&catalog);
+        files["headRefOid"] = json!(head);
+        state.complete(catalog, Ok(files));
         state.complete(checks.clone(), Ok(response(checks)));
 
         let first = if retained_page {
             assert!(!state.errors.contains_key(&Resource::Checks));
-            find(&mut state, &Resource::Checks)
+            let [check] = queued.as_slice() else {
+                panic!("expected a fresh Checks read")
+            };
+            assert_eq!(check.resource, Resource::Checks);
+            check.clone()
         } else {
+            assert!(queued.is_empty());
             assert!(state.checks.head.is_none());
             assert!(state.errors.contains_key(&Resource::Checks));
             assert!(state.drain().is_empty());

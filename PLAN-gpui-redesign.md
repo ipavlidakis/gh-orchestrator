@@ -468,6 +468,14 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - scope: Fix Viewed confirmation during partial reads, native search focus and editing, and the missing Checks sidebar toggle. Compare the 0.9.3 and candidate viewers with the same synthetic data.
 - verification: The signed arm64 loopback builds exercised native Viewed clicks through the bundled XPC service and typed GitHub adapters. With the Summary read failing, mark and unmark updated the sidebar count, eye and disclosure after confirmation. A pending click sent no duplicate write, and a failed confirmation recovered through a read-only retry. A changed base revision blocked the write and refreshed the catalog. At 1180 × 821 and 860 × 600, the light and dark native UI fixtures exercised search focus, typing, filtering, clearing and keyboard traversal, plus Checks sidebar visibility across tabs. Matched PNGs and logs live under `pr093` in AgentArtifacts run `other-c72aa67161c7222c`. Locked workspace, Rust GitHub core and XPC bridge tests, frontend format and Clippy, architecture checks, Tuist generation and arm64 Xcode builds passed. Live GitHub writes, VoiceOver and hands-on Intel/macOS 15 UI were outside the fixture run.
 
+### Prefetch the Viewer file catalog
+
+- owner: `Codex`
+- status: `done`
+- scope: Start the Files changed catalog once the Viewer knows the canonical pull request and revision. Reuse the result across tabs, keep patches and file review details on demand, and scope retries and cancellation to the Viewer.
+- verification: The locked default Rust workspace suite, strict Clippy, formatting, architecture checks, Tuist generation and Developer ID-signed arm64 loopback builds passed. With a 101-file synthetic PR, the baseline started the catalog at Files selection. The candidate loaded the first 100 rows in Conversation, reused an in-flight read when selected early, retried a failed prefetch on selection, and started a fresh read after closing and reopening a Viewer with a pending catalog. Patches began on Files selection and repeat tab switches sent no duplicate catalog or patch requests. Tab and Right Arrow exercised the native section selector. Traces and matched light-mode PNGs are in AgentArtifacts run `other-0286962b5d7525ff`.
+- follow-up: The optional all-features suite hit the existing `files_stamp_changes_when_a_delayed_summary_enables_line_comments` failure reproduced on upstream `8bda4e5`. Live VoiceOver, dark appearance, Intel and production signing and launch are outside this fixture run. The signed loopback app substituted for `build_and_run.sh --verify` to preserve the resident app.
+
 ### Apply confirmed Viewed writes immediately
 
 - owner: `Codex`
