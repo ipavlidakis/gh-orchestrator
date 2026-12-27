@@ -406,6 +406,8 @@ impl<H: Host> Dashboard<H> {
                         .gap_0()
                         .id(id.clone())
                         .pt_2()
+                        // Keep the header and its focus ring clear of the first card.
+                        .when(!collapsed, |section| section.pb_2())
                         .child(
                             control("section-name", "", p, move |cx| {
                                 view.update(cx, |dashboard, cx| {
