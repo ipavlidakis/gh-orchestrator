@@ -67,19 +67,19 @@ Folder names follow vesputio-fullstack. Crate names use snake case, for example 
 
 ### How the original frontend code moved
 
-| Today | Target |
+| Original responsibility | Current owner |
 | --- | --- |
-| Former frontend dashboard and checks code | `Cores/Models` |
-| Former frontend settings code | `Cores/Settings` |
-| Former frontend viewer presentation code | `Cores/Presentation` |
-| `macos/src/wire.rs`, `viewer/wire.rs` | `Cores/Backend` |
-| `macos/src/backend.rs` | `Cores/Backend-macOS` |
-| `macos/src/platform.rs`, `storage.rs`, `Mac/FrontendPlatform.*` | `Cores/Platform` and `Cores/Platform-macOS` |
-| `macos/src/ui.rs`, the row and control helpers of `settings.rs` | `SharedUI/DesignSystemUI` |
-| `macos/src/dashboard.rs`, `checks.rs` | `DashboardFeature`, `ChecksFeature`, `AccountFeature` |
-| `macos/src/settings*`, `notifications.rs`, `updater/*`, `src/updater/*` | `SettingsFeature`, `NotificationsFeature`, `UpdaterFeature` |
-| `macos/src/viewer/*`, `Mac/Viewer*.swift` | `PullRequestFeature` |
-| `src/frontend.rs`, `macos/src/lib.rs`, `Mac/FrontendMain.swift` | `PlatformComposition` and `Applications/macOS/GHOrchestrator` |
+| Dashboard and checks domain models | `Cores/Models` |
+| Saved settings | `Cores/Settings` |
+| Viewer presentation values | `Cores/Presentation` |
+| Backend wire messages | `Cores/Backend` |
+| Backend ABI client | `Cores/Backend-macOS` |
+| Platform services and storage | `Cores/Platform` and `Cores/Platform-macOS` |
+| Shared rows and controls | `SharedUI/DesignSystemUI` |
+| Dashboard, checks and account screens | `DashboardFeature`, `ChecksFeature`, `AccountFeature` |
+| Settings, notifications and updates | `SettingsFeature`, `NotificationsFeature`, `UpdaterFeature` |
+| Viewer and native document hosts | `PullRequestFeature` |
+| Root reducer, app shell and entry | `PlatformComposition` and `Applications/macOS/GHOrchestrator` |
 
 ### Dependency rules
 
@@ -287,7 +287,7 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - inputs: First parent `a77842758042cc3a8acf624775d68c47b905c2bb` carries #214 over #328/#213 and #322. Second parent `54ae04dec57373c79ff3ac908d663cccc32a0d90` is the prior #213/#325 rehearsal and carries reviewed #325/`917a01f47604f14b192eb70d52fbae18d2345313`.
 - resolution: Keep #214's Settings pane routing and Account action dispatch. Take #325's extracted viewer core, UI and macOS adapter in place of the old viewer implementation. Keep the prior rehearsal's injected browser, status, row, incomplete and stale commands and its shared Checks presenter. Combine local workspace dependencies, lockfile entries and Swift source globs. Preserve both fixture entry routes.
 - verification: Locked default and all-feature workspace tests, strict Clippy, formatting and architecture passed. The architecture checker reports 27 crates, 2 legacy components and zero violations. All 626 external lockfile records match the inputs. Direct manifest evaluation preserved production, synthetic render and signed-loopback source and dependency graphs. Synthetic native verification and its focus limits are recorded in the local task evidence. The earlier nested SwiftPM sandbox failure remains open for signed integration.
-- seams for #216: `macos/src/lib.rs` still owns `Shell`, launch wiring, Dashboard and Settings windows, and the reducer effect router. `backend/` still binds session authority, scoped Dashboard and viewer lifecycle, typed request completion and cancellation to the app. `dashboard.rs`, `account.rs`, `settings.rs` and `settings/notification_host.rs` wire feature actions, pane focus, notification catalog and session changes. `updater/` holds the independent anonymous effect and timer driver. `viewer/mod.rs` holds link routing, window registry and scoped transport, while `viewer/native.rs` and `viewer/review_flow.rs` route validated callbacks and scoped writes. `FrontendMain.swift`, the Swift bridge, and `Project.swift` still assemble the native entry, bundled runtime and fixture profiles. The host reduction remains a separate task.
+- seams for #216: At this point the former macOS root still owned the windows, launch wiring and reducer effect router. Backend code bound session authority, feature lifecycle and typed completion to the app. Feature hosts wired dashboard and Settings actions, notification catalog, viewer routing and scoped writes. The updater used an independent anonymous path. Reducing the native host and moving window composition remained separate work for #216.
 
 ### #216 Thin macOS host
 
@@ -621,4 +621,21 @@ Each design issue proves the look:
 ### #319 Milestone verification
 
 - owner: `ipavlidakis-bot`
-- status: `in_progress`
+- status: `done` for the verification and evidence below.
+- source: The gallery and fixture builds use shipping Rust source `049315a`. The documentation candidate has the same source, tests and lock file.
+- verification: Formatting, strict all-feature Clippy, architecture (29 crates, zero violations), default Rust workspace (113 passed, one ignored), Rust GitHub core (309), Rust bridge (44) and both Swift packages (115 and 164) passed. Tuist generation and both the render and Developer ID-signed arm64 builds passed. The signed footer, two-page partial listing, repository search, repository by name, large reads and GitHub CLI journeys passed. The signed restoration journey passed when an accessibility action selected the native category entry after the script’s own menu click timed out.
+- keyboard and accessibility: Native accessibility reported focus on the dashboard warning and category picker. Return revealed the full warning. In Settings, Tab visited Show Dock icon, Start at login and the Browser segment. In the viewer, Tab reached the section selector and Left and Right switched between Files and Checks while retaining focus. Live VoiceOver is outside the milestone scope.
+- follow-up: The unassisted restoration journey still times out at the category-menu click. The all-feature workspace suite still fails the existing Viewer test `files_stamp_changes_when_a_delayed_summary_enables_line_comments`. Intel runtime and cross-app focus restore remain open. The bot received HTTP 403 when assigning the issue, so task ownership is recorded here.
+- evidence: AgentArtifacts run `other-a981d64069bdbb33`, index `rust-documentation-evidence.md`. The reference gallery contains the 24 selected PNGs.
+
+#### Open milestone issues
+
+GitHub listed 101 closed and nine open issues in milestone 4 at verification. The issue state stays with the owner.
+
+| Issue | Recorded follow-up |
+| --- | --- |
+| [#221](https://github.com/ipavlidakis/gh-orchestrator/issues/221) | Dashboard default and expanded captures, native menus, one-line failed job, footer and stale state are verified. Cross-app dismissal and focus restore, both native Sort paths and Quit still need a full interaction pass. The restoration scenario exercised Escape and Settings after selecting the category through accessibility. |
+| [#226](https://github.com/ipavlidakis/gh-orchestrator/issues/226) | Design, patterns, architecture, current captures and guidance are in the documentation PR. Track the remaining verification under #319. |
+| [#293](https://github.com/ipavlidakis/gh-orchestrator/issues/293) | #355 shipped the footer. The signed fixture and gallery cover refresh time, visible counts, quota, filtered and stale states. |
+| [#314](https://github.com/ipavlidakis/gh-orchestrator/issues/314), [#315](https://github.com/ipavlidakis/gh-orchestrator/issues/315), [#316](https://github.com/ipavlidakis/gh-orchestrator/issues/316), [#317](https://github.com/ipavlidakis/gh-orchestrator/issues/317), [#318](https://github.com/ipavlidakis/gh-orchestrator/issues/318) | The design contract, interaction map, package architecture, 12 light and dark capture pairs and current project instructions are ready for review in the documentation PR. |
+| [#319](https://github.com/ipavlidakis/gh-orchestrator/issues/319) | Default tests and six unassisted signed journeys pass. The assisted restoration result and the two inherited test issues are recorded above. |
