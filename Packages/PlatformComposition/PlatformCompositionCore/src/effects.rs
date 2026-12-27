@@ -50,6 +50,8 @@ pub enum Event {
         /// Strictly increasing for one feed, after native replay/deduplication.
         sequence: u64,
         snapshot: DashboardSnapshot,
+        /// Unix milliseconds for the last successful listing in this snapshot.
+        refreshed_at_ms: Option<i64>,
     },
     DashboardEnded {
         scope: DashboardScope,

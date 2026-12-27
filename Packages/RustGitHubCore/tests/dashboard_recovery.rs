@@ -286,6 +286,7 @@ fn initial_and_healthy_checkpoints_retain_rows_revisions_and_references_without_
     let mut fixture = Fixture::new();
     assert_eq!(fixture.dashboard.checkpoint().revision, 0);
     assert_eq!(fixture.dashboard.checkpoint().status, &Status::Loading);
+    assert_eq!(fixture.dashboard.checkpoint().refreshed_at, None);
     assert!(fixture.detach().is_empty());
     fixture.install(SECOND);
     assert_eq!(fixture.dashboard.checkpoint().revision, 0);
@@ -302,6 +303,7 @@ fn initial_and_healthy_checkpoints_retain_rows_revisions_and_references_without_
     assert_eq!(after.revision, before);
     assert_eq!(after.last_good, Some(&snapshot));
     assert_eq!(after.status, &Status::Ready);
+    assert_eq!(after.refreshed_at, Some(seconds(0)));
     let reference = snapshot.rows[0].reference.as_ref().unwrap();
     assert_eq!(
         fixture.dashboard.catalog().resolve(INITIAL, reference),
@@ -322,12 +324,14 @@ fn loading_stale_and_throttled_keep_the_last_good_snapshot_and_coordinator_eligi
     fixture.manual();
     assert_eq!(fixture.dashboard.checkpoint().status, &Status::Loading);
     assert_eq!(fixture.dashboard.checkpoint().last_good, Some(&original));
+    assert_eq!(fixture.dashboard.checkpoint().refreshed_at, Some(seconds(0)));
     fixture.reply(1, 502, "", None);
     assert_eq!(
         fixture.dashboard.checkpoint().status,
         &Status::Stale(Failure::Read(ReadError::HttpStatus(502)))
     );
     assert_eq!(fixture.dashboard.checkpoint().last_good, Some(&original));
+    assert_eq!(fixture.dashboard.checkpoint().refreshed_at, Some(seconds(0)));
 
     let throttle = RateLimit {
         kind: LimitKind::Primary,
@@ -360,6 +364,7 @@ fn loading_stale_and_throttled_keep_the_last_good_snapshot_and_coordinator_eligi
     fixture.reply(3, 200, &listing("Fresh", None), None);
     assert_eq!(fixture.title(), "Fresh");
     assert_eq!(fixture.dashboard.checkpoint().status, &Status::Ready);
+    assert_eq!(fixture.dashboard.checkpoint().refreshed_at, Some(seconds(180)));
 }
 
 #[test]

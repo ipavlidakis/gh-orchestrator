@@ -133,6 +133,7 @@ enum BackendXPCUpdate: Codable, Equatable, Sendable {
 struct BackendXPCEvent: Codable, Equatable, Sendable {
     let cursor: BackendXPCCursor
     let update: BackendXPCUpdate
+    var dashboardRefreshedAt: Date? = nil
 }
 
 enum BackendXPCDelivery: Codable, Equatable, Sendable {

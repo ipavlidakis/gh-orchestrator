@@ -130,8 +130,9 @@ impl Frontend {
                 scope,
                 sequence,
                 snapshot,
+                refreshed_at_ms,
             } => {
-                self.dashboard_update(scope, sequence, snapshot, &mut effects);
+                self.dashboard_update(scope, sequence, snapshot, refreshed_at_ms, &mut effects);
             }
             Event::DashboardEnded { scope, failure } => {
                 if self.feed.as_ref().is_some_and(|feed| feed.scope == scope) {
@@ -296,6 +297,7 @@ impl Frontend {
         scope: DashboardScope,
         sequence: u64,
         snapshot: DashboardSnapshot,
+        refreshed_at_ms: Option<i64>,
         effects: &mut Vec<Effect>,
     ) {
         let Some(feed) = self.feed.as_mut() else {
@@ -307,12 +309,12 @@ impl Frontend {
         feed.last_sequence = Some(sequence);
         let status = match snapshot {
             DashboardSnapshot::Loading { last_good } => {
-                self.dashboard.seed_last_good(last_good);
+                self.dashboard.seed_last_good(last_good, refreshed_at_ms);
                 self.dashboard.begin_loading();
                 DashboardStatus::Loading
             }
             DashboardSnapshot::Stale { last_good, failure } => {
-                self.dashboard.seed_last_good(last_good);
+                self.dashboard.seed_last_good(last_good, refreshed_at_ms);
                 if failure == BackendFailure::Cancelled {
                     self.dashboard.status_after_cancel()
                 } else {
@@ -323,7 +325,7 @@ impl Frontend {
                 }
             }
             DashboardSnapshot::Ready { rows, warnings } => {
-                self.dashboard.set_rows(rows);
+                self.dashboard.set_rows(rows, refreshed_at_ms);
                 self.reconcile_checks(effects);
                 DashboardStatus::Fresh { warnings }
             }

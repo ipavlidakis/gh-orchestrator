@@ -215,6 +215,9 @@ def run(scenario, mode):
     scenario.state(visible=True)
     before = scenario.state(backend="ready", listing="partial", category="reviewRequested", checks="collapsed")
     check(before["rows"][0] == "elsewhere/library#2", "Expected exact review check subject")
+    first_refresh = before["dashboardRefreshedAtMs"]
+    check(isinstance(first_refresh, int) and abs(time.time() * 1_000 - first_refresh) < 60_000,
+          "The initial partial listing needs a refresh time from the signed helper")
     check(scenario.request("dashboard-details-fixture/trace") == [], "Checks fetched before expansion")
     scenario.send("checks")
     scenario.state(checks="ready")
@@ -234,7 +237,12 @@ def run(scenario, mode):
             break
         check(time.monotonic() < deadline, "Manual refresh did not fetch the dashboard")
         time.sleep(0.25)
-    scenario.state(backend="ready", category="reviewRequested")
+    def newer_listing(line):
+        state = json.loads(line)
+        refreshed_at = state["dashboardRefreshedAtMs"]
+        return state["listing"] == "partial" and refreshed_at is not None and refreshed_at > first_refresh
+
+    scenario.find("loopback state ", scenario.mark(), newer_listing, "report")
 
     scenario.send("click dashboard 105 27")
     time.sleep(0.35)
@@ -257,6 +265,8 @@ def run(scenario, mode):
     scenario.find("loopback disconnected ", mark)
     quiet = scenario.state(backend="ready", authority=authored["authority"], listing="fresh")
     check(quiet["rows"] == authored["rows"], "Quiet reconnect lost the last dashboard")
+    check(quiet["dashboardRefreshedAtMs"] == authored["dashboardRefreshedAtMs"],
+          "Quiet reconnect changed the last refresh time")
     replay = scenario.audit(pid=audit["pid"], incarnation=audit["incarnation"], attempts=audit["attempts"], swift=0)
     check(replay["connection"] != audit["connection"], "Physical XPC receipt did not rotate")
     check(scenario.request("dashboard/trace") == traffic, "Quiet reconnect fetched the provider")

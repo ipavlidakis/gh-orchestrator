@@ -196,6 +196,10 @@ pub(super) fn dashboard(checkpoint: Checkpoint<'_>, after: Option<Cursor>) -> Op
             );
         }
     }
+    let refreshed_at = checkpoint
+        .refreshed_at
+        .map_or(u64::MAX, |time| time.as_millis() as u64);
+    bytes.extend(refreshed_at.to_be_bytes());
     encode_snapshot(
         checkpoint
             .last_good
@@ -323,6 +327,7 @@ mod tests {
                     revision: current.revision,
                     status: &Status::Ready,
                     last_good: None,
+                    refreshed_at: Some(std::time::Duration::from_secs(3)),
                 },
                 after,
             )
@@ -330,7 +335,7 @@ mod tests {
         };
         assert_eq!(encoded(Some(current)), current.revision.to_be_bytes());
         let full = encoded(None);
-        assert!(full.len() > std::mem::size_of::<u64>());
+        assert_eq!(&full[9..17], &3_000_u64.to_be_bytes());
         for stale in [
             Cursor {
                 revision: 2,

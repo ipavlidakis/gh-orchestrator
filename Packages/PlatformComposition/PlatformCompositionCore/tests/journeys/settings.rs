@@ -285,6 +285,7 @@ fn scoped_baseline_can_seed_rows_and_cancelling_poll_restores_partial_status() {
             .dispatch(Event::DashboardUpdate {
                 scope,
                 sequence: 0,
+                refreshed_at_ms: Some(1_000),
                 snapshot: DashboardSnapshot::Loading {
                     last_good: vec![listed.clone()]
                 },
@@ -292,6 +293,7 @@ fn scoped_baseline_can_seed_rows_and_cancelling_poll_restores_partial_status() {
             .is_empty()
     );
     assert_eq!(state.visible_rows(), [&listed]);
+    assert_eq!(state.dashboard().refreshed_at_ms(), Some(1_000));
     let warnings = vec![DashboardWarning {
         address: Some(listed.address.clone()),
         message: "Some checks were withheld".into(),
@@ -299,6 +301,7 @@ fn scoped_baseline_can_seed_rows_and_cancelling_poll_restores_partial_status() {
     state.dispatch(Event::DashboardUpdate {
         scope,
         sequence: 1,
+        refreshed_at_ms: Some(2_000),
         snapshot: DashboardSnapshot::Ready {
             rows: vec![listed.clone()],
             warnings: warnings.clone(),
@@ -307,12 +310,14 @@ fn scoped_baseline_can_seed_rows_and_cancelling_poll_restores_partial_status() {
     state.dispatch(Event::DashboardUpdate {
         scope,
         sequence: 2,
+        refreshed_at_ms: Some(2_000),
         snapshot: DashboardSnapshot::Loading {
             last_good: vec![rejected],
         },
     });
     state.dispatch(failed(scope, 3, BackendFailure::Cancelled));
     assert_eq!(state.visible_rows(), [&listed]);
+    assert_eq!(state.dashboard().refreshed_at_ms(), Some(2_000));
     assert_eq!(
         state.dashboard_status(),
         &DashboardStatus::Fresh { warnings }

@@ -91,6 +91,10 @@ enum RustBackendSchedulerCodec {
         } else {
             throttle = nil
         }
+        let completed = try input.integer(UInt64.self)
+        let refreshedAt = completed <= milliseconds
+            ? Date(timeIntervalSinceNow: -Double(milliseconds - completed) / 1_000)
+            : nil
         let encodedRows = try Data(input.take(input.remaining))
         guard case .listing(let listing) = try RustBackendDashboardCodec.decode(
             .listing(generation, category), bytes: encodedRows, incarnation: incarnation
@@ -106,7 +110,9 @@ enum RustBackendSchedulerCodec {
             snapshot = .throttled(lastGood: listing.rows, throttle: throttle)
         default: throw BackendXPCFailure.invalidMessage
         }
-        return (current, .snapshot(.init(cursor: current, update: .snapshot(.dashboard(snapshot)))))
+        return (current, .snapshot(.init(
+            cursor: current, update: .snapshot(.dashboard(snapshot)), dashboardRefreshedAt: refreshedAt
+        )))
     }
 
     static func after(_ after: BackendXPCCursor?, in scope: BackendXPCScope = .notifications) -> Data {

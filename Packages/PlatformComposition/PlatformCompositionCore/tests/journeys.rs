@@ -90,6 +90,7 @@ fn ready(scope: DashboardScope, sequence: u64, rows: Vec<DashboardRow>) -> Event
     Event::DashboardUpdate {
         scope,
         sequence,
+        refreshed_at_ms: Some(sequence as i64 * 1_000),
         snapshot: DashboardSnapshot::Ready {
             rows,
             warnings: vec![],
@@ -101,6 +102,7 @@ fn failed(scope: DashboardScope, sequence: u64, failure: BackendFailure) -> Even
     Event::DashboardUpdate {
         scope,
         sequence,
+        refreshed_at_ms: None,
         snapshot: DashboardSnapshot::Stale {
             last_good: vec![],
             failure,

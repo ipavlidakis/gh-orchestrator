@@ -12,6 +12,7 @@ use gh_models::dashboard::{
     BackendFailure, CheckState, CheckVerdict, DashboardStatus, Mergeability, PullRequestAddress,
     ReviewVerdict,
 };
+use gh_models::time::relative_age;
 use gh_settings::{Category, Settings, SettingsChange};
 use gpui::{
     App, Context, Div, FocusHandle, ListAlignment, ListSizingBehavior, ListState, Role, Window,
@@ -480,12 +481,16 @@ impl<H: Host> Dashboard<H> {
             _ => format!("{} open", rows.len()),
         };
         let count = format!("{open}   ·   {failing} failing   ·   {ready} ready");
+        let summary = match data.dashboard.refreshed_at_ms() {
+            Some(time) => format!("Updated {}   ·   {count}", relative_age(H::now_ms(), time)),
+            None => count,
+        };
         row()
             .h(px(39.))
             .px(px(14.))
             .border_t_1()
             .border_color(p.border)
-            .child(label(count, 11.5, p.secondary).flex_1().truncate())
+            .child(label(summary, 11.5, p.secondary).flex_1().truncate())
             .when_some(data.graphql_remaining, |footer, remaining| {
                 footer.child(label(format!("{remaining} calls left"), 11.5, p.secondary))
             })
