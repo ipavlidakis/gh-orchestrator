@@ -67,7 +67,7 @@ impl Host for DashboardHost {
         gh_platform_macos::dashboard_has_glass()
     }
 
-    fn glass_layout(bounds: Option<gpui::Bounds<gpui::Pixels>>, filtered: bool) {
+    fn glass_layout(bounds: Option<gpui::Bounds<gpui::Pixels>>, filtered: bool, warning: bool) {
         gh_platform_macos::dashboard_glass(
             bounds.map(|bounds| {
                 [
@@ -78,6 +78,7 @@ impl Host for DashboardHost {
                 ]
             }),
             filtered,
+            warning,
         );
     }
 

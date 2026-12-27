@@ -9,7 +9,7 @@ use super::results::{
 };
 use crate::json::{self, Value, swift_integer as integer};
 use fields::{valid_date, valid_url};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Failure to accept a raw successful HTTP response as the next dashboard page.
 #[derive(Debug, Eq, PartialEq)]
@@ -66,14 +66,18 @@ fn map_response(
     let errors = optional(envelope, "errors", Value::as_array)?.unwrap_or_default();
     let mut access = Vec::new();
     let mut rejected = Vec::new();
+    let mut withheld_repositories = BTreeSet::new();
     for error in errors {
         let error = object(error).ok_or(InvalidResponse("GraphQL error"))?;
         let message = required(error, "message", Value::as_str)?.trim();
         if message.is_empty() {
             continue;
         }
-        if let Some((index, kind)) = access_path(error) {
+        if let Some((index, kind, repository_denied)) = access_path(error) {
             access.push(SearchAccess { index, kind, message });
+            if repository_denied {
+                withheld_repositories.insert(index);
+            }
         } else {
             rejected.push(message.to_owned());
         }
@@ -100,7 +104,15 @@ fn map_response(
     if nodes.len() > MAX_PAGE_ROWS {
         return Err(Page(PageError::Bounds));
     }
-    let nodes = nodes.iter().map(search_node).collect::<Result<Vec<_>, _>>()?;
+    let nodes = nodes.iter().enumerate().map(|(index, node)| {
+        // A denied repository can leave a partially populated PR object. Treat
+        // its row as withheld before decoding any of that object's fields.
+        if withheld_repositories.contains(&(index as i64)) {
+            Ok(SearchNode::Null)
+        } else {
+            search_node(node)
+        }
+    }).collect::<Result<Vec<_>, _>>()?;
     let page = SearchPage { issue_count, has_next_page, end_cursor, nodes: &nodes, access: &access };
     refresh.accept_page(page).map_err(|error| match error {
         PageError::Paging(ListingError::SearchCap) => GraphQlListingError::SearchCap(issue_count),
@@ -134,7 +146,7 @@ fn optional<'a, T>(
     }
 }
 
-fn access_path(error: &Object) -> Option<(i64, AccessKind)> {
+fn access_path(error: &Object) -> Option<(i64, AccessKind, bool)> {
     let path = error.get("path")?.as_array()?;
     let [root, nodes, index, tail @ ..] = path else { return None };
     if root.as_str() != Some("search") || nodes.as_str() != Some("nodes") {
@@ -145,16 +157,20 @@ fn access_path(error: &Object) -> Option<(i64, AccessKind)> {
     if !tail.iter().all(|segment| segment.as_str().is_some() || integer(segment).is_some()) {
         return None;
     }
-    let kind = match tail {
-        [] if error.get("type").and_then(Value::as_str) == Some("FORBIDDEN") => AccessKind::DeniedRow,
+    let forbidden = error.get("type").and_then(Value::as_str) == Some("FORBIDDEN")
+        || error.get("extensions").and_then(object)
+            .and_then(|extensions| extensions.get("type")).and_then(Value::as_str) == Some("FORBIDDEN");
+    let (kind, repository_denied) = match tail {
+        [] if forbidden => (AccessKind::DeniedRow, false),
         [field, ..] => match field.as_str()? {
-            "headRefOid" => AccessKind::Head,
-            "commits" => AccessKind::Checks,
+            "repository" if forbidden => (AccessKind::DeniedRow, true),
+            "headRefOid" => (AccessKind::Head, false),
+            "commits" => (AccessKind::Checks, false),
             _ => return None,
         },
         _ => return None,
     };
-    Some((index, kind))
+    Some((index, kind, repository_denied))
 }
 
 fn search_node(value: &Value) -> Result<SearchNode<'_>, GraphQlListingError> {

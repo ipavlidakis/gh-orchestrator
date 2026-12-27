@@ -165,7 +165,7 @@ bool gh_macos_dashboard_has_glass(void) {
     return false;
 }
 
-void gh_macos_dashboard_glass(double x, double y, double width, double height, bool filtered) {
+void gh_macos_dashboard_glass(double x, double y, double width, double height, bool filtered, bool warning) {
 #if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
     if (@available(macOS 26.0, *)) {
         NSView *root = platform.dashboard.contentView;
@@ -194,7 +194,7 @@ void gh_macos_dashboard_glass(double x, double y, double width, double height, b
             glass.cornerRadius = 13;
             NSView *content = [[NSView alloc] initWithFrame:glass.bounds];
             NSMutableArray<NSImageView *> *icons = [NSMutableArray array];
-            for (NSString *symbol in @[@"line.3.horizontal.decrease", @"arrow.up.arrow.down", @"ellipsis"]) {
+            for (NSString *symbol in @[@"line.3.horizontal.decrease", @"arrow.up.arrow.down", @"ellipsis", @"exclamationmark.triangle"]) {
                 NSImageView *icon = [NSImageView new];
                 icon.image = [[NSImage imageWithSystemSymbolName:symbol accessibilityDescription:nil]
                     imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:12 weight:NSFontWeightMedium]];
@@ -212,8 +212,14 @@ void gh_macos_dashboard_glass(double x, double y, double width, double height, b
         if (!NSEqualRects(glass.frame, frame)) glass.frame = frame;
         for (NSUInteger index = 0; index < glass.icons.count; index++) {
             NSImageView *icon = glass.icons[index];
-            icon.frame = NSMakeRect(4 + index * 38, (height - 22) / 2, 22, 22);
-            icon.contentTintColor = index == 0 && filtered ? NSColor.controlAccentColor : NSColor.labelColor;
+            NSUInteger slot = index == 3 ? 0 : index + (warning ? 1 : 0);
+            icon.frame = NSMakeRect(4 + slot * 38, (height - 22) / 2, 22, 22);
+            if (index == 3) {
+                icon.hidden = !warning;
+                icon.contentTintColor = NSColor.systemOrangeColor;
+            } else {
+                icon.contentTintColor = index == 0 && filtered ? NSColor.controlAccentColor : NSColor.labelColor;
+            }
         }
     }
 #endif

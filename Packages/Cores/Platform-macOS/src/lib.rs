@@ -16,7 +16,14 @@ use std::{cell::RefCell, rc::Rc};
 unsafe extern "C" {
     fn gh_macos_install(event: extern "C" fn(i32));
     fn gh_macos_dashboard_has_glass() -> bool;
-    fn gh_macos_dashboard_glass(x: f64, y: f64, width: f64, height: f64, filtered: bool);
+    fn gh_macos_dashboard_glass(
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        filtered: bool,
+        warning: bool,
+    );
     fn gh_macos_dashboard_glass_outline(index: u8, rgba: u32);
     fn gh_macos_watch(view: *mut c_void, dashboard: bool);
     fn gh_macos_dashboard(view: *mut c_void, show: bool, height: f64, restore_focus: bool) -> bool;
@@ -158,9 +165,9 @@ pub fn dashboard_has_glass() -> bool {
     unsafe { gh_macos_dashboard_has_glass() }
 }
 
-pub fn dashboard_glass(frame: Option<[f64; 4]>, filtered: bool) {
+pub fn dashboard_glass(frame: Option<[f64; 4]>, filtered: bool, warning: bool) {
     let [x, y, width, height] = frame.unwrap_or_default();
-    unsafe { gh_macos_dashboard_glass(x, y, width, height, filtered) }
+    unsafe { gh_macos_dashboard_glass(x, y, width, height, filtered, warning) }
 }
 
 pub fn dashboard_glass_outline(index: u8, rgba: u32) {

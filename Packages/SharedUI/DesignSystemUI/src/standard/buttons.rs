@@ -120,7 +120,33 @@ pub fn toolbar_icon_button(
         title,
         symbol,
         kind,
-        IconPresentation::Toolbar { native_outline },
+        IconPresentation::Toolbar {
+            native_outline,
+            tooltip: true,
+        },
+        p,
+        action,
+    )
+}
+
+/// A toolbar status icon whose caller presents the explanation on hover or activation.
+pub fn toolbar_status_button(
+    id: impl Into<ElementId>,
+    name: impl Into<SharedString>,
+    symbol: &'static str,
+    native_outline: Option<Box<dyn Fn(Rgba)>>,
+    p: Palette,
+    action: impl Fn(&mut Window, &mut App) + Clone + 'static,
+) -> impl IntoElement {
+    icon_button_surface(
+        id,
+        name,
+        symbol,
+        IconButtonKind::Push,
+        IconPresentation::Toolbar {
+            native_outline,
+            tooltip: false,
+        },
         p,
         action,
     )
@@ -132,6 +158,7 @@ enum IconPresentation {
     },
     Toolbar {
         native_outline: Option<Box<dyn Fn(Rgba)>>,
+        tooltip: bool,
     },
 }
 
@@ -146,8 +173,12 @@ fn icon_button_surface(
 ) -> impl IntoElement {
     let toolbar = matches!(presentation, IconPresentation::Toolbar { .. });
     let enabled = !matches!(presentation, IconPresentation::Standard { enabled: false });
+    let has_tooltip = !matches!(
+        presentation,
+        IconPresentation::Toolbar { tooltip: false, .. }
+    );
     let native_outline = match presentation {
-        IconPresentation::Toolbar { native_outline } => native_outline,
+        IconPresentation::Toolbar { native_outline, .. } => native_outline,
         IconPresentation::Standard { .. } => None,
     };
     let native_symbol = native_outline.is_some();
@@ -214,7 +245,10 @@ fn icon_button_surface(
             native_symbol,
             action,
         );
-        let control = Availability::new(tooltip(control, title, p), enabled);
+        let control = Availability::new(
+            control.when(has_tooltip, |control| tooltip(control, title, p)),
+            enabled,
+        );
         match native_outline {
             Some(outline) => control.with_native_outline(outline),
             None => control,

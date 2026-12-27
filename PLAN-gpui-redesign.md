@@ -29,6 +29,7 @@
 - 2026-12-26: Keep the native search field's bezel and editing geometry in the Files footer. Checks shares the viewer's sidebar toggle and moves the existing check summary into a trailing sidebar while it is visible.
 - 2026-12-27: The owner asked for GitHub's look for the Viewed control, inline comments and the review panel, for draft and ready actions, comment deletion and sticky file headers in the pull request window, and for a gap below an expanded repository header in the dashboard. The owner also asked to remove the Comment button from the file header. It was the only way to post a file-level comment, so the window no longer offers that. The runtime operation stays.
 - 2026-12-27: Pending review comments stay local drafts that one `submitReview` sends. The window does not read or change a review that is already pending on GitHub.
+- 2026-12-28: The owner asked to move partial-access warnings into a dashboard toolbar icon. Show the explanation on hover and by keyboard activation. Keep the stale-results warning and Retry in the list for a failed refresh. Place the warning at the leading edge of the trailing controls. Match the category picker to the 28 pt app mark and give it the same native glass treatment as the trailing controls, with a solid fallback.
 
 ## The problem today
 
@@ -364,6 +365,12 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - verification: The owner approved visual source candidate `69cec73`. Matched synthetic light and dark states cover the fresh and stale dashboard, expanded checks and filtered recovery. Escape closed the fixture dashboard, and reopening preserved the filter and timestamp. The Developer ID-signed arm64 loopback `dashboard-footer` journey passed through an initial partial listing, a denied refresh that retained rows and time, successful retry, filtering and same-helper reconnect without a provider read. Tuist generation, render and signed Xcode builds, formatting, strict all-feature frontend Clippy, architecture and the default frontend workspace suite (113 passed, one ignored), Rust GitHub core (308) and bridge (44) passed.
 - evidence: AgentArtifacts run `other-a981d64069bdbb33`, `results/dashboard-footer-evidence.md` and `logs/signed-dashboard-footer-review.log`.
 - follow-up: The broader signed `restore` run advanced the timestamp but timed out in native category-menu automation. The all-feature workspace run failed the Viewer test `files_stamp_changes_when_a_delayed_summary_enables_line_comments`. Intel runtime and cross-app focus restore remain open. Live VoiceOver is outside this milestone's scope.
+
+### Dashboard partial-access warning
+
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
+- scope: Move the successful partial listing warning into the toolbar. Preserve accessible rows when a different repository is denied, and verify accessible rows across GraphQL pages, warning interaction and both appearances.
 
 ### Dashboard toolbar glass and table-row highlights
 

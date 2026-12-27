@@ -375,6 +375,49 @@ def dashboard_footer(scenario, dark):
     print("PASS dashboard-footer: signed refresh, stale rows and time, successful retry, local filter and quiet replay")
 
 
+def dashboard_partial_access(scenario, dark):
+    authored = dashboard.AUTHORED["variables"]
+    original_rows = dashboard.RESPONSES["global-authored"]["data"]["search"]["nodes"]
+    denied = {**original_rows[0], "repository": None, "number": 99}
+    dashboard.RESPONSES["partial-access-first"] = {
+        "data": {"search": {"issueCount": 3, "nodes": [original_rows[0], denied],
+                            "pageInfo": {"hasNextPage": True, "endCursor": "partial-next"}}},
+        "errors": [{"type": "FORBIDDEN", "path": ["search", "nodes", 1, "repository"],
+                    "message": "The example organization restricts access using its IP allow list."}],
+    }
+    dashboard.RESPONSES["partial-access-second"] = {
+        "data": {"search": {"issueCount": 3, "nodes": [original_rows[1]],
+                            "pageInfo": {"hasNextPage": False}}},
+    }
+    original = dashboard.select_page
+
+    def select(server, gate, mode, size, variables):
+        quota = dashboard.AUTHORED["quota"]
+        if variables == authored:
+            return 200, "partial-access-first", quota
+        if variables == {"cursor": "partial-next", **authored}:
+            return 200, "partial-access-second", quota
+        return original(server, gate, mode, size, variables)
+
+    dashboard.select_page = select
+    gh = scenario.path / "gh"
+    gh.write_text(FAKE_GH)
+    gh.chmod(0o755)
+    (scenario.path / "mode").write_text("ok")
+    appearance = "dark" if dark else "light"
+    scenario.launch(gh, {"GHO_FRONTEND_FIXTURE_APPEARANCE": appearance}, scope="authored")
+    state = scenario.state(backend="ready", category="authored", listing="partial")
+    check(set(state["rows"]) == {"fixture/project#1", "elsewhere/library#1"},
+          "The signed authored listing must retain both accessible rows across pages")
+    trace = scenario.request("dashboard/trace")
+    check(len(trace) == 2 and all(call["status"] == 200 for call in trace), "Expected both dashboard pages")
+    scenario.send("focus-repo")
+    filtered = scenario.state(focus="elsewhere/library", listing="partial")
+    check(filtered["rows"] == ["elsewhere/library#1"] and scenario.request("dashboard/trace") == trace,
+          "Repository filtering must remain local on a partial listing")
+    print("PASS dashboard-partial-access: two accessible authored pull requests across pages and local filter")
+
+
 def capture_settings(scenario, name):
     time.sleep(0.6)
     mark = scenario.mark()
@@ -552,7 +595,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--artifacts", type=Path, required=True, help="A new scenario output directory")
-    parser.add_argument("--mode", choices=("restore", "dashboard-footer", "github-cli", "repository-search",
+    parser.add_argument("--mode", choices=("restore", "dashboard-footer", "dashboard-partial-access", "github-cli", "repository-search",
                                            "repository-by-name", "large-reads"), default="restore")
     parser.add_argument("--direct", action="store_true", help="Launch the verified bundle executable directly")
     parser.add_argument("--dark", action="store_true", help="Capture in dark mode")
@@ -592,7 +635,8 @@ def main():
                 return
             scenario = Scenario(path, bundle, server, direct=args.direct)
             try:
-                journeys = {"dashboard-footer": dashboard_footer, "repository-search": repository_search, "repository-by-name": repository_by_name,
+                journeys = {"dashboard-footer": dashboard_footer, "dashboard-partial-access": dashboard_partial_access,
+                            "repository-search": repository_search, "repository-by-name": repository_by_name,
                             "large-reads": large_reads}
                 if args.mode in journeys:
                     journeys[args.mode](scenario, args.dark)

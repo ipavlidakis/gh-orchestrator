@@ -109,6 +109,36 @@ fn only_the_swift_row_and_field_access_paths_are_accepted() {
 }
 
 #[test]
+fn repository_denials_preserve_accessible_rows_on_every_page() {
+    let mut catalog = catalog();
+    let mut refresh = start(&mut catalog, ListingCategory::Authored);
+    let fields = r#""url":"https://fixture.invalid/pull/1","updatedAt":"2026-10-10T00:00:00Z""#;
+    let first = row(fields);
+    let denied = row(fields).replace(r#"{"nameWithOwner":"fixture/project"}"#, "null");
+    let error = r#"{"type":"FORBIDDEN","message":"Repository access requires an approved IP address.","path":["search","nodes",1,"repository"]}"#;
+    let page = body(&format!("{first},{denied}"), error).replace(
+        r#""hasNextPage":false"#,
+        r#""hasNextPage":true,"endCursor":"next""#,
+    );
+    catalog.accept_graphql_page(&mut refresh, page.as_bytes(), LIMIT).unwrap();
+    assert!(refresh.request().is_some(), "The denied row must not stop paging");
+
+    let later = first.replace("fixture/project", "elsewhere/library");
+    let page = body(&later, "");
+    catalog.accept_graphql_page(&mut refresh, page.as_bytes(), LIMIT).unwrap();
+    let snapshot = catalog.publish(refresh).unwrap();
+    assert_eq!(
+        snapshot.rows.iter().map(|row| row.address.owner.as_str()).collect::<Vec<_>>(),
+        ["elsewhere", "fixture"]
+    );
+    assert!(snapshot.rows.iter().all(|row| row.reference.is_some()));
+    assert_eq!(snapshot.warnings.len(), 1);
+    assert_eq!(snapshot.warnings[0].kind, AccessKind::DeniedRow);
+    assert_eq!(snapshot.warnings[0].address, None);
+    assert_eq!(snapshot.warnings[0].message, "Repository access requires an approved IP address.");
+}
+
+#[test]
 fn nullable_fields_and_last_commit_use_the_swift_projection_shapes() {
     let mut catalog = catalog();
     let valid = commit(r#","statusCheckRollup":{"state":"SUCCESS"}"#);

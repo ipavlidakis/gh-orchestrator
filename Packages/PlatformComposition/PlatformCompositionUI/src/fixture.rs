@@ -1,3 +1,4 @@
+mod dashboard_warning;
 mod grouped_lists;
 mod settings;
 
@@ -68,7 +69,9 @@ fn drive(composition: &crate::Composition, command: &str, cx: &mut App) {
         return;
     }
     if synthetic
-        && (grouped_lists::command(command, cx) || settings::command(composition, command, cx))
+        && (grouped_lists::command(command, cx)
+            || settings::command(composition, command, cx)
+            || dashboard_warning::command(composition, command, cx))
     {
         return;
     }
@@ -462,7 +465,7 @@ fn snapshot(scope: DashboardScope) -> DashboardSnapshot {
     }
     DashboardSnapshot::Ready {
         rows,
-        warnings: vec![],
+        warnings: dashboard_warning::warnings(),
     }
 }
 

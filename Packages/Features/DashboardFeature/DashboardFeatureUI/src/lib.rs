@@ -3,6 +3,7 @@
 mod menus;
 mod pull_request;
 mod render;
+mod toolbar;
 
 use account_feature_core::{BackendStatus, GitHubCliFailure};
 use account_feature_ui::auth_panel;
@@ -52,7 +53,7 @@ pub trait Host: Clone + 'static {
     fn act(&self, action: Action, cx: &mut App);
     fn reconnect(&self, cx: &mut App);
     fn has_glass() -> bool;
-    fn glass_layout(bounds: Option<gpui::Bounds<gpui::Pixels>>, filtered: bool);
+    fn glass_layout(bounds: Option<gpui::Bounds<gpui::Pixels>>, filtered: bool, warning: bool);
     fn glass_outline(index: u8, color: gpui::Rgba);
     fn palette(window: &Window) -> Palette;
     fn compare_names(left: &str, right: &str) -> Ordering;
@@ -73,6 +74,8 @@ pub struct Dashboard<H> {
     list: ListState,
     item_keys: Vec<String>,
     open_index: Option<usize>,
+    warning_hovered: bool,
+    warning_open: bool,
 }
 
 impl<H: Host> Dashboard<H> {
@@ -86,146 +89,20 @@ impl<H: Host> Dashboard<H> {
             list: ListState::new(0, ListAlignment::Top, px(100.)),
             item_keys: Vec::new(),
             open_index: None,
+            warning_hovered: false,
+            warning_open: false,
         }
     }
 
     pub fn close_menu(&mut self, cx: &mut Context<Self>) {
         self.menu = None;
+        self.warning_hovered = false;
+        self.warning_open = false;
         cx.notify();
     }
 
     pub fn reset_focus(&self, window: &mut Window, cx: &mut App) {
         focus_first(&self.focus, window, cx);
-    }
-
-    fn header(&self, data: &Data<'_>, p: Palette, cx: &Context<Self>) -> Div {
-        let host = self.host.clone();
-        let category = match data.settings.category {
-            Category::Authored => "Authored by me",
-            Category::ReviewRequested => "Needs my review",
-        };
-        let selection = match data.dashboard.category_count() {
-            Some(total) if data.settings.focus.is_some() => {
-                let shown = data.dashboard.filtered_rows(data.settings).count();
-                format!("{category}   {shown}/{total}")
-            }
-            Some(total) => format!("{category}   {total}"),
-            None => category.to_owned(),
-        };
-        let tracked = self.menu.map(|(kind, _)| kind);
-        let focus = data.settings.focus.clone();
-        let mut filter_palette = p;
-        filter_palette.foreground = if focus.is_some() {
-            p.accent
-        } else {
-            p.foreground
-        };
-        column()
-            .w_full()
-            .px(px(14.))
-            .pt(px(14.))
-            .pb(px(10.))
-            .child(
-                row()
-                    .child(mark())
-                    .child(self.menu_trigger(MenuKind::Category, cx, |open| {
-                        pop_up_button(
-                            "category",
-                            "Category",
-                            selection,
-                            tracked == Some(MenuKind::Category),
-                            true,
-                            p,
-                            move |window, cx| open(window, cx),
-                        )
-                    }))
-                    .child(div().flex_1())
-                    .child(self.header_actions(filter_palette, p, focus.is_some(), cx)),
-            )
-            .when_some(focus, |header, focus| {
-                header.child(
-                    row()
-                        .child(icon("line.3.horizontal.decrease", p.accent))
-                        .child(
-                            label(format!("Filtered to {focus}"), 11.5, p.secondary)
-                                .flex_1()
-                                .truncate(),
-                        )
-                        .child(button(
-                            "clear-filter",
-                            "Clear",
-                            ButtonStyle::Small,
-                            true,
-                            p,
-                            move |_, cx| {
-                                let host = host.clone();
-                                cx.defer(move |cx| {
-                                    host.act(
-                                        Action::ChangeSettings(SettingsChange::Focus(None)),
-                                        cx,
-                                    )
-                                });
-                            },
-                        )),
-                )
-            })
-    }
-
-    fn header_actions(
-        &self,
-        filter_palette: Palette,
-        p: Palette,
-        filtered: bool,
-        cx: &Context<Self>,
-    ) -> Div {
-        let glass = !p.solid && H::has_glass();
-        if !glass {
-            H::glass_layout(None, false);
-        }
-        let actions = [
-            (
-                MenuKind::Repositories,
-                "filter",
-                "Filter repositories",
-                "line.3.horizontal.decrease",
-                filter_palette,
-            ),
-            (MenuKind::Sort, "sort", "Sort", "arrow.up.arrow.down", p),
-            (MenuKind::More, "more", "More", "ellipsis", p),
-        ];
-        row()
-            .relative()
-            .children(actions.into_iter().enumerate().map(
-                |(index, (menu, id, label, symbol, palette))| {
-                    self.menu_trigger(menu, cx, move |open| {
-                        let outline = glass.then(|| {
-                            Box::new(move |color| H::glass_outline(index as u8, color))
-                                as Box<dyn Fn(gpui::Rgba)>
-                        });
-                        toolbar_icon_button(
-                            id,
-                            label,
-                            symbol,
-                            IconButtonKind::Push,
-                            outline,
-                            palette,
-                            move |window, cx| open(window, cx),
-                        )
-                    })
-                },
-            ))
-            .when(glass, |group| {
-                group.child(
-                    gpui::canvas(
-                        move |bounds, _, _| H::glass_layout(Some(bounds), filtered),
-                        |_, (), _, _| {},
-                    )
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full(),
-                )
-            })
     }
 
     fn listing(&mut self, data: &Data<'_>, p: Palette, cx: &Context<Self>) -> Div {
@@ -244,13 +121,6 @@ impl<H: Host> Dashboard<H> {
                 };
                 Some((text, p.warning))
             }
-            DashboardStatus::Fresh { warnings } if !warnings.is_empty() => Some((
-                format!(
-                    "Some pull request details are unavailable. {}",
-                    warnings[0].message
-                ),
-                p.warning,
-            )),
             _ => None,
         };
         column()
