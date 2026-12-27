@@ -192,6 +192,16 @@ pub fn fixture_scroll_end(id: u64) {
 }
 
 #[cfg(feature = "fixture")]
+pub fn fixture_review(id: u64, command: &str) {
+    unsafe extern "C" {
+        fn gh_viewer_fixture_review(id: u64, command: *const c_char);
+    }
+    if let Ok(command) = CString::new(command) {
+        unsafe { gh_viewer_fixture_review(id, command.as_ptr()) };
+    }
+}
+
+#[cfg(feature = "fixture")]
 pub fn fixture_arm_footer_menu(id: u64) {
     unsafe extern "C" {
         fn gh_viewer_fixture_arm_footer_menu(id: u64);

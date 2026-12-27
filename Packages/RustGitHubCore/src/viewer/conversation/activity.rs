@@ -11,8 +11,8 @@ pub(super) const FIELDS: &str = "timelineItems(first: 50, after: $after, itemTyp
   pageInfo { hasNextPage endCursor }
   nodes {
     __typename
-  ... on IssueComment { id body bodyHTML url createdAt author { login avatarUrl(size: 56) url } viewerCanReact reactionGroups { content viewerHasReacted reactors { totalCount } } viewerDidAuthor viewerCanDelete viewerCanUpdate lastEditedAt }
-    ... on PullRequestReview { id body bodyHTML url createdAt author { login avatarUrl(size: 56) url } viewerCanReact reactionGroups { content viewerHasReacted reactors { totalCount } } submittedAt state comments { totalCount } }
+  ... on IssueComment { id body bodyHTML url createdAt author { login avatarUrl(size: 56) url } authorAssociation viewerCanReact reactionGroups { content viewerHasReacted reactors { totalCount } } viewerDidAuthor viewerCanDelete viewerCanUpdate lastEditedAt }
+    ... on PullRequestReview { id body bodyHTML url createdAt author { login avatarUrl(size: 56) url } authorAssociation viewerCanReact reactionGroups { content viewerHasReacted reactors { totalCount } } submittedAt state comments { totalCount } }
     ... on PullRequestCommit { commit { oid messageHeadline committedDate url author { name avatarUrl(size: 56) user { login avatarUrl(size: 56) url } } } }
     ... on MergedEvent { id createdAt actor { login avatarUrl(size: 56) url } }
     ... on ClosedEvent { id createdAt actor { login avatarUrl(size: 56) url } }

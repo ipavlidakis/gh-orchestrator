@@ -1,5 +1,7 @@
 use super::*;
-use crate::review::{Action, Annotation, Attempt, Confirmed, Event, Selection, Side, Target};
+use crate::review::{
+    Action, Annotation, Attempt, Confirmed, DiffRow, Event, Selection, Side, Target,
+};
 
 impl State {
     pub fn review_revision(&self) -> Option<Revision> {
@@ -17,16 +19,19 @@ impl State {
 
     pub fn review_allowed(&self, event: Event) -> bool {
         self.summary.as_ref().is_some_and(|summary| {
-            let can_write = summary
-                .repository
-                .as_ref()
-                .and_then(|repo| repo.viewer_permission.as_deref())
-                .is_some_and(|permission| matches!(permission, "WRITE" | "MAINTAIN" | "ADMIN"));
             summary.state == "OPEN"
                 && summary.is_archived != Some(true)
-                && (summary.locked == Some(false) || can_write)
+                && (summary.locked == Some(false) || self.can_write())
                 && (event == Event::Comment || summary.viewer_did_author == Some(false))
         })
+    }
+
+    pub(super) fn can_write(&self) -> bool {
+        self.summary
+            .as_ref()
+            .and_then(|summary| summary.repository.as_ref())
+            .and_then(|repository| repository.viewer_permission.as_deref())
+            .is_some_and(|permission| matches!(permission, "WRITE" | "MAINTAIN" | "ADMIN"))
     }
 
     pub fn write_thread(&self, id: &str) -> Option<&Thread> {
@@ -43,7 +48,7 @@ impl State {
         list.rows.iter().find(|thread| thread.id == id)
     }
 
-    pub fn file_is_current(&self, path: &str, revision: &Revision) -> bool {
+    fn file_is_current(&self, path: &str, revision: &Revision) -> bool {
         self.section == Section::Files
             && self.has_current_file_revision(revision)
             && self.files.rows.iter().any(|file| file.path == path)
@@ -61,12 +66,7 @@ impl State {
         if !self.file_is_current(&selection.path, revision) || !selection.valid() {
             return false;
         }
-        let Some(patch) = self
-            .patches
-            .iter()
-            .find(|patch| patch.filename == selection.path)
-            .and_then(|patch| patch.patch.as_deref())
-        else {
+        let Some(patch) = self.file_patch(&selection.path) else {
             return false;
         };
         let endpoint = |side, line| Lines {
@@ -76,6 +76,14 @@ impl State {
         };
         contains_lines(patch, endpoint(selection.start_side, selection.start))
             && contains_lines(patch, endpoint(selection.end_side, selection.end))
+    }
+
+    fn file_patch(&self, path: &str) -> Option<&str> {
+        self.patches
+            .iter()
+            .find(|patch| patch.filename == path)?
+            .patch
+            .as_deref()
     }
 
     pub fn can_submit_review_draft(&self) -> bool {
@@ -96,9 +104,6 @@ impl State {
                 revision,
                 ..
             } => self.review_allowed(Event::Comment) && self.line_is_current(selection, revision),
-            Action::File { path, revision, .. } => {
-                self.review_allowed(Event::Comment) && self.file_is_current(path, revision)
-            }
             Action::Review(submission) => {
                 !self.loading(&Resource::Summary)
                     && self.review_allowed(self.writes.formal.event)
@@ -114,7 +119,17 @@ impl State {
                         }
                 })
             }
+            Action::Delete(deletion) => self.deletable_comment(&deletion.comment).is_some(),
+            Action::Lifecycle { change, .. } => self.lifecycle_change() == Some(*change),
         }
+    }
+
+    /// Begins one write, unless its permissions changed or another write is pending.
+    pub(super) fn begin_action(&mut self, action: Action) -> Option<Attempt> {
+        if !self.allows_review_action(&action) {
+            return None;
+        }
+        self.writes.begin(action)
     }
 
     pub fn submit_review_draft(&mut self) -> Option<Attempt> {
@@ -129,7 +144,6 @@ impl State {
             }
             target => {
                 let path = match target {
-                    Target::File { path, .. } => path,
                     Target::Line { selection, .. } => &selection.path,
                     _ => "",
                 };
@@ -151,10 +165,7 @@ impl State {
             }
         }
         let action = self.writes.draft_action(known)?;
-        if !self.allows_review_action(&action) {
-            return None;
-        }
-        self.writes.begin(action)
+        self.begin_action(action)
     }
 
     pub fn resolve_thread(&mut self, id: String) -> Option<Attempt> {
@@ -162,10 +173,7 @@ impl State {
             resolved: !self.write_thread(&id)?.is_resolved,
             thread: id,
         };
-        if !self.allows_review_action(&action) {
-            return None;
-        }
-        self.writes.begin(action)
+        self.begin_action(action)
     }
 
     pub fn add_review_annotation(&mut self) {
@@ -175,8 +183,19 @@ impl State {
         }) = self.writes.composer.as_ref()
             && self.review_allowed(Event::Comment)
             && self.line_is_current(selection, revision)
-            && self.writes.add_annotation()
         {
+            let context = self
+                .file_patch(&selection.path)
+                .map(|patch| DiffRow::around(patch, selection))
+                .unwrap_or_default();
+            if self.writes.add_annotation(context) {
+                self.files_version += 1;
+            }
+        }
+    }
+
+    pub fn discard_review(&mut self) {
+        if self.writes.discard_review() {
             self.files_version += 1;
         }
     }
@@ -199,25 +218,15 @@ impl State {
             && let Some(revision) = self.writes.formal.revision.as_ref()
             && self.line_is_current(&annotation.selection, revision)
         {
-            self.update_review_annotation(id, None);
+            self.remove_review_annotation(id);
         }
     }
 
-    pub fn update_review_annotation(&mut self, id: Uuid, body: Option<String>) {
-        if self.writes.phase().is_some() {
-            return;
+    pub fn remove_review_annotation(&mut self, id: Uuid) {
+        if self.writes.phase().is_none() {
+            self.writes.formal.annotations.retain(|row| row.id != id);
+            self.files_version += 1;
         }
-        let annotations = &mut self.writes.formal.annotations;
-        let Some(index) = annotations.iter().position(|row| row.id == id) else {
-            return;
-        };
-        match body {
-            Some(body) => annotations[index].body = body,
-            None => {
-                annotations.remove(index);
-            }
-        }
-        self.files_version += 1;
     }
 
     pub fn revalidate_review_revision(&mut self) {
@@ -271,10 +280,14 @@ impl State {
                     self.reload_review_threads();
                 }
             }
-            (Confirmed::Comment(_), Action::Line { .. } | Action::File { .. }) => {
+            (Confirmed::Comment(_), Action::Line { .. }) => {
                 self.activity.begin_refresh();
                 self.restart(Resource::Activity);
                 self.reload_review_threads();
+            }
+            (Confirmed::Deleted, Action::Delete(deletion)) => self.remove_comment(deletion),
+            (Confirmed::Lifecycle(status), Action::Lifecycle { .. }) => {
+                self.apply_lifecycle(status)
             }
             _ => {}
         }
@@ -282,7 +295,7 @@ impl State {
         self.files_version += 1;
     }
 
-    fn retire_review_thread_reads(&mut self) {
+    pub(super) fn retire_review_thread_reads(&mut self) {
         self.active.remove(&Resource::Threads);
         self.active.remove(&Resource::FileThreads);
         self.threads.fail();

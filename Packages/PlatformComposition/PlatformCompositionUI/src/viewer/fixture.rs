@@ -89,6 +89,10 @@ pub(crate) fn command(composition: &crate::Composition, line: &str, cx: &mut App
         }
         return true;
     }
+    if let Some(action) = line.strip_prefix("viewer-native ") {
+        with_last(&ids, cx, |id, _| native::fixture_review(id, action));
+        return true;
+    }
     if let Some(query) = line.strip_prefix("viewer-search ") {
         with_last(&ids, cx, |id, _| {
             native::fixture_footer(id, true, Some(query))
@@ -281,6 +285,7 @@ pub(super) fn submit(id: u64, read: Read, cx: &mut App) {
         read.resource, read.after, read.offset
     );
     let mut response = response(&read);
+    super::review_data::apply(&read, &mut response);
     let fail = read.resource == Resource::Checks && FAIL_CHECKS.replace(false);
     if read.resource == Resource::Checks && read.after.is_none() {
         match std::env::var("GHO_FRONTEND_VIEWER_CHECKS_FIXTURE").as_deref() {

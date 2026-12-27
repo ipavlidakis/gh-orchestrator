@@ -147,7 +147,7 @@ pub fn file(path: &str, additions: u32, deletions: u32, viewed: &str) -> Value {
     json!({"path":path, "additions":additions, "deletions":deletions, "changeType":"MODIFIED","viewerViewedState":viewed})
 }
 
-fn base64(bytes: &[u8]) -> String {
+pub fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut encoded = String::new();
     for group in bytes.chunks(3) {

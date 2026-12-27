@@ -1,7 +1,8 @@
 mod read_failure;
+mod write_failure;
 pub(crate) use read_failure::read_failure;
+pub use write_failure::{WriteFailure, write_failure};
 
-use crate::support::viewed_rejection_message;
 use gh_models::dashboard::PullRequestAddress;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -41,6 +42,9 @@ pub struct PageInfo {
 pub struct Actor {
     pub login: String,
     pub url: Option<String>,
+    // Web documents block remote images, so rows never carry it.
+    #[serde(skip_serializing)]
+    pub avatar_url: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -67,6 +71,7 @@ pub struct Summary {
     pub is_archived: Option<bool>,
     pub locked: Option<bool>,
     pub viewer_did_author: Option<bool>,
+    pub viewer_can_update: Option<bool>,
     pub repository: Option<ReviewRepository>,
 }
 
@@ -114,6 +119,16 @@ pub struct Activity {
     pub created_at: f64,
     pub author: Option<Actor>,
     pub state: Option<String>,
+    pub viewer_did_author: Option<bool>,
+    pub viewer_can_delete: Option<bool>,
+}
+
+impl Activity {
+    pub fn can_delete(&self) -> bool {
+        self.kind == "IssueComment"
+            && self.viewer_did_author == Some(true)
+            && self.viewer_can_delete == Some(true)
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -127,6 +142,24 @@ pub struct Comment {
     pub created_at: f64,
     pub author: Option<Actor>,
     pub pull_request_review: Option<Review>,
+    pub author_association: Option<String>,
+    pub viewer_did_author: Option<bool>,
+    pub viewer_can_delete: Option<bool>,
+}
+
+impl Comment {
+    pub fn can_delete(&self) -> bool {
+        self.viewer_did_author == Some(true) && self.viewer_can_delete == Some(true)
+    }
+}
+
+/// The pull request state one lifecycle write expects and reports.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LifecycleStatus {
+    pub id: String,
+    pub state: String,
+    pub is_draft: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -300,194 +333,4 @@ pub fn patch_bytes(encoded: &str) -> Option<Vec<u8>> {
         decoded.extend_from_slice(&word.to_be_bytes()[1..4 - padded]);
     }
     (decoded.len() <= 65_536).then_some(decoded)
-}
-
-pub enum WriteFailure {
-    Uncertain,
-    InvalidReceipt,
-    Rejected { message: String, stale_diff: bool },
-}
-
-pub fn write_failure(value: Option<&Value>, id: Uuid) -> WriteFailure {
-    let Some(backend) = value.and_then(|failure| failure.pointer("/backend/_0")) else {
-        return WriteFailure::Uncertain;
-    };
-    if let Some(command) = backend.pointer("/uncertain/command") {
-        let receipt = command.as_str().and_then(|uuid| Uuid::parse_str(uuid).ok());
-        return if receipt == Some(id) {
-            WriteFailure::Uncertain
-        } else {
-            WriteFailure::InvalidReceipt
-        };
-    }
-    let viewer = backend.pointer("/viewer/_0").unwrap_or(&Value::Null);
-    let github = viewer.pointer("/gitHub/_0").unwrap_or(&Value::Null);
-    let (message, stale_diff) = if viewer.get("diffRevisionChanged").is_some()
-        || viewer.pointer("/reviewRejected/_0/staleRevision").is_some()
-    {
-        (
-            "The base or head commit changed on GitHub. Review the current diff.",
-            true,
-        )
-    } else if let Some(graphql) = viewer.get("fileViewedGraphQL") {
-        let Some(message) = viewed_rejection_message(graphql) else {
-            return WriteFailure::Uncertain;
-        };
-        (message, false)
-    } else if backend.get("signedOut").is_some()
-        || github.get("missingSession").is_some()
-        || github.pointer("/httpStatus/_0").and_then(Value::as_u64) == Some(401)
-    {
-        (
-            "Connect GitHub CLI in Settings → GitHub and reopen this pull request.",
-            false,
-        )
-    } else if backend.get("denied").is_some()
-        || viewer.get("actionRejected").is_some()
-        || github.pointer("/httpStatus/_0").and_then(Value::as_u64) == Some(403)
-    {
-        (
-            "GitHub denied this change. Check your permissions and refresh the pull request.",
-            false,
-        )
-    } else if backend.get("expiredReference").is_some()
-        || backend.get("staleReference").is_some()
-        || backend.get("staleGeneration").is_some()
-    {
-        (
-            "This pull request changed. Refresh it before trying again.",
-            false,
-        )
-    } else if github.pointer("/httpStatus/_0").and_then(Value::as_u64) == Some(404) {
-        (
-            "GitHub could not find this pull request or file. Check your repository access and refresh the pull request.",
-            false,
-        )
-    } else if github.get("transportUnavailable").is_some() {
-        (
-            "Could not reach GitHub. Check your connection and try again.",
-            false,
-        )
-    } else if github.get("invalidResponse").is_some() {
-        (
-            "GitHub returned an unreadable response. Refresh the pull request and try again.",
-            false,
-        )
-    } else if backend.get("throttled").is_some() || github.get("throttled").is_some() {
-        (
-            "GitHub is limiting requests. Wait before trying again.",
-            false,
-        )
-    } else if viewer.get("reviewRejected").is_some()
-        || viewer.get("gitHub").is_some()
-        || backend.get("invalidMessage").is_some()
-        || backend.get("capacityExceeded").is_some()
-    {
-        (
-            "GitHub rejected the change. Refresh the pull request and try again.",
-            false,
-        )
-    } else {
-        return WriteFailure::Uncertain;
-    };
-    WriteFailure::Rejected {
-        message: message.into(),
-        stale_diff,
-    }
-}
-
-#[cfg(test)]
-mod viewer_write_tests {
-    use super::*;
-
-    #[test]
-    fn viewed_failures_distinguish_http_and_graphql_outcomes() {
-        let id = Uuid::new_v4();
-        for (viewer, expected) in [
-            (
-                json!({"gitHub":{"_0":{"httpStatus":{"_0":401}}}}),
-                "Connect GitHub CLI",
-            ),
-            (json!({"gitHub":{"_0":{"httpStatus":{"_0":403}}}}), "denied"),
-            (
-                json!({"gitHub":{"_0":{"transportUnavailable":{}}}}),
-                "connection",
-            ),
-            (
-                json!({"fileViewedGraphQL":{"stage":"preflight","reason":"accessDenied"}}),
-                "permissions",
-            ),
-            (
-                json!({"fileViewedGraphQL":{"stage":"preflight","reason":"rejected"}}),
-                "verify the current diff",
-            ),
-            (
-                json!({"fileViewedGraphQL":{"stage":"mutation","reason":"samlRequired"}}),
-                "SAML single sign-on",
-            ),
-            (
-                json!({"fileViewedGraphQL":{"stage":"mutation","reason":"ipNotAllowed"}}),
-                "IP allow list",
-            ),
-            (
-                json!({"fileViewedGraphQL":{"stage":"mutation","reason":"fromANewerHelper"}}),
-                "denied access while changing Viewed",
-            ),
-            (
-                json!({"fileViewedGraphQL":{"stage":"mutation","reason":"targetUnavailable"}}),
-                "could not find",
-            ),
-            (
-                json!({"fileViewedGraphQL":{"stage":"mutation","reason":"rejected"}}),
-                "rejected the Viewed change",
-            ),
-        ] {
-            let failure = json!({"backend":{"_0":{"viewer":{"_0":viewer}}}});
-            assert!(matches!(
-                write_failure(Some(&failure), id),
-                WriteFailure::Rejected { message, stale_diff: false } if message.contains(expected)
-            ));
-        }
-    }
-
-    #[test]
-    fn typed_uncertainty_is_fenced_to_the_original_command() {
-        let id = Uuid::new_v4();
-        let failure = json!({"backend":{"_0":{"uncertain":{"command":id}}}});
-        assert!(matches!(
-            write_failure(Some(&failure), id),
-            WriteFailure::Uncertain
-        ));
-        assert!(matches!(
-            write_failure(Some(&failure), Uuid::new_v4()),
-            WriteFailure::InvalidReceipt
-        ));
-        assert!(matches!(write_failure(None, id), WriteFailure::Uncertain));
-    }
-
-    #[test]
-    fn stale_diff_rejection_requests_revalidation_and_keeps_the_draft() {
-        let id = Uuid::new_v4();
-        for failure in [
-            json!({"diffRevisionChanged":{}}),
-            json!({"reviewRejected":{"_0":{"staleRevision":{}}}}),
-        ] {
-            let response = json!({"backend":{"_0":{"viewer":{"_0":failure}}}});
-            assert!(matches!(
-                write_failure(Some(&response), id),
-                WriteFailure::Rejected {
-                    stale_diff: true,
-                    ..
-                }
-            ));
-        }
-        let denied = json!({"backend":{"_0":{"denied":{}}}});
-        assert!(matches!(
-            write_failure(Some(&denied), id),
-            WriteFailure::Rejected {
-                stale_diff: false,
-                ..
-            }
-        ));
-    }
 }

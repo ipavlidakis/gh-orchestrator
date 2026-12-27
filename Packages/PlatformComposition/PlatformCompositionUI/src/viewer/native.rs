@@ -7,7 +7,7 @@ pub(super) use pull_request_feature_macos::{digest, focus_native, retire};
 #[cfg(feature = "render-fixture")]
 pub(super) use pull_request_feature_macos::{
     fixture_arm_footer_menu, fixture_click, fixture_close, fixture_footer, fixture_report,
-    fixture_scroll_end, fixture_space,
+    fixture_review, fixture_scroll_end, fixture_space,
 };
 
 pub(super) fn relative_time(seconds: f64) -> String {
@@ -56,10 +56,10 @@ fn event(composition: &crate::Composition, id: u64, section: i32, generation: u6
             return;
         }
         match kind {
-            "reply" | "resolve" if section == 0 || section == 1 => {
+            "reply" | "resolve" | "delete-comment" if section == 0 || section == 1 => {
                 super::review_flow::document_action(composition, id, kind, &value, cx);
             }
-            "line-comment" | "file-comment" | "remove-inline-annotation" if section == 1 => {
+            "line-comment" | "remove-inline-annotation" if section == 1 => {
                 super::review_flow::document_action(composition, id, kind, &value, cx);
             }
             "set-viewed" if section == 1 => {

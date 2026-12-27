@@ -1,37 +1,51 @@
 import AppKit
 
-/// Renders the Rust composer's fields and forwards edits and button actions.
-@MainActor
-final class ViewerReviewSheet: NSObject, NSTextViewDelegate {
-    struct Model: Decodable, Equatable {
-        struct Annotation: Decodable, Equatable {
-            let id: String
-            let context: String
-            let body: String
+struct ViewerSheetModel: Decodable, Equatable {
+    struct Review: Decodable, Equatable {
+        struct Choice: Decodable, Equatable {
+            let event: String
+            let title: String
+            let detail: String
+            let enabled: Bool
         }
 
-        let generation: UInt64
-        let title: String
-        let context: String?
-        let body: String
-        let formal: Bool
-        let revision: String?
-        let editor: Bool
-        let editable: Bool
-        let events: [Bool]
         let event: String
-        let annotations: [Annotation]
-        let submit: String
-        let canSubmit: Bool
-        let add: Bool
-        let check: Bool
-        let working: Bool
-        let stale: Bool
-        let useRevision: Bool
-        let message: String?
+        let choices: [Choice]
+        let pending: [ViewerPendingComment]
+        let canDiscard: Bool
     }
 
-    private static let events = ["COMMENT", "APPROVE", "REQUEST_CHANGES"]
+    let generation: UInt64
+    let title: String
+    let context: String?
+    let body: String
+    let review: Review?
+    let revision: String?
+    let editor: Bool
+    let editable: Bool
+    let submit: String
+    let canSubmit: Bool
+    let add: Bool
+    let check: Bool
+    let working: Bool
+    let stale: Bool
+    let useRevision: Bool
+    let message: String?
+}
+
+@MainActor
+protocol ViewerSheet: AnyObject {
+    var generation: UInt64 { get }
+    func apply(_ model: ViewerSheetModel)
+    func close(restoreFocus: Bool)
+#if FRONTEND_RENDER_FIXTURE
+    var fixtureReport: String { get }
+#endif
+}
+
+/// Renders the Rust reply and line composers and forwards edits and button actions.
+@MainActor
+final class ViewerReviewSheet: NSObject, NSTextViewDelegate, ViewerSheet {
     let generation: UInt64
     private let panel = NSPanel(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
     private weak var parent: NSWindow?
@@ -41,22 +55,14 @@ final class ViewerReviewSheet: NSObject, NSTextViewDelegate {
     private let caption = NSTextField(labelWithString: "")
     private let revision = NSTextField(labelWithString: "")
     private let message = NSTextField(wrappingLabelWithString: "")
-    private let outcome = NSSegmentedControl(labels: ["Comment", "Approve", "Request changes"], trackingMode: .selectOne, target: nil, action: nil)
     private let editor = ReviewTextView()
-    private let annotations = NSStackView()
-    private let annotationScroll = NSScrollView()
-    private var annotationEditors: [NSTextView] = []
-    private var annotationIDs: [String] = []
-    private var removeButtons: [NSButton] = []
     private let submit = NSButton()
     private let add = NSButton()
     private let check = NSButton()
-    private let refresh = NSButton()
-    private let useRevision = NSButton()
     private let cancel = NSButton()
-    private var applied: Model?
+    private var applied: ViewerSheetModel?
 
-    init(model: Model, parent: NSWindow, emit: @escaping ([String: Any]) -> Void) {
+    init(model: ViewerSheetModel, parent: NSWindow, emit: @escaping ([String: Any]) -> Void) {
         generation = model.generation
         self.parent = parent
         previousFocus = parent.firstResponder
@@ -112,15 +118,9 @@ final class ViewerReviewSheet: NSObject, NSTextViewDelegate {
         revision.textColor = .secondaryLabelColor
         stack.addArrangedSubview(revision)
 
-        if model.formal {
-            outcome.target = self
-            outcome.action = #selector(changeOutcome)
-            outcome.setAccessibilityLabel("Review outcome")
-            stack.addArrangedSubview(outcome)
-        }
         if model.editor {
-            editor.placeholder = model.formal ? "Write a review summary" : "Write a comment"
-            let input = editorScroll(editor, height: 168, label: model.formal ? "Review summary" : "Comment")
+            editor.placeholder = "Write a comment"
+            let input = editorScroll(editor, height: 168, label: "Comment")
             addFullWidth(input)
             panel.initialFirstResponder = editor
             let hint = NSTextField(labelWithString: "Markdown supported")
@@ -128,33 +128,10 @@ final class ViewerReviewSheet: NSObject, NSTextViewDelegate {
             hint.font = .systemFont(ofSize: 11)
             stack.addArrangedSubview(hint)
         }
-        if model.formal {
-            annotations.orientation = .vertical
-            annotations.alignment = .leading
-            annotations.spacing = 8
-            annotations.translatesAutoresizingMaskIntoConstraints = false
-            let document = ReviewAnnotationsView()
-            document.addSubview(annotations)
-            document.translatesAutoresizingMaskIntoConstraints = false
-            annotationScroll.documentView = document
-            annotationScroll.hasVerticalScroller = true
-            annotationScroll.drawsBackground = false
-            NSLayoutConstraint.activate([
-                document.widthAnchor.constraint(equalTo: annotationScroll.contentView.widthAnchor),
-                annotations.leadingAnchor.constraint(equalTo: document.leadingAnchor),
-                annotations.trailingAnchor.constraint(equalTo: document.trailingAnchor, constant: -10),
-                annotations.topAnchor.constraint(equalTo: document.topAnchor),
-                annotations.bottomAnchor.constraint(equalTo: document.bottomAnchor),
-                annotationScroll.heightAnchor.constraint(equalToConstant: 145),
-            ])
-            addFullWidth(annotationScroll)
-        }
 
         button(add, "Add to review", #selector(addAnnotation))
         button(check, "Check on GitHub", #selector(checkReceipt))
-        button(refresh, "Refresh revision", #selector(refreshRevision))
-        button(useRevision, "Use current revision", #selector(adoptRevision))
-        let actions = NSStackView(views: [add, check, refresh, useRevision])
+        let actions = NSStackView(views: [add, check])
         stack.addArrangedSubview(actions)
         message.font = .systemFont(ofSize: 12)
         message.textColor = .secondaryLabelColor
@@ -169,7 +146,7 @@ final class ViewerReviewSheet: NSObject, NSTextViewDelegate {
     var fixtureReport: String {
         let focused = panel.firstResponder === editor
         let editorLabel = editor.accessibilityLabel() ?? ""
-        return "viewer review sheet number=\(panel.windowNumber) focused=\(focused) label=\(editorLabel) submit=\(submit.isEnabled) check=\(!check.isHidden) annotations=\(annotationIDs.count)"
+        return "viewer review sheet number=\(panel.windowNumber) focused=\(focused) label=\(editorLabel) submit=\(submit.isEnabled) check=\(!check.isHidden)"
     }
 #endif
 
@@ -179,7 +156,7 @@ final class ViewerReviewSheet: NSObject, NSTextViewDelegate {
         if restoreFocus, let previousFocus { parent?.makeFirstResponder(previousFocus) }
     }
 
-    func apply(_ model: Model) {
+    func apply(_ model: ViewerSheetModel) {
         guard model != applied else { return }
         let previous = applied
         applied = model
@@ -191,64 +168,17 @@ final class ViewerReviewSheet: NSObject, NSTextViewDelegate {
             editor.string = model.body
         }
         editor.isEditable = model.editable
-        outcome.selectedSegment = Self.events.firstIndex(of: model.event) ?? 0
-        for index in Self.events.indices {
-            outcome.setEnabled(model.editable && model.events.indices.contains(index) && model.events[index], forSegment: index)
-        }
-        applyAnnotations(model, previous: previous)
         submit.title = model.working ? "Working…" : model.submit
         submit.isHidden = model.submit.isEmpty
         submit.isEnabled = model.canSubmit
         add.isHidden = model.title != "Leave comment" || !model.editable
         add.isEnabled = model.add
         check.isHidden = !model.check
-        refresh.isHidden = !model.stale
-        useRevision.isHidden = !model.useRevision || !model.editable
         cancel.title = model.editable ? "Cancel" : "Close"
         message.stringValue = model.message ?? ""
         message.isHidden = model.message == nil
         panel.contentView?.layoutSubtreeIfNeeded()
         panel.setContentSize(NSSize(width: 580, height: stack.fittingSize.height + 32))
-    }
-
-    private func applyAnnotations(_ model: Model, previous: Model?) {
-        let ids = model.annotations.map(\.id)
-        if ids != annotationIDs {
-            if annotationEditors.contains(where: { $0 === panel.firstResponder }) { panel.makeFirstResponder(editor) }
-            for row in annotations.arrangedSubviews { row.removeFromSuperview() }
-            annotationEditors.removeAll()
-            removeButtons.removeAll()
-            annotationIDs = ids
-            for annotation in model.annotations {
-                let label = annotation.context
-                let context = NSTextField(labelWithString: label)
-                context.lineBreakMode = .byTruncatingMiddle
-                context.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-                let remove = NSButton()
-                button(remove, "Remove", #selector(removeAnnotation(_:)))
-                remove.setAccessibilityLabel("Remove annotation at \(label)")
-                remove.identifier = NSUserInterfaceItemIdentifier(annotation.id)
-                let header = NSStackView(views: [context, remove])
-                annotations.addArrangedSubview(header)
-                header.widthAnchor.constraint(equalTo: annotations.widthAnchor).isActive = true
-                let edit = NSTextView()
-                let input = editorScroll(edit, height: 58, label: "Annotation at \(label)")
-                annotations.addArrangedSubview(input)
-                input.widthAnchor.constraint(equalTo: annotations.widthAnchor).isActive = true
-                annotationEditors.append(edit)
-                removeButtons.append(remove)
-            }
-        }
-        annotationScroll.isHidden = ids.isEmpty
-        for (index, annotation) in model.annotations.enumerated() {
-            let editor = annotationEditors[index]
-            let previousBody = previous.flatMap { $0.annotations.indices.contains(index) ? $0.annotations[index].body : nil }
-            if editor.string != annotation.body && (editor !== panel.firstResponder || editor.string == previousBody) {
-                editor.string = annotation.body
-            }
-            editor.isEditable = model.editable
-            removeButtons[index].isEnabled = model.editable
-        }
     }
 
     private func addFullWidth(_ view: NSView) {
@@ -284,28 +214,15 @@ final class ViewerReviewSheet: NSObject, NSTextViewDelegate {
 
     func textDidChange(_ notification: Notification) {
         guard let changed = notification.object as? NSTextView else { return }
-        if changed === editor {
-            editor.needsDisplay = true
-            emit(["kind": "edit", "body": editor.string])
-        } else if let index = annotationEditors.firstIndex(where: { $0 === changed }) {
-            emit(["kind": "edit-annotation", "id": annotationIDs[index], "body": changed.string])
-        }
+        guard changed === editor else { return }
+        editor.needsDisplay = true
+        emit(["kind": "edit", "body": editor.string])
     }
 
     @objc private func dismiss() { emit(["kind": "dismiss"]) }
     @objc private func submitDraft() { emit(["kind": "submit"]) }
     @objc private func addAnnotation() { emit(["kind": "add-annotation"]) }
     @objc private func checkReceipt() { emit(["kind": "check"]) }
-    @objc private func refreshRevision() { emit(["kind": "refresh"]) }
-    @objc private func adoptRevision() { emit(["kind": "use-revision"]) }
-    @objc private func removeAnnotation(_ sender: NSButton) {
-        if let id = sender.identifier?.rawValue { emit(["kind": "remove-annotation", "id": id]) }
-    }
-    @objc private func changeOutcome() {
-        if Self.events.indices.contains(outcome.selectedSegment) {
-            emit(["kind": "event", "event": Self.events[outcome.selectedSegment]])
-        }
-    }
 }
 
 /// The two endpoint coordinates emitted by Pierre. Swift maps the renderer's
@@ -351,8 +268,20 @@ struct ViewerLineSelection {
 }
 
 @MainActor
-private final class ReviewTextView: NSTextView {
+final class ReviewTextView: NSTextView {
     var placeholder = ""
+    var focusChanged: (() -> Void)?
+
+    // The window changes its first responder after these return.
+    override func becomeFirstResponder() -> Bool {
+        DispatchQueue.main.async { [weak self] in self?.focusChanged?() }
+        return super.becomeFirstResponder()
+    }
+
+    override func resignFirstResponder() -> Bool {
+        DispatchQueue.main.async { [weak self] in self?.focusChanged?() }
+        return super.resignFirstResponder()
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
@@ -362,8 +291,4 @@ private final class ReviewTextView: NSTextView {
                                                             .foregroundColor: NSColor.placeholderTextColor])
         }
     }
-}
-
-private final class ReviewAnnotationsView: NSView {
-    override var isFlipped: Bool { true }
 }

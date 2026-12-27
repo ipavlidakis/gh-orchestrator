@@ -8,6 +8,8 @@ public struct PRComment: Codable, Identifiable, Equatable, Sendable {
     public let url: URL
     public let createdAt: Date
     public let author: PRActor?
+    /// The author's relationship to the repository, such as `MEMBER` or `CONTRIBUTOR`.
+    public let authorAssociation: String?
     public let pullRequestReview: ReviewReference?
     public let viewerDidAuthor: Bool?
     public let viewerCanDelete: Bool?

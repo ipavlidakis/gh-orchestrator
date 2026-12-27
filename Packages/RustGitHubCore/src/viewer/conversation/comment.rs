@@ -10,7 +10,7 @@ use std::time::SystemTime;
 
 macro_rules! comment_fields {
     () => {
-        "id body bodyHTML url createdAt author { login avatarUrl(size: 56) url } viewerCanReact reactionGroups { content viewerHasReacted reactors { totalCount } }"
+        "id body bodyHTML url createdAt author { login avatarUrl(size: 56) url } authorAssociation viewerCanReact reactionGroups { content viewerHasReacted reactors { totalCount } }"
     };
 }
 

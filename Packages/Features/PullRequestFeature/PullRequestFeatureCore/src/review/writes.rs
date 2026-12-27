@@ -12,12 +12,13 @@ pub enum Phase {
 pub struct Writes {
     replies: HashMap<String, String>,
     lines: HashMap<Selection, String>,
-    files: HashMap<String, String>,
     pub formal: FormalDraft,
     pub composer: Option<Target>,
     pub composer_epoch: u64,
     pending: Option<(Attempt, Phase)>,
     pub message: Option<String>,
+    /// Whether `message` reports a change GitHub did not make.
+    pub failed: bool,
     pub posted_url: Option<String>,
 }
 
@@ -42,9 +43,22 @@ impl Writes {
         }
         if self.composer.as_ref() != Some(&target) && self.pending.is_none() {
             self.message = None;
+            self.failed = false;
         }
         if self.composer.as_ref() != Some(&target) {
             self.composer_epoch += 1;
+        }
+        // Commenting on the same lines again edits the pending comment there.
+        if let Target::Line { selection, .. } = &target
+            && let Some(pending) = self
+                .formal
+                .annotations
+                .iter()
+                .find(|annotation| &annotation.selection == selection)
+        {
+            self.lines
+                .entry(selection.clone())
+                .or_insert_with(|| pending.body.clone());
         }
         self.composer = Some(target);
     }
@@ -57,9 +71,8 @@ impl Writes {
         match target {
             Target::Reply(thread) => self.replies.get(thread).map_or("", String::as_str),
             Target::Line { selection, .. } => self.lines.get(selection).map_or("", String::as_str),
-            Target::File { path, .. } => self.files.get(path).map_or("", String::as_str),
             Target::Review => &self.formal.body,
-            Target::Resolution(_) => "",
+            Target::Resolution(_) | Target::Deletion(_) | Target::Lifecycle => "",
         }
     }
 
@@ -73,9 +86,6 @@ impl Writes {
             }
             Some(Target::Line { selection, .. }) => {
                 self.lines.insert(selection.clone(), body);
-            }
-            Some(Target::File { path, .. }) => {
-                self.files.insert(path.clone(), body);
             }
             Some(Target::Review) => self.formal.body = body,
             _ => {}
@@ -97,7 +107,7 @@ impl Writes {
                     .any(|annotation| &annotation.selection == selection))
     }
 
-    pub fn add_annotation(&mut self) -> bool {
+    pub fn add_annotation(&mut self, context: Vec<DiffRow>) -> bool {
         let Some(Target::Line {
             selection,
             revision,
@@ -120,6 +130,7 @@ impl Writes {
             id: Uuid::new_v4(),
             selection,
             body,
+            context,
         };
         if let Some(annotation) = self
             .formal
@@ -151,11 +162,6 @@ impl Writes {
                 revision: revision.clone(),
                 evidence: Evidence::new(body.to_owned(), known_ids),
             },
-            Target::File { path, revision } if !body.trim().is_empty() => Action::File {
-                path: path.clone(),
-                revision: revision.clone(),
-                evidence: Evidence::new(body.to_owned(), known_ids),
-            },
             Target::Review => Action::Review(self.formal.submission()?),
             _ => return None,
         })
@@ -171,6 +177,7 @@ impl Writes {
         };
         self.pending = Some((attempt.clone(), Phase::Sending));
         self.message = None;
+        self.failed = false;
         self.posted_url = None;
         Some(attempt)
     }
@@ -194,6 +201,10 @@ impl Writes {
             self.message = Some(
                 match attempt.action {
                     Action::Resolve { .. } => "GitHub has yet to confirm this thread change.",
+                    Action::Delete(_) => "GitHub may have deleted this comment.",
+                    Action::Lifecycle { .. } => {
+                        "GitHub has yet to confirm this pull request change."
+                    }
                     Action::Review(_) => {
                         "GitHub may have received this review. Your draft is still here."
                     }
@@ -206,9 +217,48 @@ impl Writes {
 
     pub fn reject(&mut self, id: Uuid, message: String) {
         if self.matches(id, Phase::Sending) {
-            self.pending = None;
-            self.message = Some(message);
+            self.settle_failure(message);
         }
+    }
+
+    /// Settles a lost response after a read showed that nothing changed.
+    pub fn unchanged(&mut self, id: Uuid) {
+        if self.matches(id, Phase::Checking) {
+            self.settle_failure("GitHub still shows the previous state. Try again.".into());
+        }
+    }
+
+    fn settle_failure(&mut self, message: String) {
+        let Some((attempt, _)) = self.pending.take() else {
+            return;
+        };
+        let target = attempt.target();
+        let (action, closes) = match &attempt.action {
+            Action::Delete(_) => ("Couldn’t delete the comment. ", true),
+            Action::Lifecycle {
+                change: LifecycleChange::ReadyForReview,
+                ..
+            } => ("Couldn’t mark this pull request ready for review. ", true),
+            Action::Lifecycle { .. } => ("Couldn’t convert this pull request to a draft. ", true),
+            _ => ("", false),
+        };
+        if closes && self.composer.as_ref() == Some(&target) {
+            self.composer = None;
+        }
+        self.message = Some(format!("{action}{message}"));
+        self.failed = true;
+    }
+
+    /// Drops the unsent review. A review that GitHub may have received stays.
+    pub fn discard_review(&mut self) -> bool {
+        if self.pending.is_some() || self.composer != Some(Target::Review) {
+            return false;
+        }
+        self.formal = FormalDraft::default();
+        self.composer = None;
+        self.message = None;
+        self.failed = false;
+        true
     }
 
     pub fn complete(&mut self, id: Uuid, outcome: &Confirmed) {
@@ -223,11 +273,8 @@ impl Writes {
             Target::Line { selection, .. } => {
                 self.lines.remove(selection);
             }
-            Target::File { path, .. } => {
-                self.files.remove(path);
-            }
             Target::Review => self.formal = FormalDraft::default(),
-            Target::Resolution(_) => {}
+            Target::Resolution(_) | Target::Deletion(_) | Target::Lifecycle => {}
         }
         if self.composer.as_ref() == Some(&target) {
             self.composer = None;
@@ -237,7 +284,7 @@ impl Writes {
                 (Some("Comment posted.".into()), Some(comment.url.clone()))
             }
             Confirmed::Review(review) => (Some("Review submitted.".into()), review.url.clone()),
-            Confirmed::Resolution(_) => (None, None),
+            Confirmed::Resolution(_) | Confirmed::Deleted | Confirmed::Lifecycle(_) => (None, None),
         };
     }
 }

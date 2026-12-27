@@ -1,6 +1,9 @@
 #[cfg(feature = "render-fixture")]
 pub(super) mod fixture;
 mod native;
+mod review_check;
+#[cfg(feature = "render-fixture")]
+mod review_data;
 #[cfg(feature = "render-fixture")]
 mod review_fixture;
 mod review_flow;
@@ -51,6 +54,7 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
     let drive_state = Rc::downgrade(composition);
     let browser_state = Rc::downgrade(composition);
     let actions_state = Rc::downgrade(composition);
+    let lifecycle_state = Rc::downgrade(composition);
     let close_state = Rc::downgrade(composition);
     cx.set_global(Commands {
         handle,
@@ -66,6 +70,11 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
         }),
         open_review: review_flow::open_review,
         resume_review: review_flow::resume,
+        change_lifecycle: Rc::new(move |id, cx| {
+            if let Some(composition) = lifecycle_state.upgrade() {
+                review_flow::change_lifecycle(&composition, id, cx);
+            }
+        }),
         read_actions: Rc::new(move |id, request, cx| {
             if let Some(composition) = actions_state.upgrade() {
                 read_actions(&composition, id, request, cx);
@@ -218,9 +227,11 @@ fn open(composition: &crate::Composition, link: Link, cx: &mut App) {
         crate::platform::observe_appearance(window);
         native::install(&window_composition, window, id);
         cx.new(|cx| {
+            let mut state = State::new(link);
+            state.viewer = window_composition.borrow().account.clone();
             let viewer = Viewer::new(
                 id,
-                State::new(link),
+                state,
                 cx.focus_handle(),
                 cx.focus_handle().tab_stop(true),
                 cx.focus_handle().tab_stop(true),

@@ -22,6 +22,7 @@ const threadsByPath = new Map(), threadHeights = new Map();
 let threadVersion = 0, pendingThread;
 let threadResizeAnchor, threadResizeFrame, interactionRevision = 0;
 let options = { style: 'unified', wraps: false, dark: false }, selectedPath, navigationRevision, hoveredLine, chromeFrame, lastChrome, itemVersion = 0;
+const HEADER_HEIGHT = 44;
 const extensions = { js: 'javascript', mjs: 'javascript', cjs: 'javascript', ts: 'typescript', kt: 'kotlin', kts: 'kotlin', md: 'markdown', sh: 'shellscript', yml: 'yaml' };
 
 function viewOptions() {
@@ -29,7 +30,7 @@ function viewOptions() {
     diffStyle: options.style, overflow: options.wraps ? 'wrap' : 'scroll',
     themeType: options.dark ? 'dark' : 'light', preferredHighlighter: 'shiki-js',
     theme: { light: 'pierre-light', dark: 'pierre-dark' },
-    stickyHeaders: false, disableErrorHandling: true,
+    stickyHeaders: options.stickyHeaders === true, disableErrorHandling: true,
     layout: { paddingTop: 8, paddingBottom: 12, gap: 12 },
     itemMetrics: { diffHeaderHeight: 44, lineHeight: 20, paddingTop: 0, paddingBottom: 0 },
     unsafeCSS: ':host{background:transparent}[data-diffs-header]{background:transparent;border:0;padding:0;height:44px;min-height:44px}:host([data-native-empty-file]) [data-line],:host([data-native-empty-file]) [data-column-number]{display:none}:host([data-native-empty-file]) [data-code]{padding:0;overflow:hidden}',
@@ -75,8 +76,11 @@ function syncChrome() {
     const rect = header.getBoundingClientRect();
     const body = header.closest('diffs-container')?.querySelector('[data-native-empty-body]')?.getBoundingClientRect();
     const bottom = body && body.height > 0 ? Math.max(rect.bottom, body.bottom) : rect.bottom;
-    return bottom > bounds.top && rect.top < bounds.bottom
-      ? [{ path: header.dataset.nativeHeader, x: rect.left, y: rect.top, width: rect.width, height: bottom - rect.top }] : [];
+    if (bottom <= bounds.top || rect.top >= bounds.bottom) return [];
+    // Pierre keeps the header at the top until the end of its file pushes it off.
+    const item = header.closest('diffs-container')?.getBoundingClientRect();
+    const pinned = options.stickyHeaders === true && !!item && item.top < bounds.top - 0.5;
+    return [{ path: header.dataset.nativeHeader, x: rect.left, y: rect.top, width: rect.width, height: bottom - rect.top, pinned }];
   });
   const visiblePath = view.getRenderedItems().find(entry => {
     const rect = entry.element.getBoundingClientRect();
@@ -85,7 +89,8 @@ function syncChrome() {
   let comment = null;
   if (hoveredLine?.lineElement.isConnected) {
     const line = hoveredLine.lineElement.getBoundingClientRect(), number = hoveredLine.numberElement.getBoundingClientRect();
-    if (line.top >= bounds.top && line.bottom <= bounds.bottom) comment = {
+    const pinned = headers.find(header => header.pinned && header.path === hoveredLine.path);
+    if (line.top >= (pinned ? pinned.y + HEADER_HEIGHT : bounds.top) && line.bottom <= bounds.bottom) comment = {
       path: hoveredLine.path, line: hoveredLine.lineNumber, side: hoveredLine.annotationSide === 'deletions' ? 'LEFT' : 'RIGHT',
       x: number.right - 12, y: line.top + (line.height - 24) / 2, width: 24, height: 24,
     };
@@ -159,7 +164,7 @@ window.prDiff = {
     }
   },
   configure(paths, state, nextOptions) {
-    const changedOptions = options.style !== nextOptions.style || options.wraps !== nextOptions.wraps || options.dark !== nextOptions.dark;
+    const changedOptions = options.style !== nextOptions.style || options.wraps !== nextOptions.wraps || options.dark !== nextOptions.dark || options.stickyHeaders !== nextOptions.stickyHeaders;
     options = nextOptions;
     const nextSelectedPath = paths.includes(state.selectedPath) ? state.selectedPath : undefined;
     const changedSelection = selectedPath !== nextSelectedPath || navigationRevision !== state.navigationRevision;
@@ -218,12 +223,13 @@ window.prDiff = {
           : { type: 'item', id: entry.id, align: 'start', behavior: 'instant' });
         view.render(true);
         const slot = Array.from(root.querySelectorAll('[data-native-thread]')).find(element => element.dataset.nativeThread === pendingThread.id);
-        if (slot) { root.scrollTop += slot.getBoundingClientRect().top - root.getBoundingClientRect().top - 12; view.render(true); pendingThread = undefined; }
+        if (slot) { root.scrollTop += slot.getBoundingClientRect().top - root.getBoundingClientRect().top - 12 - (options.stickyHeaders === true ? HEADER_HEIGHT : 0); view.render(true); pendingThread = undefined; }
       }
     } else if (changedSelection && state.focus && selectedPath) {
       const header = Array.from(root.querySelectorAll('[data-native-header]')).find(element => element.dataset.nativeHeader === selectedPath)?.getBoundingClientRect();
+      const item = view.getRenderedItems().find(entry => entry.id === selectedPath)?.element.getBoundingClientRect();
       const bounds = root.getBoundingClientRect();
-      if (!header || header.top < bounds.top || header.bottom > bounds.bottom) {
+      if (!header || header.top < bounds.top || (options.stickyHeaders === true && item && item.top < bounds.top) || header.bottom > bounds.bottom) {
         view.scrollTo({ type: 'item', id: selectedPath, align: 'start', behavior: 'instant' });
         view.render(true);
       }
