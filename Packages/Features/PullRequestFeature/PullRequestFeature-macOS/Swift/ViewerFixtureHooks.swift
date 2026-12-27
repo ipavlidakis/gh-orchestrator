@@ -31,7 +31,7 @@ func ghViewerFixtureScrollEnd(_ id: UInt64) {
 }
 
 /// Drives review controls: `scroll-to <y>`, `menu <comment>`, `delete <comment>`,
-/// `collapse <card>`, `discard` and `sheet-key submit|tab|escape`.
+/// `viewed <path>`, `collapse <card>`, `discard` and `sheet-key submit|tab|escape`.
 @_cdecl("gh_viewer_fixture_review")
 func ghViewerFixtureReview(_ id: UInt64, _ command: UnsafePointer<CChar>) {
     MainActor.assumeIsolated {
@@ -54,6 +54,7 @@ func ghViewerFixtureReview(_ id: UInt64, _ command: UnsafePointer<CChar>) {
                 characters: characters, charactersIgnoringModifiers: characters, isARepeat: false,
                 keyCode: submits ? 36 : value == "tab" ? 48 : 53
             ) { NSApp.postEvent(event, atStart: false) }
+        case "viewed": document.fileHeaderViews[value]?.fixturePressViewed()
         case "collapse": document.fixtureToggle(value)
         default: return
         }

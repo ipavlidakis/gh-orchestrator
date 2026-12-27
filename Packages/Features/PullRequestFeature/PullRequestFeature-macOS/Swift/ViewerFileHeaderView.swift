@@ -74,6 +74,8 @@ final class ViewerFileHeaderView: ViewerSurface {
     @objc private func changeViewed() { if viewed.isEnabled { setViewed() } }
 
 #if FRONTEND_RENDER_FIXTURE
+    func fixturePressViewed() { viewed.performClick(nil) }
+
     var fixtureReport: String {
         "path=\(path) frame=\(NSStringFromRect(frame)) pinned=\(!line.isHidden) "
             + "viewed=\(viewed.accessibilityLabel() ?? "") role=\(viewed.accessibilityRole()?.rawValue ?? "") "
