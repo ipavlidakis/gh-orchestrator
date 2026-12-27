@@ -369,8 +369,12 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 ### Dashboard partial-access warning
 
 - owner: `ipavlidakis-bot`
-- status: `in_progress`
+- status: `done`
 - scope: Move the successful partial listing warning into the toolbar. Preserve accessible rows when a different repository is denied, and verify accessible rows across GraphQL pages, warning interaction and both appearances. Match the category picker to the 28 pt app mark and style it with matching glass and a solid fallback.
+
+- verification: Signed arm64 loopback kept both accessible pull requests across a denied row and a second GraphQL page. The signed footer regression passed. Workspace tests (113 passed, one ignored), Rust GitHub core (309), bridge (44), strict Clippy and architecture check (29 crates, zero violations) passed.
+- visual evidence: The synthetic light and dark captures show the leading warning, 28 pt category picker, solid fallback and stale Retry. A 440 × 138 pt empty dashboard showed the full IP-denial text on hover at the same size. Tab and Return revealed the warning, and Shift-Tab and Return opened the native category menu. The macOS accessibility tree exposed the complete warning and category selection. Evidence is indexed in `dashboard-toolbar-evidence.md` in AgentArtifacts run `other-a981d64069bdbb33`.
+- follow-up: Visual approval pending. The separate toolbar branch will target main after #355 lands. Live VoiceOver, native macOS 15, and native category-menu dismissal by automation remain unverified.
 
 ### Dashboard toolbar glass and table-row highlights
 
