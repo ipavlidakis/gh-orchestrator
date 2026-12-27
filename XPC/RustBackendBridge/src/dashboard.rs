@@ -272,9 +272,6 @@ pub(super) fn optional_text(output: &mut Vec<u8>, value: Option<&str>) -> Option
 
 pub(super) fn text(output: &mut Vec<u8>, value: &str) -> Option<()> {
     let len = u16::try_from(value.len()).ok()?;
-    if output.len() + 2 + value.len() > MAX_BODY {
-        return None;
-    }
     output.extend(len.to_be_bytes());
     output.extend(value.as_bytes());
     Some(())

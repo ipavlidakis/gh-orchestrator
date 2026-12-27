@@ -72,7 +72,7 @@ enum RustBackendViewerFilesCodec {
     }
 
     static func files(_ bytes: Data) throws -> PRDiffSnapshot {
-        try BackendXPCCodec.decode(FilesEnvelope.self, from: bytes, limit: Int(GH_BRIDGE_MAX_BODY)).data.repository.pullRequest
+        try BackendXPCCodec.decode(FilesEnvelope.self, from: bytes, limit: Int(GH_BRIDGE_MAX_LARGE_BODY)).data.repository.pullRequest
     }
 
     static func checks(
@@ -91,7 +91,7 @@ enum RustBackendViewerFilesCodec {
             throw BackendXPCFailure.invalidMessage
         }
         let page = try BackendXPCCodec.decode(
-            ChecksEnvelope.self, from: Data(bytes.dropFirst(prefix)), limit: Int(GH_BRIDGE_MAX_BODY)
+            ChecksEnvelope.self, from: Data(bytes.dropFirst(prefix)), limit: Int(GH_BRIDGE_MAX_LARGE_BODY)
         ).data.repository.pullRequest
         let reference: BackendXPCReference?
         if let id {
@@ -107,7 +107,7 @@ enum RustBackendViewerFilesCodec {
     }
 
     static func patch(_ bytes: Data) throws -> Data {
-        let patches = try BackendXPCCodec.decode([PRDiffPatch].self, from: bytes, limit: Int(GH_BRIDGE_MAX_BODY))
+        let patches = try BackendXPCCodec.decode([PRDiffPatch].self, from: bytes, limit: Int(GH_BRIDGE_MAX_PATCH_BODY))
         return try BackendXPCCodec.encode(patches, limit: BackendXPCViewerPatchPage.maximumBytes)
     }
 

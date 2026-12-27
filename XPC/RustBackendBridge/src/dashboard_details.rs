@@ -1,6 +1,6 @@
 use super::dashboard::{Input, optional_text, text};
 use super::settings::{self, Callbacks, Platform};
-use super::{Bridge, Command, FULL, INVALID, MAX_BODY, MAX_PENDING, OK, STALE, Scope};
+use super::{Bridge, Command, FULL, INVALID, MAX_LARGE_BODY, MAX_PENDING, OK, STALE, Scope};
 use gh_rust_github_core::dashboard::{CatalogError, Check, DashboardGeneration};
 use gh_rust_github_core::dashboard_details::{
     DashboardDetails, DashboardScope, DetailEndpoints, DetailError, DetailFields, DetailId,
@@ -36,7 +36,7 @@ impl Runtime {
                 rest_base_path: String::new(),
                 graphql_origin: origin,
                 graphql_target: "/graphql".into(),
-                maximum_response_bytes: MAX_BODY,
+                maximum_response_bytes: MAX_LARGE_BODY,
                 maximum_job_pages,
             }),
             work: None,
@@ -331,7 +331,7 @@ fn encode(result: DetailResult) -> Option<Vec<u8>> {
             }
         }
     }
-    (bytes.len() <= MAX_BODY).then_some(bytes)
+    (bytes.len() <= MAX_LARGE_BODY).then_some(bytes)
 }
 
 fn count(bytes: &mut Vec<u8>, value: usize) -> Option<()> {

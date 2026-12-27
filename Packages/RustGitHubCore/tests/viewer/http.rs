@@ -471,7 +471,7 @@ fn bounds_raw_responses_and_does_not_decode_http_failures() {
 
     let (reply, attempt, _) = fixture.files();
     let error = fixture
-        .complete(&reply, attempt, vec![b'x'; 4 * 1024 * 1024 + 1])
+        .complete(&reply, attempt, vec![b'x'; LARGE_RESPONSE_BYTES + 1])
         .err()
         .unwrap();
     assert!(matches!(error, ViewerFilesError::Json(error) if error.kind == ErrorKind::Size));
@@ -489,7 +489,7 @@ fn bounds_raw_responses_and_does_not_decode_http_failures() {
     fixture.load_total(1);
     let (reply, attempt, _) = fixture.patch(1);
     let error = fixture
-        .complete(&reply, attempt, vec![b'x'; 32 * 1024 * 1024 + 1])
+        .complete(&reply, attempt, vec![b'x'; PATCH_RESPONSE_BYTES + 1])
         .err()
         .unwrap();
     assert!(matches!(error, ViewerFilesError::Json(error) if error.kind == ErrorKind::Size));
@@ -498,6 +498,38 @@ fn bounds_raw_responses_and_does_not_decode_http_failures() {
         fixture.complete(&reply, attempt, patches(1..=101)).err(),
         Some(ViewerError::InvalidPatchPage.into())
     );
+}
+
+#[test]
+fn each_read_requests_the_limit_that_its_decoder_accepts() {
+    let padded = |body: String, size: usize| {
+        let mut bytes = body.into_bytes();
+        bytes.resize(size, b' ');
+        bytes
+    };
+    let mut fixture = Fixture::new();
+    let (reply, attempt, request) = fixture.files();
+    assert_eq!(request.maximum_response_bytes(), Some(LARGE_RESPONSE_BYTES));
+    fixture
+        .complete(
+            &reply,
+            attempt,
+            padded(catalog(1, 1..=1, None), LARGE_RESPONSE_BYTES),
+        )
+        .unwrap();
+
+    let (reply, attempt, request) = fixture.patch(1);
+    assert_eq!(request.maximum_response_bytes(), Some(PATCH_RESPONSE_BYTES));
+    let revision = fixture
+        .complete(
+            &reply,
+            attempt,
+            padded(patches(1..=1), PATCH_RESPONSE_BYTES),
+        )
+        .unwrap()
+        .unwrap();
+    // The revision read returns three fields, so it keeps the ordinary limit.
+    assert_eq!(fixture.send(revision).2.maximum_response_bytes(), None);
 }
 
 #[test]

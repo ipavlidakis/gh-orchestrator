@@ -158,6 +158,9 @@ fn explicit_thread_and_reply_pages_match_swift_requests_and_typed_rows() {
             .is_none()
     );
     assert_eq!(f.wire.0.borrow().sent.len(), 4);
+    for (_, request) in &f.wire.0.borrow().sent {
+        assert_eq!(request.maximum_response_bytes(), Some(LARGE_RESPONSE_BYTES));
+    }
 }
 
 #[test]

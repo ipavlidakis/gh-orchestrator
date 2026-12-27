@@ -56,6 +56,10 @@ fn assert_rest(fixture: &Fixture, index: usize, operation: &str, target: &str) {
         &BTreeMap::from([("accept".into(), "application/json".into())])
     );
     assert!(request.body.is_none());
+    assert_eq!(
+        request.maximum_response_bytes(),
+        (operation == "listWorkflowRunJobs").then_some(LARGE_RESPONSE_BYTES)
+    );
 }
 
 #[test]
@@ -99,7 +103,9 @@ fn selects_associated_fork_runs_and_attempt_jobs_once_per_poll() {
         "listWorkflowRunJobs",
         "/repos/Fork/Project/actions/runs/10/attempts/3/jobs",
     );
-    fixture.reply(&mut poll, 3, &jobs(2, &job(1, "Lint")));
+    let mut largest = jobs(2, &job(1, "Lint"));
+    largest.push_str(&" ".repeat(LARGE_RESPONSE_BYTES - largest.len()));
+    fixture.reply(&mut poll, 3, &largest);
     assert_rest(
         &fixture,
         4,

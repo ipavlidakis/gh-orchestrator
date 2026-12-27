@@ -1,7 +1,7 @@
 use super::actions::{ActionStep, Reference};
 use super::{Endpoints, RepositoryRequest, Signal, Step};
 use crate::json::append_json_string;
-use crate::reads::{ReadKind, ReadRequest};
+use crate::reads::{LARGE_RESPONSE_BYTES, ReadKind, ReadRequest};
 use std::fmt::Write;
 
 const COMMENT_FIELDS: &str = "totalCount pageInfo { hasNextPage endCursor }\nnodes { url bodyText createdAt author { login } }";
@@ -111,7 +111,9 @@ impl Endpoints {
                 if *page > 1 {
                     write!(suffix, "?page={page}").unwrap();
                 }
-                return self.actions_request(reference, "listWorkflowRunJobs", &suffix);
+                return self
+                    .actions_request(reference, "listWorkflowRunJobs", &suffix)
+                    .with_maximum_response_bytes(LARGE_RESPONSE_BYTES);
             }
         };
         let mut body = String::from("{\"query\":");

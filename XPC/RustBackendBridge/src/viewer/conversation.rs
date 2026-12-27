@@ -1,7 +1,7 @@
 use super::super::dashboard::Input;
 use super::super::settings::Callbacks;
 use super::super::{
-    Bridge, Command, FULL, INVALID, MAX_BODY, MAX_PENDING, OK, Pending, PendingWork, STALE, Scope,
+    Bridge, Command, FULL, INVALID, MAX_LARGE_BODY, MAX_PENDING, OK, Pending, PendingWork, STALE, Scope,
 };
 use gh_rust_github_core::dashboard::DashboardGeneration;
 use gh_rust_github_core::dashboard_details::DashboardScope;
@@ -284,7 +284,7 @@ impl Bridge {
             return self.emit_terminal(scope, token, 1, 0, Arc::from([]));
         }
         let raw = completion.result.as_ref().ok().cloned();
-        if raw.as_ref().is_some_and(|body| body.len() > MAX_BODY) {
+        if raw.as_ref().is_some_and(|body| body.len() > MAX_LARGE_BODY) {
             bound
                 .reads
                 .cancel_conversation(completion.subscription, &mut self.coordinator);

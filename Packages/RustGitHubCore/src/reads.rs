@@ -117,6 +117,11 @@ impl ReadKind {
     }
 }
 
+/// The response limit for reads of up to 100 complete GitHub objects.
+pub const LARGE_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+/// The response limit for one page of up to 100 file patches.
+pub const PATCH_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
+
 /// Credential-free inputs to a feature read and its exact representation key.
 ///
 /// Pass a parsed origin and the exact encoded path and query in `target`.

@@ -1,5 +1,7 @@
 use super::*;
 
+mod read_limits;
+
 struct Fixture {
     handle: *mut Bridge,
     scope: Scope,
@@ -266,11 +268,11 @@ fn github_viewers_open_without_listing_and_cancel_only_their_own_reads() {
     };
     assert_eq!(send(14, 3, 4, &checks(1)), OK);
     let (a, a_data) = fixture.next().unwrap();
-    assert_eq!((a.tag, a.code), (1, 3));
+    assert_eq!((a.tag, a.code), (LARGE_START, 3));
     assert!(String::from_utf8_lossy(&a_data).contains("\"number\":41"));
     assert_eq!(send(14, 4, 4, &checks(2)), OK);
     let (b, b_data) = fixture.next().unwrap();
-    assert_eq!((b.tag, b.code), (1, 3));
+    assert_eq!((b.tag, b.code), (LARGE_START, 3));
     assert!(String::from_utf8_lossy(&b_data).contains("\"number\":42"));
     assert_ne!(a.token, b.token);
 
@@ -335,7 +337,7 @@ fn settings_effects_coalesce_discovery_and_keep_waiter_and_scope_identity() {
     assert_eq!(send(13, 1, 0, &[1, 0, 0]), INVALID);
     assert_eq!(send(13, 1, 0, &[1, 0]), OK);
     let (attempt, target) = fixture.next().unwrap();
-    assert_eq!((attempt.tag, attempt.code), (SETTINGS_START, 0));
+    assert_eq!((attempt.tag, attempt.code), (LARGE_START, 0));
     assert_eq!(&target, b"/user/repos?affiliation=owner,collaborator,organization_member&sort=full_name&per_page=100&page=1");
     assert_eq!(send(13, 2, 0, &[1, 4]), OK);
     assert!(fixture.next().is_none());
@@ -875,7 +877,7 @@ fn fresh_viewer_requires_its_install_flag_and_denies_patch_commands() {
 
     assert_eq!(send(14, 5, 1, &catalog), OK);
     let (attempt, request) = fixture.next().unwrap();
-    assert_eq!((attempt.tag, attempt.code), (1, 3));
+    assert_eq!((attempt.tag, attempt.code), (LARGE_START, 3));
     assert_eq!(&request[..attempt.value as usize], b"/graphql");
     assert_eq!(&request[attempt.value as usize..], include_bytes!("../../../Packages/RustGitHubCore/tests/fixtures/viewer/catalog-first.request.json"));
 }
@@ -1086,7 +1088,7 @@ fn dashboard_details_requires_opt_in_and_resolves_the_issued_reference_locally()
 
     assert_eq!(send(dashboard_details::SUBMIT, 3, 1, &comments), OK);
     let (comment, request) = fixture.next().unwrap();
-    assert_eq!((comment.tag, comment.code), (1, 3));
+    assert_eq!((comment.tag, comment.code), (LARGE_START, 3));
     assert_eq!(&request[..comment.value as usize], b"/graphql");
     assert_eq!(&request[comment.value as usize..], include_bytes!("../../../Packages/RustGitHubCore/tests/fixtures/dashboard_details/comments.json"));
     assert_eq!(send(7, comment.token, 200, br#"{"data":{"repository":{"pullRequest":{"headRefOid":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","reviewThreads":{"nodes":[]}}}}}"#), OK);
@@ -1143,7 +1145,7 @@ fn settings_discovery_reads_pages_larger_than_an_ordinary_body() {
         let body = repository_page(page, count, 12_000);
         assert!(body.len() > MAX_BODY);
         let (attempt, _) = fixture.next().unwrap();
-        assert_eq!(attempt.tag, SETTINGS_START);
+        assert_eq!(attempt.tag, LARGE_START);
         assert_eq!(send(7, attempt.token, 200, &body), OK);
     }
     let (terminal, bytes) = fixture.next().unwrap();
@@ -1158,7 +1160,7 @@ fn settings_responses_stay_bounded_and_recover_after_overflow() {
     let send = |tag, token, code, body: &[u8]| settings_command(&fixture, fixture.scope, tag, token, code, body);
     assert_eq!(send(13, 1, 0, &[1, 0]), OK);
     let (attempt, _) = fixture.next().unwrap();
-    assert_eq!(send(7, attempt.token, 200, &vec![b' '; MAX_SETTINGS_BODY + 1]), INVALID);
+    assert_eq!(send(7, attempt.token, 200, &vec![b' '; MAX_LARGE_BODY + 1]), INVALID);
     // The host reports a body that passes its limit as an overflow.
     assert_eq!(send(7, attempt.token, 1, &[]), OK);
     let (failure, _) = fixture.next().unwrap();
@@ -1167,7 +1169,7 @@ fn settings_responses_stay_bounded_and_recover_after_overflow() {
     assert_eq!(send(13, 2, 0, &[1, 0]), OK);
     let (attempt, _) = fixture.next().unwrap();
     let mut body = br#"[{"full_name":"a/b"}]"#.to_vec();
-    body.resize(MAX_SETTINGS_BODY, b' ');
+    body.resize(MAX_LARGE_BODY, b' ');
     assert_eq!(send(7, attempt.token, 200, &body), OK);
     let (terminal, bytes) = fixture.next().unwrap();
     assert_eq!((terminal.tag, terminal.token, terminal.code), (3, 2, 0));
@@ -1185,7 +1187,7 @@ fn the_settings_allowance_does_not_reach_other_reads_on_the_lease() {
     let send = |tag, token, code, body: &[u8]| settings_command(&fixture, scope, tag, token, code, body);
     assert_eq!(send(1, 7, 54321, &[]), OK);
     assert_eq!(send(13, 1, 0, &[1, 0]), OK);
-    assert_eq!(fixture.next().unwrap().0.tag, SETTINGS_START);
+    assert_eq!(fixture.next().unwrap().0.tag, LARGE_START);
     assert_eq!(send(5, 2, 0, &[]), OK);
     let (user, _) = fixture.next().unwrap();
     assert_eq!(user.tag, 1);

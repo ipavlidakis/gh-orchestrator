@@ -5,7 +5,9 @@ use crate::dashboard_details::attempts::{
     ViewerActionsAuthority, ViewerActionsOrigin, ViewerActionsRevision,
 };
 use crate::json::{Value, swift_integer};
-use crate::reads::{Clock, Completion, ReadCoordinator, ReadScope, Subscription, Transport};
+use crate::reads::{
+    Clock, Completion, LARGE_RESPONSE_BYTES, ReadCoordinator, ReadScope, Subscription, Transport,
+};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const CHECK_PAGE_SIZE: usize = 100;
@@ -121,7 +123,9 @@ impl ViewerReads {
         if after.is_some() && self.checks.next.as_deref() != after {
             return Err(ViewerError::InvalidCursor.into());
         }
-        let request = endpoints.graphql(self.address(), after, "pullRequestChecks", CHECK_FIELDS);
+        let request = endpoints
+            .graphql(self.address(), after, "pullRequestChecks", CHECK_FIELDS)
+            .with_maximum_response_bytes(LARGE_RESPONSE_BYTES);
         let subscription = reads
             .subscribe(self.scope, request)
             .map_err(ViewerReadError::Read)?;

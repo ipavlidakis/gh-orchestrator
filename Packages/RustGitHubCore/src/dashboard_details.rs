@@ -341,7 +341,9 @@ impl Operation {
         endpoints: &DetailEndpoints,
         route: Route,
     ) -> Result<(), DetailError> {
-        let request = endpoints.request(&self.reference, route);
+        let request = endpoints
+            .request(&self.reference, route)
+            .with_maximum_response_bytes(endpoints.maximum_response_bytes);
         let subscription = reads
             .subscribe(self.scope, request)
             .map_err(|error| match route {
