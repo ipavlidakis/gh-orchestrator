@@ -603,11 +603,13 @@ Each design issue proves the look:
 ### #316 Package architecture
 
 - owner: `ipavlidakis-bot`
-- status: `in_progress`
+- status: `done`
+- verification: Checked the five layers, signed runtime, separate toolchains and eight dependency rules against `Project.swift`, the crate manifests and the architecture checker.
 
 ### #317 App captures
 
-- status: `pending`
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
 
 ### #318 Collaboration and verification guidance
 
