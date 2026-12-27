@@ -1,3 +1,4 @@
+use gh_rust_github_core::denial::Denial;
 use gh_rust_github_core::json::{Value, parse};
 use gh_rust_github_core::reads::{CacheHeaders, LimitKind, RateLimit, ReadKind, Response};
 use std::collections::BTreeMap;
@@ -52,6 +53,15 @@ pub(super) fn response(
         },
         rate_limit,
     })
+}
+
+/// The organization policy behind a 403, when GitHub states it.
+pub(super) fn denial(headers: &[u8], body: &[u8]) -> Option<Denial> {
+    let sso = std::str::from_utf8(headers)
+        .ok()?
+        .lines()
+        .find_map(|field| field.strip_prefix("x-github-sso:"));
+    Denial::from_rest(sso, body, super::MAX_BODY)
 }
 
 /// GitHub's support reference for a response, when it is a short hexadecimal token.

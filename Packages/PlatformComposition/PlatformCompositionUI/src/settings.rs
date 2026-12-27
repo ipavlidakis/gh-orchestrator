@@ -1,9 +1,11 @@
+#[cfg(feature = "render-fixture")]
+mod notification_fixture;
 mod notification_host;
 pub(crate) mod notifications;
 #[cfg(feature = "render-fixture")]
-pub use notification_host::{
-    fixture_catalog_failure, fixture_repository_search, fixture_scroll, fixture_select,
-};
+pub use notification_fixture::fixture_repository_search;
+#[cfg(feature = "render-fixture")]
+pub use notification_host::{fixture_catalog_failure, fixture_scroll, fixture_select};
 pub use notification_host::{notification_event, notification_session_changed};
 
 use crate::{Composition, backend, dispatch, failure::failure, platform, updater};

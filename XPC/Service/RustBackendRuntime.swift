@@ -1218,6 +1218,9 @@ final class RustBackendRuntime {
                 case GH_BRIDGE_SETTINGS_INVALID_REPOSITORY: reason = .invalidRepository
                 case GH_BRIDGE_INVALID_RESPONSE: reason = .invalidResponse
                 case GH_BRIDGE_SETTINGS_HTTP_STATUS: reason = .requestStatus(Int(clamping: event.value))
+                case GH_BRIDGE_SETTINGS_ACCESS_DENIED:
+                    let denials: [BackendXPCSettingsFailure.Denial] = [.oauthAppRestricted, .samlRequired, .ipNotAllowed]
+                    reason = (1...3).contains(event.value) ? .denied(denials[Int(event.value) - 1]) : .requestStatus(403)
                 case GH_BRIDGE_UNAVAILABLE: reason = .unavailable
                 default: reason = nil
                 }

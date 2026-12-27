@@ -83,6 +83,7 @@ struct BundledRustIntegratedFixtureTests {
         #expect(after.attempts == before.attempts && after.swiftEntries == 0)
         print("RUST_INTEGRATED_FIXTURE helperPID=\(connection.channel.physicalConnection.processIdentifier) audit=\(after)")
         try await verifyLargeSettingsPages(connection, generation: generation, endpoint: endpoint)
+        try await verifyRepositoryChecks(connection, generation: generation)
         _ = try await client.send(.retireAccount(account), on: peer)
         await client.shutdown()
         try await broker.signOut()
@@ -119,6 +120,29 @@ struct BundledRustIntegratedFixtureTests {
         ) else { throw BackendXPCFailure.invalidMessage }
         #expect(names == .settings(.jobNames(["Build", "Test"])))
         try await serve("normal")
+    }
+
+    private func verifyRepositoryChecks(
+        _ connection: BundledRustViewerFilesFixtureTests.Connection, generation: BackendXPCGeneration
+    ) async throws {
+        func check(_ name: String, owner: String = "orbit") async throws -> BackendXPCReadResult {
+            let read = BackendXPCRead.settings(.repository(.init(owner: owner, name: name)))
+            guard case .read(let result, _) = try await connection.client.send(
+                .read(read, generation: generation), on: connection.peer
+            ) else { throw BackendXPCFailure.invalidMessage }
+            return result
+        }
+        #expect(try await check("PUBLIC") == .settings(.repository(.init(owner: "Orbit", name: "Public"))))
+        let failures: [(String, BackendXPCSettingsFailure.Reason)] = [
+            ("missing", .requestStatus(404)), ("renamed", .requestStatus(301)), ("denied", .requestStatus(403)),
+            ("saml", .denied(.samlRequired)), ("network", .denied(.ipNotAllowed)), ("oauth", .denied(.oauthAppRestricted)),
+            ("..", .invalidRepository), ("public?page=2", .invalidRepository)
+        ]
+        for (name, reason) in failures {
+            await #expect(throws: BackendXPCFailure.settings(.init(feature: .repository, reason: reason))) {
+                try await check(name)
+            }
+        }
     }
 }
 #endif

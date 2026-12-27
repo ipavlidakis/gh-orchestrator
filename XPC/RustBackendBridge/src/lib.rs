@@ -13,6 +13,7 @@ mod viewer_writes;
 
 use gh_rust_github_core::reads::*;
 use gh_rust_github_core::dashboard::DashboardCatalog;
+use gh_rust_github_core::denial::Denial;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::collections::VecDeque;
@@ -262,6 +263,8 @@ pub struct Bridge {
     viewer_fresh_reads: bool,
     viewer_writes: Option<viewer_writes::Driver>,
     settings: Option<settings::Runtime>,
+    /// The policy that denied the response being completed, when GitHub states it.
+    denial: Option<Denial>,
     actions: Option<actions::Runtime>,
     actions_writes: Option<actions_writes::Driver>,
     logs: Option<logs::Runtime>,
@@ -284,6 +287,7 @@ impl Bridge {
             viewer_fresh_reads: false,
             viewer_writes: None,
             settings: None,
+            denial: None,
             actions: None,
             actions_writes: None,
             logs: None,
@@ -589,6 +593,7 @@ impl Bridge {
             }
             _ => return INVALID,
         };
+        self.denial = (command.code == 403).then(|| http::denial(headers, body)).flatten();
         let attempt = self.wire.borrow_mut().attempts.swap_remove(index);
         let completions = self.coordinator.complete(attempt.id, response);
         if command.code == 401 {

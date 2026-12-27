@@ -20,6 +20,9 @@ enum RustBackendSettingsCodec {
             switch settings {
             case .repositories:
                 bytes.append(0)
+            case .repository(let repository):
+                bytes.append(6)
+                try append(repository.fullName, to: &bytes)
             case .workflows(let repository):
                 bytes.append(1)
                 try append(repository.fullName, to: &bytes)
@@ -71,6 +74,11 @@ enum RustBackendSettingsCodec {
                     .init(owner: $0.owner, name: $0.name, url: root.appending(path: $0.fullName))
                 }, next: nil))
             }
+        case (.settings(.repository), 4):
+            guard count == 1, let repository = ObservedRepository(rawValue: try input.text()) else {
+                throw BackendXPCFailure.invalidMessage
+            }
+            result = .settings(.repository(repository))
         case (.settings(.workflows), 1):
             result = .settings(.workflows(try input.rows(count, minimum: 16) { row in
                 let id = try row.integer(Int64.self)

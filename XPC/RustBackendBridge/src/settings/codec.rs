@@ -42,6 +42,7 @@ pub(super) fn decode(bytes: &[u8]) -> Result<SettingsOperation, InputError> {
         5 => SettingsOperation::Catalog(CatalogOperation::CompatibilityRepositories {
             after: Some(String::new()),
         }),
+        6 => SettingsOperation::Catalog(CatalogOperation::Repository(input.repository()?)),
         _ => return Err(InputError::Malformed),
     };
     if !input.0.is_empty() {
@@ -135,6 +136,10 @@ pub(super) fn encode(result: SettingsResult, maximum: usize) -> Option<Vec<u8>> 
             for row in rows {
                 output.text(row.full_name())?;
             }
+        }
+        SettingsResult::Catalog(CatalogResult::Repository(repository)) => {
+            output.collection(4, 1)?;
+            output.text(repository.full_name())?;
         }
         SettingsResult::Catalog(CatalogResult::Workflows(rows)) => {
             output.collection(1, rows.len())?;

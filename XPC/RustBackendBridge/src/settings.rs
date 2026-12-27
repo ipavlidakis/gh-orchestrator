@@ -3,6 +3,7 @@ mod codec;
 use super::{Bridge, Bytes, Command, FULL, INVALID, MAX_BODY, MAX_SETTINGS_BODY, OK, STALE, Scope};
 use gh_rust_github_core::reads::{Completion, Origin, Partition, ReadError};
 use gh_rust_github_core::dashboard_details::DetailUrlParts;
+use gh_rust_github_core::denial::Denial;
 use gh_rust_github_core::json::{Value, parse};
 use gh_rust_github_core::settings_catalog::driver::{
     SettingsDriver, SettingsEndpoints, SettingsError, SettingsId, SettingsPlatform,
@@ -33,6 +34,7 @@ pub(super) fn dashboard_time_bytes(time: SystemTime) -> Option<[u8; 12]> {
 
 const INVALID_REPOSITORY: u32 = 12;
 const HTTP_STATUS: u32 = 13;
+const ACCESS_DENIED: u32 = 24;
 
 pub(super) struct Runtime {
     driver: SettingsDriver,
@@ -167,6 +169,15 @@ impl Bridge {
                     return;
                 }
                 4
+            }
+            Err(SettingsError::Read(ReadError::HttpStatus(403))) if self.denial.is_some() => {
+                let reason = match self.denial.unwrap() {
+                    Denial::OAuthAppRestricted => 1,
+                    Denial::SamlRequired => 2,
+                    Denial::IpNotAllowed => 3,
+                };
+                self.emit_terminal(scope, token, ACCESS_DENIED, reason, Arc::from([]));
+                return;
             }
             Err(SettingsError::Read(ReadError::HttpStatus(status))) if status != 401 => {
                 self.emit_terminal(scope, token, HTTP_STATUS, u64::from(status), Arc::from([]));

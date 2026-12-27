@@ -1,3 +1,5 @@
+use crate::support::access;
+use gh_models::dashboard::BackendFailure;
 use gh_settings::Repository;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -15,9 +17,14 @@ pub struct Workflow {
     pub badge_url: Option<String>,
 }
 
+/// Starts the key of every repository check. Repository names cannot contain it.
+pub const CHECK_PREFIX: char = '?';
+
 #[derive(Clone, Debug)]
 pub enum Query {
     Repositories,
+    /// Checks that the account can read this repository.
+    Repository(Repository),
     Workflows(Repository),
     Jobs(Repository, Workflow),
 }
@@ -27,6 +34,7 @@ impl Query {
         let repository = |repo: &Repository| json!({"owner": repo.owner(), "name": repo.name()});
         let read = match self {
             Self::Repositories => json!({"repositories": {}}),
+            Self::Repository(repo) => json!({"repository": {"_0": repository(repo)}}),
             Self::Workflows(repo) => json!({"workflows": {"_0": repository(repo)}}),
             Self::Jobs(repo, workflow) => json!({"jobNames": {
                 "_0": repository(repo),
@@ -39,13 +47,18 @@ impl Query {
 
     pub fn decode(&self, reply: &Value) -> Option<Catalog> {
         let reply = reply.pointer("/read/_0/settings/_0")?;
+        #[derive(Deserialize)]
+        struct Candidate {
+            owner: String,
+            name: String,
+        }
         match self {
+            Self::Repository(_) => {
+                let row: Candidate =
+                    serde_json::from_value(reply.pointer("/repository/_0")?.clone()).ok()?;
+                Repository::new(&row.owner, &row.name).map(Catalog::Repository)
+            }
             Self::Repositories => {
-                #[derive(Deserialize)]
-                struct Candidate {
-                    owner: String,
-                    name: String,
-                }
                 let rows: Vec<Candidate> =
                     serde_json::from_value(reply.pointer("/repositories/_0")?.clone()).ok()?;
                 Some(Catalog::Repositories(
@@ -66,6 +79,8 @@ impl Query {
     pub fn key(&self) -> String {
         match self {
             Self::Repositories => String::new(),
+            // A repository's workflows use its plain ID.
+            Self::Repository(repo) => format!("{CHECK_PREFIX}{}", repo.id()),
             Self::Workflows(repo) => repo.id(),
             Self::Jobs(repo, workflow) => format!("{}/{}", repo.id(), workflow.id),
         }
@@ -74,8 +89,54 @@ impl Query {
 
 pub enum Catalog {
     Repositories(Vec<Repository>),
+    /// The checked repository with GitHub's spelling.
+    Repository(Repository),
     Workflows(Vec<Workflow>),
     Jobs(Vec<String>),
+}
+
+/// Explains a failed Settings read. Only a repository check has its own messages for a status.
+pub(crate) fn failure(value: &Value) -> BackendFailure {
+    let request = |status, message: &str| BackendFailure::Request {
+        status,
+        message: message.into(),
+    };
+    let reason = &value["reason"];
+    if let Some(denial) = reason.pointer("/denied/_0").and_then(Value::as_str) {
+        return match denial {
+            "oauthAppRestricted" => request(None, access::OAUTH_APP_RESTRICTED),
+            "samlRequired" => request(None, access::SAML_REQUIRED),
+            "ipNotAllowed" => request(
+                None,
+                "This organization’s IP allow list blocked the request. Connect to an allowed network or VPN and try again.",
+            ),
+            _ => BackendFailure::AccessDenied,
+        };
+    }
+    if value["feature"] != "repository" {
+        return BackendFailure::Unavailable;
+    }
+    let status = reason
+        .pointer("/requestStatus/_0")
+        .and_then(Value::as_u64)
+        .and_then(|status| u16::try_from(status).ok());
+    match status {
+        Some(301 | 302 | 307 | 308) => request(
+            None,
+            "This repository was renamed or moved. Enter its current owner and name.",
+        ),
+        Some(403) => BackendFailure::AccessDenied,
+        Some(404) => request(
+            None,
+            "GitHub could not find this repository, or your account cannot access it. Check the owner and name.",
+        ),
+        Some(_) => request(status, "GitHub could not check this repository."),
+        None => match crate::dashboard::tag(reason) {
+            "invalidRepository" => request(None, "Enter a repository as owner/name."),
+            "invalidResponse" => request(None, "GitHub could not check this repository."),
+            _ => BackendFailure::Unavailable,
+        },
+    }
 }
 
 /// Encodes the notification scheduler snapshot for the signed dashboard route.
@@ -119,6 +180,63 @@ mod tests {
         NotificationRule, NotificationTrigger, Repository, SettingsChange, SettingsDocument,
     };
     use uuid::Uuid;
+
+    #[test]
+    fn repository_check_keeps_the_canonical_name_and_explains_each_failure() {
+        let query = Query::Repository(Repository::parse("orbit/app").unwrap());
+        assert_eq!(
+            query.request(),
+            json!({"read": {"_0": {"settings": {"_0":
+                {"repository": {"_0": {"owner": "orbit", "name": "app"}}}}}}})
+        );
+        let reply = json!({"read": {"_0": {"settings": {"_0":
+            {"repository": {"_0": {"owner": "Orbit", "name": "App"}}}}}}});
+        assert!(matches!(
+            query.decode(&reply),
+            Some(Catalog::Repository(repo)) if repo.full_name() == "Orbit/App"
+        ));
+
+        let message = |feature: &str, reason: Value| {
+            let value = json!({"backend": {"_0": {"settings": {"_0":
+                {"feature": feature, "reason": reason}}}}});
+            crate::dashboard::failure(&value)
+        };
+        let status = |status: u16| json!({"requestStatus": {"_0": status}});
+        let denied = |reason: &str| json!({"denied": {"_0": reason}});
+        for (reason, expected) in [
+            (status(404), "could not find this repository"),
+            (status(301), "renamed or moved"),
+            (denied("samlRequired"), "SAML single sign-on"),
+            (denied("ipNotAllowed"), "IP allow list"),
+            (
+                denied("oauthAppRestricted"),
+                "has not approved the OAuth app",
+            ),
+            (json!({"invalidRepository": {}}), "owner/name"),
+        ] {
+            assert!(matches!(
+                message("repository", reason),
+                BackendFailure::Request { status: None, message } if message.contains(expected)
+            ));
+        }
+        assert_eq!(
+            message("repository", status(403)),
+            BackendFailure::AccessDenied
+        );
+        assert!(matches!(
+            message("repository", status(502)),
+            BackendFailure::Request {
+                status: Some(502),
+                ..
+            }
+        ));
+        for (feature, reason) in [
+            ("repository", json!({"unavailable": {}})),
+            ("workflows", status(404)),
+        ] {
+            assert_eq!(message(feature, reason), BackendFailure::Unavailable);
+        }
+    }
 
     #[test]
     fn notification_snapshot_preserves_the_signed_dashboard_payload() {

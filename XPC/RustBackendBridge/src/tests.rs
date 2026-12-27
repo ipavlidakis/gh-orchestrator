@@ -1220,3 +1220,46 @@ fn a_large_settings_graphql_reply_keeps_its_rate_limit() {
     let response = http::response(200, ReadKind::GraphQl, &[], limited.as_bytes(), 0, 0).unwrap();
     assert_eq!(response.rate_limit.unwrap().kind, LimitKind::Primary);
 }
+
+#[test]
+fn a_repository_check_keeps_the_ordinary_limit_and_explains_a_denial() {
+    let fixture = settings_fixture();
+    let send = |tag, token, code, headers: &[u8], body: &[u8]| {
+        settings_command_with_headers(&fixture, fixture.scope, tag, token, code, headers, body)
+    };
+    let check = |token| {
+        assert_eq!(send(13, token, 0, &[], b"\x01\x06\x00\x09orbit/app"), OK);
+        let (attempt, payload) = fixture.next().unwrap();
+        assert_eq!(attempt.tag, 1);
+        assert!(payload.starts_with(b"/repos/orbit/app"));
+        attempt.token
+    };
+    let attempt = check(1);
+    assert_eq!(send(7, attempt, 200, &[], &vec![b' '; MAX_BODY + 1]), INVALID);
+    assert_eq!(send(7, attempt, 200, &[], br#"{"id":1,"full_name":"Orbit/App"}"#), OK);
+    let (terminal, bytes) = fixture.next().unwrap();
+    assert_eq!((terminal.tag, terminal.token, terminal.code), (3, 1, 0));
+    assert_eq!(bytes, b"\x01\x04\x00\x00\x00\x01\x00\x09Orbit/App");
+
+    let forbidden = br#"{"message":"Forbidden"}"#;
+    let oauth = br#"{"message":"The `orbit` organization has enabled OAuth App access restrictions."}"#;
+    let network = br#"{"message":"The `orbit` organization has an IP allow list enabled."}"#;
+    let sso = b"x-github-sso:required; url=https://github.test/sso\n";
+    for (index, (status, headers, body, code, value)) in [
+        (403, &[][..], &oauth[..], 24, 1),
+        (403, &sso[..], &forbidden[..], 24, 2),
+        (403, &[][..], &network[..], 24, 3),
+        // An earlier explanation does not carry over to an unexplained denial.
+        (403, &[][..], &forbidden[..], 13, 403),
+        (404, &[][..], &br#"{"message":"Not Found"}"#[..], 13, 404),
+        (301, &[][..], &b"{}"[..], 13, 301),
+    ].into_iter().enumerate() {
+        let token = index as u64 + 2;
+        let attempt = check(token);
+        assert_eq!(send(7, attempt, status, headers, body), OK);
+        let (terminal, _) = fixture.next().unwrap();
+        assert_eq!((terminal.token, terminal.code, terminal.value), (token, code, value));
+    }
+    assert_eq!(send(13, 20, 0, &[], b"\x01\x06\x00\x08orbit/.."), OK);
+    assert_eq!(fixture.next().unwrap().0.code, 12);
+}

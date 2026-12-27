@@ -60,6 +60,7 @@ pub fn setting_row(title: &str, subtitle: &str, p: Palette) -> Div {
             column()
                 .gap_1()
                 .flex_1()
+                .min_w_0()
                 .child(label(title, typography::BODY, p.foreground).font_weight(FontWeight::MEDIUM))
                 .when(!subtitle.is_empty(), |title| {
                     title.child(label(subtitle, typography::COMPACT_METADATA, p.secondary))

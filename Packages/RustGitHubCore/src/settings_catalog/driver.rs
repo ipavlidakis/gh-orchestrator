@@ -3,7 +3,7 @@
 use super::response::{FieldConversions, ResponseDecoder, ResponseError};
 use super::{
     CatalogCollation, CatalogError, CatalogId, CatalogOperation, CatalogProgress, CatalogRequest,
-    CatalogRequestId, CatalogResult, Repository, SettingsCatalog,
+    CatalogRequestId, CatalogResult, Repository, SettingsCatalog, Step,
 };
 use crate::reads::{
     Clock, Completion, Origin, Partition, ReadCoordinator, ReadError, ReadRequest, ReadScope,
@@ -52,7 +52,8 @@ impl SettingsOperation {
     fn repository(&self) -> Option<&Repository> {
         match self {
             Self::Catalog(
-                CatalogOperation::Workflows(repository)
+                CatalogOperation::Repository(repository)
+                | CatalogOperation::Workflows(repository)
                 | CatalogOperation::JobNames { repository, .. },
             )
             | Self::Insights { repository, .. } => Some(repository),
@@ -465,9 +466,13 @@ impl SettingsDriver {
         match progress {
             Ok(Progress::Pending(phase, planned)) => {
                 for request in planned {
-                    let read = request
-                        .read
-                        .with_maximum_response_bytes(self.endpoints.maximum_response_bytes);
+                    let read = match request.route {
+                        // One repository fits the transport's ordinary limit.
+                        Route::Catalog(id) if id.step == Step::Repository => request.read,
+                        _ => request
+                            .read
+                            .with_maximum_response_bytes(self.endpoints.maximum_response_bytes),
+                    };
                     match reads.subscribe(context.auth.scope, read) {
                         Ok(subscription) => {
                             context.subscriptions.push((subscription, request.route))

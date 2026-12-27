@@ -25,7 +25,7 @@ APP = "Contents/MacOS/GHOrchestrator"
 HELPER = "Contents/XPCServices/GHOrchestratorXPC.xpc"
 ROUTE = "https://github.com/elsewhere/library/actions/runs/99/attempts/2#step:2:1"
 TEAM = "UBW6JB7T2F"
-RETRY = "click settings 754 345"
+FIRST_ROW = "click settings 754 345"
 
 
 def check(ok, description):
@@ -307,8 +307,7 @@ def run(scenario, mode):
     print(f"PASS {mode}: dashboard refresh, checks, viewer read, exact route, scoped reconnect/replacement, hidden polling, and window lifecycle")
 
 
-def repository_search(scenario, dark):
-    """Search an account whose discovery pages are above the ordinary 256 KiB response bound."""
+def open_notifications(scenario, dark):
     gh = scenario.path / "gh"
     gh.write_text(FAKE_GH)
     gh.chmod(0o755)
@@ -321,35 +320,93 @@ def repository_search(scenario, dark):
     scenario.state(settingsVisible=True)
     scenario.send("notifications-pane")
 
-    def capture(name):
-        time.sleep(0.6)
-        mark = scenario.mark()
-        scenario.send("capture")
-        scenario.find("frame captured ", mark)
-        time.sleep(0.4)
-        (scenario.path / "settings.png").rename(scenario.path / f"{name}.png")
 
+def capture_settings(scenario, name):
+    time.sleep(0.6)
+    mark = scenario.mark()
+    scenario.send("capture")
+    scenario.find("frame captured ", mark)
+    time.sleep(0.4)
+    (scenario.path / "settings.png").rename(scenario.path / f"{name}.png")
+
+
+def search_state(scenario, **expected):
+    def matches(line):
+        search = json.loads(line)["repositorySearch"]
+        return expected.items() <= search.items()
+    scenario.find("loopback state ", scenario.mark(), matches, "report")
+
+
+def repository_search(scenario, dark):
+    """Search an account whose discovery pages are above the ordinary 256 KiB response bound."""
+    open_notifications(scenario, dark)
     scenario.request("settings/oversized")
     scenario.send("notification-search webrtc")
     message = "The GitHub response exceeded the size limit."
-    scenario.state(repositorySearch={"status": "failed", "message": message})
-    capture("1-too-large")
+    search_state(scenario, status="failed", message=message)
+    capture_settings(scenario, "1-too-large")
     scenario.request("settings/large")
-    scenario.send(RETRY)
-    found = {"status": "loaded", "count": 162, "matches": ["fixture/webrtc", "fixture/webrtc-samples"]}
-    scenario.state(repositorySearch=found)
-    capture("2-results")
+    scenario.send(FIRST_ROW)
+    search_state(scenario, status="loaded", count=162, matches=["fixture/webrtc", "fixture/webrtc-samples"])
+    capture_settings(scenario, "2-results")
     pages = [call["bytes"] for call in scenario.request("settings/trace") if call["target"].startswith("/user/repos?")]
     check(len(pages) == 4 and pages[1] > 4 * 1024 * 1024 and min(pages[2:]) > 256 * 1024,
           f"Unexpected discovery traffic: {pages}")
     print("PASS repository-search: an oversized page fails with its message, Retry finds a repository on the second large page")
 
 
+def repository_by_name(scenario, dark):
+    """Add a repository outside the account's list by entering its owner and name."""
+    open_notifications(scenario, dark)
+    offer = lambda name, check="offered": {"name": name, "check": check}
+    scenario.request("settings/oversized")
+    scenario.send("notification-search orbit/held")
+    search_state(scenario, status="failed", offered=offer("orbit/held"))
+    capture_settings(scenario, "1-offered-without-list")
+    scenario.request("settings/large")
+    scenario.send(FIRST_ROW)
+    search_state(scenario, status="loaded", matches=[], offered=offer("orbit/held"))
+    capture_settings(scenario, "2-offered")
+
+    scenario.request("settings/hold")
+    scenario.send(FIRST_ROW)
+    scenario.request("settings/arrived")
+    scenario.send(FIRST_ROW)
+    search_state(scenario, offered=offer("orbit/held", "checking"), configured=[])
+    capture_settings(scenario, "3-checking")
+    scenario.send("notification-search orbit/missing")
+    search_state(scenario, offered=offer("orbit/missing"))
+    scenario.request("settings/release")
+
+    scenario.send(FIRST_ROW)
+    missing = "GitHub could not find this repository, or your account cannot access it. Check the owner and name."
+    search_state(scenario, offered=offer("orbit/missing", missing), configured=[])
+    capture_settings(scenario, "4-not-found")
+    scenario.send("notification-search orbit/saml")
+    search_state(scenario, offered=offer("orbit/saml"))
+    scenario.send(FIRST_ROW)
+    sso = ("This organization requires SAML single sign-on. Run “gh auth refresh” in Terminal and authorize GitHub CLI "
+           "for the organization, then choose Reconnect in Settings → GitHub.")
+    search_state(scenario, offered=offer("orbit/saml", sso), configured=[])
+    capture_settings(scenario, "5-sso-required")
+
+    scenario.send("notification-search orbit/PUBLIC")
+    search_state(scenario, offered=offer("orbit/PUBLIC"))
+    scenario.send(FIRST_ROW)
+    search_state(scenario, offered=None, configured=["Orbit/Public"], selected="Orbit/Public")
+    capture_settings(scenario, "6-added")
+    scenario.send("notification-search orbit/public")
+    search_state(scenario, offered=None, configured=["Orbit/Public"])
+    checks = [call["target"] for call in scenario.request("settings/trace") if call["target"].count("/") == 3 and "?" not in call["target"]]
+    check(checks == ["/repos/orbit/held", "/repos/orbit/missing", "/repos/orbit/saml", "/repos/orbit/PUBLIC"], f"Unexpected checks: {checks}")
+    print("PASS repository-by-name: one check per activation, a late reply and a missing repository add nothing, and success saves the canonical name")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--artifacts", type=Path, required=True, help="A new scenario output directory")
-    parser.add_argument("--mode", choices=("restore", "github-cli", "repository-search"), default="restore")
+    parser.add_argument("--mode", choices=("restore", "github-cli", "repository-search", "repository-by-name"), default="restore")
     parser.add_argument("--direct", action="store_true", help="Launch the verified bundle executable directly")
     parser.add_argument("--dark", action="store_true", help="Capture in dark mode")
     parser.add_argument("--inspect-unsigned", action="store_true", help="Inspect metadata and HTTP only")
@@ -388,8 +445,9 @@ def main():
                 return
             scenario = Scenario(path, bundle, server, direct=args.direct)
             try:
-                if args.mode == "repository-search":
-                    repository_search(scenario, args.dark)
+                journeys = {"repository-search": repository_search, "repository-by-name": repository_by_name}
+                if args.mode in journeys:
+                    journeys[args.mode](scenario, args.dark)
                 else:
                     run(scenario, args.mode)
             finally:

@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod schedule;
+use gh_backend::settings::CHECK_PREFIX;
 pub use gh_backend::settings::{Catalog, Query, Workflow};
 use gh_settings::{NotificationRule, NotificationTrigger, Repository, Settings, SettingsChange};
 pub use schedule::{Configuration, Schedule};
@@ -95,12 +96,31 @@ pub enum Action {
 
 impl Pane {
     pub fn search(&mut self, value: &str) -> Option<Query> {
-        self.query = value.trim().to_lowercase();
+        self.query = value.trim().to_owned();
+        // A check applies only to the text that requested it.
+        let check = named_repository(&self.query).map(|repo| Query::Repository(repo).key());
+        self.catalogs
+            .retain(|key, _| !key.starts_with(CHECK_PREFIX) || Some(key) == check.as_ref());
         (!self.query.is_empty() && !self.catalogs.contains_key("")).then_some(Query::Repositories)
     }
 
     pub fn search_text(&self) -> &str {
         &self.query
+    }
+
+    pub fn matches_search(&self, repo: &Repository) -> bool {
+        repo.id().contains(&self.query.to_lowercase())
+    }
+
+    /// The repository that the search text names, unless it is already configured or listed.
+    pub fn offered_repository(&self, settings: &Settings) -> Option<Repository> {
+        let repo = named_repository(&self.query)?;
+        let same = |other: &Repository| other.id() == repo.id();
+        let listed = matches!(
+            self.catalog(""),
+            Some(Load::Loaded(Catalog::Repositories(rows))) if rows.iter().any(same)
+        );
+        (!listed && !settings.repositories.iter().any(same)).then_some(repo)
     }
 
     pub fn apply(&mut self, action: Action, settings: &Settings) -> Option<SettingsChange> {
@@ -214,6 +234,9 @@ impl Pane {
     pub fn can_load(&self, query: &Query, settings: &Settings) -> bool {
         let repo = match query {
             Query::Repositories => return true,
+            Query::Repository(repo) => {
+                return self.offered_repository(settings).as_ref() == Some(repo);
+            }
             Query::Workflows(repo) => repo,
             Query::Jobs(repo, workflow) => {
                 if !self.showing_jobs
@@ -280,22 +303,32 @@ impl Pane {
         }
     }
 
-    pub fn finish(&mut self, query: &Query, id: u64, result: Result<Catalog, String>) {
-        let key = query.key();
-        if self.is_loading(query, id) {
-            self.catalogs.insert(
-                key,
-                match result {
-                    Ok(catalog) => Load::Loaded(catalog),
-                    Err(message) => Load::Failed(message),
-                },
-            );
+    /// Stores a current result. A successful repository check returns the action that adds it.
+    pub fn finish(
+        &mut self,
+        query: &Query,
+        id: u64,
+        result: Result<Catalog, String>,
+    ) -> Option<Action> {
+        if !self.is_loading(query, id) {
+            return None;
         }
+        let load = match result {
+            Ok(Catalog::Repository(repo)) => {
+                self.catalogs.remove(&query.key());
+                return Some(Action::Add(repo));
+            }
+            Ok(catalog) => Load::Loaded(catalog),
+            Err(message) => Load::Failed(message),
+        };
+        self.catalogs.insert(query.key(), load);
+        None
     }
 
+    /// Call when the user leaves the pane. Repository checks end even after submission.
     pub fn retire_queued_catalogs(&mut self) {
         self.catalogs
-            .retain(|_, load| !matches!(load, Load::Queued(_)));
+            .retain(|key, load| !key.starts_with(CHECK_PREFIX) && !matches!(load, Load::Queued(_)));
     }
 
     pub fn retain_waiting_catalogs(&mut self) {
@@ -341,6 +374,18 @@ impl Pane {
     pub fn showing_jobs(&self) -> bool {
         self.showing_jobs
     }
+}
+
+/// Parses `owner/name` and accepts only the characters that GitHub allows.
+fn named_repository(text: &str) -> Option<Repository> {
+    let valid = |part: &str| {
+        part.len() <= 100
+            && !matches!(part, "." | "..")
+            && part
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+    };
+    Repository::parse(text).filter(|repo| valid(repo.owner()) && valid(repo.name()))
 }
 
 pub fn normalized(name: &str) -> String {

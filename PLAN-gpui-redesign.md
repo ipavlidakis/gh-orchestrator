@@ -518,6 +518,15 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - verification: The signed arm64 loopback marked a file Viewed against each denial and showed the four messages. The OAuth action opened the configured client's URL by click, and by Tab and Space. The banner was checked at 1180 x 820 and 860 x 600 in light and dark. The saved report held each reason, code and request ID, without organization, repository, path or message text. GitHub core (318), bridge (34), default workspace (98 passed, one ignored) and Swift viewer wire tests (8) passed, as did strict Clippy, formatting, the architecture check and the signed arm64 Debug production build. The all-feature run repeated the existing failure in `files_stamp_changes_when_a_delayed_summary_enables_line_comments`. Evidence is in AgentArtifacts run `claude-369401a1f34097be`.
 - follow-up: A live restricted organization, SAML, IP allow list and VoiceOver are unverified. Keep #346 open.
 
+### Repository search on large accounts and adding by name
+
+- owner: `ipavlidakis`
+- status: `done`
+- scope: Let the Settings and Insights reads accept large GitHub pages, let the Notifications search add a repository by its `owner/name`, and fix the Manual Recovery link.
+- decision: A Settings read carries its own wire tag with a 4 MiB response bound. Every other read keeps the 256 KiB bound. Typing `owner/name` offers one row without a request. Configure sends one `GET /repos/{owner}/{name}` with the 256 KiB bound and saves GitHub's spelling only on success. A changed query, a closed pane or a new session drops a late reply. GitHub-wide search stays out of scope. The architecture check rejects a link in shipped Rust source to a file that is missing from the repository.
+- verification: With the old bounds the new bridge tests reproduced the size-limit error. The GitHub core, bridge and workspace tests, strict Clippy with default and all features, formatting and the architecture check passed. The signed integrated and settings lanes passed. The signed arm64 loopback found a repository on a second page of about 340 KB after a real Retry click, and covered an offered, held, missing, SAML-denied and added repository in light and dark. Evidence is in AgentArtifacts run `claude-2972fb2d700cd416`.
+- follow-up: The dashboard, Actions and viewer reads keep the 256 KiB bound, and a busy repository can exceed it. Discovery reads its pages in sequence inside one 15-second exchange, so an account with thousands of repositories can time out. The `restore` loopback journey stops at the category menu click on `fe6e45e` as well. VoiceOver, a live restricted organization and Intel execution are unverified.
+
 ## Verification
 
 Each structure issue proves "no change":

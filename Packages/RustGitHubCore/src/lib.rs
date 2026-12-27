@@ -3,6 +3,7 @@
 pub mod actions_writes;
 pub mod dashboard;
 pub mod dashboard_details;
+pub mod denial;
 pub mod json;
 pub mod notifications;
 pub mod reads;

@@ -60,6 +60,9 @@ impl<'a> ResponseDecoder<'a> {
                     .collect::<Result<_, _>>()?;
                 Ok(CatalogPage::Repositories(rows))
             }
+            CatalogPageKind::Repository => Ok(CatalogPage::Repository(
+                object(&value, "repository")?.required("full_name", string)?,
+            )),
             CatalogPageKind::Workflows => {
                 let rows = object(&value, "response")?
                     .array("workflows")?

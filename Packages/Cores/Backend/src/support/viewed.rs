@@ -1,3 +1,4 @@
+use super::access;
 use gh_models::dashboard::BackendFailure;
 use serde_json::Value;
 use std::fmt;
@@ -106,13 +107,8 @@ pub(crate) fn viewed_rejection_message(value: &Value) -> Option<&'static str> {
         GraphQlReason::Denied => {
             "GitHub denied access while changing Viewed. Check your GitHub session and repository permissions."
         }
-        // `gh` can hold a token that another OAuth app issued.
-        GraphQlReason::OAuthAppRestricted => {
-            "This organization has not approved the OAuth app that issued your gh token. Run “gh auth login” in Terminal to sign in with GitHub CLI, then choose Reconnect in Settings → GitHub."
-        }
-        GraphQlReason::SamlRequired => {
-            "This organization requires SAML single sign-on. Run “gh auth refresh” in Terminal and authorize GitHub CLI for the organization, then choose Reconnect in Settings → GitHub."
-        }
+        GraphQlReason::OAuthAppRestricted => access::OAUTH_APP_RESTRICTED,
+        GraphQlReason::SamlRequired => access::SAML_REQUIRED,
         GraphQlReason::IpNotAllowed => {
             "This organization’s IP allow list blocked the change. Connect to an allowed network or VPN and try again."
         }
