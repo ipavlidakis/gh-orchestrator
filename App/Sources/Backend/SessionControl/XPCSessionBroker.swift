@@ -143,6 +143,23 @@ actor XPCSessionBroker {
         persistenceFailed = false
     }
 
+    /// Selects a GitHub CLI session whose account the helper confirmed. It starts a new account generation and
+    /// leaves the saved OAuth session in place.
+    func commitGitHubCLI(
+        _ session: GitHubCoreModels.GitHubSession, using authorization: UUID, isCurrent: @Sendable () -> Bool
+    ) throws {
+        try checkRunning()
+        guard self.authorization == authorization else { throw CancellationError() }
+        self.authorization = nil
+        guard let store = credentials.store as? GitHubCLICredentialStore else { throw XPCSessionControlError.unavailable }
+        guard hasResolvedAccount(session) else { throw XPCSessionControlError.invalidCredential }
+        try material(from: session).validate(at: now())
+        guard isCurrent() else { throw CancellationError() }
+        beginPersistence()
+        store.select(credentials.storedSession(from: session))
+        persistenceFailed = false
+    }
+
     func signOut() throws {
         guard !stopped else { throw CancellationError() }
         authorization = nil

@@ -1,9 +1,11 @@
-use super::{Auth, Feed, diagnostics::stop_diagnostics, malformed, session::schedule_restore};
+use super::{
+    Auth, Feed, diagnostics::stop_diagnostics, github_cli, malformed, session::schedule_restore,
+};
 use crate::{dispatch, notifications};
 use gh_backend::{Message, Scope, ScopeId, category_tag, dashboard as wire};
 use gpui::App;
 use platform_composition_core::{
-    dashboard::{BackendFailure, DashboardReference, DashboardScope, RequestId},
+    dashboard::{BackendFailure, DashboardReference, DashboardScope, DashboardSnapshot, RequestId},
     frontend::{BackendStatus, Event},
     settings::Settings,
 };
@@ -204,11 +206,16 @@ fn end(
     match failure {
         BackendFailure::AuthenticationRequired => {
             stop_diagnostics(composition, cx);
+            if github_cli::reread_after_rejection(composition, cx) {
+                return;
+            }
+            composition.borrow_mut().account = None;
             dispatch(
                 composition,
                 Event::BackendChanged(BackendStatus::SignedOut),
                 cx,
             );
+            github_cli::check_first(composition, cx);
         }
         BackendFailure::StaleReference | BackendFailure::Unavailable
             if native_scope(composition, scope, cx).is_some() =>
@@ -282,6 +289,9 @@ fn synchronize(composition: &crate::Composition, scope: DashboardScope, wait: bo
                                 let feed = shell.backend.dashboard.as_mut().expect("current feed");
                                 feed.sequence += 1;
                                 let sequence = feed.sequence;
+                                if matches!(snapshot, DashboardSnapshot::Ready { .. }) {
+                                    shell.backend.reread_github_cli = false;
+                                }
                                 drop(shell);
                                 dispatch(
                                     composition,

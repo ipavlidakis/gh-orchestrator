@@ -346,7 +346,8 @@ impl Viewer {
                 ),
                 typography::METADATA,
                 p.danger,
-            );
+            )
+            .max_w_full();
             statuses.push(message);
             if error.needs_approval && commands(cx).oauth_access_url.is_some() {
                 statuses.push(div().child(gh_design_system::control(

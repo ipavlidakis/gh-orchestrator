@@ -136,7 +136,10 @@ pub(super) fn finish_write(
         Err(WriteFailure::Uncertain) => ViewedEvent::Unconfirmed(None),
         Err(WriteFailure::InvalidReceipt) => ViewedEvent::ReceiptMismatch,
     });
-    let needs_approval = event.needs_oauth_approval();
+    // Neither message fits a session that uses the GitHub CLI's own token.
+    let uses_cli = composition.borrow().access.uses_cli();
+    let needs_approval = !uses_cli && event.needs_oauth_approval();
+    let cli_message = uses_cli.then(|| event.github_cli_message()).flatten();
     record(composition, action, event);
     match result {
         Err(WriteFailure::Rejected { .. }) if needs_approval => super::update(id, cx, |view| {
@@ -147,6 +150,7 @@ pub(super) fn finish_write(
             message,
             stale_diff,
         }) => super::update(id, cx, |view| {
+            let message = cli_message.map_or(message, str::to_owned);
             view.state.reject_file_viewed(&attempt, message, stale_diff);
         }),
         Err(WriteFailure::Uncertain | WriteFailure::InvalidReceipt) => {

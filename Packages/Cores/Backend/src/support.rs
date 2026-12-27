@@ -262,6 +262,12 @@ mod tests {
             }}}}}});
             let event = ViewedEvent::from_write_failure(&failure, id).unwrap();
             assert_eq!(event.needs_oauth_approval(), reason == "oauthAppRestricted");
+            assert_eq!(
+                event
+                    .github_cli_message()
+                    .is_some_and(|text| text.contains("gh auth refresh")),
+                reason == "samlRequired"
+            );
             let mut timeline = AppTimeline::default();
             timeline.begin(event);
             let report = support_report("0.9.6", "76", &timeline, &[]);

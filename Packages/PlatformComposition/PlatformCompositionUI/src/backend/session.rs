@@ -2,8 +2,10 @@ use super::{
     Auth,
     dashboard::resume_dashboard,
     diagnostics::{stop_diagnostics, watch_diagnostics},
+    github_cli,
 };
 use crate::{dispatch, notifications, platform};
+use account_feature_core::CredentialSource;
 use gh_backend::{Message, ScopeId, Ticket};
 use gpui::App;
 use platform_composition_core::{
@@ -14,21 +16,19 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 pub fn start(composition: &crate::Composition, cx: &mut App) {
-    if composition.borrow().backend.configured {
+    let access = composition.borrow().access;
+    if access.oauth_configured || access.uses_cli() {
         session(composition, Auth::Restore, cx);
     } else {
-        dispatch(
-            composition,
-            Event::BackendChanged(BackendStatus::NotConfigured),
-            cx,
-        );
+        // The check also reports whether this build should restore a GitHub CLI session.
+        github_cli::check_github_cli(composition, cx);
     }
 }
 
 pub fn sign_in(composition: &crate::Composition, cx: &mut App) {
     let ready = {
         let shell = composition.borrow();
-        shell.backend.configured && shell.backend.auth.is_none()
+        shell.access.oauth_configured && shell.backend.auth.is_none()
     };
     if ready {
         dispatch(
@@ -58,17 +58,18 @@ pub fn sign_out(composition: &crate::Composition, cx: &mut App) {
     }
 }
 
-fn session(composition: &crate::Composition, action: Auth, cx: &mut App) {
+pub(super) fn session(composition: &crate::Composition, action: Auth, cx: &mut App) {
     let tag = match action {
         Auth::Restore => "status",
         Auth::SignIn => "authorize",
+        Auth::GitHubCli => "connectGitHubCLI",
         Auth::SignOut => "signOut",
         Auth::Cancelling => return,
     };
     let mut shell = composition.borrow_mut();
     let backend = &mut shell.backend;
     backend.auth = backend
-        .submit(ScopeId::ROOT, None, json!({ tag: {} }), session_message)
+        .submit_with_failure(ScopeId::ROOT, None, json!({ tag: {} }), session_message)
         .map(|request| (request, action));
     let refused = backend.auth.is_none();
     drop(shell);
@@ -81,7 +82,13 @@ fn session(composition: &crate::Composition, action: Auth, cx: &mut App) {
     }
 }
 
-fn session_message(composition: &crate::Composition, id: Ticket, message: Message, cx: &mut App) {
+fn session_message(
+    composition: &crate::Composition,
+    id: Ticket,
+    message: Message,
+    failure: Option<Value>,
+    cx: &mut App,
+) {
     let Some((current, action)) = composition.borrow().backend.auth else {
         return;
     };
@@ -106,8 +113,13 @@ fn session_message(composition: &crate::Composition, id: Ticket, message: Messag
         return;
     }
 
+    composition.borrow_mut().backend.auth = None;
+    if matches!(message, Message::Failure(_))
+        && github_cli::finish_failure(composition, action, failure.as_ref(), cx)
+    {
+        return;
+    }
     let mut shell = composition.borrow_mut();
-    shell.backend.auth = None;
     let previous = shell.frontend.backend_status().clone();
     let status = match message {
         Message::Success(success) if action == Auth::Restore => {
@@ -125,7 +137,25 @@ fn session_message(composition: &crate::Composition, id: Ticket, message: Messag
                 .pointer("/ready/account")
                 .and_then(Value::as_str)
                 .map(str::to_owned);
+            shell.access.source = github_cli::source(&success.reply);
+            if shell.access.uses_cli() {
+                shell.access.cli = None;
+            }
             BackendStatus::Ready(Authority(authority.into_bytes()))
+        }
+        Message::Success(_) if action == Auth::SignOut && shell.access.uses_cli() => {
+            // Disconnecting returns to the saved OAuth session, if one exists.
+            shell.access.source = CredentialSource::OAuth;
+            shell.account = None;
+            drop(shell);
+            dispatch(
+                composition,
+                Event::BackendChanged(BackendStatus::SignedOut),
+                cx,
+            );
+            stop_diagnostics(composition, cx);
+            start(composition, cx);
+            return;
         }
         Message::Success(_) if action == Auth::SignOut => BackendStatus::SignedOut,
         Message::Success(_) => {
@@ -175,6 +205,7 @@ fn session_message(composition: &crate::Composition, id: Ticket, message: Messag
         watch_diagnostics(composition, cx);
     } else {
         stop_diagnostics(composition, cx);
+        github_cli::check_first(composition, cx);
     }
 }
 

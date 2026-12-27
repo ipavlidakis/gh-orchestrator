@@ -25,6 +25,8 @@ Use UTF-8 JSON with the Swift `Codable` shapes in `RustFrontendBackendMessage.sw
 | Read lazy checks | Submit `{"authority":"<epoch UUID>","request":{"dashboardChecks":{"reference":"<frontend handle UUID>","limit":9}}}` on the issuing feed. Find that handle in the feed's `dashboardReferences` by row address. Native code uses the row's displayed verdict to construct the typed checks read. |
 | Read or write a feature | Submit `read` with a `BackendXPCRead`, or `write` with a `BackendXPCWrite` and the command UUID. Include the current authority. |
 | Sign in or out | Submit `{"request":{"authorize":{}}}` or `{"request":{"signOut":{}}}` on scope zero. The only intermediate event is a display code and verification URL. |
+| Check GitHub CLI | Submit `{"request":{"checkGitHubCLI":{}}}` on scope zero. The `gitHubCLI` reply has the typed failure, if any, and whether the CLI is the selected source. |
+| Use or reconnect GitHub CLI | Submit `{"request":{"connectGitHubCLI":{}}}` on scope zero, then read `status`. The `ready` reply names the current `source`. No message carries the token. |
 
 Frontend dashboard handles are unique to the issuing scope and helper incarnation, including when a replacement helper reuses a v2 reference number. The handle table retains at most one handle per referenced row in the latest bounded snapshot. Snapshot updates retire removed or superseded references, and closing the scope discards its table. A full v2 reference carried by an advanced operation must match a value issued in that scope. Actions selections are also restricted to their issuing scope. A direct viewer accepts operations for its own address. The body and receipt fields in the typed v2 write models carry their existing identity and preconditions.
 

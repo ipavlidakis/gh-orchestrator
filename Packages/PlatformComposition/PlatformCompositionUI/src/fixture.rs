@@ -66,6 +66,9 @@ pub(super) fn commands(cx: &App, mut handle: impl FnMut(&str, &mut App) + 'stati
 fn drive(composition: &crate::Composition, command: &str, cx: &mut App) {
     let synthetic = composition.borrow().synthetic;
     let command = command.trim_end();
+    if settings::account_command(composition, command, cx) {
+        return;
+    }
     if synthetic
         && (grouped_lists::command(command, cx) || settings::command(composition, command, cx))
     {
@@ -171,6 +174,7 @@ fn drive(composition: &crate::Composition, command: &str, cx: &mut App) {
         "audit" => native::control(1),
         "disconnect" => native::control(2),
         "replace-helper" => native::control(3),
+        "dark" => native::control(4),
         "checks" => {
             let address = composition
                 .borrow()
@@ -266,6 +270,8 @@ fn report(composition: &crate::Composition, cx: &mut App) {
             "backend": state, "listing": listing, "checks": checks, "rows": rows,
             "authority": authority.map(|authority| uuid::Uuid::from_bytes(authority.0)),
             "category": match frontend.settings().category { Category::Authored => "authored", Category::ReviewRequested => "reviewRequested" },
+            "source": if shell.access.uses_cli() { "github-cli" } else { "oauth" },
+            "cli": shell.access.cli.map(|status| format!("{status:?}")), "account": shell.account,
             "savedRepositories": frontend.settings().repositories.len(),
             "focus": frontend.settings().focus,
             "visible": dashboard_visible,

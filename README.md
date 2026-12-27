@@ -4,7 +4,7 @@ GHOrchestrator is a Tuist-managed macOS 15+ menu-bar app for tracking GitHub pul
 
 [Product website](https://ipavlidakis.github.io/gh-orchestrator/) · [Website preview and publishing instructions](docs/README.md)
 
-It signs in with GitHub OAuth device flow, stores the resulting session in Keychain, and fetches pull request and Actions data through a signed Rust XPC service.
+It signs in with GitHub OAuth device flow or the account of an installed GitHub CLI, and fetches pull request and Actions data through a signed Rust XPC service.
 
 ## Install with Homebrew
 
@@ -61,7 +61,8 @@ Uninstalling preserves your settings and GitHub session in Keychain.
 ### GitHub auth and data access
 
 - GitHub OAuth device flow login for source builds and distributed builds.
-- Keychain-backed credential storage on the local Mac.
+- Optional sign-in with the github.com account of an installed GitHub CLI (`gh` 2.17 or later). Use it when an organization restricts OAuth apps.
+- Keychain-backed storage for the OAuth session. The GitHub CLI token stays in memory.
 - Direct GitHub GraphQL and REST integration.
 - Actionable signed-out, not-configured, auth-failure, and API-failure states in the UI.
 
@@ -152,4 +153,4 @@ first launch and the separate production and Swift reference verification lanes.
 
 - Generated `.xcworkspace` and `.xcodeproj` files are gitignored. Re-run `tuist generate --no-open` after manifest changes.
 - `Config/GitHubOAuth.local.json` and `Config/Release.local.json` are local, gitignored files.
-- Source builds without a configured GitHub OAuth client ID intentionally stay in a not-configured state.
+- Source builds without a configured GitHub OAuth client ID have no OAuth sign-in. They can use the GitHub CLI account.

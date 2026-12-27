@@ -33,7 +33,8 @@ enum FrontendMain {
             configuration = nil
         }
 
-        let credentials = AppGitHubCredentials(store: LegacyOAuthCredentialStore(KeychainGitHubCredentialStore()))
+        let oauth = LegacyOAuthCredentialStore(KeychainGitHubCredentialStore())
+        let credentials = AppGitHubCredentials(store: GitHubCLICredentialStore(oauth: oauth))
         let host = RustFrontendBackendHost.forLaunch(credentials: credentials, configuration: configuration)
         let handle = RustFrontendBackendABI.register(host)
         FrontendNotifications.current = FrontendNotifications(connection: host.connection)

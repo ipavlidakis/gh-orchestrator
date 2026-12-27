@@ -7,6 +7,8 @@ enum BackendXPCRustOAuthOperation: Codable, Sendable {
     case advance(attempt: UUID)
     case takeSession(attempt: UUID)
     case retire(attempt: UUID)
+    /// Confirms the account of a token the app already holds. Only the loopback fixture supplies a port.
+    case verifyAccount(accessToken: String, port: UInt16?)
 }
 
 enum BackendXPCRustOAuthResult: Codable, Equatable, Sendable {
@@ -16,6 +18,7 @@ enum BackendXPCRustOAuthResult: Codable, Equatable, Sendable {
     case ready
     // This result is sent only in a sealed takeSession reply on the dedicated fixture peer.
     case session(GitHubCoreModels.GitHubSession)
+    case account(login: String)
     case expired
     case accessDenied
     case rejected

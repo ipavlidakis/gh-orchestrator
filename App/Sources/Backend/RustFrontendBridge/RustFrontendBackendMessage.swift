@@ -12,6 +12,8 @@ enum RustFrontendBackendRequest: Codable, Sendable {
     case write(BackendXPCWrite, command: UUID)
     case authorize
     case signOut
+    case checkGitHubCLI
+    case connectGitHubCLI
 
     var command: UUID? {
         if case .write(_, let id) = self { return id }
@@ -20,14 +22,23 @@ enum RustFrontendBackendRequest: Codable, Sendable {
 
     var changesSession: Bool {
         switch self {
-        case .authorize, .signOut: true
+        case .authorize, .signOut, .connectGitHubCLI: true
         default: false
         }
     }
 }
 
+/// Names the active credential. The value never identifies the credential itself.
+enum RustFrontendCredentialSource: String, Codable, Sendable {
+    case oauth, gitHubCLI
+}
+
 enum RustFrontendBackendReply: Codable, Sendable {
-    case ready(version: UInt16, capabilities: [BackendXPCCapability], account: String?)
+    case ready(
+        version: UInt16, capabilities: [BackendXPCCapability], account: String?, source: RustFrontendCredentialSource
+    )
+    /// No failure means that a usable login exists.
+    case gitHubCLI(failure: GitHubCLI.Failure?, selected: Bool)
     case acknowledged
     case feed(BackendXPCSubscriptionClient.State, dashboardReferences: [RustFrontendDashboardReference])
     case read(BackendXPCReadResult)
@@ -68,12 +79,14 @@ enum RustFrontendBackendFailure: Error, Codable, Equatable, Sendable {
     case sessionSetupTimedOut
     case sessionRejected
     case persistenceRecoveryFailed
+    case gitHubCLI(GitHubCLI.Failure)
 
     init(_ error: any Error) {
         switch error {
         case let failure as Self: self = failure
         case is BackendXPCClient.MissingRequiredCapabilities: self = .incompatibleHelper
         case is BackendXPCMachConnection.SigningRejected: self = .connectionRejected
+        case let failure as GitHubCLI.Failure: self = .gitHubCLI(failure)
         case let failure as BackendXPCFailure: self = .backend(failure)
         case is CancellationError: self = .backend(.cancelled)
         case GitHubDeviceAuthorizationError.accessDenied: self = .authorizationDenied

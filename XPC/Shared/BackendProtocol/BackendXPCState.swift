@@ -120,6 +120,7 @@ actor BackendXPCState {
     private var dashboardTimer: Task<Void, Never>?
     private var notificationTimer: Task<Void, Never>?
     private var rejectedAccount: UUID?
+    private var rejectedConnection: UUID?
     private var notificationRefresh: Task<Void, Never>?
 #if !RUST_ONLY_BACKEND
     private let sleep: @Sendable (Schedule, Duration) async throws -> Void
@@ -299,7 +300,7 @@ actor BackendXPCState {
         pendingCancellation.removeValue(forKey: connection)
         for id in subscriptions.keys.filter({ subscriptions[$0]?.connection == connection }) {
             subscriptions.removeValue(forKey: id)
-            finishWaiting(id, failure: .disconnected)
+            finishWaiting(id, failure: detachedFailure(connection))
         }
         for (key, work) in requests where key.connection == connection {
             work.cancel()
@@ -443,6 +444,7 @@ actor BackendXPCState {
         guard let installedConnection, installedConnection.credential.session === credential.session,
               generation.account == credential.account else { return }
         rejectedAccount = credential.account
+        rejectedConnection = installedConnection.id
 #if RUST_BACKEND_BRIDGE
 #if RUST_ONLY_BACKEND
         rustFixture?.detach(connection: installedConnection.id, rejected: true)
@@ -638,7 +640,8 @@ actor BackendXPCState {
 #if RUST_BACKEND_BRIDGE
 #if !RUST_ONLY_BACKEND
     func prepareRustOAuthFixture(_ id: UUID, session: XPCServiceSession, production: Bool = false) -> Bool {
-        let allowedMode = production ? (fixtureMode == nil || fixtureMode == .production || fixtureMode == .swift) : !usesRustFixture
+        let allowedMode = production ? (fixtureMode == nil || fixtureMode == .production || fixtureMode == .swift)
+            : (!usesRustFixture || fixtureMode == .integrated)
         guard requiresSessionInstallation, connections[id] != nil,
               installedConnection == nil, rustOAuthPeer == nil, allowedMode else { return false }
         rustOAuthPeer = (id, session)
@@ -739,7 +742,7 @@ actor BackendXPCState {
     func dispatchRustRuntime(
         _ request: BackendXPCRequest, connection: UUID
     ) async -> BackendXPCResult {
-        guard let sequence = connections[connection] else { return .failed(.disconnected) }
+        guard let sequence = connections[connection] else { return .failed(detachedFailure(connection)) }
         guard let rustFixture else { return .failed(.signedOut) }
         if case .retireAccount(let account) = request.operation {
             if account == generation.account {
@@ -831,7 +834,7 @@ actor BackendXPCState {
     func dispatchRustFixture(
         _ request: BackendXPCRequest, connection: UUID, capabilities: Set<BackendXPCCapability>
     ) async -> BackendXPCResult {
-        guard let sequence = connections[connection] else { return .failed(.disconnected) }
+        guard let sequence = connections[connection] else { return .failed(detachedFailure(connection)) }
         let selected = rustFixtureMode(capabilities)
         guard fixtureMode == selected, let rustFixture else { return .failed(.signedOut) }
         let integrated = selected.isIntegrated
@@ -1538,8 +1541,14 @@ actor BackendXPCState {
 
 #endif
 
+    /// A rejected credential ends the session. Reporting only a lost connection would make the app reconnect
+    /// with the same credential.
+    private func detachedFailure(_ connection: UUID) -> BackendXPCFailure {
+        connection == rejectedConnection ? .signedOut : .disconnected
+    }
+
     func checkConnection(_ connection: UUID) throws {
-        guard connections[connection] != nil else { throw BackendXPCFailure.disconnected }
+        guard connections[connection] != nil else { throw detachedFailure(connection) }
         guard requiresSessionInstallation else { return }
         guard let installedConnection, installedConnection.id == connection else {
             throw BackendXPCFailure.signedOut

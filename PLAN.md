@@ -8,7 +8,7 @@
 
 ## Product Summary
 - Build a Tuist-managed macOS app named `GHOrchestrator`.
-- Use Swift and Rust with Tuist, SwiftPM, Cargo, Apple frameworks and direct GitHub HTTP APIs. The app has no `gh` CLI dependency.
+- Use Swift and Rust with Tuist, SwiftPM, Cargo, Apple frameworks and direct GitHub HTTP APIs. The app works without the `gh` CLI, which is only an optional credential source.
 - Ship a menu-bar-first app with a status-item dashboard and a dedicated Settings window. The [Rust frontend milestone](PLAN-rust-frontend.md) defines the next stable release.
 - Authenticate the user via GitHub OAuth device flow launched from the app.
 - Discover the logged-in user's authored PRs and requested reviews globally. Discover repositories in Settings for notification configuration. The Swift reference also uses the catalogue for Actions Insights.
@@ -18,9 +18,9 @@
 
 ## Fixed Decisions
 - Platform target: macOS 15+.
-- Authentication source: GitHub OAuth App device flow using a browser verification step plus direct API polling.
+- Authentication source: GitHub OAuth App device flow using a browser verification step plus direct API polling, or the github.com login of an installed `gh` CLI when the user selects it.
 - Public builds require only the GitHub OAuth client ID; they must not embed the OAuth client secret.
-- Access tokens are stored in Keychain, not in `AppSettings`.
+- OAuth access tokens are stored in Keychain, not in `AppSettings`. A `gh` token stays in memory and is never stored.
 - GitHub scope for v1: `repo`.
 - Persistence: app settings live in an Application Support file (`plist` or `json`), not `UserDefaults`; no database or disk cache.
 - Repository registration is not required. Notifications remain opt-in per repository; the global PR dashboard works with no configured repositories.
@@ -1635,6 +1635,7 @@
 - Keep failures user-visible and actionable, especially around GitHub login, missing OAuth configuration, and API or auth errors.
 
 ## Decision Log
+- 2026-12-27: The owner approved the GitHub CLI login as an optional credential source beside the OAuth app, because organizations with OAuth App restrictions reject writes made with the app's token. This narrows the 2026-04-14 decision that moved authentication from `gh` to OAuth: OAuth stays, existing sessions stay on OAuth until the user switches, `gh` supplies only the token, and every API call remains direct HTTP. [Credential boundary](PLAN-rust-frontend.md#github-cli-sign-in)
 - 2026-12-16: The owner approved the Rust frontend cutover in the next stable release, retirement of both Swift authenticated backends and selectors, and thin native adapters. Preserve stock settings and Keychain identity and recover by reinstalling signed 0.7.0. Qualify Rune first within the approved dependency exception. Ship macOS 15+ on Apple Silicon and Intel, with a documented Windows/Linux path. The milestone ends after public verification of the exact signed candidate. [Milestone decisions](PLAN-rust-frontend.md#decision-log)
 - 2026-12-16: The owner approved the Rust default and publication of 0.7.0. [Release task](PLAN-rust-backend.md#ship-rust-as-the-default-in-070)
 - 2026-12-14: The milestone 1 decision to run without a companion service applied through 0.6.0. Milestone 2 targets one bundled Swift XPC backend after signed macOS 15+ upgrade, rollback, and parity checks. Swift stays the default. The Rust trial is limited to collapsed dashboard reads inside that Swift service. The current wiring is still in-process. [Backend decisions and gates](PLAN-backend.md)

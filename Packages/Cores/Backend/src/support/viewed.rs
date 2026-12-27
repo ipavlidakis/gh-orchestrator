@@ -134,6 +134,15 @@ impl ViewedEvent {
             if rejection.reason == GraphQlReason::OAuthAppRestricted)
     }
 
+    /// Replaces the rejection message when its advice differs for a GitHub CLI account.
+    pub fn github_cli_message(&self) -> Option<&'static str> {
+        matches!(self, Self::Rejected(_, Cause::GraphQl(rejection))
+            if rejection.reason == GraphQlReason::SamlRequired)
+        .then_some(
+            "This organization requires SAML single sign-on. Run “gh auth refresh” in Terminal and authorize GitHub CLI for the organization, then choose Reconnect in Settings → GitHub.",
+        )
+    }
+
     /// Projects the signed helper's typed failure. Only finite tags and valid
     /// HTTP status codes cross into the event history.
     pub fn from_write_failure(value: &Value, id: Uuid) -> Option<Self> {
