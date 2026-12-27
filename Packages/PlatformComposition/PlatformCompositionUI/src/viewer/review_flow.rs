@@ -223,7 +223,7 @@ fn send(composition: &crate::Composition, id: u64, attempt: Attempt, cx: &mut Ap
                     request,
                     attempt.id,
                     expected,
-                    move |result, cx| finish_write(id, pending.clone(), result, cx),
+                    move |result, _, cx| finish_write(id, pending.clone(), result, cx),
                 )
             });
             if !accepted {

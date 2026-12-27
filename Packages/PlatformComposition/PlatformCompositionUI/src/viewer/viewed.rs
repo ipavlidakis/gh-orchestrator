@@ -4,7 +4,10 @@ use super::{
     wire,
 };
 use crate::backend;
-use gh_backend::viewer::WriteFailure;
+use gh_backend::{
+    support::{Cause, ViewedAction, ViewedEvent},
+    viewer::WriteFailure,
+};
 use gpui::App;
 use serde_json::{Value, json};
 
@@ -19,15 +22,37 @@ pub(super) fn toggle(composition: &crate::Composition, id: u64, path: &str, cx: 
             .ok()
             .flatten()
     }) else {
+        composition
+            .borrow_mut()
+            .app_timeline
+            .begin(ViewedEvent::Ignored);
         return;
     };
     match request {
-        ViewedRequest::Write(attempt) => write(composition, id, attempt, cx),
-        ViewedRequest::Check(attempt) => check(composition, id, attempt, cx),
+        ViewedRequest::Write(attempt) => {
+            let action = composition
+                .borrow_mut()
+                .app_timeline
+                .begin(ViewedEvent::Admitted);
+            write(composition, id, attempt, action, cx);
+        }
+        ViewedRequest::Check(attempt) => {
+            let action = composition
+                .borrow_mut()
+                .app_timeline
+                .begin(ViewedEvent::RetryingCheck);
+            check(composition, id, attempt, action, cx);
+        }
     }
 }
 
-fn write(composition: &crate::Composition, id: u64, attempt: ViewedAttempt, cx: &mut App) {
+fn write(
+    composition: &crate::Composition,
+    id: u64,
+    attempt: ViewedAttempt,
+    action: ViewedAction,
+    cx: &mut App,
+) {
     let windows = cx.global::<Windows>();
     let Some(entry) = windows.entries.values().find(|entry| entry.id == id) else {
         return;
@@ -53,30 +78,42 @@ fn write(composition: &crate::Composition, id: u64, attempt: ViewedAttempt, cx: 
                     request,
                     attempt.id,
                     "acknowledged",
-                    move |result, cx| {
+                    move |result, event, cx| {
                         if let Some(composition) = composition_ref.upgrade() {
-                            finish_write(&composition, id, pending.clone(), result, cx);
+                            finish_write(
+                                &composition,
+                                id,
+                                pending.clone(),
+                                action,
+                                result,
+                                event,
+                                cx,
+                            );
                         }
                     },
                 )
             });
-            if !accepted {
+            if accepted {
+                record(composition, action, ViewedEvent::HelperAccepted);
+            } else {
                 finish_write(
                     composition,
                     id,
                     attempt,
+                    action,
                     Err(WriteFailure::Rejected {
                         message: "The request could not start. Try again when GitHub is connected."
                             .into(),
                         stale_diff: false,
                     }),
+                    Some(ViewedEvent::HelperUnavailable),
                     cx,
                 );
             }
         }
         #[cfg(feature = "render-fixture")]
         Transport::Fixture => {
-            super::review_fixture::send_viewed(composition, id, attempt, request, cx)
+            super::review_fixture::send_viewed(composition, id, attempt, action, request, cx)
         }
     }
 }
@@ -85,9 +122,21 @@ pub(super) fn finish_write(
     composition: &crate::Composition,
     id: u64,
     attempt: ViewedAttempt,
+    action: ViewedAction,
     result: Result<Value, WriteFailure>,
+    event: Option<ViewedEvent>,
     cx: &mut App,
 ) {
+    let event = event.unwrap_or(match &result {
+        Ok(_) => ViewedEvent::Acknowledged,
+        Err(WriteFailure::Rejected {
+            stale_diff: true, ..
+        }) => ViewedEvent::PreflightStale,
+        Err(WriteFailure::Rejected { .. }) => ViewedEvent::Rejected(None, Cause::BackendFailure),
+        Err(WriteFailure::Uncertain) => ViewedEvent::Unconfirmed(None),
+        Err(WriteFailure::InvalidReceipt) => ViewedEvent::ReceiptMismatch,
+    });
+    record(composition, action, event);
     match result {
         Ok(_) => finish_check(id, &attempt, Some(attempt.desired), cx),
         Err(WriteFailure::Rejected {
@@ -97,13 +146,21 @@ pub(super) fn finish_write(
             view.state.reject_file_viewed(&attempt, message, stale_diff);
         }),
         Err(WriteFailure::Uncertain | WriteFailure::InvalidReceipt) => {
-            check(composition, id, attempt, cx)
+            record(composition, action, ViewedEvent::Checking);
+            check(composition, id, attempt, action, cx)
         }
     }
 }
 
-fn check(composition: &crate::Composition, id: u64, attempt: ViewedAttempt, cx: &mut App) {
+fn check(
+    composition: &crate::Composition,
+    id: u64,
+    attempt: ViewedAttempt,
+    action: ViewedAction,
+    cx: &mut App,
+) {
     let Some(view) = handle(id, cx).and_then(|window| window.read(cx).ok()) else {
+        record(composition, action, ViewedEvent::CheckUnavailable);
         return;
     };
     let mut fields = json!({"path": attempt.path, "expected": attempt.revision});
@@ -113,11 +170,13 @@ fn check(composition: &crate::Composition, id: u64, attempt: ViewedAttempt, cx: 
     let request = wire::request(&view.state.link.address, "fileViewed", fields);
     let windows = cx.global::<Windows>();
     let Some(entry) = windows.entries.values().find(|entry| entry.id == id) else {
+        record(composition, action, ViewedEvent::CheckUnavailable);
         return;
     };
     match entry.transport {
         Transport::Scoped(scope) => {
             let pending = attempt.clone();
+            let composition_ref = std::rc::Rc::downgrade(composition);
             let accepted = windows.authority.is_some_and(|authority| {
                 backend::read_viewer(
                     composition,
@@ -126,23 +185,37 @@ fn check(composition: &crate::Composition, id: u64, attempt: ViewedAttempt, cx: 
                     request,
                     "fileViewed",
                     move |result, cx| {
-                        finish_check(
-                            id,
-                            &pending,
-                            result.ok().and_then(|value| value.as_bool()),
-                            cx,
-                        )
+                        let status = result.as_ref().ok().and_then(Value::as_bool);
+                        if let Some(composition) = composition_ref.upgrade() {
+                            let event = match status {
+                                Some(viewed) if viewed == pending.desired => {
+                                    ViewedEvent::CheckMatched
+                                }
+                                Some(_) => ViewedEvent::CheckUnchanged,
+                                None => match result {
+                                    Err(failure) => ViewedEvent::from_check_failure(&failure),
+                                    Ok(_) => ViewedEvent::CheckFailed(Cause::InvalidResponse),
+                                },
+                            };
+                            record(&composition, action, event);
+                        }
+                        finish_check(id, &pending, status, cx)
                     },
                     cx,
                 )
             });
             if !accepted {
+                record(composition, action, ViewedEvent::CheckUnavailable);
                 finish_check(id, &attempt, None, cx);
             }
         }
         #[cfg(feature = "render-fixture")]
         Transport::Fixture => super::review_fixture::read_viewed(id, attempt, request, cx),
     }
+}
+
+fn record(composition: &crate::Composition, action: ViewedAction, event: ViewedEvent) {
+    composition.borrow_mut().app_timeline.record(action, event);
 }
 
 pub(super) fn finish_check(id: u64, attempt: &ViewedAttempt, status: Option<bool>, cx: &mut App) {

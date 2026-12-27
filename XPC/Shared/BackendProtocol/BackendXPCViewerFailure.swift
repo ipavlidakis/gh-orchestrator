@@ -6,7 +6,7 @@ enum BackendXPCViewerFailure: Codable, Equatable, Sendable {
     case actionRejected(PRActionRejection)
     case reviewRejected(PRReviewRejection)
     case fileViewedGraphQL(stage: FileViewedStage, reason: FileViewedReason)
-    case gitHub(BackendXPCViewerGitHubFailure)
+    case gitHub(BackendXPCViewerGitHubFailure, viewedStage: FileViewedStage? = nil)
 
     enum FileViewedStage: String, Codable, Sendable {
         case preflight, mutation
@@ -14,6 +14,14 @@ enum BackendXPCViewerFailure: Codable, Equatable, Sendable {
 
     enum FileViewedReason: String, Codable, Sendable {
         case accessDenied, targetUnavailable, rejected
+    }
+
+    /// The helper started a Viewed POST but could not confirm its outcome.
+    enum FileViewedPost: Codable, Equatable, Sendable {
+        case transport
+        case httpStatus(Int)
+        case responseTooLarge
+        case noReceipt
     }
 }
 

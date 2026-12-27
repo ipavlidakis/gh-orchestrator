@@ -16,7 +16,7 @@ enum BackendXPCFailure: Error, Codable, Equatable, Sendable {
     case responseTooLarge
     case capacityExceeded
     case alreadySubmitted
-    case uncertain(command: UUID)
+    case uncertain(command: UUID, viewedPost: BackendXPCViewerFailure.FileViewedPost? = nil)
     case viewer(BackendXPCViewerFailure)
     case dashboard(BackendXPCDashboardFailure)
     case settings(BackendXPCSettingsFailure)

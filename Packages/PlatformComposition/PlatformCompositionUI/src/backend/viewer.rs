@@ -1,5 +1,6 @@
 use gh_backend::{
     Message, Scope, ScopeId,
+    support::ViewedEvent,
     viewer::{WriteFailure, write_failure},
 };
 use gpui::App;
@@ -114,7 +115,7 @@ pub fn write_viewer(
     command: Value,
     id: Uuid,
     expected: &'static str,
-    completion: impl Fn(Result<Value, WriteFailure>, &mut App) + 'static,
+    completion: impl Fn(Result<Value, WriteFailure>, Option<ViewedEvent>, &mut App) + 'static,
 ) -> bool {
     composition
         .borrow_mut()
@@ -124,6 +125,9 @@ pub fn write_viewer(
             Some(authority),
             command,
             move |_, _, message, failure, cx| {
+                let event = failure
+                    .as_ref()
+                    .and_then(|failure| ViewedEvent::from_write_failure(failure, id));
                 let result = match message {
                     Message::Success(success)
                         if success.authority == Some(Uuid::from_bytes(authority.0)) =>
@@ -147,7 +151,7 @@ pub fn write_viewer(
                     Message::Failure(_) => Err(write_failure(failure.as_ref(), id)),
                     Message::Prompt(_) => return,
                 };
-                completion(result, cx);
+                completion(result, event, cx);
             },
         )
         .is_some()
