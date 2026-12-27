@@ -11,17 +11,23 @@ impl<H: Host> gpui::Render for Dashboard<H> {
             p.background.opacity(0.96)
         };
         let host = self.host.clone();
-        let content = host.with_data(|data| {
-            column()
+        let (content, warning) = host.with_data(|data| {
+            let warning = toolbar::warning_text(data.dashboard.status());
+            if warning.is_none() {
+                self.warning_hovered = false;
+                self.warning_open = false;
+            }
+            let content = column()
                 .gap_0()
                 .flex_none()
                 .max_h(px(620.))
-                .child(self.header(&data, p, cx))
+                .child(self.header(&data, p, warning.as_deref(), cx))
                 .child(div().h(px(1.)).bg(p.border))
                 .child(self.listing(&data, p, cx))
                 .when(data.dashboard.has_snapshot(), |content| {
                     content.child(self.footer(&data, p))
-                })
+                });
+            (content, warning)
         });
         let resize_host = self.host.clone();
         root(
@@ -42,6 +48,29 @@ impl<H: Host> gpui::Render for Dashboard<H> {
                 }),
             &self.focus,
             cx,
+        )
+        .when_some(
+            warning.filter(|_| self.warning_hovered || self.warning_open),
+            |root, message| {
+                root.child(gpui::deferred(
+                    div()
+                        .id("dashboard-access-warning-details")
+                        .absolute()
+                        .top(px(49.))
+                        .right(px(14.))
+                        .w(px(390.))
+                        .max_h((window.viewport_size().height - px(56.)).max(px(0.)))
+                        .overflow_y_scroll()
+                        .rounded(px(8.))
+                        .border_1()
+                        .border_color(p.border)
+                        .bg(p.card)
+                        .shadow_md()
+                        .px_3()
+                        .py_2()
+                        .child(label(message, 12.5, p.foreground).whitespace_normal()),
+                ))
+            },
         )
         .on_action(cx.listener(|view, _: &Dismiss, _, cx| {
             let host = view.host.clone();

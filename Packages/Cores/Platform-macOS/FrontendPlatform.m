@@ -7,6 +7,19 @@ API_AVAILABLE(macos(26.0))
 @property NSArray<NSImageView *> *icons;
 @end
 
+static const CGFloat dashboardToolbarRadius = 13;
+
+static NSRect dashboardGlassFrame(NSView *root, double x, double y, double width, double height) {
+    return NSMakeRect(x, root.isFlipped ? y : NSHeight(root.bounds) - y - height, width, height);
+}
+
+static void setGlassOutline(CALayer *layer, uint32_t rgba) {
+    layer.borderWidth = (rgba & 255) ? 2 : 0;
+    layer.borderColor = [NSColor colorWithSRGBRed:((rgba >> 24) & 255) / 255.
+        green:((rgba >> 16) & 255) / 255. blue:((rgba >> 8) & 255) / 255.
+        alpha:(rgba & 255) / 255.].CGColor;
+}
+
 @implementation GHODashboardGlass
 - (NSView *)hitTest:(NSPoint)point { return nil; }
 - (BOOL)isAccessibilityElement { return NO; }
@@ -20,6 +33,7 @@ enum { StatusClick = 1, OpenSettings, DismissDashboard, AppearanceChanged, Windo
 @property NSStatusItem *statusItem;
 @property (weak) NSWindow *dashboard;
 @property NSView *dashboardGlass;
+@property NSView *categoryGlass;
 @property NSView *dashboardMaterial;
 @property (weak) NSRunningApplication *previousApp;
 @property (weak) NSWindow *previousWindow;
@@ -157,6 +171,9 @@ void gh_macos_watch(void *view, bool dashboard) {
 }
 
 bool gh_macos_dashboard_has_glass(void) {
+#if FRONTEND_RENDER_FIXTURE
+    if (getenv("GHO_FRONTEND_FIXTURE_SOLID_DASHBOARD")) return false;
+#endif
 #if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
     if (@available(macOS 26.0, *)) {
         return !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency;
@@ -165,7 +182,7 @@ bool gh_macos_dashboard_has_glass(void) {
     return false;
 }
 
-void gh_macos_dashboard_glass(double x, double y, double width, double height, bool filtered) {
+void gh_macos_dashboard_glass(double x, double y, double width, double height, bool filtered, bool warning) {
 #if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
     if (@available(macOS 26.0, *)) {
         NSView *root = platform.dashboard.contentView;
@@ -187,14 +204,14 @@ void gh_macos_dashboard_glass(double x, double y, double width, double height, b
             platform.dashboardMaterial = material;
         }
 
-        NSRect frame = NSMakeRect(x, root.isFlipped ? y : NSHeight(root.bounds) - y - height, width, height);
+        NSRect frame = dashboardGlassFrame(root, x, y, width, height);
         GHODashboardGlass *glass = (GHODashboardGlass *)platform.dashboardGlass;
         if (!glass) {
             glass = [[GHODashboardGlass alloc] initWithFrame:frame];
-            glass.cornerRadius = 13;
+            glass.cornerRadius = dashboardToolbarRadius;
             NSView *content = [[NSView alloc] initWithFrame:glass.bounds];
             NSMutableArray<NSImageView *> *icons = [NSMutableArray array];
-            for (NSString *symbol in @[@"line.3.horizontal.decrease", @"arrow.up.arrow.down", @"ellipsis"]) {
+            for (NSString *symbol in @[@"line.3.horizontal.decrease", @"arrow.up.arrow.down", @"ellipsis", @"exclamationmark.triangle"]) {
                 NSImageView *icon = [NSImageView new];
                 icon.image = [[NSImage imageWithSystemSymbolName:symbol accessibilityDescription:nil]
                     imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:12 weight:NSFontWeightMedium]];
@@ -212,8 +229,14 @@ void gh_macos_dashboard_glass(double x, double y, double width, double height, b
         if (!NSEqualRects(glass.frame, frame)) glass.frame = frame;
         for (NSUInteger index = 0; index < glass.icons.count; index++) {
             NSImageView *icon = glass.icons[index];
-            icon.frame = NSMakeRect(4 + index * 38, (height - 22) / 2, 22, 22);
-            icon.contentTintColor = index == 0 && filtered ? NSColor.controlAccentColor : NSColor.labelColor;
+            NSUInteger slot = index == 3 ? 0 : index + (warning ? 1 : 0);
+            icon.frame = NSMakeRect(4 + slot * 38, (height - 22) / 2, 22, 22);
+            if (index == 3) {
+                icon.hidden = !warning;
+                icon.contentTintColor = NSColor.systemOrangeColor;
+            } else {
+                icon.contentTintColor = index == 0 && filtered ? NSColor.controlAccentColor : NSColor.labelColor;
+            }
         }
     }
 #endif
@@ -224,11 +247,60 @@ void gh_macos_dashboard_glass_outline(uint8_t index, uint32_t rgba) {
     if (@available(macOS 26.0, *)) {
         GHODashboardGlass *glass = (GHODashboardGlass *)platform.dashboardGlass;
         if (index >= glass.icons.count) return;
-        CALayer *layer = glass.icons[index].layer;
-        layer.borderWidth = (rgba & 255) ? 2 : 0;
-        layer.borderColor = [NSColor colorWithSRGBRed:((rgba >> 24) & 255) / 255.
-            green:((rgba >> 16) & 255) / 255. blue:((rgba >> 8) & 255) / 255.
-            alpha:(rgba & 255) / 255.].CGColor;
+        setGlassOutline(glass.icons[index].layer, rgba);
+    }
+#endif
+}
+
+void gh_macos_dashboard_category_glass(double x, double y, double width, double height, const char *selection) {
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
+    if (@available(macOS 26.0, *)) {
+        NSView *root = platform.dashboard.contentView;
+        if (!root || width <= 0 || !gh_macos_dashboard_has_glass()) {
+            [platform.categoryGlass removeFromSuperview];
+            platform.categoryGlass = nil;
+            return;
+        }
+
+        NSRect frame = dashboardGlassFrame(root, x, y, width, height);
+        GHODashboardGlass *glass = (GHODashboardGlass *)platform.categoryGlass;
+        if (!glass) {
+            glass = [[GHODashboardGlass alloc] initWithFrame:frame];
+            glass.cornerRadius = dashboardToolbarRadius;
+
+            NSImageView *chevron = [NSImageView new];
+            chevron.image = [[NSImage imageWithSystemSymbolName:@"chevron.up.chevron.down" accessibilityDescription:nil]
+                imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:9 weight:NSFontWeightMedium]];
+            chevron.contentTintColor = NSColor.secondaryLabelColor;
+
+            NSTextField *label = [NSTextField labelWithString:@""];
+            label.lineBreakMode = NSLineBreakByTruncatingTail;
+            label.font = [NSFont systemFontOfSize:13];
+            NSView *content = [[NSView alloc] initWithFrame:glass.bounds];
+            content.wantsLayer = YES;
+            content.layer.cornerRadius = dashboardToolbarRadius;
+            [content addSubview:label];
+            [content addSubview:chevron];
+            glass.contentView = content;
+            platform.categoryGlass = glass;
+        }
+        if (glass.superview != root) [root addSubview:glass positioned:NSWindowAbove relativeTo:nil];
+        if (!NSEqualRects(glass.frame, frame)) glass.frame = frame;
+        NSTextField *label = (NSTextField *)glass.contentView.subviews[0];
+        NSImageView *chevron = (NSImageView *)glass.contentView.subviews[1];
+        NSString *title = [NSString stringWithUTF8String:selection];
+        if (![label.stringValue isEqualToString:title]) label.stringValue = title;
+        label.frame = NSMakeRect(13, (height - 16) / 2, width - 41, 16);
+        chevron.frame = NSMakeRect(width - 23, (height - 16) / 2, 16, 16);
+    }
+#endif
+}
+
+void gh_macos_dashboard_category_glass_outline(uint32_t rgba) {
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
+    if (@available(macOS 26.0, *)) {
+        GHODashboardGlass *glass = (GHODashboardGlass *)platform.categoryGlass;
+        setGlassOutline(glass.contentView.layer, rgba);
     }
 #endif
 }

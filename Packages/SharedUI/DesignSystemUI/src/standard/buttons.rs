@@ -120,7 +120,33 @@ pub fn toolbar_icon_button(
         title,
         symbol,
         kind,
-        IconPresentation::Toolbar { native_outline },
+        IconPresentation::Toolbar {
+            native_outline,
+            tooltip: true,
+        },
+        p,
+        action,
+    )
+}
+
+/// A toolbar status icon whose caller presents the explanation on hover or activation.
+pub fn toolbar_status_button(
+    id: impl Into<ElementId>,
+    name: impl Into<SharedString>,
+    symbol: &'static str,
+    native_outline: Option<Box<dyn Fn(Rgba)>>,
+    p: Palette,
+    action: impl Fn(&mut Window, &mut App) + Clone + 'static,
+) -> impl IntoElement {
+    icon_button_surface(
+        id,
+        name,
+        symbol,
+        IconButtonKind::Push,
+        IconPresentation::Toolbar {
+            native_outline,
+            tooltip: false,
+        },
         p,
         action,
     )
@@ -132,6 +158,7 @@ enum IconPresentation {
     },
     Toolbar {
         native_outline: Option<Box<dyn Fn(Rgba)>>,
+        tooltip: bool,
     },
 }
 
@@ -146,8 +173,12 @@ fn icon_button_surface(
 ) -> impl IntoElement {
     let toolbar = matches!(presentation, IconPresentation::Toolbar { .. });
     let enabled = !matches!(presentation, IconPresentation::Standard { enabled: false });
+    let has_tooltip = !matches!(
+        presentation,
+        IconPresentation::Toolbar { tooltip: false, .. }
+    );
     let native_outline = match presentation {
-        IconPresentation::Toolbar { native_outline } => native_outline,
+        IconPresentation::Toolbar { native_outline, .. } => native_outline,
         IconPresentation::Standard { .. } => None,
     };
     let native_symbol = native_outline.is_some();
@@ -214,7 +245,10 @@ fn icon_button_surface(
             native_symbol,
             action,
         );
-        let control = Availability::new(tooltip(control, title, p), enabled);
+        let control = Availability::new(
+            control.when(has_tooltip, |control| tooltip(control, title, p)),
+            enabled,
+        );
         match native_outline {
             Some(outline) => control.with_native_outline(outline),
             None => control,
@@ -234,20 +268,9 @@ pub fn pop_up_button(
     p: Palette,
     open: impl Fn(&mut Window, &mut App) + Clone + 'static,
 ) -> impl IntoElement {
-    let selection = selection.into();
-    let view = surface(p)
-        .id(id)
-        .role(Role::ComboBox)
-        .aria_label(name)
-        .aria_value(selection.clone())
-        .aria_expanded(expanded)
+    let popup = pop_up_surface(id, name, selection.into(), expanded, p)
         .h(px(24.))
-        .pl(px(12.))
-        .pr(px(6.))
-        .gap(px(12.))
         .rounded(px(6.))
-        .text_size(px(13.))
-        .child(selection)
         .child(
             div()
                 .flex()
@@ -258,7 +281,64 @@ pub fn pop_up_button(
                 .bg(primary_fill())
                 .child(glyph("chevron.up.chevron.down", "⌃", rgb(0xffffff), 9.)),
         );
-    Availability::new(activate(view, enabled, true, p.card, p, open), enabled)
+    Availability::new(activate(popup, enabled, true, p.card, p, open), enabled)
+}
+
+/// A 28 pt toolbar picker. The native outline is also the signal that the
+/// platform draws the label, chevron and bezel while GPUI handles interaction.
+pub fn toolbar_pop_up_button(
+    id: impl Into<ElementId>,
+    name: impl Into<SharedString>,
+    selection: impl Into<SharedString>,
+    expanded: bool,
+    native_outline: Option<Box<dyn Fn(Rgba)>>,
+    p: Palette,
+    open: impl Fn(&mut Window, &mut App) + Clone + 'static,
+) -> impl IntoElement {
+    let native = native_outline.is_some();
+    let fill = if native { p.card.opacity(0.) } else { p.card };
+    let popup = pop_up_surface(id, name, selection.into(), expanded, p)
+        .h(px(28.))
+        .rounded(px(13.))
+        .bg(fill)
+        .when(native, |popup| popup.border_color(fill).opacity(0.))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(px(16.))
+                .child(glyph("chevron.up.chevron.down", "⌃", p.secondary, 9.)),
+        );
+    let control = Availability::new(
+        super::activation::activate_with_outline(popup, true, true, fill, p, native, open),
+        true,
+    );
+    if let Some(outline) = native_outline {
+        control.with_native_outline(outline)
+    } else {
+        control
+    }
+}
+
+fn pop_up_surface(
+    id: impl Into<ElementId>,
+    name: impl Into<SharedString>,
+    selection: SharedString,
+    expanded: bool,
+    p: Palette,
+) -> gpui::Stateful<gpui::Div> {
+    surface(p)
+        .id(id)
+        .role(Role::ComboBox)
+        .aria_label(name)
+        .aria_value(selection.clone())
+        .aria_expanded(expanded)
+        .pl(px(12.))
+        .pr(px(6.))
+        .gap(px(12.))
+        .text_size(px(13.))
+        .child(selection)
 }
 
 /// An icon-only disclosure for content owned by the caller.
