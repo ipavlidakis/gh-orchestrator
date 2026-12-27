@@ -523,11 +523,11 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 ### GitHub review controls in the pull request window
 
 - owner: `ipavlidakis`
-- status: `in_progress`
+- status: `done`
 - scope: Viewed checkbox, draft and ready actions, comment deletion, GitHub-style inline comments and review panel, sticky file headers, no file Comment button, and the gap below an expanded repository header.
 - decision: Deletion uses `viewerDidAuthor` and `viewerCanDelete` from GitHub, never the login. Both new writes use the existing single-write flow, so an uncertain result gets a read-only check and is never sent again. Avatars load from GitHub's image hosts in a separate session without cookies or credentials.
-- verification: @@
-- follow-up: Owner approval of the screenshots.
+- verification: On macOS 27.2 arm64 with synthetic data, 113 workspace tests, the GitHub core and bridge tests, both Swift packages, strict Clippy with and without the rendering fixture, formatting and the architecture check passed, as did the universal Release build. The signed Files, Conversation, fresh-read, lifecycle, metadata, comment-review and integrated lanes passed. The signed viewer-writes lane fails the same way on `f6289e3`. With the same Apple Development signing, the Swift reference app tests had 14 failures on this branch and 17 on `f6289e3`, and all 14 also fail there. The rendering fixture covered each control in light and dark: one write for two presses, the restored state after a denial, comment deletion with success and failure, both draft changes, and pending comments kept after Escape and submitted once. Evidence is in AgentArtifacts run `claude-6c88066270410d39`.
+- follow-up: Owner approval of the screenshots. The controls have not run against GitHub, and VoiceOver and Intel execution are unverified. The app no longer posts file-level comments. A review that is already pending on GitHub is not modelled.
 
 ### Repository search on large accounts and adding by name
 
