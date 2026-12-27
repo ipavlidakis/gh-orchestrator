@@ -288,6 +288,10 @@ fn synchronize(composition: &crate::Composition, scope: DashboardScope, wait: bo
                                         scope,
                                         sequence,
                                         snapshot,
+                                        refreshed_at_ms: change
+                                            .pointer("/_0/dashboardRefreshedAt")
+                                            .and_then(Value::as_f64)
+                                            .map(wire::milliseconds),
                                     },
                                     cx,
                                 );

@@ -9,6 +9,7 @@ use crate::reads::{
     ReadScope, SessionIdentity, Subscription, Transport,
 };
 use crate::scheduling::{Effect, Operation, Scheduler, Timeline};
+use std::time::Duration;
 
 /// Effective listing inputs. Changes to the listing need a new logical generation.
 #[derive(Eq, PartialEq)]
@@ -44,6 +45,8 @@ pub struct Checkpoint<'a> {
     pub revision: u64,
     pub status: &'a Status,
     pub last_good: Option<&'a DashboardSnapshot>,
+    /// Completion time on the same monotonic clock as the read coordinator.
+    pub refreshed_at: Option<Duration>,
 }
 
 struct Work {
@@ -70,6 +73,7 @@ pub struct DashboardRecovery {
     peer: Option<CredentialScope>,
     status: Status,
     revision: u64,
+    refreshed_at: Option<Duration>,
     work: Option<Work>,
     interrupted: Option<Interrupted>,
     refresh_after_current: Option<Operation>,
@@ -92,6 +96,7 @@ impl DashboardRecovery {
             peer: None,
             status: Status::Loading,
             revision: 0,
+            refreshed_at: None,
             work: None,
             interrupted: None,
             refresh_after_current: None,
@@ -107,6 +112,7 @@ impl DashboardRecovery {
                 .map(|settings| settings.generation),
             revision: self.revision,
             status: &self.status,
+            refreshed_at: self.refreshed_at,
             last_good: self
                 .configuration
                 .as_ref()
@@ -445,7 +451,10 @@ impl DashboardRecovery {
             }
         } else if self.finish(operation, scope, scheduler, reads) {
             match self.catalog.publish(refresh) {
-                Ok(_) => self.set_status(Status::Ready),
+                Ok(_) => {
+                    self.refreshed_at = Some(reads.now());
+                    self.set_status(Status::Ready);
+                }
                 Err(error) => self.set_status(Status::Stale(Failure::Catalog(error))),
             }
         }
@@ -490,6 +499,7 @@ impl DashboardRecovery {
         self.refresh_after_current = None;
         self.status = Status::Loading;
         self.revision = 0;
+        self.refreshed_at = None;
     }
 }
 

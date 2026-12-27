@@ -272,6 +272,7 @@ fn report(composition: &crate::Composition, cx: &mut App) {
         "loopback state {}",
         serde_json::json!({
             "backend": state, "listing": listing, "checks": checks, "rows": rows,
+            "dashboardRefreshedAtMs": frontend.dashboard().refreshed_at_ms(),
             "authority": authority.map(|authority| uuid::Uuid::from_bytes(authority.0)),
             "category": match frontend.settings().category { Category::Authored => "authored", Category::ReviewRequested => "reviewRequested" },
             "cli": shell.cli_failure.map(|failure| format!("{failure:?}")), "account": shell.account,
@@ -339,6 +340,7 @@ pub fn apply(composition: &crate::Composition, effect: &Effect, cx: &mut App) ->
                         scope,
                         sequence: SNAPSHOT_SEQUENCE.fetch_add(1, Ordering::Relaxed),
                         snapshot: snapshot(scope),
+                        refreshed_at_ms: Some(now_ms() - 72_000),
                     },
                     cx,
                 )
@@ -369,6 +371,7 @@ pub fn apply(composition: &crate::Composition, effect: &Effect, cx: &mut App) ->
                             scope,
                             sequence: SNAPSHOT_SEQUENCE.fetch_add(1, Ordering::Relaxed),
                             snapshot: snapshot(scope),
+                            refreshed_at_ms: Some(now_ms()),
                         },
                         cx,
                     );

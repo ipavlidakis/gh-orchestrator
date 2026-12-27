@@ -215,6 +215,9 @@ def run(scenario, mode):
     scenario.state(visible=True)
     before = scenario.state(backend="ready", listing="partial", category="reviewRequested", checks="collapsed")
     check(before["rows"][0] == "elsewhere/library#2", "Expected exact review check subject")
+    first_refresh = before["dashboardRefreshedAtMs"]
+    check(isinstance(first_refresh, int) and abs(time.time() * 1_000 - first_refresh) < 60_000,
+          "The initial partial listing needs a refresh time from the signed helper")
     check(scenario.request("dashboard-details-fixture/trace") == [], "Checks fetched before expansion")
     scenario.send("checks")
     scenario.state(checks="ready")
@@ -234,7 +237,12 @@ def run(scenario, mode):
             break
         check(time.monotonic() < deadline, "Manual refresh did not fetch the dashboard")
         time.sleep(0.25)
-    scenario.state(backend="ready", category="reviewRequested")
+    def newer_listing(line):
+        state = json.loads(line)
+        refreshed_at = state["dashboardRefreshedAtMs"]
+        return state["listing"] == "partial" and refreshed_at is not None and refreshed_at > first_refresh
+
+    scenario.find("loopback state ", scenario.mark(), newer_listing, "report")
 
     scenario.send("click dashboard 105 27")
     time.sleep(0.35)
@@ -257,6 +265,8 @@ def run(scenario, mode):
     scenario.find("loopback disconnected ", mark)
     quiet = scenario.state(backend="ready", authority=authored["authority"], listing="fresh")
     check(quiet["rows"] == authored["rows"], "Quiet reconnect lost the last dashboard")
+    check(quiet["dashboardRefreshedAtMs"] == authored["dashboardRefreshedAtMs"],
+          "Quiet reconnect changed the last refresh time")
     replay = scenario.audit(pid=audit["pid"], incarnation=audit["incarnation"], attempts=audit["attempts"], swift=0)
     check(replay["connection"] != audit["connection"], "Physical XPC receipt did not rotate")
     check(scenario.request("dashboard/trace") == traffic, "Quiet reconnect fetched the provider")
@@ -320,6 +330,49 @@ def open_notifications(scenario, dark):
     scenario.send("settings-shortcut")
     scenario.state(settingsVisible=True)
     scenario.send("notifications-pane")
+
+
+def dashboard_footer(scenario, dark):
+    gh = scenario.path / "gh"
+    gh.write_text(FAKE_GH)
+    gh.chmod(0o755)
+    (scenario.path / "mode").write_text("ok")
+    appearance = "dark" if dark else "light"
+    scenario.launch(gh, {"GHO_FRONTEND_FIXTURE_APPEARANCE": appearance})
+    first = scenario.state(backend="ready", listing="partial")
+    first_refresh = first["dashboardRefreshedAtMs"]
+    check(isinstance(first_refresh, int) and abs(time.time() * 1_000 - first_refresh) < 60_000,
+          "The initial listing needs a refresh time from the signed helper")
+    check(len(first["rows"]) == 8, "Expected eight fixture pull requests")
+
+    scenario.request("dashboard/graphql-permission")
+    scenario.send("refresh")
+    stale = scenario.state(listing="failed")
+    check(stale["rows"] == first["rows"] and stale["dashboardRefreshedAtMs"] == first_refresh,
+          "A rejected refresh must retain the previous rows and time")
+
+    scenario.request("dashboard/normal")
+    scenario.send("refresh")
+    recovered = scenario.state(listing="partial")
+    refreshed_at = recovered["dashboardRefreshedAtMs"]
+    check(refreshed_at > first_refresh and recovered["rows"] == first["rows"],
+          "An identical successful listing must advance the refresh time")
+
+    scenario.send("focus-repo")
+    filtered = scenario.state(focus="elsewhere/library")
+    check(filtered["rows"] == first["rows"] and filtered["dashboardRefreshedAtMs"] == refreshed_at,
+          "Filtering must retain the refresh time")
+    traffic = scenario.request("dashboard/trace")
+    audit = scenario.audit(swift=0)
+    mark = scenario.mark()
+    scenario.send("disconnect")
+    scenario.find("loopback disconnected ", mark)
+    quiet = scenario.state(backend="ready", authority=first["authority"], listing="partial")
+    replay = scenario.audit(pid=audit["pid"], incarnation=audit["incarnation"], attempts=audit["attempts"], swift=0)
+    check(replay["connection"] != audit["connection"], "Physical XPC receipt did not rotate")
+    check(quiet["dashboardRefreshedAtMs"] == refreshed_at and scenario.request("dashboard/trace") == traffic,
+          "Quiet reconnect must retain the refresh time without a provider read")
+    print("PASS dashboard-footer: signed refresh, stale rows and time, successful retry, local filter and quiet replay")
 
 
 def capture_settings(scenario, name):
@@ -499,7 +552,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--artifacts", type=Path, required=True, help="A new scenario output directory")
-    parser.add_argument("--mode", choices=("restore", "github-cli", "repository-search", "repository-by-name", "large-reads"), default="restore")
+    parser.add_argument("--mode", choices=("restore", "dashboard-footer", "github-cli", "repository-search",
+                                           "repository-by-name", "large-reads"), default="restore")
     parser.add_argument("--direct", action="store_true", help="Launch the verified bundle executable directly")
     parser.add_argument("--dark", action="store_true", help="Capture in dark mode")
     parser.add_argument("--inspect-unsigned", action="store_true", help="Inspect metadata and HTTP only")
@@ -538,7 +592,7 @@ def main():
                 return
             scenario = Scenario(path, bundle, server, direct=args.direct)
             try:
-                journeys = {"repository-search": repository_search, "repository-by-name": repository_by_name,
+                journeys = {"dashboard-footer": dashboard_footer, "repository-search": repository_search, "repository-by-name": repository_by_name,
                             "large-reads": large_reads}
                 if args.mode in journeys:
                     journeys[args.mode](scenario, args.dark)

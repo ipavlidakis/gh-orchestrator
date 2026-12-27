@@ -8,6 +8,7 @@ actor BackendXPCSubscriptionClient {
         let snapshot: BackendXPCSnapshot?
         let notifications: [BackendXPCNotification]
         let changed: Bool
+        let dashboardRefreshedAt: Date?
     }
 
     private let client: BackendXPCClient
@@ -30,11 +31,18 @@ actor BackendXPCSubscriptionClient {
     var checkpoint: BackendXPCCursor? { replay.cursor }
 
     func synchronizeState(wait: Bool, on peer: BackendXPCPeer) async throws -> State {
-        let (outcome, checkpoint, snapshot) = try await synchronize(wait: wait, on: peer)
+        let (outcome, checkpoint, candidate) = try await synchronize(wait: wait, on: peer)
         switch outcome {
-        case .kept: return State(checkpoint: checkpoint, snapshot: snapshot, notifications: [], changed: false)
+        case .kept:
+            return State(
+                checkpoint: checkpoint, snapshot: candidate.snapshot, notifications: [], changed: false,
+                dashboardRefreshedAt: candidate.dashboardRefreshedAt
+            )
         case .changed(let notifications):
-            return State(checkpoint: checkpoint, snapshot: snapshot, notifications: notifications, changed: true)
+            return State(
+                checkpoint: checkpoint, snapshot: candidate.snapshot, notifications: notifications, changed: true,
+                dashboardRefreshedAt: candidate.dashboardRefreshedAt
+            )
         case .resyncRequired: throw BackendXPCFailure.invalidMessage
         }
     }
@@ -45,7 +53,7 @@ actor BackendXPCSubscriptionClient {
 
     private func synchronize(
         wait: Bool, on pinnedPeer: BackendXPCPeer?
-    ) async throws -> (BackendXPCReplay.Applied, BackendXPCCursor, BackendXPCSnapshot?) {
+    ) async throws -> (BackendXPCReplay.Applied, BackendXPCCursor, BackendXPCReplay) {
         guard !closed else { throw BackendXPCFailure.cancelled }
         guard !busy else { throw BackendXPCFailure.alreadySubmitted }
         busy = true
@@ -94,7 +102,7 @@ actor BackendXPCSubscriptionClient {
             BackendNativeProbeEvents.dashboardResubscribed(feed: ObjectIdentifier(self), peer: peer, checkpoint: cursor)
         }
 #endif
-        return (outcome, cursor, candidate.snapshot)
+        return (outcome, cursor, candidate)
     }
 
     private func next(_ id: UUID, after: BackendXPCCursor?, wait: Bool, peer: BackendXPCPeer) async throws -> BackendXPCDelivery {

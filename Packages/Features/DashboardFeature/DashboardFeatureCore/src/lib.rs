@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 
 pub struct DashboardState {
     rows: Option<Vec<DashboardRow>>,
+    refreshed_at_ms: Option<i64>,
     status: DashboardStatus,
     before_loading: DashboardStatus,
 }
@@ -17,6 +18,7 @@ impl Default for DashboardState {
     fn default() -> Self {
         Self {
             rows: None,
+            refreshed_at_ms: None,
             status: DashboardStatus::Idle,
             before_loading: DashboardStatus::Idle,
         }
@@ -32,8 +34,13 @@ impl DashboardState {
         self.rows.is_some()
     }
 
+    pub fn refreshed_at_ms(&self) -> Option<i64> {
+        self.refreshed_at_ms
+    }
+
     pub fn clear(&mut self) {
         self.rows = None;
+        self.refreshed_at_ms = None;
         self.status = DashboardStatus::Idle;
     }
 
@@ -46,8 +53,9 @@ impl DashboardState {
         self.rows.as_ref().map(Vec::len)
     }
 
-    pub fn set_rows(&mut self, rows: Vec<DashboardRow>) {
+    pub fn set_rows(&mut self, rows: Vec<DashboardRow>, refreshed_at_ms: Option<i64>) {
         self.rows = Some(rows);
+        self.refreshed_at_ms = refreshed_at_ms;
     }
 
     pub fn retire_references(&mut self) {
@@ -71,9 +79,9 @@ impl DashboardState {
         }
     }
 
-    pub fn seed_last_good(&mut self, rows: Vec<DashboardRow>) {
-        if self.rows.is_none() && !rows.is_empty() {
-            self.rows = Some(rows);
+    pub fn seed_last_good(&mut self, rows: Vec<DashboardRow>, refreshed_at_ms: Option<i64>) {
+        if self.rows.is_none() && (!rows.is_empty() || refreshed_at_ms.is_some()) {
+            self.set_rows(rows, refreshed_at_ms);
         }
     }
 

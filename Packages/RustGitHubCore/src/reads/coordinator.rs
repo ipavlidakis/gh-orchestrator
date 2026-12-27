@@ -109,6 +109,10 @@ impl<C: Clock, T: Transport> ReadCoordinator<C, T> {
         }
     }
 
+    pub(crate) fn now(&self) -> Duration {
+        self.clock.now()
+    }
+
     /// Returns the active scope. Authentication requires a live installation.
     pub fn scope(&self, partition: Partition) -> Option<ReadScope> {
         let (generation, lease) = match partition {
