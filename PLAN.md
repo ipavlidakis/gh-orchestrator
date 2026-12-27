@@ -9,11 +9,11 @@
 ## Product Summary
 - Build a Tuist-managed macOS app named `GHOrchestrator`.
 - Use Swift and Rust with Tuist, SwiftPM, Cargo, Apple frameworks and direct GitHub HTTP APIs. The installed `gh` CLI supplies the credential and nothing else.
-- Ship a menu-bar-first app with a status-item dashboard and a dedicated Settings window. The [Rust frontend milestone](PLAN-rust-frontend.md) defines the next stable release.
+- Ship a menu-bar-first app with a status-item dashboard and a dedicated Settings window. The [Rust frontend milestone](PLAN-rust-frontend.md) records the shipping frontend and runtime cutover.
 - Authenticate as the github.com account that the user's installed `gh` CLI is signed in to.
 - Discover the logged-in user's authored PRs and requested reviews globally. Discover repositories in Settings for notification configuration. The Swift reference also uses the catalogue for Actions Insights.
 - Group PRs by repository, sort repository sections by their most recent PR update, and sort PRs within each repository by the saved title or creation-date preference.
-- Show PR review state, checks state and unresolved review-thread information. The Swift reference provides expandable Actions jobs and steps. The next stable release keeps failed-check summaries and links deeper Actions to GitHub.
+- Show PR review state, checks state and unresolved review-thread information. The Rust dashboard shows failed-job summaries and links to the relevant GitHub Actions pages.
 - Keep dashboard polling on the configured interval whether the menu window is hidden or visible; opening or closing the menu must not force an immediate refresh.
 
 ## Fixed Decisions
@@ -28,23 +28,22 @@
 - Dependency scope is defined in [AGENTS.md](AGENTS.md#purpose). Preserve the locally bundled @pierre/diffs exception and keep the Rust frontend toolkit within the approved [Rune-first qualification](PLAN-rust-frontend.md#toolkit-proof-and-dependency-exception).
 
 ## Architecture Outline
-- Current app target: SwiftUI with AppKit status-item presentation and a dedicated Settings scene.
-- The app owns UI state, settings binding, lifecycle signals, browser launch, native notifications, and installation. The in-process Swift backend owns the authenticated dashboard and notification schedules and uses one `GitHubClient` with Keychain persistence and request metrics. [Backend ownership](PLAN-backend.md#compatibility-and-ownership)
-- `GitHubCore` owns GitHub requests and exposes typed operations. `GHOrchestratorCore` supplies Keychain, app models, aggregation, and notification rules. [Package boundary](PLAN-github-integration.md#package-boundary)
-- The 0.7.0 release defaults to the signed Rust XPC backend. Swift remains selectable at restart. The app retains the independent anonymous updater. [Rust backend decisions](PLAN-rust-backend.md#decision-log)
-- Next stable target: one Rust frontend and signed Rust GitHub runtime with thin macOS adapters, the independent Rust anonymous updater, and signed 0.7.0 reinstall recovery. Ship macOS 15+ on Apple Silicon and Intel. [Cutover boundary](PLAN-rust-frontend.md#runtime-and-platform-boundary)
+
+- The shipping application is a thin macOS host over the [layered Rust frontend](ARCHITECTURE.md#frontend-layers). GPUI owns the dashboard, Settings and PR windows with native macOS adapters.
+- The [signed Rust GitHub runtime](ARCHITECTURE.md#signed-github-runtime) owns authenticated operations through the typed XPC v2 boundary. GitHub CLI supplies the private credential and a separate anonymous request path handles public updates.
+- The 0.7.0 release and its Swift fallback graphs remain recorded in the [Rust backend plan](PLAN-rust-backend.md#decision-log). Use [BUILDING.md](BUILDING.md) to select the production or reference verification lane.
 
 ## Active Feature Plans
 - Target-branch conflict badges in the dashboard and conflict details in the viewer's Merge status sidebar are tracked in `PLAN-pr-viewer.md` (PV11); conflict-free status is required for the dashboard's ready count.
-- [PLAN-pr-viewer.md](/Users/ipavlidakis/workspace/gh-orchestrator/PLAN-pr-viewer.md): native in-app PR summary and conversation viewer, including the current Settings surface/chrome polish increment.
-- [PLAN-menu-bar.md](/Users/ipavlidakis/workspace/gh-orchestrator/PLAN-menu-bar.md): settings-window app menu commands and top-level menu pruning.
-- [PLAN-notifications.md](/Users/ipavlidakis/workspace/gh-orchestrator/PLAN-notifications.md): per-repository local notification triggers for PR and workflow events.
-- [PLAN-actions-insights.md](/Users/ipavlidakis/workspace/gh-orchestrator/PLAN-actions-insights.md): Settings dashboard for GitHub Actions workflow success and duration trends.
+- [PLAN-pr-viewer.md](PLAN-pr-viewer.md): native in-app PR summary and conversation viewer, including the current Settings surface/chrome polish increment.
+- [PLAN-menu-bar.md](PLAN-menu-bar.md): settings-window app menu commands and top-level menu pruning.
+- [PLAN-notifications.md](PLAN-notifications.md): per-repository local notification triggers for PR and workflow events.
+- [PLAN-actions-insights.md](PLAN-actions-insights.md): Settings dashboard for GitHub Actions workflow success and duration trends.
 - [PLAN-github-integration.md](PLAN-github-integration.md): GitHubCore app adoption and follow-on work for refresh, PRs, Actions, notifications, diffs, and releases.
 - [PLAN-backend.md](PLAN-backend.md): milestone 2 Swift backend extraction, signed XPC cutover, and opt-in Rust dashboard trial.
 - [PLAN-rust-backend.md](PLAN-rust-backend.md): full Rust backend parity, signed acceptance, and restart rollback.
 - [PLAN-rust-frontend.md](PLAN-rust-frontend.md): milestone 3 work orders, toolkit proof, Swift frontend and backend retirement, and exact signed qualification through public verification.
-- [PLAN-gpui-redesign.md](PLAN-gpui-redesign.md): milestone 4 package structure for the Rust frontend and the native-pattern redesign of each surface.
+- [PLAN-gpui-redesign.md](PLAN-gpui-redesign.md): milestone 4 Rust package structure, native-pattern redesign and [shipping documentation follow-up](PLAN-gpui-redesign.md#shipping-documentation-follow-up).
 - Add future independent feature tracks as `PLAN-<feature>.md` files and list them here.
 
 ## Task Board

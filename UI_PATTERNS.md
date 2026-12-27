@@ -7,7 +7,7 @@ Use this map to find the control, its action owner and a shipping screen before 
 | Interaction | Component and behavior | Reference |
 | --- | --- | --- |
 | Activate a command | [`button` and `toolbar_icon_button`][buttons] provide a named action, visible focus, click, Space and Return. Native glass is decorative and forwards no separate action. | [Components][gallery] |
-| Open a menu | [`pop_up_button`][buttons] exposes the selection and expanded state. [`NativeMenu`][menu] anchors the AppKit menu on its control and returns a single selection. | [Dashboard menus][dashboard-menu] |
+| Open a menu | [`pop_up_button` and `toolbar_pop_up_button`][buttons] expose the selection and expanded state. [`NativeMenu`][menu] anchors the AppKit menu on its control and returns a single selection. | [Dashboard menus][dashboard-menu] |
 | Change a preference | [`checkbox`, `toggle_switch`, `segmented_control`][selection] and [`stepper_arrows`][stepper] present current value and availability. Group related controls with [`form_group` and `form_row`][form]. | [Settings General][general] |
 | Type and search | [`TextFieldPort`][ports] hosts a native field for editing, focus and commands. The feature owns the query and results. | [Notifications][notifications], [Files changed][files] |
 | Traverse or select rows | [`ListSelection`][list] owns the selected row and reveals it when navigation changes. [`root` and `focus_first`][focus] establish Tab traversal and the initial stop. | [Components][gallery], [Notifications][notifications] |
@@ -20,7 +20,7 @@ Use this map to find the control, its action owner and a shipping screen before 
 | Open or dismiss the menu-bar panel | [`Dashboard` and `DashboardHost`][dashboard-host] route the status item, focus and dismissal. The panel conforms to its content and the active display. | [Dashboard][dashboard] |
 | Change dashboard category, filter, sort or open Settings | [Dashboard menu builder][dashboard-menus] models the category, repository, Sort and More choices. Filter and Sort apply locally. Category changes select a different feed. | [Dashboard menus][dashboard-menu] |
 | Expand a repository, check result or unresolved discussion | [Dashboard list][dashboard-view] and [`pull_request`][dashboard-pr] keep repository and check disclosures independent. The discussion action opens the exact thread when available. | [Dashboard expanded][dashboard-expanded] |
-| Read partial or stale status and retry | [Dashboard listing][dashboard-view] preserves accessible rows and exposes Retry for a failed refresh. [`auth_panel`][account-ui] provides the account recovery action when needed. | [Dashboard][dashboard], [GitHub Settings][github] |
+| Read partial or stale status and retry | [Dashboard toolbar][dashboard-toolbar] exposes the partial-access explanation on hover and keyboard activation. The [listing][dashboard-view] preserves accessible rows and exposes Retry for a failed refresh. [`auth_panel`][account-ui] provides the account recovery action when needed. | [Dashboard][dashboard], [GitHub Settings][github] |
 | Choose a Settings pane | [Settings `layout` and `page`][settings-ui] arrange chrome, sidebar and pane. The [AppKit source list][settings-sidebar] owns native sidebar interaction. | [Settings General][general] |
 | Reconnect to GitHub CLI | [`auth_panel`][account-ui] displays the login or the reason sign-in failed and its remediation. The host handles reconnect and account changes. | [GitHub Settings][github] |
 | Manage repository alerts | [`NotificationPane` and `NotificationFocus`][notifications-ui] pair repository search and selection with workflow, job and event options. | [Notifications][notifications] |
@@ -42,6 +42,7 @@ Use this map to find the control, its action owner and a shipping screen before 
 [settings-sidebar]: Packages/SharedUI/DesignSystemUI-macOS/src/settings_sidebar.rs
 [dashboard-host]: Packages/PlatformComposition/PlatformCompositionUI/src/dashboard.rs
 [dashboard-view]: Packages/Features/DashboardFeature/DashboardFeatureUI/src/lib.rs
+[dashboard-toolbar]: Packages/Features/DashboardFeature/DashboardFeatureUI/src/toolbar.rs
 [dashboard-pr]: Packages/Features/DashboardFeature/DashboardFeatureUI/src/pull_request.rs
 [dashboard-menus]: Packages/Features/DashboardFeature/DashboardFeatureUI/src/menus.rs
 [account-ui]: Packages/Features/AccountFeature/AccountFeatureUI/src/lib.rs

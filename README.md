@@ -124,9 +124,10 @@ WebKit, browser launch, and notifications.
 Applications/macOS/GHOrchestrator/  macOS entry point and Rust frontend adapter
 Packages/PlatformComposition/      Rust app composition and GPUI shell
 Packages/Features/                 Rust feature state and UI
-Packages/Cores/Backend-macOS/       Rust GitHub runtime
+Packages/Cores/Backend-macOS/       Rust frontend adapter for the typed backend bridge
+Packages/RustGitHubCore/            Rust GitHub operations and response policy
 App/                               Swift platform adapters and reference app code
-XPC/                               Bundled service and typed bridge
+XPC/                               Bundled service and Rust runtime bridge
 docs/                              Product website
 Casks/                             Homebrew cask
 ```
@@ -140,6 +141,8 @@ first launch and the separate production and Swift reference verification lanes.
 
 ## Additional Docs
 
+- [Architecture and package rules](ARCHITECTURE.md)
+- [Design guide](DESIGN.md) and [UI patterns](UI_PATTERNS.md)
 - [GitHubCore Swift package](Packages/GitHubCore/README.md)
 - Source builds: [BUILDING.md](BUILDING.md)
 - Release workflow: [RELEASING.md](RELEASING.md)

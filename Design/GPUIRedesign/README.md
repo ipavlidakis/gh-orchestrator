@@ -1,6 +1,6 @@
 # GPUI app reference gallery
 
-These images come from the Rust app’s `render-fixture` build on macOS 27.2.1 using synthetic repositories, pull requests, account and diagnostics. The source is main at `238538c` with the 0.9.10 version label. The native Dashboard, Settings, menu and Viewer images are running-window PNGs. The component samples use the GPUI control gallery.
+These images come from the Rust app’s `render-fixture` build on macOS 27.2.1 using synthetic repositories, pull requests, account and diagnostics. The source is main at `049315a` with the 0.9.11 version label. The native Dashboard, Settings, menu and Viewer images are running-window PNGs. The component samples use the GPUI control gallery.
 
 | Surface | Light | Dark |
 | --- | --- | --- |

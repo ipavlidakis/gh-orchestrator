@@ -7,50 +7,21 @@
 
 ## Architecture Boundaries
 
-### Current Swift frontend and 0.7.0 runtime
+### Shipping Rust application
 
-- App target:
-  - SwiftUI scenes, views, and observable UI state.
-  - Settings UX and launch-time wiring.
-  - Menu-bar presentation and user interaction.
-  - Browser launch and release installation.
-  - In the legacy reference graph only: the OAuth device flow, its Keychain session, and launch-time backend selection.
-- `App/Sources/Backend`:
-  - In-process backend composition and the typed app-facing XPC adapters.
-  - The `gh auth token` reader, the in-memory credential store, private session provisioning, and the removal of the OAuth session that earlier versions saved. GitHub CLI is the only credential source. See the [credential boundary](PLAN-rust-frontend.md#github-cli-sign-in).
-  - In-process dashboard refresh and repository notification scheduling for the launch-time rollback.
-- `XPC/Service`:
-  - Signing-gated bundled listener, typed GitHub feature dispatch, and the authenticated GitHub client.
-  - Service-mode dashboard refresh, repository notification scheduling and baselines, scoped revisions, and diagnostics.
-- `Packages/GitHubCore`:
-  - OAuth device-code request and token polling helpers for the legacy reference graph.
-  - GitHub GraphQL and REST transport, typed operations, domain models, fixtures, and tests.
-- `Packages/GHOrchestratorCore`:
-  - App models, aggregation, Keychain storage, and notification rules.
-- Cross-boundary rules:
-  - Do not read credentials or make GitHub HTTP calls directly from SwiftUI views.
-  - Prefer value types, `Codable`, and explicit mappers over ad hoc dictionaries.
-  - Keep failures visible and actionable, especially for a missing, signed-out or outdated GitHub CLI, unauthenticated sessions, and API or auth failures.
+- [ARCHITECTURE.md](ARCHITECTURE.md) defines the active five-layer workspace and the signed runtime boundary.
+- The Application in `Applications/macOS/GHOrchestrator` is a thin Swift entry and Rust static library adapter. `PlatformCompositionCore` owns the root reducer and effects. `PlatformCompositionUI` owns the GPUI shell, windows and keybindings.
+- Put feature state and policy in `FeatureCore`, GPUI views in `FeatureUI`, and native integrations in the owning `-macOS` adapter. Use the existing ports for menus, fields, credentials and platform services.
+- The bundled, signed Rust runtime uses the typed XPC v2 boundary. `XPC/RustBackendBridge` owns runtime dispatch, scheduling and replay. `Packages/RustGitHubCore` owns typed GitHub requests and response mapping. Inject credentials, transport, endpoints and time when testing.
+- GitHub CLI is the only credential source. Keep access tokens inside the private session in memory. Keep the public updater policy and its anonymous request context independent of the authenticated runtime.
+- Swift and Objective-C adapters provide signing checks, XPC, private session provisioning, bounded HTTP, codecs and host services such as AppKit, WebKit, notifications and installation. Read `Project.swift` for current source membership.
 
-0.7.0 defaults to signed Rust XPC with selectable Swift in-process and Swift XPC routes at restart. Ordinary source builds default to in-process Swift. One selected runtime owns authenticated requests per launch. Public release reads use an independent anonymous partition. Keep `GitHubCore` independent of app targets, platform services, and sibling packages. Supply credentials, endpoints, transport, and time through its interface. See [the GitHub integration plan](PLAN-github-integration.md) and [the Rust backend release decision](PLAN-rust-backend.md#ship-rust-as-the-default-in-070).
+### Swift reference graph
 
-### Next stable release
-
-- Ship one Rust frontend and one signed Rust GitHub runtime on macOS 15+ for Apple Silicon and Intel. Rust owns UI composition, state, flows, settings policy and GitHub feature policy. The portable state and typed effects define the [Windows/Linux path](PLAN-rust-frontend.md#windows-and-linux-path).
-- `Packages/PlatformComposition/PlatformCompositionCore` owns the root reducer and effects. `PlatformCompositionUI` in the same layer owns the GPUI shell, windows and keybindings. `Applications/macOS/GHOrchestrator` contains the Swift entry point and the Rust static-library adapter wiring.
-- Require the production Rust capability through the typed signed v2 boundary. Retire both Swift authenticated runtimes, their selector paths and proof entry points from the shipping graph. The candidate ignores old selectors and preserves the saved override for signed 0.7.0 reinstall.
-- Thin Swift/ObjC adapters may provide signing and XPC, private Keychain/session provisioning, bounded HTTP and C ABI transport, codecs, diagnostics transport, and macOS services such as windowing, WebKit hosting, browser launch, login registration, notifications and installation primitives. Keep credentials inside the trusted boundary, and keep public updater policy and its anonymous request context independent of the authenticated runtime. See [runtime and platform boundary](PLAN-rust-frontend.md#runtime-and-platform-boundary).
-
-## GitHubCore style
-
-- Expose GitHub operations directly on `GitHubClient`. Keep implementation services and caches inside the package.
-- Use DocC comments on public types and operations. Explain caller obligations, returned values, and meaningful errors.
-- Group source files by feature. Give each top-level definition a file named for the type or extension. Keep implementation details within their owning type when practical.
-- Give each component one responsibility. Compose small concrete types before adding subclassing or another protocol.
-- Prefer instance methods to static and free functions. Keep static Swift requirements and immutable constants where appropriate.
+The earlier SwiftUI app and Swift authenticated runtimes are selected explicitly for reference and parity work. `Packages/GitHubCore` and `Packages/GHOrchestratorCore` support those lanes. Keep GitHubCore standalone and use DocC on its public operations. Shared Swift platform services in the production graph follow the active [runtime boundary](PLAN-rust-frontend.md#runtime-and-platform-boundary).
 
 ## UI Design
-- `DESIGN.md` is the implementation contract for UI: tokens, shared components, popover and Settings layout, icon generation, and how to verify visuals. Read it before adding or changing any view, and keep it aligned with the design canvas and the code.
+- `DESIGN.md` is the implementation contract for UI: tokens, shared components, popover and Settings layout, icon generation, and how to verify visuals. Read it before adding or changing any view, and keep it aligned with the design canvas and the code. [UI_PATTERNS.md](UI_PATTERNS.md) maps controls to implementation and captured screens.
 - For each UI PR, link necessary redacted, task-owned PNGs in AgentArtifacts for the lead, with the candidate SHA and fixture details. Match fixture, appearance and window size before and after where applicable. Report keyboard and VoiceOver results separately. See [UI verification](DESIGN.md#verifying-ui-changes).
 
 ## Project skills
@@ -72,10 +43,8 @@
 
 ## Validation Expectations
 - Follow the task-specific verification called out in the touched plan file.
-- Baseline checks for this repo are:
-  - `tuist generate`
-  - `./script/build_and_run.sh --verify` once the app target exists
-  - the relevant `swift test` / Xcode test commands for the touched package or target
+- Use the [macOS checks](skills/test/references/macos-checks.md) for locked Rust tests, formatting, Clippy, the architecture check and the relevant native build or signed fixture. Generate the workspace after manifest or source membership changes. Use SwiftPM or Xcode tests for touched Swift adapters and the reference graph.
+- Use the ownership-safe build and launch lane for the app. Reuse checkout-specific DerivedData and SwiftPM folders by toolchain and platform, and use a unique result bundle for each Xcode run.
 - Treat verification as part of the task, not an optional cleanup step.
 
 ## Repo Rules

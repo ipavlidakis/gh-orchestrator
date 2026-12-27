@@ -17,12 +17,12 @@
 | 2 | Text and search fields | Native field in a GPUI native view | Keep the current custom hosts | GPUI has no text field. Its native view gives focus and keyboard for free. |
 | 3 | Accent colour | Keep the brand indigo `#3B2F88` | Follow the system accent colour | GPUI cannot read the system accent. The brand colour needs no adapter. |
 | 4 | Group titles in Settings | Sentence case | Uppercase labels | System Settings uses sentence case. |
-| 5 | Cargo workspace | One frontend workspace at the repository root | Keep `App/RustFrontend` as the root | The layer folders need one common root. |
+| 5 | Cargo workspace | One frontend workspace at the repository root | Keep the former frontend directory as the root | The layer folders need one common root. |
 
 - 2026-12-17: The owner decided that dashboard job rows do not show failure text. Each row has one line: status, name and duration. The text would make the list too long. The failure text stays in the pull request window.
 - 2026-12-17: The owner removed playground crates from the plan. Captures use the existing `render-fixture` build.
 - 2026-12-17: The worker on #209 made the dependency rules exact, so that a script can check them. A crate can depend on its own layer. The Application crate counts as a `-macOS` crate. A `-macOS` crate can depend on another `-macOS` crate. The file limit is 500 lines with a list of exceptions. Rule 7 stays a review rule.
-- 2026-12-17: The two crates in `App/RustFrontend` are legacy crates in the check script until they move. A layer crate does not depend on a legacy crate.
+- 2026-12-17: The check script initially treated the two former frontend crates as legacy members until they moved. A layer crate does not depend on a legacy crate.
 - 2026-12-17: The owner excluded VoiceOver checks from this milestone. Controls still get accessibility roles and labels, because GPUI supplies them at low cost.
 - 2026-12-26: The viewer keeps the native toolbar capsule. Its symbols and complete interaction outlines share one AppKit content layer, driven by the existing GPUI controls.
 - 2026-12-26: File headers use compact circular actions with the toolbar symbol styling. The header toggles disclosure, Viewed uses the confirmed GitHub state, and Comment opens a standalone file review comment composer.
@@ -31,7 +31,7 @@
 - 2026-12-27: Pending review comments stay local drafts that one `submitReview` sends. The window does not read or change a review that is already pending on GitHub.
 - 2026-12-28: The owner asked to move partial-access warnings into a dashboard toolbar icon. Show the explanation on hover and by keyboard activation. Keep the stale-results warning and Retry in the list for a failed refresh. Place the warning at the leading edge of the trailing controls. Match the category picker to the 28 pt app mark and give it the same native glass treatment as the trailing controls, with a solid fallback.
 
-## The problem today
+## Starting point before the redesign
 
 1. **One large crate.** `gh_macos_frontend` holds views, wire code, state, native calls and fixtures. Four files have more than 700 lines.
 2. **Views call the backend and AppKit directly.** A view cannot run in a test or on a second platform.
@@ -65,13 +65,13 @@ Features: Dashboard, Checks, Account, Settings, Notifications, PullRequest, Upda
 
 Folder names follow vesputio-fullstack. Crate names use snake case, for example `dashboard_feature_core`.
 
-### Where today's code goes
+### How the original frontend code moved
 
 | Today | Target |
 | --- | --- |
-| `App/RustFrontend/src/dashboard.rs`, `checks.rs` | `Cores/Models` |
-| `App/RustFrontend/src/settings/*` | `Cores/Settings` |
-| `App/RustFrontend/src/viewer.rs` | `Cores/Presentation` |
+| Former frontend dashboard and checks code | `Cores/Models` |
+| Former frontend settings code | `Cores/Settings` |
+| Former frontend viewer presentation code | `Cores/Presentation` |
 | `macos/src/wire.rs`, `viewer/wire.rs` | `Cores/Backend` |
 | `macos/src/backend.rs` | `Cores/Backend-macOS` |
 | `macos/src/platform.rs`, `storage.rs`, `Mac/FrontendPlatform.*` | `Cores/Platform` and `Cores/Platform-macOS` |
@@ -298,7 +298,7 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - verification: Rust 1.100.0 on macOS arm64. Locked workspace tests pass with default and all features (55 and 56 passed respectively, one ignored in each). Formatting, strict Clippy for both feature sets, and the dependency check pass. All 626 external lock records match the base. Direct manifest evaluation confirms the Swift entry glob is the sole change to production, render and signed-loopback wiring. The native static library exports `gh_macos_frontend_run`. Ten synthetic Dashboard, Settings and PR Checks frames match the exact base byte for byte in light and dark. Isolated fixture logs confirm Settings visibility, preference persistence, the scoped PR Checks read and the exact browser and Actions targets.
 - portability follow-up: `d4b8cec56d6453a45c3c88442a8c516f1d7af472` limits the macOS adapter exception to PlatformCompositionUI. The architecture self-test rejects a PlatformCompositionCore dependency on the Dashboard macOS adapter and accepts the intended portable Core dependencies. The locked workspace check reports 28 crates and zero violations.
 - open verification: full Tuist generation and build-and-run are blocked by the Storage-only resolver and nested SwiftPM sandbox constraints. The stock signed Dashboard, Settings and PR fixture journeys remain open. The background synthetic harness exercises native Settings routing with a fixture event. Foreground keyboard traversal and focus return remain unverified. Live VoiceOver is deferred.
-- reconciliation: apply parallel Dashboard, Settings and PR redesign edits targeting `App/RustFrontend/macos/src` to their moved files under `PlatformCompositionUI/src` or to the owning feature UI. Reconcile concurrent edits in `Project.swift` and the feature host interfaces with the new composition wiring.
+- reconciliation: apply parallel Dashboard, Settings and PR redesign edits targeting the former macOS frontend crate to their moved files under `PlatformCompositionUI/src` or to the owning feature UI. Reconcile concurrent edits in `Project.swift` and the feature host interfaces with the new composition wiring.
 
 ### #217 Tokens, unified title bar and sidebar material
 
@@ -610,13 +610,15 @@ Each design issue proves the look:
 
 - owner: `ipavlidakis-bot`
 - status: `done`
-- verification: Captured 12 matched light and dark pairs from the arm64 Rust render fixture at main `238538c` on macOS 27.2.1. Dashboard, native menus, Settings, PR windows and the GPUI control gallery use synthetic records. Replaced the UI images in the reference gallery and linked them from the README. The package diagram stays with the design history.
+- verification: Captured 12 matched light and dark pairs from the arm64 Rust render fixture at main `049315a` on macOS 27.2.1. Dashboard, native menus, Settings, PR windows and the GPUI control gallery use synthetic records. Replaced the UI images in the reference gallery and linked them from the README. The package diagram stays with the design history.
 
 ### #318 Collaboration and verification guidance
 
 - owner: `ipavlidakis-bot`
-- status: `in_progress`
+- status: `done`
+- verification: Updated the repo contract, current plan pointers and project skills for the active Rust layer paths and verification commands. No Markdown references remain to the removed frontend directory.
 
 ### #319 Milestone verification
 
-- status: `pending`
+- owner: `ipavlidakis-bot`
+- status: `in_progress`

@@ -48,14 +48,14 @@ The [package architecture](ARCHITECTURE.md) locates the active Rust view, state 
 
 The status item anchors the 440 pt [dashboard](Packages/Features/DashboardFeature/DashboardFeatureUI/src). The AppKit host positions it in logical points on the active display. Fit height to content up to 620 pt. Use a single virtualized list for repository and pull-request rows, with address-keyed expansions. Escape and outside click dismiss the panel. Keep refresh on its own schedule so visibility changes leave the feed alone.
 
-- The header leads with the square app mark and category picker with selected-category count. Repository filter, Sort and More share the trailing icon group. A focused repository tints Filter and adds a clear action below the header. Repository filtering and sorting operate on local results.
+- The header leads with the 28 pt square app mark and its 28 pt category picker with the selected-category count. The picker has its own native glass bezel where supported and a solid fallback. Repository filter, Sort and More share the trailing icon group. A focused repository tints Filter and adds a clear action below the header. Repository filtering and sorting operate on local results.
 - Each repository section shows its count and expands independently. PR rows show review, merge and checks text alongside the status symbols. Checks expand in place and use the [shared checks presentation](Packages/Features/ChecksFeature/ChecksFeatureUI). Deep links use the exact available check, job or run destination.
-- A successful partial listing updates the accessible rows and reports the limitation. A failed refresh retains same-category rows and gives an actionable stale message with Retry. Selecting a different category clears results from the previous scope.
-- The footer summarizes open, failing and ready pull requests for the visible selection and displays GraphQL quota when known.
+- A successful partial listing updates the accessible rows. Its warning leads the trailing toolbar group and shows the full explanation on hover or keyboard activation. A failed refresh retains same-category rows and gives an actionable stale message with Retry. Selecting a different category clears results from the previous scope.
+- The footer shows the last successful refresh time and summarizes open, failing and ready pull requests for the visible selection. It displays GraphQL quota when known.
 
 ### Reusable popover components
 
-Use `mark`, `pop_up_button`, `toolbar_icon_button`, `status_chip` and `disclosure` from [DesignSystemUI](Packages/SharedUI/DesignSystemUI). Use [NativeMenu](Packages/SharedUI/DesignSystemUI-macOS/NativeMenu.swift) through the menu port. Preserve focus when the menu returns.
+Use `mark`, `toolbar_pop_up_button`, `toolbar_icon_button`, `status_chip` and `disclosure` from [DesignSystemUI](Packages/SharedUI/DesignSystemUI). Use [NativeMenu](Packages/SharedUI/DesignSystemUI-macOS/NativeMenu.swift) through the menu port. Preserve focus when the menu returns.
 
 ## Menu bar glyph
 
