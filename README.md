@@ -78,39 +78,35 @@ Uninstalling preserves your settings and GitHub session in Keychain.
 
 ## Screenshots
 
-Screenshots from the previous SwiftUI app use fictional pull requests and repositories.
+The Rust app captures use fictional pull requests and repositories. The [reference gallery](Design/GPUIRedesign/README.md) includes light and dark screenshots for each surface.
 
 ### Conversation
 
-![Native pull request conversation with description, reviews, checks and merge status](docs/screenshots/pr-viewer-conversation.png)
+![Pull request conversation with activity, reviews, threads and check status](Design/GPUIRedesign/viewer-conversation.png)
 
 ### Files changed
 
-![Native file tree and Swift diff with inline comments and GitHub-synchronized viewed state](docs/screenshots/pr-viewer-files.png)
+![File tree and Swift diff with an inline review comment and Viewed controls](Design/GPUIRedesign/viewer-files.png)
 
 <table>
   <tr>
     <td align="center" valign="top">
-      <img src="docs/screenshots/dashboard-overview.png" alt="Dashboard overview" width="360"><br>
-      <strong>Dashboard overview</strong><br>
-      Authored/review-requested categories, repository focus, and grouped pull requests.
+      <img src="Design/GPUIRedesign/dashboard.png" alt="Dashboard overview" width="360"><br>
+      Dashboard overview
     </td>
     <td align="center" valign="top">
-      <img src="docs/screenshots/dashboard-pr-details.png" alt="Expanded pull request details" width="360"><br>
-      <strong>Expanded PR details</strong><br>
-      Actions workflows, jobs, failures, and step counts inline.
+      <img src="Design/GPUIRedesign/dashboard-expanded.png" alt="Dashboard with expanded check details" width="360"><br>
+      Expanded check details
     </td>
   </tr>
   <tr>
     <td align="center" valign="top">
-      <img src="docs/screenshots/dashboard-comments.png" alt="Expanded unresolved review comments" width="360"><br>
-      <strong>Expanded review comments</strong><br>
-      Unresolved thread context without leaving the menu bar.
+      <img src="Design/GPUIRedesign/settings-notifications.png" alt="Notification rules for a selected repository" width="360"><br>
+      Notification settings
     </td>
     <td align="center" valign="top">
-      <img src="docs/screenshots/settings-notifications.png" alt="Notifications settings" width="360"><br>
-      <strong>Notifications settings</strong><br>
-      Repository search and saved notification rules with selected workflow/job filters.
+      <img src="Design/GPUIRedesign/viewer-checks.png" alt="Pull request checks with a status summary" width="360"><br>
+      Pull request checks
     </td>
   </tr>
 </table>

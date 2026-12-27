@@ -609,11 +609,13 @@ Each design issue proves the look:
 ### #317 App captures
 
 - owner: `ipavlidakis-bot`
-- status: `in_progress`
+- status: `done`
+- verification: Captured 12 matched light and dark pairs from the arm64 Rust render fixture at main `238538c` on macOS 27.2.1. Dashboard, native menus, Settings, PR windows and the GPUI control gallery use synthetic records. Replaced the UI images in the reference gallery and linked them from the README. The package diagram stays with the design history.
 
 ### #318 Collaboration and verification guidance
 
-- status: `pending`
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
 
 ### #319 Milestone verification
 
