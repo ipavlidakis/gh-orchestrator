@@ -585,3 +585,32 @@ Each design issue proves the look:
 2. The worker compares each PNG with its mockup and, for a control, with the AppKit capture.
 3. The worker records keyboard results apart from the images.
 4. Evidence follows [DESIGN.md](DESIGN.md#verifying-ui-changes).
+
+## Shipping documentation follow-up
+
+### #314 Rust design contract
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- verification: Checked the semantic palette, dimensions, chrome and surface guidance against the Rust components. Updated the canvas to the milestone reference.
+
+### #315 Interaction patterns
+
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
+
+### #316 Package architecture
+
+- status: `pending`
+
+### #317 App captures
+
+- status: `pending`
+
+### #318 Collaboration and verification guidance
+
+- status: `pending`
+
+### #319 Milestone verification
+
+- status: `pending`
