@@ -77,7 +77,7 @@ swift run GitHubExample https://github.com/OWNER/REPOSITORY/pull/42
 
 Keep one client across calls so Actions can reuse cached jobs for the current credentials. Public release reads work without a token. Use `PRSummary.id` as the GitHub node ID when posting a comment.
 
-For OAuth device sign-in, supply your OAuth configuration to `startDeviceAuthorization` and `pollDeviceAuthorization`. Open the verification URL and present the user code. If a poll returns `.pending`, wait at least `nextInterval` seconds before polling again. On success, store the returned session in your credential source.
+The app's legacy reference graph uses OAuth device sign-in. Supply your OAuth configuration to `startDeviceAuthorization` and `pollDeviceAuthorization`. Open the verification URL and present the user code. If a poll returns `.pending`, wait at least `nextInterval` seconds before polling again. On success, store the returned session in your credential source.
 
 ## Tests
 

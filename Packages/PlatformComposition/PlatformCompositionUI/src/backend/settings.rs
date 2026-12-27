@@ -31,7 +31,6 @@ pub fn notification_catalog(
                 let result = match message {
                     Message::Success(reply) => query.decode(&reply.reply).ok_or_else(malformed),
                     Message::Failure(error) => Err(error),
-                    Message::Prompt(_) => return,
                 };
                 composition.borrow().backend.close(scope);
                 completion(result, cx);

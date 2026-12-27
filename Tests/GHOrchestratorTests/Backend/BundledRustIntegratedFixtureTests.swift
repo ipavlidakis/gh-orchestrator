@@ -11,8 +11,7 @@ struct BundledRustIntegratedFixtureTests {
         let identity = try #require(XPCPeerIdentity())
         let required = BackendXPCCapability.ordinary.union([.rustIntegratedFixture])
         let signedOut = try await BundledRustViewerFilesFixtureTests.Connection.connect(identity, requiring: required)
-        let image = try SyntheticOAuthCredentialImage()
-        let store = ProvisionalOAuthCredentialStore(storage: SyntheticOAuthCredentialStorage(image: image))
+        let store = GitHubCLICredentialStore()
         let broker = try XPCSessionBroker(credentials: AppGitHubCredentials(store: store), dashboardFixtureEndpoint: endpoint)
         let beforeAuthorization = await broker.accountGeneration
         #expect(signedOut.peer.capabilities == required)
@@ -20,32 +19,27 @@ struct BundledRustIntegratedFixtureTests {
             try await signedOut.client.send(.rustFixtureRead(account: beforeAuthorization), on: signedOut.peer)
         }
         await signedOut.client.shutdown()
-        let preAuthentication = BackendXPCClient(requiredCapabilities: [.rustOAuthFixture]) { _, onLoss in
+        let preAuthentication = BackendXPCClient(requiredCapabilities: [.accountCheckFixture]) { _, onLoss in
             BackendXPCMachConnection(
                 connection: NSXPCConnection(serviceName: identity.identifier), requirement: identity.requirement,
                 interface: NSXPCInterface(with: BackendXPCServiceWire.self), onLoss: onLoss
             )
         }
-        var preAuthenticationChannel: BackendXPCMachConnection?
-        try await RustOAuthAuthorization(client: preAuthentication, broker: broker).authorize(
-            at: endpoint, onVerifiedPeer: { preAuthenticationChannel = $0 }
-        ) { code, url in
-            #expect(code == "TEST-OAUTH")
-            #expect(url == endpoint.appending(path: "activate"))
-        }
-        let persisted = try image.legacySession()
-        let saved = try #require(persisted)
-        #expect(saved.username == "signed-rust-fixture")
+        let login = try await GitHubCLIAuthorization(client: preAuthentication, broker: broker).authorize(
+            token: XPCSessionMaterial.rustFixtureToken, port: XPCSessionMaterial.rustFixturePort(endpoint),
+            requiring: .accountCheckFixture
+        )
+        #expect(login == "signed-rust-fixture")
+        let saved = try #require(store.loadSession())
+        #expect(saved.username == login)
         #expect(saved.accessToken == XPCSessionMaterial.rustFixtureToken)
-        #expect(saved.tokenType == "bearer")
         let account = await broker.accountGeneration
         #expect(account != beforeAuthorization)
-        let retired = try #require(preAuthenticationChannel)
         let connection = try await BundledRustViewerFilesFixtureTests.Connection.connect(identity, requiring: required)
         let peer = connection.peer
         let client = connection.client
         let channel = connection.channel
-        #expect(!retired.isCurrent && retired !== channel && signedOut.channel !== channel)
+        #expect(signedOut.channel !== channel)
         let attempt = try await broker.beginConnection()
         let control = XPCVerifiedSessionConnection(
             id: peer.connectionID, verifiedConnection: channel.physicalConnection, isCurrent: { channel.isCurrent }
@@ -86,25 +80,12 @@ struct BundledRustIntegratedFixtureTests {
         }
         let after = try await connection.audit(account)
         #expect(after.attempts == before.attempts && after.swiftEntries == 0)
-        let (oauthBody, _) = try await URLSession.shared.data(from: endpoint.appending(path: "oauth/trace"))
-        #expect(try JSONDecoder().decode([OAuthCall].self, from: oauthBody) == [
-            .init(method: "POST", phase: "device-code", status: 200),
-            .init(method: "POST", phase: "pending", status: 200),
-            .init(method: "POST", phase: "token", status: 200),
-            .init(method: "GET", phase: "account", status: 200),
-        ])
         print("RUST_INTEGRATED_FIXTURE helperPID=\(connection.channel.physicalConnection.processIdentifier) audit=\(after)")
         _ = try await client.send(.retireAccount(account), on: peer)
         await client.shutdown()
         try await broker.signOut()
-        #expect(try image.legacySession() == nil)
+        #expect(try store.loadSession() == nil)
         await broker.shutdown()
-    }
-
-    private struct OAuthCall: Decodable, Equatable {
-        let method: String
-        let phase: String
-        let status: Int
     }
 }
 #endif

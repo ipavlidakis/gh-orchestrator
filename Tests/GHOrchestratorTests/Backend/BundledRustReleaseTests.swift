@@ -31,13 +31,13 @@ struct BundledRustReleaseTests {
             await fixture.shutdown()
         }
 
-        let oauth = makeClient(identity, requiring: .rustGitHubOAuth, offering: [])
-        let oauthPeer = try await oauth.ready()
-        #expect(oauthPeer.capabilities == [.rustGitHubOAuth])
-        await #expect(throws: BackendXPCFailure.invalidMessage) {
-            try await oauth.send(.rustOAuth(.begin(attempt: UUID(), port: 1)), on: oauthPeer)
+        let accountCheck = makeClient(identity, requiring: .accountCheck, offering: [])
+        let checkPeer = try await accountCheck.ready()
+        #expect(checkPeer.capabilities == [.accountCheck])
+        await #expect(throws: BackendXPCFailure.denied) {
+            try await accountCheck.send(.accountCheck(.init(accessToken: "synthetic", port: 1)), on: checkPeer)
         }
-        await oauth.shutdown()
+        await accountCheck.shutdown()
 
         let saved = GitHubSession(accessToken: UUID().uuidString, tokenType: "Bearer", username: "release-test")
         let store = AppGitHubFixtureCredentialStore(session: saved)

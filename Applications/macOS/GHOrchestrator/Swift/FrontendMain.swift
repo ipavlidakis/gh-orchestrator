@@ -1,6 +1,4 @@
 import Foundation
-import GHOrchestratorCore
-import GitHubCoreModels
 
 @main
 enum FrontendMain {
@@ -19,27 +17,14 @@ enum FrontendMain {
 #if FRONTEND_LOOPBACK_FIXTURE
         LoopbackFrontendFixture.run(settings: settings)
 #else
-        settings.path.withCString { gh_macos_frontend_run(0, nil, $0) }
+        settings.path.withCString { gh_macos_frontend_run(0, $0) }
 #endif
 #else
-        let configuration: GitHubCoreModels.OAuthAppConfiguration?
-        switch BundleGitHubOAuthConfigurationProvider().configurationResolution() {
-        case .configured(let supplied):
-            configuration = .init(
-                clientID: supplied.clientID, scopes: supplied.scopes,
-                deviceCodeURL: supplied.deviceCodeURL, accessTokenURL: supplied.accessTokenURL
-            )
-        case .notConfigured:
-            configuration = nil
-        }
-
-        let oauth = LegacyOAuthCredentialStore(KeychainGitHubCredentialStore())
-        let credentials = AppGitHubCredentials(store: GitHubCLICredentialStore(oauth: oauth))
-        let host = RustFrontendBackendHost.forLaunch(credentials: credentials, configuration: configuration)
+        let host = RustFrontendBackendHost.forLaunch(credentials: AppGitHubCredentials(store: GitHubCLICredentialStore()))
         let handle = RustFrontendBackendABI.register(host)
         FrontendNotifications.current = FrontendNotifications(connection: host.connection)
         let settings = URL.applicationSupportDirectory.appending(path: "GHOrchestrator/settings.json")
-        settings.path.withCString { gh_macos_frontend_run(handle, configuration?.clientID, $0) }
+        settings.path.withCString { gh_macos_frontend_run(handle, $0) }
 #endif
     }
 }

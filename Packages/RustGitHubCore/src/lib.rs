@@ -5,7 +5,6 @@ pub mod dashboard;
 pub mod dashboard_details;
 pub mod json;
 pub mod notifications;
-pub mod oauth;
 pub mod reads;
 pub mod scheduling;
 pub mod settings_catalog;

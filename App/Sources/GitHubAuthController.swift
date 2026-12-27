@@ -1,6 +1,8 @@
 import AppKit
 import GHOrchestratorCore
-import struct GHOrchestratorCore.OAuthAppConfiguration
+#if !RUST_ONLY_BACKEND
+import struct GitHubCore.OAuthAppConfiguration
+#endif
 
 @MainActor
 protocol GitHubAuthControlling: AnyObject {
@@ -53,36 +55,20 @@ final class GitHubAuthController: GitHubAuthControlling {
     }
 }
 
-#endif
-
-protocol GitHubOAuthConfigurationProviding: Sendable {
-    func configurationResolution() -> OAuthAppConfiguration.Resolution
-}
-
-struct BundleGitHubOAuthConfigurationProvider: GitHubOAuthConfigurationProviding {
-    static let clientIDInfoKey = "GitHubOAuthClientID"
-    static let clientIDEnvironmentKey = "GH_ORCHESTRATOR_GITHUB_CLIENT_ID"
-
-    let bundle: Bundle
-    let environment: [String: String]
-
-    init(
-        bundle: Bundle = .main,
-        environment: [String: String] = ProcessInfo.processInfo.environment
-    ) {
-        self.bundle = bundle
-        self.environment = environment
-    }
-
-    func configurationResolution() -> OAuthAppConfiguration.Resolution {
-        let environmentClientID = environment[Self.clientIDEnvironmentKey]
-        let bundleClientID = bundle.object(forInfoDictionaryKey: Self.clientIDInfoKey) as? String
-
-        return OAuthAppConfiguration.resolve(
-            clientID: environmentClientID ?? bundleClientID
+extension OAuthAppConfiguration {
+    /// The reference build's device flow. Set `GH_ORCHESTRATOR_GITHUB_CLIENT_ID` when you run that build.
+    static func legacyReference(
+        clientID: String? = ProcessInfo.processInfo.environment["GH_ORCHESTRATOR_GITHUB_CLIENT_ID"]
+    ) -> OAuthAppConfiguration? {
+        let configuration = OAuthAppConfiguration(
+            clientID: clientID ?? "", scopes: ["repo"],
+            deviceCodeURL: URL(string: "https://github.com/login/device/code")!,
+            accessTokenURL: URL(string: "https://github.com/login/oauth/access_token")!
         )
+        return configuration.clientID.isEmpty ? nil : configuration
     }
 }
+#endif
 
 protocol ExternalURLOpening: Sendable {
     func open(_ url: URL) -> Bool

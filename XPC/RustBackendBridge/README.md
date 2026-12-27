@@ -6,9 +6,9 @@ The offer binds the Swift or Rust choice to that physical peer. Only the first
 current accepted installation can select the helper's runtime. Rust selection
 accepts one synthetic credential and a fixed loopback origin. The runtime
 implements the signed fixture's conditional `GET /user`. The same opt-in
-build also offers a separate `rustOAuthFixture` capability to a signed-out
-peer. It permits only the synthetic device-code flow and denies private
-authenticated installation on that peer. Leave the generation variable unset
+build also offers a separate `accountCheckFixture` capability to a signed-out
+peer. It permits only one `GET /user` with the supplied synthetic token and
+denies private authenticated installation on that peer. Leave the generation variable unset
 for ordinary builds. Release generation clears it automatically.
 
 The separate `rustDashboardFixture` capability admits the observed, authored
@@ -88,16 +88,6 @@ and permission precedence. The dashboard fixture verifies a permission 403
 against exhausted quota with a future reset. HTTP-date Retry-After remains
 outside the fixture.
 
-The OAuth route uses a separate versioned ABI in the same header. Rust plans
-the two form requests and the provisional account lookup, parses bounded JSON
-and owns the device-code schedule and the credential until one successful
-handoff. Swift starts only fixed loopback requests and cancels outstanding
-work when the peer or attempt retires. The dedicated verified peer receives
-the provisional session in a sealed, once-only reply. The app commits it
-through its existing session broker. Fixture traffic logs contain only
-request phases and status. Device codes and credentials are generated in
-memory for the synthetic exchange.
-
 The exclusive `rustViewerFilesFixture` capability admits the configured
 dashboard checkpoint and the existing viewer v2 Files and patch reads. Binding
 requires the original dashboard subscriber, the complete issued reference and
@@ -161,14 +151,12 @@ Build for testing with Developer ID signing in Release, `ENABLE_TESTABILITY=YES`
 and `LD_RUNPATH_SEARCH_PATHS='$(inherited) @executable_path/../Frameworks'`, as in
 the hosted dashboard fixture. Run `script/verify_rust_backend_bridge.sh` with the
 generated xctestrun, its DerivedData path and the signing identity. The script
-runs the hosted user, OAuth, raw dashboard, configured dashboard, Settings, and viewer Files
+runs the hosted user, raw dashboard, configured dashboard, Settings, and viewer Files
 fixtures and four independently resigned denial specimens against each fixture
 capability. It
 creates an isolated home, owns the loopback server and retains HTTP and Xcode
 evidence. The hosted test checks the positive Rust audit, deliberately trips the
 Swift guard once, and replaces only the verified helper in that test bundle.
-The OAuth test checks that a late lookup cannot hand off the retired token
-and that only the replacement receives an app-owned persistence commit.
 The dashboard test checks the two pinned #28 request and response digest
 pairs, local reference occurrence checks, zero eager detail and empty-scope
 HTTP, partial warnings, lease loss, bounded admission and GraphQL eligibility.

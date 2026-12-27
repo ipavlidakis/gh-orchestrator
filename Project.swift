@@ -22,7 +22,6 @@ let rustFrontend = frontendLoopbackFixture || (!legacyReference && !admissionTes
 let rustFrontendDirectory = environment["TUIST_RUST_FRONTEND_DIR"]
 let frontendRenderFixture = environment["TUIST_RUST_FRONTEND_RENDER_FIXTURE"] == "1"
 let frontendFixtureDriver = frontendRenderFixture || frontendLoopbackFixture
-let gitHubOAuthClientID = frontendFixtureDriver ? "" : LocalGitHubOAuthConfiguration.clientID
 precondition(!frontendLoopbackFixture || (rustBackendFixtureDirectory != nil && rustFrontendDirectory != nil
     && !frontendRenderFixture && !admissionTests && !nativeProbe
     && environment["TUIST_RUST_BACKEND_RUNTIME"] == "1"),
@@ -132,40 +131,9 @@ let signingConfigurations: [Configuration] = [
     )
 ]
 
-private enum LocalGitHubOAuthConfiguration {
-    private static let localConfigURL = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-        .appendingPathComponent("Config", isDirectory: true)
-        .appendingPathComponent("GitHubOAuth.local.json", isDirectory: false)
-
-    static let clientID: String = {
-        if let localClientID = readPayload(from: localConfigURL)?.clientID {
-            return localClientID
-        }
-
-        return ProcessInfo.processInfo.environment["TUIST_GH_ORCHESTRATOR_GITHUB_CLIENT_ID"]
-            ?? ProcessInfo.processInfo.environment["GH_ORCHESTRATOR_GITHUB_CLIENT_ID"] ?? ""
-    }()
-
-    private static func readPayload(from url: URL) -> Payload? {
-        guard
-            let data = try? Data(contentsOf: url),
-            let payload = try? JSONDecoder().decode(Payload.self, from: data)
-        else {
-            return nil
-        }
-
-        return Payload(
-            clientID: payload.clientID.trimmingCharacters(in: .whitespacesAndNewlines)
-        )
-    }
-
-    private struct Payload: Decodable {
-        let clientID: String
-    }
-}
-
 // Production membership is shared by the app and service only at the typed protocol boundary.
 let protocolSources: [SourceFileGlob] = [
+    "XPC/Shared/BackendProtocol/BackendXPCAccountCheck.swift",
     "XPC/Shared/BackendProtocol/BackendXPCActionsFeature.swift",
     "XPC/Shared/BackendProtocol/BackendXPCChannel.swift",
     "XPC/Shared/BackendProtocol/BackendXPCClient.swift",
@@ -179,7 +147,6 @@ let protocolSources: [SourceFileGlob] = [
     "XPC/Shared/BackendProtocol/BackendXPCReadTransfer.swift",
     "XPC/Shared/BackendProtocol/BackendXPCReplay.swift",
     "XPC/Shared/BackendProtocol/BackendXPCRustDashboard.swift",
-    "XPC/Shared/BackendProtocol/BackendXPCRustOAuth.swift",
     "XPC/Shared/BackendProtocol/BackendXPCSeal.swift",
     "XPC/Shared/BackendProtocol/BackendXPCServiceWire.swift",
     "XPC/Shared/BackendProtocol/BackendXPCSettingsFeature.swift",
@@ -219,6 +186,7 @@ let admissionAppSources: [SourceFileGlob] = [
     "App/Sources/Backend/Actions/BackendXPCActionsProvider.swift",
     "App/Sources/Backend/AppGitHubCredentials.swift",
     "App/Sources/Backend/GitHubCLI.swift",
+    "App/Sources/Backend/GitHubCLIAuthorization.swift",
     "App/Sources/Backend/BackendXPCDiagnosticsDriver.swift",
     "App/Sources/Backend/BackendXPCFrontend.swift",
     "App/Sources/Backend/BackendXPCSettingsChanges.swift",
@@ -247,10 +215,8 @@ let admissionAppSources: [SourceFileGlob] = [
     "App/Sources/Backend/RustFrontendBridge/RustFrontendBackendOperations.swift",
     "App/Sources/Backend/RustFrontendBridge/RustFrontendBackendScope.swift",
     "App/Sources/Backend/RustGitHubAuthController.swift",
-    "App/Sources/Backend/RustOAuthAuthorization.swift",
     "App/Sources/Backend/SessionControl/GitHubCLICredentialStore.swift",
-    "App/Sources/Backend/SessionControl/LegacyOAuthCredentialStore.swift",
-    "App/Sources/Backend/SessionControl/ProvisionalOAuthCredentialStore.swift",
+    "App/Sources/Backend/SessionControl/RetiredOAuthSession.swift",
     "App/Sources/Backend/SessionControl/XPCBackendConnection.swift",
     "App/Sources/Backend/SessionControl/XPCBackendRequestScope.swift",
     "App/Sources/Backend/SessionControl/XPCBackendRequesting.swift",
@@ -269,11 +235,10 @@ let rustFrontendAppSources: [SourceFileGlob] = [
     "App/Sources/StartAtLoginController.swift",
     "App/Sources/Backend/AppGitHubCredentials.swift",
     "App/Sources/Backend/GitHubCLI.swift",
+    "App/Sources/Backend/GitHubCLIAuthorization.swift",
     "App/Sources/Backend/RustFrontendBridge/*.swift",
-    "App/Sources/Backend/RustOAuthAuthorization.swift",
     "App/Sources/Backend/SessionControl/GitHubCLICredentialStore.swift",
-    "App/Sources/Backend/SessionControl/LegacyOAuthCredentialStore.swift",
-    "App/Sources/Backend/SessionControl/ProvisionalOAuthCredentialStore.swift",
+    "App/Sources/Backend/SessionControl/RetiredOAuthSession.swift",
     "App/Sources/Backend/SessionControl/XPCBackendConnection.swift",
     "App/Sources/Backend/SessionControl/XPCBackendRequestScope.swift",
     "App/Sources/Backend/SessionControl/XPCBackendRequesting.swift",
@@ -285,7 +250,7 @@ let rustFrontendAppSources: [SourceFileGlob] = [
 let rustFrontendEntrySources: [SourceFileGlob] = frontendLoopbackFixture ? [
     "Tests/RustFrontendLoopback/LoopbackFrontendFixture.swift",
     "XPC/Shared/BackendProtocol/BackendXPCDashboardEngine.swift"
-] : ["App/Sources/GitHubAuthController.swift"]
+] : []
 let rustFrontendLinkSettings: SettingsDictionary = rustFrontend ? [
     "SWIFT_OBJC_BRIDGING_HEADER": "$(SRCROOT)/Packages/Cores/Platform-macOS/FrontendPlatform.h",
     "LIBRARY_SEARCH_PATHS": .array(["$(inherited)", frontendArchiveDirectory]),
@@ -305,6 +270,7 @@ let productionServiceSources: [SourceFileGlob] = [
     "XPC/Service/BackendXPCListener.swift",
     "XPC/Service/BackendXPCEndpoint.swift",
     "XPC/Service/BackendXPCViewerPatchTransfers.swift",
+    "XPC/Service/GitHubAccountChecker.swift",
     "XPC/Service/RustBackendActionsCodec.swift",
     "XPC/Service/RustBackendActionsLogCodec.swift",
     "XPC/Service/RustBackendActionsWriteCodec.swift",
@@ -317,7 +283,6 @@ let productionServiceSources: [SourceFileGlob] = [
     "XPC/Service/RustBackendViewerConversationCodec.swift",
     "XPC/Service/RustBackendViewerFilesCodec.swift",
     "XPC/Service/RustBackendViewerWriteCodec.swift",
-    "XPC/Service/RustOAuthTransport.swift",
     "App/Sources/Backend/PullRequests/PRCommentConfirmation+Matching.swift",
     "App/Sources/Backend/Notifications/RepositoryNotificationSubscription.swift",
     "App/Sources/ObservedRepository+GitHubCore.swift"
@@ -367,7 +332,6 @@ let appTarget: Target = .target(
         "CFBundlePackageType": "APPL",
         "CFBundleShortVersionString": "$(MARKETING_VERSION)",
         "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
-        "GitHubOAuthClientID": .string(gitHubOAuthClientID),
         "LSMinimumSystemVersion": "$(MACOSX_DEPLOYMENT_TARGET)",
         "LSUIElement": true,
         "NSHumanReadableCopyright": "Copyright ©. All rights reserved.",

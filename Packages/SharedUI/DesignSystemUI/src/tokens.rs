@@ -8,7 +8,6 @@ pub mod typography {
     pub const TOOLBAR_TITLE: f32 = 13.;
     pub const SECTION_TITLE: f32 = 14.;
     pub const PAGE_TITLE: f32 = 15.;
-    pub const DEVICE_CODE: f32 = 20.;
     pub const DISPLAY_TITLE: f32 = 21.;
 }
 

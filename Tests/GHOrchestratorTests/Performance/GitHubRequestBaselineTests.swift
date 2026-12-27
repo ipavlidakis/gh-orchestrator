@@ -12,7 +12,7 @@ final class GitHubRequestBaselineTests: XCTestCase {
         let transport = try GitHubRequestBaselineTransport()
         let recorder = Recorder()
         let backend = SwiftGitHubBackend(
-            configuration: .notConfigured,
+            configuration: nil,
             credentialStore: AppGitHubFixtureCredentialStore(session: .init(
                 accessToken: "fixture-token", tokenType: "Bearer"
             )),

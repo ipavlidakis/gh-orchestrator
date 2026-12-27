@@ -643,7 +643,7 @@ struct GitHubSettingsPane: View {
 
                     SettingsTextBlock(
                         title: "OAuth not configured",
-                        bodyText: "This build does not include a GitHub OAuth client ID. Add `clientID` to `Config/GitHubOAuth.local.json` before generating/building the app, or use the build-time env var fallback. The GitHub OAuth app must also have device flow enabled."
+                        bodyText: "This reference build signs in with GitHub OAuth. Set `GH_ORCHESTRATOR_GITHUB_CLIENT_ID` in its environment when you launch it. The GitHub OAuth app must also have device flow enabled."
                     )
 
                     SettingsRow(

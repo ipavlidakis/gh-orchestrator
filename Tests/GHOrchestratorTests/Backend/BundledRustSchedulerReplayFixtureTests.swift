@@ -306,7 +306,7 @@ struct BundledRustSchedulerReplayFixtureTests {
     }
 
     private func exerciseRestart(_ fixture: Fixture, app: XPCBackendConnection, client: BackendXPCClient) async throws {
-        let opening = try await app.oauthFixtureStatus()
+        let opening = try await app.fixtureStatus()
         let first = try await installedLease(client, status: opening.status, channel: opening.channel)
         _ = try await first.clock(at: fixture.offset)
         let changes = BackendXPCSettingsChanges()
@@ -348,7 +348,7 @@ struct BundledRustSchedulerReplayFixtureTests {
         // The same app connection uses its saved synthetic credentials to
         // provision the replacement and reapply the desired configuration.
         _ = try await app.requestContext()
-        let restored = try await app.oauthFixtureStatus()
+        let restored = try await app.fixtureStatus()
         let fresh = try await installedLease(client, status: restored.status, channel: restored.channel)
         try #require(fresh.peer.incarnation != first.peer.incarnation && fresh.helperPID != retiredPID)
         #expect(restored.receipt.accountGeneration == opening.receipt.accountGeneration)

@@ -201,9 +201,7 @@ final class RepositoryNotificationMonitorTests: XCTestCase {
             startAtLoginController: RecordingStartAtLoginController(), notificationDelivery: delivery,
             startsAutomaticUpdateChecks: false, gitHubTransport: transport,
             credentialStore: credentials,
-            gitHubConfiguration: BundleGitHubOAuthConfigurationProvider(
-                environment: ["GH_ORCHESTRATOR_GITHUB_CLIENT_ID": "fixture-oauth-client"]
-            )
+            gitHubConfiguration: .legacyReference(clientID: "fixture-oauth-client")
         )
         try await waitUntil {
             let requests = await transport.requests.count

@@ -84,9 +84,7 @@ final class BackendXPCSettingsLifecycleTests: XCTestCase {
             dockIconVisibilityController: RecordingDockIconVisibilityController(),
             startAtLoginController: RecordingStartAtLoginController(), notificationDelivery: delivery,
             startsAutomaticUpdateChecks: false, gitHubTransport: transport, credentialStore: credentials,
-            gitHubConfiguration: BundleGitHubOAuthConfigurationProvider(
-                environment: ["GH_ORCHESTRATOR_GITHUB_CLIENT_ID": "fixture-oauth-client"]
-            )
+            gitHubConfiguration: .legacyReference(clientID: "fixture-oauth-client")
         )
         return Fixture(
             controller: controller, store: store, connection: try XCTUnwrap(client), service: service, transport: transport,

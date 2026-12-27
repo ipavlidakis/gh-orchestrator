@@ -12,7 +12,7 @@ final class PRViewerGitHubCoreTests: XCTestCase {
             accessToken: "fixture-token", tokenType: "Bearer", username: "old-fixture"
         ))
         let backend = SwiftGitHubBackend(
-            configuration: .notConfigured,
+            configuration: nil,
             credentialStore: store,
             transport: transport,
             apiBaseURL: URL(string: "https://api.example.test")!,

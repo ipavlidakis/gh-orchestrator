@@ -12,4 +12,4 @@ Read the [shared workflow](../common.md) and select the lane in [macOS checks](r
 3. For visible changes, exercise the affected state and collect [UI evidence](references/macos-checks.md#ui-evidence). Compare equivalent scenarios with matching fixture data, appearance, and window dimensions.
 4. Inspect the executed case count, failures, and skipped tests. For intermittent failures, record the original result, isolate the failure, and report any rerun separately.
 
-Use isolated settings and GitHub fixtures for mutation paths such as merges, comments, and Actions reruns. Check for explicit scope before using a live account. Keep private repository details, tokens, and device codes out of captures and logs.
+Use isolated settings and GitHub fixtures for mutation paths such as merges, comments, and Actions reruns. Check for explicit scope before using a live account. Keep private repository details, and tokens out of captures and logs.

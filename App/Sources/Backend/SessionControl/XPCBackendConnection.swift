@@ -311,7 +311,7 @@ actor XPCBackendConnection: XPCBackendRequesting {
 #endif
     }
 
-    /// Delete the app-owned session first. Then clear retained state on a verified cleanup channel.
+    /// End the app's session first. Then clear retained state on a verified cleanup channel.
     func signOut() async throws {
         let account = await broker.accountGeneration
         let couldHaveInstalled = provisioned != nil || setup != nil
@@ -354,18 +354,18 @@ actor XPCBackendConnection: XPCBackendRequesting {
     }
 
 #if RUST_BACKEND_RUNTIME
-    func rustAuthorizationClient(reportNegotiationFailures: Bool = false) async -> BackendXPCClient {
+    /// Reads the account of a token on its own connection, before that token becomes the session.
+    func accountCheckClient() async -> BackendXPCClient {
         await disconnect()
         return BackendXPCClient(
-            capabilities: [], requiredCapabilities: [.rustGitHubOAuth],
-            distinguishMissingCapabilities: reportNegotiationFailures, factory: makeChannel
+            capabilities: [], requiredCapabilities: [.accountCheck], distinguishMissingCapabilities: true, factory: makeChannel
         )
     }
 #endif
 
 #if RUST_BACKEND_FIXTURE_APP
     /// Observe the real private installation and status on the exact verified channel.
-    func oauthFixtureStatus() async throws -> (
+    func fixtureStatus() async throws -> (
         status: BackendXPCSubscription, receipt: XPCSessionBroker.Receipt, channel: BackendXPCMachConnection
     ) {
         let current = try await ready()

@@ -13,7 +13,6 @@ pub struct Appearance {
 /// Desktop services used on the UI thread.
 pub trait Platform {
     fn open_url(&self, url: &str);
-    fn copy(&self, text: &str);
     fn appearance(&self) -> Appearance;
     fn set_dock_visible(&self, visible: bool);
     fn set_login_enabled(&self, enabled: bool);

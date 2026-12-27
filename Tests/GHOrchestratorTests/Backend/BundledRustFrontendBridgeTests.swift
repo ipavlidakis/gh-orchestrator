@@ -3,6 +3,7 @@ import Foundation
 import GHOrchestratorCore
 import struct GHOrchestratorCore.GitHubSession
 import GitHubCore
+import Synchronization
 import Testing
 @testable import GHOrchestrator
 
@@ -26,9 +27,9 @@ struct BundledRustFrontendBridgeTests {
         defer { client.shutdown() }
         let status = try await client.request(.status)
         let authority = try #require(status.authority)
-        guard case .ready(let version, let capabilities, _, _) = status.reply else { throw BackendXPCFailure.invalidMessage }
+        guard case .ready(let version, let capabilities, _) = status.reply else { throw BackendXPCFailure.invalidMessage }
         #expect(version == 2 && Set(capabilities) == required)
-        let original = try await connection.oauthFixtureStatus()
+        let original = try await connection.fixtureStatus()
         let pid = original.channel.physicalConnection.processIdentifier
         try BundledRustBackendFixtureTests.verifyFixtureHelper(pid)
 
@@ -91,7 +92,7 @@ struct BundledRustFrontendBridgeTests {
         #expect(replayTraffic == before)
         let replayAudit = try await connection.frontendFixtureAudit()
         #expect(replayAudit.attempts == initialAudit.attempts && replayAudit.swiftEntries == 0)
-        let sameHelper = try await connection.oauthFixtureStatus()
+        let sameHelper = try await connection.fixtureStatus()
         #expect(sameHelper.channel.physicalConnection.processIdentifier == pid)
         #expect(sameHelper.receipt.connectionID != original.receipt.connectionID)
 
@@ -106,7 +107,7 @@ struct BundledRustFrontendBridgeTests {
         let newAuthority = try #require(newStatus.authority)
         #expect(newAuthority != authority)
         #expect(try await connection.requestContext().configurationID == applied.id)
-        let fresh = try await connection.oauthFixtureStatus()
+        let fresh = try await connection.fixtureStatus()
         let replacementPID = fresh.channel.physicalConnection.processIdentifier
         #expect(replacementPID != pid)
         try BundledRustBackendFixtureTests.verifyFixtureHelper(replacementPID)
@@ -137,7 +138,7 @@ struct BundledRustFrontendBridgeTests {
         #expect(refreshed.externalChecks.map(\.name) == ["External CI"])
         #expect(try await connection.frontendFixtureAudit().attempts == replacementAudit.attempts + 3)
         client.close(scope)
-        _ = try await client.request(.signOut)
+        try await host.connection.signOut()
         let beforeAccountChange = try await traffic(endpoint)
         try store.saveSession(GitHubSession(
             accessToken: XPCSessionMaterial.rustFixtureToken, tokenType: "Bearer", username: "fixture-replacement"
@@ -147,7 +148,7 @@ struct BundledRustFrontendBridgeTests {
         #expect(try await connection.requestContext().configurationID == nil)
         #expect(try await traffic(endpoint) == beforeAccountChange)
         #expect(await client.failure(.configure(rejected), authority: newAuthority) == .backend(.staleGeneration))
-        _ = try await client.request(.signOut)
+        try await host.connection.signOut()
         try BundledRustBackendFixtureTests.stopFixtureHelper(replacementPID)
     }
 
@@ -168,7 +169,7 @@ struct BundledRustFrontendBridgeTests {
         let client = BridgeClient(host)
         defer { client.shutdown() }
         let authority = try #require(try await client.request(.status).authority)
-        let signed = try await connection.oauthFixtureStatus()
+        let signed = try await connection.fixtureStatus()
         let pid = signed.channel.physicalConnection.processIdentifier
         try BundledRustBackendFixtureTests.verifyFixtureHelper(pid)
         _ = try await client.request(.configure(.init(
@@ -227,74 +228,70 @@ struct BundledRustFrontendBridgeTests {
         #expect(calls.filter(\.mutationApplied).count == 1)
         #expect(result || calls.last?.operation == "confirmation-run")
         client.close(scope)
-        _ = try await client.request(.signOut)
+        try await host.connection.signOut()
         try BundledRustBackendFixtureTests.stopFixtureHelper(pid)
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func heldDeviceRepliesCannotPublishAnExpiredOrCancelledSession() async throws {
+    func gitHubCLIAccountCommitsOnlyAfterTheHelperConfirmsIt() async throws {
         let endpoint = try #require(
-            ProcessInfo.processInfo.environment["GH_RUST_OAUTH_TERMINAL_FIXTURE_URL"].flatMap(URL.init(string:))
+            ProcessInfo.processInfo.environment["GH_RUST_BACKEND_FIXTURE_URL"].flatMap(URL.init(string:))
         )
         let identity = try #require(XPCPeerIdentity())
-        let image = try SyntheticOAuthCredentialImage()
-        let storage = SyntheticOAuthCredentialStorage(image: image)
-        let store = ProvisionalOAuthCredentialStore(storage: storage)
+        let gh = FileManager.default.temporaryDirectory.appending(path: "fake-gh-\(UUID())")
+        try "#!/bin/sh\necho \(XPCSessionMaterial.rustFixtureToken)\n".write(to: gh, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: gh.path)
+        defer { try? FileManager.default.removeItem(at: gh) }
+
+        let store = GitHubCLICredentialStore()
         let broker = try XPCSessionBroker(credentials: .init(store: store), dashboardFixtureEndpoint: endpoint)
         let connection = XPCBackendConnection(peer: identity, broker: broker, requiring: [.rustIntegratedFixture])
-        let host = RustFrontendBackendHost(connection: connection, broker: broker) { showCode in
-            let preAuth = BackendXPCClient(capabilities: [], requiredCapabilities: [.rustOAuthFixture]) { _, onLoss in
+        let deletions = Mutex(0)
+        let retired = RetiredOAuthSession { deletions.withLock { $0 += 1 } }
+        let source = RustFrontendBackendHost.GitHubCLISource(
+            credentials: store, cli: GitHubCLI(executables: [gh.path]), retiredSession: retired
+        ) { token in
+            let check = BackendXPCClient(capabilities: [], requiredCapabilities: [.accountCheckFixture]) { _, onLoss in
                 BackendXPCMachConnection(peer: identity, onLoss: onLoss)
             }
-            try await RustOAuthAuthorization(client: preAuth, broker: broker).authorize(at: endpoint, showCode: showCode)
-            return try image.legacySession()?.username
+            return try await GitHubCLIAuthorization(client: check, broker: broker).authorize(
+                token: token, port: XPCSessionMaterial.rustFixturePort(endpoint), requiring: .accountCheckFixture
+            )
         }
-        let client = BridgeClient(host)
+        let client = BridgeClient(RustFrontendBackendHost(connection: connection, broker: broker, gitHubCLI: source))
         defer { client.shutdown() }
-        let originalAccount = await broker.accountGeneration
-        for (phase, expected) in [
-            ("denied", RustFrontendBackendFailure.authorizationDenied),
-            ("expired", .deviceCodeExpired)
-        ] {
-            try await control("oauth/terminal/\(phase)", endpoint)
-            #expect(await client.failure(.authorize) == expected)
-            #expect(await broker.accountGeneration == originalAccount)
-            #expect(storage.durableReplacementCount == 0)
-        }
 
-        try await control("oauth/terminal/normal", endpoint)
-        for phase in ["device-code", "token", "account"] {
-            try await control("oauth/gate/\(phase)", endpoint)
-            let id = client.next + 1
-            var prompts = 0
-            let pending = Task {
-                try await client.request(.authorize) { prompt in
-                    #expect(prompt.code == "TEST-OAUTH")
-                    prompts += 1
-                }
-            }
-            try await control("oauth/gate/arrived", endpoint)
-            client.cancel(id)
-            try await control("oauth/gate/release", endpoint)
-            await #expect(throws: RustFrontendBackendFailure.backend(.cancelled)) { try await pending.value }
-            #expect(prompts == (phase == "device-code" ? 0 : 1))
-            #expect(await broker.accountGeneration == originalAccount)
-            #expect(storage.durableReplacementCount == 0)
-            #expect(try image.legacySession() == nil)
-        }
+        // GitHub rejects the token.
+        try await control("reject", endpoint)
+        #expect(await client.failure(.connectGitHubCLI) == .gitHubCLI(.rejected))
+        #expect(store.needsToken)
 
-        let authorized = try await client.request(.authorize)
-        guard case .authorized(let account) = authorized.reply else { throw BackendXPCFailure.invalidMessage }
-        #expect(account == "signed-rust-fixture")
-        #expect(await broker.accountGeneration != originalAccount)
-        // The image storage records both the private stage and its atomic publication.
-        #expect(storage.durableReplacementCount == 2)
-        let publication = try image.read()
-        #expect(publication.stage == nil && publication.committedAuthorization != nil)
-        #expect(try image.legacySession()?.username == account)
-        #expect(try await client.request(.status).authority != nil)
-        _ = try await client.request(.signOut)
-        #expect(try image.legacySession() == nil)
+        // The caller cancels while GitHub still holds the account reply.
+        try await control("normal", endpoint)
+        try await control("hold", endpoint)
+        let pending = Task { try await client.request(.connectGitHubCLI) }
+        try await control("arrived", endpoint)
+        client.cancel(client.next)
+        try await control("release", endpoint)
+        await #expect(throws: RustFrontendBackendFailure.backend(.cancelled)) { try await pending.value }
+        #expect(store.needsToken)
+        #expect(deletions.withLock { $0 } == 0)
+
+        // A status request without a session reads gh. A second connection does not repeat the cleanup.
+        let connected = try await client.request(.status)
+        guard case .ready(_, _, let account) = connected.reply else { throw BackendXPCFailure.invalidMessage }
+        #expect(account == "signed-rust-fixture" && connected.authority != nil)
+        let generation = await broker.accountGeneration
+        _ = try await client.request(.connectGitHubCLI)
+        #expect(await broker.accountGeneration != generation)
+        await retired.remove()?.value
+        for _ in 0..<50 where deletions.withLock({ $0 }) == 0 { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(deletions.withLock { $0 } == 1)
+
+        // Without gh the session ends.
+        try FileManager.default.removeItem(at: gh)
+        #expect(await client.failure(.connectGitHubCLI) == .gitHubCLI(.missing))
+        #expect(store.needsToken)
     }
 
     private func findRow(
@@ -353,15 +350,14 @@ struct BundledRustFrontendProductionBridgeTests {
         try BundledRustBackendFixtureTests.verifyFixtureHelper(pid)
 
         let legacy = GitHubSession(accessToken: "synthetic-bridge-admission-only", tokenType: "Bearer", username: "fixture")
-        let image = try SyntheticOAuthCredentialImage(session: legacy)
-        let store = ProvisionalOAuthCredentialStore(storage: SyntheticOAuthCredentialStorage(image: image))
-        let host = try RustFrontendBackendHost.production(credentials: .init(store: store), configuration: nil)
+        let store = AppGitHubFixtureCredentialStore(session: legacy)
+        let host = RustFrontendBackendHost.forLaunch(credentials: .init(store: store))
         let client = BridgeClient(host)
         defer { client.shutdown() }
-        #expect(await client.failure(.authorize) == .missingOAuthConfiguration)
+        #expect(await client.failure(.connectGitHubCLI) == .backend(.unavailable))
         let connected = try await client.request(.status)
         let authority = try #require(connected.authority)
-        guard case .ready(let version, let capabilities, let account, _) = connected.reply else {
+        guard case .ready(let version, let capabilities, let account) = connected.reply else {
             throw BackendXPCFailure.invalidMessage
         }
         #expect(version == 2)
@@ -378,8 +374,8 @@ struct BundledRustFrontendProductionBridgeTests {
             .read(.viewer(.init(address: mismatched, operation: .summary))), scope: viewer, authority: authority
         ) == .backend(.expiredReference))
         client.close(viewer)
-        _ = try await client.request(.signOut)
-        #expect(try image.legacySession() == nil)
+        try await host.connection.signOut()
+        #expect(try store.loadSession() == nil)
         #expect(await client.failure(.status) == .backend(.signedOut))
         // The loopback profile uses a fresh helper and an independent credential image.
         try BundledRustBackendFixtureTests.stopFixtureHelper(pid)
@@ -391,11 +387,8 @@ struct BundledRustFrontendProductionBridgeTests {
     func rejectsMissingCapabilitiesBeforeOpeningTheCredentialStore() async throws {
         let identity = try #require(XPCPeerIdentity())
         let store = UnreadableStore()
-        #expect(throws: RustFrontendBackendFailure.helperUnavailable) {
-            _ = try RustFrontendBackendHost.production(
-                bundle: Bundle(for: BundleMarker.self), credentials: .init(store: store), configuration: nil
-            )
-        }
+        let missing = RustFrontendBackendHost.forLaunch(bundle: Bundle(for: BundleMarker.self), credentials: .init(store: store))
+        await #expect(throws: RustFrontendBackendFailure.helperUnavailable) { try await missing.connection.requestContext() }
         let broker = XPCSessionBroker(credentials: .init(store: store), usesRustGitHub: true)
         let connection = XPCBackendConnection(
             peer: identity, broker: broker, requiring: [.rustGitHub, .rustIntegratedFixture],
@@ -423,7 +416,7 @@ struct BundledRustFrontendProductionBridgeTests {
             accessToken: "synthetic-expired-admission-only", tokenType: "Bearer",
             accessTokenExpirationDate: Date(timeIntervalSince1970: 1), username: "fixture"
         ))
-        let host = try RustFrontendBackendHost.production(credentials: .init(store: store), configuration: nil)
+        let host = RustFrontendBackendHost.forLaunch(credentials: .init(store: store))
         let client = BridgeClient(host)
         defer { client.shutdown() }
         #expect(await client.failure(.status) == .sessionExpired)
@@ -469,13 +462,12 @@ private final class BridgeClient {
     func shutdown() { #expect(ghFrontendBackendShutdown(handle) == 0) }
 
     func request(
-        _ request: RustFrontendBackendRequest, scope: UInt64 = 0, authority: UUID? = nil,
-        onPrompt: @escaping (RustFrontendDevicePrompt) -> Void = { _ in }
+        _ request: RustFrontendBackendRequest, scope: UInt64 = 0, authority: UUID? = nil
     ) async throws -> RustFrontendBackendSuccess {
         let bytes = try BackendXPCCodec.encode(Invocation(authority: authority, request: request))
         next += 1
         return try await withCheckedThrowingContinuation { continuation in
-            let receiver = BridgeReceiver(prompt: onPrompt, completion: continuation)
+            let receiver = BridgeReceiver(completion: continuation)
             let callbackContext = Unmanaged.passRetained(receiver).toOpaque()
             let status = bytes.withUnsafeBytes {
                 ghFrontendBackendSubmit(
@@ -517,22 +509,15 @@ private final class BridgeClient {
 
 @MainActor
 private final class BridgeReceiver {
-    let prompt: (RustFrontendDevicePrompt) -> Void
     let completion: CheckedContinuation<RustFrontendBackendSuccess, any Error>
 
-    init(
-        prompt: @escaping (RustFrontendDevicePrompt) -> Void,
-        completion: CheckedContinuation<RustFrontendBackendSuccess, any Error>
-    ) {
-        self.prompt = prompt
+    init(completion: CheckedContinuation<RustFrontendBackendSuccess, any Error>) {
         self.completion = completion
     }
 
     func receive(kind: UInt32, from data: Data) {
         do {
             switch kind {
-            case 1:
-                prompt(try BackendXPCCodec.decode(RustFrontendDevicePrompt.self, from: data))
             case 2:
                 completion.resume(returning: try BackendXPCCodec.decode(
                     RustFrontendBackendSuccess.self, from: data,
@@ -544,19 +529,14 @@ private final class BridgeReceiver {
                 completion.resume(throwing: BackendXPCFailure.invalidMessage)
             }
         } catch {
-            if kind == 1 {
-                Issue.record("Device prompt had an invalid ABI payload")
-            } else {
-                completion.resume(throwing: error)
-            }
+            completion.resume(throwing: error)
         }
     }
 }
 
 private let bridgeFixtureCallback: RustFrontendBackendCallback = { context, _, kind, bytes, count in
     guard let context, let bytes else { return }
-    let unmanaged = Unmanaged<BridgeReceiver>.fromOpaque(context)
-    let receiver = kind == 1 ? unmanaged.takeUnretainedValue() : unmanaged.takeRetainedValue()
+    let receiver = Unmanaged<BridgeReceiver>.fromOpaque(context).takeRetainedValue()
     let data = Data(bytes: bytes, count: count)
     MainActor.assumeIsolated { receiver.receive(kind: kind, from: data) }
 }

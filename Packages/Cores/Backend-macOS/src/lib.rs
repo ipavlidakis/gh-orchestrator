@@ -93,15 +93,6 @@ unsafe extern "C" fn receive(
     let bytes = unsafe { std::slice::from_raw_parts(bytes, count) };
     let context = context.cast::<Completion>();
     let ticket = Ticket(id.0);
-    if kind == abi::DEVICE_PROMPT {
-        if let Ok(prompt) = serde_json::from_slice(bytes) {
-            // A prompt handler may cancel or shut down, so retain it across the call.
-            unsafe { Rc::increment_strong_count(context) };
-            let callback = unsafe { Rc::from_raw(context) };
-            callback(ticket, Message::Prompt(prompt), None);
-        }
-        return;
-    }
     let callback = unsafe { Rc::from_raw(context) };
     let mut failure = None;
     let message = match kind {

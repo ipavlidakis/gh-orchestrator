@@ -1,9 +1,7 @@
 mod grouped_lists;
 mod settings;
 
-pub use settings::account_action;
-
-use crate::{backend, clock::now_ms, dispatch, platform};
+use crate::{clock::now_ms, dispatch, platform};
 use gh_platform_macos::fixture as native;
 use gpui::{App, Window};
 use platform_composition_core::checks::CheckStatus;
@@ -168,8 +166,6 @@ fn drive(composition: &crate::Composition, command: &str, cx: &mut App) {
         ),
         "refresh" => dispatch(composition, Event::Refresh, cx),
         "recover-next-refresh" if synthetic => RECOVER_NEXT_REFRESH.store(true, Ordering::Relaxed),
-        "sign-in" => backend::sign_in(composition, cx),
-        "cancel-sign-in" => backend::cancel_sign_in(composition, cx),
         "report" => report(composition, cx),
         "audit" => native::control(1),
         "disconnect" => native::control(2),
@@ -235,10 +231,7 @@ fn report(composition: &crate::Composition, cx: &mut App) {
     let frontend = &composition.borrow().frontend;
     let (state, authority) = match frontend.backend_status() {
         BackendStatus::Starting => ("starting", None),
-        BackendStatus::NotConfigured => ("not-configured", None),
         BackendStatus::SignedOut => ("signed-out", None),
-        BackendStatus::Authorizing { user_code, .. } if !user_code.is_empty() => ("prompt", None),
-        BackendStatus::Authorizing { .. } => ("authorizing", None),
         BackendStatus::Ready(authority) => ("ready", Some(authority)),
         BackendStatus::Reconnecting(authority) => ("reconnecting", Some(authority)),
         BackendStatus::Failed(_) => ("failed", None),
@@ -270,8 +263,10 @@ fn report(composition: &crate::Composition, cx: &mut App) {
             "backend": state, "listing": listing, "checks": checks, "rows": rows,
             "authority": authority.map(|authority| uuid::Uuid::from_bytes(authority.0)),
             "category": match frontend.settings().category { Category::Authored => "authored", Category::ReviewRequested => "reviewRequested" },
-            "source": if shell.access.uses_cli() { "github-cli" } else { "oauth" },
-            "cli": shell.access.cli.map(|status| format!("{status:?}")), "account": shell.account,
+            "cli": shell.cli_failure.map(|failure| format!("{failure:?}")), "account": shell.account,
+            "diagnostics": shell.diagnostics.iter().map(|record| format!(
+                "{} {} {:?} {:?} {:?}", record.method, record.endpoint, record.status, record.operation, record.error_message
+            )).collect::<Vec<_>>(),
             "savedRepositories": frontend.settings().repositories.len(),
             "focus": frontend.settings().focus,
             "visible": dashboard_visible,

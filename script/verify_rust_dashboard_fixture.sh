@@ -9,10 +9,6 @@ fi
 : "${AGENT_RESULTS_DIR:?Source the project artifact environment first}"
 host="$(plutil -extract GHOrchestratorTests.TestHostPath raw "$1")"
 host="${host/#__TESTROOT__/$(cd "$(dirname "$1")" && pwd)}"
-if [[ "$(plutil -extract GitHubOAuthClientID raw "$host/Contents/Info.plist")" != "" ]]; then
-    printf 'Use an unconfigured hosted fixture build.\n' >&2
-    exit 2
-fi
 codesign --verify --deep --strict "$host"
 
 umask 077

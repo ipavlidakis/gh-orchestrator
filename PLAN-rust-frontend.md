@@ -11,6 +11,7 @@
 - 2026-12-16: The owner directed continued GPUI qualification under #180 and accepted the observed open-review envelope for isolated signed specimen `80c97d6da4db8c792b48ba51dade9b98d5efe900`, with a 341.00 MiB peak and +100.28 MiB maximum paired overhead. All five pairs missed both original 240 MiB and +70 MiB limits. Keep the [original measurements](Proofs/GPUIMacOS/RESULTS.md#owned-footprint-and-process-lifetime), the other #180 gates, and separate #190 release-wide measurements.
 - 2026-12-17: The owner accepted pinned GPUI for Rust feature implementation to reach Swift feature parity, based on the evidence already collected in #180. Stop the remaining #180 qualification work and defer those checks outside the default feature merge path. Continue #184 and downstream feature work under their own acceptance criteria. The [historical proof results](Proofs/GPUIMacOS/RESULTS.md), [dependency notice work](Proofs/GPUIMacOS/DEPENDENCY-AUDIT.md), and integrated #190 release qualification retain their original scope.
 - 2026-12-27: Add the GitHub CLI login as an explicit alternative to OAuth sign-in. The app process reads the token, the signed helper confirms its account, and the existing broker provisions it. The [credential boundary](#github-cli-sign-in) records the details.
+- 2026-12-27: Owner decision: GitHub CLI is the only credential source. It supersedes the 2026-04-14 and 2026-04-15 OAuth decisions in [PLAN.md](PLAN.md#decision-log) and the optional source in the entry above. The credential boundary stays. [Task](#github-cli-as-the-only-sign-in)
 
 ## Source and release references
 
@@ -126,6 +127,19 @@ Coordinate any shared edits before touching app entry, `Project.swift`, shared A
 - verification: On main `783d38e`, arm64, with a fake `gh` and synthetic data. Swift tests cover the `gh` reader, stored source, session control and viewer wire (36 passed). The signed frontend bridge lane, five signed helper lanes and five admission tests passed. Locked Rust tests passed (99 workspace, 318 core, 34 bridge). With all features, only the existing `documents.rs:110` test failed. The signed loopback `github-cli` journey passed in light and dark. It covers each failure state except an unreachable GitHub, connect, relaunch, one read after a rejection, account change, reconnect, disconnect, a failed switch, and no token in output or preferences. The loopback viewer showed the GitHub CLI wording for an OAuth restriction and for SAML at 1180 and 860 points wide, and the OAuth banner was unchanged. Tab and Return connect the account. The signed Debug app built and passed strict signature verification. It was not launched.
 - unverified: A real `gh` login, live GitHub, a restricted or SAML organization, VoiceOver, x86_64 and a Release build.
 - follow-ups: Multiple `gh` accounts, per-organization account rules, GitHub Enterprise hosts, pasted tokens, `GH_TOKEN`, and custom `gh` install or config locations.
+
+### GitHub CLI as the only sign-in
+
+- owner: `Claude`
+- status: `done`
+- scope: Remove GitHub OAuth sign-in. The app always uses the account that the installed `gh` is signed in to. This replaces the choice, switching, Disconnect and OAuth parts of the task above. Its process, identity, token handling and token change rules still apply.
+- launch: The app reads `gh` without a choice or an opt-in. It ignores the stored `GitHubCredentialSource` value and never loads the old OAuth session.
+- upgrade: After the first confirmed `gh` connection of a launch, the app deletes its own Keychain item, service `GHOrchestrator.github.com` and account `oauth-session`. A failed delete does not affect the session, and the next launch tries again. Keychain items of `gh` are never touched. An older version needs a new sign-in after that.
+- failures: A missing, signed-out, outdated or slow `gh` keeps its own message and gets Try Again. The app does not retry these by itself.
+- Disconnect: Removed, because there is no other source to return to.
+- remaining OAuth code: The Swift reference graph (`TUIST_LEGACY_BACKEND_REFERENCE=1`) keeps its device flow and reads the client ID only from its launch environment. The shipping app keeps `RetiredOAuthSession` for the cleanup, and the `oauthAppRestricted` reason, because GitHub can still return it for a `gh` token.
+- verification: Rust workspace, core and bridge tests, workspace Clippy with all features, formatting and the architecture check pass. The all-features test run has the known `documents.rs:110` failure. GitHubCore and GHOrchestratorCore package tests pass. A signed universal Release build has no client ID key, device-flow endpoint or token endpoint in either architecture. The signed `github-cli` loopback journey passes in light and dark, including an upgrade with a synthetic session in a fixture Keychain file and a retried delete. The signed admission and frontend bridge suites and 32 signing denials pass. The viewer-writes fixture and several window rendering tests fail in the same way on `44f3d22`.
+- not verified: Live GitHub, a real `gh` token, deletion of the real login Keychain item, x86_64 at runtime, macOS 15, notarization, keyboard and VoiceOver.
 
 ## Verification and release gates
 

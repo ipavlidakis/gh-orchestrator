@@ -7,41 +7,11 @@ This guide covers local source builds for the menu-bar app. For signed DMG relea
 - macOS with Xcode installed
 - Xcode command line tools available on `PATH`
 - Tuist installed and available on `PATH`
-- A GitHub OAuth app that has device flow enabled
+- GitHub CLI (`gh`) 2.17 or later, signed in to github.com, to use the app
 
 GHOrchestrator targets macOS 15+. The production graph uses a Rust frontend and backend, with Swift platform adapters.
 
-## 1. Configure GitHub OAuth
-
-GHOrchestrator uses GitHub OAuth device flow. Source builds need a GitHub OAuth client ID before the app is generated or built. Without one, you can still sign in with an installed GitHub CLI.
-
-Start from the committed example file:
-
-```bash
-cp Config/GitHubOAuth.local.example.json Config/GitHubOAuth.local.json
-```
-
-Edit `Config/GitHubOAuth.local.json` so it looks like:
-
-```json
-{
-  "clientID": "YOUR_GITHUB_OAUTH_CLIENT_ID"
-}
-```
-
-Notes:
-
-- `Config/GitHubOAuth.local.json` is gitignored.
-- Only the public `clientID` is required for device flow.
-- If you prefer, you can use `GH_ORCHESTRATOR_GITHUB_CLIENT_ID` as a build-time fallback, but the local JSON file is the primary repo workflow.
-- If the app later reports that OAuth is not configured, regenerate the workspace after fixing the local config.
-
-Useful GitHub links already used by the app:
-
-- OAuth app registration: `https://github.com/settings/applications/new`
-- OAuth app docs: `https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps`
-
-## 2. Generate the Workspace
+## 1. Generate the Workspace
 
 The checked-in manifests are the source of truth. The generated `.xcworkspace` and `.xcodeproj` are gitignored.
 
@@ -63,7 +33,7 @@ tuist generate --no-open
 
 Authenticated calls require an app and helper signed for the configured team. See the [backend verification lanes](App/Sources/Backend/RustFrontendBridge/README.md#rust-only-production-graph) for production membership, signing, and the explicit reference graph.
 
-## 3. Build and Run
+## 2. Build and Run
 
 The repo includes a helper that generates the workspace when needed, kills stale workspace-scoped `xcodebuild` processes, builds the app, stops a currently running app instance, and launches the new build.
 
@@ -87,23 +57,22 @@ What they do:
 - `--telemetry`: launch the app and stream unified logging for the app subsystem
 - `--debug`: launch the built executable under LLDB
 
-## 4. First Launch
+## 3. First Launch
 
 After the app starts:
 
-1. Open Settings from the menu bar.
-2. In `GitHub`, choose `Sign in with GitHub`, or `Use GitHub CLI Account` if `gh` is signed in to github.com.
-3. Approve the one-time device code in your browser.
+1. The app reads the github.com account of your installed GitHub CLI. There is no separate sign-in.
+2. If it cannot connect, open **Settings → GitHub**. The pane states the problem and the next step, for example `gh auth login`. Then try again there.
 
-Authored and review-requested pull requests appear automatically after sign-in. Search for repositories in **Settings → Notifications** to configure repository alerts.
+Authored and review-requested pull requests appear automatically after the app connects. Search for repositories in **Settings → Notifications** to configure repository alerts.
 
 The dashboard refreshes on the configured polling interval whether the menu is hidden or visible. Opening the menu does not force an automatic refresh.
 
-## 5. Verification
+## 4. Verification
 
 ### Production Rust graph
 
-Build the [Rust bridge archive](#2-generate-the-workspace) and run
+Build the [Rust bridge archive](#1-generate-the-workspace) and run
 `./script/build_and_run.sh --verify` with `TUIST_RUST_BACKEND_RELEASE_DIR` still
 exported to check startup. Use the
 [production verification lanes](App/Sources/Backend/RustFrontendBridge/README.md#verification-lanes)
@@ -115,7 +84,9 @@ Generate the explicit Swift reference graph before running its package and app
 tests. Use a separate verification run from the production graph.
 `TUIST_LEGACY_BACKEND_REFERENCE=1` and `TUIST_RUST_BACKEND_RELEASE_DIR` are
 mutually exclusive. Regenerate with the production archive after reference testing
-to return to the production graph.
+to return to the production graph. The reference app is the only build that still
+has the OAuth device flow. It reads its client ID from
+`GH_ORCHESTRATOR_GITHUB_CLIENT_ID` in its environment at launch.
 
 ```bash
 env -u TUIST_RUST_BACKEND_RELEASE_DIR TUIST_LEGACY_BACKEND_REFERENCE=1 tuist generate --no-open
@@ -130,21 +101,12 @@ xcodebuild test \
 
 Run the tests for each package you change. Run the app tests when app behavior or wiring changes.
 
-## 6. Troubleshooting
+## 5. Troubleshooting
 
-### "OAuth not configured"
+### The app does not connect to GitHub
 
-- Confirm `Config/GitHubOAuth.local.json` exists and contains a non-empty `clientID`.
-- Regenerate the workspace after adding or changing the file:
-
-```bash
-tuist generate --no-open
-```
-
-### Device flow errors during sign-in
-
-- Make sure the GitHub OAuth app has device flow enabled.
-- Confirm the configured client ID belongs to the OAuth app you expect.
+- Run `gh auth status --hostname github.com`. Sign in with `gh auth login` if needed.
+- Choose the action in **Settings → GitHub** to try again. You do not need to relaunch the app.
 
 ### Build or test commands appear stuck
 

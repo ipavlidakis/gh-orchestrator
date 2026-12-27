@@ -27,7 +27,6 @@ APPLE_DEVELOPER_TEAM_ID="${APPLE_DEVELOPER_TEAM_ID:-}"
 APPLE_DEVELOPER_ID_APPLICATION="${APPLE_DEVELOPER_ID_APPLICATION:-}"
 APPLE_NOTARY_PROFILE="${APPLE_NOTARY_PROFILE:-}"
 GITHUB_TOKEN="${GITHUB_TOKEN:-}"
-GH_ORCHESTRATOR_GITHUB_CLIENT_ID="${GH_ORCHESTRATOR_GITHUB_CLIENT_ID:-}"
 
 CREATE_RELEASE=false
 UPLOAD_RELEASE=false
@@ -52,7 +51,6 @@ Environment:
   APPLE_DEVELOPER_TEAM_ID
   APPLE_DEVELOPER_ID_APPLICATION
   APPLE_NOTARY_PROFILE
-  GH_ORCHESTRATOR_GITHUB_CLIENT_ID
   GITHUB_TOKEN                Required only with --upload
 EOF
 }
@@ -214,7 +212,6 @@ ensure_clean_worktree() {
 ensure_workspace() {
   local bridge="$OUTPUT_DIR/rust-bridge"
   run "$SCRIPT_DIR/build_rust_backend_bridge.sh" "$bridge"
-  export TUIST_GH_ORCHESTRATOR_GITHUB_CLIENT_ID="$GH_ORCHESTRATOR_GITHUB_CLIENT_ID"
   run env -u TUIST_RUST_DASHBOARD_DEV_DIR -u TUIST_RUST_DASHBOARD_FIXTURE_DIR -u TUIST_RUST_BACKEND_FIXTURE_DIR \
     -u TUIST_BACKEND_NATIVE_PROBE -u TUIST_RUST_BACKEND_NATIVE_PROBE -u TUIST_RUST_ACTIONS_WRITES_ROLLBACK \
     TUIST_RUST_BACKEND_RELEASE_DIR="$bridge" tuist generate --no-open
@@ -248,7 +245,6 @@ load_config() {
   [[ -n "$APPLE_DEVELOPER_TEAM_ID" ]] || APPLE_DEVELOPER_TEAM_ID="$(json_field "$config_path" "appleDeveloperTeamID")"
   [[ -n "$APPLE_DEVELOPER_ID_APPLICATION" ]] || APPLE_DEVELOPER_ID_APPLICATION="$(json_field "$config_path" "appleDeveloperIDApplication")"
   [[ -n "$APPLE_NOTARY_PROFILE" ]] || APPLE_NOTARY_PROFILE="$(json_field "$config_path" "appleNotaryProfile")"
-  [[ -n "$GH_ORCHESTRATOR_GITHUB_CLIENT_ID" ]] || GH_ORCHESTRATOR_GITHUB_CLIENT_ID="$(json_field "$config_path" "githubOAuthClientID")"
   [[ -n "$GITHUB_TOKEN" ]] || GITHUB_TOKEN="$(json_field "$config_path" "githubToken")"
 
   if [[ "$CREATE_RELEASE" == false ]]; then
@@ -274,7 +270,6 @@ load_config() {
 preflight() {
   [[ -n "$VERSION" ]] || die "--version is required"
   [[ -n "$BUILD_NUMBER" ]] || die "--build is required"
-  [[ -n "$GH_ORCHESTRATOR_GITHUB_CLIENT_ID" ]] || die "GH_ORCHESTRATOR_GITHUB_CLIENT_ID must be set for shipped builds"
 
   [[ -n "$RELEASE_TAG" ]] || RELEASE_TAG="$VERSION"
   [[ -n "$RELEASE_NAME" ]] || RELEASE_NAME="$VERSION"
@@ -566,11 +561,6 @@ run xcodebuild \
 
 if [[ "$DRY_RUN" == false && ! -d "$APP_PATH" ]]; then
   die "archived app bundle not found at $APP_PATH"
-fi
-
-if [[ "$DRY_RUN" == false ]]; then
-  archived_client_id="$(plutil -extract GitHubOAuthClientID raw "$APP_PATH/Contents/Info.plist")"
-  [[ "$archived_client_id" == "$GH_ORCHESTRATOR_GITHUB_CLIENT_ID" ]] || die "archived OAuth client ID does not match release configuration"
 fi
 
 run codesign --verify --deep --strict --verbose=2 "$APP_PATH"

@@ -345,11 +345,6 @@ void gh_macos_open_url(const char *raw) {
     }
 }
 
-void gh_macos_copy(const char *text) {
-    [NSPasteboard.generalPasteboard clearContents];
-    [NSPasteboard.generalPasteboard setString:[NSString stringWithUTF8String:text] forType:NSPasteboardTypeString];
-}
-
 int32_t gh_macos_compare_names(const char *left, const char *right) {
     NSString *first = [NSString stringWithUTF8String:left];
     NSString *second = [NSString stringWithUTF8String:right];

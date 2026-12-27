@@ -12,7 +12,6 @@ derived="$2"
 identity="$3"
 host="$(plutil -extract GHOrchestratorTests.TestHostPath raw "$test_run")"
 host="${host/#__TESTROOT__/$(cd "$(dirname "$test_run")" && pwd)}"
-[[ "$(plutil -extract GitHubOAuthClientID raw "$host/Contents/Info.plist")" == "" ]]
 codesign --verify --deep --strict "$host"
 
 umask 077
@@ -41,27 +40,23 @@ if [[ "${GH_VERIFY_RUST_FRONTEND_BRIDGE:-0}" == 1 ]]; then
 
     python3 -B "$root/script/rust_backend_fixture_server.py" > "$run/server.url" 2> "$run/traffic.jsonl" &
     server_pid=$!
-    python3 -B "$root/Tests/OAuthKeychainProof/oauth_terminal_server.py" --integrated-oauth \
-        > "$run/oauth.url" 2> "$run/oauth-traffic.jsonl" &
-    oauth_pid=$!
     python3 -B "$root/script/rust_backend_fixture_server.py" --actions-writes \
         > "$run/writes.url" 2> "$run/writes-traffic.jsonl" &
     writes_pid=$!
-    trap 'kill "$server_pid" "$oauth_pid" "$writes_pid" 2>/dev/null || true; wait "$server_pid" "$oauth_pid" "$writes_pid" 2>/dev/null || true' EXIT
+    trap 'kill "$server_pid" "$writes_pid" 2>/dev/null || true; wait "$server_pid" "$writes_pid" 2>/dev/null || true' EXIT
     for (( attempt = 0; attempt < 50; attempt++ )); do
-        [[ -s "$run/server.url" && -s "$run/oauth.url" && -s "$run/writes.url" ]] && break
+        [[ -s "$run/server.url" && -s "$run/writes.url" ]] && break
         sleep 0.1
     done
     read -r endpoint < "$run/server.url"
-    read -r oauth_endpoint < "$run/oauth.url"
     read -r writes_endpoint < "$run/writes.url"
     frontend_suite=GHOrchestratorTests/BundledRustFrontendBridgeTests
     TEST_RUNNER_GH_RUST_BACKEND_FIXTURE_URL="$endpoint" run_frontend_tests frontend-bridge-dashboard 1 \
         "-only-testing:$frontend_suite/signedDashboardFeedKeepsAuthorityAcrossReconnectAndReplacesItAcrossHelperDeath()"
     TEST_RUNNER_GH_RUST_ACTIONS_WRITES_FIXTURE_URL="$writes_endpoint" run_frontend_tests frontend-bridge-writes 1 \
         "-only-testing:$frontend_suite/writesPreserveTheCommandAcrossCancellationAndReadOnlyConfirmation()"
-    TEST_RUNNER_GH_RUST_OAUTH_TERMINAL_FIXTURE_URL="$oauth_endpoint" run_frontend_tests frontend-bridge-oauth 1 \
-        "-only-testing:$frontend_suite/heldDeviceRepliesCannotPublishAnExpiredOrCancelledSession()"
+    TEST_RUNNER_GH_RUST_BACKEND_FIXTURE_URL="$endpoint" run_frontend_tests frontend-bridge-github-cli 1 \
+        "-only-testing:$frontend_suite/gitHubCLIAccountCommitsOnlyAfterTheHelperConfirmsIt()"
     exit 0
 fi
 
@@ -80,7 +75,6 @@ esac
 if [[ "$actions_writes" == 1 ]]; then server_args=(--actions-writes); fi
 if [[ "$integrated" == 1 ]]; then
     [[ "$viewer_writes" == 0 || "$viewer_writes" == rust* ]]
-    if [[ "$viewer_writes" == 0 && "$actions_writes" == 0 ]]; then server_args=(--integrated-oauth); fi
 fi
 python3 -B "$root/script/rust_backend_fixture_server.py" ${server_args[@]+"${server_args[@]}"} > "$run/server.url" 2> "$run/traffic.jsonl" &
 server_pid=$!
@@ -137,15 +131,6 @@ elif [[ "$actions_writes" == 1 ]]; then
         > "$run/actions-writes-summary.json"
     jq -e '.totalTestCount == 1 and .passedTests == 1' "$run/actions-writes-summary.json" >/dev/null
 else
-    TEST_RUNNER_CFFIXED_USER_HOME="$run/home" TEST_RUNNER_TMPDIR="$run/tmp" \
-        TEST_RUNNER_GH_RUST_BACKEND_FIXTURE_URL="$endpoint" \
-        xcodebuild test-without-building -xctestrun "$test_run" -derivedDataPath "$derived" \
-        -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO -jobs 4 \
-        -only-testing:GHOrchestratorTests/BundledRustOAuthFixtureTests \
-        -resultBundlePath "$run/oauth-round-trip.xcresult" 2>&1 | tee "$run/oauth-xcodebuild.log" | xcsift
-    xcrun xcresulttool get test-results summary --path "$run/oauth-round-trip.xcresult" > "$run/oauth-summary.json"
-    jq -e '.totalTestCount == 1 and .passedTests == 1' "$run/oauth-summary.json" >/dev/null
-
     TEST_RUNNER_CFFIXED_USER_HOME="$run/home" TEST_RUNNER_TMPDIR="$run/tmp" \
         TEST_RUNNER_GH_RUST_BACKEND_FIXTURE_URL="$endpoint" \
         xcodebuild test-without-building -xctestrun "$test_run" -derivedDataPath "$derived" \
@@ -229,8 +214,8 @@ for mode in client-id client-adhoc service-id service-adhoc; do
         "$copy/$app_binary" --expect-rust-fixture-peer-denial | tee "$run/$mode.log"
     grep -Fxq 'Signing specimen rejected before provisioning' "$run/$mode.log"
     CFFIXED_USER_HOME="$run/home" TMPDIR="$run/tmp" \
-        "$copy/$app_binary" --expect-rust-oauth-fixture-peer-denial | tee "$run/$mode-oauth.log"
-    grep -Fxq 'Signing specimen rejected before provisioning' "$run/$mode-oauth.log"
+        "$copy/$app_binary" --expect-account-check-fixture-peer-denial | tee "$run/$mode-account-check.log"
+    grep -Fxq 'Signing specimen rejected before provisioning' "$run/$mode-account-check.log"
     CFFIXED_USER_HOME="$run/home" TMPDIR="$run/tmp" \
         "$copy/$app_binary" --expect-rust-dashboard-fixture-peer-denial | tee "$run/$mode-dashboard.log"
     grep -Fxq 'Signing specimen rejected before provisioning' "$run/$mode-dashboard.log"

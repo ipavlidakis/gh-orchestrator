@@ -13,25 +13,24 @@
   - SwiftUI scenes, views, and observable UI state.
   - Settings UX and launch-time wiring.
   - Menu-bar presentation and user interaction.
-  - Browser login launch, device-code presentation, and release installation.
-  - OAuth configuration, launch-time backend selection, and the legacy Keychain session for both backends.
+  - Browser launch and release installation.
+  - In the legacy reference graph only: the OAuth device flow, its Keychain session, and launch-time backend selection.
 - `App/Sources/Backend`:
   - In-process backend composition and the typed app-facing XPC adapters.
-  - OAuth device-flow lifecycle, private session provisioning, and the adapter for the persisted Keychain session.
-  - The optional `gh auth token` reader and the stored credential source. See the [credential boundary](PLAN-rust-frontend.md#github-cli-sign-in).
+  - The `gh auth token` reader, the in-memory credential store, private session provisioning, and the removal of the OAuth session that earlier versions saved. GitHub CLI is the only credential source. See the [credential boundary](PLAN-rust-frontend.md#github-cli-sign-in).
   - In-process dashboard refresh and repository notification scheduling for the launch-time rollback.
 - `XPC/Service`:
   - Signing-gated bundled listener, typed GitHub feature dispatch, and the authenticated GitHub client.
   - Service-mode dashboard refresh, repository notification scheduling and baselines, scoped revisions, and diagnostics.
 - `Packages/GitHubCore`:
-  - OAuth device-code request and token polling helpers.
+  - OAuth device-code request and token polling helpers for the legacy reference graph.
   - GitHub GraphQL and REST transport, typed operations, domain models, fixtures, and tests.
 - `Packages/GHOrchestratorCore`:
   - App models, aggregation, Keychain storage, and notification rules.
 - Cross-boundary rules:
-  - Do not perform OAuth token exchange or GitHub HTTP calls directly from SwiftUI views.
+  - Do not read credentials or make GitHub HTTP calls directly from SwiftUI views.
   - Prefer value types, `Codable`, and explicit mappers over ad hoc dictionaries.
-  - Keep failures visible and actionable, especially for missing OAuth configuration, unauthenticated sessions, and API or auth failures.
+  - Keep failures visible and actionable, especially for a missing, signed-out or outdated GitHub CLI, unauthenticated sessions, and API or auth failures.
 
 0.7.0 defaults to signed Rust XPC with selectable Swift in-process and Swift XPC routes at restart. Ordinary source builds default to in-process Swift. One selected runtime owns authenticated requests per launch. Public release reads use an independent anonymous partition. Keep `GitHubCore` independent of app targets, platform services, and sibling packages. Supply credentials, endpoints, transport, and time through its interface. See [the GitHub integration plan](PLAN-github-integration.md) and [the Rust backend release decision](PLAN-rust-backend.md#ship-rust-as-the-default-in-070).
 
@@ -82,6 +81,6 @@
 ## Repo Rules
 - Keep `AGENTS.md` aligned with `PLAN.md`, any active `PLAN-*.md` files, and the repo’s actual layout.
 - Do not touch `PLAN.md`, any `PLAN-*.md`, or source/build/config files when you are only updating the collaboration contract.
-- Do not commit live OAuth credentials to the repo; source builds should surface a not-configured state instead.
+- Do not commit live GitHub credentials to the repo. Use a fake `gh` and synthetic tokens in fixtures.
 - Keep changes small and local. Prefer one focused task per agent over broad cross-cutting edits.
 - Preserve unrelated work in the tree; do not revert or overwrite changes you did not make.

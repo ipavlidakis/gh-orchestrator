@@ -3,7 +3,6 @@
 
 import argparse
 import json
-import secrets
 import sys
 import threading
 import time
@@ -34,18 +33,12 @@ class Gate:
 
 
 class FixtureServer(ThreadingHTTPServer):
-    def __init__(self, *, fresh_reads=False, actions_write_tests=False, viewer_write_tests=False, integrated_oauth=False):
+    def __init__(self, *, fresh_reads=False, actions_write_tests=False, viewer_write_tests=False):
         super().__init__(("127.0.0.1", 0), Handler)
         self.lock = threading.Lock()
         self.trace = []
         self.mode = "normal"
         self.gate = None
-        self.oauth_trace = []
-        self.oauth_code = None
-        self.oauth_token = None
-        self.oauth_polled = False
-        self.oauth_gate = None
-        self.integrated_oauth = integrated_oauth
         self.dashboard_trace = []
         self.dashboard_mode = "normal"
         self.dashboard_bulk_pages = 0
@@ -92,26 +85,7 @@ class Handler(BaseHTTPRequestHandler):
         elif settings.handles(self.path):
             settings.get(self, Gate)
         elif self.path == "/user":
-            with self.server.lock:
-                token = self.server.oauth_token
-            if token and self.headers.get("Authorization") == f"Bearer {token}":
-                self.oauth_user()
-            else:
-                self.user()
-        elif self.path == "/oauth/trace":
-            with self.server.lock:
-                trace = json.dumps(self.server.oauth_trace).encode()
-            self.reply(200, trace)
-        elif self.path == "/oauth/hold":
-            with self.server.lock:
-                self.server.oauth_gate = Gate()
-            self.reply(204)
-        elif self.path == "/oauth/arrived" and self.server.oauth_gate is not None:
-            self.reply(204 if self.server.oauth_gate.arrived.wait(10) else 408)
-        elif self.path == "/oauth/release" and self.server.oauth_gate is not None:
-            gate = self.server.oauth_gate
-            gate.released.set()
-            self.reply(204 if gate.finished.wait(10) else 408)
+            self.user()
         elif self.path == "/dashboard/trace":
             with self.server.lock:
                 trace = json.dumps(self.server.dashboard_trace).encode()
@@ -183,73 +157,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 dashboard.handle(self, body)
             return
-        if self.headers.get("Authorization") or not self.headers.get("Content-Type", "").startswith(
-            "application/x-www-form-urlencoded"
-        ):
-            self.oauth_reply(400, "invalid-request", {})
-        elif self.path == "/login/device/code" and body == b"client_id=rust-oauth-fixture&scope=repo":
-            with self.server.lock:
-                self.server.oauth_code = secrets.token_urlsafe(18)
-                self.server.oauth_token = None
-                self.server.oauth_polled = False
-                code = self.server.oauth_code
-            self.oauth_reply(200, "device-code", {
-                "device_code": code,
-                "user_code": "TEST-OAUTH",
-                "verification_uri": f"http://127.0.0.1:{self.server.server_port}/activate",
-                "expires_in": 15,
-                "interval": 1,
-            })
-        elif self.path == "/login/oauth/access_token":
-            self.oauth_poll(body)
-        else:
-            self.oauth_reply(400, "invalid-request", {})
-
-    def oauth_poll(self, body):
-        with self.server.lock:
-            code = self.server.oauth_code
-            expected = (
-                f"client_id=rust-oauth-fixture&device_code={code}"
-                "&grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code"
-            ).encode()
-            if not code or body != expected:
-                status, phase, payload = 400, "invalid-request", {}
-            elif not self.server.oauth_polled:
-                self.server.oauth_polled = True
-                status, phase, payload = 200, "pending", {"error": "authorization_pending"}
-            else:
-                self.server.oauth_token = "fixture-token" if self.server.integrated_oauth else secrets.token_urlsafe(24)
-                status, phase, payload = 200, "token", {
-                    "access_token": self.server.oauth_token, "token_type": "bearer", "scope": "repo"
-                }
-        self.oauth_reply(status, phase, payload)
-
-    def oauth_user(self):
-        with self.server.lock:
-            if self.server.integrated_oauth:
-                self.server.oauth_token = None
-            gate = self.server.oauth_gate
-            if gate is not None:
-                if gate.claimed:
-                    gate = None
-                else:
-                    gate.claimed = True
-        if gate is not None:
-            gate.arrived.set()
-            gate.released.wait(10)
-        try:
-            login = "signed-rust-fixture" if self.server.integrated_oauth else "signed-oauth-fixture"
-            self.oauth_reply(200, "account", {"login": login})
-        finally:
-            if gate is not None:
-                gate.finished.set()
-
-    def oauth_reply(self, status, phase, payload):
-        call = {"method": self.command, "phase": phase, "status": status}
-        with self.server.lock:
-            self.server.oauth_trace.append(call)
-        print(json.dumps(call), file=sys.stderr, flush=True)
-        self.reply(status, json.dumps(payload).encode())
+        self.reply(400)
 
     def user(self):
         with self.server.lock:
@@ -318,11 +226,9 @@ if __name__ == "__main__":
     corpus.add_argument("--viewer-fresh-reads", action="store_true")
     corpus.add_argument("--actions-writes", action="store_true", help="Enable the isolated Actions write corpus")
     corpus.add_argument("--viewer-writes", action="store_true", help="Enable the isolated viewer write corpus")
-    corpus.add_argument("--integrated-oauth", action="store_true", help="Offer the installed bridge's synthetic credential")
     args = parser.parse_args()
     with FixtureServer(
         fresh_reads=args.viewer_fresh_reads, actions_write_tests=args.actions_writes, viewer_write_tests=args.viewer_writes,
-        integrated_oauth=args.integrated_oauth,
     ) as server:
         print(f"http://127.0.0.1:{server.server_port}", flush=True)
         server.serve_forever()

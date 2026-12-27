@@ -16,7 +16,6 @@ enum gh_frontend_backend_status {
 };
 
 enum gh_frontend_backend_event {
-    GH_FRONTEND_BACKEND_DEVICE_PROMPT = 1,
     GH_FRONTEND_BACKEND_SUCCESS = 2,
     GH_FRONTEND_BACKEND_FAILURE = 3
 };

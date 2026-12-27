@@ -1,5 +1,5 @@
 use super::{
-    Auth, Feed, diagnostics::stop_diagnostics, github_cli, malformed, session::schedule_restore,
+    Feed, diagnostics::stop_diagnostics, github_cli, malformed, session::schedule_restore,
 };
 use crate::{dispatch, notifications};
 use gh_backend::{Message, Scope, ScopeId, category_tag, dashboard as wire};
@@ -128,15 +128,9 @@ fn configured(
     reply: Message,
     cx: &mut App,
 ) {
-    if matches!(reply, Message::Prompt(_)) {
-        return;
-    }
     let mut shell = composition.borrow_mut();
     let backend = &mut shell.backend;
     backend.applying_configuration = false;
-    if matches!(backend.auth, Some((_, Auth::SignOut))) {
-        return;
-    }
     let Some(feed) = &mut backend.dashboard else {
         return;
     };
@@ -166,7 +160,6 @@ fn configured(
             drop(shell);
             resume_dashboard(composition, current, cx);
         }
-        Message::Prompt(_) => unreachable!(),
     }
 }
 
@@ -215,7 +208,6 @@ fn end(
                 Event::BackendChanged(BackendStatus::SignedOut),
                 cx,
             );
-            github_cli::check_first(composition, cx);
         }
         BackendFailure::StaleReference | BackendFailure::Unavailable
             if native_scope(composition, scope, cx).is_some() =>
@@ -255,9 +247,6 @@ fn synchronize(composition: &crate::Composition, scope: DashboardScope, wait: bo
         json!({ "synchronize": { "wait": wait } }),
         move |composition, _, message, cx| {
             if native_scope(composition, scope, cx).is_none() {
-                return;
-            }
-            if matches!(message, Message::Prompt(_)) {
                 return;
             }
             composition
@@ -328,7 +317,6 @@ fn synchronize(composition: &crate::Composition, scope: DashboardScope, wait: bo
                     synchronize(composition, scope, true, cx);
                 }
                 Message::Failure(error) => end(composition, scope, error, cx),
-                Message::Prompt(_) => {}
             }
         },
     );
@@ -418,14 +406,10 @@ fn read(
             Some(scope.authority),
             request,
             move |composition, _, reply, cx| {
-                if let Message::Prompt(_) = reply {
-                    return;
-                }
                 composition.borrow_mut().backend.reads.remove(&id.0);
                 let result = match reply {
                     Message::Success(reply) => Ok(reply.reply),
                     Message::Failure(error) => Err(error),
-                    Message::Prompt(_) => unreachable!(),
                 };
                 consume(composition, result, cx);
             },

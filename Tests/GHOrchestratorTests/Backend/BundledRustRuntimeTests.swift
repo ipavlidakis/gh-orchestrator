@@ -10,19 +10,18 @@ struct BundledRustRuntimeTests {
         #expect(BackendLaunchSelection.forLaunch(environment: ["GH_ORCHESTRATOR_BACKEND": "rust-xpc"]).usesRustRuntime)
         let identity = try #require(XPCPeerIdentity())
         typealias Connection = BundledRustViewerFilesFixtureTests.Connection
-        let oauth = try await Connection.connect(identity, requiring: [.rustGitHubOAuth], requesting: [])
-        #expect(oauth.peer.capabilities == [.rustGitHubOAuth])
-        await #expect(throws: BackendXPCFailure.invalidMessage) {
-            try await oauth.client.send(.rustOAuth(.begin(attempt: UUID(), port: 1)), on: oauth.peer)
+        let accountCheck = try await Connection.connect(identity, requiring: [.accountCheck], requesting: [])
+        #expect(accountCheck.peer.capabilities == [.accountCheck])
+        await #expect(throws: BackendXPCFailure.denied) {
+            try await accountCheck.client.send(.accountCheck(.init(accessToken: "synthetic", port: 1)), on: accountCheck.peer)
         }
-        await oauth.client.shutdown()
+        await accountCheck.client.shutdown()
         await #expect(throws: BackendXPCFailure.self) {
             _ = try await Connection.connect(identity, requiring: [.rustGitHub, .rustIntegratedFixture])
         }
 
         let session = GitHubSession(accessToken: "synthetic-runtime-admission-only", tokenType: "Bearer", username: "fixture")
-        let image = try SyntheticOAuthCredentialImage(session: session)
-        let store = ProvisionalOAuthCredentialStore(storage: SyntheticOAuthCredentialStorage(image: image))
+        let store = AppGitHubFixtureCredentialStore(session: session)
         let broker = XPCSessionBroker(credentials: AppGitHubCredentials(store: store), usesRustGitHub: true)
         let backend = XPCBackendConnection(peer: identity, broker: broker, requiring: [.rustGitHub])
         let context = try await backend.requestContext()
@@ -66,7 +65,7 @@ struct BundledRustRuntimeTests {
         #expect(swift.peer.incarnation == context.peer.incarnation)
         #expect(swift.peer.capabilities == BackendXPCCapability.ordinary)
         #expect(swift.generation.account != context.generation.account)
-        #expect(try image.legacySession() == session)
+        #expect(try store.loadSession() == session)
         await rollback.disconnect()
         await rollbackBroker.shutdown()
         await retirement.client.shutdown()

@@ -49,7 +49,6 @@ fn sync_diagnostics(
                     drop(shell);
                     stop_diagnostics(composition, cx);
                 }
-                Message::Prompt(_) => {}
             }
         },
     );

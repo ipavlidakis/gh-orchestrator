@@ -9,9 +9,9 @@ static REMOVAL_TICKETS: AtomicU64 = AtomicU64::new(1);
 fn catalog_backend_failure(status: &BackendStatus) -> Option<String> {
     match status {
         BackendStatus::Ready(_) | BackendStatus::Starting | BackendStatus::Reconnecting(_) => None,
-        BackendStatus::NotConfigured => Some("This build has no GitHub OAuth client configured. Open a configured build to use repository discovery.".into()),
-        BackendStatus::SignedOut => Some("Sign in under Settings → GitHub, then retry.".into()),
-        BackendStatus::Authorizing { .. } => Some("Finish signing in under Settings → GitHub, then retry.".into()),
+        BackendStatus::SignedOut => {
+            Some("Connect GitHub CLI under Settings → GitHub, then retry.".into())
+        }
         BackendStatus::Failed(error) => Some(failure::failure(error)),
     }
 }
@@ -43,11 +43,7 @@ impl Settings {
             self.notification_focus.reset();
         }
         let handle = self.composition.borrow().settings;
-        let composition = self.composition.clone();
         cx.defer(move |cx| {
-            if pane == Pane::Account {
-                crate::backend::check_first(&composition, cx);
-            }
             if let Some(window) = handle {
                 window
                     .update(cx, |settings, window, cx| {
@@ -416,12 +412,7 @@ mod tests {
         let query = notifications::Query::Repositories;
         for status in [
             BackendStatus::SignedOut,
-            BackendStatus::NotConfigured,
             BackendStatus::Failed(BackendFailure::Unavailable),
-            BackendStatus::Authorizing {
-                user_code: String::new(),
-                verification_url: String::new(),
-            },
         ] {
             assert!(status.authority().is_none());
             assert!(pane.search_text().is_empty());
