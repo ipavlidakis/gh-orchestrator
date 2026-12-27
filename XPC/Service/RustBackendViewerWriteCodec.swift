@@ -5,7 +5,7 @@ import GitHubCoreModels
 /// Carries the sealed command to Rust and projects accepted Rust values into v2.
 enum RustBackendViewerWriteCodec {
     enum Reply: Equatable {
-        case acknowledged, comment, lifecycle, merge, text, description, reviewers, resolution, reaction, review
+        case acknowledged, fileViewed, comment, lifecycle, merge, text, description, reviewers, resolution, reaction, review
         case confirmedComment, confirmedReview
 
         var isConfirmation: Bool { self == .confirmedComment || self == .confirmedReview }
@@ -21,7 +21,7 @@ enum RustBackendViewerWriteCodec {
             try text(path, to: &bytes)
             bytes.append(viewed ? 1 : 0)
             try encode(revision, to: &bytes)
-            route = (UInt32(GH_BRIDGE_VIEWER_WRITE_FILE), .acknowledged)
+            route = (UInt32(GH_BRIDGE_VIEWER_WRITE_FILE), .fileViewed)
         case .updateComment(let target, let body, let version):
             bytes.append(target.kind == .issue ? 0 : 1)
             try text(target.id, to: &bytes)
@@ -167,7 +167,7 @@ enum RustBackendViewerWriteCodec {
     static func decode(_ reply: Reply, bytes: Data) throws -> BackendXPCViewerWriteResult {
         var input = RustBackendSettingsCodec.Input(bytes)
         switch reply {
-        case .acknowledged:
+        case .acknowledged, .fileViewed:
             guard bytes.isEmpty else { throw BackendXPCFailure.invalidMessage }
             return .acknowledged
         case .comment:

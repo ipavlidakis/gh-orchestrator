@@ -136,6 +136,7 @@ pub(super) fn send_viewed(
     composition: &crate::Composition,
     id: u64,
     attempt: super::state::ViewedAttempt,
+    action: gh_backend::support::ViewedAction,
     request: Value,
     cx: &mut App,
 ) {
@@ -158,7 +159,7 @@ pub(super) fn send_viewed(
             .await;
         cx.update(|cx| {
             if let Some(composition) = composition.upgrade() {
-                super::viewed::finish_write(&composition, id, attempt, result, cx);
+                super::viewed::finish_write(&composition, id, attempt, action, result, None, cx);
             }
         });
     })

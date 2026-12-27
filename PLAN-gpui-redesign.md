@@ -491,6 +491,15 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - verification: The signed arm64 loopback exercised HTTP 200 GraphQL Viewed denial and rejection, confirmed Viewed collapse and sidebar state, 63-file diff retry after HTTP 503, and Conversation layout on initial display and resize. A separate native WebKit fixture reproduced the original overlap and verified row replacement. The support fixture opened and cancelled the native panel, wrote a redacted file using a simulated Save acceptance, and verified the issue composer URL with browser launch intercepted. The Rust workspace, GitHub core and bridge tests, frontend Clippy, architecture and signed Xcode build passed.
 - follow-up: Live company failures, manual save acceptance, and VoiceOver remain unverified. The Developer ID fixture runs outside the App Sandbox.
 
+### Export Viewed app events for support
+
+- owner: `Codex`
+- status: `done`
+- issue: [#346](https://github.com/ipavlidakis/gh-orchestrator/issues/346)
+- scope: Add a bounded current-session app timeline to the local diagnostics report, with allowlisted Viewed decisions and outcomes from the GPUI frontend and signed helper.
+- verification: The signed arm64 loopback exported distinct chronological events for HTTP 200 GraphQL preflight denial and mutation rejection. It also covered mutation HTTP 403, a lost POST reply, failed confirmation and read-only recovery, a matching receipt, and a stale preflight that blocked the POST. Save cancellation and simulated acceptance exercised local export, and the fixture asserted that sensitive markers are absent. Default workspace tests (91 passed, one ignored), bridge tests (33 passed), strict all-feature Clippy, formatting and architecture checks passed. The all-feature run repeated the base failure in `files_stamp_changes_when_a_delayed_summary_enables_line_comments` and passed with that one test filtered. See the redacted report and native run under AgentArtifacts run `other-cc103c1f6b0b6d9e`.
+- follow-up: Manual Save activation, live VoiceOver, and the actual whitelisted-IP repository and VPN are unverified. Keep #346 open.
+
 ## Verification
 
 Each structure issue proves "no change":

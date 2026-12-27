@@ -669,7 +669,8 @@ final class RustBackendRuntime {
             close()
             return nil
         }
-        drain()
+        let viewerPost = viewerWrite && status == GH_BRIDGE_OK ? (attempt & ~(1 << 62), response.code) : nil
+        drain(viewerPost: viewerPost)
         guard status == GH_BRIDGE_OK, let record = observation?.record(response) ?? response.diagnostic else { return nil }
         return BackendXPCDiagnostic(record)
     }
@@ -720,7 +721,7 @@ final class RustBackendRuntime {
         return status
     }
 
-    private func drain() {
+    private func drain(viewerPost: (token: UInt64, code: UInt32)? = nil) {
         guard let handle else { return }
         while true {
             var event = GHBridgeEvent()
@@ -775,7 +776,8 @@ final class RustBackendRuntime {
                     settingsPlatform.detailFields.remove(event.token)
                     settingsPlatform.viewerWriteFields.remove(event.token)
                     settingsPlatform.dashboardDetailFields.remove(event.token)
-                    let result = terminal(event: event, waiter: waiter)
+                    let postCode = viewerPost.flatMap { $0.token == event.token ? $0.code : nil }
+                    let result = terminal(event: event, waiter: waiter, viewerPostCode: postCode)
                     viewerPostsStarted.remove(event.token)
                     if waiter.log != nil { buffer.resetBytes(in: 0..<Int(event.count)) }
                     waiter.reply.resume(returning: result)
@@ -1001,7 +1003,7 @@ final class RustBackendRuntime {
         if status != GH_BRIDGE_OK && status != GH_BRIDGE_STALE { close() }
     }
 
-    private func terminal(event: GHBridgeEvent, waiter: Waiter) -> BackendXPCResult {
+    private func terminal(event: GHBridgeEvent, waiter: Waiter, viewerPostCode: UInt32?) -> BackendXPCResult {
         let code = Int(event.code)
         if waiter.tag == GH_BRIDGE_SCHEDULER, code == GH_BRIDGE_SUCCESS {
             guard lease?.connection == waiter.connection, lease?.account == waiter.account else { return .failed(.cancelled) }
@@ -1014,7 +1016,30 @@ final class RustBackendRuntime {
             )
         }
         if let write = waiter.viewerWrite {
-            let uncertain: BackendXPCResult = .failed(.uncertain(command: waiter.request))
+            let postStarted = viewerPostsStarted.contains(event.token)
+            let viewedPost: BackendXPCViewerFailure.FileViewedPost? = if write.reply == .fileViewed && postStarted {
+                switch viewerPostCode {
+                case UInt32(GH_BRIDGE_HTTP_FAILURE): .transport
+                case UInt32(GH_BRIDGE_HTTP_OVERFLOW): .responseTooLarge
+                case let code? where (300...599).contains(code): .httpStatus(Int(code))
+                default: .noReceipt
+                }
+            } else {
+                nil
+            }
+            let uncertain: BackendXPCResult = .failed(.uncertain(command: waiter.request, viewedPost: viewedPost))
+            func gitHub(_ failure: BackendXPCViewerGitHubFailure) -> BackendXPCResult {
+                let stage: BackendXPCViewerFailure.FileViewedStage? = if write.reply != .fileViewed {
+                    nil
+                } else if postStarted {
+                    .mutation
+                } else if case .httpStatus = failure {
+                    .preflight
+                } else {
+                    nil
+                }
+                return .failed(.viewer(.gitHub(failure, viewedStage: stage)))
+            }
             switch code {
             case GH_BRIDGE_SUCCESS:
                 guard let lease, lease.viewerWrites, viewerBindings[write.binding] != nil,
@@ -1053,14 +1078,14 @@ final class RustBackendRuntime {
                     stage: event.value <= 3 ? .preflight : .mutation,
                     reason: reasons[Int((event.value - 1) % 3)]
                 )))
-            case GH_BRIDGE_VIEWER_HTTP_STATUS: return .failed(.viewer(.gitHub(.httpStatus(Int(clamping: event.value)))))
-            case GH_BRIDGE_VIEWER_TRANSPORT: return .failed(.viewer(.gitHub(.transportUnavailable)))
-            case GH_BRIDGE_INVALID_RESPONSE: return .failed(.viewer(.gitHub(.invalidResponse)))
+            case GH_BRIDGE_VIEWER_HTTP_STATUS: return gitHub(.httpStatus(Int(clamping: event.value)))
+            case GH_BRIDGE_VIEWER_TRANSPORT: return gitHub(.transportUnavailable)
+            case GH_BRIDGE_INVALID_RESPONSE: return gitHub(.invalidResponse)
             case GH_BRIDGE_PRIMARY, GH_BRIDGE_GRAPHQL_PRIMARY, GH_BRIDGE_SECONDARY:
                 let bucket: BackendXPCThrottle.Bucket = code == GH_BRIDGE_SECONDARY ? .secondary : .graphQL
-                return .failed(.viewer(.gitHub(.throttled(.init(
+                return gitHub(.throttled(.init(
                     bucket: bucket, retryAt: Date(timeIntervalSince1970: Double(event.value) / 1000)
-                )))))
+                )))
             default: break
             }
         }
@@ -1253,7 +1278,11 @@ final class RustBackendRuntime {
         let waiters = pending
         pending.removeAll()
         for (token, waiter) in waiters {
-            let failure: BackendXPCFailure = viewerPostsStarted.contains(token) ? .uncertain(command: waiter.request) : .unavailable
+            let failure: BackendXPCFailure = if viewerPostsStarted.contains(token) {
+                .uncertain(command: waiter.request, viewedPost: waiter.viewerWrite?.reply == .fileViewed ? .noReceipt : nil)
+            } else {
+                .unavailable
+            }
             waiter.reply.resume(returning: .failed(failure))
         }
         viewerPostsStarted.removeAll()

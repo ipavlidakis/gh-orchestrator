@@ -83,8 +83,13 @@ impl Settings {
 
         let report = {
             let shell = self.composition.borrow();
-            let version = cx.global::<updater::Updates>().state.current();
-            gh_backend::support::support_report(version, &shell.diagnostics)
+            let updates = cx.global::<updater::Updates>();
+            gh_backend::support::support_report(
+                updates.state.current(),
+                &updates.build,
+                &shell.app_timeline,
+                &shell.diagnostics,
+            )
         };
         let directory = std::env::var_os("HOME")
             .map(PathBuf::from)
