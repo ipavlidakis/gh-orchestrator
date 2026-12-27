@@ -27,6 +27,7 @@ enum ViewedChange {
     Pending(ViewedAttempt),
     Retry(ViewedAttempt),
     Settled(Option<String>),
+    NeedsApproval(String),
 }
 
 #[derive(Serialize)]
@@ -35,6 +36,14 @@ pub struct ViewedStatus<'a> {
     retry: bool,
     viewed: bool,
     error: Option<&'a str>,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct ViewedError<'a> {
+    pub file: &'a str,
+    pub message: &'a str,
+    /// The organization must approve the OAuth app before a retry can succeed.
+    pub needs_approval: bool,
 }
 
 impl ViewedFiles {
@@ -89,6 +98,7 @@ impl ViewedChange {
             Self::Pending(_) => None,
             Self::Retry(_) => Some("GitHub did not confirm the change. Check viewed status again."),
             Self::Settled(error) => error.as_deref(),
+            Self::NeedsApproval(error) => Some(error),
         }
     }
 }
@@ -119,10 +129,13 @@ impl State {
             && !self.files.rows.is_empty()
     }
 
-    pub fn file_viewed_error(&self) -> Option<(&str, &str)> {
+    pub fn file_viewed_error(&self) -> Option<ViewedError<'_>> {
         self.viewed_files.changes.iter().find_map(|(path, change)| {
-            let error = change.error()?;
-            Some((path.rsplit('/').next().unwrap_or(path), error))
+            Some(ViewedError {
+                file: path.rsplit('/').next().unwrap_or(path),
+                message: change.error()?,
+                needs_approval: matches!(change, ViewedChange::NeedsApproval(_)),
+            })
         })
     }
 
@@ -193,6 +206,17 @@ impl State {
             if stale {
                 self.refresh();
             }
+        }
+    }
+
+    /// Records that the organization owning this repository has not approved the OAuth app.
+    pub fn require_viewed_approval(&mut self, attempt: &ViewedAttempt) {
+        if self.is_pending_viewed(attempt) {
+            let message = format!(
+                "The {} organization hasn’t approved GHOrchestrator. An organization owner must approve it.",
+                self.link.address.repository.owner()
+            );
+            self.set_viewed_change(attempt, ViewedChange::NeedsApproval(message));
         }
     }
 

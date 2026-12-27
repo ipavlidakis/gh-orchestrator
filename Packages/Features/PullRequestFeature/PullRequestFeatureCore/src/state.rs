@@ -4,7 +4,7 @@ mod reads;
 mod review;
 mod viewed;
 
-pub use viewed::{ViewedAttempt, ViewedRequest};
+pub use viewed::{ViewedAttempt, ViewedError, ViewedRequest};
 
 use super::wire::*;
 use gh_models::dashboard::BackendFailure;

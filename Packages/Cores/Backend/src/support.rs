@@ -2,6 +2,7 @@ mod viewed;
 
 use crate::dashboard::Diagnostic;
 use std::{collections::VecDeque, fmt::Write as _, time::Instant};
+pub(crate) use viewed::viewed_rejection_message;
 pub use viewed::{Cause, ViewedEvent};
 
 const EVENT_LIMIT: usize = 100;
@@ -249,6 +250,62 @@ mod tests {
         assert!(times.is_sorted());
         assert!(!report.contains("SENSITIVE_"));
         assert!(!report.contains(&id.to_string()));
+    }
+
+    #[test]
+    fn viewed_timeline_exports_the_denial_reason_code_and_safe_request_id_only() {
+        let id = Uuid::new_v4();
+        let line = |reason: &str, code: &str, request: &str| {
+            let failure = json!({"backend":{"_0":{"viewer":{"_0":{"fileViewedGraphQL":{
+                "stage":"mutation", "reason":reason, "code":code, "requestID":request,
+                "message":"the `SENSITIVE_ORG` organization", "path":"SENSITIVE_PATH"
+            }}}}}});
+            let event = ViewedEvent::from_write_failure(&failure, id).unwrap();
+            assert_eq!(event.needs_oauth_approval(), reason == "oauthAppRestricted");
+            let mut timeline = AppTimeline::default();
+            timeline.begin(event);
+            let report = support_report("0.9.6", "76", &timeline, &[]);
+            assert!(!report.contains("SENSITIVE_"));
+            let line = report
+                .lines()
+                .find(|line| line.contains("Viewed action"))
+                .unwrap();
+            line.rsplit_once("POST started | ").unwrap().1.to_owned()
+        };
+        let request = "C0DE:1A2B:3C4D5E:6F7A8B:65A1B2C3";
+        for (reason, code, label) in [
+            (
+                "oauthAppRestricted",
+                "forbidden",
+                "GraphQL OAuth app access restricted | Code FORBIDDEN",
+            ),
+            (
+                "samlRequired",
+                "unauthorized",
+                "GraphQL SAML single sign-on required | Code UNAUTHORIZED",
+            ),
+            (
+                "ipNotAllowed",
+                "forbidden",
+                "GraphQL IP address not allowed | Code FORBIDDEN",
+            ),
+            (
+                "accessDenied",
+                "insufficientScopes",
+                "GraphQL access denied | Code INSUFFICIENT_SCOPES",
+            ),
+        ] {
+            assert_eq!(
+                line(reason, code, request),
+                format!("{label} | GitHub request {request}")
+            );
+        }
+        for unsafe_id in ["", "SENSITIVE_TOKEN", "C0DE\nSENSITIVE_", &"A".repeat(65)] {
+            assert_eq!(
+                line("SENSITIVE_REASON", "SENSITIVE_CODE", unsafe_id),
+                "GraphQL access denied"
+            );
+        }
     }
 
     #[test]

@@ -109,7 +109,23 @@ fn confirmed_viewed_updates_disclosure_and_sidebar_while_failed_changes_keep_bot
     state.reject_file_viewed(&denied, "Rejected".into(), false);
     assert_eq!(
         state.file_viewed_error(),
-        Some(("BranchCacheTests.swift", "Rejected"))
+        Some(ViewedError {
+            file: "BranchCacheTests.swift",
+            message: "Rejected",
+            needs_approval: false,
+        })
+    );
+    check(&state, true, true);
+    let Some(ViewedRequest::Write(restricted)) = state.begin_file_viewed(path) else {
+        panic!("expected an unviewed mutation");
+    };
+    state.require_viewed_approval(&restricted);
+    let error = state.file_viewed_error().unwrap();
+    assert!(error.needs_approval);
+    assert!(
+        error
+            .message
+            .starts_with("The octo-labs organization hasn’t approved GHOrchestrator.")
     );
     check(&state, true, true);
     let Some(ViewedRequest::Write(unviewed)) = state.begin_file_viewed(path) else {

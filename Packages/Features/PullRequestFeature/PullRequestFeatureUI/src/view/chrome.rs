@@ -327,7 +327,7 @@ impl Viewer {
         )
     }
 
-    pub(super) fn status(&self, p: Palette) -> Div {
+    pub(super) fn status(&self, p: Palette, cx: &App) -> Div {
         let resources = match self.state.section {
             Section::Conversation => {
                 &[Resource::Summary, Resource::Activity, Resource::Threads][..]
@@ -337,13 +337,29 @@ impl Viewer {
         };
         let mut statuses = Vec::new();
         if self.state.section == Section::Files
-            && let Some((file, error)) = self.state.file_viewed_error()
+            && let Some(error) = self.state.file_viewed_error()
         {
-            statuses.push(gh_design_system::label(
-                format!("Couldn’t update Viewed for {file}. {error}"),
+            let message = gh_design_system::label(
+                format!(
+                    "Couldn’t update Viewed for {}. {}",
+                    error.file, error.message
+                ),
                 typography::METADATA,
                 p.danger,
-            ));
+            );
+            statuses.push(message);
+            if error.needs_approval && commands(cx).oauth_access_url.is_some() {
+                statuses.push(div().child(gh_design_system::control(
+                    "viewer-request-oauth-access",
+                    "Request access on GitHub…",
+                    p,
+                    |cx| {
+                        if let Some(url) = &commands(cx).oauth_access_url {
+                            open_browser(url, cx);
+                        }
+                    },
+                )));
+            }
         }
         for resource in resources {
             if let Some(error) = self.state.errors.get(resource) {

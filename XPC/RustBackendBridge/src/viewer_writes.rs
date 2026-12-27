@@ -16,7 +16,7 @@ use gh_rust_github_core::viewer_writes::{
     CommentEditDispatch, CommentEditFailure, CommentEditNext, CommentEditOutcome,
     CommentEditPreflight, CommentEditReadback, CommentEditSubmission, ConversationAction,
     ConversationCommand, ConversationFailure, ConversationOutcome, ConversationSubmission,
-    ConversationUpdate, DeleteCommentPreflight, DiffCommentLocation, FileViewedGraphQlFailure,
+    ConversationUpdate, DeleteCommentPreflight, DiffCommentLocation, FileViewedGraphQlCode, FileViewedGraphQlFailure, FileViewedGraphQlReason,
     FileViewedOutcome, FileViewedPreflight, FileViewedPreflightError, FileViewedSubmission, LifecycleDispatch,
     LifecycleFailure, LifecycleNext, LifecycleOutcome, LifecyclePreflight, LifecycleReadback,
     LifecycleSubmission, MergeDispatch, MergeFailure, MergeNext, MergeOutcome, MergePreflight,
@@ -151,15 +151,29 @@ enum Failed {
     Rejected(ViewerWriteRejection),
     ReviewRejected(u64),
     FileViewedPreflightGraphQl(FileViewedGraphQlFailure),
+    FileViewedPostGraphQl(FileViewedGraphQlFailure, Option<Arc<[u8]>>),
 }
 
-// Values paired with GH_BRIDGE_VIEWER_GRAPHQL_REJECTED in the Swift runtime.
-fn viewed_graph_ql_reason(reason: FileViewedGraphQlFailure) -> u64 {
-    match reason {
-        FileViewedGraphQlFailure::AccessDenied => 1,
-        FileViewedGraphQlFailure::TargetUnavailable => 2,
-        FileViewedGraphQlFailure::Rejected => 3,
-    }
+// The value paired with GH_BRIDGE_VIEWER_GRAPHQL_REJECTED in the Swift runtime:
+// the reason in the low byte, the code in the next, then 1 for a started POST.
+fn viewed_graph_ql_value(failure: FileViewedGraphQlFailure, posted: bool) -> u64 {
+    let reason = match failure.reason {
+        FileViewedGraphQlReason::AccessDenied => 1,
+        FileViewedGraphQlReason::TargetUnavailable => 2,
+        FileViewedGraphQlReason::Rejected => 3,
+        FileViewedGraphQlReason::OAuthAppRestricted => 4,
+        FileViewedGraphQlReason::SamlRequired => 5,
+        FileViewedGraphQlReason::IpNotAllowed => 6,
+    };
+    let code = match failure.code {
+        None => 0,
+        Some(FileViewedGraphQlCode::Forbidden) => 1,
+        Some(FileViewedGraphQlCode::Unauthorized) => 2,
+        Some(FileViewedGraphQlCode::InsufficientScopes) => 3,
+        Some(FileViewedGraphQlCode::NotFound) => 4,
+        Some(FileViewedGraphQlCode::Unprocessable) => 5,
+    };
+    reason | code << 8 | u64::from(posted) << 16
 }
 
 impl From<ViewerWriteAdmissionError> for Failed {
@@ -969,7 +983,13 @@ impl Bridge {
                 match submission.finish(response, context, &mut self.coordinator) {
                     FileViewedOutcome::Acknowledged => self.viewer_write_code(owner, 0),
                     FileViewedOutcome::Rejected(error) => {
-                        self.viewer_write_failure(owner, command, Failed::Rejected(error), false)
+                        let failure = match error {
+                            ViewerWriteRejection::FileViewedGraphQl(reason) => {
+                                Failed::FileViewedPostGraphQl(reason, super::http::request_id(headers))
+                            }
+                            error => Failed::Rejected(error),
+                        };
+                        self.viewer_write_failure(owner, command, failure, false)
                     }
                     FileViewedOutcome::Uncertain { command_id } => {
                         self.viewer_write_uncertain(owner, command_id)
@@ -1209,17 +1229,20 @@ impl Bridge {
             }
             Failed::FileViewedPreflightGraphQl(reason) => {
                 return self.emit_terminal(
-                    owner.scope, owner.token, 15, viewed_graph_ql_reason(reason), Arc::from([]),
+                    owner.scope, owner.token, 15, viewed_graph_ql_value(reason, false), Arc::from([]),
+                );
+            }
+            Failed::FileViewedPostGraphQl(reason, request_id) => {
+                return self.emit_terminal(
+                    owner.scope, owner.token, 15, viewed_graph_ql_value(reason, true),
+                    request_id.unwrap_or_else(|| Arc::from([])),
                 );
             }
             Failed::Read(error) => error,
-            Failed::Rejected(ViewerWriteRejection::GraphQlRejected) => {
+            Failed::Rejected(
+                ViewerWriteRejection::GraphQlRejected | ViewerWriteRejection::FileViewedGraphQl(_),
+            ) => {
                 return self.viewer_write_code(owner, 15);
-            }
-            Failed::Rejected(ViewerWriteRejection::FileViewedGraphQl(reason)) => {
-                return self.emit_terminal(
-                    owner.scope, owner.token, 15, 3 + viewed_graph_ql_reason(reason), Arc::from([]),
-                );
             }
             Failed::Rejected(ViewerWriteRejection::HttpStatus(status)) => {
                 ViewerReadError::Read(ReadError::HttpStatus(status))

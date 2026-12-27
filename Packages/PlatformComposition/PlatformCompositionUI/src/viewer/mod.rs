@@ -64,6 +64,11 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
                 open_browser(&composition, url, cx);
             }
         }),
+        oauth_access_url: composition
+            .borrow()
+            .oauth_client_id
+            .as_deref()
+            .and_then(oauth_access_url),
         open_review: review_flow::open_review,
         resume_review: review_flow::resume,
         read_actions: Rc::new(move |id, request, cx| {
@@ -96,6 +101,14 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
         }
     })
     .detach();
+}
+
+fn oauth_access_url(client_id: &str) -> Option<String> {
+    (!client_id.is_empty()
+        && client_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')))
+    .then(|| format!("https://github.com/settings/connections/applications/{client_id}"))
 }
 
 pub(super) fn refresh_appearance(cx: &mut App) {
@@ -459,5 +472,21 @@ fn read_actions(composition: &crate::Composition, id: u64, request: Request, cx:
         }
         #[cfg(feature = "render-fixture")]
         Transport::Fixture => fixture::actions(id, request, cx),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::oauth_access_url;
+
+    #[test]
+    fn oauth_access_url_uses_only_a_plain_configured_client_id() {
+        assert_eq!(
+            oauth_access_url("Iv1.fixture-client").as_deref(),
+            Some("https://github.com/settings/connections/applications/Iv1.fixture-client")
+        );
+        for invalid in ["", "../tokens", "client?next=1", "client id"] {
+            assert_eq!(oauth_access_url(invalid), None);
+        }
     }
 }

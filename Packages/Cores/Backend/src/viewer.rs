@@ -1,6 +1,7 @@
 mod read_failure;
 pub(crate) use read_failure::read_failure;
 
+use crate::support::viewed_rejection_message;
 use gh_models::dashboard::PullRequestAddress;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -329,20 +330,8 @@ pub fn write_failure(value: Option<&Value>, id: Uuid) -> WriteFailure {
             true,
         )
     } else if let Some(graphql) = viewer.get("fileViewedGraphQL") {
-        let message = match (graphql["stage"].as_str(), graphql["reason"].as_str()) {
-            (_, Some("accessDenied")) => {
-                "GitHub denied access while changing Viewed. Check your GitHub session and repository permissions."
-            }
-            (_, Some("targetUnavailable")) => {
-                "GitHub could not find this pull request or file. Check your repository access and refresh the pull request."
-            }
-            (Some("preflight"), _) => {
-                "GitHub could not verify the current diff. Refresh the pull request before changing Viewed."
-            }
-            (Some("mutation"), _) => {
-                "GitHub rejected the Viewed change. Refresh the pull request and try again."
-            }
-            _ => return WriteFailure::Uncertain,
+        let Some(message) = viewed_rejection_message(graphql) else {
+            return WriteFailure::Uncertain;
         };
         (message, false)
     } else if backend.get("signedOut").is_some()
@@ -428,6 +417,18 @@ mod viewer_write_tests {
             (
                 json!({"fileViewedGraphQL":{"stage":"preflight","reason":"rejected"}}),
                 "verify the current diff",
+            ),
+            (
+                json!({"fileViewedGraphQL":{"stage":"mutation","reason":"samlRequired"}}),
+                "SAML single sign-on",
+            ),
+            (
+                json!({"fileViewedGraphQL":{"stage":"mutation","reason":"ipNotAllowed"}}),
+                "IP allow list",
+            ),
+            (
+                json!({"fileViewedGraphQL":{"stage":"mutation","reason":"fromANewerHelper"}}),
+                "denied access while changing Viewed",
             ),
             (
                 json!({"fileViewedGraphQL":{"stage":"mutation","reason":"targetUnavailable"}}),

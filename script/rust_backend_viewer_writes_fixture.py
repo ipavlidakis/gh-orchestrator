@@ -29,6 +29,29 @@ SUMMARY = conversation.SUMMARY[1]
 SUMMARY_BODY = conversation.SUMMARY[2].replace(b'"PR_fixture"', b'"fixture-pr"')
 ACK = conversation.encode({"data": {"action": {"pullRequest": REVISION_FIELDS}}})
 
+REQUEST_ID = "C0DE:1A2B:3C4D5E:6F7A8B:65A1B2C3"
+
+
+def viewed_denial(message="Resource not accessible by integration", **flags):
+    # GitHub's observed 200 response, with a synthetic organization name.
+    return conversation.encode({"data": {"action": None}, "errors": [{
+        "type": "FORBIDDEN", "path": ["action"], "locations": [{"line": 2, "column": 3}],
+        "extensions": {"saml_failure": False, "ip_allow_list_failure": False, **flags}, "message": message,
+    }]})
+
+
+VIEWED_DENIALS = {
+    "deny-viewed-oauth": viewed_denial(
+        "Although you appear to have the correct authorization credentials, the `fixture` organization has enabled "
+        "OAuth App access restrictions, meaning that data access to third-parties is limited. For more information "
+        "on these restrictions, including how to enable this app, visit "
+        "https://docs.github.com/articles/restricting-access-to-your-organization-s-data/"
+    ),
+    "deny-viewed-saml": viewed_denial(saml_failure=True),
+    "deny-viewed-ip": viewed_denial(ip_allow_list_failure=True),
+    "deny-viewed": viewed_denial(),
+}
+
 ROUTES = {
     REVISION: "revision",
     MARK: "mark",
@@ -43,7 +66,7 @@ ROUTES = {
 }
 HOLDS = {"hold-preflight": "revision", "hold-post": "mark", "hold-merge": "merge", "hold-resolution": "resolve-thread",
          "hold-review": "submit-review-comment"}
-COMMANDS = {"wrong-revision", "lose-applied", "lose-unapplied", "deny-edit", "reset-comments"} | lifecycle_merge.MODES | detail.MODES | posting.MODES
+COMMANDS = {"wrong-revision", "lose-applied", "lose-unapplied", "deny-edit", "reset-comments"} | VIEWED_DENIALS.keys() | lifecycle_merge.MODES | detail.MODES | posting.MODES
 
 
 def configure(server):
@@ -151,6 +174,9 @@ def respond(handler, request):
                 operation = "revision-moved"
                 server.viewer_writes_control = None
             body = conversation.encode(conversation.pull_request(**fields))
+        elif route in ("mark", "unmark") and mode in VIEWED_DENIALS:
+            body = VIEWED_DENIALS[mode]
+            server.viewer_writes_control = None
         elif route in ("mark", "unmark"):
             server.viewer_writes_viewed = route == "mark"
             body, applied = ACK, True
@@ -196,7 +222,7 @@ def respond(handler, request):
             handler.close_connection = True
             handler.connection.shutdown(socket.SHUT_WR)
         else:
-            handler.reply(status, body, {"X-RateLimit-Resource": "graphql"})
+            handler.reply(status, body, {"X-RateLimit-Resource": "graphql", "X-GitHub-Request-Id": REQUEST_ID})
     finally:
         if gate is not None:
             gate.finished.set()

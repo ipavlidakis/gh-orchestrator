@@ -1,6 +1,7 @@
 use gh_rust_github_core::json::{Value, parse};
 use gh_rust_github_core::reads::{CacheHeaders, LimitKind, RateLimit, ReadKind, Response};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 pub(super) fn response(
@@ -50,6 +51,18 @@ pub(super) fn response(
         },
         rate_limit,
     })
+}
+
+/// GitHub's support reference for a response, when it is a short hexadecimal token.
+pub(super) fn request_id(headers: &[u8]) -> Option<Arc<[u8]>> {
+    let id = std::str::from_utf8(headers)
+        .ok()?
+        .lines()
+        .find_map(|field| field.strip_prefix("x-github-request-id:"))?
+        .trim();
+    ((1..=64).contains(&id.len())
+        && id.bytes().all(|byte| byte.is_ascii_hexdigit() || byte == b':'))
+    .then(|| Arc::from(id.as_bytes()))
 }
 
 fn retry_delay(value: &str, wall: u64) -> Option<u64> {

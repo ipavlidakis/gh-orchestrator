@@ -16,6 +16,8 @@ pub struct Commands {
     pub handle: fn(u64, &App) -> Option<WindowHandle<Viewer>>,
     pub drive: Drive,
     pub open_browser: OpenBrowser,
+    /// GitHub's page for this OAuth app, where the user can request organization access.
+    pub oauth_access_url: Option<String>,
     pub open_review: fn(u64, &mut App),
     pub resume_review: fn(u64, &mut App),
     pub read_actions: ReadActions,

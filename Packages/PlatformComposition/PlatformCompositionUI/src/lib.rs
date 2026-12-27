@@ -36,6 +36,7 @@ struct CompositionState {
     frontend: Frontend,
     backend: backend::Backend,
     account: Option<String>,
+    oauth_client_id: Option<String>,
     diagnostics: Vec<wire::Diagnostic>,
     app_timeline: gh_backend::support::AppTimeline,
     settings_path: PathBuf,
@@ -58,14 +59,25 @@ pub struct Adapters {
     pub storage: Arc<dyn gh_platform::Storage>,
 }
 
-pub fn start(cx: &mut App, adapters: Adapters, configured: bool, path: PathBuf, _synthetic: bool) {
+pub fn start(
+    cx: &mut App,
+    adapters: Adapters,
+    oauth_client_id: Option<String>,
+    path: PathBuf,
+    _synthetic: bool,
+) {
     gh_design_system::set_icon_source(&platform::Symbols);
     let (document, settings_read_error) = storage::load(adapters.storage.as_ref(), &path);
     let composition = &Rc::new_cyclic(|weak| {
         RefCell::new(CompositionState {
             frontend: Frontend::new(document),
-            backend: backend::Backend::new(weak.clone(), adapters.backend, configured),
+            backend: backend::Backend::new(
+                weak.clone(),
+                adapters.backend,
+                oauth_client_id.is_some(),
+            ),
             account: None,
+            oauth_client_id,
             diagnostics: Vec::new(),
             app_timeline: gh_backend::support::AppTimeline::default(),
             settings_path: path,

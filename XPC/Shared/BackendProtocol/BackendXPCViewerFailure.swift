@@ -5,7 +5,10 @@ enum BackendXPCViewerFailure: Codable, Equatable, Sendable {
     case diffRevisionChanged
     case actionRejected(PRActionRejection)
     case reviewRejected(PRReviewRejection)
-    case fileViewedGraphQL(stage: FileViewedStage, reason: FileViewedReason)
+    /// `requestID` is GitHub's reference for the response, limited to a short hexadecimal token.
+    case fileViewedGraphQL(
+        stage: FileViewedStage, reason: FileViewedReason, code: FileViewedCode? = nil, requestID: String? = nil
+    )
     case gitHub(BackendXPCViewerGitHubFailure, viewedStage: FileViewedStage? = nil)
 
     enum FileViewedStage: String, Codable, Sendable {
@@ -13,7 +16,21 @@ enum BackendXPCViewerFailure: Codable, Equatable, Sendable {
     }
 
     enum FileViewedReason: String, Codable, Sendable {
-        case accessDenied, targetUnavailable, rejected
+        case accessDenied, targetUnavailable, rejected, oauthAppRestricted, samlRequired, ipNotAllowed
+
+        /// A reason from another version is a denial this version cannot explain.
+        init(from decoder: any Decoder) throws {
+            self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .accessDenied
+        }
+    }
+
+    /// GitHub's GraphQL error code.
+    enum FileViewedCode: String, Codable, Sendable {
+        case unknown, forbidden, unauthorized, insufficientScopes, notFound, unprocessable
+
+        init(from decoder: any Decoder) throws {
+            self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+        }
     }
 
     /// The helper started a Viewed POST but could not confirm its outcome.
