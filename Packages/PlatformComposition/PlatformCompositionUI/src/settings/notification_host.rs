@@ -206,10 +206,11 @@ impl Settings {
                     return;
                 };
                 view.update(cx, |settings, cx| {
-                    if delivery.borrow().frontend.backend_status().authority() == origin {
-                        settings.notifications.finish(&query, id, result);
-                    } else {
+                    let current = delivery.borrow().frontend.backend_status().authority() == origin;
+                    if !current {
                         settings.notifications.retire(&query, id);
+                    } else if let Some(add) = settings.notifications.finish(&query, id, result) {
+                        settings.notification_action(add, cx);
                     }
                     cx.notify();
                 })

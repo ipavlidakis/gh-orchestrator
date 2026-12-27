@@ -10,6 +10,7 @@ pub fn fixture_catalog(query: &Query) -> Catalog {
             Repository::parse("fixture/project").unwrap(),
             Repository::parse("fixture/tools").unwrap(),
         ]),
+        Query::Repository(repo) => Catalog::Repository(repo.clone()),
         Query::Workflows(_) => Catalog::Workflows(vec![
             Workflow {
                 id: 101,

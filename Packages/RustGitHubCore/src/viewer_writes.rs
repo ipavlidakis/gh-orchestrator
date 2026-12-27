@@ -755,8 +755,7 @@ fn denial_reason(error: &Value) -> FileViewedGraphQlReason {
     } else if error
         .get("message")
         .and_then(Value::as_str)
-        // GitHub has no structured flag for this denial.
-        .is_some_and(|message| message.contains("organization has enabled OAuth App access restrictions"))
+        .is_some_and(crate::denial::Denial::is_oauth_app_restriction)
     {
         FileViewedGraphQlReason::OAuthAppRestricted
     } else {

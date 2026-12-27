@@ -3,7 +3,7 @@ import AppKit
 @MainActor
 private final class NotificationSearchItem: NSSearchToolbarItem {
     private(set) lazy var binding = DesignTextBinding(
-        search: true, hostedField: searchField, label: label, placeholder: label, value: initialQuery
+        search: true, hostedField: searchField, label: label, placeholder: "Search or enter owner/name", value: initialQuery
     ) { [weak self] query in
         self?.edited?(query)
     }

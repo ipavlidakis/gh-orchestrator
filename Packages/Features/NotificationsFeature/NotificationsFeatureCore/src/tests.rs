@@ -183,3 +183,137 @@ fn confirmation_and_search_do_not_replace_saved_membership() {
     );
     assert!(document.settings().repositories.is_empty());
 }
+
+fn check_offer(pane: &mut Pane, settings: &Settings) -> (Query, u64) {
+    let query = Query::Repository(pane.offered_repository(settings).unwrap());
+    assert!(pane.can_load(&query, settings));
+    let id = pane.begin(&query).unwrap();
+    assert!(pane.prepare_submission(&query, id, true));
+    (query, id)
+}
+
+fn repository(name: &str) -> Repository {
+    Repository::parse(name).unwrap()
+}
+
+#[test]
+fn search_text_offers_only_a_valid_unlisted_repository() {
+    let mut document = SettingsDocument::decode(b"{}").unwrap();
+    let mut pane = Pane::default();
+    let mut offer = |text: &str| {
+        pane.search(text);
+        pane.offered_repository(document.settings())
+            .map(|repo| repo.full_name())
+    };
+    assert_eq!(offer("  Orbit/App "), Some("Orbit/App".into()));
+    assert_eq!(offer("orbit/app.kit_2-x"), Some("orbit/app.kit_2-x".into()));
+    for text in [
+        "",
+        "orbit",
+        "orbit/",
+        "/app",
+        "orbit/app/pulls",
+        "orbit/a b",
+        "orbit/..",
+        "./app",
+        "orbit/app?page=2",
+        "orbit/app#1",
+        "orbit/%2e",
+        "orbit/ápp",
+        "https://github.com/orbit/app",
+        &format!("orbit/{}", "a".repeat(101)),
+    ] {
+        assert_eq!(offer(text), None, "{text}");
+    }
+
+    // The listed match or the saved repository already covers another spelling.
+    let query = Query::Repositories;
+    let id = pane.begin(&query).unwrap();
+    pane.finish(
+        &query,
+        id,
+        Ok(Catalog::Repositories(vec![repository("Orbit/App")])),
+    );
+    document.apply(SettingsChange::Repositories(vec![repository(
+        "Orbit/Saved",
+    )]));
+    for text in ["orbit/APP", "ORBIT/saved"] {
+        pane.search(text);
+        assert_eq!(pane.offered_repository(document.settings()), None);
+    }
+    pane.search("orbit/ap");
+    assert!(pane.matches_search(&repository("Orbit/App")));
+    assert!(pane.offered_repository(document.settings()).is_some());
+}
+
+#[test]
+fn a_successful_check_adds_and_selects_the_canonical_repository_once() {
+    let mut document = SettingsDocument::decode(b"{}").unwrap();
+    let mut pane = Pane::default();
+    // The offer does not depend on the repository list.
+    let list = pane.search("orbit/app").unwrap();
+    let id = pane.begin(&list).unwrap();
+    let (query, check) = check_offer(&mut pane, document.settings());
+    assert!(pane.begin(&query).is_none());
+    pane.finish(&list, id, Err("Offline".into()));
+
+    let add = pane
+        .finish(
+            &query,
+            check,
+            Ok(Catalog::Repository(repository("Orbit/App"))),
+        )
+        .unwrap();
+    document.apply(pane.apply(add, document.settings()).unwrap());
+    let saved = &document.settings().repositories;
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].full_name(), "Orbit/App");
+    assert_eq!(pane.selected(document.settings()), Some(&saved[0]));
+    assert!(pane.offered_repository(document.settings()).is_none());
+    assert!(
+        pane.finish(
+            &query,
+            check,
+            Ok(Catalog::Repository(repository("Orbit/App")))
+        )
+        .is_none()
+    );
+}
+
+#[test]
+fn a_failed_check_adds_nothing_and_can_be_retried() {
+    let document = SettingsDocument::decode(b"{}").unwrap();
+    let mut pane = Pane::default();
+    pane.search("orbit/app");
+    let (query, id) = check_offer(&mut pane, document.settings());
+    assert!(pane.finish(&query, id, Err("Not found".into())).is_none());
+    assert!(matches!(pane.catalog(&query.key()), Some(Load::Failed(_))));
+    // Another spelling of the same repository keeps the result. Different text drops it.
+    pane.search("Orbit/App");
+    assert!(pane.catalog(&query.key()).is_some());
+    check_offer(&mut pane, document.settings());
+    pane.search("orbit/ap");
+    assert!(pane.catalog(&query.key()).is_none());
+}
+
+#[test]
+fn a_late_check_is_ignored_after_the_text_pane_or_account_changes() {
+    let document = SettingsDocument::decode(b"{}").unwrap();
+    let mut pane = Pane::default();
+    let changes: [fn(&mut Pane); 3] = [
+        |pane| {
+            pane.search("orbit/other");
+            pane.search("orbit/app");
+        },
+        Pane::retire_queued_catalogs,
+        Pane::invalidate_catalogs,
+    ];
+    for change in changes {
+        pane.search("orbit/app");
+        let (query, id) = check_offer(&mut pane, document.settings());
+        change(&mut pane);
+        let reply = Ok(Catalog::Repository(repository("Orbit/App")));
+        assert!(pane.finish(&query, id, reply).is_none());
+        assert!(pane.catalog(&query.key()).is_none());
+    }
+}
