@@ -2,6 +2,23 @@ use super::*;
 use serde::de::DeserializeOwned;
 
 impl State {
+    pub(super) fn load_file_details(&mut self) {
+        if self.section != Section::Files {
+            return;
+        }
+        if self.selected.is_none()
+            && self.pending.is_none()
+            && let Some(file) = self.files.rows.first()
+        {
+            self.selected = Some(FileFocus {
+                path: file.path.clone(),
+                lines: None,
+            });
+        }
+        self.load_file_threads();
+        self.load_selected_patch();
+    }
+
     pub(super) fn load_file_threads(&mut self) {
         if self.section != Section::Files || self.revision.is_none() || self.files.refresh.is_some()
         {
@@ -117,6 +134,7 @@ impl State {
             resource,
             ticket: self.serial,
             after,
+            file_document: self.file_document,
             patch,
             offset,
         });
@@ -127,6 +145,11 @@ impl State {
             return;
         }
         self.active.remove(&read.resource);
+        if read.resource == Resource::Files && read.file_document != self.file_document {
+            // Let the old catalog page settle before starting another on this binding.
+            self.queue(Resource::Files, None);
+            return;
+        }
         let first = read.after.is_none();
         let result = result
             .map_err(|error| error_text(&read.resource, &error))
@@ -204,19 +227,21 @@ impl State {
                     self.checks_recovery = ChecksRecovery::Current;
                 }
                 let mut checks_changed = false;
-                if let Some(revision) = summary.revision() {
-                    let changed = self.summary.as_ref().and_then(Summary::revision).as_ref()
-                        != Some(&revision);
-                    if changed
+                let revision = summary.revision().filter(|revision| {
+                    !revision.id.is_empty()
+                        && !revision.base_ref_oid.is_empty()
+                        && !revision.head_ref_oid.is_empty()
+                });
+                if let Some(revision) = revision.as_ref() {
+                    let previous = self.summary.as_ref().and_then(Summary::revision);
+                    if previous.as_ref() != Some(revision)
                         && self
                             .revision
                             .as_ref()
-                            .is_some_and(|current| current != &revision)
+                            .or(previous.as_ref())
+                            .is_some_and(|current| current != revision)
                     {
                         self.reset_files();
-                        if self.section == Section::Files {
-                            self.restart(Resource::Files);
-                        }
                     }
                     if self.checks.head.is_some() && self.checks.head != summary.head_ref_oid {
                         self.checks = CheckSlot::new();
@@ -225,6 +250,12 @@ impl State {
                     }
                 }
                 self.summary = Some(summary);
+                if revision.is_some()
+                    && !self.files.paging.loaded
+                    && !self.errors.contains_key(&Resource::Files)
+                {
+                    self.queue(Resource::Files, None);
+                }
                 if (reconciled || checks_changed) && (awaiting || self.section != Section::Files) {
                     self.restart(Resource::Checks);
                 }
@@ -382,18 +413,8 @@ impl State {
                     }) {
                         self.selected = None;
                     }
-                    if self.selected.is_none()
-                        && self.pending.is_none()
-                        && let Some(file) = self.files.rows.first()
-                    {
-                        self.selected = Some(FileFocus {
-                            path: file.path.clone(),
-                            lines: None,
-                        });
-                    }
                     self.files_version += 1;
-                    self.load_file_threads();
-                    self.load_selected_patch();
+                    self.load_file_details();
                 }
                 return Ok(next);
             }
@@ -417,7 +438,10 @@ impl State {
         self.errors.retain(|resource, _| {
             !matches!(
                 resource,
-                Resource::Patch | Resource::FileThreads | Resource::FileReplies(_)
+                Resource::Files
+                    | Resource::Patch
+                    | Resource::FileThreads
+                    | Resource::FileReplies(_)
             )
         });
         self.patch_transfer = None;

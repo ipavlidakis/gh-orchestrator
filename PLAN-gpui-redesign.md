@@ -491,6 +491,14 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - verification: The signed arm64 loopback exercised HTTP 200 GraphQL Viewed denial and rejection, confirmed Viewed collapse and sidebar state, 63-file diff retry after HTTP 503, and Conversation layout on initial display and resize. A separate native WebKit fixture reproduced the original overlap and verified row replacement. The support fixture opened and cancelled the native panel, wrote a redacted file using a simulated Save acceptance, and verified the issue composer URL with browser launch intercepted. The Rust workspace, GitHub core and bridge tests, frontend Clippy, architecture and signed Xcode build passed.
 - follow-up: Live company failures, manual save acceptance, and VoiceOver remain unverified. The Developer ID fixture runs outside the App Sandbox.
 
+### Prefetch the Viewer file catalog
+
+- owner: `Codex`
+- status: `done`
+- scope: Start the Files changed catalog once the Viewer knows the canonical pull request and revision. Reuse the result across tabs, keep patches and file review details on demand, and scope retries and cancellation to the Viewer.
+- verification: The locked default Rust workspace suite, strict Clippy, formatting, architecture checks, Tuist generation and Developer ID-signed arm64 loopback builds passed. With a 101-file synthetic PR, the baseline started the catalog at Files selection. The candidate loaded the first 100 rows in Conversation, reused an in-flight read when selected early, retried a failed prefetch on selection, and started a fresh read after closing and reopening a Viewer with a pending catalog. Patches began on Files selection and repeat tab switches sent no duplicate catalog or patch requests. Tab and Right Arrow exercised the native section selector. Traces and matched light-mode PNGs are in AgentArtifacts run `other-0286962b5d7525ff`.
+- follow-up: The optional all-features suite hit the existing `files_stamp_changes_when_a_delayed_summary_enables_line_comments` failure reproduced on upstream `8bda4e5`. Live VoiceOver, dark appearance, Intel and production signing and launch are outside this fixture run. The signed loopback app substituted for `build_and_run.sh --verify` to preserve the resident app.
+
 ## Verification
 
 Each structure issue proves "no change":
