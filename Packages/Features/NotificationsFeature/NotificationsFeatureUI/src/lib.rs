@@ -49,7 +49,7 @@ impl NotificationPane<'_> {
         ));
         if settings.repositories.is_empty() {
             repositories = repositories.child(label(
-                "Search GitHub to configure a repository.",
+                "Search your repositories, or enter owner/name to add another one.",
                 typography::BODY,
                 p.secondary,
             ));
@@ -71,20 +71,18 @@ impl NotificationPane<'_> {
         if self.0.catalog(&query.key()).is_some() || !self.0.search_text().is_empty() {
             repositories = repositories.children(self.status(&query, controls, p, action.clone()));
         }
+        let offered = self.0.offered_repository(settings);
         if !self.0.search_text().is_empty()
             && let Some(Load::Loaded(Catalog::Repositories(rows))) = self.0.catalog("")
         {
             let mut seen = saved_ids;
             let matches: Vec<_> = rows
                 .iter()
-                .filter(|repo| {
-                    let id = repo.id();
-                    id.contains(self.0.search_text()) && seen.insert(id)
-                })
+                .filter(|repo| self.0.matches_search(repo) && seen.insert(repo.id()))
                 .collect();
-            if matches.is_empty() {
+            if matches.is_empty() && offered.is_none() {
                 repositories = repositories.child(label(
-                    "No additional matching repositories.",
+                    "No additional matching repositories. Enter owner/name to add another one.",
                     typography::BODY,
                     p.secondary,
                 ));
@@ -104,6 +102,9 @@ impl NotificationPane<'_> {
                 );
             }
         }
+        if let Some(repo) = offered {
+            repositories = repositories.child(self.offer(&repo, controls, p, action.clone()));
+        }
         gh_design_system::column()
             .gap(px(20.))
             .child(permission_group(permission, controls, p, action.clone()))
@@ -117,6 +118,37 @@ impl NotificationPane<'_> {
                     action,
                 ))
             })
+    }
+
+    /// Offers the repository that the search text names. The app checks it before saving it.
+    fn offer(
+        &self,
+        repo: &Repository,
+        controls: &Controls,
+        p: Palette,
+        action: impl Fn(Action, &mut App) + Clone + 'static,
+    ) -> Div {
+        let query = Query::Repository(repo.clone());
+        let (subtitle, button) = match self.0.catalog(&query.key()) {
+            Some(Load::Queued(_) | Load::Submitted(_)) => ("Checking GitHub…", None),
+            Some(Load::WaitingForBackend(_)) => ("Waiting for GitHub to connect…", None),
+            Some(Load::Failed(message)) => (message.as_str(), Some("Retry")),
+            _ => ("Add this repository by name.", Some("Configure")),
+        };
+        let name = repo.full_name();
+        setting_row(&name, subtitle, p).when_some(button, |row, title| {
+            row.child(
+                controls
+                    .button(
+                        format!("add-{}", repo.id()),
+                        title,
+                        p,
+                        bind(action, Action::Load(query)),
+                    )
+                    .aria_label(format!("{title} {name}"))
+                    .flex_none(),
+            )
+        })
     }
 
     fn rule(

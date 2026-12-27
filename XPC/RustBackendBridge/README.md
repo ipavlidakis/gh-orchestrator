@@ -51,14 +51,22 @@ the installed loopback origin. The ABI permits four logical Settings readers
 and at most 32 concurrent attempts.
 
 Settings buffers start with byte version 1 and a one-byte projection tag.
-Read inputs select discovery, workflow catalog, sampled job names, Insights,
-or the nil and non-nil compatibility cursor paths. Repository input adds a
+Read inputs select discovery, one repository check, workflow catalog, sampled
+job names, Insights, or the nil and non-nil compatibility cursor paths. Repository input adds a
 length-prefixed UTF-8 repository name. Job names and Insights add a signed
 64-bit workflow ID. Insights adds the optional job selection and the two
 calendar-resolved query bounds. Text lengths are 16-bit. Timestamps use signed
 64-bit epoch seconds and unsigned 32-bit nanoseconds. All integers and float
 bit patterns are big endian. Reply collections use 32-bit counts. Buffers
-are bounded at 4 KiB for input and 256 KiB for replies.
+are bounded at 4 KiB for input and 1 MiB for replies.
+
+GitHub sends complete repository, run and job objects for these reads, so a
+100-row page can exceed the 256 KiB HTTP body bound that other reads use. The
+bridge starts each Settings read with event 11. The host and Rust then both
+accept a response of up to 4 MiB for that attempt. A repository check reads one
+object from `/repos/{owner}/{name}` and keeps the ordinary bound. When GitHub
+attributes a Settings 403 to an OAuth app restriction, SAML single sign-on or
+an IP allow list, terminal code 24 carries that reason instead of the status.
 
 In Settings mode, Swift supplies its serial callback only for the lifetime of
 `gh_bridge_apply_with_settings`. The callback copies strings into owned values,

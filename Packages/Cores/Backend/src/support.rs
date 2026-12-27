@@ -1,3 +1,4 @@
+pub(crate) mod access;
 mod viewed;
 
 use crate::dashboard::Diagnostic;

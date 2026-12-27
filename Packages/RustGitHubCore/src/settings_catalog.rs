@@ -66,6 +66,8 @@ pub enum CatalogOperation {
     CompatibilityRepositories {
         after: Option<String>,
     },
+    /// Checks that the account can read one repository.
+    Repository(Repository),
     Workflows(Repository),
     JobNames {
         repository: Repository,
@@ -77,6 +79,7 @@ pub enum CatalogOperation {
 #[derive(Debug, Eq, PartialEq)]
 pub enum CatalogPage {
     Repositories(Vec<String>),
+    Repository(String),
     Workflows(Vec<Workflow>),
     Runs(Vec<i64>),
     Jobs {
@@ -89,6 +92,8 @@ pub enum CatalogPage {
 #[derive(Debug, Eq, PartialEq)]
 pub enum CatalogResult {
     Repositories(Vec<Repository>),
+    /// The repository with GitHub's spelling of its owner and name.
+    Repository(Repository),
     Workflows(Vec<Workflow>),
     JobNames(Vec<String>),
 }
@@ -123,6 +128,7 @@ pub struct CatalogId(u64);
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 enum Step {
     Repositories(usize),
+    Repository,
     Workflows,
     Runs,
     Jobs { sample: usize, page: usize },
@@ -132,6 +138,7 @@ impl Step {
     fn page_kind(self) -> CatalogPageKind {
         match self {
             Self::Repositories(_) => CatalogPageKind::Repositories,
+            Self::Repository => CatalogPageKind::Repository,
             Self::Workflows => CatalogPageKind::Workflows,
             Self::Runs => CatalogPageKind::Runs,
             Self::Jobs { .. } => CatalogPageKind::Jobs,
@@ -156,6 +163,7 @@ impl CatalogRequestId {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CatalogPageKind {
     Repositories,
+    Repository,
     Workflows,
     Runs,
     Jobs,
@@ -266,6 +274,9 @@ impl SettingsCatalog {
             CatalogOperation::CompatibilityRepositories { after: Some(_) } => {
                 return Err(CatalogError::Unavailable);
             }
+            CatalogOperation::Repository(repository) => {
+                (State::Repository(repository), Step::Repository)
+            }
             CatalogOperation::Workflows(repository) => {
                 (State::Workflows(repository), Step::Workflows)
             }
@@ -352,6 +363,7 @@ impl SettingsCatalog {
                 ),
                 "listRepositories",
             ),
+            Step::Repository => (format!("/repos/{}", repository()), "getRepository"),
             Step::Workflows => (
                 format!("/repos/{}/actions/workflows", repository()),
                 "listWorkflows",
@@ -401,6 +413,7 @@ enum State {
         rows: Vec<Repository>,
         seen: HashSet<String>,
     },
+    Repository(Repository),
     Workflows(Repository),
     JobNames {
         repository: Repository,
@@ -418,7 +431,9 @@ impl State {
     fn repository(&self) -> Option<&Repository> {
         match self {
             Self::Repositories { .. } => None,
-            Self::Workflows(repository) | Self::JobNames { repository, .. } => Some(repository),
+            Self::Repository(repository)
+            | Self::Workflows(repository)
+            | Self::JobNames { repository, .. } => Some(repository),
         }
     }
 
@@ -455,6 +470,17 @@ impl State {
                 Ok(Advance::Finish(CatalogResult::Repositories(
                     std::mem::take(rows),
                 )))
+            }
+            (Self::Repository(requested), Step::Repository, CatalogPage::Repository(name)) => {
+                let repository =
+                    Repository::parse(&name).map_err(|_| CatalogError::InvalidResponse)?;
+                if !repository
+                    .full_name()
+                    .eq_ignore_ascii_case(requested.full_name())
+                {
+                    return Err(CatalogError::InvalidResponse);
+                }
+                Ok(Advance::Finish(CatalogResult::Repository(repository)))
             }
             (Self::Workflows(_), Step::Workflows, CatalogPage::Workflows(mut workflows)) => {
                 for workflow in &mut workflows {

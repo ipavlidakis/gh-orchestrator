@@ -179,10 +179,12 @@ final class RustBackendReadTransport {
     deinit { session.invalidateAndCancel() }
 
     func task(
-        with request: URLRequest, completion: @escaping @Sendable (RustBackendHTTP.Response) -> Void
+        with request: URLRequest, maxBodyBytes: Int, completion: @escaping @Sendable (RustBackendHTTP.Response) -> Void
     ) -> URLSessionDataTask {
         let task = session.dataTask(with: request)
-        receiver.collectors.withLock { $0[task.taskIdentifier] = RustBackendHTTP(ownsSession: false, completion: completion) }
+        receiver.collectors.withLock {
+            $0[task.taskIdentifier] = RustBackendHTTP(maxBodyBytes: maxBodyBytes, ownsSession: false, completion: completion)
+        }
         return task
     }
 

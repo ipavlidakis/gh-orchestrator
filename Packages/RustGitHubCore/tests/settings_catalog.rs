@@ -674,3 +674,51 @@ fn workflow_cancellation_and_repository_removal_leave_other_scopes_intact() {
         Ok(CatalogResult::Repositories(vec![repo("Orbit/App")]))
     );
 }
+
+#[test]
+fn repository_check_reads_one_exact_path_and_returns_the_canonical_name() {
+    let (mut catalog, _, scope) = fixture();
+    let mut check = |response| {
+        let request = catalog
+            .start(CatalogOperation::Repository(repo("orbit/app")))
+            .unwrap();
+        assert_get(
+            &request,
+            scope,
+            CatalogPageKind::Repository,
+            "getRepository",
+            "/api/v3/repos/orbit/app",
+        );
+        finished(catalog.complete(scope, request.id, response, &FixtureCollation))
+    };
+    assert_eq!(
+        check(Ok(CatalogPage::Repository("Orbit/App".into()))),
+        Ok(CatalogResult::Repository(repo("Orbit/App")))
+    );
+    for name in ["Orbit/Other", "Orbit/App/extra", ""] {
+        assert_eq!(
+            check(Ok(CatalogPage::Repository(name.into()))),
+            Err(CatalogError::InvalidResponse)
+        );
+    }
+    let missing = CatalogError::Read(ReadError::HttpStatus(404));
+    assert_eq!(
+        check(Err(missing)),
+        Err(CatalogError::Read(ReadError::HttpStatus(404)))
+    );
+    for name in [
+        "orbit",
+        "orbit/",
+        "/app",
+        "orbit/..",
+        "orbit/a b",
+        "orbit/app?x",
+        "orbit/app/pulls",
+        "orbit/é",
+    ] {
+        assert_eq!(
+            Repository::parse(name),
+            Err(CatalogError::InvalidRepository)
+        );
+    }
+}

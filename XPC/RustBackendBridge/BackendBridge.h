@@ -6,6 +6,8 @@
 enum {
     GH_BRIDGE_VERSION = 2,
     GH_BRIDGE_MAX_BODY = 256 * 1024,
+    GH_BRIDGE_MAX_SETTINGS_BODY = 4 * 1024 * 1024,
+    GH_BRIDGE_MAX_SETTINGS_RESULT = 1024 * 1024,
     GH_BRIDGE_MAX_HEADERS = 32 * 1024,
     GH_BRIDGE_MAX_PENDING = 16,
     GH_BRIDGE_MAX_DASHBOARD_INPUT = 4096,
@@ -115,6 +117,7 @@ enum {
     GH_BRIDGE_ACTIONS_LOG_START = 4,
     GH_BRIDGE_ACTIONS_WRITE_START = 9,
     GH_BRIDGE_VIEWER_WRITE_START = 10,
+    GH_BRIDGE_SETTINGS_START = 11,
     GH_BRIDGE_ACTIONS_LOG_OPEN = 0,
     GH_BRIDGE_ACTIONS_LOG_CLEAR = 1,
     GH_BRIDGE_ACTIONS_LOG_API = 0,
@@ -147,6 +150,8 @@ enum {
     GH_BRIDGE_VIEWER_CHECKS_CHANGED_HEAD = 21,
     GH_BRIDGE_ACTIONS_LOG_ERROR = 22,
     GH_BRIDGE_DASHBOARD_DETAILS_ERROR = 23,
+    /* value: 1 OAuth app restriction, 2 SAML single sign-on, 3 IP allow list. */
+    GH_BRIDGE_SETTINGS_ACCESS_DENIED = 24,
     GH_BRIDGE_ACTIONS_WRITE_OUTCOME = 40,
     GH_BRIDGE_VIEWER_WRITE_UNCERTAIN = 41,
     GH_BRIDGE_VIEWER_WRITE_ALREADY_SUBMITTED = 42,
@@ -207,7 +212,8 @@ typedef struct GHBridge GHBridge;
 // for their declared lengths for the call. Rust retains no caller memory.
 // Command and event tokens are separate namespaces. START payload is the
 // Rust-planned target followed by the validator value (GET) or the exact
-// request body (GraphQL POST). 'value' is target length. INSTALL's token is
+// request body (GraphQL POST). 'value' is target length. SETTINGS_START is the
+// same effect with a response bound of MAX_SETTINGS_BODY. INSTALL's token is
 // the launch mode and flags. INSTALL's code is the loopback port, or zero
 // with GH_BRIDGE_GITHUB_API_FLAG and the full integrated capability set.
 // Dashboard command and snapshot framing is in README.md.

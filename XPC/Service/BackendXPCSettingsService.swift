@@ -12,6 +12,9 @@ struct BackendXPCSettingsService: Sendable {
             switch operation {
             case .repositories:
                 return .repositories(try await service.listRepositories())
+            case .repository:
+                // Only the Rust runtime checks one repository.
+                throw BackendXPCFailure.unavailable
             case .workflows(let repository):
                 return .workflows(try await service.listWorkflows(repository: repository))
             case .jobNames(let repository, let workflow):

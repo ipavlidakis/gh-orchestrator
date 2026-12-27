@@ -414,7 +414,7 @@ let testTarget: Target = .target(
     deploymentTargets: deploymentTargets,
     infoPlist: .default,
     sources: .sourceFilesList(globs: legacyReference
-        ? ["Tests/GHOrchestratorTests/**"] + rustParitySources
+        ? ["Tests/GHOrchestratorTests/**", "XPC/Service/RustBackendSettingsHTTP.swift"] + rustParitySources
         : ["Tests/RustAdmission/*Tests.swift"]),
     resources: [],
     dependencies: [.target(name: "GHOrchestrator"), .package(product: "GitHubPublicReleases")] + modelDependencies,

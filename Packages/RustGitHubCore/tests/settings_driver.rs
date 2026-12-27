@@ -220,6 +220,7 @@ impl Fixture {
         assert_eq!(attempt.request.target, target);
         assert_eq!(attempt.request.operation, operation);
         assert_eq!(attempt.request.headers()["accept"], "application/json");
+        assert_eq!(attempt.request.maximum_response_bytes(), Some(64 * 1024));
         assert_eq!(attempt.validator, None);
         if method == "GET" {
             assert_eq!(attempt.request.body, None);

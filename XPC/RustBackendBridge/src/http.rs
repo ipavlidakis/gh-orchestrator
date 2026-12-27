@@ -1,9 +1,11 @@
+use gh_rust_github_core::denial::Denial;
 use gh_rust_github_core::json::{Value, parse};
 use gh_rust_github_core::reads::{CacheHeaders, LimitKind, RateLimit, ReadKind, Response};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+/// Classifies a response that the caller has already checked against its read's own limit.
 pub(super) fn response(
     status: u16, request: ReadKind, headers: &[u8], body: &[u8], now: u64, wall: u64,
 ) -> Option<Response> {
@@ -51,6 +53,15 @@ pub(super) fn response(
         },
         rate_limit,
     })
+}
+
+/// The organization policy behind a 403, when GitHub states it.
+pub(super) fn denial(headers: &[u8], body: &[u8]) -> Option<Denial> {
+    let sso = std::str::from_utf8(headers)
+        .ok()?
+        .lines()
+        .find_map(|field| field.strip_prefix("x-github-sso:"));
+    Denial::from_rest(sso, body, super::MAX_BODY)
 }
 
 /// GitHub's support reference for a response, when it is a short hexadecimal token.
@@ -149,7 +160,7 @@ fn message_limit(text: &str) -> Option<LimitKind> {
 // unrelated fields in a well-formed envelope must not affect classification.
 fn api_error_text(body: &[u8]) -> String {
     let envelope = || {
-        let json = parse(body, super::MAX_BODY).ok()?;
+        let json = parse(body, super::MAX_SETTINGS_BODY).ok()?;
         json.as_object()?;
         let mut errors = Vec::new();
         if let Some(items) = json.get("errors").filter(|value| !value.is_null()) {
@@ -183,7 +194,7 @@ fn optional_message(value: Option<&Value>) -> Option<Option<&str>> {
 }
 
 fn graphql_limit(body: &[u8]) -> Option<LimitKind> {
-    let json = parse(body, super::MAX_BODY).ok()?;
+    let json = parse(body, super::MAX_SETTINGS_BODY).ok()?;
     let errors = json.get("errors")?.as_array()?;
     let mut primary = false;
     let mut secondary = false;

@@ -129,7 +129,7 @@ pub fn settings_panel(
                         })
                         .when(matches!(status, Status::InstallFailed(_)), |line| {
                             line.child(command("update-recovery", "Manual Recovery", Action::OpenUrl(
-                                "https://github.com/ipavlidakis/gh-orchestrator/blob/main/App/RustFrontend/UpdateRecovery.md".into(),
+                                "https://github.com/ipavlidakis/gh-orchestrator/blob/main/Applications/macOS/GHOrchestrator/UpdateRecovery.md".into(),
                             )))
                         }),
                 ),

@@ -263,6 +263,7 @@ fn backend_failure(value: &Value) -> BackendFailure {
             status: None,
             message: "The GitHub response exceeded the size limit.".into(),
         },
+        "settings" => crate::settings::failure(&value["settings"]["_0"]),
         "viewer" => crate::viewer::read_failure(&value["viewer"]["_0"]),
         "dashboard" => {
             let failure = &value["dashboard"]["_0"];

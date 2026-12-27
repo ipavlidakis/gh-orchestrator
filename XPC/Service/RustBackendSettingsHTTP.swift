@@ -1,4 +1,4 @@
-#if RUST_BACKEND_BRIDGE
+#if RUST_BACKEND_BRIDGE || RUST_BACKEND_BRIDGE_TESTS
 import Foundation
 
 /// Admit only the Settings paths produced by the Rust planners. The origin
@@ -24,9 +24,10 @@ enum RustBackendSettingsHTTP {
             return query?.wholeMatch(of: #/affiliation=owner,collaborator,organization_member&sort=full_name&per_page=100&page=[1-9][0-9]*/#) != nil
         }
         let components = path.split(separator: "/", omittingEmptySubsequences: false)
-        guard components.count >= 6, components[0].isEmpty, components[1] == "repos",
-              repositoryComponent(components[2]), repositoryComponent(components[3]), components[4] == "actions"
-        else { return false }
+        guard components.count >= 4, components[0].isEmpty, components[1] == "repos",
+              repositoryComponent(components[2]), repositoryComponent(components[3]) else { return false }
+        if components.count == 4 { return query == nil }
+        guard components.count >= 6, components[4] == "actions" else { return false }
         if components.count == 6 { return components[5] == "workflows" && query == nil }
         guard components.count == 8, components[6].wholeMatch(of: #/-?[0-9]+/#) != nil else { return false }
         switch (components[5], components[7]) {

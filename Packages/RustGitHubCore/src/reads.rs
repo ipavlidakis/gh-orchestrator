@@ -130,6 +130,7 @@ pub struct ReadRequest {
     pub kind: ReadKind,
     pub body: Option<Vec<u8>>,
     headers: BTreeMap<String, String>,
+    maximum_response_bytes: Option<usize>,
 }
 
 impl ReadRequest {
@@ -148,6 +149,7 @@ impl ReadRequest {
             kind,
             body,
             headers: BTreeMap::new(),
+            maximum_response_bytes: None,
         }
     }
 
@@ -162,6 +164,18 @@ impl ReadRequest {
             self.headers.insert(name, value.into());
         }
         self
+    }
+
+    /// Replaces the transport's ordinary response limit for this read. The limit is
+    /// part of the read's identity, so reads with different limits share no response.
+    pub fn with_maximum_response_bytes(mut self, bytes: usize) -> Self {
+        self.maximum_response_bytes = Some(bytes);
+        self
+    }
+
+    /// Returns the response limit, or `None` for the transport's ordinary limit.
+    pub fn maximum_response_bytes(&self) -> Option<usize> {
+        self.maximum_response_bytes
     }
 
     /// Returns normalized representation headers.

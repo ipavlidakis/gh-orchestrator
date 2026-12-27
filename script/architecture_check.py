@@ -3,6 +3,7 @@
 
 The rules and their numbers are in PLAN-gpui-redesign.md, section "Dependency rules".
 Each run first proves that each rule can fail, then checks the real workspace.
+It also checks that each repository file that the app links to exists.
 Rule 7 (the Application crate has no view and no reducer) is a review rule. This script does not check it.
 """
 import json
@@ -29,6 +30,7 @@ LONG_FILES = {}
 MAX_LINES = 500
 COMPOSITION_UI = "Packages/PlatformComposition/PlatformCompositionUI"
 FORBID = "#![forbid(unsafe_code)]"
+REPOSITORY_LINK = re.compile(r"https://github\.com/ipavlidakis/gh-orchestrator/(?:blob|tree|raw)/main/([^\s\"'#?)]+)")
 NATIVE_CODE = re.compile(r'\bextern\s*"C(?:-unwind)?"|\bunsafe\s*(?:\{|fn\b|impl\b|trait\b)')
 
 
@@ -99,6 +101,16 @@ def check(graph, members, files):
     return errors
 
 
+def broken_links(sources, exists):
+    """sources: path -> text. exists: tells if a repository path exists. Returns the list of broken links."""
+    return [
+        f"{path}: links to {target}, which is not in the repository"
+        for path, text in sorted(sources.items())
+        for target in REPOSITORY_LINK.findall(text)
+        if not exists(target)
+    ]
+
+
 def selftest():
     def tree():
         features = "Packages/Features"
@@ -156,6 +168,9 @@ def selftest():
     expect("rule 6", lambda g, m, s: g["checks_ui"].add("dashboard_ui"))
     expect("rule 8", lambda g, m, s: s[core_root].update({f"{core_root}/src/long.rs": "\n" * (MAX_LINES + 1)}))
     expect("outside the layer folders", lambda g, m, s: m.update(tool=("Tools/Thing", [])))
+    link = {"lib.rs": '"https://github.com/ipavlidakis/gh-orchestrator/blob/main/docs/Help.md#top"'}
+    assert broken_links(link, {"docs/Help.md"}.__contains__) == []
+    assert broken_links(link, set().__contains__) == ["lib.rs: links to docs/Help.md, which is not in the repository"]
 
 
 def main():
@@ -184,6 +199,10 @@ def main():
         return {path.relative_to(root).as_posix(): path.read_text(errors="replace") for path in paths}
 
     errors = check(graph, members, files)
+    tracked = subprocess.check_output(["git", "ls-files", "-z", "*.rs", "*.swift"], cwd=root, text=True).split("\0")
+    shipped = {path: root / path for path in tracked if path}
+    links = {path: file.read_text(errors="replace") for path, file in shipped.items() if file.is_file()}
+    errors += broken_links(links, lambda target: (root / target).is_file() or (root / target).is_dir())
     for error in errors:
         print(error, file=sys.stderr)
     print(f"{len(members)} crates, {len(errors)} violations")
