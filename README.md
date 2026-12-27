@@ -34,7 +34,7 @@ To uninstall:
 brew uninstall --cask ipavlidakis/gh-orchestrator/gh-orchestrator
 ```
 
-Uninstalling preserves your settings and GitHub session in Keychain.
+Uninstalling preserves your app settings. You stay signed in to GitHub CLI.
 
 ## Features
 
@@ -46,7 +46,9 @@ Uninstalling preserves your settings and GitHub session in Keychain.
 - Group pull requests by repository and sort them by recent activity.
 - Expand checks inline to inspect GitHub Actions workflows and jobs. Open review comments from the pull request row.
 - Read failed-job summaries and available failure context in the app. Open GitHub to view full logs or rerun jobs when your permissions allow.
+- See the last successful refresh time in the dashboard footer.
 - Keep the last successful dashboard snapshot visible when a refresh fails, with an inline stale-data warning banner.
+- Keep viewing accessible pull requests when GitHub restricts access to some results. A toolbar warning explains the restriction.
 
 ### Native pull request viewer
 
@@ -68,7 +70,7 @@ Uninstalling preserves your settings and GitHub session in Keychain.
 ### Settings, notifications, and maintenance
 
 - Native macOS Settings window with panes for General, GitHub, Notifications, and Diagnostics.
-- Search GitHub repositories from the Notifications pane. Configured repositories and their local preferences stay visible without searching.
+- Search GitHub repositories from the Notifications pane or enter `owner/name` to add one directly. Configured repositories and their local preferences stay visible without searching.
 - Per-repository local notifications with trigger toggles plus optional workflow and job filters.
 - Native macOS alerts when PR-attached workflow jobs finish, whether they succeed or fail. Customize the repositories, events, workflows and jobs that notify you in Settings → Notifications.
 - Actions Insights charts are deferred. Previously saved Insights settings are preserved.
