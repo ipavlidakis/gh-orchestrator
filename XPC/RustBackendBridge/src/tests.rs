@@ -335,7 +335,7 @@ fn settings_effects_coalesce_discovery_and_keep_waiter_and_scope_identity() {
     assert_eq!(send(13, 1, 0, &[1, 0, 0]), INVALID);
     assert_eq!(send(13, 1, 0, &[1, 0]), OK);
     let (attempt, target) = fixture.next().unwrap();
-    assert_eq!((attempt.tag, attempt.code), (1, 0));
+    assert_eq!((attempt.tag, attempt.code), (SETTINGS_START, 0));
     assert_eq!(&target, b"/user/repos?affiliation=owner,collaborator,organization_member&sort=full_name&per_page=100&page=1");
     assert_eq!(send(13, 2, 0, &[1, 4]), OK);
     assert!(fixture.next().is_none());
@@ -1125,4 +1125,98 @@ fn request_ids_are_short_hexadecimal_tokens() {
         assert_eq!(id(invalid), None);
     }
     assert!(http::request_id(b"etag:\"1\"\n").is_none());
+}
+
+fn repository_page(prefix: &str, count: usize, padding: usize) -> Vec<u8> {
+    let rows: Vec<_> = (0..count)
+        .map(|index| format!(r#"{{"full_name":"{prefix}{index:03}","description":"{}"}}"#, "x".repeat(padding)))
+        .collect();
+    format!("[{}]", rows.join(",")).into_bytes()
+}
+
+#[test]
+fn settings_discovery_reads_pages_larger_than_an_ordinary_body() {
+    let fixture = settings_fixture();
+    let send = |tag, token, code, body: &[u8]| settings_command(&fixture, fixture.scope, tag, token, code, body);
+    assert_eq!(send(13, 1, 0, &[1, 0]), OK);
+    for (page, count) in [("first/repo", 100), ("second/repo", 31)] {
+        let body = repository_page(page, count, 12_000);
+        assert!(body.len() > MAX_BODY);
+        let (attempt, _) = fixture.next().unwrap();
+        assert_eq!(attempt.tag, SETTINGS_START);
+        assert_eq!(send(7, attempt.token, 200, &body), OK);
+    }
+    let (terminal, bytes) = fixture.next().unwrap();
+    assert_eq!((terminal.tag, terminal.token, terminal.code), (3, 1, 0));
+    assert_eq!(bytes[..6], [1, 0, 0, 0, 0, 131]);
+    assert!(bytes.windows(14).any(|name| name == b"second/repo030"));
+}
+
+#[test]
+fn settings_responses_stay_bounded_and_recover_after_overflow() {
+    let fixture = settings_fixture();
+    let send = |tag, token, code, body: &[u8]| settings_command(&fixture, fixture.scope, tag, token, code, body);
+    assert_eq!(send(13, 1, 0, &[1, 0]), OK);
+    let (attempt, _) = fixture.next().unwrap();
+    assert_eq!(send(7, attempt.token, 200, &vec![b' '; MAX_SETTINGS_BODY + 1]), INVALID);
+    // The host reports a body that passes its limit as an overflow.
+    assert_eq!(send(7, attempt.token, 1, &[]), OK);
+    let (failure, _) = fixture.next().unwrap();
+    assert_eq!((failure.tag, failure.token, failure.code), (3, 1, 4));
+
+    assert_eq!(send(13, 2, 0, &[1, 0]), OK);
+    let (attempt, _) = fixture.next().unwrap();
+    let mut body = br#"[{"full_name":"a/b"}]"#.to_vec();
+    body.resize(MAX_SETTINGS_BODY, b' ');
+    assert_eq!(send(7, attempt.token, 200, &body), OK);
+    let (terminal, bytes) = fixture.next().unwrap();
+    assert_eq!((terminal.tag, terminal.token, terminal.code), (3, 2, 0));
+    assert_eq!(bytes, b"\x01\x00\x00\x00\x00\x01\x00\x03a/b");
+}
+
+#[test]
+fn the_settings_allowance_does_not_reach_other_reads_on_the_lease() {
+    let id = |low| Id { high: 0, low };
+    let scope = Scope { runtime: id(1), account: id(2), lease: id(3) };
+    let fixture = Fixture {
+        handle: gh_bridge_create(2, size_of::<Command>() as u32, size_of::<Event>() as u32, scope.runtime),
+        scope,
+    };
+    let send = |tag, token, code, body: &[u8]| settings_command(&fixture, scope, tag, token, code, body);
+    assert_eq!(send(1, 7, 54321, &[]), OK);
+    assert_eq!(send(13, 1, 0, &[1, 0]), OK);
+    assert_eq!(fixture.next().unwrap().0.tag, SETTINGS_START);
+    assert_eq!(send(5, 2, 0, &[]), OK);
+    let (user, _) = fixture.next().unwrap();
+    assert_eq!(user.tag, 1);
+    assert_eq!(send(7, user.token, 200, &vec![42; MAX_BODY + 1]), INVALID);
+    assert_eq!(send(7, user.token, 200, &vec![42; MAX_BODY]), OK);
+    assert_eq!(fixture.next().unwrap().1, vec![42; MAX_BODY]);
+    // Command input keeps the ordinary bound as well.
+    assert_eq!(send(13, 3, 0, &vec![1; MAX_BODY + 1]), INVALID);
+}
+
+#[test]
+fn settings_returns_thousands_of_repositories_with_the_longest_names() {
+    let fixture = settings_fixture();
+    let send = |tag, token, code, body: &[u8]| settings_command(&fixture, fixture.scope, tag, token, code, body);
+    assert_eq!(send(13, 1, 0, &[1, 0]), OK);
+    let owner = "o".repeat(39);
+    for page in 0..=50 {
+        let (attempt, _) = fixture.next().unwrap();
+        let prefix = format!("{owner}/{}{page:03}", "n".repeat(94));
+        let count = if page == 50 { 0 } else { 100 };
+        assert_eq!(send(7, attempt.token, 200, &repository_page(&prefix, count, 0)), OK);
+    }
+    let (terminal, bytes) = fixture.next().unwrap();
+    assert_eq!((terminal.tag, terminal.code), (3, 0));
+    assert_eq!(bytes[2..6], 5_000_u32.to_be_bytes());
+    assert_eq!(bytes.len(), 6 + 5_000 * (2 + 140));
+}
+
+#[test]
+fn a_large_settings_graphql_reply_keeps_its_rate_limit() {
+    let limited = format!(r#"{{"padding":"{}","errors":[{{"type":"RATE_LIMITED"}}]}}"#, "x".repeat(MAX_BODY));
+    let response = http::response(200, ReadKind::GraphQl, &[], limited.as_bytes(), 0, 0).unwrap();
+    assert_eq!(response.rate_limit.unwrap().kind, LimitKind::Primary);
 }

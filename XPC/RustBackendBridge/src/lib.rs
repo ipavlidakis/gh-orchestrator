@@ -30,9 +30,14 @@ const SMALL: u32 = 4;
 const STALE: u32 = 5;
 const FATAL: u32 = 6;
 const MAX_BODY: usize = 256 * 1024;
+/// Settings catalogs request up to 100 rows, and GitHub sends the complete object for each row.
+const MAX_SETTINGS_BODY: usize = 4 * 1024 * 1024;
 const MAX_HEADERS: usize = 32 * 1024;
 const MAX_PENDING: usize = 16;
 const MAX_DASHBOARD_INPUT: usize = 4096;
+const HTTP_COMPLETE: u32 = 7;
+/// Starts a read whose response is bounded by `MAX_SETTINGS_BODY` instead of `MAX_BODY`.
+const SETTINGS_START: u32 = 11;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -134,6 +139,7 @@ struct WireAttempt {
     token: u64,
     scope: Scope,
     kind: ReadKind,
+    maximum_body: usize,
 }
 
 #[derive(Default)]
@@ -179,9 +185,14 @@ impl Transport for WireTransport {
             (ReadKind::Rest, None) => 0,
             (ReadKind::GraphQl, Some(_)) => panic!("listing has no conditional validator"),
         };
-        wire.attempts.push(WireAttempt { id, token, scope: physical, kind: request.kind });
+        let (tag, maximum_body) = match request.maximum_response_bytes() {
+            None => (1, MAX_BODY),
+            Some(MAX_SETTINGS_BODY) => (SETTINGS_START, MAX_SETTINGS_BODY),
+            Some(limit) => panic!("the host has no {limit} byte response limit"),
+        };
+        wire.attempts.push(WireAttempt { id, token, scope: physical, kind: request.kind, maximum_body });
         wire.events.push_back(Outgoing(Event {
-            scope: physical, token, tag: 1, code, value: request.target.len() as u64, count: payload.len() as u32,
+            scope: physical, token, tag, code, value: request.target.len() as u64, count: payload.len() as u32,
         }, payload.into()));
     }
 
@@ -289,7 +300,7 @@ impl Bridge {
             return INVALID;
         }
         if match command.tag {
-            7 | logs::COMPLETE | actions_writes::COMPLETE | viewer_writes::COMPLETE => false,
+            HTTP_COMPLETE | logs::COMPLETE | actions_writes::COMPLETE | viewer_writes::COMPLETE => false,
             viewer_writes::SUBMIT => !headers.is_empty(),
             logs::SUBMIT => !headers.is_empty() || body.len() > MAX_DASHBOARD_INPUT,
             11 | 12 | 14 | actions::SUBMIT | actions_writes::SUBMIT | dashboard_details::SUBMIT => !headers.is_empty() || body.len() > MAX_DASHBOARD_INPUT,
@@ -504,7 +515,7 @@ impl Bridge {
                 };
                 self.coordinator.cancel(pending.subscription).into_iter().collect()
             }
-            7 => return self.complete(command, headers, body, callbacks),
+            HTTP_COMPLETE => return self.complete(command, headers, body, callbacks),
             8 if current == Some(scope) => {
                 if self.mode == Some(Mode::Integrated) {
                     if let Some(runtime) = &mut self.scheduler {
@@ -562,7 +573,13 @@ impl Bridge {
         if self.wire.borrow().scope != Some(scope) {
             return STALE;
         }
-        let kind = self.wire.borrow().attempts[index].kind;
+        let (kind, maximum_body) = {
+            let attempt = &self.wire.borrow().attempts[index];
+            (attempt.kind, attempt.maximum_body)
+        };
+        if body.len() > maximum_body {
+            return INVALID;
+        }
         let response = match command.code {
             0 | 1 if headers.is_empty() && body.is_empty() => Err(TransportFailure),
             200..=599 => {
@@ -719,7 +736,9 @@ unsafe fn apply_command(handle: *mut Bridge, command: *const Command, callbacks:
     unsafe { fenced(handle, |bridge| {
         let Some(command) = command.as_ref() else { return INVALID };
         let Some(headers) = command.headers.view(MAX_HEADERS) else { return INVALID };
-        let Some(body) = command.body.view(MAX_BODY) else { return INVALID };
+        // `complete` applies the exact limit of the attempt that this response answers.
+        let maximum_body = if command.tag == HTTP_COMPLETE { MAX_SETTINGS_BODY } else { MAX_BODY };
+        let Some(body) = command.body.view(maximum_body) else { return INVALID };
         bridge.apply(command, headers, body, callbacks)
     }) }
 }
@@ -740,7 +759,7 @@ pub unsafe extern "C" fn gh_bridge_next(handle: *mut Bridge, event: *mut Event, 
         if !bytes.is_empty() {
             std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len());
         }
-        if matches!(value.tag, 1 | logs::START | actions_writes::START) {
+        if matches!(value.tag, 1 | SETTINGS_START | logs::START | actions_writes::START) {
             bridge.state.attempts += 1;
         }
         event.write(value);

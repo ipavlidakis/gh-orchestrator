@@ -86,6 +86,14 @@ fn drive(composition: &crate::Composition, command: &str, cx: &mut App) {
     {
         return;
     }
+    if let Some(query) = command.strip_prefix("notification-search ") {
+        crate::settings::notification_event(
+            composition,
+            notifications_feature_macos::Event::Search(query),
+            cx,
+        );
+        return;
+    }
     let fields = command.split_whitespace().collect::<Vec<_>>();
     if synthetic
         && let ["graphql-quota", remaining] = fields.as_slice()
@@ -211,6 +219,7 @@ fn drive(composition: &crate::Composition, command: &str, cx: &mut App) {
 }
 
 fn report(composition: &crate::Composition, cx: &mut App) {
+    let repository_search = crate::settings::fixture_repository_search(composition, cx);
     let shell = composition.borrow();
     let dashboard = shell.dashboard;
     let settings = shell.settings;
@@ -267,6 +276,7 @@ fn report(composition: &crate::Composition, cx: &mut App) {
             "diagnostics": shell.diagnostics.iter().map(|record| format!(
                 "{} {} {:?} {:?} {:?}", record.method, record.endpoint, record.status, record.operation, record.error_message
             )).collect::<Vec<_>>(),
+            "repositorySearch": repository_search,
             "savedRepositories": frontend.settings().repositories.len(),
             "focus": frontend.settings().focus,
             "visible": dashboard_visible,

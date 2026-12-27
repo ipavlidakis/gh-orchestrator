@@ -15,6 +15,9 @@ CHECKS = (FIXTURES / "driver_check_runs.json").read_bytes()
 CHECK_REQUEST = (FIXTURES / "check_run_post.json").read_bytes()
 DISCOVERY = "/user/repos?affiliation=owner,collaborator,organization_member&sort=full_name&per_page=100&page="
 WORKFLOWS = "/repos/fixture/project/actions/workflows"
+# One page above the 256 KiB bound of other reads, and one above the 4 MiB Settings bound.
+LARGE_ROW = 5_500
+OVERSIZED_ROW = 45_000
 JOB_PATH = "/repos/fixture/project/actions/runs/121/jobs"
 
 
@@ -49,7 +52,7 @@ def get(handler, gate_type):
             return handler.reply(204 if gate.arrived.wait(10) else 408)
         gate.released.set()
         return handler.reply(204 if gate.finished.wait(10) else 408)
-    if target in ("/settings/normal", "/settings/permission", "/settings/throttle", "/settings/redirect"):
+    if target in ("/settings/normal", "/settings/large", "/settings/oversized", "/settings/permission", "/settings/throttle", "/settings/redirect"):
         with server.lock:
             server.settings_mode = target.rsplit("/", 1)[1]
         return handler.reply(204)
@@ -71,6 +74,16 @@ def get(handler, gate_type):
 
 def rest(target, mode, held):
     headers = {}
+    if mode in ("large", "oversized") and target in (DISCOVERY + "1", DISCOVERY + "2"):
+        first = target.endswith("1")
+        names = [f"fixture/first-{n:03}" for n in range(100)] if first else (
+            [f"fixture/second-{n:03}" for n in range(60)] + ["fixture/webrtc", "fixture/webrtc-samples"])
+        padding = "x" * (OVERSIZED_ROW if mode == "oversized" and not first else LARGE_ROW)
+        if mode == "oversized" and not first:
+            names += [f"fixture/third-{n:03}" for n in range(38)]
+        return 200, [{"full_name": name, "description": padding} for name in names], headers
+    if mode == "large" and target == WORKFLOWS + "/42/runs":
+        return 200, {"workflow_runs": [{"id": 121, "repository": "x" * 300_000}]}, headers
     if target == DISCOVERY + "1":
         return 200, [
             {"full_name": name} for name in

@@ -58,7 +58,12 @@ length-prefixed UTF-8 repository name. Job names and Insights add a signed
 calendar-resolved query bounds. Text lengths are 16-bit. Timestamps use signed
 64-bit epoch seconds and unsigned 32-bit nanoseconds. All integers and float
 bit patterns are big endian. Reply collections use 32-bit counts. Buffers
-are bounded at 4 KiB for input and 256 KiB for replies.
+are bounded at 4 KiB for input and 1 MiB for replies.
+
+GitHub sends complete repository, run and job objects for these reads, so a
+100-row page can exceed the 256 KiB HTTP body bound that other reads use. The
+bridge starts each Settings read with event 11. The host and Rust then both
+accept a response of up to 4 MiB for that attempt.
 
 In Settings mode, Swift supplies its serial callback only for the lifetime of
 `gh_bridge_apply_with_settings`. The callback copies strings into owned values,

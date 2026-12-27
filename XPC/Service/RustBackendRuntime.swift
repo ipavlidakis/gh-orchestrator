@@ -95,7 +95,7 @@ final class RustBackendRuntime {
     private var schedulerQuery: (token: UInt64, reply: Result<Data, BackendXPCFailure>?)?
     private(set) var timersCreated: UInt64 = 0
     private var timer: (id: UUID, deadline: UInt64, work: Task<Void, Never>)?
-    private var buffer = Data(count: Int(GH_BRIDGE_MAX_BODY))
+    private var buffer = Data(count: Int(GH_BRIDGE_MAX_SETTINGS_RESULT))
     private let settingsPlatform = RustBackendSettingsPlatform()
     private var viewerBindings: [UUID: UInt64] = [:]
     private var viewerPostsStarted: Set<UInt64> = []
@@ -736,6 +736,8 @@ final class RustBackendRuntime {
             switch Int(event.tag) {
             case GH_BRIDGE_START:
                 start(event: event, data: buffer.prefix(Int(event.count)))
+            case GH_BRIDGE_SETTINGS_START:
+                start(event: event, data: buffer.prefix(Int(event.count)), maxBodyBytes: Int(GH_BRIDGE_MAX_SETTINGS_BODY))
             case GH_BRIDGE_VIEWER_WRITE_START:
                 start(event: event, data: buffer.prefix(Int(event.count)), viewerMutation: true)
                 buffer.resetBytes(in: 0..<Int(event.count))
@@ -796,7 +798,9 @@ final class RustBackendRuntime {
         if schedulerTime == nil { rearm(state.wake_ms) }
     }
 
-    private func start(event: GHBridgeEvent, data: Data, viewerMutation: Bool = false) {
+    private func start(
+        event: GHBridgeEvent, data: Data, maxBodyBytes: Int = Int(GH_BRIDGE_MAX_BODY), viewerMutation: Bool = false
+    ) {
         guard let lease, Self.equal(lease.scope.lease, event.scope.lease),
               Self.equal(lease.scope.account, event.scope.account) else { return }
         let token = event.token
@@ -888,8 +892,8 @@ final class RustBackendRuntime {
             let observation = lease.mode == .integrated ? RustBackendHTTP.Observation(request) : nil
             let task = try lease.session.startRequestTask(generation: lease.account, id: registration) { material in
                 request.setValue(try lease.route.authorization(material), forHTTPHeaderField: "Authorization")
-                if let shared { return shared.task(with: request, completion: completion) }
-                let dedicated = RustBackendHTTP(completion: completion).makeSession()
+                if let shared { return shared.task(with: request, maxBodyBytes: maxBodyBytes, completion: completion) }
+                let dedicated = RustBackendHTTP(maxBodyBytes: maxBodyBytes, completion: completion).makeSession()
                 http = dedicated
                 let task = dedicated.dataTask(with: request)
                 if viewerMutation {

@@ -49,7 +49,7 @@ enum RustBackendSettingsCodec {
     }
 
     static func decode(_ reply: Reply, bytes: Data) throws -> BackendXPCReadResult {
-        guard bytes.count <= GH_BRIDGE_MAX_BODY else { throw BackendXPCFailure.responseTooLarge }
+        guard bytes.count <= GH_BRIDGE_MAX_SETTINGS_RESULT else { throw BackendXPCFailure.responseTooLarge }
         var input = Input(bytes)
         guard try input.byte() == 1 else { throw BackendXPCFailure.invalidMessage }
         let kind = try input.byte()

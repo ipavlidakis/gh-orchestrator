@@ -465,7 +465,10 @@ impl SettingsDriver {
         match progress {
             Ok(Progress::Pending(phase, planned)) => {
                 for request in planned {
-                    match reads.subscribe(context.auth.scope, request.read) {
+                    let read = request
+                        .read
+                        .with_maximum_response_bytes(self.endpoints.maximum_response_bytes);
+                    match reads.subscribe(context.auth.scope, read) {
                         Ok(subscription) => {
                             context.subscriptions.push((subscription, request.route))
                         }

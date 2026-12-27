@@ -181,7 +181,7 @@ fn equivalent_reads_share_wire_work_and_only_the_last_cancellation_stops_it() {
 }
 
 #[test]
-fn wire_identity_includes_origin_target_operation_kind_headers_and_body() {
+fn wire_identity_includes_origin_target_operation_kind_headers_body_and_response_limit() {
     let mut fixture = Harness::new(ReadPolicy::SHARING_ONLY);
     let base = graphql().with_header("Accept", "json");
     fixture.auth(base.clone());
@@ -201,10 +201,11 @@ fn wire_identity_includes_origin_target_operation_kind_headers_and_body() {
     let mut different_body = base.clone();
     different_body.body = Some(b"query {viewer{login}}".to_vec());
     fixture.auth(different_body);
+    fixture.auth(base.clone().with_maximum_response_bytes(1024));
     let mut equivalent = base;
     equivalent.origin = Origin::new("HTTPS", "API.GITHUB.TEST", None);
     fixture.auth(equivalent);
-    assert_eq!(fixture.sends(), 7);
+    assert_eq!(fixture.sends(), 8);
     assert_eq!(fixture.sent(0).request.kind.method(), "POST");
     assert_eq!(fixture.sent(4).request.kind.method(), "GET");
 }

@@ -1,5 +1,6 @@
 #if RUST_BACKEND_BRIDGE_TESTS
 import Foundation
+import GHOrchestratorCore
 import Testing
 @testable import GHOrchestrator
 
@@ -81,11 +82,43 @@ struct BundledRustIntegratedFixtureTests {
         let after = try await connection.audit(account)
         #expect(after.attempts == before.attempts && after.swiftEntries == 0)
         print("RUST_INTEGRATED_FIXTURE helperPID=\(connection.channel.physicalConnection.processIdentifier) audit=\(after)")
+        try await verifyLargeSettingsPages(connection, generation: generation, endpoint: endpoint)
         _ = try await client.send(.retireAccount(account), on: peer)
         await client.shutdown()
         try await broker.signOut()
         #expect(try store.loadSession() == nil)
         await broker.shutdown()
+    }
+
+    /// Both discovery pages and the run listing are above the 256 KiB bound of the other reads.
+    private func verifyLargeSettingsPages(
+        _ connection: BundledRustViewerFilesFixtureTests.Connection, generation: BackendXPCGeneration, endpoint: URL
+    ) async throws {
+        func serve(_ mode: String) async throws {
+            let (_, response) = try await URLSession.shared.data(from: endpoint.appending(path: "settings/\(mode)"))
+            try #require((response as? HTTPURLResponse)?.statusCode == 204)
+        }
+        func discover() async throws -> [ObservedRepository] {
+            guard case .read(.settings(.repositories(let repositories)), _) = try await connection.client.send(
+                .read(.settings(.repositories), generation: generation), on: connection.peer
+            ) else { throw BackendXPCFailure.invalidMessage }
+            return repositories
+        }
+        try await serve("oversized")
+        await #expect(throws: BackendXPCFailure.responseTooLarge) { try await discover() }
+        try await serve("large")
+        let repositories = try await discover()
+        #expect(repositories.count == 162)
+        #expect(repositories.map(\.fullName).filter { $0.contains("webrtc") } == ["fixture/webrtc", "fixture/webrtc-samples"])
+        let jobs = BackendXPCSettingsRead.jobNames(
+            .init(owner: "fixture", name: "project"),
+            workflow: .init(id: 42, name: "Build", path: ".github/build.yml", state: "active")
+        )
+        guard case .read(let names, _) = try await connection.client.send(
+            .read(.settings(jobs), generation: generation), on: connection.peer
+        ) else { throw BackendXPCFailure.invalidMessage }
+        #expect(names == .settings(.jobNames(["Build", "Test"])))
+        try await serve("normal")
     }
 }
 #endif

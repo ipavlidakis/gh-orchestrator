@@ -25,6 +25,7 @@ APP = "Contents/MacOS/GHOrchestrator"
 HELPER = "Contents/XPCServices/GHOrchestratorXPC.xpc"
 ROUTE = "https://github.com/elsewhere/library/actions/runs/99/attempts/2#step:2:1"
 TEAM = "UBW6JB7T2F"
+RETRY = "click settings 754 345"
 
 
 def check(ok, description):
@@ -306,13 +307,51 @@ def run(scenario, mode):
     print(f"PASS {mode}: dashboard refresh, checks, viewer read, exact route, scoped reconnect/replacement, hidden polling, and window lifecycle")
 
 
+def repository_search(scenario, dark):
+    """Search an account whose discovery pages are above the ordinary 256 KiB response bound."""
+    gh = scenario.path / "gh"
+    gh.write_text(FAKE_GH)
+    gh.chmod(0o755)
+    (scenario.path / "mode").write_text("ok")
+    scenario.launch(gh, {"GHO_FRONTEND_FIXTURE_APPEARANCE": "dark" if dark else "light"})
+    if not scenario.state(backend="ready")["visible"]:
+        scenario.send("status")
+    scenario.state(visible=True)
+    scenario.send("settings-shortcut")
+    scenario.state(settingsVisible=True)
+    scenario.send("notifications-pane")
+
+    def capture(name):
+        time.sleep(0.6)
+        mark = scenario.mark()
+        scenario.send("capture")
+        scenario.find("frame captured ", mark)
+        time.sleep(0.4)
+        (scenario.path / "settings.png").rename(scenario.path / f"{name}.png")
+
+    scenario.request("settings/oversized")
+    scenario.send("notification-search webrtc")
+    message = "The GitHub response exceeded the size limit."
+    scenario.state(repositorySearch={"status": "failed", "message": message})
+    capture("1-too-large")
+    scenario.request("settings/large")
+    scenario.send(RETRY)
+    found = {"status": "loaded", "count": 162, "matches": ["fixture/webrtc", "fixture/webrtc-samples"]}
+    scenario.state(repositorySearch=found)
+    capture("2-results")
+    pages = [call["bytes"] for call in scenario.request("settings/trace") if call["target"].startswith("/user/repos?")]
+    check(len(pages) == 4 and pages[1] > 4 * 1024 * 1024 and min(pages[2:]) > 256 * 1024,
+          f"Unexpected discovery traffic: {pages}")
+    print("PASS repository-search: an oversized page fails with its message, Retry finds a repository on the second large page")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--artifacts", type=Path, required=True, help="A new scenario output directory")
-    parser.add_argument("--mode", choices=("restore", "github-cli"), default="restore")
+    parser.add_argument("--mode", choices=("restore", "github-cli", "repository-search"), default="restore")
     parser.add_argument("--direct", action="store_true", help="Launch the verified bundle executable directly")
-    parser.add_argument("--dark", action="store_true", help="Capture the github-cli journey in dark mode")
+    parser.add_argument("--dark", action="store_true", help="Capture in dark mode")
     parser.add_argument("--inspect-unsigned", action="store_true", help="Inspect metadata and HTTP only")
     args = parser.parse_args()
     root = Path(os.environ.get(
@@ -349,7 +388,10 @@ def main():
                 return
             scenario = Scenario(path, bundle, server, direct=args.direct)
             try:
-                run(scenario, args.mode)
+                if args.mode == "repository-search":
+                    repository_search(scenario, args.dark)
+                else:
+                    run(scenario, args.mode)
             finally:
                 scenario.close()
                 for target in ("dashboard/trace", "dashboard-details-fixture/trace", "viewer/trace"):

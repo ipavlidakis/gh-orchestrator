@@ -383,6 +383,36 @@ pub fn fixture_catalog_failure(composition: &Composition, cx: &mut App) {
     }
 }
 
+/// The state of the repository search: its status, message and matching names.
+#[cfg(feature = "render-fixture")]
+pub fn fixture_repository_search(composition: &Composition, cx: &mut App) -> serde_json::Value {
+    use gh_backend::settings::Catalog;
+    use notifications_feature_core::Load;
+    let window = composition.borrow().settings;
+    window
+        .and_then(|window| {
+            window
+                .update(cx, |settings, _, _| {
+                    let pane = &settings.notifications;
+                    match pane.catalog("") {
+                        None => serde_json::json!({"status": "idle"}),
+                        Some(Load::Failed(message)) => {
+                            serde_json::json!({"status": "failed", "message": message})
+                        }
+                        Some(Load::Loaded(Catalog::Repositories(rows))) => serde_json::json!({
+                            "status": "loaded",
+                            "count": rows.len(),
+                            "matches": rows.iter().map(|row| row.id())
+                                .filter(|id| id.contains(pane.search_text())).collect::<Vec<_>>(),
+                        }),
+                        Some(_) => serde_json::json!({"status": "loading"}),
+                    }
+                })
+                .ok()
+        })
+        .unwrap_or_default()
+}
+
 #[cfg(feature = "render-fixture")]
 pub fn fixture_scroll(composition: &Composition, offset: f32, cx: &mut App) {
     let window = composition.borrow().settings;
