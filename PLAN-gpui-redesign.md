@@ -597,11 +597,13 @@ Each design issue proves the look:
 ### #315 Interaction patterns
 
 - owner: `ipavlidakis-bot`
-- status: `in_progress`
+- status: `done`
+- verification: Mapped shared controls and feature actions to the owning Rust code, native adapters and gallery screens in `UI_PATTERNS.md`.
 
 ### #316 Package architecture
 
-- status: `pending`
+- owner: `ipavlidakis-bot`
+- status: `in_progress`
 
 ### #317 App captures
 
