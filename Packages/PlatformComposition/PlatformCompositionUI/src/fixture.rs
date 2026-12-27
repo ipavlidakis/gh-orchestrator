@@ -463,10 +463,7 @@ fn snapshot(scope: DashboardScope) -> DashboardSnapshot {
             )
         }));
     }
-    DashboardSnapshot::Ready {
-        rows,
-        warnings: dashboard_warning::warnings(),
-    }
+    dashboard_warning::with_warnings(rows)
 }
 
 fn pull_request(

@@ -1,10 +1,11 @@
-use super::{Event, RECOVER_NEXT_REFRESH, dispatch};
+use super::{DashboardRow, DashboardSnapshot, Event, RECOVER_NEXT_REFRESH, dispatch};
 use crate::Composition;
 use gpui::{AnyWindowHandle, App, MouseMoveEvent, PlatformInput, point, px};
 use platform_composition_core::dashboard::DashboardWarning;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 static PARTIAL_ACCESS: AtomicBool = AtomicBool::new(false);
+static EMPTY_LIST: AtomicBool = AtomicBool::new(false);
 
 pub(super) fn command(composition: &Composition, command: &str, cx: &mut App) -> bool {
     if let ["hover", x, y] = command.split_whitespace().collect::<Vec<_>>().as_slice()
@@ -28,8 +29,9 @@ pub(super) fn command(composition: &Composition, command: &str, cx: &mut App) ->
     }
 
     match command {
-        "dashboard-partial" => {
+        "dashboard-partial" | "dashboard-partial-empty" => {
             PARTIAL_ACCESS.store(true, Ordering::Relaxed);
+            EMPTY_LIST.store(command == "dashboard-partial-empty", Ordering::Relaxed);
             RECOVER_NEXT_REFRESH.store(true, Ordering::Relaxed);
             dispatch(composition, Event::Refresh, cx);
         }
@@ -50,7 +52,17 @@ pub(super) fn command(composition: &Composition, command: &str, cx: &mut App) ->
     true
 }
 
-pub(super) fn warnings() -> Vec<DashboardWarning> {
+pub(super) fn with_warnings(mut rows: Vec<DashboardRow>) -> DashboardSnapshot {
+    if EMPTY_LIST.load(Ordering::Relaxed) {
+        rows.clear();
+    }
+    DashboardSnapshot::Ready {
+        rows,
+        warnings: warnings(),
+    }
+}
+
+fn warnings() -> Vec<DashboardWarning> {
     if PARTIAL_ACCESS.load(Ordering::Relaxed) {
         vec![DashboardWarning {
             address: None,
