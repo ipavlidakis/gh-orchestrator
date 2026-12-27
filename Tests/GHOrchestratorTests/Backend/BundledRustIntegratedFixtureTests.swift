@@ -75,12 +75,14 @@ struct BundledRustIntegratedFixtureTests {
         #expect(records.allSatisfy { $0.status == 200 && ($0.responseBytes ?? 0) > 0 && !$0.endpoint.contains("?") })
         #expect(records.contains { $0.operation == "PRViewer" })
         #expect(try await client.send(.unsubscribe(diagnostics.id), on: peer) == .acknowledged)
+        try await verifyLargeViewerReads(connection, reference: reference, endpoint: endpoint)
+        let loaded = try await connection.audit(account)
         #expect(try await client.send(.unsubscribe(dashboard.id), on: peer) == .acknowledged)
         await #expect(throws: BackendXPCFailure.expiredReference) {
             try await connection.read(.summary, reference: reference)
         }
         let after = try await connection.audit(account)
-        #expect(after.attempts == before.attempts && after.swiftEntries == 0)
+        #expect(after.attempts == loaded.attempts && after.swiftEntries == 0)
         print("RUST_INTEGRATED_FIXTURE helperPID=\(connection.channel.physicalConnection.processIdentifier) audit=\(after)")
         try await verifyLargeSettingsPages(connection, generation: generation, endpoint: endpoint)
         try await verifyRepositoryChecks(connection, generation: generation)
@@ -89,6 +91,45 @@ struct BundledRustIntegratedFixtureTests {
         try await broker.signOut()
         #expect(try store.loadSession() == nil)
         await broker.shutdown()
+    }
+
+    /// Every page is above the 256 KiB bound of ordinary reads. An oversized page fails alone, and the same read then loads.
+    private func verifyLargeViewerReads(
+        _ connection: BundledRustViewerFilesFixtureTests.Connection, reference: BackendXPCReference, endpoint: URL
+    ) async throws {
+        func serve(_ mode: String) async throws {
+            let (_, response) = try await URLSession.shared.data(from: endpoint.appending(path: "large-reads/\(mode)"))
+            try #require((response as? HTTPURLResponse)?.statusCode == 204)
+        }
+        for operation in [BackendXPCViewerRead.Operation.files(after: nil), .checks(after: nil), .activity(after: nil), .threads(after: nil)] {
+            try await serve("oversized")
+            await #expect(throws: BackendXPCFailure.responseTooLarge) {
+                try await connection.read(operation, reference: reference)
+            }
+            try await serve("large")
+            let result = try await connection.read(operation, reference: reference)
+            if case .threads(let threads) = result {
+                #expect(threads.nodes.flatMap(\.comments.nodes).contains { $0.body.utf8.count > 50_000 })
+            }
+        }
+        let catalog = try await connection.files(reference)
+        for (number, count) in [(1, 100), (2, 1)] {
+            let page = BackendXPCViewerPatchPage(id: UUID(), number: number, revision: catalog.revision)
+            try await serve("oversized")
+            await #expect(throws: BackendXPCFailure.responseTooLarge) { try await connection.patch(page, reference: reference) }
+            try await serve("large")
+            var chunk = try await connection.patch(page, reference: reference)
+            var bytes = chunk.bytes
+            while let offset = chunk.nextOffset {
+                chunk = try await connection.patch(page, offset: offset, reference: reference)
+                bytes.append(chunk.bytes)
+            }
+            let patches = try JSONDecoder().decode([PRDiffPatch].self, from: bytes)
+            #expect(patches.count == count && patches.allSatisfy { $0.patch?.contains("+let value140 = ") == true })
+            // The first page is also above the 1 MiB that the host keeps for bridge results.
+            #expect(count == 1 || bytes.count > 1024 * 1024)
+        }
+        try await serve("normal")
     }
 
     /// Both discovery pages and the run listing are above the 256 KiB bound of the other reads.

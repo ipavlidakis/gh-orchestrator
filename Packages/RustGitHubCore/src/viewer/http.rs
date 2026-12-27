@@ -5,13 +5,11 @@ use super::{
 use crate::dashboard::{DashboardAddress, DashboardGeneration};
 use crate::json::{self, Value, append_json_string, swift_integer};
 use crate::reads::{
-    Clock, Completion, Origin, ReadCoordinator, ReadError, ReadKind, ReadRequest, Subscription,
-    Transport,
+    Clock, Completion, LARGE_RESPONSE_BYTES, Origin, PATCH_RESPONSE_BYTES, ReadCoordinator,
+    ReadError, ReadKind, ReadRequest, Subscription, Transport,
 };
 
-pub(super) const GRAPHQL_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 pub(super) const FILE_CATALOG_OPERATION: &str = "pullRequestDiffCatalog";
-const PATCH_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
 
 /// Configured endpoints split into the representation used by the read coordinator.
 pub struct ViewerEndpoints {
@@ -176,7 +174,8 @@ impl ViewerEndpoints {
                 ReadKind::Rest,
                 None,
             )
-            .with_header("accept", "application/json"),
+            .with_header("accept", "application/json")
+            .with_maximum_response_bytes(PATCH_RESPONSE_BYTES),
             ViewerRead::Conversation => return Err(ViewerError::UnexpectedReply),
         };
         Ok(request)
@@ -202,6 +201,7 @@ impl ViewerEndpoints {
 }}"
             ),
         )
+        .with_maximum_response_bytes(LARGE_RESPONSE_BYTES)
     }
 
     pub(crate) fn graphql(
@@ -341,7 +341,7 @@ pub(crate) fn graphql_data<T>(
     bytes: &[u8],
     decode: impl FnOnce(&Value) -> Result<T, ViewerReadError>,
 ) -> Result<T, ViewerReadError> {
-    let envelope = json::parse(bytes, GRAPHQL_RESPONSE_BYTES).map_err(ViewerFilesError::Json)?;
+    let envelope = json::parse(bytes, LARGE_RESPONSE_BYTES).map_err(ViewerFilesError::Json)?;
     if object(&envelope).is_none() {
         return Err(ViewerFilesError::InvalidField("response"));
     }
@@ -372,7 +372,7 @@ pub(crate) fn matches_graphql_variables(
     request
         .body
         .as_deref()
-        .and_then(|bytes| json::parse(bytes, GRAPHQL_RESPONSE_BYTES).ok())
+        .and_then(|bytes| json::parse(bytes, LARGE_RESPONSE_BYTES).ok())
         .is_some_and(|body| body.get("variables").is_some_and(matches))
 }
 

@@ -1,6 +1,6 @@
 use super::super::dashboard::Input;
 use super::super::settings::Callbacks;
-use super::super::{Bridge, Command, INVALID, MAX_BODY, OK, Pending, PendingWork, STALE, Scope};
+use super::super::{Bridge, Command, INVALID, MAX_LARGE_BODY, OK, Pending, PendingWork, STALE, Scope};
 use gh_rust_github_core::dashboard::DashboardGeneration;
 use gh_rust_github_core::dashboard_details::DashboardScope;
 use gh_rust_github_core::reads::Completion;
@@ -99,10 +99,7 @@ impl Bridge {
             );
         }
         let raw = completion.result.as_ref().ok().cloned();
-        if raw
-            .as_ref()
-            .is_some_and(|bytes| bytes.len() > MAX_BODY - 17)
-        {
+        if raw.as_ref().is_some_and(|bytes| bytes.len() > MAX_LARGE_BODY) {
             bound
                 .reads
                 .cancel_checks(completion.subscription, &mut self.coordinator);

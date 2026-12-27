@@ -12,6 +12,7 @@ import rust_backend_actions_log_fixture as actions_log
 import rust_backend_actions_writes_fixture as actions_writes
 import rust_backend_dashboard_fixture as dashboard
 import rust_backend_dashboard_details_fixture as dashboard_details
+import rust_backend_large_reads_fixture as large_reads
 import rust_backend_scheduler_fixture as scheduler
 import rust_backend_settings_fixture as settings
 import rust_backend_viewer_fixture as viewer
@@ -48,6 +49,7 @@ class FixtureServer(ThreadingHTTPServer):
         self.fresh_reads = fresh_reads
         self.actions_write_tests = actions_write_tests
         self.viewer_write_tests = viewer_write_tests
+        large_reads.configure(self)
         settings.configure(self)
         viewer.configure(self)
         actions.configure(self)
@@ -62,6 +64,8 @@ class FixtureServer(ThreadingHTTPServer):
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
+        if large_reads.control(self):
+            return
         if self.server.viewer_write_tests and viewer_writes.control(self, Gate):
             return
         if self.server.actions_write_tests and (actions_writes.control(self, Gate) or actions_writes.respond(self, b"")):

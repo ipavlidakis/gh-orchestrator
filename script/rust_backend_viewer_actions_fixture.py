@@ -5,6 +5,8 @@ import json
 import sys
 from pathlib import Path
 
+import rust_backend_large_reads_fixture as large_reads
+
 FIXTURES = Path(__file__).resolve().parents[1] / "Packages/RustGitHubCore/tests/fixtures/viewer"
 FIRST = (FIXTURES / "checks-first.request.json").read_bytes()
 NEXT = (FIXTURES / "checks-next.request.json").read_bytes()
@@ -30,10 +32,13 @@ def post(handler, request):
         and handler.headers.get("Cookie") is None
     )
     operation, status, body = "invalid", 400, b""
-    if valid and request == FIRST:
+    # Rust also asks for the combined verdict.
+    query = request.replace(rb"statusCheckRollup {\n  state\n", rb"statusCheckRollup {\n")
+    if valid and query == FIRST:
         operation, status, body = "checks-first", 200, RESPONSE
-    elif valid and request == NEXT:
+    elif valid and query == NEXT:
         operation, status, body = "checks-changed-head", 200, RESPONSE.replace(b"A" * 40, b"b" * 40, 1)
+    body = large_reads.reply(handler.server.large_reads, operation, body)
     call = {
         "operation": operation, "method": "POST", "target": "/graphql", "status": status, "bytes": len(body),
         "requestSHA256": hashlib.sha256(request).hexdigest(),

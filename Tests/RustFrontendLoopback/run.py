@@ -4,6 +4,7 @@
 import argparse
 import ctypes
 from dataclasses import replace
+import hashlib
 from http.client import HTTPConnection
 import json
 import os
@@ -90,10 +91,10 @@ class Scenario:
         os.mkfifo(self.input, 0o600)
         self.fd = os.open(self.input, os.O_RDWR | os.O_NONBLOCK)
 
-    def launch(self, gh, extra=None):
+    def launch(self, gh, extra=None, scope="reviewRequested"):
         endpoint = f"http://127.0.0.1:{self.server.server_port}"
         settings = {
-            "dashboardPullRequestScope": "reviewRequested",
+            "dashboardPullRequestScope": scope,
             "graphQLSearchResultLimit": 8, "graphQLCheckContextLimit": 9,
             "pollingIntervalSeconds": 60, "hideDockIcon": True,
             "pullRequestOpenDestination": "inApp", "automaticallyCheckForUpdates": False,
@@ -402,11 +403,103 @@ def repository_by_name(scenario, dark):
     print("PASS repository-by-name: one check per activation, a late reply and a missing repository add nothing, and success saves the canonical name")
 
 
+def large_reads(scenario, dark):
+    """Load check details and a viewer whose pages are above the ordinary 256 KiB response bound."""
+    gh = scenario.path / "gh"
+    gh.write_text(FAKE_GH)
+    gh.chmod(0o755)
+    (scenario.path / "mode").write_text("ok")
+    appearance = {"GHO_FRONTEND_FIXTURE_APPEARANCE": "dark" if dark else "light"}
+
+    def capture(name):
+        # The dashboard hides when another app takes the focus.
+        if not scenario.state()["visible"]:
+            scenario.send("status")
+        scenario.state(visible=True)
+        time.sleep(0.6)
+        mark = scenario.mark()
+        scenario.send("capture")
+        scenario.find("frame captured ", mark)
+        time.sleep(0.4)
+        (scenario.path / "dashboard.png").rename(scenario.path / f"{name}.png")
+
+    scenario.request("dashboard-details-fixture/enriched")
+    scenario.request("large-reads/oversized")
+    scenario.launch(gh, appearance)
+    if not scenario.state(backend="ready", listing="partial")["visible"]:
+        scenario.send("status")
+    scenario.state(visible=True)
+    scenario.send("checks")
+    scenario.state(checks="failed")
+    capture("1-checks-too-large")
+    scenario.request("large-reads/large")
+    scenario.send("checks")
+    scenario.state(checks="collapsed")
+    scenario.send("checks")
+    scenario.state(checks="ready")
+    capture("2-checks")
+
+    folder = scenario.path / "viewer"
+    folder.mkdir()
+    viewer = Scenario(folder, scenario.bundle, scenario.server, direct=scenario.direct)
+    try:
+        viewer.launch(gh, {**appearance, "GHO_FRONTEND_FIXTURE_DIRECTORY": str(folder)}, scope="mine")
+        large_viewer_reads(viewer)
+    finally:
+        viewer.close()
+
+
+def large_viewer_reads(scenario):
+    pull = "viewer-open https://github.com/fixture/project/pull/1"
+    message = "The GitHub response exceeded the size limit."
+
+    def state(*fields):
+        return scenario.find("viewer state ", scenario.mark(), lambda line: all(field in line for field in fields),
+                             "viewer-report")
+
+    def capture(name):
+        mark = scenario.mark()
+        scenario.send("viewer-capture")
+        scenario.find("frame captured ", mark)
+        time.sleep(0.4)
+        (scenario.path / "viewer-checks.png").rename(scenario.path / f"{name}.png")
+
+    scenario.state(backend="ready", category="authored")
+    scenario.request("large-reads/oversized")
+    scenario.send(pull + "/files")
+    state("section=Files", "files=0", f'Files: "{message}"')
+    capture("1-too-large")
+    scenario.request("large-reads/large")
+    scenario.send("viewer-refresh")
+    state("section=Files", 'file=Some("File1.swift")', "files=100", "errors={}")
+    # The last file is alone on the second catalog page and the second patch page.
+    scenario.send(f"{pull}/files#diff-{hashlib.sha256(b'File101.swift').hexdigest()}")
+    state('file=Some("File101.swift")', "files=101", "errors={}")
+
+    def loaded(operation):
+        sizes = [call["bytes"] for call in scenario.request("viewer/trace")
+                 if call["operation"] == operation and call["status"] == 200]
+        return [size for size in sizes if 256 * 1024 < size <= 8 * 1024 * 1024]
+    deadline = time.monotonic() + 12
+    while len(set(loaded("patch"))) < 2:
+        check(time.monotonic() < deadline, "The second patch page did not load")
+        time.sleep(0.25)
+    state('file=Some("File101.swift")', "errors={}", "renderer=None")
+    capture("2-files")
+    scenario.send(pull + "/checks")
+    state("section=Checks", "checks=3", "errors={}")
+    scenario.send(pull)
+    state("section=Conversation", "activity=5", "errors={}")
+    capture("3-conversation")
+    check(max(loaded("patch")) > 1024 * 1024, "The first patch page must be above the host's 1 MiB result buffer")
+    print("PASS large-reads: oversized pages fail with their message, then checks, a two-page diff and the conversation load")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--artifacts", type=Path, required=True, help="A new scenario output directory")
-    parser.add_argument("--mode", choices=("restore", "github-cli", "repository-search", "repository-by-name"), default="restore")
+    parser.add_argument("--mode", choices=("restore", "github-cli", "repository-search", "repository-by-name", "large-reads"), default="restore")
     parser.add_argument("--direct", action="store_true", help="Launch the verified bundle executable directly")
     parser.add_argument("--dark", action="store_true", help="Capture in dark mode")
     parser.add_argument("--inspect-unsigned", action="store_true", help="Inspect metadata and HTTP only")
@@ -445,7 +538,8 @@ def main():
                 return
             scenario = Scenario(path, bundle, server, direct=args.direct)
             try:
-                journeys = {"repository-search": repository_search, "repository-by-name": repository_by_name}
+                journeys = {"repository-search": repository_search, "repository-by-name": repository_by_name,
+                            "large-reads": large_reads}
                 if args.mode in journeys:
                     journeys[args.mode](scenario, args.dark)
                 else:

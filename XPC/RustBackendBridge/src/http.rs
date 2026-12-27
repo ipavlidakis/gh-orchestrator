@@ -160,7 +160,7 @@ fn message_limit(text: &str) -> Option<LimitKind> {
 // unrelated fields in a well-formed envelope must not affect classification.
 fn api_error_text(body: &[u8]) -> String {
     let envelope = || {
-        let json = parse(body, super::MAX_SETTINGS_BODY).ok()?;
+        let json = parse(body, super::MAX_LARGE_BODY).ok()?;
         json.as_object()?;
         let mut errors = Vec::new();
         if let Some(items) = json.get("errors").filter(|value| !value.is_null()) {
@@ -194,7 +194,7 @@ fn optional_message(value: Option<&Value>) -> Option<Option<&str>> {
 }
 
 fn graphql_limit(body: &[u8]) -> Option<LimitKind> {
-    let json = parse(body, super::MAX_SETTINGS_BODY).ok()?;
+    let json = parse(body, super::MAX_LARGE_BODY).ok()?;
     let errors = json.get("errors")?.as_array()?;
     let mut primary = false;
     let mut secondary = false;

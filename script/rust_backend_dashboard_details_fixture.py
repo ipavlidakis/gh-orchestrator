@@ -10,6 +10,7 @@ import json
 import sys
 from dataclasses import dataclass, replace
 
+import rust_backend_large_reads_fixture as large_reads
 from rust_backend_dashboard_fixture import ROOT, TRAFFIC, fixture_bytes
 
 
@@ -151,6 +152,8 @@ def respond(handler, body):
             gate.claimed = True
         status = exchange.status if exchange else 400
         response = exchange.response if exchange else b"{}"
+        if status == 200:
+            response = large_reads.reply(server.large_reads, exchange.operation, response)
         observation = {
             "operation": exchange.operation if exchange else "invalid",
             "method": handler.command, "status": status, "bytes": len(response),

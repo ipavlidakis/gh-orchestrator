@@ -74,12 +74,14 @@ fn drive(composition: &crate::Composition, command: &str, cx: &mut App) {
     }
     let loopback_viewer_control = matches!(
         command,
-        "viewer-open https://github.com/fixture/project/pull/1"
-            | "viewer-minimum-size"
+        "viewer-minimum-size"
+            | "viewer-refresh"
             | "viewer-report"
             | "viewer-capture"
             | "viewer-close"
-    ) || command.starts_with("viewer-click ")
+    ) || command
+        .starts_with("viewer-open https://github.com/fixture/project/pull/1")
+        || command.starts_with("viewer-click ")
         || command.starts_with("viewer-key ");
     if (synthetic || loopback_viewer_control)
         && crate::viewer::fixture::command(composition, command, cx)

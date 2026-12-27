@@ -103,6 +103,18 @@ struct BundledRustDashboardDetailsFixtureTests {
         let enrichment = try await trace(endpoint).dropFirst(firstChecks.count + firstComments.count)
         expectChecks(enrichment, followedBy: ["dashboardWorkflowRuns", "listWorkflowRunJobs", confirm])
 
+        // 100 runs at 14 KB and 30 jobs with 100 steps are both above the 256 KiB bound of ordinary reads.
+        try await fetch(endpoint, "large-reads/oversized", status: 204)
+        await #expect(throws: BackendXPCFailure.responseTooLarge) { try await read(first, checks) }
+        try await fetch(endpoint, "large-reads/large", status: 204)
+        let largeStart = try await trace(endpoint).count
+        guard case .checks(let large) = try await read(first, checks) else { throw BackendXPCFailure.invalidMessage }
+        #expect(large.workflowRuns.first { $0.id == 99 }?.jobs.map(\.steps.count) == Array(repeating: 100, count: 30))
+        let largeCalls = try await trace(endpoint).dropFirst(largeStart)
+        #expect(largeCalls.filter { $0.bytes > 256 * 1024 }.map(\.operation) == ["dashboardWorkflowRuns", "listWorkflowRunJobs"])
+        try await fetch(endpoint, "large-reads/normal", status: 204)
+        let largeCount = try await trace(endpoint).count - firstChecks.count - firstComments.count - enrichment.count
+
         let failures: [(String, BackendXPCDashboardRead, BackendXPCDashboardFailure, [String], Int)] = [
             ("external-changed-head", checks, .detail(.changedHead), restChecks + [confirm], 200),
             ("comments-changed-head", comments, .detail(.changedHead), [review], 200),
@@ -123,7 +135,7 @@ struct BundledRustDashboardDetailsFixtureTests {
             #expect(calls.last?.status == status)
         }
         let beforeCancellation = try await trace(endpoint).count
-        #expect(beforeCancellation == 18)
+        #expect(beforeCancellation == 18 + largeCount)
 
         try await control("hold-comments", endpoint)
         let request = UUID()
@@ -150,7 +162,7 @@ struct BundledRustDashboardDetailsFixtureTests {
         #expect(try await fetch(endpoint, "actions-fixture/trace") == Data("[]".utf8))
         #expect(try await fetch(endpoint, "actions-log-fixture/trace") == Data("[]".utf8))
         let audit = try await audit(replacement, account: replacementAccount)
-        #expect(audit == .init(entered: 11, attempts: 21, terminal: 11, swiftEntries: 0))
+        #expect(audit == .init(entered: 13, attempts: 21 + UInt64(largeCount), terminal: 13, swiftEntries: 0))
         print("RUST_DASHBOARD_DETAILS_SIGNED appPID=\(ProcessInfo.processInfo.processIdentifier) helperPID=\(pid) audit=\(audit)")
         await first.client.shutdown()
         await replacement.client.shutdown()

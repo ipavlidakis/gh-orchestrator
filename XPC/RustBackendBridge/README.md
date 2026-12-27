@@ -60,10 +60,26 @@ calendar-resolved query bounds. Text lengths are 16-bit. Timestamps use signed
 bit patterns are big endian. Reply collections use 32-bit counts. Buffers
 are bounded at 4 KiB for input and 1 MiB for replies.
 
-GitHub sends complete repository, run and job objects for these reads, so a
-100-row page can exceed the 256 KiB HTTP body bound that other reads use. The
-bridge starts each Settings read with event 11. The host and Rust then both
-accept a response of up to 4 MiB for that attempt. A repository check reads one
+Each read names one of three response bounds. The bridge selects the start
+event, and the host and Rust apply the same bound to that attempt:
+
+| Start event | Bound | Reads |
+| --- | --- | --- |
+| 1 | 256 KiB | Dashboard listings, single objects, confirmations and other notification reads |
+| 11 | 4 MiB | Settings catalogs, dashboard details, notification job pages, and the viewer's Files catalog, Checks and Conversation pages |
+| 12 | 8 MiB | Viewer patch pages |
+
+GitHub sends the complete repository, run or job object for each of up to 100
+rows. A run object is about 14 KB, so a full run page is about 1.4 MB. The
+largest patch page measured on this repository is about 0.8 MB. 8 MiB leaves
+ten times that, and stays below the frontend's 16 MiB limit for one diff. The
+core decoders use the same constants. A larger response ends the attempt with the size-limit error, and a
+retry starts a new attempt. Writes, their confirmations, job logs and the
+account check keep their own bounds. Most replies fit the host's 1 MiB result
+buffer. For a larger patch page, `gh_bridge_next` returns SMALL and the host
+retries with the required size, up to 8 MiB.
+
+A repository check reads one
 object from `/repos/{owner}/{name}` and keeps the ordinary bound. When GitHub
 attributes a Settings 403 to an OAuth app restriction, SAML single sign-on or
 an IP allow list, terminal code 24 carries that reason instead of the status.
@@ -107,8 +123,7 @@ Clear cancels the bound logical read and discards any staged REST page.
 
 Rust admits all three requests through the shared read coordinator. It holds a
 REST page until a separate GraphQL revision reply matches the catalog revision
-and then returns the validated representation. This fixture uses the bridge's
-256 KiB HTTP body bound and allows only the configured synthetic loopback
+and then returns the validated representation. This fixture allows only the configured synthetic loopback
 GraphQL and repository Files paths. Swift converts the validated result to
 the existing wire DTOs and seals each continuation chunk on the original peer.
 Unbind, cancellation, generation changes and peer replacement discard the

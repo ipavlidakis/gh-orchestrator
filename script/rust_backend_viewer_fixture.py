@@ -5,6 +5,8 @@ import json
 import sys
 from pathlib import Path
 
+import rust_backend_large_reads_fixture as large_reads
+
 
 ROOT = Path(__file__).resolve().parents[1]
 REQUESTS = ROOT / "Packages/RustGitHubCore/tests/fixtures/viewer"
@@ -164,6 +166,7 @@ def selected_line_page(page):
 def reply(handler, operation, status, body, request=b""):
     resource = "graphql" if handler.command == "POST" else "core"
     with handler.server.lock:
+        body = large_reads.reply(handler.server.large_reads, operation, body)
         handler.server.viewer_quota[resource] += 1
         used = handler.server.viewer_quota[resource]
         quota = {"resource": resource, "used": used, "limit": 5000, "remaining": 5000 - used, "reset": 1791594000}

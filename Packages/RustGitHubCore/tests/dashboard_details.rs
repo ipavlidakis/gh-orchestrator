@@ -332,6 +332,7 @@ impl Fixture {
                 assert_eq!(sent.request.origin.host(), "api.example.test");
                 assert_eq!(sent.request.kind.method(), string(call, "method"));
                 assert_eq!(sent.request.target, string(call, "target"));
+                assert_eq!(sent.request.maximum_response_bytes(), Some(MAX_BYTES));
                 assert_eq!(
                     sent.request.headers().get("accept").unwrap(),
                     "application/json"

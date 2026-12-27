@@ -95,7 +95,10 @@ final class RustBackendRuntime {
     private var schedulerQuery: (token: UInt64, reply: Result<Data, BackendXPCFailure>?)?
     private(set) var timersCreated: UInt64 = 0
     private var timer: (id: UUID, deadline: UInt64, work: Task<Void, Never>)?
-    private var buffer = Data(count: Int(GH_BRIDGE_MAX_SETTINGS_RESULT))
+    private static let bufferBytes = Int(GH_BRIDGE_MAX_SETTINGS_RESULT)
+    /// A validated patch page is the largest event. A Checks page adds a short prefix to its body.
+    private static let maximumEventBytes = Int(GH_BRIDGE_MAX_PATCH_BODY)
+    private var buffer = Data(count: bufferBytes)
     private let settingsPlatform = RustBackendSettingsPlatform()
     private var viewerBindings: [UUID: UInt64] = [:]
     private var viewerPostsStarted: Set<UInt64> = []
@@ -729,6 +732,10 @@ final class RustBackendRuntime {
                 gh_bridge_next(handle, &event, bytes.bindMemory(to: UInt8.self).baseAddress, UInt32(bytes.count))
             }
             if status == GH_BRIDGE_EMPTY { break }
+            if status == GH_BRIDGE_SMALL, event.count <= Self.maximumEventBytes {
+                buffer = Data(count: Int(event.count))
+                continue
+            }
             guard status == GH_BRIDGE_OK, Self.equal(event.scope.runtime, runtime) else {
                 close()
                 return
@@ -736,8 +743,10 @@ final class RustBackendRuntime {
             switch Int(event.tag) {
             case GH_BRIDGE_START:
                 start(event: event, data: buffer.prefix(Int(event.count)))
-            case GH_BRIDGE_SETTINGS_START:
-                start(event: event, data: buffer.prefix(Int(event.count)), maxBodyBytes: Int(GH_BRIDGE_MAX_SETTINGS_BODY))
+            case GH_BRIDGE_LARGE_START:
+                start(event: event, data: buffer.prefix(Int(event.count)), maxBodyBytes: Int(GH_BRIDGE_MAX_LARGE_BODY))
+            case GH_BRIDGE_PATCH_START:
+                start(event: event, data: buffer.prefix(Int(event.count)), maxBodyBytes: Int(GH_BRIDGE_MAX_PATCH_BODY))
             case GH_BRIDGE_VIEWER_WRITE_START:
                 start(event: event, data: buffer.prefix(Int(event.count)), viewerMutation: true)
                 buffer.resetBytes(in: 0..<Int(event.count))
@@ -790,6 +799,7 @@ final class RustBackendRuntime {
             }
             guard self.handle == handle else { return }
         }
+        if buffer.count > Self.bufferBytes { buffer = Data(count: Self.bufferBytes) }
         var state = GHBridgeState()
         guard gh_bridge_state(handle, &state) == GH_BRIDGE_OK else {
             close()

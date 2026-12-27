@@ -72,7 +72,7 @@ enum RustBackendViewerConversationCodec {
     }
 
     static func decode(_ reply: Reply, bytes: Data) throws -> BackendXPCViewerReadResult {
-        guard bytes.count <= GH_BRIDGE_MAX_BODY else { throw BackendXPCFailure.responseTooLarge }
+        guard bytes.count <= GH_BRIDGE_MAX_LARGE_BODY else { throw BackendXPCFailure.responseTooLarge }
         let decoder = JSONDecoder()
         let dates = GitHubDates()
         decoder.dateDecodingStrategy = .custom { input in

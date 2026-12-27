@@ -29,7 +29,9 @@ use super::http::{field, object, optional, pull_request, string};
 use super::{DiffRevision, ViewerEndpoints, ViewerError, ViewerReadError, ViewerReads};
 use crate::dashboard_details::{DashboardScope, DetailFields};
 use crate::json::Value;
-use crate::reads::{Clock, Completion, ReadCoordinator, ReadRequest, Subscription, Transport};
+use crate::reads::{
+    Clock, Completion, LARGE_RESPONSE_BYTES, ReadCoordinator, ReadRequest, Subscription, Transport,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Explicit Conversation reads. A reply is always bound to a thread admitted
@@ -239,6 +241,7 @@ impl ViewerReads {
                 reviewers::request(endpoints, address, query, after),
             ),
         };
+        let request = request.with_maximum_response_bytes(LARGE_RESPONSE_BYTES);
         self.register_conversation_read(key, after, request, reads)
     }
 

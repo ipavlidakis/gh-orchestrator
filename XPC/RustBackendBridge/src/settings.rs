@@ -1,6 +1,6 @@
 mod codec;
 
-use super::{Bridge, Bytes, Command, FULL, INVALID, MAX_BODY, MAX_SETTINGS_BODY, OK, STALE, Scope};
+use super::{Bridge, Bytes, Command, FULL, INVALID, MAX_BODY, MAX_LARGE_BODY, OK, STALE, Scope};
 use gh_rust_github_core::reads::{Completion, Origin, Partition, ReadError};
 use gh_rust_github_core::dashboard_details::DetailUrlParts;
 use gh_rust_github_core::denial::Denial;
@@ -49,7 +49,7 @@ impl Runtime {
                 rest_base_path: String::new(),
                 graphql_origin: origin,
                 graphql_target: "/graphql".into(),
-                maximum_response_bytes: MAX_SETTINGS_BODY,
+                maximum_response_bytes: MAX_LARGE_BODY,
             }),
             pending: BTreeMap::new(),
         }

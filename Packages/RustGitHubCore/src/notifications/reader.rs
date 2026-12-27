@@ -7,10 +7,11 @@ mod response;
 
 use super::{Filters, Snapshot, Trigger};
 use crate::reads::{
-    Clock, Completion, Origin, Partition, ReadCoordinator, ReadError, ReadScope, Subscription,
-    Transport,
+    Clock, Completion, LARGE_RESPONSE_BYTES, Origin, Partition, ReadCoordinator, ReadError,
+    ReadScope, Subscription, Transport,
 };
 use crate::settings_catalog::Repository;
+use actions::ActionStep;
 use repository::{RepositoryRead, Step};
 use response::Decoder;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -209,7 +210,10 @@ impl Poll {
         } = self.active.swap_remove(index);
         let decoder = Decoder {
             fields,
-            maximum_bytes: self.endpoints.maximum_response_bytes,
+            maximum_bytes: match step {
+                Step::Actions(ActionStep::Jobs { .. }) => LARGE_RESPONSE_BYTES,
+                _ => self.endpoints.maximum_response_bytes,
+            },
         };
         let next = repository.advance(step, &completion.result, &decoder);
         if let Some(step) = next {

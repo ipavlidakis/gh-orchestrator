@@ -131,6 +131,9 @@ fn checks_are_independent_and_match_swift_requests_and_typed_rows() {
     assert_eq!(page.end_cursor, None);
     assert_eq!(page.checks, []);
     assert_eq!(f.wire.0.borrow().sent.len(), 2);
+    for (_, request) in &f.wire.0.borrow().sent {
+        assert_eq!(request.maximum_response_bytes(), Some(LARGE_RESPONSE_BYTES));
+    }
 }
 
 #[test]

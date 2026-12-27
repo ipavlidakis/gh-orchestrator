@@ -5,6 +5,8 @@ import json
 import sys
 from pathlib import Path
 
+import rust_backend_large_reads_fixture as large_reads
+
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "Packages/RustGitHubCore/tests/fixtures/viewer"
@@ -180,6 +182,7 @@ def post(handler, request):
                     candidate.claimed = True
                     gate = candidate
                     operation = held_operation
+        body = large_reads.reply(server.large_reads, operation, body)
         entry = call(operation, request, body, status)
         server.viewer_conversation_trace.append(entry)
     print(json.dumps(entry), file=sys.stderr, flush=True)
