@@ -136,8 +136,12 @@ pub(super) fn finish_write(
         Err(WriteFailure::Uncertain) => ViewedEvent::Unconfirmed(None),
         Err(WriteFailure::InvalidReceipt) => ViewedEvent::ReceiptMismatch,
     });
+    let needs_approval = event.needs_oauth_approval();
     record(composition, action, event);
     match result {
+        Err(WriteFailure::Rejected { .. }) if needs_approval => super::update(id, cx, |view| {
+            view.state.require_viewed_approval(&attempt);
+        }),
         Ok(_) => finish_check(id, &attempt, Some(attempt.desired), cx),
         Err(WriteFailure::Rejected {
             message,

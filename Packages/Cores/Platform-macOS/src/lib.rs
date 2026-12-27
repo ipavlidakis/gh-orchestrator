@@ -53,18 +53,24 @@ thread_local! {
 macro_rules! export_frontend_entry {
     ($run:path) => {
         /// # Safety
-        /// The native caller must pass a valid NUL-terminated settings path
-        /// and call this function on the macOS main thread.
+        /// The native caller must pass a valid NUL-terminated settings path, a
+        /// valid NUL-terminated OAuth client ID or NULL, and call this function
+        /// on the macOS main thread.
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn gh_macos_frontend_run(
             host: u64,
-            configured: bool,
+            oauth_client_id: *const ::std::ffi::c_char,
             path: *const ::std::ffi::c_char,
         ) {
+            let oauth_client_id = (!oauth_client_id.is_null()).then(|| {
+                unsafe { ::std::ffi::CStr::from_ptr(oauth_client_id) }
+                    .to_string_lossy()
+                    .into_owned()
+            });
             let path = unsafe { ::std::ffi::CStr::from_ptr(path) };
             $run(
                 host,
-                configured,
+                oauth_client_id,
                 ::std::path::PathBuf::from(path.to_string_lossy().as_ref()),
             );
         }

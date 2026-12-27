@@ -1071,12 +1071,22 @@ final class RustBackendRuntime {
                 return .failed(.viewer(.reviewRejected(reasons[Int(event.value)])))
             case GH_BRIDGE_VIEWER_REVISION_CHANGED: return .failed(.viewer(.diffRevisionChanged))
             case GH_BRIDGE_VIEWER_GRAPHQL_REJECTED:
-                // Zero is the generic rejection. Viewed uses 1–3 for its preflight and 4–6 for its POST.
-                guard (1...6).contains(event.value) else { return .failed(.viewer(.gitHub(.graphQLRejected))) }
-                let reasons: [BackendXPCViewerFailure.FileViewedReason] = [.accessDenied, .targetUnavailable, .rejected]
+                // Zero is the generic rejection. Viewed packs its reason, code and stage as
+                // `viewed_graph_ql_value` does, and sends a validated request ID as the payload.
+                guard event.value != 0 else { return .failed(.viewer(.gitHub(.graphQLRejected))) }
+                let reasons: [BackendXPCViewerFailure.FileViewedReason] = [
+                    .accessDenied, .targetUnavailable, .rejected, .oauthAppRestricted, .samlRequired, .ipNotAllowed
+                ]
+                let codes: [BackendXPCViewerFailure.FileViewedCode] = [
+                    .forbidden, .unauthorized, .insufficientScopes, .notFound, .unprocessable
+                ]
+                let reason = Int(event.value & 0xFF) - 1
+                let errorCode = Int(event.value >> 8 & 0xFF) - 1
                 return .failed(.viewer(.fileViewedGraphQL(
-                    stage: event.value <= 3 ? .preflight : .mutation,
-                    reason: reasons[Int((event.value - 1) % 3)]
+                    stage: event.value >> 16 == 0 ? .preflight : .mutation,
+                    reason: reasons.indices.contains(reason) ? reasons[reason] : .accessDenied,
+                    code: codes.indices.contains(errorCode) ? codes[errorCode] : nil,
+                    requestID: event.count == 0 ? nil : String(data: buffer.prefix(Int(event.count)), encoding: .utf8)
                 )))
             case GH_BRIDGE_VIEWER_HTTP_STATUS: return gitHub(.httpStatus(Int(clamping: event.value)))
             case GH_BRIDGE_VIEWER_TRANSPORT: return gitHub(.transportUnavailable)

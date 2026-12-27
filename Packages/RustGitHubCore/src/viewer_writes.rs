@@ -144,10 +144,53 @@ pub enum FileViewedPreflightError {
 
 /// Allowlisted classification of a GraphQL error, without GitHub's message.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum FileViewedGraphQlFailure {
+pub struct FileViewedGraphQlFailure {
+    pub reason: FileViewedGraphQlReason,
+    /// GitHub's error code, or `None` when several errors disagree.
+    pub code: Option<FileViewedGraphQlCode>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FileViewedGraphQlReason {
+    /// The organization has not approved this OAuth app.
+    OAuthAppRestricted,
+    SamlRequired,
+    IpNotAllowed,
+    /// Any other denial, including one GitHub does not explain.
     AccessDenied,
     TargetUnavailable,
     Rejected,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FileViewedGraphQlCode {
+    Forbidden,
+    Unauthorized,
+    InsufficientScopes,
+    NotFound,
+    Unprocessable,
+}
+
+impl FileViewedGraphQlFailure {
+    const UNCLASSIFIED: Self = Self {
+        reason: FileViewedGraphQlReason::Rejected,
+        code: None,
+    };
+
+    fn merge(self, other: Self) -> Self {
+        use FileViewedGraphQlReason::{AccessDenied, Rejected, TargetUnavailable};
+        let denied = |failure: Self| !matches!(failure.reason, TargetUnavailable | Rejected);
+        Self {
+            reason: if self.reason == other.reason {
+                self.reason
+            } else if denied(self) && denied(other) {
+                AccessDenied
+            } else {
+                Rejected
+            },
+            code: self.code.filter(|_| self.code == other.code),
+        }
+    }
 }
 
 /// The preflight subscriber and any matching reads it replaced. Route those
@@ -467,7 +510,7 @@ fn complete_write_revision(
         Some(Errors::Rejected(reason)) => return Err(DiffPreflightFailure::GraphQlRejected(reason)),
         Some(Errors::Ambiguous) => {
             let reason =
-                common_viewed_graph_ql_reason(&envelope).unwrap_or(FileViewedGraphQlFailure::Rejected);
+                common_viewed_graph_ql_reason(&envelope).unwrap_or(FileViewedGraphQlFailure::UNCLASSIFIED);
             return Err(DiffPreflightFailure::GraphQlRejected(reason));
         }
         None => return Err(DiffPreflightFailure::InvalidResponse),
@@ -646,7 +689,7 @@ fn graph_ql_errors(envelope: &Value, allow_extension_codes: bool) -> Option<Erro
         None | Some(Value::Null) => return Some(Errors::None),
         Some(errors) => errors.as_array()?,
     };
-    let mut common = None;
+    let mut common: Option<FileViewedGraphQlFailure> = None;
     for error in errors {
         if error.get("message")?.as_str()?.trim().is_empty() {
             continue;
@@ -661,10 +704,7 @@ fn graph_ql_errors(envelope: &Value, allow_extension_codes: bool) -> Option<Erro
         let Some(reason) = graph_ql_reason(error, allow_extension_codes) else {
             return Some(Errors::Ambiguous);
         };
-        common = Some(match common {
-            Some(previous) if previous != reason => FileViewedGraphQlFailure::Rejected,
-            _ => reason,
-        });
+        common = Some(common.map_or(reason, |previous| previous.merge(reason)));
     }
     Some(common.map_or(Errors::None, Errors::Rejected))
 }
@@ -677,20 +717,57 @@ fn graph_ql_reason(error: &Value, allow_extension_codes: bool) -> Option<FileVie
             None
         }
     })?;
-    match code {
-        "FORBIDDEN" | "UNAUTHORIZED" | "INSUFFICIENT_SCOPES" => {
-            Some(FileViewedGraphQlFailure::AccessDenied)
-        }
-        "NOT_FOUND" => Some(FileViewedGraphQlFailure::TargetUnavailable),
-        "UNPROCESSABLE" => Some(FileViewedGraphQlFailure::Rejected),
-        _ => None,
+    let (reason, code) = match code {
+        "FORBIDDEN" => (denial_reason(error), FileViewedGraphQlCode::Forbidden),
+        "UNAUTHORIZED" => (denial_reason(error), FileViewedGraphQlCode::Unauthorized),
+        "INSUFFICIENT_SCOPES" => (
+            denial_reason(error),
+            FileViewedGraphQlCode::InsufficientScopes,
+        ),
+        "NOT_FOUND" => (
+            FileViewedGraphQlReason::TargetUnavailable,
+            FileViewedGraphQlCode::NotFound,
+        ),
+        "UNPROCESSABLE" => (
+            FileViewedGraphQlReason::Rejected,
+            FileViewedGraphQlCode::Unprocessable,
+        ),
+        _ => return None,
+    };
+    Some(FileViewedGraphQlFailure {
+        reason,
+        code: Some(code),
+    })
+}
+
+fn denial_reason(error: &Value) -> FileViewedGraphQlReason {
+    let flag = |name| {
+        error
+            .get("extensions")
+            .and_then(|extensions| extensions.get(name))
+            .and_then(Value::as_bool)
+            == Some(true)
+    };
+    if flag("saml_failure") {
+        FileViewedGraphQlReason::SamlRequired
+    } else if flag("ip_allow_list_failure") {
+        FileViewedGraphQlReason::IpNotAllowed
+    } else if error
+        .get("message")
+        .and_then(Value::as_str)
+        // GitHub has no structured flag for this denial.
+        .is_some_and(|message| message.contains("organization has enabled OAuth App access restrictions"))
+    {
+        FileViewedGraphQlReason::OAuthAppRestricted
+    } else {
+        FileViewedGraphQlReason::AccessDenied
     }
 }
 
 fn common_viewed_graph_ql_reason(envelope: &Value) -> Option<FileViewedGraphQlFailure> {
     let mut errors = envelope.get("errors")?.as_array()?.iter();
-    let reason = graph_ql_reason(errors.next()?, true)?;
-    errors
-        .all(|error| graph_ql_reason(error, true) == Some(reason))
-        .then_some(reason)
+    let first = graph_ql_reason(errors.next()?, true)?;
+    errors.try_fold(first, |common, error| {
+        Some(common.merge(graph_ql_reason(error, true)?))
+    })
 }

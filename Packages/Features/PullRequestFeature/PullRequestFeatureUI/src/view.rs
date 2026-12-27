@@ -224,7 +224,7 @@ impl gpui::Render for Viewer {
             .gap_0()
             .text_color(p.foreground)
             .child(self.toolbar(p, window.viewport_size().width < px(1000.)))
-            .child(self.status(p));
+            .child(self.status(p, cx));
         match self.state.section {
             Section::Conversation => {
                 let document = gh_design_system::column()

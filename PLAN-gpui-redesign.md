@@ -508,6 +508,16 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - verification: The signed arm64 loopback exported distinct chronological events for HTTP 200 GraphQL preflight denial and mutation rejection. It also covered mutation HTTP 403, a lost POST reply, failed confirmation and read-only recovery, a matching receipt, and a stale preflight that blocked the POST. Save cancellation and simulated acceptance exercised local export, and the fixture asserted that sensitive markers are absent. Default workspace tests (91 passed, one ignored), bridge tests (33 passed), strict all-feature Clippy, formatting and architecture checks passed. The all-feature run repeated the base failure in `files_stamp_changes_when_a_delayed_summary_enables_line_comments` and passed with that one test filtered. See the redacted report and native run under AgentArtifacts run `other-cc103c1f6b0b6d9e`.
 - follow-up: Manual Save activation, live VoiceOver, and the actual whitelisted-IP repository and VPN are unverified. Keep #346 open.
 
+### Explain why GitHub denied a Viewed change
+
+- owner: `ipavlidakis`
+- status: `done`
+- issue: [#346](https://github.com/ipavlidakis/gh-orchestrator/issues/346)
+- scope: Classify the Viewed GraphQL denial as an OAuth app restriction, SAML, IP allow list or other access denial. Keep GitHub's error code. Show the matching guidance in the viewer, open GitHub's page for the configured OAuth app from an OAuth restriction, and record the reason, code and validated request ID in the diagnostics timeline.
+- decision: GitHub reports the OAuth app restriction only in the error message, so the helper matches one narrow phrase and falls back to the general denial. The text stays inside the helper. The viewer names the organization from the pull request address. Unknown reasons across XPC become the general denial. The request ID is recorded only for a rejected mutation, as 1 to 64 hexadecimal or colon characters.
+- verification: The signed arm64 loopback marked a file Viewed against each denial and showed the four messages. The OAuth action opened the configured client's URL by click, and by Tab and Space. The banner was checked at 1180 x 820 and 860 x 600 in light and dark. The saved report held each reason, code and request ID, without organization, repository, path or message text. GitHub core (318), bridge (34), default workspace (98 passed, one ignored) and Swift viewer wire tests (8) passed, as did strict Clippy, formatting, the architecture check and the signed arm64 Debug production build. The all-feature run repeated the existing failure in `files_stamp_changes_when_a_delayed_summary_enables_line_comments`. Evidence is in AgentArtifacts run `claude-369401a1f34097be`.
+- follow-up: A live restricted organization, SAML, IP allow list and VoiceOver are unverified. Keep #346 open.
+
 ## Verification
 
 Each structure issue proves "no change":

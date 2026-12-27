@@ -1112,3 +1112,17 @@ fn dashboard_details_requires_opt_in_and_resolves_the_issued_reference_locally()
     assert!(fixture.next().is_none());
     assert_eq!(fixture.state().attempts, 4);
 }
+
+#[test]
+fn request_ids_are_short_hexadecimal_tokens() {
+    let id = |value: &str| {
+        http::request_id(format!("etag:\"1\"\nx-github-request-id:{value}\n").as_bytes())
+            .map(|id| String::from_utf8(id.to_vec()).unwrap())
+    };
+    let valid = "C0DE:1A2B:3C4D5E:6F7A8B:65A1B2C3";
+    assert_eq!(id(valid).as_deref(), Some(valid));
+    for invalid in ["", "gho_token", "C0DE 1A2B", "octo-labs/workbench", &"A".repeat(65)] {
+        assert_eq!(id(invalid), None);
+    }
+    assert!(http::request_id(b"etag:\"1\"\n").is_none());
+}

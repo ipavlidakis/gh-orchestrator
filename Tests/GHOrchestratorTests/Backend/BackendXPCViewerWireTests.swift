@@ -169,6 +169,23 @@ final class BackendXPCViewerWireTests: XCTestCase {
         }
     }
 
+    func testViewedDenialsKeepTheirReasonAndDegradeUnknownValues() throws {
+        for reason in [BackendXPCViewerFailure.FileViewedReason.oauthAppRestricted, .samlRequired, .ipNotAllowed] {
+            let failure = BackendXPCFailure.viewer(.fileViewedGraphQL(
+                stage: .mutation, reason: reason, code: .forbidden, requestID: "C0DE:1A2B"
+            ))
+            XCTAssertEqual(try roundTrip(failure), failure)
+        }
+        let newer = try decode(BackendXPCViewerFailure.self, """
+        {"fileViewedGraphQL":{"stage":"mutation","reason":"fromANewerHelper","code":"fromANewerHelper"}}
+        """)
+        XCTAssertEqual(newer, .fileViewedGraphQL(stage: .mutation, reason: .accessDenied, code: .unknown))
+        let older = try decode(BackendXPCViewerFailure.self, """
+        {"fileViewedGraphQL":{"stage":"preflight","reason":"accessDenied"}}
+        """)
+        XCTAssertEqual(older, .fileViewedGraphQL(stage: .preflight, reason: .accessDenied))
+    }
+
     private func roundTrip<Value: Codable>(_ value: Value) throws -> Value {
         try BackendXPCCodec.decode(Value.self, from: BackendXPCCodec.encode(value))
     }

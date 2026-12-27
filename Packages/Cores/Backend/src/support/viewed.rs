@@ -3,7 +3,7 @@ use serde_json::Value;
 use std::fmt;
 use uuid::Uuid;
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub enum ViewedEvent {
     Ignored,
     Admitted,
@@ -28,7 +28,25 @@ pub enum Stage {
     Mutation,
 }
 
-#[derive(Clone, Copy)]
+/// GitHub's GraphQL rejection, reduced to values that are safe to export.
+#[derive(Clone)]
+pub struct GraphQlRejection {
+    reason: GraphQlReason,
+    code: Option<&'static str>,
+    request_id: Option<String>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum GraphQlReason {
+    Denied,
+    OAuthAppRestricted,
+    SamlRequired,
+    IpNotAllowed,
+    TargetUnavailable,
+    Rejected,
+}
+
+#[derive(Clone)]
 pub enum Cause {
     AccessDenied,
     StaleReference,
@@ -40,14 +58,82 @@ pub enum Cause {
     InvalidResponse,
     ResponseTooLarge,
     MissingReceipt,
-    GraphQlDenied,
-    GraphQlTargetUnavailable,
+    GraphQl(GraphQlRejection),
     GraphQlRejected,
     HttpStatus(u16),
     BackendFailure,
 }
 
+impl GraphQlRejection {
+    fn new(value: &Value) -> Option<Self> {
+        let reason = match value["reason"].as_str()? {
+            "oauthAppRestricted" => GraphQlReason::OAuthAppRestricted,
+            "samlRequired" => GraphQlReason::SamlRequired,
+            "ipNotAllowed" => GraphQlReason::IpNotAllowed,
+            "targetUnavailable" => GraphQlReason::TargetUnavailable,
+            "rejected" => GraphQlReason::Rejected,
+            _ => GraphQlReason::Denied,
+        };
+        let code = match value["code"].as_str() {
+            Some("forbidden") => Some("FORBIDDEN"),
+            Some("unauthorized") => Some("UNAUTHORIZED"),
+            Some("insufficientScopes") => Some("INSUFFICIENT_SCOPES"),
+            Some("notFound") => Some("NOT_FOUND"),
+            Some("unprocessable") => Some("UNPROCESSABLE"),
+            _ => None,
+        };
+        let request_id = value["requestID"]
+            .as_str()
+            .filter(|id| {
+                (1..=64).contains(&id.len())
+                    && id
+                        .bytes()
+                        .all(|byte| byte.is_ascii_hexdigit() || byte == b':')
+            })
+            .map(str::to_owned);
+        Some(Self {
+            reason,
+            code,
+            request_id,
+        })
+    }
+}
+
+/// What the user can do about a rejected Viewed change. The viewer names the
+/// organization itself when it has not approved the OAuth app.
+pub(crate) fn viewed_rejection_message(value: &Value) -> Option<&'static str> {
+    let stage = stage(&value["stage"])?;
+    Some(match GraphQlRejection::new(value)?.reason {
+        GraphQlReason::Denied | GraphQlReason::OAuthAppRestricted => {
+            "GitHub denied access while changing Viewed. Check your GitHub session and repository permissions."
+        }
+        GraphQlReason::SamlRequired => {
+            "This organization requires SAML single sign-on. Sign in to the organization on GitHub, then sign out of GHOrchestrator and sign in again."
+        }
+        GraphQlReason::IpNotAllowed => {
+            "This organization’s IP allow list blocked the change. Connect to an allowed network or VPN and try again."
+        }
+        GraphQlReason::TargetUnavailable => {
+            "GitHub could not find this pull request or file. Check your repository access and refresh the pull request."
+        }
+        GraphQlReason::Rejected => match stage {
+            Stage::Preflight => {
+                "GitHub could not verify the current diff. Refresh the pull request before changing Viewed."
+            }
+            Stage::Mutation => {
+                "GitHub rejected the Viewed change. Refresh the pull request and try again."
+            }
+        },
+    })
+}
+
 impl ViewedEvent {
+    /// The organization that owns the repository has not approved this OAuth app.
+    pub fn needs_oauth_approval(&self) -> bool {
+        matches!(self, Self::Rejected(_, Cause::GraphQl(rejection))
+            if rejection.reason == GraphQlReason::OAuthAppRestricted)
+    }
+
     /// Projects the signed helper's typed failure. Only finite tags and valid
     /// HTTP status codes cross into the event history.
     pub fn from_write_failure(value: &Value, id: Uuid) -> Option<Self> {
@@ -78,12 +164,7 @@ impl ViewedEvent {
             return Some(Self::PreflightStale);
         }
         if let Some(graphql) = viewer.get("fileViewedGraphQL") {
-            let cause = match graphql["reason"].as_str()? {
-                "accessDenied" => Cause::GraphQlDenied,
-                "targetUnavailable" => Cause::GraphQlTargetUnavailable,
-                "rejected" => Cause::GraphQlRejected,
-                _ => return None,
-            };
+            let cause = Cause::GraphQl(GraphQlRejection::new(graphql)?);
             return Some(Self::Rejected(Some(stage(&graphql["stage"])?), cause));
         }
         if let Some(github) = viewer.get("gitHub") {
@@ -186,6 +267,26 @@ impl fmt::Display for ViewedEvent {
     }
 }
 
+impl fmt::Display for GraphQlRejection {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.write_str(match self.reason {
+            GraphQlReason::Denied => "GraphQL access denied",
+            GraphQlReason::OAuthAppRestricted => "GraphQL OAuth app access restricted",
+            GraphQlReason::SamlRequired => "GraphQL SAML single sign-on required",
+            GraphQlReason::IpNotAllowed => "GraphQL IP address not allowed",
+            GraphQlReason::TargetUnavailable => "GraphQL target unavailable",
+            GraphQlReason::Rejected => "GraphQL rejected",
+        })?;
+        if let Some(code) = self.code {
+            write!(out, " | Code {code}")?;
+        }
+        if let Some(id) = &self.request_id {
+            write!(out, " | GitHub request {id}")?;
+        }
+        Ok(())
+    }
+}
+
 impl fmt::Display for Cause {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         let label = match self {
@@ -199,8 +300,7 @@ impl fmt::Display for Cause {
             Self::InvalidResponse => "Invalid response",
             Self::ResponseTooLarge => "Response too large",
             Self::MissingReceipt => "No matching receipt",
-            Self::GraphQlDenied => "GraphQL access denied",
-            Self::GraphQlTargetUnavailable => "GraphQL target unavailable",
+            Self::GraphQl(rejection) => return rejection.fmt(out),
             Self::GraphQlRejected => "GraphQL rejected",
             Self::HttpStatus(status) => return write!(out, "HTTP {status}"),
             Self::BackendFailure => "Backend failure",

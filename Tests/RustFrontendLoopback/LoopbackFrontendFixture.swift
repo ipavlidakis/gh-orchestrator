@@ -40,7 +40,7 @@ enum LoopbackFrontendFixture {
             }
             let handle = RustFrontendBackendABI.register(host)
             record("loopback started pid=\(ProcessInfo.processInfo.processIdentifier)")
-            settings.path.withCString { gh_macos_frontend_run(handle, true, $0) }
+            settings.path.withCString { gh_macos_frontend_run(handle, "fixture-client-id", $0) }
         } catch {
             record("loopback setup rejected")
             exit(EXIT_FAILURE)

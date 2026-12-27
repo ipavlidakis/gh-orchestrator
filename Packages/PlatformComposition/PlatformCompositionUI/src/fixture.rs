@@ -74,6 +74,7 @@ fn drive(composition: &crate::Composition, command: &str, cx: &mut App) {
     let loopback_viewer_control = matches!(
         command,
         "viewer-open https://github.com/fixture/project/pull/1"
+            | "viewer-minimum-size"
             | "viewer-report"
             | "viewer-capture"
             | "viewer-close"

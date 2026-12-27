@@ -14,7 +14,7 @@ use gh_rust_github_core::{
         ViewerError, ViewerReads,
     },
     viewer_writes::{
-        FileViewedAdmission, FileViewedCommand, FileViewedGraphQlFailure, FileViewedOutcome, FileViewedPost,
+        FileViewedAdmission, FileViewedCommand, FileViewedGraphQlCode, FileViewedGraphQlFailure, FileViewedGraphQlReason, FileViewedOutcome, FileViewedPost,
         FileViewedPreflight, FileViewedPreflightError, FileViewedRejection, FileViewedScope,
         FileViewedSubmission, FileViewedWrites,
     },
@@ -161,14 +161,14 @@ fn changed_node_base_head_or_path_and_denied_preflight_send_no_post() {
     let held = f.last_reply(200, &partial);
     assert_eq!(
         f.submit(preflight, held, VIEWER).err(),
-        Some(FileViewedPreflightError::GraphQlRejected(FileViewedGraphQlFailure::AccessDenied))
+        Some(FileViewedPreflightError::GraphQlRejected(graph_ql(FileViewedGraphQlReason::AccessDenied, FileViewedGraphQlCode::Forbidden)))
     );
     let preflight = f.begin(command(COMMAND + 8, true)).preflight.unwrap();
     let missing = r#"{"data":{"repository":null},"errors":[{"message":"Fixture target missing","extensions":{"code":"NOT_FOUND"},"path":["repository"]}]}"#;
     let held = f.last_reply(200, missing);
     assert_eq!(
         f.submit(preflight, held, VIEWER).err(),
-        Some(FileViewedPreflightError::GraphQlRejected(FileViewedGraphQlFailure::TargetUnavailable))
+        Some(FileViewedPreflightError::GraphQlRejected(graph_ql(FileViewedGraphQlReason::TargetUnavailable, FileViewedGraphQlCode::NotFound)))
     );
     assert!(f.posts.is_empty());
 }
@@ -237,11 +237,11 @@ fn mutation_preserves_definite_denials_and_marks_ambiguous_evidence_uncertain() 
         assert_eq!(f.write(id, response(status, body)), expected);
     }
     for (index, (kind, reason)) in [
-        ("FORBIDDEN", FileViewedGraphQlFailure::AccessDenied),
-        ("UNAUTHORIZED", FileViewedGraphQlFailure::AccessDenied),
-        ("INSUFFICIENT_SCOPES", FileViewedGraphQlFailure::AccessDenied),
-        ("NOT_FOUND", FileViewedGraphQlFailure::TargetUnavailable),
-        ("UNPROCESSABLE", FileViewedGraphQlFailure::Rejected),
+        ("FORBIDDEN", graph_ql(FileViewedGraphQlReason::AccessDenied, FileViewedGraphQlCode::Forbidden)),
+        ("UNAUTHORIZED", graph_ql(FileViewedGraphQlReason::AccessDenied, FileViewedGraphQlCode::Unauthorized)),
+        ("INSUFFICIENT_SCOPES", graph_ql(FileViewedGraphQlReason::AccessDenied, FileViewedGraphQlCode::InsufficientScopes)),
+        ("NOT_FOUND", graph_ql(FileViewedGraphQlReason::TargetUnavailable, FileViewedGraphQlCode::NotFound)),
+        ("UNPROCESSABLE", graph_ql(FileViewedGraphQlReason::Rejected, FileViewedGraphQlCode::Unprocessable)),
     ]
     .into_iter()
     .enumerate()
@@ -266,6 +266,50 @@ fn mutation_preserves_definite_denials_and_marks_ambiguous_evidence_uncertain() 
     );
     assert_eq!(f.posts.len(), 15);
     assert_eq!(f.wire.0.borrow().len(), 15);
+}
+
+/// The body GitHub returned for a restricted organization, with a synthetic name.
+const RESTRICTED: &str = r#"{"data":{"action":null},"errors":[{"type":"FORBIDDEN","path":["action"],"extensions":{"saml_failure":false,"ip_allow_list_failure":false},"locations":[{"line":2,"column":3}],"message":"Although you appear to have the correct authorization credentials, the `octo-labs` organization has enabled OAuth App access restrictions, meaning that data access to third-parties is limited. For more information on these restrictions, including how to enable this app, visit https://docs.github.com/articles/restricting-access-to-your-organization-s-data/"}]}"#;
+
+#[test]
+fn viewed_denials_keep_the_reason_and_the_original_code() {
+    use FileViewedGraphQlCode::{Forbidden, InsufficientScopes, Unauthorized};
+    use FileViewedGraphQlReason::{AccessDenied, IpNotAllowed, OAuthAppRestricted, SamlRequired};
+    let saml = RESTRICTED.replace(r#""saml_failure":false"#, r#""saml_failure":true"#);
+    let ip = RESTRICTED.replace(
+        r#""ip_allow_list_failure":false"#,
+        r#""ip_allow_list_failure":true"#,
+    );
+    let reworded = RESTRICTED.replace("has enabled OAuth App access restrictions", "limits OAuth App access");
+    let malformed = RESTRICTED
+        .replace("has enabled OAuth App access restrictions", "denied this")
+        .replace(r#""saml_failure":false"#, r#""saml_failure":"true""#);
+    let first = &RESTRICTED[RESTRICTED.find(r#"{"type""#).unwrap()..RESTRICTED.len() - 2];
+    let pair = |second: &str| RESTRICTED.replace(first, &format!("{first},{second}"));
+    let mixed_reasons = pair(&first.replace(r#""saml_failure":false"#, r#""saml_failure":true"#));
+    let mixed_codes = pair(&first.replace("FORBIDDEN", "UNAUTHORIZED"));
+    let mut f = Fixture::new();
+    for (index, (body, reason, code)) in [
+        (RESTRICTED.to_owned(), OAuthAppRestricted, Some(Forbidden)),
+        (RESTRICTED.replace("FORBIDDEN", "UNAUTHORIZED"), OAuthAppRestricted, Some(Unauthorized)),
+        (saml, SamlRequired, Some(Forbidden)),
+        (ip, IpNotAllowed, Some(Forbidden)),
+        (reworded.replace("FORBIDDEN", "INSUFFICIENT_SCOPES"), AccessDenied, Some(InsufficientScopes)),
+        (malformed, AccessDenied, Some(Forbidden)),
+        (mixed_reasons, AccessDenied, Some(Forbidden)),
+        (mixed_codes, OAuthAppRestricted, None),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(
+            f.write(COMMAND + index as u128, response(200, &body)),
+            FileViewedOutcome::Rejected(FileViewedRejection::FileViewedGraphQl(
+                FileViewedGraphQlFailure { reason, code }
+            )),
+            "{body}"
+        );
+    }
 }
 
 #[test]
@@ -410,6 +454,16 @@ fn command(id: u128, viewed: bool) -> FileViewedCommand {
         viewed,
         path: PATH.into(),
         expected: revision(),
+    }
+}
+
+fn graph_ql(
+    reason: FileViewedGraphQlReason,
+    code: FileViewedGraphQlCode,
+) -> FileViewedGraphQlFailure {
+    FileViewedGraphQlFailure {
+        reason,
+        code: Some(code),
     }
 }
 

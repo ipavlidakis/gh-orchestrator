@@ -19,7 +19,7 @@ enum FrontendMain {
 #if FRONTEND_LOOPBACK_FIXTURE
         LoopbackFrontendFixture.run(settings: settings)
 #else
-        settings.path.withCString { gh_macos_frontend_run(0, false, $0) }
+        settings.path.withCString { gh_macos_frontend_run(0, nil, $0) }
 #endif
 #else
         let configuration: GitHubCoreModels.OAuthAppConfiguration?
@@ -38,7 +38,7 @@ enum FrontendMain {
         let handle = RustFrontendBackendABI.register(host)
         FrontendNotifications.current = FrontendNotifications(connection: host.connection)
         let settings = URL.applicationSupportDirectory.appending(path: "GHOrchestrator/settings.json")
-        settings.path.withCString { gh_macos_frontend_run(handle, configuration != nil, $0) }
+        settings.path.withCString { gh_macos_frontend_run(handle, configuration?.clientID, $0) }
 #endif
     }
 }
