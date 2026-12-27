@@ -8,6 +8,13 @@ final class RustFrontendBackendHost {
     typealias Authorize = @MainActor (@MainActor (String, URL) -> Void) async throws -> String?
     typealias Context = XPCBackendConnection.Context
 
+    struct GitHubCLISource {
+        let credentials: GitHubCLICredentialStore
+        let cli: GitHubCLI
+        /// Confirms the token's account and commits it as the current session.
+        let commit: @MainActor (String) async throws -> String
+    }
+
     private struct Authority: Equatable {
         let account: UUID
         let incarnation: UUID
@@ -21,6 +28,7 @@ final class RustFrontendBackendHost {
     let connection: XPCBackendConnection
     private let broker: XPCSessionBroker
     private let authorize: Authorize?
+    private let gitHubCLI: GitHubCLISource?
     private let operations = RustFrontendBackendOperations()
     private var scopes: [UInt64: RustFrontendBackendScope] = [:]
     private var nextScope: UInt64 = 0
@@ -28,9 +36,13 @@ final class RustFrontendBackendHost {
     private var sessionOperation: UInt64?
     private var closed = false
 
-    init(connection: XPCBackendConnection, broker: XPCSessionBroker, authorize: Authorize? = nil) {
+    init(
+        connection: XPCBackendConnection, broker: XPCSessionBroker, gitHubCLI: GitHubCLISource? = nil,
+        authorize: Authorize? = nil
+    ) {
         self.connection = connection
         self.broker = broker
+        self.gitHubCLI = gitHubCLI
         self.authorize = authorize
     }
 
@@ -78,7 +90,14 @@ final class RustFrontendBackendHost {
                 return result.username
             }
         }
-        return RustFrontendBackendHost(connection: connection, broker: broker, authorize: authorize)
+        let gitHubCLI = (credentials.store as? GitHubCLICredentialStore).map { store in
+            GitHubCLISource(credentials: store, cli: GitHubCLI()) { token in
+                let client = await connection.rustAuthorizationClient(reportNegotiationFailures: true)
+                return try await RustOAuthAuthorization(client: client, broker: broker)
+                    .authorizeGitHubCLI(token: token, requiring: .rustGitHubOAuth)
+            }
+        }
+        return RustFrontendBackendHost(connection: connection, broker: broker, gitHubCLI: gitHubCLI, authorize: authorize)
     }
 #endif
 
@@ -141,7 +160,17 @@ final class RustFrontendBackendHost {
             let reply = try await changeSession(request, operation: operation)
             return RustFrontendBackendSuccess(authority: nil, reply: reply)
         }
+        if case .checkGitHubCLI = request {
+            guard scope == nil, let gitHubCLI else { throw BackendXPCFailure.invalidMessage }
+            var failure: GitHubCLI.Failure?
+            do { _ = try await gitHubCLI.cli.token() } catch { failure = error as? GitHubCLI.Failure ?? .unusable }
+            let selected = gitHubCLI.credentials.isSelected
+            return RustFrontendBackendSuccess(authority: nil, reply: .gitHubCLI(failure: failure, selected: selected))
+        }
         guard sessionOperation == nil else { throw BackendXPCFailure.unavailable }
+        if case .status = request, scope == nil, gitHubCLI?.credentials.needsToken == true {
+            _ = try await changeSession(.connectGitHubCLI, operation: operation)
+        }
         guard expectedAuthority == nil || expectedAuthority == authority?.token else {
             throw BackendXPCFailure.staleGeneration
         }
@@ -162,7 +191,7 @@ final class RustFrontendBackendHost {
             guard scope == nil else { throw BackendXPCFailure.invalidMessage }
             reply = .ready(
                 version: context.peer.version, capabilities: context.peer.capabilities.sorted { $0.rawValue < $1.rawValue },
-                account: context.username
+                account: context.username, source: gitHubCLI?.credentials.isSelected == true ? .gitHubCLI : .oauth
             )
         case .configure(let configuration):
             guard scope == nil else { throw BackendXPCFailure.invalidMessage }
@@ -191,7 +220,7 @@ final class RustFrontendBackendHost {
             let result = try await connection.write(write, id: command, in: bound)
             guard scope.revision == revision else { throw BackendXPCFailure.uncertain(command: command) }
             reply = .written(result)
-        case .authorize, .signOut:
+        case .authorize, .signOut, .checkGitHubCLI, .connectGitHubCLI:
             throw BackendXPCFailure.invalidMessage
         }
         // The connection checks the write receipt and maps lost or superseded replies
@@ -204,6 +233,22 @@ final class RustFrontendBackendHost {
             throw BackendXPCFailure.staleGeneration
         }
         return RustFrontendBackendSuccess(authority: token, reply: reply)
+    }
+
+    private func connect(_ source: GitHubCLISource, token: Result<String, any Error>) async throws -> String {
+        do {
+            let token = try token.get()
+            await connection.retireInstalledAccount()
+            return try await source.commit(token)
+        } catch {
+            // A selected CLI that can no longer supply an account ends the session. The choice stays.
+            if source.credentials.isSelected { try? await connection.signOut() }
+            switch RustFrontendBackendFailure(error) {
+            case .backend(.denied): throw GitHubCLI.Failure.rejected
+            case .gitHubCLI, .helperUnavailable, .incompatibleHelper, .connectionRejected, .backend(.cancelled): throw error
+            default: throw GitHubCLI.Failure.unverified
+            }
+        }
     }
 
     private func observe(_ context: Context) -> UUID {
@@ -219,6 +264,16 @@ final class RustFrontendBackendHost {
         _ request: RustFrontendBackendRequest, operation: RustFrontendBackendOperations.Operation
     ) async throws -> RustFrontendBackendReply {
         if case .authorize = request, authorize == nil { throw RustFrontendBackendFailure.missingOAuthConfiguration }
+        // Read the token while the current session still works. A missing or logged-out gh then costs nothing.
+        var token: Result<String, any Error>?
+        if case .connectGitHubCLI = request {
+            guard let gitHubCLI else { throw BackendXPCFailure.unavailable }
+            do { token = .success(try await gitHubCLI.cli.token()) } catch {
+                guard gitHubCLI.credentials.isSelected else { throw error }
+                token = .failure(error)
+            }
+            try Task.checkCancellation()
+        }
         sessionOperation = operation.id
         defer {
             if sessionOperation == operation.id { sessionOperation = nil }
@@ -234,7 +289,11 @@ final class RustFrontendBackendHost {
             return .authorized(account: account)
         case .signOut:
             try await connection.signOut()
+            gitHubCLI?.credentials.deselect()
             return .acknowledged
+        case .connectGitHubCLI:
+            guard let gitHubCLI, let token else { throw BackendXPCFailure.invalidMessage }
+            return .authorized(account: try await connect(gitHubCLI, token: token))
         default:
             throw BackendXPCFailure.invalidMessage
         }

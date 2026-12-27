@@ -4,7 +4,7 @@ mod menus;
 mod pull_request;
 mod render;
 
-use account_feature_core::{AccountAction, BackendStatus};
+use account_feature_core::{AccountAccess, AccountAction, BackendStatus};
 use account_feature_ui::auth_panel;
 use dashboard_feature_core::DashboardState;
 use gh_design_system::*;
@@ -29,6 +29,7 @@ pub struct Data<'a> {
     pub settings: &'a Settings,
     pub backend: &'a BackendStatus,
     pub account: Option<&'a str>,
+    pub access: AccountAccess,
     pub expanded_checks: Option<(&'a PullRequestAddress, &'a CheckState)>,
     pub graphql_remaining: Option<u32>,
 }
@@ -286,6 +287,7 @@ impl<H: Host> Dashboard<H> {
                 auth_panel(
                     data.backend,
                     data.account,
+                    data.access,
                     p,
                     false,
                     {

@@ -48,13 +48,7 @@ struct RustOAuthAuthorization {
         attempt: UUID, initial: (UUID) -> BackendXPCRustOAuthOperation, requiring capability: BackendXPCCapability,
         onVerifiedPeer: @MainActor (BackendXPCMachConnection) throws -> Void, showCode: @MainActor (String, URL) -> Void
     ) async throws -> GitHubCoreModels.GitHubSession {
-        let authorization = try await broker.beginAuthorization()
-        do {
-            let peer = try await client.ready()
-            guard peer.capabilities == [capability],
-                  let channel = try await client.channel(for: peer) as? BackendXPCMachConnection else {
-                throw BackendXPCFailure.unavailable
-            }
+        try await withVerifiedPeer(requiring: capability) { peer, channel, authorization in
             try onVerifiedPeer(channel)
             let result = try await send(initial(attempt), to: peer)
             guard case .prompt(let code, let verificationURL) = result else { throw BackendXPCFailure.invalidMessage }
@@ -62,8 +56,38 @@ struct RustOAuthAuthorization {
             showCode(code, verificationURL)
             let credentials = try await resolve(attempt, peer: peer)
             try await broker.commitProvisionalAuthorization(credentials, using: authorization, isCurrent: { channel.isCurrent })
-            await client.shutdown()
             return credentials
+        }
+    }
+
+    /// Commits a GitHub CLI token under the account that GitHub returns for it. The fixture supplies its loopback port.
+    @MainActor
+    func authorizeGitHubCLI(token: String, port: UInt16? = nil, requiring capability: BackendXPCCapability) async throws -> String {
+        try await withVerifiedPeer(requiring: capability) { peer, channel, authorization in
+            guard case .account(let login) = try await send(.verifyAccount(accessToken: token, port: port), to: peer) else {
+                throw BackendXPCFailure.invalidMessage
+            }
+            let session = GitHubCoreModels.GitHubSession(accessToken: token, tokenType: "Bearer", username: login)
+            try await broker.commitGitHubCLI(session, using: authorization, isCurrent: { channel.isCurrent })
+            return login
+        }
+    }
+
+    @MainActor
+    private func withVerifiedPeer<Value>(
+        requiring capability: BackendXPCCapability,
+        _ body: @MainActor (BackendXPCPeer, BackendXPCMachConnection, UUID) async throws -> Value
+    ) async throws -> Value {
+        let authorization = try await broker.beginAuthorization()
+        do {
+            let peer = try await client.ready()
+            guard peer.capabilities == [capability],
+                  let channel = try await client.channel(for: peer) as? BackendXPCMachConnection else {
+                throw BackendXPCFailure.unavailable
+            }
+            let value = try await body(peer, channel, authorization)
+            await client.shutdown()
+            return value
         } catch {
             await client.shutdown()
             await broker.cancelAuthorization(authorization)

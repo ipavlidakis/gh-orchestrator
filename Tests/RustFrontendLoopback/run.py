@@ -18,6 +18,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "script"))
 from rust_backend_fixture_server import FixtureServer, dashboard, dashboard_details
+from github_cli import Journey
 
 IDENTIFIER = "com.ipavlidakis.GHOrchestrator.FrontendLoopbackFixture"
 APP = "Contents/MacOS/GHOrchestrator"
@@ -88,7 +89,7 @@ class Scenario:
         os.mkfifo(self.input, 0o600)
         self.fd = os.open(self.input, os.O_RDWR | os.O_NONBLOCK)
 
-    def launch(self, mode):
+    def launch(self, mode, gh=None):
         endpoint = f"http://127.0.0.1:{self.server.server_port}"
         settings = {
             "dashboardPullRequestScope": "reviewRequested",
@@ -104,6 +105,8 @@ class Scenario:
             "GHO_FRONTEND_LOOPBACK_URL": endpoint,
             "GHO_FRONTEND_LOOPBACK_AUTH": mode,
         }
+        if gh:
+            environment["GHO_FRONTEND_LOOPBACK_GH"] = gh
         for key in ("CFFIXED_USER_HOME", "TMPDIR"):
             if key in os.environ:
                 environment[key] = os.environ[key]
@@ -308,8 +311,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--artifacts", type=Path, required=True, help="A new scenario output directory")
-    parser.add_argument("--mode", choices=("restore", "sign-in"), default="restore")
+    parser.add_argument("--mode", choices=("restore", "sign-in", "github-cli"), default="restore")
     parser.add_argument("--direct", action="store_true", help="Launch the verified bundle executable directly")
+    parser.add_argument("--dark", action="store_true", help="Capture the github-cli journey in dark mode")
     parser.add_argument("--inspect-unsigned", action="store_true", help="Inspect metadata and HTTP only")
     args = parser.parse_args()
     root = Path(os.environ.get(
@@ -334,6 +338,16 @@ def main():
                 print("PASS unsigned inspection: distinct bundle IDs, expected team metadata and loopback corpus")
                 return
             path.mkdir(mode=0o700)
+            if args.mode == "github-cli":
+                def launch(name, auth, gh):
+                    folder = path / name
+                    folder.mkdir()
+                    scenario = Scenario(folder, bundle, server, direct=args.direct)
+                    scenario.launch(auth, gh)
+                    return scenario
+
+                Journey(path, launch, check, IDENTIFIER, args.dark).run()
+                return
             scenario = Scenario(path, bundle, server, direct=args.direct)
             try:
                 run(scenario, args.mode)

@@ -37,6 +37,7 @@ struct CompositionState {
     backend: backend::Backend,
     account: Option<String>,
     oauth_client_id: Option<String>,
+    access: account_feature_core::AccountAccess,
     diagnostics: Vec<wire::Diagnostic>,
     app_timeline: gh_backend::support::AppTimeline,
     settings_path: PathBuf,
@@ -71,12 +72,12 @@ pub fn start(
     let composition = &Rc::new_cyclic(|weak| {
         RefCell::new(CompositionState {
             frontend: Frontend::new(document),
-            backend: backend::Backend::new(
-                weak.clone(),
-                adapters.backend,
-                oauth_client_id.is_some(),
-            ),
+            backend: backend::Backend::new(weak.clone(), adapters.backend),
             account: None,
+            access: account_feature_core::AccountAccess {
+                oauth_configured: oauth_client_id.is_some(),
+                ..Default::default()
+            },
             oauth_client_id,
             diagnostics: Vec::new(),
             app_timeline: gh_backend::support::AppTimeline::default(),

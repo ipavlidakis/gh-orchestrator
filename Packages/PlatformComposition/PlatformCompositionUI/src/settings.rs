@@ -173,6 +173,7 @@ impl gpui::Render for Settings {
             Pane::Account => details.child(settings_account(
                 shell.frontend.backend_status(),
                 shell.account.as_deref(),
+                shell.access,
                 p,
                 {
                     let composition = self.composition.clone();

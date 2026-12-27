@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import GHOrchestratorCore
 import struct GHOrchestratorCore.GitHubSession
 import os
@@ -23,18 +23,34 @@ enum LoopbackFrontendFixture {
             let saved = launchesSignedOut ? nil : GitHubSession(
                 accessToken: XPCSessionMaterial.rustFixtureToken, tokenType: "Bearer", username: "fixture"
             )
-            let store = ProvisionalOAuthCredentialStore(storage: MemoryImage(saved))
+            // Only a relaunch keeps the credential source that the previous launch selected.
+            if ProcessInfo.processInfo.environment["GHO_FRONTEND_LOOPBACK_AUTH"] != "relaunch" {
+                UserDefaults.standard.removeObject(forKey: GitHubCLICredentialStore.sourceKey)
+            }
+            let oauth = ProvisionalOAuthCredentialStore(storage: MemoryImage(saved))
+            let store = GitHubCLICredentialStore(oauth: oauth)
             let broker = try XPCSessionBroker(credentials: .init(store: store), dashboardFixtureEndpoint: endpoint)
             let required = BackendXPCCapability.ordinary.union([.rustIntegratedFixture])
             let connection = XPCBackendConnection(
                 peer: identity, broker: broker, requiring: required, reportNegotiationFailures: true
             )
             self.connection = connection
-            let host = RustFrontendBackendHost(connection: connection, broker: broker) { showCode in
-                let authorization = BackendXPCClient(capabilities: [], requiredCapabilities: [.rustOAuthFixture]) { _, onLoss in
+            let authorizationClient = {
+                BackendXPCClient(capabilities: [], requiredCapabilities: [.rustOAuthFixture]) { _, onLoss in
                     BackendXPCMachConnection(peer: identity, onLoss: onLoss)
                 }
-                try await RustOAuthAuthorization(client: authorization, broker: broker)
+            }
+            // The fixture never looks for an installed gh.
+            let cli = GitHubCLI(
+                executables: [ProcessInfo.processInfo.environment["GHO_FRONTEND_LOOPBACK_GH"]].compactMap { $0 }, timeout: 2
+            )
+            let gitHubCLI = RustFrontendBackendHost.GitHubCLISource(credentials: store, cli: cli) { token in
+                try await RustOAuthAuthorization(client: authorizationClient(), broker: broker).authorizeGitHubCLI(
+                    token: token, port: XPCSessionMaterial.rustFixturePort(endpoint), requiring: .rustOAuthFixture
+                )
+            }
+            let host = RustFrontendBackendHost(connection: connection, broker: broker, gitHubCLI: gitHubCLI) { showCode in
+                try await RustOAuthAuthorization(client: authorizationClient(), broker: broker)
                     .authorize(at: endpoint, onVerifiedPeer: { _ = try verifiedHelper($0) }, showCode: showCode)
                 return try store.loadSession()?.username
             }
@@ -48,6 +64,10 @@ enum LoopbackFrontendFixture {
     }
 
     static func control(_ operation: Int32) async {
+        if operation == 4 {
+            NSApp.appearance = NSAppearance(named: .darkAqua)
+            return
+        }
         guard let connection else { return }
         do {
             // Validate this specific helper path before exposing any receipt or lifecycle command.

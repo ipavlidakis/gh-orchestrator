@@ -322,12 +322,22 @@ actor XPCBackendConnection: XPCBackendRequesting {
         } catch {
             result = .failure(error)
         }
-        if couldHaveInstalled {
-            let cleanup = BackendXPCClient(requiredCapabilities: requiredCapabilities, factory: makeChannel)
-            _ = try? await cleanup.send(.retireAccount(account))
-            await cleanup.shutdown()
-        }
+        if couldHaveInstalled { await retireAccount(account) }
         try result.get()
+    }
+
+    /// End an installed session before its replacement authorizes. The helper admits an authorization peer only
+    /// after the installed connection is gone, and an invalidated connection reaches it asynchronously.
+    func retireInstalledAccount() async {
+        let couldHaveInstalled = provisioned != nil || setup != nil
+        await disconnect()
+        if couldHaveInstalled { await retireAccount(broker.accountGeneration) }
+    }
+
+    private func retireAccount(_ account: UUID) async {
+        let cleanup = BackendXPCClient(requiredCapabilities: requiredCapabilities, factory: makeChannel)
+        _ = try? await cleanup.send(.retireAccount(account))
+        await cleanup.shutdown()
     }
 
     /// Retire the physical connection. The next call must negotiate and provision again.

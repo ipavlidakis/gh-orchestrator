@@ -120,8 +120,34 @@ actor RustOAuthTransport {
                 usedAttempts.insert(attempt)
             }
             return .acknowledged
+        case .verifyAccount(let accessToken, let port):
+            return try await verifyAccount(accessToken, port: port, request: request)
         }
     }
+
+    /// Reads the login with this exact token. The device flow does the same after it issues one.
+    private func verifyAccount(_ accessToken: String, port: UInt16?, request id: UUID) async throws -> BackendXPCResult {
+        let endpoint: Endpoint
+        switch (route, port) {
+        case (.gitHub, nil): endpoint = .gitHub
+#if !RUST_ONLY_BACKEND
+        case (.loopback, let port?) where port > 0: endpoint = .loopback(port)
+#endif
+        default: throw BackendXPCFailure.denied
+        }
+        guard active == nil, (1...4_096).contains(accessToken.utf8.count),
+              accessToken.utf8.allSatisfy({ (33...126).contains($0) }) else { throw BackendXPCFailure.invalidMessage }
+        let response = try await fetch(httpRequest("GET", "/user", authorization: "Bearer \(accessToken)", endpoint: endpoint), id: id)
+        try session.checkRustOAuth(route)
+        if response.code == 401 { return .rustOAuth(.rejected) }
+        guard response.code == 200 else { throw BackendXPCFailure.unavailable }
+        guard let login = try? JSONDecoder().decode(Account.self, from: response.body).login, !login.isEmpty else {
+            throw BackendXPCFailure.invalidMessage
+        }
+        return .rustOAuth(.account(login: login))
+    }
+
+    private struct Account: Decodable { let login: String }
 
     private func begin(_ attempt: UUID, endpoint: Endpoint, handle: @autoclosure () -> Handle?) throws {
         guard usedAttempts.count < 16 else { throw BackendXPCFailure.capacityExceeded }
@@ -195,8 +221,14 @@ actor RustOAuthTransport {
     }
 
     private func httpRequest(_ event: Event, endpoint: Endpoint) throws -> URLRequest {
-        let method = event.fields[0], path = event.fields[1]
-        let form = event.fields[2], authorization = event.fields[3]
+        try httpRequest(
+            event.fields[0], event.fields[1], form: event.fields[2], authorization: event.fields[3], endpoint: endpoint
+        )
+    }
+
+    private func httpRequest(
+        _ method: String, _ path: String, form: String = "", authorization: String, endpoint: Endpoint
+    ) throws -> URLRequest {
         switch (method, path) {
         case ("POST", "/login/device/code"), ("POST", "/login/oauth/access_token"):
             guard !form.isEmpty, authorization.isEmpty else { throw BackendXPCFailure.invalidMessage }

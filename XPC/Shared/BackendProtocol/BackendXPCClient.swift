@@ -239,6 +239,7 @@ actor BackendXPCClient {
              (.rustOAuth(.advance), .rustOAuth(.progress)),
              (.rustOAuth(.advance), .rustOAuth(.ready)),
              (.rustOAuth(.retire), .acknowledged),
+             (.rustOAuth(.verifyAccount), .rustOAuth(.account)),
              (.rustOAuth, .rustOAuth(.expired)),
              (.rustOAuth, .rustOAuth(.accessDenied)),
              (.rustOAuth, .rustOAuth(.rejected)): break

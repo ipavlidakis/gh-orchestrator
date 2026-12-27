@@ -26,7 +26,7 @@ struct BundledRustFrontendBridgeTests {
         defer { client.shutdown() }
         let status = try await client.request(.status)
         let authority = try #require(status.authority)
-        guard case .ready(let version, let capabilities, _) = status.reply else { throw BackendXPCFailure.invalidMessage }
+        guard case .ready(let version, let capabilities, _, _) = status.reply else { throw BackendXPCFailure.invalidMessage }
         #expect(version == 2 && Set(capabilities) == required)
         let original = try await connection.oauthFixtureStatus()
         let pid = original.channel.physicalConnection.processIdentifier
@@ -361,7 +361,7 @@ struct BundledRustFrontendProductionBridgeTests {
         #expect(await client.failure(.authorize) == .missingOAuthConfiguration)
         let connected = try await client.request(.status)
         let authority = try #require(connected.authority)
-        guard case .ready(let version, let capabilities, let account) = connected.reply else {
+        guard case .ready(let version, let capabilities, let account, _) = connected.reply else {
             throw BackendXPCFailure.invalidMessage
         }
         #expect(version == 2)

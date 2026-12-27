@@ -43,7 +43,11 @@ impl Settings {
             self.notification_focus.reset();
         }
         let handle = self.composition.borrow().settings;
+        let composition = self.composition.clone();
         cx.defer(move |cx| {
+            if pane == Pane::Account {
+                crate::backend::check_first(&composition, cx);
+            }
             if let Some(window) = handle {
                 window
                     .update(cx, |settings, window, cx| {

@@ -26,9 +26,32 @@ pub fn account_action(
             eprintln!("synthetic device action dispatched");
             return true;
         }
-        AccountAction::Reconnect => return false,
+        AccountAction::Reconnect | AccountAction::UseGitHubCli | AccountAction::CheckGitHubCli => {
+            return false;
+        }
     };
     dispatch(composition, Event::BackendChanged(status), cx);
+    true
+}
+
+/// Account controls for the loopback run. Each one uses the same action as its button.
+pub(super) fn account_command(composition: &Composition, command: &str, cx: &mut App) -> bool {
+    use account_feature_core::AccountAction;
+    let action = match command {
+        "account-pane" => {
+            crate::settings::fixture_select(composition, settings_feature_core::Pane::Account, cx);
+            return true;
+        }
+        "settings-key tab" | "settings-key enter" => {
+            return self::command(composition, command, cx);
+        }
+        "account-use-cli" => AccountAction::UseGitHubCli,
+        "account-check-cli" => AccountAction::CheckGitHubCli,
+        "account-reconnect" => AccountAction::Reconnect,
+        "account-disconnect" => AccountAction::SignOut,
+        _ => return false,
+    };
+    crate::account::act(composition, action, cx);
     true
 }
 

@@ -1,5 +1,6 @@
 mod dashboard;
 mod diagnostics;
+mod github_cli;
 mod session;
 mod settings;
 mod viewer;
@@ -7,6 +8,7 @@ mod viewer;
 pub use dashboard::{
     cancel, checks, reconfigure_notifications, record_notification_settings, refresh, stop, watch,
 };
+pub use github_cli::{check_first, check_github_cli, connect_github_cli, reconnect};
 pub use session::{cancel_sign_in, sign_in, sign_out, start};
 pub use settings::notification_catalog;
 pub use viewer::{
@@ -25,11 +27,12 @@ use uuid::Uuid;
 pub struct Backend {
     composition: Weak<RefCell<CompositionState>>,
     port: Box<dyn gh_backend::Backend>,
-    configured: bool,
     auth: Option<(Ticket, Auth)>,
     reads: BTreeMap<u64, Ticket>,
     dashboard: Option<Feed>,
     applying_configuration: bool,
+    /// Set by the one automatic `gh` read after a rejected credential. A loaded dashboard clears it.
+    reread_github_cli: bool,
     diagnostics: Option<ScopeId>,
     notifications: notifications::Schedule,
 }
@@ -47,6 +50,7 @@ struct Feed {
 enum Auth {
     Restore,
     SignIn,
+    GitHubCli,
     Cancelling,
     SignOut,
 }
@@ -55,16 +59,15 @@ impl Backend {
     pub fn new(
         composition: Weak<RefCell<CompositionState>>,
         port: Box<dyn gh_backend::Backend>,
-        configured: bool,
     ) -> Self {
         Self {
             composition,
             port,
-            configured,
             auth: None,
             reads: BTreeMap::new(),
             dashboard: None,
             applying_configuration: false,
+            reread_github_cli: false,
             diagnostics: None,
             notifications: notifications::Schedule::default(),
         }

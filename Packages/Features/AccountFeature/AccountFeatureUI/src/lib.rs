@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 
-use account_feature_core::{AccountAction, BackendStatus};
+mod github_cli;
+
+use account_feature_core::{AccountAccess, AccountAction, BackendStatus, GitHubCliStatus};
 use gh_design_system::{Palette, column, control, label, row, typography};
 use gh_models::dashboard::BackendFailure;
 use gpui::{App, Div, FontWeight, prelude::*};
@@ -8,12 +10,21 @@ use gpui::{App, Div, FontWeight, prelude::*};
 pub fn auth_panel(
     status: &BackendStatus,
     account: Option<&str>,
+    access: AccountAccess,
     p: Palette,
     settings: bool,
     act: impl Fn(AccountAction, &mut App) + Clone + 'static,
     failure: fn(&BackendFailure) -> String,
 ) -> Option<Div> {
     let section = column();
+    let cli_available = access.cli == Some(GitHubCliStatus::Available);
+    // Settings shows this choice in its own row.
+    let use_cli = (!settings && !access.uses_cli() && cli_available).then(|| {
+        let act = act.clone();
+        control("use-github-cli", "Use GitHub CLI account", p, move |cx| {
+            act(AccountAction::UseGitHubCli, cx)
+        })
+    });
     Some(match status {
         BackendStatus::Starting => section.child(label(
             "Connecting to the GitHub service…",
@@ -29,18 +40,36 @@ pub fn auth_panel(
                 "This build has no GitHub OAuth client configured.",
                 12.5,
                 p.secondary,
-            )),
+            ))
+            .children(use_cli.map(|button| row().child(button))),
+        BackendStatus::SignedOut if access.uses_cli() => {
+            let reconnect = act.clone();
+            section
+                .child(label(github_cli::message(access.cli), 12.5, p.warning))
+                .child(
+                    row()
+                        .child(control("retry-login", "Reconnect", p, move |cx| {
+                            reconnect(AccountAction::Reconnect, cx)
+                        }))
+                        .when(access.oauth_configured, |line| {
+                            line.child(control("sign-in", "Sign in with GitHub", p, move |cx| {
+                                act(AccountAction::SignIn, cx)
+                            }))
+                        }),
+                )
+        }
         BackendStatus::SignedOut => section
             .child(label(
                 "Sign in to GitHub to see your pull requests.",
                 12.5,
                 p.secondary,
             ))
-            .child(
-                row().child(control("sign-in", "Sign in with GitHub", p, move |cx| {
-                    act(AccountAction::SignIn, cx)
-                })),
-            ),
+            .child(row().children(use_cli).child(control(
+                "sign-in",
+                "Sign in with GitHub",
+                p,
+                move |cx| act(AccountAction::SignIn, cx),
+            ))),
         BackendStatus::Authorizing {
             user_code,
             verification_url,
@@ -108,9 +137,11 @@ pub fn auth_panel(
                     .child(control("retry-login", "Reconnect", p, move |cx| {
                         reconnect(AccountAction::Reconnect, cx)
                     }))
-                    .child(control("sign-in", "Sign in with GitHub", p, move |cx| {
-                        act(AccountAction::SignIn, cx)
-                    })),
+                    .when(access.oauth_configured, |line| {
+                        line.child(control("sign-in", "Sign in with GitHub", p, move |cx| {
+                            act(AccountAction::SignIn, cx)
+                        }))
+                    }),
             )
         }
     })
@@ -120,6 +151,7 @@ pub fn auth_panel(
 pub fn settings_account(
     status: &BackendStatus,
     account: Option<&str>,
+    access: AccountAccess,
     p: Palette,
     act: impl Fn(AccountAction, &mut App) + Clone + 'static,
     failure: fn(&BackendFailure) -> String,
@@ -133,17 +165,64 @@ pub fn settings_account(
             act(value.clone(), cx)
         })
     };
-    let rows = match status {
-        BackendStatus::SignedOut => vec![form_row(
-            "Not signed in",
-            Some("Sign in to load your pull requests.".into()),
+    let recommended = access.cli == Some(GitHubCliStatus::Available);
+    let oauth_row = |title: &'static str, detail: &'static str, style| {
+        form_row(
+            title,
+            Some(detail.into()),
             action(
                 "sign-in",
                 "Sign in with GitHub",
-                ButtonStyle::Primary,
+                style,
                 AccountAction::SignIn,
             ),
             p,
+        )
+    };
+    let mut rows = match status {
+        BackendStatus::SignedOut if access.uses_cli() => {
+            let mut rows = vec![
+                form_row(
+                    "GitHub CLI is not connected",
+                    Some(github_cli::message(access.cli).into()),
+                    action(
+                        "retry-login",
+                        "Reconnect",
+                        ButtonStyle::Primary,
+                        AccountAction::Reconnect,
+                    ),
+                    p,
+                ),
+                form_row(
+                    "Stop using GitHub CLI",
+                    Some(github_cli::DISCONNECT.into()),
+                    action(
+                        "sign-out",
+                        "Disconnect",
+                        ButtonStyle::Regular,
+                        AccountAction::SignOut,
+                    ),
+                    p,
+                ),
+            ];
+            if access.oauth_configured {
+                rows.push(oauth_row(
+                    "GitHub sign-in",
+                    "Sign in with a code in your browser instead.",
+                    ButtonStyle::Regular,
+                ));
+            }
+            rows
+        }
+        BackendStatus::SignedOut if recommended => vec![oauth_row(
+            "GitHub sign-in",
+            "Sign in with a code in your browser.",
+            ButtonStyle::Regular,
+        )],
+        BackendStatus::SignedOut => vec![oauth_row(
+            "Not signed in",
+            "Sign in to load your pull requests.",
+            ButtonStyle::Primary,
         )],
         BackendStatus::Authorizing {
             user_code,
@@ -218,13 +297,33 @@ pub fn settings_account(
                             || "Signed in to GitHub".into(),
                             |name| format!("Signed in as @{name}"),
                         ),
-                        Some("github.com".into()),
-                        action(
-                            "sign-out",
-                            "Sign Out",
-                            ButtonStyle::Regular,
-                            AccountAction::SignOut,
+                        Some(
+                            if access.uses_cli() {
+                                "github.com · GitHub CLI"
+                            } else {
+                                "github.com · GitHub sign-in"
+                            }
+                            .into(),
                         ),
+                        row()
+                            .when(access.uses_cli(), |line| {
+                                line.child(action(
+                                    "retry-login",
+                                    "Reconnect",
+                                    ButtonStyle::Regular,
+                                    AccountAction::Reconnect,
+                                ))
+                            })
+                            .child(action(
+                                "sign-out",
+                                if access.uses_cli() {
+                                    "Disconnect"
+                                } else {
+                                    "Sign Out"
+                                },
+                                ButtonStyle::Regular,
+                                AccountAction::SignOut,
+                            )),
                         p,
                     )
                     .flex_1()
@@ -232,10 +331,64 @@ pub fn settings_account(
                 ),
             ]
         }
-        _ => auth_panel(status, account, p, true, act, failure)
+        _ => auth_panel(status, account, access, p, true, act.clone(), failure)
             .map(|section| section.p_3())
             .into_iter()
             .collect(),
     };
-    form_group("Account", rows, None, p)
+    let choosing = !access.uses_cli()
+        && matches!(
+            status,
+            BackendStatus::SignedOut
+                | BackendStatus::NotConfigured
+                | BackendStatus::Ready(_)
+                | BackendStatus::Failed(_)
+        );
+    if choosing {
+        let signed_out = matches!(
+            status,
+            BackendStatus::SignedOut | BackendStatus::NotConfigured
+        );
+        let primary = recommended && signed_out;
+        let (title, value) = match access.cli {
+            Some(GitHubCliStatus::Available) => {
+                ("Use GitHub CLI Account", AccountAction::UseGitHubCli)
+            }
+            _ => ("Check Again", AccountAction::CheckGitHubCli),
+        };
+        let busy = matches!(
+            access.cli,
+            Some(GitHubCliStatus::Checking | GitHubCliStatus::Connecting)
+        );
+        let cli_row = form_row(
+            if primary {
+                "GitHub CLI account (recommended)"
+            } else {
+                "GitHub CLI account"
+            },
+            Some(github_cli::message(access.cli).into()),
+            row().when(!busy, |line| {
+                line.child(action(
+                    "use-github-cli",
+                    title,
+                    if primary {
+                        ButtonStyle::Primary
+                    } else {
+                        ButtonStyle::Regular
+                    },
+                    value,
+                ))
+            }),
+            p,
+        );
+        rows.insert(if primary { 0 } else { rows.len() }, cli_row);
+    }
+    let footer = if access.uses_cli() && matches!(status, BackendStatus::Ready(_)) {
+        Some(github_cli::CONNECTED_FOOTER)
+    } else if access.uses_cli() || (choosing && recommended) {
+        Some(github_cli::CHOICE_FOOTER)
+    } else {
+        None
+    };
+    form_group("Account", rows, footer.map(Into::into), p)
 }

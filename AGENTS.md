@@ -18,6 +18,7 @@
 - `App/Sources/Backend`:
   - In-process backend composition and the typed app-facing XPC adapters.
   - OAuth device-flow lifecycle, private session provisioning, and the adapter for the persisted Keychain session.
+  - The optional `gh auth token` reader and the stored credential source. See the [credential boundary](PLAN-rust-frontend.md#github-cli-sign-in).
   - In-process dashboard refresh and repository notification scheduling for the launch-time rollback.
 - `XPC/Service`:
   - Signing-gated bundled listener, typed GitHub feature dispatch, and the authenticated GitHub client.

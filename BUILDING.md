@@ -13,7 +13,7 @@ GHOrchestrator targets macOS 15+. The production graph uses a Rust frontend and 
 
 ## 1. Configure GitHub OAuth
 
-GHOrchestrator uses GitHub OAuth device flow. Source builds need a GitHub OAuth client ID before the app is generated or built.
+GHOrchestrator uses GitHub OAuth device flow. Source builds need a GitHub OAuth client ID before the app is generated or built. Without one, you can still sign in with an installed GitHub CLI.
 
 Start from the committed example file:
 
@@ -92,7 +92,7 @@ What they do:
 After the app starts:
 
 1. Open Settings from the menu bar.
-2. In `GitHub`, choose `Sign in with GitHub`.
+2. In `GitHub`, choose `Sign in with GitHub`, or `Use GitHub CLI Account` if `gh` is signed in to github.com.
 3. Approve the one-time device code in your browser.
 
 Authored and review-requested pull requests appear automatically after sign-in. Search for repositories in **Settings → Notifications** to configure repository alerts.
