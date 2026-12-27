@@ -18,6 +18,7 @@ pub struct Commands {
     pub open_browser: OpenBrowser,
     pub open_review: fn(u64, &mut App),
     pub resume_review: fn(u64, &mut App),
+    pub change_lifecycle: Drive,
     pub read_actions: ReadActions,
     pub appearance: fn() -> (bool, bool),
     pub compare_names: fn(&str, &str) -> Ordering,
@@ -47,6 +48,11 @@ pub fn update(id: u64, cx: &mut App, action: impl FnOnce(&mut Viewer)) {
         let drive = commands(cx).drive.clone();
         drive(id, cx);
     }
+}
+
+pub fn change_lifecycle(id: u64, cx: &mut App) {
+    let change_lifecycle = commands(cx).change_lifecycle.clone();
+    change_lifecycle(id, cx);
 }
 
 pub fn open_browser(url: &str, cx: &App) {

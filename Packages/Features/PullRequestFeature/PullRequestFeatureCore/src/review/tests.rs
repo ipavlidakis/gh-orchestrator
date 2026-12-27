@@ -103,7 +103,7 @@ fn review_outcomes_enforce_required_content_and_pin_the_receipt_uuid() {
         revision: revision.clone(),
     });
     writes.edit_body("Line annotation".into());
-    writes.add_annotation();
+    writes.add_annotation(Vec::new());
     writes.open(Target::Review);
     for (event, text, label, state) in [
         (Event::Comment, "", "COMMENT", "COMMENTED"),

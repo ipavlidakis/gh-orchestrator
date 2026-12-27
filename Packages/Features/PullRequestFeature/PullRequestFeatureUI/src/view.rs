@@ -5,7 +5,7 @@ mod documents;
 mod files;
 
 use super::{
-    commands::{commands, open_browser, update},
+    commands::{change_lifecycle, commands, open_browser, update},
     document,
     host::NativeHost,
     sidebar::{Node, Sidebar},
@@ -217,7 +217,7 @@ impl gpui::Render for Viewer {
             window.appearance(),
             gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
         );
-        self.send_documents(window, dark);
+        self.send_documents(window, dark, p.content);
         (self.host.review_sheet)(self.id, &crate::sheet::sheet(&self.state));
         let mut body = gh_design_system::column()
             .size_full()

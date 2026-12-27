@@ -221,7 +221,7 @@ struct BundledRustViewerFreshReadsFixtureTests {
             "review-retired", "review"
         ])
         #expect(calls.map(\.bytes) == [316, 291, 289, 295, 289, 316, 291, 621, 582, 581, 539, 621, 582, 534, 582, 582])
-        #expect(digest(calls.map(\.requestSHA256)) == "7b408c7fb2ebbe21e7e0bd37f97ef57ac065809f1036b827d7b492f3cb5ef8be")
+        #expect(digest(calls.map(\.requestSHA256)) == "cca3aac6812455d837b641f2358e1b2456931b1b8ec5cd11e952711956edad00")
         #expect(digest(calls.map(\.responseSHA256)) == "a27b8cbc7779ce902524963a73213f7476ff3af5060ad45cf50d8d6e88f8d473")
     }
 

@@ -1,7 +1,7 @@
-use super::{Transport, Windows, drive, handle, review::*, state::Resource, wire};
+use super::{Transport, Windows, drive, handle, review::*, review_check, state::State, wire};
 use crate::backend;
 use gpui::App;
-use platform_composition_core::viewer::Paging;
+use platform_composition_core::frontend;
 use serde_json::{Value, json};
 
 pub(super) fn open_review(id: u64, cx: &mut App) {
@@ -38,23 +38,17 @@ pub(super) fn document_action(
                 }
             });
         }
-        "resolve" => {
-            let Some(thread) = value["id"].as_str() else {
+        "resolve" | "delete-comment" => {
+            let Some(target) = value["id"].as_str() else {
                 return;
             };
-            let attempt = handle(id, cx).and_then(|window| {
-                window
-                    .update(cx, |view, _, cx| {
-                        let attempt = view.state.resolve_thread(thread.into());
-                        cx.notify();
-                        attempt
-                    })
-                    .ok()
-                    .flatten()
+            begin(composition, id, cx, |state| {
+                if kind == "resolve" {
+                    state.resolve_thread(target.into())
+                } else {
+                    state.delete_comment(target)
+                }
             });
-            if let Some(attempt) = attempt {
-                send(composition, id, attempt, cx);
-            }
         }
         "line-comment" => {
             let Ok(selection) = serde_json::from_value::<Selection>(value["selection"].clone())
@@ -74,23 +68,6 @@ pub(super) fn document_action(
                 }
             });
         }
-        "file-comment" => {
-            let Some(path) = value["path"].as_str() else {
-                return;
-            };
-            super::update(id, cx, |view| {
-                let state = &mut view.state;
-                if let Some(revision) = state.review_revision()
-                    && state.review_allowed(Event::Comment)
-                    && state.file_is_current(path, &revision)
-                {
-                    state.writes.open(Target::File {
-                        path: path.into(),
-                        revision,
-                    });
-                }
-            });
-        }
         "remove-inline-annotation" => {
             if let Some(annotation) = value["id"]
                 .as_str()
@@ -102,6 +79,32 @@ pub(super) fn document_action(
             }
         }
         _ => {}
+    }
+}
+
+pub(super) fn change_lifecycle(composition: &crate::Composition, id: u64, cx: &mut App) {
+    begin(composition, id, cx, State::change_lifecycle);
+}
+
+/// Starts one write. `start` returns nothing while another write is pending.
+fn begin(
+    composition: &crate::Composition,
+    id: u64,
+    cx: &mut App,
+    start: impl FnOnce(&mut State) -> Option<Attempt>,
+) {
+    let attempt = handle(id, cx).and_then(|window| {
+        window
+            .update(cx, |view, _, cx| {
+                let attempt = start(&mut view.state);
+                cx.notify();
+                attempt
+            })
+            .ok()
+            .flatten()
+    });
+    if let Some(attempt) = attempt {
+        send(composition, id, attempt, cx);
     }
 }
 
@@ -150,27 +153,15 @@ pub(super) fn sheet_action(
                     state.writes.formal.event = event;
                 }
             }
-            "remove-annotation" | "edit-annotation"
-                if state.writes.phase().is_none()
-                    && state.writes.composer == Some(Target::Review) =>
-            {
+            "remove-annotation" if state.writes.composer == Some(Target::Review) => {
                 if let Some(annotation) = value["id"]
                     .as_str()
                     .and_then(|id| uuid::Uuid::parse_str(id).ok())
                 {
-                    match value["kind"].as_str() {
-                        Some("remove-annotation") => {
-                            state.update_review_annotation(annotation, None)
-                        }
-                        Some("edit-annotation") => {
-                            if let Some(body) = value["body"].as_str() {
-                                state.update_review_annotation(annotation, Some(body.to_owned()));
-                            }
-                        }
-                        _ => {}
-                    }
+                    state.remove_review_annotation(annotation);
                 }
             }
+            "discard" => state.discard_review(),
             "use-revision"
                 if state.writes.phase().is_none()
                     && state.writes.composer == Some(Target::Review)
@@ -191,7 +182,7 @@ pub(super) fn sheet_action(
         send(composition, id, attempt, cx);
     }
     if check {
-        confirm(composition, id, cx);
+        review_check::confirm(composition, id, cx);
     }
     drive(composition, id, cx);
 }
@@ -215,6 +206,7 @@ fn send(composition: &crate::Composition, id: u64, attempt: Attempt, cx: &mut Ap
     match entry.transport {
         Transport::Scoped(scope) => {
             let pending = attempt.clone();
+            let completed = std::rc::Rc::downgrade(composition);
             let accepted = windows.authority.is_some_and(|authority| {
                 backend::write_viewer(
                     composition,
@@ -223,11 +215,16 @@ fn send(composition: &crate::Composition, id: u64, attempt: Attempt, cx: &mut Ap
                     request,
                     attempt.id,
                     expected,
-                    move |result, _, cx| finish_write(id, pending.clone(), result, cx),
+                    move |result, _, cx| {
+                        if let Some(composition) = completed.upgrade() {
+                            finish_write(&composition, id, pending.clone(), result, cx);
+                        }
+                    },
                 )
             });
             if !accepted {
                 finish_write(
+                    composition,
                     id,
                     attempt,
                     Err(WriteFailure::Rejected {
@@ -240,16 +237,18 @@ fn send(composition: &crate::Composition, id: u64, attempt: Attempt, cx: &mut Ap
             }
         }
         #[cfg(feature = "render-fixture")]
-        Transport::Fixture => super::review_fixture::send(id, attempt, request, cx),
+        Transport::Fixture => super::review_fixture::send(composition, id, attempt, request, cx),
     }
 }
 
 pub(super) fn finish_write(
+    composition: &crate::Composition,
     id: u64,
     attempt: Attempt,
     result: Result<Value, WriteFailure>,
     cx: &mut App,
 ) {
+    let mut changed = false;
     super::update(id, cx, |view| {
         let state = &mut view.state;
         if !state.writes.matches(attempt.id, Phase::Sending) {
@@ -258,6 +257,7 @@ pub(super) fn finish_write(
         match result {
             Ok(value) => {
                 if let Some(outcome) = attempt.outcome(value) {
+                    changed = matches!(outcome, Confirmed::Lifecycle(_));
                     state.apply_review_receipt(&attempt, outcome);
                 } else {
                     state.writes.uncertain(attempt.id);
@@ -271,169 +271,20 @@ pub(super) fn finish_write(
                 stale_diff,
             }) => {
                 state.writes.reject(attempt.id, message);
-                if stale_diff {
+                // A refused draft change usually means the shown state is old.
+                if stale_diff || matches!(attempt.action, Action::Lifecycle { .. }) {
                     state.revalidate_review_revision();
                 }
             }
         }
+        state.touch_comments();
     });
-}
-
-fn confirm(composition: &crate::Composition, id: u64, cx: &mut App) {
-    let Some(attempt) = handle(id, cx).and_then(|window| {
-        window
-            .update(cx, |view, _, cx| {
-                let attempt = view.state.writes.check();
-                cx.notify();
-                attempt
-            })
-            .ok()
-            .flatten()
-    }) else {
-        return;
-    };
-    if let Some((operation, fields, expected)) = attempt.confirmation() {
-        let pending = attempt.clone();
-        read_confirmation(
-            composition,
-            id,
-            (operation, fields, expected),
-            attempt,
-            move |value, cx| {
-                finish_check(
-                    id,
-                    &pending,
-                    value.and_then(|value| pending.outcome(value)),
-                    cx,
-                )
-            },
-            cx,
-        );
-    } else {
-        confirm_resolution(composition, id, attempt, Paging::default(), cx);
+    if changed {
+        refresh_dashboard(composition, cx);
     }
 }
 
-fn confirm_resolution(
-    composition: &crate::Composition,
-    id: u64,
-    attempt: Attempt,
-    mut paging: Paging,
-    cx: &mut App,
-) {
-    let Action::Resolve { thread, resolved } = &attempt.action else {
-        return;
-    };
-    let Some(window) = handle(id, cx) else {
-        return;
-    };
-    let Ok(view) = window.read(cx) else {
-        return;
-    };
-    if view.state.loading(&Resource::Threads) || view.state.loading(&Resource::FileThreads) {
-        finish_check(id, &attempt, None, cx);
-        return;
-    }
-    let thread = thread.clone();
-    let resolved = *resolved;
-    let cursor = paging.next.clone();
-    let fields = cursor
-        .as_ref()
-        .map_or_else(|| json!({}), |after| json!({"after":after}));
-    let pending = attempt.clone();
-    let next_page_state = std::rc::Rc::downgrade(composition);
-    read_confirmation(
-        composition,
-        id,
-        ("threads", fields, "threads"),
-        attempt,
-        move |value, cx| {
-            let Some(page) = value
-                .and_then(|value| serde_json::from_value::<wire::Page<wire::Thread>>(value).ok())
-            else {
-                finish_check(id, &pending, None, cx);
-                return;
-            };
-            if let Some(found) = page.nodes.iter().find(|candidate| candidate.id == thread) {
-                let outcome = (found.is_resolved == resolved)
-                    .then(|| Confirmed::Resolution(Resolution::from_thread(found)));
-                finish_check(id, &pending, outcome, cx);
-            } else if paging.accept(
-                cursor.is_none(),
-                page.page_info.has_next_page,
-                page.page_info.end_cursor,
-                80,
-            ) && paging.next.is_some()
-            {
-                if let Some(composition) = next_page_state.upgrade() {
-                    confirm_resolution(&composition, id, pending, paging, cx);
-                }
-            } else {
-                finish_check(id, &pending, None, cx);
-            }
-        },
-        cx,
-    );
-}
-
-fn read_confirmation(
-    composition: &crate::Composition,
-    id: u64,
-    (tag, fields, expected): (&'static str, Value, &'static str),
-    attempt: Attempt,
-    completion: impl FnOnce(Option<Value>, &mut App) + 'static,
-    cx: &mut App,
-) {
-    let Some(window) = handle(id, cx) else {
-        return;
-    };
-    let Ok(view) = window.read(cx) else {
-        return;
-    };
-    if !view.state.writes.matches(attempt.id, Phase::Checking) {
-        return;
-    }
-    let request = wire::request(&view.state.link.address, tag, fields);
-    let windows = cx.global::<Windows>();
-    let Some(entry) = windows.entries.values().find(|entry| entry.id == id) else {
-        return;
-    };
-    match entry.transport {
-        Transport::Scoped(scope) => {
-            let completion = std::cell::RefCell::new(Some(completion));
-            let accepted = windows.authority.is_some_and(|authority| {
-                backend::read_viewer(
-                    composition,
-                    &scope,
-                    authority,
-                    request,
-                    expected,
-                    move |result, cx| {
-                        if let Some(completion) = completion.take() {
-                            completion(result.ok(), cx);
-                        }
-                    },
-                    cx,
-                )
-            });
-            if !accepted {
-                finish_check(id, &attempt, None, cx);
-            }
-        }
-        #[cfg(feature = "render-fixture")]
-        Transport::Fixture => super::review_fixture::read(id, attempt, request, completion, cx),
-    }
-}
-
-fn finish_check(id: u64, attempt: &Attempt, outcome: Option<Confirmed>, cx: &mut App) {
-    super::update(id, cx, |view| {
-        let state = &mut view.state;
-        if state.writes.matches(attempt.id, Phase::Checking) {
-            if let Some(outcome) = outcome {
-                state.apply_review_receipt(attempt, outcome);
-            } else {
-                state.writes.uncertain(attempt.id);
-            }
-        }
-    });
+/// The dashboard shows the draft state too.
+pub(super) fn refresh_dashboard(composition: &crate::Composition, cx: &mut App) {
+    crate::dispatch(composition, frontend::Event::Refresh, cx);
 }

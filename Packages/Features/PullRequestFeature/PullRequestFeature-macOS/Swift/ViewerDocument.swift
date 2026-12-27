@@ -20,6 +20,11 @@ final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMessageHandl
         }
     }
 
+    private struct ConversationComment {
+        let url: String?
+        let canDelete: Bool
+    }
+
     weak var mount: ViewerMount?
     let section: Int32
     let generation: UInt64
@@ -34,10 +39,8 @@ final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMessageHandl
     private var navigationRevision: UInt64?
     private var payload: [String: Any]?
     var fileHeaders: [String: FileHeader] = [:]
-    var headerButtons: [String: ViewerActionButton] = [:]
-    var headerCounts: [String: ViewerHeaderCounts] = [:]
-    var commentButtons: [String: ViewerActionButton] = [:]
-    var viewedButtons: [String: ViewerActionButton] = [:]
+    var fileHeaderViews: [String: ViewerFileHeaderView] = [:]
+    var contentColor = NSColor.windowBackgroundColor
     var lineButton: NSButton?
     var selectedLines: ViewerLineSelection?
     var lineTarget: ViewerLineSelection?
@@ -50,6 +53,9 @@ final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMessageHandl
     var inlineReviews: [String: ViewerInlineReview] = [:]
     var inlineCards: [String: ViewerInlineReviewCard] = [:]
     var inlineHeights: [String: CGFloat] = [:]
+    /// Presentation only. A card that scrolls away and back keeps its state.
+    var collapsedCards: Set<String> = []
+    private var conversationComments: [String: ConversationComment] = [:]
     private var visibleFile: String?
     private var visibleReviewSlots: [[String: Any]] = []
     private var visibleHeaderSlots: [[String: Any]] = []
@@ -127,6 +133,13 @@ final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMessageHandl
                 appliedTheme = dark
                 call("window.prConversation.setTheme(colors, dark)", args: ["dark": dark, "colors": Self.colors(dark: dark)])
             }
+            conversationComments.removeAll()
+            for row in payload["rows"] as? [[String: Any]] ?? [] {
+                guard let id = row["id"] as? String else { continue }
+                conversationComments[id] = ConversationComment(
+                    url: row["url"] as? String, canDelete: row["canDelete"] as? Bool == true
+                )
+            }
             var arguments: [String: Any] = ["rows": payload["rows"] ?? []]
             if let navigation = payload["navigation"] as? UInt64, navigation != navigationRevision {
                 navigationRevision = navigation
@@ -144,6 +157,9 @@ final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMessageHandl
         allowsLineComments = payload["canComment"] as? Bool == true
         allowsFileViewed = payload["canSetViewed"] as? Bool == true
         viewedStatuses = payload["viewedStatuses"] as? [String: [String: Any]] ?? [:]
+        if let value = (payload["options"] as? [String: Any])?["background"] as? Int {
+            contentColor = ViewerColors.rgb(value)
+        }
         if !allowsLineComments { updateLineButton(nil) }
         let known = Set(fileHeaders.keys)
         let reset = payload["reset"] as? Bool == true
@@ -165,6 +181,7 @@ final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMessageHandl
             inlineReviews = [:]
             for review in reviews { inlineReviews[review.id] = review }
             inlineHeights = inlineHeights.filter { inlineReviews[$0.key] != nil }
+            collapsedCards = collapsedCards.filter { inlineReviews[$0] != nil }
             updateInlineReviews(visibleReviewSlots)
         }
         let state = payload["state"] as? [String: Any] ?? [:]
@@ -195,11 +212,11 @@ final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMessageHandl
             """, args: arguments)
     }
 
+    func refreshInlineReviews() { updateInlineReviews(visibleReviewSlots) }
+
     private var reviewControls: [NSButton] {
         let buttons = inlineCards.values.sorted { $0.frame.maxY > $1.frame.maxY }.flatMap(\.keyboardButtons)
-        let headers = headerButtons.sorted { $0.value.frame.maxY > $1.value.frame.maxY }.flatMap { path, button in
-            [button, commentButtons[path], viewedButtons[path]].compactMap { $0 }
-        }
+        let headers = fileHeaderViews.values.sorted { $0.frame.maxY > $1.frame.maxY }.flatMap(\.keyboardButtons)
         return (buttons + headers + [lineButton].compactMap { $0 }).filter { $0.isEnabled && !$0.isHidden }
     }
 
@@ -301,6 +318,11 @@ final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMessageHandl
             if let raw = value["url"] as? String, let url = Self.safeURL(raw) { emit(["kind": kind, "url": url]) }
         case (0, "replies"), (0, "diff-thread"), (0, "reply"), (0, "resolve"):
             if let id = value["id"] as? String { emit(["kind": kind, "id": id]) }
+        case (0, "comment-menu"):
+            if let id = value["id"] as? String, let x = (value["x"] as? String).flatMap(Double.init),
+               let y = (value["y"] as? String).flatMap(Double.init), x.isFinite, y.isFinite {
+                showCommentMenu(id, at: NSPoint(x: x, y: y + 4))
+            }
         case (1, "chrome"):
             visibleHeaderSlots = value["headers"] as? [[String: Any]] ?? []
             updateHeaders(visibleHeaderSlots)
@@ -323,6 +345,30 @@ final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMessageHandl
 #endif
             fail()
         default: break
+        }
+    }
+
+    private var menuComment: String?
+
+    private func showCommentMenu(_ id: String, at point: NSPoint) {
+        guard let comment = conversationComments[id], comment.canDelete else { return }
+        menuComment = id
+        let menu = ViewerCommentActions.menu(
+            url: comment.url, canDelete: true, target: self,
+            copy: #selector(copyCommentLink), delete: #selector(askToDeleteComment)
+        )
+        let location = web.isFlipped ? point : NSPoint(x: point.x, y: web.bounds.height - point.y)
+        menu.popUp(positioning: nil, at: location, in: web)
+    }
+
+    @objc private func copyCommentLink() {
+        if let url = menuComment.flatMap({ conversationComments[$0]?.url }) { ViewerCommentActions.copy(url) }
+    }
+
+    @objc private func askToDeleteComment() {
+        guard let id = menuComment else { return }
+        ViewerCommentActions.confirmDeletion(pending: false, in: container.window) { [weak self] in
+            self?.emit(["kind": "delete-comment", "id": id])
         }
     }
 

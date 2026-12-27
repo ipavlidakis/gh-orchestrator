@@ -1,202 +1,189 @@
 import AppKit
 
 struct ViewerInlineReview: Decodable, Equatable {
-    struct Comment: Decodable, Equatable {
-        let author: String
-        let time: String
-        let body: String
-        let url: String
-    }
-
-    struct Draft: Decodable, Equatable {
-        let id: String
-        let body: String
-        let canRemove: Bool
-    }
-
     let id: String
     let threadId: String?
     let path: String
-    let title: String
-    let coordinates: String
-    let comments: [Comment]
+    let heading: String
+    let location: String
+    let status: String?
+    let label: String
+    let comments: [ViewerComment]
     let hasMore: Bool
     let canReply: Bool
     let canResolve: Bool
     let isResolved: Bool
     let loading: Bool
     let error: String?
-    let draft: Draft?
+    let isPending: Bool
 }
 
 /// A native overlay for a mounted Pierre annotation slot. The payload supplies
 /// its scope, text, line context and paging state.
 @MainActor
-final class ViewerInlineReviewCard: NSView {
+final class ViewerInlineReviewCard: ViewerSurface {
+    enum Action { case toggle, open(String), loadMore, reply, resolve, delete(String) }
+
     let review: ViewerInlineReview
     let fileLevel: Bool
+    let expanded: Bool
     private let stack = NSStackView()
-    private var wrappingLabels: [NSTextField] = []
+    private lazy var stackWidth = stack.widthAnchor.constraint(equalToConstant: 0)
+    private var comments: [ViewerCommentView] = []
+    private var notes: [NSTextField] = []
     private var buttons: [NSButton] = []
+    private let act: (Action) -> Void
+    private let scroll: (NSEvent) -> Void
     var keyboardButtons: [NSButton] { buttons.filter(\.isEnabled) }
-    private var openURL: (String) -> Void
-    private var loadMore: () -> Void
-    private let act: (String) -> Void
-    private var scroll: (NSEvent) -> Void
 
-    init(
-        review: ViewerInlineReview, fileLevel: Bool,
-        openURL: @escaping (String) -> Void, loadMore: @escaping () -> Void,
-        act: @escaping (String) -> Void, scroll: @escaping (NSEvent) -> Void
-    ) {
+    init(review: ViewerInlineReview, fileLevel: Bool, expanded: Bool,
+         act: @escaping (Action) -> Void, scroll: @escaping (NSEvent) -> Void) {
         self.review = review
         self.fileLevel = fileLevel
-        self.openURL = openURL
-        self.loadMore = loadMore
-        self.scroll = scroll
+        self.expanded = expanded
         self.act = act
-        super.init(frame: .zero)
-        wantsLayer = true
-        layer?.cornerRadius = 8
-        layer?.borderWidth = 0.5
-        applyAppearance()
-        setAccessibilityElement(false)
+        self.scroll = scroll
+        super.init(fill: ViewerColors.card, border: ViewerColors.border, radius: 6)
+        setAccessibilityElement(true)
         setAccessibilityRole(.group)
-        setAccessibilityLabel(review.coordinates.isEmpty ? review.title : "\(review.title), \(review.coordinates)")
+        setAccessibilityLabel(review.label)
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 8
+        stack.spacing = 0
+        stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
-
-        let title = [review.title, review.coordinates].filter { !$0.isEmpty }.joined(separator: "  ·  ")
-        append(title, color: .secondaryLabelColor, font: .systemFont(ofSize: 12, weight: .medium))
-        if let draft = review.draft {
-            appendCommentBody(draft.body)
-            if draft.canRemove {
-                let remove = NSButton(title: "Remove", target: self, action: #selector(removeDraft))
-                remove.controlSize = .small
-                remove.setAccessibilityLabel("Remove pending comment on \(review.path), \(review.coordinates)")
-                buttons.append(remove)
-                stack.addArrangedSubview(remove)
-            }
-            return
-        }
-        if fileLevel && !review.coordinates.isEmpty {
-            append("The original line is outside the available diff.", color: .secondaryLabelColor, font: .systemFont(ofSize: 11))
-        }
-        for (index, comment) in review.comments.enumerated() {
-            let metadata = [comment.author, comment.time].filter { !$0.isEmpty }.joined(separator: "  ·  ")
-            let author = NSTextField(labelWithString: metadata)
-            author.font = .systemFont(ofSize: 12, weight: .semibold)
-            let browser = NSButton(title: "↗", target: self, action: #selector(openComment(_:)))
-            browser.tag = index
-            buttons.append(browser)
-            browser.isBordered = false
-            browser.toolTip = "Open comment on GitHub"
-            browser.setAccessibilityLabel("Open comment on GitHub")
-            let row = NSStackView(views: [author, browser])
-            row.spacing = 10
-            stack.addArrangedSubview(row)
-            appendCommentBody(comment.body)
-        }
-        if review.hasMore || review.error != nil || review.loading {
-            let button = NSButton(
-                title: review.loading ? "Loading replies…" : review.error == nil ? "Load more replies" : "Retry replies",
-                target: self, action: #selector(loadReplies)
-            )
-            button.tag = -1
-            buttons.append(button)
-            button.isEnabled = !review.loading
-            button.controlSize = .small
-            stack.addArrangedSubview(button)
-        }
-        let actions = NSStackView()
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: topAnchor),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            stackWidth,
+        ])
+        addHeader()
+        guard expanded else { return }
+        add(ViewerSurface.hairline())
+        addComments()
         if review.canReply {
-            let reply = NSButton(title: "Reply…", target: self, action: #selector(replyToThread))
-            reply.tag = -2
-            reply.controlSize = .small
+            let reply = ViewerBoxButton("Write a reply", style: .field, target: self, action: #selector(replyToThread))
+            reply.identifier = .init("reply")
+            reply.setAccessibilityHelp("Opens the reply editor")
             buttons.append(reply)
-            actions.addArrangedSubview(reply)
+            addStrip(reply, fill: ViewerColors.inset, fillsWidth: true)
         }
         if review.canResolve {
-            let resolve = NSButton(title: review.isResolved ? "Reopen" : "Resolve", target: self, action: #selector(resolveThread))
-            resolve.tag = -3
-            resolve.controlSize = .small
+            let title = review.isResolved ? "Reopen comment" : "Resolve comment"
+            let resolve = ViewerBoxButton(title, target: self, action: #selector(resolveThread))
+            resolve.identifier = .init("resolve")
             buttons.append(resolve)
-            actions.addArrangedSubview(resolve)
-        }
-        if !actions.arrangedSubviews.isEmpty { stack.addArrangedSubview(actions) }
-        if let error = review.error {
-            append(error, color: .secondaryLabelColor, font: .systemFont(ofSize: 11))
+            add(ViewerSurface.hairline())
+            addStrip(resolve, fill: nil, fillsWidth: false)
         }
     }
 
     required init?(coder: NSCoder) { nil }
 
-    private func applyAppearance() {
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
-            layer?.borderColor = NSColor.separatorColor.cgColor
+    private func add(_ view: NSView) {
+        view.translatesAutoresizingMaskIntoConstraints = false
+        stack.addArrangedSubview(view)
+        view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+    }
+
+    private func addHeader() {
+        let title = NSMutableAttributedString(string: " \(review.heading) ", attributes: [
+            .font: NSFont.systemFont(ofSize: 12), .foregroundColor: ViewerColors.secondary
+        ])
+        title.append(NSAttributedString(string: review.location, attributes: [
+            .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.labelColor
+        ]))
+        let toggle = ViewerDisclosureButton(title: title, expanded: expanded, label: review.label,
+                                            target: self, action: #selector(toggleCard))
+        toggle.identifier = .init("toggle")
+        toggle.setContentHuggingPriority(.init(1), for: .horizontal)
+        toggle.heightAnchor.constraint(equalToConstant: 32).isActive = true
+        buttons.append(toggle)
+        let row = NSStackView(views: [toggle] + [review.status].compactMap { $0 }.map(ViewerPill.init))
+        row.edgeInsets = NSEdgeInsets(top: 0, left: 10, bottom: 0, right: 10)
+        add(row)
+    }
+
+    private func addComments() {
+        let body = NSStackView()
+        body.orientation = .vertical
+        body.alignment = .leading
+        body.spacing = 14
+        body.edgeInsets = NSEdgeInsets(top: 10, left: 12, bottom: 12, right: 12)
+        add(body)
+        if fileLevel && !review.location.isEmpty {
+            body.addArrangedSubview(note("The original line is outside the available diff."))
         }
-    }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        applyAppearance()
-    }
-
-#if FRONTEND_RENDER_FIXTURE
-    var fixtureAccessibility: String {
-        let heading = accessibilityLabel() ?? ""
-        let texts = wrappingLabels.map { $0.accessibilityValue() ?? $0.stringValue }
-        let actions = buttons.compactMap { button in
-            button.accessibilityLabel().map { label in
-                "\(label) frame=\(NSStringFromRect(button.convert(button.bounds, to: nil)))"
-            }
+        for comment in review.comments {
+            let view = ViewerCommentView(
+                comment: comment,
+                open: { [weak self] in self?.act(.open($0)) },
+                delete: { [weak self] in self?.act(.delete(comment.id)) }
+            )
+            comments.append(view)
+            buttons += view.buttons
+            body.addArrangedSubview(view)
+            view.widthAnchor.constraint(equalTo: body.widthAnchor, constant: -24).isActive = true
         }
-        let identity = review.draft.map { ["draft=\($0.id)"] } ?? []
-        return ([heading] + texts + actions + identity).joined(separator: " | ")
+        if review.hasMore || review.error != nil || review.loading {
+            let more = NSButton(
+                title: review.loading ? "Loading replies…" : review.error == nil ? "Load more replies" : "Retry replies",
+                target: self, action: #selector(loadReplies)
+            )
+            more.identifier = .init("replies")
+            more.isEnabled = !review.loading
+            more.controlSize = .small
+            buttons.append(more)
+            body.addArrangedSubview(more)
+        }
+        if let error = review.error { body.addArrangedSubview(note(error)) }
     }
-#endif
 
-    override func scrollWheel(with event: NSEvent) { scroll(event) }
-
-    @discardableResult
-    private func append(_ text: String, color: NSColor, font: NSFont) -> NSTextField {
+    private func note(_ text: String) -> NSTextField {
         let field = NSTextField(wrappingLabelWithString: text)
-        field.textColor = color
-        field.font = font
-        field.isSelectable = true
-        stack.addArrangedSubview(field)
-        wrappingLabels.append(field)
+        field.font = .systemFont(ofSize: 11)
+        field.textColor = ViewerColors.secondary
+        notes.append(field)
         return field
     }
 
-    private func appendCommentBody(_ text: String) {
-        let body = append(text, color: .labelColor, font: .systemFont(ofSize: 13))
-        if let formatted = try? AttributedString(
-            markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        ) {
-            body.attributedStringValue = NSAttributedString(formatted)
-        }
+    private func addStrip(_ control: NSView, fill: NSColor?, fillsWidth: Bool) {
+        let strip = ViewerSurface(fill: fill)
+        control.translatesAutoresizingMaskIntoConstraints = false
+        strip.addSubview(control)
+        let trailing = strip.trailingAnchor
+        NSLayoutConstraint.activate([
+            control.leadingAnchor.constraint(equalTo: strip.leadingAnchor, constant: 8),
+            fillsWidth ? control.trailingAnchor.constraint(equalTo: trailing, constant: -8)
+                : control.trailingAnchor.constraint(lessThanOrEqualTo: trailing, constant: -8),
+            control.topAnchor.constraint(equalTo: strip.topAnchor, constant: 8),
+            control.bottomAnchor.constraint(equalTo: strip.bottomAnchor, constant: -8),
+        ])
+        add(strip)
     }
+
+    override func scrollWheel(with event: NSEvent) { scroll(event) }
 
     func measure(width: CGFloat) -> CGFloat {
-        let bodyWidth = max(1, width - 24)
-        for label in wrappingLabels { label.preferredMaxLayoutWidth = bodyWidth }
-        let height = ceil(stack.fittingSize.height)
-        stack.frame = NSRect(x: 12, y: 12, width: bodyWidth, height: height)
-        return height + 24
+        for comment in comments { comment.wrap(width: width - 24) }
+        for note in notes { note.preferredMaxLayoutWidth = max(1, width - 24) }
+        stackWidth.constant = width
+        return ceil(stack.fittingSize.height)
     }
 
-    @objc private func openComment(_ sender: NSButton) {
-        guard review.comments.indices.contains(sender.tag) else { return }
-        openURL(review.comments[sender.tag].url)
+    @objc private func toggleCard() { act(.toggle) }
+    @objc private func replyToThread() { act(.reply) }
+    @objc private func resolveThread() { act(.resolve) }
+    @objc private func loadReplies() { act(.loadMore) }
+
+#if FRONTEND_RENDER_FIXTURE
+    func fixtureComment(_ id: String) -> ViewerCommentView? { comments.first { $0.fixtureID == id } }
+
+    var fixtureAccessibility: String {
+        let actions = buttons.compactMap { button in
+            button.accessibilityLabel().map { "\($0) frame=\(NSStringFromRect(button.convert(button.bounds, to: nil)))" }
+        }
+        return ([review.label, "expanded=\(expanded)"] + comments.map(\.fixtureReport) + actions).joined(separator: " | ")
     }
-
-    @objc private func replyToThread() { act("reply") }
-    @objc private func resolveThread() { act("resolve") }
-    @objc private func removeDraft() { act("remove-inline-annotation") }
-
-    @objc private func loadReplies() { loadMore() }
+#endif
 }

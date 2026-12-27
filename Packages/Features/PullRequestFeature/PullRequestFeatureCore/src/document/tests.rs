@@ -46,9 +46,9 @@ fn pending_annotations_bind_to_the_exact_side_and_ignore_stale_removals() {
     assert_eq!(slots[published_slots + 1]["line"], 3);
     assert_eq!(slots[published_slots + 1]["side"], "additions");
     assert!(cards[published_slots].thread_id.is_none());
-    assert_eq!(cards[published_slots + 1].coordinates, "New lines 2–3");
+    assert_eq!(cards[published_slots + 1].location, "R2 to R3");
     assert_eq!(
-        cards[published_slots + 1].draft.as_ref().unwrap().body,
+        cards[published_slots + 1].comments[0].body,
         "Replacement range"
     );
     state.remove_inline_annotation(retired);
@@ -61,8 +61,9 @@ fn pending_annotations_bind_to_the_exact_side_and_ignore_stale_removals() {
     state.writes.open(Target::Review);
     let draft_id = state.writes.formal.annotations[0].id;
     let sheet = crate::sheet::sheet(&state);
-    assert_eq!(sheet["annotations"].as_array().unwrap().len(), 1);
-    assert_eq!(sheet["annotations"][0]["id"], json!(draft_id));
+    let pending = sheet["review"]["pending"].as_array().unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0]["comment"]["id"], json!(draft_id.to_string()));
     let attempt = state.submit_review_draft().unwrap();
     assert!(
         attempt.operation().1["_0"]["annotations"][0]
@@ -119,7 +120,9 @@ fn inline_review_and_replies_bind_to_file_side_line_and_catalog_revision() {
             "side": "additions"
         })]
     );
-    assert_eq!(cards[0].coordinates, "New line 2");
+    assert_eq!(cards[0].heading, "Comment on line");
+    assert_eq!(cards[0].location, "R2");
+    assert_eq!(cards[0].label, "Comment on new line 2");
     assert_eq!(
         cards[0].comments[0].body,
         "Can we keep the branch name in the cached snapshot?"
@@ -150,4 +153,30 @@ fn inline_review_and_replies_bind_to_file_side_line_and_catalog_revision() {
     let (annotations, cards) = inline_threads(&state, &paths, |_| "recently".into());
     assert!(annotations.is_empty());
     assert!(cards.is_empty());
+}
+
+#[test]
+fn comment_badges_and_delete_follow_the_server_fields() {
+    let mut state =
+        State::new(Link::parse("https://github.com/octo-labs/workbench/pull/42/files").unwrap());
+    let mut comment: super::super::wire::Comment = serde_json::from_value(json!({
+        "id":"c","body":"b","url":"https://github.com/c","createdAt":1.0,
+        "author":{"login":"fixture-maintainer","avatarUrl":"https://avatars.githubusercontent.com/u/1"},
+        "authorAssociation":"CONTRIBUTOR"
+    }))
+    .unwrap();
+    // The signed-in login alone never permits a deletion.
+    state.viewer = Some("fixture-maintainer".into());
+    let card = inline::published(&state, &comment, &|_| "now".into());
+    assert_eq!(card.badges, ["Contributor"]);
+    assert!(!card.can_delete);
+    let summary = state.drain().remove(0);
+    let value = response(&summary);
+    state.complete(summary, Ok(value));
+    comment.viewer_did_author = Some(true);
+    assert!(!inline::published(&state, &comment, &|_| String::new()).can_delete);
+    comment.viewer_can_delete = Some(true);
+    let card = inline::published(&state, &comment, &|_| String::new());
+    assert_eq!(card.badges, ["Contributor", "Author"]);
+    assert!(card.can_delete);
 }

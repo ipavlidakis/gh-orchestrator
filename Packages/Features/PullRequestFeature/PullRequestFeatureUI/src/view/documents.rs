@@ -1,4 +1,5 @@
 use super::*;
+use gpui::Rgba;
 
 fn files_stamp(
     state: &State,
@@ -17,7 +18,7 @@ fn files_stamp(
 }
 
 impl Viewer {
-    pub(super) fn send_documents(&mut self, window: &Window, dark: bool) {
+    pub(super) fn send_documents(&mut self, window: &Window, dark: bool, background: Rgba) {
         if let Some(sent) = self.files_sent
             && sent.stamp.0 != self.state.file_document
         {
@@ -60,21 +61,19 @@ impl Viewer {
                         file_offset: incremental.map_or(0, |sent| sent.files),
                         patch_offset: incremental.map_or(0, |sent| sent.patches),
                     };
-                    (self.host.document)(
-                        window,
-                        self.id,
-                        1,
-                        self.state.file_document,
-                        &document::files(
-                            &self.state,
-                            &self.sidebar.paths,
-                            dark,
-                            changes,
-                            self.style,
-                            self.wraps,
-                            self.host.relative_time,
-                        ),
+                    let mut value = document::files(
+                        &self.state,
+                        &self.sidebar.paths,
+                        dark,
+                        changes,
+                        self.style,
+                        self.wraps,
+                        self.host.relative_time,
                     );
+                    // Pinned native headers cover the code with the panel's own colour.
+                    value["options"]["stickyHeaders"] = true.into();
+                    value["options"]["background"] = (u32::from(background) >> 8).into();
+                    (self.host.document)(window, self.id, 1, self.state.file_document, &value);
                     self.files_sent = Some(FilesSent {
                         stamp,
                         data_epochs,

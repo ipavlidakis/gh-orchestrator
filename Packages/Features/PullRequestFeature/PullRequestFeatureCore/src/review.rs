@@ -2,7 +2,7 @@
 pub use gh_backend::viewer::WriteFailure;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::wire::{Activity, Comment, Revision, Thread};
+use super::wire::{Activity, Comment, LifecycleStatus, Revision, Thread};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -85,6 +85,9 @@ pub struct Annotation {
     pub id: Uuid,
     pub selection: Selection,
     pub body: String,
+    /// The diff rows the comment was written against, for the review panel.
+    #[serde(skip)]
+    pub context: Vec<DiffRow>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -96,6 +99,10 @@ pub struct FormalDraft {
 }
 
 impl FormalDraft {
+    pub fn is_empty(&self) -> bool {
+        self.body.trim().is_empty() && self.annotations.is_empty()
+    }
+
     fn submission(&self) -> Option<Submission> {
         let revision = self.revision.clone()?;
         let has_body = !self.body.trim().is_empty();
@@ -131,12 +138,10 @@ pub enum Target {
         selection: Selection,
         revision: Revision,
     },
-    File {
-        path: String,
-        revision: Revision,
-    },
     Review,
     Resolution(String),
+    Deletion(String),
+    Lifecycle,
 }
 
 #[derive(Clone, Debug)]
@@ -150,16 +155,50 @@ pub enum Action {
         revision: Revision,
         evidence: Evidence,
     },
-    File {
-        path: String,
-        revision: Revision,
-        evidence: Evidence,
-    },
     Review(Submission),
     Resolve {
         thread: String,
         resolved: bool,
     },
+    Delete(Deletion),
+    Lifecycle {
+        change: LifecycleChange,
+        expected: LifecycleStatus,
+    },
+}
+
+/// One comment the viewer wrote. `thread` is absent for a top-level comment.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Deletion {
+    pub comment: String,
+    pub thread: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LifecycleChange {
+    ReadyForReview,
+    ConvertToDraft,
+}
+
+impl LifecycleChange {
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::ReadyForReview => "Ready for review",
+            Self::ConvertToDraft => "Convert to draft",
+        }
+    }
+
+    pub fn progress(self) -> &'static str {
+        match self {
+            Self::ReadyForReview => "Marking ready…",
+            Self::ConvertToDraft => "Converting…",
+        }
+    }
+
+    fn makes_draft(self) -> bool {
+        self == Self::ConvertToDraft
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -203,12 +242,10 @@ impl Attempt {
                 selection: selection.clone(),
                 revision: revision.clone(),
             },
-            Action::File { path, revision, .. } => Target::File {
-                path: path.clone(),
-                revision: revision.clone(),
-            },
             Action::Review(_) => Target::Review,
             Action::Resolve { thread, .. } => Target::Resolution(thread.clone()),
+            Action::Delete(deletion) => Target::Deletion(deletion.comment.clone()),
+            Action::Lifecycle { .. } => Target::Lifecycle,
         }
     }
 
@@ -228,20 +265,21 @@ impl Attempt {
                 json!({"selection":selection,"body":evidence.body,"expected":revision}),
                 "comment",
             ),
-            Action::File {
-                path,
-                revision,
-                evidence,
-            } => (
-                "addFileComment",
-                json!({"path":path,"body":evidence.body,"expected":revision}),
-                "comment",
-            ),
             Action::Review(submission) => ("submitReview", json!({"_0":submission}), "review"),
             Action::Resolve { thread, resolved } => (
                 "setResolved",
                 json!({"threadID":thread,"resolved":resolved}),
                 "resolution",
+            ),
+            Action::Delete(deletion) => (
+                "deleteComment",
+                json!({"commentID":deletion.comment}),
+                "acknowledged",
+            ),
+            Action::Lifecycle { change, expected } => (
+                "updateLifecycle",
+                json!({"action":change,"expected":expected}),
+                "lifecycle",
             ),
         }
     }
@@ -262,25 +300,19 @@ impl Attempt {
                 json!({"selection":selection,"confirmation":evidence}),
                 "confirmedComment",
             ),
-            Action::File { path, evidence, .. } => (
-                "confirmFileComment",
-                json!({"path":path,"confirmation":evidence}),
-                "confirmedComment",
-            ),
             Action::Review(_) => (
                 "confirmReview",
                 json!({"attempt":self.id}),
                 "confirmedReview",
             ),
-            Action::Resolve { .. } => return None,
+            Action::Lifecycle { .. } => ("lifecycleStatus", json!({}), "lifecycleStatus"),
+            Action::Resolve { .. } | Action::Delete(_) => return None,
         })
     }
 
     pub fn outcome(&self, value: Value) -> Option<Confirmed> {
         match &self.action {
-            Action::Reply { evidence, .. }
-            | Action::Line { evidence, .. }
-            | Action::File { evidence, .. } => {
+            Action::Reply { evidence, .. } | Action::Line { evidence, .. } => {
                 let comment: Comment = serde_json::from_value(value).ok()?;
                 (!comment.id.is_empty() && !evidence.known_ids.contains(&comment.id))
                     .then_some(Confirmed::Comment(comment))
@@ -297,6 +329,23 @@ impl Attempt {
                 (&actual.id == thread && actual.is_resolved == *resolved)
                     .then_some(Confirmed::Resolution(actual))
             }
+            Action::Delete(_) => value.is_null().then_some(Confirmed::Deleted),
+            Action::Lifecycle { change, expected } => {
+                let actual: LifecycleStatus = serde_json::from_value(value).ok()?;
+                (actual.id == expected.id && actual.is_draft == change.makes_draft())
+                    .then_some(Confirmed::Lifecycle(actual))
+            }
+        }
+    }
+
+    /// Whether a read taken after a lost response shows the write had no effect.
+    pub fn left_unchanged(&self, value: &Value) -> bool {
+        match &self.action {
+            Action::Lifecycle { change, expected } => LifecycleStatus::deserialize(value)
+                .is_ok_and(|actual| {
+                    actual.id == expected.id && actual.is_draft != change.makes_draft()
+                }),
+            _ => false,
         }
     }
 }
@@ -325,9 +374,13 @@ pub enum Confirmed {
     Comment(Comment),
     Review(Activity),
     Resolution(Resolution),
+    Deleted,
+    Lifecycle(LifecycleStatus),
 }
 
+mod context;
 mod writes;
+pub use context::DiffRow;
 pub use writes::{Phase, Writes};
 
 #[cfg(test)]

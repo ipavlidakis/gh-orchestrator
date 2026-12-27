@@ -1,3 +1,8 @@
+mod inline;
+
+use inline::inline_threads;
+pub(crate) use inline::pending_item;
+
 use super::{state::State, wire::Actor};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -111,7 +116,11 @@ pub fn conversation(state: &State, dark: bool, relative_time: impl Fn(f64) -> St
                 author: row.author.as_ref(),
                 is_summary: false,
                 default_expanded: matches!(kind, "comment" | "review"),
-                extra: json!({"childCount":children}),
+                extra: json!({
+                    "childCount": children,
+                    "canDelete": row.can_delete(),
+                    "isDeleting": state.is_deleting(&row.id),
+                }),
             },
         ));
     }
@@ -147,7 +156,8 @@ pub fn conversation(state: &State, dark: bool, relative_time: impl Fn(f64) -> St
                     "canReply": last && state.writes.phase().is_none() && thread.viewer_can_reply == Some(true),
                     "canResolve": last && state.writes.phase().is_none() && can_resolve(thread),
                     "isThreadEnd": last, "isResolved": thread.is_resolved, "badgeResolved": first && (thread.is_resolved || thread.is_outdated),
-                    "childCount": if first { list.rows.len() - 1 } else { 0 }
+                    "childCount": if first { list.rows.len() - 1 } else { 0 },
+                    "canDelete": row.can_delete(), "isDeleting": state.is_deleting(&row.id)
                 }),
             }));
         }
@@ -181,166 +191,12 @@ fn login(actor: Option<&Actor>) -> &str {
     actor.map_or("Deleted user", |actor| actor.login.as_str())
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct InlineCard<'a> {
-    id: String,
-    thread_id: Option<&'a str>,
-    path: &'a str,
-    title: &'static str,
-    coordinates: String,
-    comments: Vec<InlineComment<'a>>,
-    has_more: bool,
-    can_reply: bool,
-    can_resolve: bool,
-    is_resolved: bool,
-    loading: bool,
-    error: Option<&'a str>,
-    draft: Option<InlineDraft<'a>>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct InlineDraft<'a> {
-    id: uuid::Uuid,
-    body: &'a str,
-    can_remove: bool,
-}
-
-#[derive(Serialize)]
-struct InlineComment<'a> {
-    author: &'a str,
-    time: String,
-    body: &'a str,
-    url: &'a str,
-}
-
 fn can_resolve(thread: &super::wire::Thread) -> bool {
     if thread.is_resolved {
         thread.viewer_can_unresolve == Some(true)
     } else {
         thread.viewer_can_resolve == Some(true)
     }
-}
-
-fn inline_threads<'a>(
-    state: &'a State,
-    paths: &[String],
-    format_time: impl Fn(f64) -> String,
-) -> (Vec<Value>, Vec<InlineCard<'a>>) {
-    let paths: std::collections::BTreeSet<_> = paths.iter().map(String::as_str).collect();
-    let mut annotations = Vec::new();
-    let mut cards = Vec::new();
-    for thread in &state.file_threads.rows {
-        if !paths.contains(thread.path.as_str()) {
-            continue;
-        }
-        let Some(list) = state.file_replies.get(&thread.id) else {
-            continue;
-        };
-        if list.rows.is_empty() {
-            continue;
-        }
-        let id = format!("file-thread:{}", thread.id);
-        let side = match thread.diff_side.as_deref() {
-            Some("LEFT") => Some(("deletions", "Old")),
-            Some("RIGHT") => Some(("additions", "New")),
-            _ => None,
-        };
-        let line = thread
-            .line
-            .filter(|_| !thread.is_outdated && side.is_some())
-            .unwrap_or_default();
-        annotations.push(json!({
-            "id": id, "path": thread.path, "line": line,
-            "side": side.map_or("additions", |side| side.0),
-        }));
-        let coordinates = thread.line.or(thread.original_line).zip(side).map_or_else(
-            String::new,
-            |(line, (_, end))| {
-                let start_side = match thread.start_diff_side.as_deref() {
-                    Some("LEFT") => "Old",
-                    Some("RIGHT") => "New",
-                    _ => end,
-                };
-                match thread
-                    .start_line
-                    .filter(|&start| start != line || start_side != end)
-                {
-                    Some(start) if start_side != end => {
-                        format!("{start_side} line {start} – {end} line {line}")
-                    }
-                    Some(start) => format!("{end} lines {start}–{line}"),
-                    None => format!("{end} line {line}"),
-                }
-            },
-        );
-        let resource = super::state::Resource::FileReplies(thread.id.clone());
-        cards.push(InlineCard {
-            id,
-            thread_id: Some(&thread.id),
-            path: &thread.path,
-            title: if thread.is_outdated {
-                "Outdated conversation"
-            } else if thread.is_resolved {
-                "Resolved conversation"
-            } else {
-                "Conversation"
-            },
-            coordinates,
-            comments: list
-                .rows
-                .iter()
-                .map(|comment| InlineComment {
-                    author: login(comment.author.as_ref()),
-                    time: format_time(comment.created_at),
-                    body: &comment.body,
-                    url: &comment.url,
-                })
-                .collect(),
-            has_more: list.paging.next.is_some(),
-            can_reply: state.writes.phase().is_none() && thread.viewer_can_reply == Some(true),
-            can_resolve: state.writes.phase().is_none() && can_resolve(thread),
-            is_resolved: thread.is_resolved,
-            loading: state.loading(&resource),
-            error: state.errors.get(&resource).map(String::as_str),
-            draft: None,
-        });
-    }
-    for annotation in state.inline_review_annotations() {
-        use crate::review::Side;
-
-        let selection = &annotation.selection;
-        if !paths.contains(selection.path.as_str()) {
-            continue;
-        }
-        let id = format!("pending-review:{}", annotation.id);
-        annotations.push(json!({
-            "id": id, "path": selection.path, "line": selection.end,
-            "side": if selection.end_side == Side::Left { "deletions" } else { "additions" },
-            "lineOnly": true,
-        }));
-        cards.push(InlineCard {
-            id,
-            thread_id: None,
-            path: &selection.path,
-            title: "Pending",
-            coordinates: selection.label(),
-            comments: Vec::new(),
-            has_more: false,
-            can_reply: false,
-            can_resolve: false,
-            is_resolved: false,
-            loading: false,
-            error: None,
-            draft: Some(InlineDraft {
-                id: annotation.id,
-                body: &annotation.body,
-                can_remove: state.writes.phase().is_none(),
-            }),
-        });
-    }
-    (annotations, cards)
 }
 
 pub struct FileChanges {

@@ -15,44 +15,15 @@ extension ViewerDocument {
             guard rect.intersects(container.bounds) else { continue }
             visible.insert(id)
             let fileLevel = slot["fileLevel"] as? Bool == true
+            let expanded = !collapsedCards.contains(id)
             let card: ViewerInlineReviewCard
-            if let mounted = inlineCards[id], mounted.review == review, mounted.fileLevel == fileLevel {
+            if let mounted = inlineCards[id], mounted.review == review,
+               mounted.fileLevel == fileLevel, mounted.expanded == expanded {
                 card = mounted
             } else {
-                let previous = inlineCards.removeValue(forKey: id)
-                let priorFocus = previous?.keyboardButtons.first(where: { $0 === container.window?.firstResponder })?.tag
-                previous?.removeFromSuperview()
-                card = ViewerInlineReviewCard(
-                    review: review, fileLevel: fileLevel,
-                    openURL: { [weak self] raw in
-                        guard let self, inlineReviews[id] == review, let url = Self.safeURL(raw) else { return }
-                        emit(["kind": "browser", "url": url])
-                    },
-                    loadMore: { [weak self] in
-                        guard let self, inlineReviews[id] == review, let thread = review.threadId else { return }
-                        emit(["kind": "file-replies", "id": thread])
-                    },
-                    act: { [weak self] action in
-                        guard let self, inlineReviews[id] == review else { return }
-                        if action == "remove-inline-annotation", let draft = review.draft, draft.canRemove {
-                            emit(["kind": action, "id": draft.id])
-                        } else if let thread = review.threadId {
-                            emit(["kind": action, "id": thread])
-                        }
-                    },
-                    scroll: { [weak self] event in self?.web.scrollWheel(with: event) }
-                )
-                container.addSubview(card, positioned: .above, relativeTo: web)
-                inlineCards[id] = card
-                if let priorFocus {
-                    if let control = card.keyboardButtons.first(where: { $0.tag == priorFocus }) ?? card.keyboardButtons.first {
-                        container.window?.makeFirstResponder(control)
-                    } else {
-                        _ = focusWeb(backwards: false)
-                    }
-                }
+                card = replaceCard(review, fileLevel: fileLevel, expanded: expanded)
             }
-            let cardWidth = min(rect.width, container.bounds.width / 2)
+            let cardWidth = min(rect.width, max(container.bounds.width / 2, 480))
             guard cardWidth > 24 else { continue }
             let measured = card.measure(width: cardWidth)
             card.frame = NSRect(x: rect.minX, y: rect.maxY - measured, width: cardWidth, height: measured)
@@ -70,6 +41,47 @@ extension ViewerDocument {
         }
     }
 
+    private func replaceCard(_ review: ViewerInlineReview, fileLevel: Bool, expanded: Bool) -> ViewerInlineReviewCard {
+        let id = review.id
+        let previous = inlineCards.removeValue(forKey: id)
+        let priorFocus = previous?.keyboardButtons.first { $0 === container.window?.firstResponder }?.identifier
+        previous?.removeFromSuperview()
+        let card = ViewerInlineReviewCard(
+            review: review, fileLevel: fileLevel, expanded: expanded,
+            act: { [weak self] action in
+                guard let self, let current = inlineReviews[id] else { return }
+                perform(action, on: current)
+            },
+            scroll: { [weak self] event in self?.web.scrollWheel(with: event) }
+        )
+        container.addSubview(card, positioned: .above, relativeTo: web)
+        inlineCards[id] = card
+        if let priorFocus {
+            let control = card.keyboardButtons.first { $0.identifier == priorFocus } ?? card.keyboardButtons.first
+            if let control { container.window?.makeFirstResponder(control) } else { _ = focusWeb(backwards: false) }
+        }
+        return card
+    }
+
+    private func perform(_ action: ViewerInlineReviewCard.Action, on review: ViewerInlineReview) {
+        switch action {
+        case .toggle:
+            if collapsedCards.remove(review.id) == nil { collapsedCards.insert(review.id) }
+            refreshInlineReviews()
+        case .open(let raw):
+            if let url = Self.safeURL(raw) { emit(["kind": "browser", "url": url]) }
+        case .loadMore:
+            if let thread = review.threadId { emit(["kind": "file-replies", "id": thread]) }
+        case .reply:
+            if let thread = review.threadId { emit(["kind": "reply", "id": thread]) }
+        case .resolve:
+            if let thread = review.threadId { emit(["kind": "resolve", "id": thread]) }
+        case .delete(let id):
+            guard review.comments.contains(where: { $0.id == id && $0.canDelete }) else { return }
+            emit(["kind": review.isPending ? "remove-inline-annotation" : "delete-comment", "id": id])
+        }
+    }
+
     func updateHeaders(_ headers: [[String: Any]]) {
         var visible = Set<String>()
         for item in headers.prefix(100) {
@@ -78,119 +90,39 @@ extension ViewerDocument {
                   let y = item["y"] as? Double, y.isFinite,
                   let width = item["width"] as? Double, width.isFinite, width > 0 else { continue }
             visible.insert(path)
-            let button = headerButtons[path] ?? headerButton(path, action: #selector(toggleFile(_:)))
-            let counts = headerCounts[path] ?? ViewerHeaderCounts(frame: .zero)
-            let comment = commentButtons[path] ?? headerButton(path, action: #selector(commentOnFile(_:)))
-            let viewed = viewedButtons[path] ?? headerButton(path, action: #selector(setFileViewed(_:)))
-            if headerButtons[path] == nil {
-                button.isBordered = false
-                button.alignment = .left
-                button.imagePosition = .imageLeft
-                button.font = .systemFont(ofSize: 12)
-                button.lineBreakMode = .byTruncatingMiddle
-                button.toolTip = path
-                button.setAccessibilityLabel(path)
-                button.setAccessibilityRole(.disclosureTriangle)
-
-                counts.setAccessibilityElement(false)
-                container.addSubview(counts, positioned: .above, relativeTo: button)
-
-                configureHeaderAction(comment, symbol: "text.bubble", label: "Comment on \(path)")
-                configureHeaderAction(viewed, symbol: "eye", label: "Mark \(path) viewed")
-                headerButtons[path] = button
-                headerCounts[path] = counts
-                commentButtons[path] = comment
-                viewedButtons[path] = viewed
+            let header: ViewerFileHeaderView
+            if let mounted = fileHeaderViews[path] {
+                header = mounted
+            } else {
+                header = ViewerFileHeaderView(
+                    path: path,
+                    toggle: { [weak self] in self?.emit(["kind": "toggle-file", "path": path]) },
+                    setViewed: { [weak self] in self?.emit(["kind": "set-viewed", "path": path]) },
+                    scroll: { [weak self] event in self?.web.scrollWheel(with: event) }
+                )
+                // Headers cover comment cards and the line button while pinned.
+                container.addSubview(header, positioned: .above, relativeTo: nil)
+                fileHeaderViews[path] = header
             }
-            let isCollapsed = collapsed.contains(path)
-            button.title = file.path
-            button.image = headerActionImage(isCollapsed ? "chevron.right" : "chevron.down")
-            button.contentTintColor = .labelColor
-            button.setAccessibilityExpanded(!isCollapsed)
-            button.setAccessibilityValue("\(file.additions) additions, \(file.deletions) deletions")
-            counts.update(additions: file.additions, deletions: file.deletions)
-            updateHeaderActions(path, file: file, comment: comment, viewed: viewed)
-
-            let frame = NSRect(x: x, y: container.bounds.height - y - 41, width: width, height: 38)
-            let actionSize = ViewerActionButton.actionDiameter
-            let actionGap: CGFloat = 4
-            let actionsStart = frame.maxX - (2 * actionSize + 2 * actionGap)
-            button.frame = frame
-            let countSize = counts.intrinsicContentSize
-            let countTrailing = actionsStart - 8
-            let countWidth = min(countSize.width, max(0, countTrailing - frame.minX - 28))
-            (button.cell as? ViewerHeaderCell)?.trailingInset = frame.maxX - actionsStart + countWidth + 12
-            counts.frame = NSRect(x: countTrailing - countWidth, y: frame.midY - countSize.height / 2,
-                                  width: countWidth, height: countSize.height)
-            comment.layoutAction(in: NSRect(x: actionsStart, y: frame.midY - actionSize / 2, width: actionSize, height: actionSize))
-            viewed.layoutAction(in: NSRect(x: actionsStart + actionSize + actionGap, y: frame.midY - actionSize / 2,
-                                          width: actionSize, height: actionSize))
+            let status = viewedStatuses[path]
+            header.fill = contentColor
+            header.update(
+                file: file, collapsed: collapsed.contains(path),
+                viewed: status?["viewed"] as? Bool ?? file.viewed,
+                pending: status?["pending"] as? Bool == true, retry: status?["retry"] as? Bool == true,
+                error: status?["error"] as? String, allowsViewed: allowsFileViewed,
+                pinned: item["pinned"] as? Bool == true
+            )
+            let height = ViewerFileHeaderView.height
+            header.frame = NSRect(x: x, y: container.bounds.height - y - height, width: width, height: height)
         }
-        for path in Set(headerButtons.keys).subtracting(visible) {
-            for control in [headerButtons.removeValue(forKey: path),
-                            commentButtons.removeValue(forKey: path), viewedButtons.removeValue(forKey: path)] {
-                if let control, container.window?.firstResponder === control { _ = focusWeb(backwards: false) }
-                control?.actionContainer.removeFromSuperview()
+        for path in Set(fileHeaderViews.keys).subtracting(visible) {
+            guard let header = fileHeaderViews.removeValue(forKey: path) else { continue }
+            if let responder = container.window?.firstResponder as? NSView, responder.isDescendant(of: header) {
+                _ = focusWeb(backwards: false)
             }
-            headerCounts.removeValue(forKey: path)?.removeFromSuperview()
+            header.removeFromSuperview()
         }
-    }
-
-    private func headerButton(_ path: String, action: Selector) -> ViewerActionButton {
-        let button = ViewerActionButton()
-        if action == #selector(toggleFile(_:)) { button.cell = ViewerHeaderCell(textCell: "") }
-        button.target = self
-        button.action = action
-        button.identifier = NSUserInterfaceItemIdentifier(path)
-        button.forwardScroll = { [weak self] event in self?.web.scrollWheel(with: event) }
-        container.addSubview(button, positioned: .above, relativeTo: nil)
-        return button
-    }
-
-    private func configureHeaderAction(_ button: ViewerActionButton, symbol: String, label: String) {
-        button.updateActionSurface()
-        NSWorkspace.shared.notificationCenter.addObserver(
-            button, selector: #selector(ViewerActionButton.displayOptionsChanged(_:)),
-            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil
-        )
-        button.controlSize = .small
-        button.contentTintColor = .labelColor
-        button.imagePosition = .imageOnly
-        button.image = headerActionImage(symbol)
-        button.toolTip = label
-        button.setAccessibilityLabel(label)
-    }
-
-    private func headerActionImage(_ name: String) -> NSImage? {
-        NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 12, weight: .medium))
-    }
-
-    private func updateHeaderActions(
-        _ path: String, file: FileHeader, comment: ViewerActionButton, viewed: ViewerActionButton
-    ) {
-        let status = viewedStatuses[path]
-        let isViewed = status?["viewed"] as? Bool ?? file.viewed
-        let pending = status?["pending"] as? Bool == true
-        let retry = status?["retry"] as? Bool == true
-        let error = status?["error"] as? String
-        let label = retry ? "Check viewed status for \(path)"
-            : (isViewed ? "Mark \(path) unviewed" : "Mark \(path) viewed")
-        viewed.image = headerActionImage(retry ? "exclamationmark.triangle" : (isViewed ? "eye.fill" : "eye"))
-        viewed.contentTintColor = error == nil ? .labelColor : .systemOrange
-        viewed.state = isViewed ? .on : .off
-        viewed.setAccessibilityLabel(label)
-        viewed.setAccessibilityHelp(error)
-        viewed.setAccessibilityValue(pending ? "Checking with GitHub" : (isViewed ? "Viewed" : "Unviewed"))
-        viewed.toolTip = error ?? label
-        viewed.isEnabled = allowsFileViewed && !pending
-        comment.isEnabled = allowsLineComments
-    }
-
-    @objc private func commentOnFile(_ sender: NSButton) {
-        guard let path = sender.identifier?.rawValue, fileHeaders[path] != nil,
-              allowsLineComments, sender.isEnabled else { return }
-        emit(["kind": "file-comment", "path": path])
     }
 
     func updateLineButton(_ item: [String: Any]?) {
@@ -211,7 +143,7 @@ extension ViewerDocument {
             button.bezelStyle = .rounded
             button.target = self
             button.action = #selector(addLineComment)
-            container.addSubview(button, positioned: .above, relativeTo: nil)
+            container.addSubview(button, positioned: .above, relativeTo: web)
             lineButton = button
         }
         lineTarget = target
@@ -228,164 +160,21 @@ extension ViewerDocument {
         emit(["kind": "line-comment", "selection": selection.payload])
     }
 
-    @objc private func setFileViewed(_ sender: NSButton) {
-        if let path = sender.identifier?.rawValue, fileHeaders[path] != nil, sender.isEnabled {
-            emit(["kind": "set-viewed", "path": path])
-        }
-    }
-
-    @objc private func toggleFile(_ sender: NSButton) {
-        if let path = sender.identifier?.rawValue, fileHeaders[path] != nil { emit(["kind": "toggle-file", "path": path]) }
-    }
-
 #if FRONTEND_RENDER_FIXTURE
+    func fixtureComment(_ id: String) -> ViewerCommentView? {
+        inlineCards.values.lazy.compactMap { $0.fixtureComment(id) }.first
+    }
+
+    func fixtureToggle(_ card: String) {
+        if let review = inlineReviews[card] { perform(.toggle, on: review) }
+    }
+
     var fixtureAccessibility: [String] {
         let cardReports = inlineCards.values.map { "viewer AX inline \($0.fixtureAccessibility)" }
-        let headerActions = viewedButtons.keys.sorted().compactMap { path -> String? in
-            guard let comment = commentButtons[path], let viewed = viewedButtons[path] else { return nil }
-            let label = comment.accessibilityLabel() ?? ""
-            let viewedLabel = viewed.accessibilityLabel() ?? ""
-            return "viewer AX file actions comment=\(label) enabled=\(comment.isEnabled) "
-                + "viewed=\(viewedLabel) value=\(viewed.accessibilityValue() ?? "") "
-                + "targets=\(NSStringFromSize(comment.frame.size))/\(NSStringFromSize(viewed.frame.size)) "
-                + "glass=\(comment.actionContainer !== comment)/\(viewed.actionContainer !== viewed)"
-        }
+        let headers = fileHeaderViews.sorted { $0.key < $1.key }.map { "viewer AX file header \($0.value.fixtureReport)" }
         let focused = container.window?.firstResponder as? NSButton
-        let control = focused.map { "viewer AX focused control=\($0.accessibilityLabel() ?? $0.title)" }
-        return cardReports + headerActions + [control].compactMap { $0 }
+        let control = focused.map { "viewer AX focused control=\($0.accessibilityLabel() ?? $0.title) id=\($0.identifier?.rawValue ?? "")" }
+        return cardReports + headers + [control].compactMap { $0 }
     }
 #endif
-}
-
-
-@MainActor
-final class ViewerHeaderCounts: NSView {
-    // The label cells contribute 2 points on each side of the gap.
-    private static let spacing: CGFloat = 2
-    private static let height: CGFloat = 16
-
-    private let additionsLabel = NSTextField(labelWithString: "")
-    private let deletionsLabel = NSTextField(labelWithString: "")
-
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        for label in [additionsLabel, deletionsLabel] {
-            label.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-            label.alignment = .right
-            label.lineBreakMode = .byTruncatingHead
-            label.setAccessibilityElement(false)
-            addSubview(label)
-        }
-    }
-
-    required init?(coder: NSCoder) { nil }
-
-    override var intrinsicContentSize: NSSize {
-        NSSize(width: fittingWidth(of: additionsLabel) + Self.spacing + fittingWidth(of: deletionsLabel),
-               height: Self.height)
-    }
-
-    private func fittingWidth(of label: NSTextField) -> CGFloat {
-        ceil(label.sizeThatFits(NSSize(width: .greatestFiniteMagnitude, height: Self.height)).width)
-    }
-
-    override func layout() {
-        super.layout()
-        let deletionsWidth = min(fittingWidth(of: deletionsLabel), bounds.width)
-        let deletionsX = bounds.maxX - deletionsWidth
-        let additionsWidth = max(0, deletionsX - Self.spacing - bounds.minX)
-        additionsLabel.frame = NSRect(x: bounds.minX, y: bounds.minY, width: additionsWidth, height: bounds.height)
-        deletionsLabel.frame = NSRect(x: deletionsX, y: bounds.minY, width: deletionsWidth, height: bounds.height)
-    }
-
-    func update(additions: Int, deletions: Int) {
-        additionsLabel.stringValue = "+\(additions)"
-        deletionsLabel.stringValue = "−\(deletions)"
-        additionsLabel.textColor = additions == 0 ? .secondaryLabelColor : .systemGreen
-        deletionsLabel.textColor = deletions == 0 ? .secondaryLabelColor : .systemRed
-        needsLayout = true
-    }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-}
-
-private final class ViewerHeaderCell: NSButtonCell {
-    var trailingInset: CGFloat = 0
-
-    override func drawInterior(withFrame cellFrame: NSRect, in controlView: NSView) {
-        var titleFrame = cellFrame.insetBy(dx: 8, dy: 0)
-        titleFrame.size.width = max(0, titleFrame.width - trailingInset)
-        super.drawInterior(withFrame: titleFrame, in: controlView)
-    }
-
-    override func drawTitle(_ title: NSAttributedString, withFrame frame: NSRect, in controlView: NSView) -> NSRect {
-        let gap: CGFloat = 4
-        let inset = NSRect(x: frame.minX + gap, y: frame.minY, width: max(0, frame.width - gap), height: frame.height)
-        return super.drawTitle(title, withFrame: inset, in: controlView)
-    }
-}
-
-final class ViewerActionButton: NSButton {
-    var forwardScroll: ((NSEvent) -> Void)?
-
-    static let actionDiameter: CGFloat = 28
-    private weak var glassContainer: NSView?
-    var actionContainer: NSView { glassContainer ?? self }
-
-    @objc func displayOptionsChanged(_ notification: Notification) { updateActionSurface() }
-
-    func layoutAction(in frame: NSRect) {
-        actionContainer.frame = frame
-        if let superview, glassContainer != nil {
-            glassContainer?.layoutSubtreeIfNeeded()
-            self.frame = superview.bounds
-        }
-    }
-
-    func updateActionSurface() {
-#if compiler(>=6.2)
-        var solid = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
-#if FRONTEND_RENDER_FIXTURE
-        solid = solid || ProcessInfo.processInfo.environment["GHO_FRONTEND_FIXTURE_SOLID"] == "1"
-#endif
-        if #available(macOS 26.0, *), !solid {
-            guard glassContainer == nil, let parent = superview else { return }
-            let window = self.window
-            let focused = window?.firstResponder === self
-            let glass = NSGlassEffectView(frame: NSRect(
-                origin: frame.origin, size: NSSize(width: Self.actionDiameter, height: Self.actionDiameter)
-            ))
-            glass.cornerRadius = Self.actionDiameter / 2
-            glass.setAccessibilityElement(false)
-            parent.addSubview(glass, positioned: .above, relativeTo: self)
-            removeFromSuperview()
-            isBordered = false
-            glassContainer = glass
-            let content = NSView(frame: glass.bounds)
-            frame = content.bounds
-            autoresizingMask = [.width, .height]
-            content.addSubview(self)
-            glass.contentView = content
-            if focused { window?.makeFirstResponder(self) }
-            return
-        }
-        if #available(macOS 26.0, *), let glass = glassContainer as? NSGlassEffectView,
-           let parent = glass.superview {
-            let window = self.window
-            let focused = window?.firstResponder === self
-            removeFromSuperview()
-            glass.contentView = nil
-            glassContainer = nil
-            autoresizingMask = []
-            frame = glass.frame
-            parent.addSubview(self, positioned: .above, relativeTo: glass)
-            glass.removeFromSuperview()
-            if focused { window?.makeFirstResponder(self) }
-        }
-#endif
-        isBordered = true
-        bezelStyle = .circular
-    }
-
-    override func scrollWheel(with event: NSEvent) { forwardScroll?(event) }
 }

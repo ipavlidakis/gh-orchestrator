@@ -1,45 +1,54 @@
-use crate::review::*;
+use crate::{document::pending_item, review::*, state::State};
 use serde_json::{Value, json};
 
-pub fn sheet(state: &crate::state::State) -> Value {
+struct Composer<'a> {
+    title: &'static str,
+    context: Option<String>,
+    submit: &'static str,
+    add: bool,
+    revision: Option<&'a super::wire::Revision>,
+}
+
+pub fn sheet(state: &State) -> Value {
     let writes = &state.writes;
     let Some(target) = &writes.composer else {
         return Value::Null;
     };
     let phase = writes.phase();
-    let (title, context, submit, add, revision) = match target {
-        Target::Reply(id) => (
-            "Reply",
-            state.write_thread(id).map(|thread| thread.path.clone()),
-            "Submit",
-            false,
-            None,
-        ),
+    let composer = |title, submit| Composer {
+        title,
+        context: None,
+        submit,
+        add: false,
+        revision: None,
+    };
+    let Composer {
+        title,
+        context,
+        submit,
+        add,
+        revision,
+    } = match target {
+        Target::Reply(id) => Composer {
+            context: state.write_thread(id).map(|thread| thread.path.clone()),
+            ..composer("Reply", "Submit")
+        },
         Target::Line {
             selection,
             revision,
-        } => (
-            "Leave comment",
-            Some(format!("{} · {}", selection.path, selection.label())),
-            "Post comment",
-            state.can_submit_review_draft() && writes.can_annotate(selection, revision),
-            Some(revision),
-        ),
-        Target::File { path, revision } => (
-            "Comment on file",
-            Some(path.clone()),
-            "Post comment",
-            false,
-            Some(revision),
-        ),
-        Target::Review => (
-            "Review pull request",
-            None,
-            "Submit review",
-            false,
-            writes.formal.revision.as_ref(),
-        ),
-        Target::Resolution(_) => ("Thread change", None, "", false, None),
+        } => Composer {
+            context: Some(format!("{} · {}", selection.path, selection.label())),
+            add: state.can_submit_review_draft() && writes.can_annotate(selection, revision),
+            revision: Some(revision),
+            ..composer("Leave comment", "Post comment")
+        },
+        Target::Review => Composer {
+            revision: writes.formal.revision.as_ref(),
+            ..composer("Finish your review", "Submit review")
+        },
+        Target::Resolution(_) => composer("Thread change", ""),
+        Target::Deletion(_) => composer("Delete comment", ""),
+        Target::Lifecycle => composer("Pull request status", ""),
     };
     let formal = *target == Target::Review;
     let stale = revision.is_some_and(|revision| state.review_revision().as_ref() != Some(revision));
@@ -47,31 +56,75 @@ pub fn sheet(state: &crate::state::State) -> Value {
         Some(if formal && writes.formal.annotations.is_empty() {
             "The pull request revision changed. Review the current changes before submitting."
         } else if formal {
-            "The pull request revision changed. Remove annotations and reselect lines on the current diff."
-        } else if matches!(target, Target::File { .. }) {
-            "The diff changed. Close this sheet and reopen the comment on the current file."
+            "The pull request revision changed. Delete the pending comments and add them again on the current diff."
         } else {
             "The diff changed. Close this sheet and select lines on the current diff."
         })
     } else { None });
-    let annotations: Vec<_> = writes.formal.annotations.iter().filter(|_| formal).map(|annotation| json!({
-        "id":annotation.id,
-        "selection":annotation.selection,
-        "context":format!("{} · {}", annotation.selection.path, annotation.selection.label()),
-        "body":annotation.body
-    })).collect();
     json!({
         "generation":writes.composer_epoch,
-        "title":title,"context":context,"body":writes.body(target),"formal":formal,
+        "title":title,"context":context,"body":writes.body(target),
+        "review":formal.then(|| review(state)),
         "revision":revision.map(|revision| format!("Base {} · Head {}",
             revision.base_ref_oid.chars().take(8).collect::<String>(), revision.head_ref_oid.chars().take(8).collect::<String>())),
-        "editor":!matches!(target, Target::Resolution(_)), "editable":phase.is_none(),
-        "events":[state.review_allowed(Event::Comment),state.review_allowed(Event::Approve),state.review_allowed(Event::RequestChanges)],
-        "event":writes.formal.event,"annotations":annotations,
+        "editor":matches!(target, Target::Reply(_) | Target::Line { .. } | Target::Review), "editable":phase.is_none(),
         "submit":submit,"canSubmit":state.can_submit_review_draft(),"add":add,
         "check":phase == Some(Phase::Uncertain),"working":matches!(phase, Some(Phase::Sending | Phase::Checking)),
         "stale":stale && formal && phase.is_none(),
         "useRevision":stale && formal && writes.formal.annotations.is_empty() && state.review_revision().is_some(),
         "message":message,
+    })
+}
+
+/// The outcome choices and pending comments of the formal review.
+fn review(state: &State) -> Value {
+    let formal = &state.writes.formal;
+    let own = state
+        .summary
+        .as_ref()
+        .is_some_and(|summary| summary.viewer_did_author == Some(true));
+    let choice = |event, title: &str, detail: &str, own_detail: &str| {
+        let enabled = state.review_allowed(event);
+        json!({
+            "event": event,
+            "title": title,
+            "detail": if enabled {
+                detail
+            } else if own && event != Event::Comment {
+                own_detail
+            } else {
+                "This pull request does not accept this review from your account."
+            },
+            "enabled": enabled,
+        })
+    };
+    json!({
+        "event": formal.event,
+        "choices": [
+            choice(
+                Event::Comment,
+                "Comment",
+                "Submit general feedback without explicit approval.",
+                "",
+            ),
+            choice(
+                Event::Approve,
+                "Approve",
+                "Submit feedback and approve merging these changes.",
+                "Pull request authors can’t approve their own pull requests.",
+            ),
+            choice(
+                Event::RequestChanges,
+                "Request changes",
+                "Submit feedback suggesting changes.",
+                "Pull request authors can’t request changes on their own pull requests.",
+            ),
+        ],
+        "pending": formal
+            .annotations
+            .iter()
+            .map(|annotation| pending_item(state, annotation))
+            .collect::<Vec<_>>(),
+        "canDiscard": state.writes.phase().is_none() && !formal.is_empty(),
     })
 }

@@ -15,7 +15,7 @@ final class ViewerMount {
     var documents: [Int32: ViewerDocument] = [:]
     var visible: Int32 = -1
     var fileFooter: ViewerFileFooter?
-    var reviewSheet: ViewerReviewSheet?
+    var reviewSheet: (any ViewerSheet)?
     var footerEpoch: UInt64 = 0
     var footerSearchRevision: UInt64 = 0
     var observers: [any NSObjectProtocol] = []
@@ -152,7 +152,7 @@ final class ViewerMount {
         footerEpoch &+= 1
     }
 
-    func applyReviewSheet(_ model: ViewerReviewSheet.Model?) {
+    func applyReviewSheet(_ model: ViewerSheetModel?) {
         if reviewSheet?.generation != model?.generation {
             reviewSheet?.close(restoreFocus: true)
             reviewSheet = nil
@@ -161,9 +161,12 @@ final class ViewerMount {
         if let reviewSheet {
             reviewSheet.apply(model)
         } else {
-            reviewSheet = ViewerReviewSheet(model: model, parent: parent) { [weak self] body in
+            let emit: ([String: Any]) -> Void = { [weak self] body in
                 self?.emit(body, section: -3, generation: model.generation)
             }
+            reviewSheet = model.review == nil
+                ? ViewerReviewSheet(model: model, parent: parent, emit: emit)
+                : ViewerFinishReviewSheet(model: model, parent: parent, emit: emit)
         }
     }
 
@@ -289,123 +292,11 @@ func ghViewerThreadTitle(_ text: UnsafePointer<CChar>, _ output: UnsafeMutablePo
     output[bytes.count] = 0
 }
 
-#if FRONTEND_RENDER_FIXTURE
-@_cdecl("gh_viewer_fixture_click")
-func ghViewerFixtureClick(_ root: UnsafeMutableRawPointer, _ x: Double, _ y: Double) {
-    MainActor.assumeIsolated {
-        let view = Unmanaged<NSView>.fromOpaque(root).takeUnretainedValue()
-        guard let window = view.window, window.isKeyWindow,
-              x >= 0, y >= 0, x < view.bounds.width, y < view.bounds.height else { return }
-        let location = view.convert(NSPoint(x: x, y: view.isFlipped ? y : view.bounds.height - y), to: nil)
-        for type in [NSEvent.EventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
-            if let event = NSEvent.mouseEvent(
-                with: type, location: location, modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                context: nil, eventNumber: 0, clickCount: 1, pressure: 1
-            ) {
-                NSApp.postEvent(event, atStart: false)
-            }
-        }
-    }
-}
-
-@_cdecl("gh_viewer_fixture_scroll_end")
-func ghViewerFixtureScrollEnd(_ id: UInt64) {
-    MainActor.assumeIsolated {
-        guard let mount = ViewerMount.mounts[id], mount.visible == 1,
-              let web = mount.documents[1]?.web else { return }
-        web.evaluateJavaScript("(() => { const viewport = document.getElementById('diffs'); viewport.scrollTop = viewport.scrollHeight; })()")
-    }
-}
-
-@_cdecl("gh_viewer_fixture_arm_footer_menu")
-func ghViewerFixtureArmFooterMenu(_ id: UInt64) {
-    MainActor.assumeIsolated { ViewerMount.mounts[id]?.fileFooter?.closeFixtureMenu = true }
-}
-
-@_cdecl("gh_viewer_fixture_footer")
-func ghViewerFixtureFooter(_ id: UInt64, _ isQuery: Bool, _ value: UnsafePointer<CChar>?) {
-    MainActor.assumeIsolated {
-        guard let footer = ViewerMount.mounts[id]?.fileFooter, !footer.isHidden else { return }
-        let text = value.map { String(cString: $0) }
-        if isQuery {
-            if let text { footer.fixtureType(text) } else { footer.fixtureClear() }
-        } else {
-            footer.fixtureExtension(text)
-        }
-    }
-}
-
-@_cdecl("gh_viewer_fixture_report")
-func ghViewerFixtureReport(_ root: UnsafeMutableRawPointer) {
-    MainActor.assumeIsolated {
-        let view = Unmanaged<NSView>.fromOpaque(root).takeUnretainedValue()
-        guard let window = view.window else { return }
-        let title = window.title
-        let content = view.bounds
-        let scale = window.backingScaleFactor
-        let responder = window.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
-        let report = "viewer native title=\(title) number=\(window.windowNumber) content=\(Int(content.width))x\(Int(content.height)) scale=\(scale) responder=\(responder)\n"
-        try? FileHandle.standardError.write(contentsOf: Data(report.utf8))
-        if let mount = ViewerMount.mounts.values.first(where: { $0.root === view }) {
-            let leadingGlass = mount.toolbarGlass[0].map { NSStringFromRect($0.frame) } ?? "none"
-            let trailingGlass = mount.toolbarGlass[1].map { NSStringFromRect($0.frame) } ?? "none"
-            let appearance = window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua])?.rawValue ?? "unknown"
-            let lights = window.standardWindowButton(.closeButton).map { NSStringFromRect($0.frame) } ?? "none"
-            let glass = "viewer toolbar glass leading=\(leadingGlass) trailing=\(trailingGlass) appearance=\(appearance) close=\(lights) key=\(window.isKeyWindow) active=\(NSApp.isActive)\n"
-            try? FileHandle.standardError.write(contentsOf: Data(glass.utf8))
-            if let sheet = mount.reviewSheet {
-                try? FileHandle.standardError.write(contentsOf: Data((sheet.fixtureReport + "\n").utf8))
-            }
-            if let footer = mount.fileFooter, !footer.isHidden {
-                try? FileHandle.standardError.write(contentsOf: Data((footer.fixtureReport + "\n").utf8))
-            }
-            guard let document = mount.documents[mount.visible], let web = document.web else { return }
-            for line in document.fixtureAccessibility {
-                try? FileHandle.standardError.write(contentsOf: Data((line + "\n").utf8))
-            }
-            let role = web.accessibilityRole()?.rawValue ?? "none"
-            let children = web.accessibilityChildren()?.count ?? 0
-            let accessibility = "viewer AX WebKit role=\(role) children=\(children)\n"
-            try? FileHandle.standardError.write(contentsOf: Data(accessibility.utf8))
-            web.evaluateJavaScript("document.activeElement?.tagName + ':' + (document.activeElement?.id || document.activeElement?.getAttribute('aria-label') || '').slice(0, 60)") { answer, _ in
-                let focus = "viewer DOM focus=\(answer as? String ?? "none")\n"
-                try? FileHandle.standardError.write(contentsOf: Data(focus.utf8))
-            }
-        }
-    }
-}
-
-@_cdecl("gh_viewer_fixture_space")
-func ghViewerFixtureSpace(_ root: UnsafeMutableRawPointer) {
-    MainActor.assumeIsolated {
-        let view = Unmanaged<NSView>.fromOpaque(root).takeUnretainedValue()
-        guard let window = view.window, window.isKeyWindow else { return }
-        for type in [NSEvent.EventType.keyDown, .keyUp] {
-            if let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
-                                           timestamp: ProcessInfo.processInfo.systemUptime,
-                                           windowNumber: window.windowNumber, context: nil,
-                                           characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49) {
-                NSApp.postEvent(event, atStart: false)
-            }
-        }
-    }
-}
-
-@_cdecl("gh_viewer_fixture_close")
-func ghViewerFixtureClose(_ root: UnsafeMutableRawPointer) {
-    MainActor.assumeIsolated {
-        let view = Unmanaged<NSView>.fromOpaque(root).takeUnretainedValue()
-        DispatchQueue.main.async { [weak window = view.window] in window?.performClose(nil) }
-    }
-}
-#endif
-
 @_cdecl("gh_viewer_review_sheet")
 func ghViewerReviewSheet(_ id: UInt64, _ payload: UnsafePointer<CChar>) {
     MainActor.assumeIsolated {
         let data = Data(String(cString: payload).utf8)
-        let model = try? JSONDecoder().decode(ViewerReviewSheet.Model?.self, from: data)
+        let model = try? JSONDecoder().decode(ViewerSheetModel?.self, from: data)
         ViewerMount.mounts[id]?.applyReviewSheet(model ?? nil)
     }
 }

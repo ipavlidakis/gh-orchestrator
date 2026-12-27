@@ -27,6 +27,8 @@
 - 2026-12-26: The viewer keeps the native toolbar capsule. Its symbols and complete interaction outlines share one AppKit content layer, driven by the existing GPUI controls.
 - 2026-12-26: File headers use compact circular actions with the toolbar symbol styling. The header toggles disclosure, Viewed uses the confirmed GitHub state, and Comment opens a standalone file review comment composer.
 - 2026-12-26: Keep the native search field's bezel and editing geometry in the Files footer. Checks shares the viewer's sidebar toggle and moves the existing check summary into a trailing sidebar while it is visible.
+- 2026-12-27: The owner asked for GitHub's look for the Viewed control, inline comments and the review panel, for draft and ready actions, comment deletion and sticky file headers in the pull request window, and for a gap below an expanded repository header in the dashboard. The owner also asked to remove the Comment button from the file header. It was the only way to post a file-level comment, so the window no longer offers that. The runtime operation stays.
+- 2026-12-27: Pending review comments stay local drafts that one `submitReview` sends. The window does not read or change a review that is already pending on GitHub.
 
 ## The problem today
 
@@ -517,6 +519,15 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - decision: GitHub reports the OAuth app restriction only in the error message, so the helper matches one narrow phrase and falls back to the general denial. The text stays inside the helper. The viewer names the organization from the pull request address. Unknown reasons across XPC become the general denial. The request ID is recorded only for a rejected mutation, as 1 to 64 hexadecimal or colon characters.
 - verification: The signed arm64 loopback marked a file Viewed against each denial and showed the four messages. The OAuth action opened the configured client's URL by click, and by Tab and Space. The banner was checked at 1180 x 820 and 860 x 600 in light and dark. The saved report held each reason, code and request ID, without organization, repository, path or message text. GitHub core (318), bridge (34), default workspace (98 passed, one ignored) and Swift viewer wire tests (8) passed, as did strict Clippy, formatting, the architecture check and the signed arm64 Debug production build. The all-feature run repeated the existing failure in `files_stamp_changes_when_a_delayed_summary_enables_line_comments`. Evidence is in AgentArtifacts run `claude-369401a1f34097be`.
 - follow-up: A live restricted organization, SAML, IP allow list and VoiceOver are unverified. Keep #346 open.
+
+### GitHub review controls in the pull request window
+
+- owner: `ipavlidakis`
+- status: `done`
+- scope: Viewed checkbox, draft and ready actions, comment deletion, GitHub-style inline comments and review panel, sticky file headers, no file Comment button, and the gap below an expanded repository header.
+- decision: Deletion uses `viewerDidAuthor` and `viewerCanDelete` from GitHub, never the login. Both new writes use the existing single-write flow, so an uncertain result gets a read-only check and is never sent again. Avatars load from GitHub's image hosts in a separate session without cookies or credentials.
+- verification: On macOS 27.2 arm64 with synthetic data, 113 workspace tests, the GitHub core and bridge tests, both Swift packages, strict Clippy with and without the rendering fixture, formatting and the architecture check passed, as did the universal Release build. The signed Files, Conversation, fresh-read, lifecycle, metadata, comment-review and integrated lanes passed. The signed viewer-writes lane fails the same way on `f6289e3`. With the same Apple Development signing, the Swift reference app tests had 14 failures on this branch and 17 on `f6289e3`, and all 14 also fail there. The rendering fixture covered each control in light and dark: one write for two presses, the restored state after a denial, comment deletion with success and failure, both draft changes, and pending comments kept after Escape and submitted once. Evidence is in AgentArtifacts run `claude-6c88066270410d39`.
+- follow-up: Owner approval of the screenshots. The controls have not run against GitHub, and VoiceOver and Intel execution are unverified. The app no longer posts file-level comments. A review that is already pending on GitHub is not modelled.
 
 ### Repository search on large accounts and adding by name
 

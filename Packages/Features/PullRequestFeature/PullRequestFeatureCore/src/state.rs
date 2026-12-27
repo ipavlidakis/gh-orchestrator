@@ -1,3 +1,4 @@
+mod changes;
 mod links;
 mod patch;
 mod reads;
@@ -195,6 +196,8 @@ enum ChecksRecovery {
 
 pub struct State {
     pub link: Link,
+    /// The signed-in login, shown on unsent comments. Permissions never use it.
+    pub viewer: Option<String>,
     pub writes: super::review::Writes,
     pub section: Section,
     pub summary: Option<Summary>,
@@ -245,6 +248,7 @@ impl State {
         let pending = link.anchor.clone();
         let mut state = Self {
             link,
+            viewer: None,
             writes: super::review::Writes::default(),
             section,
             pending,
