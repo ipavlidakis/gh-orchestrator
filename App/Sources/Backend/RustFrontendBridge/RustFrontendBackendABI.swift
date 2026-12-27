@@ -105,9 +105,6 @@ private func publish(
     let bytes: Data
     do {
         switch event {
-        case .prompt(let prompt):
-            kind = 1
-            bytes = try BackendXPCCodec.encode(prompt)
         case .success(let result):
             kind = 2
             bytes = try BackendXPCCodec.encode(
@@ -118,7 +115,6 @@ private func publish(
             bytes = try BackendXPCCodec.encode(failure)
         }
     } catch {
-        if case .prompt = event { return }
         let failure = RustFrontendBackendFailure.backend(command.map { .uncertain(command: $0) } ?? .responseTooLarge)
         let fallback = (try? BackendXPCCodec.encode(failure)) ?? Data(#"{"transport":{}}"#.utf8)
         fallback.withUnsafeBytes { callback(context, id, 3, $0.bindMemory(to: UInt8.self).baseAddress, $0.count) }

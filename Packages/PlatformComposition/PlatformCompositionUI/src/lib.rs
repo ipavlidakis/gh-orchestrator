@@ -1,7 +1,6 @@
 #![cfg(target_os = "macos")]
 #![forbid(unsafe_code)]
 
-mod account;
 mod backend;
 mod clock;
 #[cfg(feature = "render-fixture")]
@@ -36,8 +35,7 @@ struct CompositionState {
     frontend: Frontend,
     backend: backend::Backend,
     account: Option<String>,
-    oauth_client_id: Option<String>,
-    access: account_feature_core::AccountAccess,
+    cli_failure: Option<account_feature_core::GitHubCliFailure>,
     diagnostics: Vec<wire::Diagnostic>,
     app_timeline: gh_backend::support::AppTimeline,
     settings_path: PathBuf,
@@ -60,13 +58,7 @@ pub struct Adapters {
     pub storage: Arc<dyn gh_platform::Storage>,
 }
 
-pub fn start(
-    cx: &mut App,
-    adapters: Adapters,
-    oauth_client_id: Option<String>,
-    path: PathBuf,
-    _synthetic: bool,
-) {
+pub fn start(cx: &mut App, adapters: Adapters, path: PathBuf, _synthetic: bool) {
     gh_design_system::set_icon_source(&platform::Symbols);
     let (document, settings_read_error) = storage::load(adapters.storage.as_ref(), &path);
     let composition = &Rc::new_cyclic(|weak| {
@@ -74,11 +66,7 @@ pub fn start(
             frontend: Frontend::new(document),
             backend: backend::Backend::new(weak.clone(), adapters.backend),
             account: None,
-            access: account_feature_core::AccountAccess {
-                oauth_configured: oauth_client_id.is_some(),
-                ..Default::default()
-            },
-            oauth_client_id,
+            cli_failure: None,
             diagnostics: Vec::new(),
             app_timeline: gh_backend::support::AppTimeline::default(),
             settings_path: path,

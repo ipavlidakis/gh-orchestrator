@@ -5,7 +5,6 @@ import XCTest
 @testable import GHOrchestrator
 import GHOrchestratorCore
 import struct GHOrchestratorCore.GitHubSession
-import struct GHOrchestratorCore.OAuthAppConfiguration
 import GitHubCore
 
 @MainActor
@@ -141,7 +140,7 @@ final class GitHubAuthControllerTests: XCTestCase {
     }
 
     func testBackendPreservesTypedDenialAndServerExpiration() async throws {
-        let denial = GitHubCoreModels.GitHubDeviceAuthorizationError.accessDenied(description: nil, documentationURL: nil)
+        let denial = GitHubDeviceAuthorizationError.accessDenied(description: nil, documentationURL: nil)
         for (errorCode, expected) in [("access_denied", denial), ("expired_token", .expiredToken)] {
             let transport = AppGitHubFixtureTransport([
                 .init(Self.deviceAuthorization),
@@ -157,7 +156,7 @@ final class GitHubAuthControllerTests: XCTestCase {
             guard case .failed(let error) = backend.authentication else {
                 return XCTFail("Expected a typed device authorization error.")
             }
-            XCTAssertEqual(error as? GitHubCoreModels.GitHubDeviceAuthorizationError, expected)
+            XCTAssertEqual(error as? GitHubDeviceAuthorizationError, expected)
             XCTAssertNil(try store.loadSession())
         }
     }
@@ -179,7 +178,7 @@ final class GitHubAuthControllerTests: XCTestCase {
         backend.startSignIn { _ in }
         await waitUntil("local expiry") {
             if case .failed(let error) = backend.authentication {
-                return error as? GitHubCoreModels.GitHubDeviceAuthorizationError == .expiredToken
+                return error as? GitHubDeviceAuthorizationError == .expiredToken
             }
             return false
         }
@@ -291,7 +290,7 @@ final class GitHubAuthControllerTests: XCTestCase {
         recorder: (any GitHubCoreModels.GitHubRequestMetricsRecording)? = nil
     ) -> SwiftGitHubBackend {
         SwiftGitHubBackend(
-            configuration: OAuthAppConfiguration.resolve(clientID: clientID),
+            configuration: .legacyReference(clientID: clientID),
             credentialStore: store,
             transport: transport,
             apiBaseURL: URL(string: "https://api.example.test")!,

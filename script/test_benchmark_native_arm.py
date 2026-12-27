@@ -21,7 +21,7 @@ class BenchmarkNativeArmTests(unittest.TestCase):
             spec.write_bytes(plistlib.dumps({"GHOrchestratorTests": {"TestHostPath": f"__TESTROOT__/{host}"}}))
             info = root / host / "Contents/Info.plist"
             info.parent.mkdir(parents=True)
-            info.write_bytes(plistlib.dumps({"GitHubOAuthClientID": ""}))
+            info.write_bytes(plistlib.dumps({}))
 
             mock = root / "xcodebuild"
             mock.write_text('''#!/usr/bin/env python3

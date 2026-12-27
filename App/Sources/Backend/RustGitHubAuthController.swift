@@ -7,8 +7,6 @@ import Observation
 @Observable
 final class RustGitHubAuthController: GitHubAuthControlling {
     private let host: RustFrontendBackendHost
-    private let configured: Bool
-    private let urlOpener: any ExternalURLOpening
     private let onSessionChanged: @MainActor () -> Void
     @ObservationIgnored private var work: Task<Void, Never>?
     private(set) var state: GitHubAuthenticationState
@@ -18,36 +16,23 @@ final class RustGitHubAuthController: GitHubAuthControlling {
     }
 
     init(
-        host: RustFrontendBackendHost, configured: Bool,
-        urlOpener: any ExternalURLOpening = WorkspaceExternalURLOpener(),
-        onSessionChanged: @escaping @MainActor () -> Void
+        host: RustFrontendBackendHost, onSessionChanged: @escaping @MainActor () -> Void
     ) {
         self.host = host
-        self.configured = configured
-        self.urlOpener = urlOpener
         self.onSessionChanged = onSessionChanged
-        state = configured ? .signedOut : .notConfigured
-        if configured {
-            run { try await host.connection.requestContext().username }
-        }
+        state = .signedOut
+        startSignIn()
     }
 
     deinit { work?.cancel() }
 
     func startSignIn() {
-        guard configured else { return }
         state = .authorizing(userCode: nil, verificationURI: nil)
-        run { [weak self, host] in
-            try await host.authorizeSession { code, url in
-                guard !Task.isCancelled, let self else { return }
-                self.state = .authorizing(userCode: code, verificationURI: url)
-                _ = self.urlOpener.open(url)
-            }
-        }
+        run { [host] in try await host.connectGitHubCLI() }
     }
 
     func signOut() {
-        state = configured ? .signedOut : .notConfigured
+        state = .signedOut
         run { [host] in
             try await host.connection.signOut()
             return nil
@@ -69,8 +54,7 @@ final class RustGitHubAuthController: GitHubAuthControlling {
                 let username = try await operation()
                 guard !Task.isCancelled, let self else { return }
                 self.onSessionChanged()
-                self.state = username.map(GitHubAuthenticationState.authenticated)
-                    ?? (self.configured ? .signedOut : .notConfigured)
+                self.state = username.map(GitHubAuthenticationState.authenticated) ?? .signedOut
             } catch {
                 guard !Task.isCancelled, let self else { return }
                 switch RustFrontendBackendFailure(error) {

@@ -14,8 +14,8 @@ actor BackendXPCServiceConnection {
     private var closed = false
     private var transfers = BackendXPCReadTransfers()
 #if RUST_BACKEND_BRIDGE
-    private var oauthTransport: RustOAuthTransport?
-    private var oauthRoute: XPCServiceSession.OAuthRoute?
+    private var accountChecker: GitHubAccountChecker?
+    private var accountCheckRoute: XPCServiceSession.AccountCheckRoute?
 #endif
 
     init(
@@ -63,38 +63,38 @@ actor BackendXPCServiceConnection {
            chosen == 2, let session, await state.prepareRustRuntime() {
             enabled = requested
             session.authorizeHandshake(transport: .rustGitHub)
-        } else if requested == [.rustGitHubOAuth], chosen == 2, let session,
-                  await state.prepareRustOAuth(id, session: session) {
-            oauthRoute = .gitHub
-            oauthTransport = RustOAuthTransport(session: session, route: .gitHub)
-            enabled = [.rustGitHubOAuth]
-            session.authorizeHandshake(transport: .rustGitHub, rustOAuth: .gitHub)
+        } else if requested == [.accountCheck], chosen == 2, let session,
+                  await state.prepareAccountCheck(id, session: session) {
+            accountCheckRoute = .gitHub
+            accountChecker = GitHubAccountChecker(session: session, route: .gitHub)
+            enabled = [.accountCheck]
+            session.authorizeHandshake(transport: .rustGitHub, accountCheck: .gitHub)
         }
 #endif
         guard !closed else { return nil }
 #else
         let fixtures = requested.intersection(BackendXPCCapability.rustFixtures)
-        let production = requested.intersection([.rustGitHub, .rustGitHubOAuth])
+        let production = requested.intersection([.rustGitHub, .accountCheck])
         let ordinary = requested.intersection(capabilities).intersection(BackendXPCCapability.ordinary)
         var enabled = fixtures.isEmpty && production.isEmpty ? ordinary : []
 #if RUST_BACKEND_BRIDGE
 #if RUST_BACKEND_RUNTIME
         if fixtures.isEmpty, chosen == 2, let session {
-            if production == [.rustGitHubOAuth], await state.prepareRustOAuthFixture(id, session: session, production: true) {
-                oauthRoute = .gitHub
-                oauthTransport = RustOAuthTransport(session: session, route: .gitHub)
-                enabled = [.rustGitHubOAuth]
+            if production == [.accountCheck], await state.prepareAccountCheckFixture(id, session: session, production: true) {
+                accountCheckRoute = .gitHub
+                accountChecker = GitHubAccountChecker(session: session, route: .gitHub)
+                enabled = [.accountCheck]
             } else if production == [.rustGitHub], await state.prepareRustFixture(.rustGitHub) {
                 enabled = ordinary.union([.rustGitHub])
             }
         }
 #endif
 #if !RUST_BACKEND_RELEASE
-        if production.isEmpty, fixtures == [.rustOAuthFixture], let session, await state.prepareRustOAuthFixture(id, session: session) {
-            oauthRoute = .loopback
-            oauthTransport = RustOAuthTransport(session: session)
-            enabled = [.rustOAuthFixture]
-        } else if production.isEmpty, fixtures.count == 1, let fixture = fixtures.first, fixture != .rustOAuthFixture,
+        if production.isEmpty, fixtures == [.accountCheckFixture], let session, await state.prepareAccountCheckFixture(id, session: session) {
+            accountCheckRoute = .loopback
+            accountChecker = GitHubAccountChecker(session: session, route: .loopback)
+            enabled = [.accountCheckFixture]
+        } else if production.isEmpty, fixtures.count == 1, let fixture = fixtures.first, fixture != .accountCheckFixture,
                   fixture != .rustIntegratedFixture || chosen == 2,
                   session != nil, await state.prepareRustFixture(fixture) {
             enabled = requested.intersection([fixture, .scopedState])
@@ -134,11 +134,11 @@ actor BackendXPCServiceConnection {
 #endif
         guard !closed else { return nil }
         if (fixtures.isEmpty && production.isEmpty) || !enabled.isEmpty {
-            let loopback = !enabled.isDisjoint(with: BackendXPCCapability.rustFixtures.subtracting([.rustOAuthFixture]))
+            let loopback = !enabled.isDisjoint(with: BackendXPCCapability.rustFixtures.subtracting([.accountCheckFixture]))
             let transport: XPCSessionMaterial.Transport = enabled.contains(.rustGitHub) ? .rustGitHub : (loopback ? .rustLoopback : .swift)
-            let oauth: XPCServiceSession.OAuthRoute? = if enabled.contains(.rustGitHubOAuth) { .gitHub }
-                else if enabled.contains(.rustOAuthFixture) { .loopback } else { nil }
-            session?.authorizeHandshake(transport: transport, rustOAuth: oauth)
+            let route: XPCServiceSession.AccountCheckRoute? = if enabled.contains(.accountCheck) { .gitHub }
+                else if enabled.contains(.accountCheckFixture) { .loopback } else { nil }
+            session?.authorizeHandshake(transport: transport, accountCheck: route)
         }
 #endif
         negotiated = (chosen, enabled, seal)
@@ -183,8 +183,8 @@ actor BackendXPCServiceConnection {
             id: request.id, version: negotiated.version, incarnation: state.incarnation, result: outcome
         )
 #if RUST_BACKEND_BRIDGE
-        if let oauthRoute, let session {
-            return try? session.withCurrentRustOAuth(oauthRoute) {
+        if let accountCheckRoute, let session {
+            return try? session.withCurrentAccountCheck(accountCheckRoute) {
                 encode(response, seal: negotiated.seal, request: request, capabilities: negotiated.capabilities)
             }
         }
@@ -194,8 +194,8 @@ actor BackendXPCServiceConnection {
 
     private func dispatch(_ request: BackendXPCRequest, capabilities: Set<BackendXPCCapability>) async -> BackendXPCResult {
 #if RUST_BACKEND_BRIDGE
-        if let oauthTransport {
-            return await oauthTransport.dispatch(request)
+        if let accountChecker {
+            return await accountChecker.dispatch(request)
         }
 #endif
 #if !RUST_ONLY_BACKEND || RUST_BACKEND_BRIDGE
@@ -211,7 +211,7 @@ actor BackendXPCServiceConnection {
 #endif
 #else
 #if RUST_BACKEND_BRIDGE
-        if capabilities.contains(.rustGitHub) || !capabilities.isDisjoint(with: BackendXPCCapability.rustFixtures.subtracting([.rustOAuthFixture])) {
+        if capabilities.contains(.rustGitHub) || !capabilities.isDisjoint(with: BackendXPCCapability.rustFixtures.subtracting([.accountCheckFixture])) {
             outcome = await state.dispatchRustFixture(request, connection: id, capabilities: capabilities)
         } else {
             outcome = await state.dispatch(request, connection: id)
@@ -304,8 +304,8 @@ actor BackendXPCServiceConnection {
         negotiated = nil
         transfers = BackendXPCReadTransfers()
 #if RUST_BACKEND_BRIDGE
-        await oauthTransport?.close()
-        oauthTransport = nil
+        await accountChecker?.close()
+        accountChecker = nil
 #endif
         await state.detach(id)
         await didClose()

@@ -8,14 +8,6 @@ if [[ $# -ne 2 || ! -f "$1" || ! -d "$2" ]]; then
 fi
 
 : "${AGENT_RESULTS_DIR:?Source the project artifact environment first}"
-host_path="$(plutil -extract GHOrchestratorTests.TestHostPath raw "$1")"
-host="${host_path/#__TESTROOT__/$(cd "$(dirname "$1")" && pwd)}"
-client_id="$(/usr/libexec/PlistBuddy -c 'Print :GitHubOAuthClientID' "$host/Contents/Info.plist")"
-if [[ -n "$client_id" ]]; then
-    printf 'Use an unconfigured hosted fixture build.\n' >&2
-    exit 2
-fi
-
 umask 077
 arm_dir="$(mktemp -d "$AGENT_RESULTS_DIR/backend-native.XXXXXXXX")"
 printf 'Hosted fixture evidence: %s\n' "$arm_dir" >&2

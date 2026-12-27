@@ -327,7 +327,7 @@ impl Viewer {
         )
     }
 
-    pub(super) fn status(&self, p: Palette, cx: &App) -> Div {
+    pub(super) fn status(&self, p: Palette) -> Div {
         let resources = match self.state.section {
             Section::Conversation => {
                 &[Resource::Summary, Resource::Activity, Resource::Threads][..]
@@ -349,18 +349,6 @@ impl Viewer {
             )
             .max_w_full();
             statuses.push(message);
-            if error.needs_approval && commands(cx).oauth_access_url.is_some() {
-                statuses.push(div().child(gh_design_system::control(
-                    "viewer-request-oauth-access",
-                    "Request access on GitHub…",
-                    p,
-                    |cx| {
-                        if let Some(url) = &commands(cx).oauth_access_url {
-                            open_browser(url, cx);
-                        }
-                    },
-                )));
-            }
         }
         for resource in resources {
             if let Some(error) = self.state.errors.get(resource) {

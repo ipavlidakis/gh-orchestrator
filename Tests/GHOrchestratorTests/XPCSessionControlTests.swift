@@ -39,16 +39,16 @@ struct XPCSessionControlTests {
     }
 
 #if RUST_BACKEND_BRIDGE_TESTS
-    @Test func rustOAuthPreAuthRouteCannotChangeAfterHandshake() throws {
+    @Test func accountCheckRouteCannotChangeAfterHandshake() throws {
         let session = XPCServiceSession()
-        session.authorizeHandshake(rustOAuth: .gitHub)
+        session.authorizeHandshake(accountCheck: .gitHub)
         #expect(session.prepare() == nil)
-        try session.checkRustOAuth(.gitHub)
-        #expect(throws: CancellationError.self) { try session.checkRustOAuth(.loopback) }
-        session.authorizeHandshake(rustOAuth: .loopback)
-        #expect(throws: CancellationError.self) { try session.checkRustOAuth(.loopback) }
+        try session.requireAccountCheck(.gitHub)
+        #expect(throws: CancellationError.self) { try session.requireAccountCheck(.loopback) }
+        session.authorizeHandshake(accountCheck: .loopback)
+        #expect(throws: CancellationError.self) { try session.requireAccountCheck(.loopback) }
         session.invalidate()
-        #expect(throws: CancellationError.self) { try session.checkRustOAuth(.gitHub) }
+        #expect(throws: CancellationError.self) { try session.requireAccountCheck(.gitHub) }
     }
 
     @Test func rustGitHubRoutesConstrainAuthorityMethodsAndCredentials() throws {
@@ -400,253 +400,19 @@ struct XPCSessionControlTests {
         #expect(try store.loadSession()?.username == candidate.username)
     }
 
-    @Test func ordinaryStoreCannotAdmitProvisionalCommit() async throws {
+    @Test func lostPeerCannotReplaceTheCurrentSession() async throws {
         let saved = legacyFixture()
         let store = AppGitHubFixtureCredentialStore(session: saved)
         let broker = XPCSessionBroker(credentials: AppGitHubCredentials(store: store))
+        let generation = await broker.accountGeneration
+        let candidate = GitHubCoreModels.GitHubSession(accessToken: UUID().uuidString, tokenType: "Bearer", username: "candidate")
         let authorization = try await broker.beginAuthorization()
-        await #expect(throws: XPCSessionControlError.unavailable) {
-            try await broker.commitProvisionalAuthorization(provisionalFixture(), using: authorization, isCurrent: { true })
+        await #expect(throws: CancellationError.self) {
+            try await broker.commitAuthorization(candidate, using: authorization, isCurrent: { false })
         }
         let preserved = try store.loadSession() == saved
         #expect(preserved)
-        try await expectInstalled(saved.accessToken, by: broker)
-    }
-
-    @Test func provisionalPeerLostBeforeStageLeavesPriorSessionEligible() async throws {
-        let saved = legacyFixture()
-        let image = try SyntheticOAuthCredentialImage(session: saved)
-        let storage = SyntheticOAuthCredentialStorage(image: image)
-        let broker = provisionalBroker(storage)
-        let authorization = try await broker.beginAuthorization()
-        let peer = ProvisionalPeer()
-        peer.invalidate()
-
-        await #expect(throws: CancellationError.self) {
-            try await broker.commitProvisionalAuthorization(provisionalFixture(), using: authorization, isCurrent: { peer.isCurrent() })
-        }
-        #expect(storage.readCount == 0)
-        #expect(storage.durableReplacementCount == 0)
-        try await expectInstalled(saved.accessToken, by: broker)
-    }
-
-    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
-    func legacyReaderIgnoresStageIfPeerIsLostBeforePromotion(hasPriorSession: Bool) async throws {
-        let saved = hasPriorSession ? legacyFixture() : nil
-        let image = try SyntheticOAuthCredentialImage(session: saved)
-        let storage = SyntheticOAuthCredentialStorage(image: image, hold: .afterStage)
-        let broker = provisionalBroker(storage)
-        let before = try image.legacySession() == saved
-        #expect(before)
-        let authorization = try await broker.beginAuthorization()
-        let candidate = provisionalFixture()
-        let peer = ProvisionalPeer()
-        let commit = Task {
-            try await broker.commitProvisionalAuthorization(candidate, using: authorization, isCurrent: { peer.isCurrent() })
-        }
-        defer { storage.release() }
-        try await storage.waitForHold()
-        let staged = try image.read().stage?.session.accessToken == candidate.accessToken
-        let during = try image.legacySession() == saved
-        #expect(staged)
-        #expect(during)
-        peer.invalidate()
-        storage.release()
-
-        await #expect(throws: CancellationError.self) { try await commit.value }
-        #expect(try image.read().stage == nil)
-        let after = try image.legacySession() == saved
-        #expect(after)
-        try await expectInstalled(saved?.accessToken, by: provisionalBroker(SyntheticOAuthCredentialStorage(image: image)))
-    }
-
-    @Test(arguments: [false, true])
-    func restartDiscardsAnInterruptedStageEvenAfterARecoveryFailure(hasPriorSession: Bool) async throws {
-        let saved = hasPriorSession ? legacyFixture() : nil
-        let image = try SyntheticOAuthCredentialImage(session: saved)
-        let interrupted = provisionalBroker(SyntheticOAuthCredentialStorage(image: image, failure: .interruptedStage))
-        let authorization = try await interrupted.beginAuthorization()
-        await #expect(throws: XPCSessionControlError.persistenceRecoveryFailed) {
-            try await interrupted.commitProvisionalAuthorization(provisionalFixture(), using: authorization, isCurrent: { true })
-        }
-        let pending = try image.legacySession() == saved
-        #expect(pending)
-        #expect(try image.read().stage?.id == authorization)
-
-        let failedRestart = provisionalBroker(SyntheticOAuthCredentialStorage(image: image, failure: .rejectedRecovery))
-        await #expect(throws: XPCSessionControlError.persistenceRecoveryFailed) { try await failedRestart.beginConnection() }
-        await #expect(throws: XPCSessionControlError.unavailable) { try await failedRestart.beginConnection() }
-        #expect(try image.read().stage?.id == authorization)
-
-        let cleanRestart = provisionalBroker(SyntheticOAuthCredentialStorage(image: image))
-        try await expectInstalled(saved?.accessToken, by: cleanRestart)
-        #expect(try image.read().stage == nil)
-        let recovered = try image.legacySession() == saved
-        #expect(recovered)
-    }
-
-    @Test(.timeLimit(.minutes(1)))
-    func reconstructedBrokerFencesAPromotionHeldBeforeTheDurableSwap() async throws {
-        let saved = legacyFixture()
-        let image = try SyntheticOAuthCredentialImage(session: saved)
-        let storage = SyntheticOAuthCredentialStorage(image: image, hold: .beforePromotion)
-        let broker = provisionalBroker(storage)
-        let authorization = try await broker.beginAuthorization()
-        let commit = Task {
-            try await broker.commitProvisionalAuthorization(provisionalFixture(), using: authorization, isCurrent: { true })
-        }
-        defer { storage.release() }
-        try await storage.waitForHold()
-
-        let restarted = provisionalBroker(SyntheticOAuthCredentialStorage(image: image))
-        try await expectInstalled(saved.accessToken, by: restarted)
-        storage.release()
-        await #expect(throws: SyntheticOAuthCredentialStorage.StorageError.staleImage) { try await commit.value }
-        let preserved = try image.legacySession() == saved
-        #expect(preserved)
-        #expect(try image.read().committedAuthorization == nil)
-    }
-
-    @Test(arguments: [false, true])
-    func failedPromotionPreservesPriorSessionAndCleanSignOutCanRecover(rejectRecovery: Bool) async throws {
-        let saved = legacyFixture()
-        let image = try SyntheticOAuthCredentialImage(session: saved)
-        let storage = SyntheticOAuthCredentialStorage(
-            image: image, failure: rejectRecovery ? .rejectedPromotionAndRecovery : .rejectedPromotion
-        )
-        let broker = provisionalBroker(storage)
-        let oldService = XPCServiceSession()
-        let oldAttempt = try await broker.beginConnection()
-        let oldReceipt = try #require(await broker.provision(on: channel(for: oldService), for: oldAttempt))
-        let authorization = try await broker.beginAuthorization()
-        if rejectRecovery {
-            await #expect(throws: XPCSessionControlError.persistenceRecoveryFailed) {
-                try await broker.commitProvisionalAuthorization(provisionalFixture(), using: authorization, isCurrent: { true })
-            }
-            let reads = storage.readCount
-            await #expect(throws: XPCSessionControlError.unavailable) { try await broker.beginConnection() }
-            #expect(storage.readCount == reads)
-            #expect(try image.read().stage?.id == authorization)
-        } else {
-            await #expect(throws: SyntheticOAuthCredentialStorage.StorageError.promotionRejected) {
-                try await broker.commitProvisionalAuthorization(provisionalFixture(), using: authorization, isCurrent: { true })
-            }
-            #expect(try image.read().stage == nil)
-        }
-        await #expect(throws: CancellationError.self) { try await broker.checkCurrent(oldReceipt) }
-        #expect(throws: CancellationError.self) { try oldService.checkCurrent(generation: oldReceipt.accountGeneration) }
-        let preserved = try image.legacySession() == saved
-        #expect(preserved)
-
-        let restarted = provisionalBroker(SyntheticOAuthCredentialStorage(image: image))
-        let generation = await restarted.accountGeneration
-        try await restarted.signOut()
-        #expect(await restarted.accountGeneration != generation)
-        #expect(try image.legacySession() == nil)
-        #expect(try image.read().stage == nil)
-        try await expectInstalled(nil, by: restarted)
-    }
-
-    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
-    func durablePromotionSurvivesPeerLossAndLostAcknowledgement(hasPriorSession: Bool) async throws {
-        let saved = hasPriorSession ? legacyFixture() : nil
-        let image = try SyntheticOAuthCredentialImage(session: saved)
-        let storage = SyntheticOAuthCredentialStorage(image: image, failure: .lostPromotionAcknowledgement, hold: .afterPromotion)
-        let broker = provisionalBroker(storage)
-        let authorization = try await broker.beginAuthorization()
-        let candidate = provisionalFixture()
-        let peer = ProvisionalPeer()
-        let commit = Task {
-            try await broker.commitProvisionalAuthorization(candidate, using: authorization, isCurrent: { peer.isCurrent() })
-        }
-        defer { storage.release() }
-        try await storage.waitForHold()
-        let published = try image.legacySession()?.accessToken == candidate.accessToken
-        #expect(published)
-        #expect(try image.read().committedAuthorization == authorization)
-        #expect(try image.read().stage == nil)
-        peer.invalidate()
-        storage.release()
-
-        try await commit.value
-        let restarted = provisionalBroker(SyntheticOAuthCredentialStorage(image: image))
-        try await expectInstalled(candidate.accessToken, by: restarted)
-        let replacement = provisionalFixture()
-        let replacementAuthorization = try await restarted.beginAuthorization()
-        try await restarted.commitAuthorization(replacement, using: replacementAuthorization)
-        try await expectInstalled(replacement.accessToken, by: restarted)
-    }
-
-    @Test func unreadablePromotionOutcomeBlocksProvisioningUntilAReadableRestart() async throws {
-        let image = try SyntheticOAuthCredentialImage(session: legacyFixture())
-        let storage = SyntheticOAuthCredentialStorage(image: image, failure: .lostAcknowledgementAndOutcome)
-        let broker = provisionalBroker(storage)
-        let candidate = provisionalFixture()
-        let authorization = try await broker.beginAuthorization()
-        await #expect(throws: XPCSessionControlError.persistenceRecoveryFailed) {
-            try await broker.commitProvisionalAuthorization(candidate, using: authorization, isCurrent: { true })
-        }
-        let reads = storage.readCount
-        await #expect(throws: XPCSessionControlError.unavailable) { try await broker.beginConnection() }
-        #expect(storage.readCount == reads)
-
-        let unreadableRestart = provisionalBroker(SyntheticOAuthCredentialStorage(image: image, failure: .unreadable))
-        await #expect(throws: XPCSessionControlError.persistenceRecoveryFailed) { try await unreadableRestart.beginConnection() }
-        await #expect(throws: XPCSessionControlError.unavailable) { try await unreadableRestart.beginConnection() }
-        let knownCommit = try image.legacySession()?.accessToken == candidate.accessToken
-        #expect(knownCommit)
-        try await expectInstalled(candidate.accessToken, by: provisionalBroker(SyntheticOAuthCredentialStorage(image: image)))
-    }
-
-    @Test(.timeLimit(.minutes(1)))
-    func signOutQueuedDuringLostStageRunsAfterStageCleanup() async throws {
-        let image = try SyntheticOAuthCredentialImage(session: legacyFixture())
-        let storage = SyntheticOAuthCredentialStorage(image: image, hold: .afterStage)
-        let broker = provisionalBroker(storage)
-        let authorization = try await broker.beginAuthorization()
-        let peer = ProvisionalPeer()
-        let commit = Task {
-            try await broker.commitProvisionalAuthorization(provisionalFixture(), using: authorization, isCurrent: { peer.isCurrent() })
-        }
-        defer { storage.release() }
-        try await storage.waitForHold()
-
-        let queued = AsyncStream<Void>.makeStream()
-        let signOut = Task {
-            queued.continuation.yield(())
-            try await broker.signOut()
-        }
-        for await _ in queued.stream { break }
-        peer.invalidate()
-        storage.release()
-
-        await #expect(throws: CancellationError.self) { try await commit.value }
-        try await signOut.value
-        #expect(storage.durableReplacementCount == 3)
-        #expect(try image.legacySession() == nil)
-        try await expectInstalled(nil, by: broker)
-    }
-
-    private func provisionalBroker(_ storage: SyntheticOAuthCredentialStorage) -> XPCSessionBroker {
-        XPCSessionBroker(credentials: AppGitHubCredentials(store: ProvisionalOAuthCredentialStore(storage: storage)))
-    }
-
-    private func provisionalFixture() -> GitHubCoreModels.GitHubSession {
-        GitHubCoreModels.GitHubSession(accessToken: UUID().uuidString, tokenType: "Bearer", username: "provisional-fixture")
-    }
-
-    private func expectInstalled(_ token: String?, by broker: XPCSessionBroker) async throws {
-        let attempt = try await broker.beginConnection()
-        let service = XPCServiceSession()
-        let receipt = try await broker.provision(on: channel(for: service), for: attempt)
-        if let token {
-            let installed = try service.material(for: attempt.accountGeneration).accessToken == token
-            #expect(receipt?.accountGeneration == attempt.accountGeneration)
-            #expect(installed)
-        } else {
-            #expect(receipt == nil)
-            #expect(service.prepare() != nil)
-        }
+        #expect(await broker.accountGeneration == generation)
     }
 
     private func channel(for service: XPCServiceSession) -> XPCVerifiedSessionConnection {

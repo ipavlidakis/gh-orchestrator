@@ -15,28 +15,10 @@ enum RustBackendFixtureApp {
             application.run()
             return
         }
-        if CommandLine.arguments.dropFirst().first == "--oauth-keychain-fixture" {
-            do {
-                try await RustOAuthAppAcceptance.run(Array(CommandLine.arguments.dropFirst(2)))
-                exit(EXIT_SUCCESS)
-            } catch ProofFailure.ownerBusy {
-                print("REJECT owner busy before Keychain access")
-                exit(73)
-            } catch ProofFailure.operation(let operation, let status) {
-                print("FAIL \(operation) OSStatus=\(status)")
-                exit(EXIT_FAILURE)
-            } catch ProofFailure.unexpectedResult(let scenario) {
-                print("FAIL \(scenario)")
-                exit(EXIT_FAILURE)
-            } catch {
-                print("FAIL signed OAuth app fixture")
-                exit(EXIT_FAILURE)
-            }
-        }
         let capabilities: Set<BackendXPCCapability>
         switch CommandLine.arguments.last {
         case "--expect-rust-fixture-peer-denial": capabilities = [.rustFixture]
-        case "--expect-rust-oauth-fixture-peer-denial": capabilities = [.rustOAuthFixture]
+        case "--expect-account-check-fixture-peer-denial": capabilities = [.accountCheckFixture]
         case "--expect-rust-dashboard-fixture-peer-denial": capabilities = [.rustDashboardFixture]
         case "--expect-rust-settings-fixture-peer-denial": capabilities = [.rustSettingsFixture]
         case "--expect-rust-viewer-files-fixture-peer-denial": capabilities = [.rustViewerFilesFixture]

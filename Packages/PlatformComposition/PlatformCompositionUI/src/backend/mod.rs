@@ -8,8 +8,8 @@ mod viewer;
 pub use dashboard::{
     cancel, checks, reconfigure_notifications, record_notification_settings, refresh, stop, watch,
 };
-pub use github_cli::{check_first, check_github_cli, connect_github_cli, reconnect};
-pub use session::{cancel_sign_in, sign_in, sign_out, start};
+pub use github_cli::reconnect;
+pub use session::start;
 pub use settings::notification_catalog;
 pub use viewer::{
     ViewerScope, close_viewer, open_viewer, read_viewer, read_viewer_actions, write_viewer,
@@ -49,10 +49,7 @@ struct Feed {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Auth {
     Restore,
-    SignIn,
-    GitHubCli,
-    Cancelling,
-    SignOut,
+    Connect,
 }
 
 impl Backend {

@@ -6,10 +6,7 @@ that can be attached to a GitHub Release.
 ## One-time prerequisites
 
 1. Install a valid `Developer ID Application` certificate in your login keychain.
-2. Make sure the GitHub OAuth app used by shipped builds has:
-   - a valid `clientID` configured for the build
-   - device flow enabled
-3. Store notary credentials in a local keychain profile. Example:
+2. Store notary credentials in a local keychain profile. Example:
 
 ```bash
 xcrun notarytool store-credentials GHOrchestratorNotary \
@@ -22,7 +19,7 @@ xcrun notarytool store-credentials GHOrchestratorNotary \
 
 Copy [Config/Release.local.example.json](/Users/ipavlidakis/workspace/gh-orchestrator/Config/Release.local.example.json) to `Config/Release.local.json` and fill in the values you want to use for releases. A starter local file is already present on this machine at [Config/Release.local.json](/Users/ipavlidakis/workspace/gh-orchestrator/Config/Release.local.json) and is gitignored.
 
-The script loads `Config/Release.local.json` automatically for stable settings and secrets. You still provide `--version` and `--build` on each release command. CLI flags override file values.
+The script loads `Config/Release.local.json` automatically for stable settings and secrets. You still provide `--version` and `--build` on each release command. CLI flags override file values. The script ignores the `githubOAuthClientID` key of an older file.
 
 ## Optional environment overrides
 
@@ -30,7 +27,6 @@ The script loads `Config/Release.local.json` automatically for stable settings a
 export APPLE_DEVELOPER_TEAM_ID="TEAMID1234"
 export APPLE_DEVELOPER_ID_APPLICATION="Developer ID Application: Your Name (TEAMID1234)"
 export APPLE_NOTARY_PROFILE="GHOrchestratorNotary"
-export GH_ORCHESTRATOR_GITHUB_CLIENT_ID="your-github-oauth-client-id"
 ```
 
 For GitHub Release uploads, also set:

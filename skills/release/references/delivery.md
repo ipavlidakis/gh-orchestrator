@@ -3,8 +3,8 @@
 ## Prepare a candidate
 
 1. Use a clean checkout at the exact release revision. Check the version and build against the current published releases. Use a numeric version tag for a stable release so the Homebrew cask resolves the asset URL.
-2. Check for a Developer ID Application identity, its team ID, a notarytool Keychain profile, and the shipping GitHub OAuth client ID. Use local config or `APPLE_DEVELOPER_ID_APPLICATION`, `APPLE_DEVELOPER_TEAM_ID`, `APPLE_NOTARY_PROFILE`, and `GH_ORCHESTRATOR_GITHUB_CLIENT_ID` in the environment. Keep repository examples free of credentials.
-3. Use a fresh artifact output directory. `script/release_dmg.sh` removes the specified directory before packaging. The script loads `Config/Release.local.json` by default, which can enable upload or publication. Pass an explicit private config for local-only packaging. Set `upload`, `createRelease`, `skipNotarization`, and `allowDirty` to `false` in it. Omit the GitHub token. Signing, notarization, and OAuth values can come from the environment.
+2. Check for a Developer ID Application identity, its team ID, and a notarytool Keychain profile. Use local config or `APPLE_DEVELOPER_ID_APPLICATION`, `APPLE_DEVELOPER_TEAM_ID`, and `APPLE_NOTARY_PROFILE` in the environment. Keep repository examples free of credentials.
+3. Use a fresh artifact output directory. `script/release_dmg.sh` removes the specified directory before packaging. The script loads `Config/Release.local.json` by default, which can enable upload or publication. Pass an explicit private config for local-only packaging. Set `upload`, `createRelease`, `skipNotarization`, and `allowDirty` to `false` in it. Omit the GitHub token. Signing and notarization values can come from the environment.
 
 ```bash
 ./script/release_dmg.sh --config "$release_config" \

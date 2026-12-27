@@ -4,7 +4,7 @@ pub(crate) mod notifications;
 pub use notification_host::{fixture_catalog_failure, fixture_scroll, fixture_select};
 pub use notification_host::{notification_event, notification_session_changed};
 
-use crate::{Composition, account, dispatch, failure::failure, platform, updater};
+use crate::{Composition, backend, dispatch, failure::failure, platform, updater};
 use account_feature_ui::settings_account;
 use gh_design_system::{ListItem, ListSelection, focus_first, root};
 use gh_design_system_macos::MountedSettingsSidebar;
@@ -173,11 +173,11 @@ impl gpui::Render for Settings {
             Pane::Account => details.child(settings_account(
                 shell.frontend.backend_status(),
                 shell.account.as_deref(),
-                shell.access,
+                shell.cli_failure,
                 p,
                 {
                     let composition = self.composition.clone();
-                    move |action, cx| account::act(&composition, action, cx)
+                    move |cx| backend::reconnect(&composition, cx)
                 },
                 failure,
             )),

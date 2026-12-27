@@ -60,9 +60,7 @@ final class AppControllerTests: XCTestCase {
             dockIconVisibilityController: RecordingDockIconVisibilityController(),
             startAtLoginController: RecordingStartAtLoginController(), notificationDelivery: delivery,
             startsAutomaticUpdateChecks: false, gitHubTransport: publicTransport, credentialStore: credentials,
-            gitHubConfiguration: BundleGitHubOAuthConfigurationProvider(
-                environment: ["GH_ORCHESTRATOR_GITHUB_CLIENT_ID": "fixture-oauth-client"]
-            )
+            gitHubConfiguration: .legacyReference(clientID: "fixture-oauth-client")
         )
         let connection = try XCTUnwrap(client)
         try await waitForNativeViewer {
@@ -128,9 +126,7 @@ final class AppControllerTests: XCTestCase {
             credentialStore: AppGitHubFixtureCredentialStore(session: GitHubSession(
                 accessToken: "fixture-token", tokenType: "Bearer", username: "fixture"
             )),
-            gitHubConfiguration: BundleGitHubOAuthConfigurationProvider(
-                environment: ["GH_ORCHESTRATOR_GITHUB_CLIENT_ID": "fixture-oauth-client"]
-            ),
+            gitHubConfiguration: .legacyReference(clientID: "fixture-oauth-client"),
             openURL: { _ in XCTFail("The viewer must stay in the app") }
         )
         let url = try XCTUnwrap(URL(string: "https://github.com/orbit/nova/pull/42"))
@@ -236,9 +232,7 @@ final class AppControllerTests: XCTestCase {
             startsAutomaticUpdateChecks: false,
             gitHubTransport: transport,
             credentialStore: credentials,
-            gitHubConfiguration: BundleGitHubOAuthConfigurationProvider(
-                environment: ["GH_ORCHESTRATOR_GITHUB_CLIENT_ID": "fixture-oauth-client"]
-            ),
+            gitHubConfiguration: .legacyReference(clientID: "fixture-oauth-client"),
             gitHubNow: { now }
         )
 

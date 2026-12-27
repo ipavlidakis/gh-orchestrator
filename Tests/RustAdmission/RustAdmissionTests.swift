@@ -40,7 +40,7 @@ struct RustAdmissionTests {
                     setEnvironment(environmentNames[1], dashboard)
 
                     let store = CredentialStore()
-                    let host = RustFrontendBackendHost.forLaunch(credentials: .init(store: store), configuration: nil)
+                    let host = RustFrontendBackendHost.forLaunch(credentials: .init(store: store))
                     let ready = try await host.connection.requestContext()
                     #expect(ready.peer.version == 2)
                     #expect(ready.peer.capabilities == required)
@@ -65,8 +65,8 @@ struct RustAdmissionTests {
     func deniedOffersCannotProvisionOrDispatch() async throws {
         let identity = try #require(XPCPeerIdentity())
         let offers: [Set<BackendXPCCapability>] = [
-            BackendXPCCapability.ordinary, [.rustGitHub], [.rustGitHub, .rustGitHubOAuth],
-            [.rustIntegratedFixture], [.rustOAuthFixture], [.rustActionsWritesFixture],
+            BackendXPCCapability.ordinary, [.rustGitHub], [.rustGitHub, .accountCheck],
+            [.rustIntegratedFixture], [.accountCheckFixture], [.rustActionsWritesFixture],
             required.union([.rustIntegratedFixture]), required.union([.rustActionsWritesFixture])
         ]
         for offer in offers {
@@ -86,19 +86,19 @@ struct RustAdmissionTests {
         await #expect(throws: BackendXPCFailure.incompatibleVersion) { try await obsolete.ready() }
         await obsolete.shutdown()
 
-        let oauth = client(identity, offering: [.rustGitHubOAuth])
-        let peer = try await oauth.ready()
-        #expect(peer.capabilities == [.rustGitHubOAuth])
-        await #expect(throws: BackendXPCFailure.unavailable) {
-            try await oauth.send(.rustOAuth(.begin(attempt: UUID(), port: 43210)), on: peer)
+        let accountCheck = client(identity, offering: [.accountCheck])
+        let peer = try await accountCheck.ready()
+        #expect(peer.capabilities == [.accountCheck])
+        await #expect(throws: BackendXPCFailure.denied) {
+            try await accountCheck.send(.accountCheck(.init(accessToken: "synthetic", port: 43210)), on: peer)
         }
-        await oauth.shutdown()
+        await accountCheck.shutdown()
     }
 
     @Test(.timeLimit(.minutes(1)))
     func missingHelperWrongPeerAndMissingCapabilityDoNotLoadTheCredential() async throws {
         let missing = RustFrontendBackendHost.forLaunch(
-            bundle: Bundle(for: BundleMarker.self), credentials: .init(store: RefuseCredential()), configuration: nil
+            bundle: Bundle(for: BundleMarker.self), credentials: .init(store: RefuseCredential())
         )
         await #expect(throws: RustFrontendBackendFailure.helperUnavailable) { try await missing.connection.requestContext() }
 
@@ -129,7 +129,7 @@ struct RustAdmissionTests {
     func verifiedHelperReplacementAndSignOut() async throws {
         let identity = try #require(XPCPeerIdentity())
         let store = CredentialStore()
-        let host = RustFrontendBackendHost.forLaunch(credentials: .init(store: store), configuration: nil)
+        let host = RustFrontendBackendHost.forLaunch(credentials: .init(store: store))
         let first = try await host.connection.requestContext()
         let probe = client(identity, offering: required)
         let originalPeer = try await probe.ready()
@@ -161,7 +161,7 @@ struct RustAdmissionTests {
     @Test(.timeLimit(.minutes(1)))
     func expiredStockRecordRemainsStoredAndFailsBeforeInstallation() async throws {
         let store = CredentialStore(expiresAt: Date(timeIntervalSince1970: 1))
-        let host = RustFrontendBackendHost.forLaunch(credentials: .init(store: store), configuration: nil)
+        let host = RustFrontendBackendHost.forLaunch(credentials: .init(store: store))
         await #expect(throws: XPCSessionControlError.expired) { try await host.connection.requestContext() }
         #expect(try store.loadSession()?.accessTokenExpirationDate == Date(timeIntervalSince1970: 1))
         await host.connection.disconnect()

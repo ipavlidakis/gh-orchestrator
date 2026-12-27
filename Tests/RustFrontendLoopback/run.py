@@ -18,7 +18,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "script"))
 from rust_backend_fixture_server import FixtureServer, dashboard, dashboard_details
-from github_cli import Journey
+from github_cli import FAKE_GH, Journey
 
 IDENTIFIER = "com.ipavlidakis.GHOrchestrator.FrontendLoopbackFixture"
 APP = "Contents/MacOS/GHOrchestrator"
@@ -53,7 +53,7 @@ def preflight(bundle, artifact_root, require_signature=True):
                  f'=anchor apple generic and identifier "{name}" and certificate leaf[subject.OU] = "{TEAM}"',
                  str(item)], check=True,
             )
-    check(bundle_info(bundle).get("GitHubOAuthClientID", "") == "", "Fixture includes an OAuth client ID")
+    check("GitHubOAuthClientID" not in bundle_info(bundle), "The app still has an OAuth client ID key")
 
 
 def configure_corpus():
@@ -89,7 +89,7 @@ class Scenario:
         os.mkfifo(self.input, 0o600)
         self.fd = os.open(self.input, os.O_RDWR | os.O_NONBLOCK)
 
-    def launch(self, mode, gh=None):
+    def launch(self, gh, extra=None):
         endpoint = f"http://127.0.0.1:{self.server.server_port}"
         settings = {
             "dashboardPullRequestScope": "reviewRequested",
@@ -103,10 +103,9 @@ class Scenario:
         environment = {
             "GHO_FRONTEND_FIXTURE_DIRECTORY": str(self.path),
             "GHO_FRONTEND_LOOPBACK_URL": endpoint,
-            "GHO_FRONTEND_LOOPBACK_AUTH": mode,
+            "GHO_FRONTEND_LOOPBACK_GH": str(gh),
+            **(extra or {}),
         }
-        if gh:
-            environment["GHO_FRONTEND_LOOPBACK_GH"] = gh
         for key in ("CFFIXED_USER_HOME", "TMPDIR"):
             if key in os.environ:
                 environment[key] = os.environ[key]
@@ -204,14 +203,14 @@ class Scenario:
 
 def run(scenario, mode):
     scenario.request("dashboard-details-fixture/external")
-    scenario.launch(mode)
+    gh = scenario.path / "gh"
+    gh.write_text(FAKE_GH)
+    gh.chmod(0o755)
+    (scenario.path / "mode").write_text("ok")
+    scenario.launch(gh)
     if not scenario.state()["visible"]:
         scenario.send("status")
     scenario.state(visible=True)
-    if mode == "sign-in":
-        scenario.state(backend="signed-out")
-        scenario.send("sign-in")
-        scenario.state(backend="prompt")
     before = scenario.state(backend="ready", listing="partial", category="reviewRequested", checks="collapsed")
     check(before["rows"][0] == "elsewhere/library#2", "Expected exact review check subject")
     check(scenario.request("dashboard-details-fixture/trace") == [], "Checks fetched before expansion")
@@ -311,7 +310,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--artifacts", type=Path, required=True, help="A new scenario output directory")
-    parser.add_argument("--mode", choices=("restore", "sign-in", "github-cli"), default="restore")
+    parser.add_argument("--mode", choices=("restore", "github-cli"), default="restore")
     parser.add_argument("--direct", action="store_true", help="Launch the verified bundle executable directly")
     parser.add_argument("--dark", action="store_true", help="Capture the github-cli journey in dark mode")
     parser.add_argument("--inspect-unsigned", action="store_true", help="Inspect metadata and HTTP only")
@@ -323,7 +322,7 @@ def main():
     check(path.is_relative_to(root) and path != root, "Use a new scenario path under AgentArtifacts")
     preflight(bundle, root, require_signature=not args.inspect_unsigned)
     configure_corpus()
-    with FixtureServer(integrated_oauth=True) as server:
+    with FixtureServer() as server:
         thread = threading.Thread(target=server.serve_forever)
         thread.start()
         try:
@@ -339,11 +338,11 @@ def main():
                 return
             path.mkdir(mode=0o700)
             if args.mode == "github-cli":
-                def launch(name, auth, gh):
+                def launch(name, gh, extra):
                     folder = path / name
                     folder.mkdir()
                     scenario = Scenario(folder, bundle, server, direct=args.direct)
-                    scenario.launch(auth, gh)
+                    scenario.launch(gh, extra)
                     return scenario
 
                 Journey(path, launch, check, IDENTIFIER, args.dark).run()
@@ -353,7 +352,7 @@ def main():
                 run(scenario, args.mode)
             finally:
                 scenario.close()
-                for target in ("dashboard/trace", "dashboard-details-fixture/trace", "oauth/trace", "viewer/trace"):
+                for target in ("dashboard/trace", "dashboard-details-fixture/trace", "viewer/trace"):
                     (path / (target.replace("/", "-") + ".json")).write_text(json.dumps(scenario.request(target), indent=2))
         finally:
             server.shutdown()

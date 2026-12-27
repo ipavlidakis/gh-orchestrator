@@ -214,7 +214,7 @@ mod tests {
             ambiguous,
             ViewedEvent::from_check_failure(&BackendFailure::Request {
                 status: Some(503),
-                message: "SENSITIVE_REPO - SENSITIVE_PR - SENSITIVE_DEVICE_CODE".into(),
+                message: "SENSITIVE_REPO - SENSITIVE_PR - SENSITIVE_TITLE".into(),
             }),
         );
         let retry = timeline.begin(ViewedEvent::RetryingCheck);
@@ -261,13 +261,6 @@ mod tests {
                 "message":"the `SENSITIVE_ORG` organization", "path":"SENSITIVE_PATH"
             }}}}}});
             let event = ViewedEvent::from_write_failure(&failure, id).unwrap();
-            assert_eq!(event.needs_oauth_approval(), reason == "oauthAppRestricted");
-            assert_eq!(
-                event
-                    .github_cli_message()
-                    .is_some_and(|text| text.contains("gh auth refresh")),
-                reason == "samlRequired"
-            );
             let mut timeline = AppTimeline::default();
             timeline.begin(event);
             let report = support_report("0.9.6", "76", &timeline, &[]);

@@ -1,8 +1,7 @@
 import Foundation
-import struct GHOrchestratorCore.GitHubSession
 import GitHubCoreModels
 
-/// Serializes legacy Keychain changes and private session provisioning for the XPC composition.
+/// Serializes session changes and private session provisioning for the XPC composition.
 /// The backing store must be app-owned and exclusive to this runtime for the duration of a launch.
 actor XPCSessionBroker {
     struct ConnectionAttempt: Equatable, Sendable {
@@ -81,83 +80,18 @@ actor XPCSessionBroker {
         self.authorization = nil
     }
 
-#if !RUST_ONLY_BACKEND
-    /// Call with the result of the app's device flow after it resolves the account identity.
-    func commitAuthorization(_ session: GitHubCoreModels.GitHubSession, using authorization: UUID) throws {
+    /// Starts a new account generation with a session whose account is resolved.
+    /// `isCurrent` reports whether the peer that confirmed the account is still connected.
+    func commitAuthorization(
+        _ session: GitHubCoreModels.GitHubSession, using authorization: UUID, isCurrent: @Sendable () -> Bool = { true }
+    ) throws {
         try checkRunning()
         guard self.authorization == authorization else { throw CancellationError() }
         self.authorization = nil
         guard hasResolvedAccount(session) else { throw XPCSessionControlError.invalidCredential }
         try material(from: session).validate(at: now())
+        guard isCurrent() else { throw CancellationError() }
         try replaceSession(with: session)
-    }
-
-#endif
-    /// Commits a session offered by the exact peer that completed provisional authorization.
-    /// The backing store must support staging, publication and exact receipt readback.
-    func commitProvisionalAuthorization(
-        _ session: GitHubCoreModels.GitHubSession, using authorization: UUID, isCurrent: @Sendable () -> Bool
-    ) throws {
-        try checkRunning()
-        guard self.authorization == authorization else { throw CancellationError() }
-        self.authorization = nil
-        guard let store = credentials.store as? any AppProvisionalOAuthCredentialStore else {
-            throw XPCSessionControlError.unavailable
-        }
-        guard hasResolvedAccount(session) else { throw XPCSessionControlError.invalidCredential }
-        let material = material(from: session)
-        try material.validate(at: now())
-        guard isCurrent() else { throw CancellationError() }
-        let wasPersistenceFailed = persistenceFailed
-        let stored = credentials.storedSession(from: session)
-
-        beginPersistence()
-        do {
-            try store.stage(stored, authorization: authorization)
-        } catch {
-            try discardProvisionalStage(in: store, authorization: authorization)
-            persistenceFailed = wasPersistenceFailed
-            throw error
-        }
-        var promotionError: (any Error)?
-        do {
-            try store.promote(authorization) {
-                try checkRunning()
-                try Task.checkCancellation()
-                try material.validate(at: now())
-                // This sample decides admission. The atomic image replacement
-                // then makes the session durable, even if its reply is lost.
-                guard isCurrent() else { throw CancellationError() }
-            }
-        } catch {
-            promotionError = error
-        }
-        guard try didCommit(authorization, session: stored, in: store) else {
-            try discardProvisionalStage(in: store, authorization: authorization)
-            if let promotionError {
-                persistenceFailed = wasPersistenceFailed
-                throw promotionError
-            }
-            throw XPCSessionControlError.persistenceRecoveryFailed
-        }
-        persistenceFailed = false
-    }
-
-    /// Selects a GitHub CLI session whose account the helper confirmed. It starts a new account generation and
-    /// leaves the saved OAuth session in place.
-    func commitGitHubCLI(
-        _ session: GitHubCoreModels.GitHubSession, using authorization: UUID, isCurrent: @Sendable () -> Bool
-    ) throws {
-        try checkRunning()
-        guard self.authorization == authorization else { throw CancellationError() }
-        self.authorization = nil
-        guard let store = credentials.store as? GitHubCLICredentialStore else { throw XPCSessionControlError.unavailable }
-        guard hasResolvedAccount(session) else { throw XPCSessionControlError.invalidCredential }
-        try material(from: session).validate(at: now())
-        guard isCurrent() else { throw CancellationError() }
-        beginPersistence()
-        store.select(credentials.storedSession(from: session))
-        persistenceFailed = false
     }
 
     func signOut() throws {
@@ -170,9 +104,6 @@ actor XPCSessionBroker {
     func beginConnection() throws -> ConnectionAttempt {
         try checkRunning()
         guard authorization == nil, !persistenceFailed else { throw XPCSessionControlError.unavailable }
-        if let store = credentials.store as? any AppProvisionalOAuthCredentialStore {
-            try discardProvisionalStage(in: store)
-        }
         retireConnection()
         let attempt = ConnectionAttempt(id: UUID(), accountGeneration: accountGeneration)
         self.attempt = attempt
@@ -236,35 +167,11 @@ actor XPCSessionBroker {
     private func replaceSession(with session: GitHubCoreModels.GitHubSession?) throws {
         // Retire the runtime before changing persistence. A failed write must never make
         // a previously signed-out or superseded account eligible for new provisioning.
-        beginPersistence()
-        try credentials.replaceSession(session)
-        persistenceFailed = false
-    }
-
-    private func beginPersistence() {
         retireConnection()
         accountGeneration = UUID()
         persistenceFailed = true
-    }
-
-    private func discardProvisionalStage(in store: any AppProvisionalOAuthCredentialStore, authorization: UUID? = nil) throws {
-        do {
-            try store.discardStage(authorization: authorization)
-        } catch {
-            persistenceFailed = true
-            retireConnection()
-            throw XPCSessionControlError.persistenceRecoveryFailed
-        }
-    }
-
-    private func didCommit(
-        _ authorization: UUID, session: GitHubSession, in store: any AppProvisionalOAuthCredentialStore
-    ) throws -> Bool {
-        do {
-            return try store.didCommit(authorization, session: session)
-        } catch {
-            throw XPCSessionControlError.persistenceRecoveryFailed
-        }
+        try credentials.replaceSession(session)
+        persistenceFailed = false
     }
 
     private func retireConnection() {

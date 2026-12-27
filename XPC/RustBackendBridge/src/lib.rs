@@ -4,7 +4,6 @@ mod dashboard;
 mod dashboard_details;
 mod http;
 mod logs;
-mod oauth;
 mod settings;
 mod scheduler;
 mod scheduler_codec;

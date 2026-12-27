@@ -69,7 +69,7 @@ fastlane/Preview.html
 fastlane/screenshots/**/*.png
 fastlane/test_output
 
-# Local OAuth app config
+# Local configuration, including the unused OAuth file of earlier versions
 Config/GitHubOAuth.local.json
 Config/Release.local.json
 

@@ -27,7 +27,6 @@ unsafe extern "C" {
     fn gh_macos_set_dock(visible: bool);
     fn gh_macos_appearance() -> u32;
     fn gh_macos_open_url(url: *const c_char);
-    fn gh_macos_copy(text: *const c_char);
     fn gh_macos_compare_names(left: *const c_char, right: *const c_char) -> i32;
     fn gh_macos_set_login(enabled: bool);
 }
@@ -53,24 +52,13 @@ thread_local! {
 macro_rules! export_frontend_entry {
     ($run:path) => {
         /// # Safety
-        /// The native caller must pass a valid NUL-terminated settings path, a
-        /// valid NUL-terminated OAuth client ID or NULL, and call this function
-        /// on the macOS main thread.
+        /// The native caller must pass a valid NUL-terminated settings path and
+        /// call this function on the macOS main thread.
         #[unsafe(no_mangle)]
-        pub unsafe extern "C" fn gh_macos_frontend_run(
-            host: u64,
-            oauth_client_id: *const ::std::ffi::c_char,
-            path: *const ::std::ffi::c_char,
-        ) {
-            let oauth_client_id = (!oauth_client_id.is_null()).then(|| {
-                unsafe { ::std::ffi::CStr::from_ptr(oauth_client_id) }
-                    .to_string_lossy()
-                    .into_owned()
-            });
+        pub unsafe extern "C" fn gh_macos_frontend_run(host: u64, path: *const ::std::ffi::c_char) {
             let path = unsafe { ::std::ffi::CStr::from_ptr(path) };
             $run(
                 host,
-                oauth_client_id,
                 ::std::path::PathBuf::from(path.to_string_lossy().as_ref()),
             );
         }
@@ -151,12 +139,6 @@ impl Platform for MacPlatform {
     fn open_url(&self, url: &str) {
         if let Ok(url) = CString::new(url) {
             unsafe { gh_macos_open_url(url.as_ptr()) };
-        }
-    }
-
-    fn copy(&self, text: &str) {
-        if let Ok(text) = CString::new(text) {
-            unsafe { gh_macos_copy(text.as_ptr()) };
         }
     }
 

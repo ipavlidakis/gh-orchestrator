@@ -5,7 +5,7 @@ import os
 /// Owns the ephemeral credential and cancellable authenticated work for one accepted connection.
 /// The listener must call `invalidate()` on interruption, invalidation and shutdown.
 final class XPCServiceSession: Sendable {
-    enum OAuthRoute: Equatable, Sendable {
+    enum AccountCheckRoute: Equatable, Sendable {
 #if !RUST_ONLY_BACKEND
         case loopback
 #endif
@@ -27,7 +27,7 @@ final class XPCServiceSession: Sendable {
     private enum Phase {
         case awaitingHandshake
         case verified(transport: XPCSessionMaterial.Transport)
-        case rustOAuth(OAuthRoute)
+        case accountCheck(AccountCheckRoute)
         case offered(PendingOffer)
         case installed(Installed)
         case closed
@@ -59,15 +59,15 @@ final class XPCServiceSession: Sendable {
 
     /// Call from a signing-gated generic handshake handler after validating the handshake.
 #if !RUST_ONLY_BACKEND
-    func authorizeHandshake(rustOAuth: OAuthRoute? = nil) {
-        authorizeHandshake(transport: .swift, rustOAuth: rustOAuth)
+    func authorizeHandshake(accountCheck: AccountCheckRoute? = nil) {
+        authorizeHandshake(transport: .swift, accountCheck: accountCheck)
     }
 #endif
 
-    func authorizeHandshake(transport: XPCSessionMaterial.Transport, rustOAuth: OAuthRoute? = nil) {
+    func authorizeHandshake(transport: XPCSessionMaterial.Transport, accountCheck: AccountCheckRoute? = nil) {
         state.withLock {
             guard case .awaitingHandshake = $0.phase else { return }
-            $0.phase = rustOAuth.map(Phase.rustOAuth) ?? .verified(transport: transport)
+            $0.phase = accountCheck.map(Phase.accountCheck) ?? .verified(transport: transport)
         }
     }
 
@@ -164,27 +164,27 @@ final class XPCServiceSession: Sendable {
     }
 
 #if RUST_BACKEND_BRIDGE || RUST_BACKEND_FIXTURE_APP
-    func checkRustOAuth(_ route: OAuthRoute) throws {
-        try withCurrentRustOAuth(route) {}
+    func requireAccountCheck(_ route: AccountCheckRoute) throws {
+        try withCurrentAccountCheck(route) {}
     }
 
-    func withCurrentRustOAuth<Value>(_ route: OAuthRoute, _ body: () -> Value) throws -> Value {
+    func withCurrentAccountCheck<Value>(_ route: AccountCheckRoute, _ body: () -> Value) throws -> Value {
         try state.withLock {
-            guard case .rustOAuth(route) = $0.phase else { throw CancellationError() }
+            guard case .accountCheck(route) = $0.phase else { throw CancellationError() }
             return body()
         }
     }
 
-    func startRustOAuthTask(route: OAuthRoute, id: UUID, makeTask: () -> URLSessionDataTask) throws {
+    func startAccountCheckTask(route: AccountCheckRoute, id: UUID, makeTask: () -> URLSessionDataTask) throws {
         try state.withLock {
-            guard case .rustOAuth(route) = $0.phase else { throw CancellationError() }
+            guard case .accountCheck(route) = $0.phase else { throw CancellationError() }
             let task = makeTask()
             $0.operations[id] = { task.cancel() }
             task.resume()
         }
     }
 
-    func cancelRustOAuthTask(_ id: UUID) {
+    func cancelAccountCheckTask(_ id: UUID) {
         let cancel = state.withLock { $0.operations.removeValue(forKey: id) }
         cancel?()
     }

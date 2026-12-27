@@ -338,7 +338,10 @@ pub fn write_failure(value: Option<&Value>, id: Uuid) -> WriteFailure {
         || github.get("missingSession").is_some()
         || github.pointer("/httpStatus/_0").and_then(Value::as_u64) == Some(401)
     {
-        ("Sign in to GitHub and reopen this pull request.", false)
+        (
+            "Connect GitHub CLI in Settings → GitHub and reopen this pull request.",
+            false,
+        )
     } else if backend.get("denied").is_some()
         || viewer.get("actionRejected").is_some()
         || github.pointer("/httpStatus/_0").and_then(Value::as_u64) == Some(403)
@@ -403,7 +406,7 @@ mod viewer_write_tests {
         for (viewer, expected) in [
             (
                 json!({"gitHub":{"_0":{"httpStatus":{"_0":401}}}}),
-                "Sign in",
+                "Connect GitHub CLI",
             ),
             (json!({"gitHub":{"_0":{"httpStatus":{"_0":403}}}}), "denied"),
             (

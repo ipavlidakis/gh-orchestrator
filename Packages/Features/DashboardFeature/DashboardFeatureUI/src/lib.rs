@@ -4,7 +4,7 @@ mod menus;
 mod pull_request;
 mod render;
 
-use account_feature_core::{AccountAccess, AccountAction, BackendStatus};
+use account_feature_core::{BackendStatus, GitHubCliFailure};
 use account_feature_ui::auth_panel;
 use dashboard_feature_core::DashboardState;
 use gh_design_system::*;
@@ -28,8 +28,7 @@ pub struct Data<'a> {
     pub dashboard: &'a DashboardState,
     pub settings: &'a Settings,
     pub backend: &'a BackendStatus,
-    pub account: Option<&'a str>,
-    pub access: AccountAccess,
+    pub cli_failure: Option<GitHubCliFailure>,
     pub expanded_checks: Option<(&'a PullRequestAddress, &'a CheckState)>,
     pub graphql_remaining: Option<u32>,
 }
@@ -50,7 +49,7 @@ pub enum Action {
 pub trait Host: Clone + 'static {
     fn with_data<T>(&self, render: impl FnOnce(Data<'_>) -> T) -> T;
     fn act(&self, action: Action, cx: &mut App);
-    fn account(&self, action: AccountAction, cx: &mut App);
+    fn reconnect(&self, cx: &mut App);
     fn has_glass() -> bool;
     fn glass_layout(bounds: Option<gpui::Bounds<gpui::Pixels>>, filtered: bool);
     fn glass_outline(index: u8, color: gpui::Rgba);
@@ -286,13 +285,11 @@ impl<H: Host> Dashboard<H> {
             .when_some(
                 auth_panel(
                     data.backend,
-                    data.account,
-                    data.access,
+                    data.cli_failure,
                     p,
-                    false,
                     {
                         let host = self.host.clone();
-                        move |action, cx| host.account(action, cx)
+                        move |cx| host.reconnect(cx)
                     },
                     H::failure,
                 ),

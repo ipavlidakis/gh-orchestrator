@@ -71,7 +71,7 @@ actor BackendXPCState {
         var ownsSchedules: Bool { self == .scheduler || isIntegrated }
     }
     private var rustFixture: RustBackendRuntime?
-    private var rustOAuthPeer: (id: UUID, session: XPCServiceSession)?
+    private var accountCheckPeer: (id: UUID, session: XPCServiceSession)?
     private var fixtureMode: FixtureMode?
     private var usesRustFixture: Bool {
         fixtureMode == .user || fixtureMode == .dashboard || fixtureMode == .settings || fixtureMode == .viewerFiles
@@ -82,7 +82,7 @@ actor BackendXPCState {
     private var swiftScheduleTimers: UInt64 = 0
 #else
     private var rustFixture: RustBackendRuntime?
-    private var rustOAuthPeer: (id: UUID, session: XPCServiceSession)?
+    private var accountCheckPeer: (id: UUID, session: XPCServiceSession)?
 #endif
     private struct RustDashboardWork: Equatable {
         let key: RequestKey
@@ -255,8 +255,8 @@ actor BackendXPCState {
             session.invalidate()
             return false
         }
-        rustOAuthPeer?.session.invalidate()
-        rustOAuthPeer = nil
+        accountCheckPeer?.session.invalidate()
+        accountCheckPeer = nil
 #endif
         if let previous = installedConnection { detach(previous.id) }
         lastInstallation = sequence
@@ -280,9 +280,9 @@ actor BackendXPCState {
         connections.removeValue(forKey: connection)
 #if RUST_BACKEND_BRIDGE
         for binding in rustViewerBindings.values.filter({ $0.connection == connection }) { clearRustViewer(binding) }
-        if rustOAuthPeer?.id == connection {
-            rustOAuthPeer?.session.invalidate()
-            rustOAuthPeer = nil
+        if accountCheckPeer?.id == connection {
+            accountCheckPeer?.session.invalidate()
+            accountCheckPeer = nil
         }
 #endif
         if installedConnection?.id == connection {
@@ -625,7 +625,7 @@ actor BackendXPCState {
                 guard expected == generation else { return .failed(.staleGeneration) }
                 guard signedIn else { return .failed(.signedOut) }
                 return try await perform(request, connection: connection, generation: expected)
-            case .retireAccount, .readTransferChunk, .rustFixtureRead, .rustFixtureAudit, .rustOAuth, .rustDashboard,
+            case .retireAccount, .readTransferChunk, .rustFixtureRead, .rustFixtureAudit, .accountCheck, .rustDashboard,
                  .rustSettingsAudit, .rustViewerFiles, .rustSchedulerClock:
                 return .failed(.invalidMessage)
             }
@@ -639,12 +639,12 @@ actor BackendXPCState {
 #endif
 #if RUST_BACKEND_BRIDGE
 #if !RUST_ONLY_BACKEND
-    func prepareRustOAuthFixture(_ id: UUID, session: XPCServiceSession, production: Bool = false) -> Bool {
+    func prepareAccountCheckFixture(_ id: UUID, session: XPCServiceSession, production: Bool = false) -> Bool {
         let allowedMode = production ? (fixtureMode == nil || fixtureMode == .production || fixtureMode == .swift)
             : (!usesRustFixture || fixtureMode == .integrated)
         guard requiresSessionInstallation, connections[id] != nil,
-              installedConnection == nil, rustOAuthPeer == nil, allowedMode else { return false }
-        rustOAuthPeer = (id, session)
+              installedConnection == nil, accountCheckPeer == nil, allowedMode else { return false }
+        accountCheckPeer = (id, session)
         return true
     }
 
@@ -685,9 +685,9 @@ actor BackendXPCState {
 
 #endif
 #if RUST_ONLY_BACKEND
-    func prepareRustOAuth(_ id: UUID, session: XPCServiceSession) -> Bool {
-        guard connections[id] != nil, installedConnection == nil, rustOAuthPeer == nil else { return false }
-        rustOAuthPeer = (id, session)
+    func prepareAccountCheck(_ id: UUID, session: XPCServiceSession) -> Bool {
+        guard connections[id] != nil, installedConnection == nil, accountCheckPeer == nil else { return false }
+        accountCheckPeer = (id, session)
         return true
     }
 

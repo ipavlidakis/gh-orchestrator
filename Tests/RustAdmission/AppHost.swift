@@ -31,7 +31,7 @@ enum RustAdmissionAppHost {
 
     @MainActor
     private static func verifyDenial(_ expected: Denial) async {
-        let host = RustFrontendBackendHost.forLaunch(credentials: .init(store: RefuseCredential()), configuration: nil)
+        let host = RustFrontendBackendHost.forLaunch(credentials: .init(store: RefuseCredential()))
         do {
             _ = try await host.connection.requestContext()
             print("Unexpected authenticated context")

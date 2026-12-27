@@ -5,12 +5,7 @@ use gh_models::dashboard::{Authority, BackendFailure};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BackendStatus {
     Starting,
-    NotConfigured,
     SignedOut,
-    Authorizing {
-        user_code: String,
-        verification_url: String,
-    },
     Ready(Authority),
     Reconnecting(Authority),
     Failed(BackendFailure),
@@ -25,15 +20,7 @@ impl BackendStatus {
     }
 }
 
-/// The credential behind the session. The native host owns the choice and reports it here.
-/// Only an OAuth session can ask an organization to approve the GHOrchestrator OAuth app.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum CredentialSource {
-    #[default]
-    OAuth,
-    GitHubCli,
-}
-
+/// Why the account of the installed `gh` could not become the session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GitHubCliFailure {
     Missing,
@@ -58,42 +45,6 @@ impl GitHubCliFailure {
             _ => Self::Unusable,
         }
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GitHubCliStatus {
-    Checking,
-    Available,
-    Connecting,
-    Failed(GitHubCliFailure),
-}
-
-/// How this build and this Mac can sign in to GitHub.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct AccountAccess {
-    pub source: CredentialSource,
-    /// `None` until the first check.
-    pub cli: Option<GitHubCliStatus>,
-    pub oauth_configured: bool,
-}
-
-impl AccountAccess {
-    pub fn uses_cli(&self) -> bool {
-        self.source == CredentialSource::GitHubCli
-    }
-}
-
-/// User intents from the shared account panel, executed by the host.
-#[derive(Clone)]
-pub enum AccountAction {
-    SignIn,
-    CancelSignIn,
-    SignOut,
-    Reconnect,
-    UseGitHubCli,
-    CheckGitHubCli,
-    CopyCode(String),
-    OpenVerificationPage(String),
 }
 
 #[cfg(test)]

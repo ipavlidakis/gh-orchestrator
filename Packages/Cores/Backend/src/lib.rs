@@ -53,7 +53,6 @@ impl ScopeId {
 pub struct Ticket(pub u64);
 
 pub enum Message {
-    Prompt(Value),
     Success(Success),
     Failure(BackendFailure),
 }
@@ -68,8 +67,8 @@ pub type Completion = Box<dyn Fn(Ticket, Message, Option<Value>)>;
 
 /// Asynchronous access to the trusted, scoped backend. A rejected submission
 /// returns `None` and never invokes its completion. An accepted submission
-/// assigns a ticket before delivering any prompts and its single terminal reply
-/// on the caller's event thread. Failures may carry operation-specific wire details.
+/// assigns a ticket before delivering its single terminal reply on the caller's
+/// event thread. Failures may carry operation-specific wire details.
 pub trait Backend {
     fn open(&self, scope: Scope) -> Option<ScopeId>;
     fn submit(

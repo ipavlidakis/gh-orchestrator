@@ -232,17 +232,7 @@ actor BackendXPCClient {
              (.rustViewerFiles(.bind), .acknowledged), (.rustViewerFiles(.unbind), .acknowledged),
              (.rustViewerFiles(.bindAddress), .acknowledged), (.rustViewerFiles(.closeAddress), .acknowledged): break
         case (.rustDashboard(let operation), .rustDashboard(let result)) where operation.accepts(result): break
-        case (.rustOAuth(.takeSession), .rustOAuth(.session)): break
-        case (.rustOAuth(.begin), .rustOAuth(.prompt)),
-             (.rustOAuth(.beginGitHub), .rustOAuth(.prompt)),
-             (.rustOAuth(.advance), .rustOAuth(.wait)),
-             (.rustOAuth(.advance), .rustOAuth(.progress)),
-             (.rustOAuth(.advance), .rustOAuth(.ready)),
-             (.rustOAuth(.retire), .acknowledged),
-             (.rustOAuth(.verifyAccount), .rustOAuth(.account)),
-             (.rustOAuth, .rustOAuth(.expired)),
-             (.rustOAuth, .rustOAuth(.accessDenied)),
-             (.rustOAuth, .rustOAuth(.rejected)): break
+        case (.accountCheck, .accountCheck): break
         case (.subscribe(let scope, _), .subscribed(let subscription)) where subscription.checkpoint.scope == scope: return
         case (.configure, .configured(let cursor)) where cursor.scope == .status: return
         case (.next, .delivery), (.refresh, .acknowledged), (.unsubscribe, .acknowledged), (.cancel, .acknowledged),

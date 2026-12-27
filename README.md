@@ -4,7 +4,7 @@ GHOrchestrator is a Tuist-managed macOS 15+ menu-bar app for tracking GitHub pul
 
 [Product website](https://ipavlidakis.github.io/gh-orchestrator/) · [Website preview and publishing instructions](docs/README.md)
 
-It signs in with GitHub OAuth device flow or the account of an installed GitHub CLI, and fetches pull request and Actions data through a signed Rust XPC service.
+It uses the github.com account of your installed GitHub CLI, and fetches pull request and Actions data through a signed Rust XPC service.
 
 ## Install with Homebrew
 
@@ -60,11 +60,10 @@ Uninstalling preserves your settings and GitHub session in Keychain.
 
 ### GitHub auth and data access
 
-- GitHub OAuth device flow login for source builds and distributed builds.
-- Optional sign-in with the github.com account of an installed GitHub CLI (`gh` 2.17 or later). Use it when an organization restricts OAuth apps.
-- Keychain-backed storage for the OAuth session. The GitHub CLI token stays in memory.
+- Automatic sign-in with the github.com account of an installed GitHub CLI (`gh` 2.17 or later). Run `gh auth login` once.
+- The app keeps the GitHub CLI token in memory only and does not save it.
 - Direct GitHub GraphQL and REST integration.
-- Actionable signed-out, not-configured, auth-failure, and API-failure states in the UI.
+- Actionable signed-out, missing or outdated GitHub CLI, auth-failure, and API-failure states in the UI.
 
 ### Settings, notifications, and maintenance
 
@@ -138,8 +137,8 @@ Casks/                             Homebrew cask
 
 ## Build from Source
 
-Follow the [source build guide](BUILDING.md) to configure OAuth, build the Rust
-bridge archive, and generate the workspace. Authenticated requests require the
+Follow the [source build guide](BUILDING.md) to build the Rust bridge
+archive and generate the workspace. Authenticated requests require the
 app and helper to be signed for the configured team. The guide also covers
 first launch and the separate production and Swift reference verification lanes.
 
@@ -152,5 +151,4 @@ first launch and the separate production and Swift reference verification lanes.
 ## Notes
 
 - Generated `.xcworkspace` and `.xcodeproj` files are gitignored. Re-run `tuist generate --no-open` after manifest changes.
-- `Config/GitHubOAuth.local.json` and `Config/Release.local.json` are local, gitignored files.
-- Source builds without a configured GitHub OAuth client ID have no OAuth sign-in. They can use the GitHub CLI account.
+- `Config/Release.local.json` is a local, gitignored file.

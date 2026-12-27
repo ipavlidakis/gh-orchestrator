@@ -43,7 +43,6 @@ jobs:
     timeout-minutes: 30
     env:
       MACOSX_DEPLOYMENT_TARGET: '15.0'
-      TUIST_GH_ORCHESTRATOR_GITHUB_CLIENT_ID: ''
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

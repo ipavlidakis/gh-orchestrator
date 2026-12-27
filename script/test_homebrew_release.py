@@ -79,8 +79,6 @@ elif tool == "xcodebuild":
     assert "ARCHS=arm64 x86_64" in args
     archive = pathlib.Path(args[args.index("-archivePath") + 1])
     (archive / "Products/Applications/GHOrchestrator.app").mkdir(parents=True)
-elif tool == "plutil":
-    print(os.environ["TUIST_GH_ORCHESTRATOR_GITHUB_CLIENT_ID"], end="")
 elif tool == "hdiutil":
     pathlib.Path(args[-1]).write_bytes(b"test DMG")
 elif tool == "curl":
@@ -111,17 +109,18 @@ elif tool == "curl":
 ''')
                 fake.chmod(0o755)
                 (script.parent / "build_rust_backend_bridge.sh").symlink_to(fake)
-                for name in ["tuist", "xcodebuild", "codesign", "ditto", "hdiutil", "plutil", "curl"]:
+                for name in ["tuist", "xcodebuild", "codesign", "ditto", "hdiutil", "curl"]:
                     (tools / name).symlink_to(fake)
                 config = root / "release.json"
-                config.write_text(json.dumps({"draft": case == "draft", "createRelease": True, "upload": True, "appleDeveloperTeamID": "TEST", "appleDeveloperIDApplication": "TEST", "githubOAuthClientID": "TEST", "githubToken": "TEST"}))
+                config.write_text(json.dumps({"draft": case == "draft", "createRelease": True, "upload": True, "appleDeveloperTeamID": "TEST", "appleDeveloperIDApplication": "TEST", "githubOAuthClientID": "IGNORED-KEY", "githubToken": "TEST"}))
                 subprocess.run(["git", "init", "--quiet", str(root)], check=True)
                 environment = os.environ.copy()
                 environment.update(PATH=f"{tools}:{environment['PATH']}", RELEASE_TEST_STATE=str(root / "state.json"), RELEASE_TEST_FAIL=case)
-                for name in ["GITHUB_TOKEN", "GH_ORCHESTRATOR_GITHUB_CLIENT_ID", "APPLE_DEVELOPER_TEAM_ID", "APPLE_DEVELOPER_ID_APPLICATION"]:
+                for name in ["GITHUB_TOKEN", "APPLE_DEVELOPER_TEAM_ID", "APPLE_DEVELOPER_ID_APPLICATION"]:
                     environment.pop(name, None)
                 result = subprocess.run(["bash", str(script), "--config", str(config), "--version", "0.5.3", "--build", "50", "--allow-dirty", "--skip-notarization"], env=environment, cwd=root, capture_output=True, text=True)
                 events = json.loads((root / "state.json").read_text())
+                self.assertNotIn("IGNORED-KEY", result.stdout + result.stderr)
                 self.assertEqual(result.returncode == 0, case in {"public", "draft"}, result.stdout + result.stderr)
                 self.assertEqual(events, ["create_draft", "upload:GHOrchestrator-0.5.3.dmg", "upload:GHOrchestrator-0.5.3.dmg.sha256.txt"] + (["publish"] if case in {"public", "failed_publish"} else []))
 

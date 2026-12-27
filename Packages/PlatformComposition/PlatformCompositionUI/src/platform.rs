@@ -71,10 +71,6 @@ pub fn open_url(url: &str) {
     with_services(|platform| platform.open_url(url));
 }
 
-pub fn copy(text: &str) {
-    with_services(|platform| platform.copy(text));
-}
-
 pub fn set_login(enabled: bool) {
     with_services(|platform| platform.set_login_enabled(enabled));
 }

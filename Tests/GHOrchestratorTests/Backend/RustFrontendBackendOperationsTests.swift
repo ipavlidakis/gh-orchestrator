@@ -91,8 +91,8 @@ struct RustFrontendBackendOperationsTests {
         }
         #expect(rejected == 1)
 
-        let authorized = Data(#"{"request":{"authorize":{}}}"#.utf8)
-        let admitted = authorized.withUnsafeBytes {
+        let connect = Data(#"{"request":{"connectGitHubCLI":{}}}"#.utf8)
+        let admitted = connect.withUnsafeBytes {
             ghFrontendBackendSubmit(host, 0, 1, $0.bindMemory(to: UInt8.self).baseAddress, $0.count, opaque, recordABIEvent)
         }
         try #require(admitted == 0)

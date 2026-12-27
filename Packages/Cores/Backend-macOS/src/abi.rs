@@ -22,7 +22,6 @@ pub const ACCEPTED: i32 = 0;
 pub const INVALID_ARGUMENT: i32 = 1;
 pub const UNAVAILABLE: i32 = 2;
 pub const WRONG_THREAD: i32 = 3;
-pub const DEVICE_PROMPT: u32 = 1;
 pub const SUCCESS: u32 = 2;
 pub const FAILURE: u32 = 3;
 

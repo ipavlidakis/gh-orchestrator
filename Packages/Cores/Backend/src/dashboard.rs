@@ -241,21 +241,10 @@ pub fn failure(value: &Value) -> BackendFailure {
     if let Some(backend) = value.pointer("/backend/_0") {
         return backend_failure(backend);
     }
-    let (message, status) = match tag(value) {
-        "incompatibleHelper" | "connectionRejected" => return BackendFailure::Incompatible,
-        "authorizationDenied" => return BackendFailure::AccessDenied,
-        "sessionExpired" | "invalidSavedSession" => return BackendFailure::AuthenticationRequired,
-        "deviceCodeExpired" => ("The device code expired. Start sign-in again.", None),
-        "authorizationFailed" => ("Sign-in could not finish. Start sign-in again.", None),
-        "persistenceRecoveryFailed" => (
-            "The saved session could not be updated. Retry sign-in.",
-            None,
-        ),
-        _ => return BackendFailure::Unavailable,
-    };
-    BackendFailure::Request {
-        status,
-        message: message.into(),
+    match tag(value) {
+        "incompatibleHelper" | "connectionRejected" => BackendFailure::Incompatible,
+        "sessionExpired" | "invalidSavedSession" => BackendFailure::AuthenticationRequired,
+        _ => BackendFailure::Unavailable,
     }
 }
 

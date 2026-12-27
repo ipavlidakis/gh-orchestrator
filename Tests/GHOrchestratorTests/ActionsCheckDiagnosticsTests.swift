@@ -2,7 +2,6 @@ import GitHubCoreModels
 import AppKit
 import GHOrchestratorCore
 import struct GHOrchestratorCore.GitHubSession
-import struct GHOrchestratorCore.OAuthAppConfiguration
 import GitHubCore
 import SwiftUI
 import Vision
@@ -69,9 +68,7 @@ final class ActionsCheckDiagnosticsTests: XCTestCase {
             credentialStore: AppGitHubFixtureCredentialStore(session: GitHubSession(
                 accessToken: "fixture", tokenType: "Bearer", username: "fixture"
             )),
-            gitHubConfiguration: BundleGitHubOAuthConfigurationProvider(
-                environment: ["GH_ORCHESTRATOR_GITHUB_CLIENT_ID": "fixture-client"]
-            )
+            gitHubConfiguration: .legacyReference(clientID: "fixture-client")
         )
         let dashboard = controller.dashboardModel
         let id = "fixture/project#1"
@@ -116,7 +113,7 @@ final class ActionsCheckDiagnosticsTests: XCTestCase {
             accessToken: "fixture", tokenType: "Bearer", username: "fixture"
         ))
         let backend = SwiftGitHubBackend(
-            configuration: OAuthAppConfiguration.resolve(clientID: "fixture-client"),
+            configuration: .legacyReference(clientID: "fixture-client"),
             credentialStore: store, transport: transport, metricsRecorder: log,
             onSessionChanged: log.discardRetiredSessionRecords
         )

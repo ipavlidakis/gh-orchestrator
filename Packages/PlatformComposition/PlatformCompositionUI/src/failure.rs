@@ -5,7 +5,7 @@ pub fn failure(error: &BackendFailure) -> String {
     match error {
         BackendFailure::Unavailable => "GitHub service unavailable. Refresh to retry.".into(),
         BackendFailure::Incompatible => "The bundled GitHub service could not be verified. Reopen a signed copy of GHOrchestrator.".into(),
-        BackendFailure::AuthenticationRequired => "Your GitHub session expired. Sign in again.".into(),
+        BackendFailure::AuthenticationRequired => "GitHub rejected the session. Choose Reconnect in Settings → GitHub.".into(),
         BackendFailure::AccessDenied => "GitHub denied access. Check your account permissions and retry.".into(),
         BackendFailure::Cancelled => "Request cancelled.".into(),
         BackendFailure::StaleReference => "The pull request changed. Refresh and try again.".into(),

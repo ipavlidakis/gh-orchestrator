@@ -90,9 +90,7 @@ final class BackendNativeProbe {
                 appEndpoint: endpoint,
                 publicReleasePath: "/repos/\(AppMetadata.releaseRepositoryOwner)/\(AppMetadata.releaseRepositoryName)/releases/latest"
             ), credentialStore: Credentials(),
-            gitHubConfiguration: BundleGitHubOAuthConfigurationProvider(
-                environment: ["GH_ORCHESTRATOR_GITHUB_CLIENT_ID": "fixture-oauth-client"]
-            ),
+            gitHubConfiguration: .legacyReference(clientID: "fixture-oauth-client"),
             openURL: { _ in }
         )
     }

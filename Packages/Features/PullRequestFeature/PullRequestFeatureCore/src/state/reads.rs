@@ -469,7 +469,7 @@ fn decode<T: DeserializeOwned>(value: Value) -> Result<T, &'static str> {
 fn error_text(resource: &Resource, error: &BackendFailure) -> String {
     match error {
         BackendFailure::AuthenticationRequired => {
-            "Sign in to GitHub to load the pull request.".into()
+            "Connect GitHub CLI in Settings → GitHub to load the pull request.".into()
         }
         BackendFailure::AccessDenied => "GitHub denied access to this pull request.".into(),
         BackendFailure::StaleReference => {

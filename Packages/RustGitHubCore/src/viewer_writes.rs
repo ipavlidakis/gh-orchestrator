@@ -152,7 +152,7 @@ pub struct FileViewedGraphQlFailure {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FileViewedGraphQlReason {
-    /// The organization has not approved this OAuth app.
+    /// The organization has not approved the OAuth app that issued the token.
     OAuthAppRestricted,
     SamlRequired,
     IpNotAllowed,

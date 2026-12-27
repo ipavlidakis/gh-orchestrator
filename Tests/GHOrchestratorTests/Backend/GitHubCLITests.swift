@@ -1,7 +1,7 @@
 import Foundation
 @testable import GHOrchestrator
 import GitHubCoreModels
-import struct GHOrchestratorCore.GitHubSession
+import Synchronization
 import Testing
 
 /// Every test uses a fake `gh`. None of them looks for the installed one.
@@ -57,61 +57,39 @@ struct GitHubCLITests {
         }
     }
 
-    @Test func selectingTheCLIKeepsTheSavedSessionAndTokenChangesStartANewGeneration() async throws {
-        let saved = GitHubSession(accessToken: "saved-oauth-token", tokenType: "Bearer", username: "oauth")
-        let image = try SyntheticOAuthCredentialImage(session: saved)
-        let domain = "GitHubCLITests.\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: domain))
-        defer { defaults.removePersistentDomain(forName: domain) }
-        func launch() -> GitHubCLICredentialStore {
-            .init(oauth: ProvisionalOAuthCredentialStore(storage: SyntheticOAuthCredentialStorage(image: image)), defaults: defaults)
-        }
-
-        // An update does not move an existing OAuth session.
-        let store = launch()
-        #expect(!store.isSelected && !store.needsToken)
-        #expect(try store.loadSession()?.username == "oauth")
-
+    @Test func everyConnectionStartsANewGenerationAndNothingOutlivesTheLaunch() async throws {
+        let store = GitHubCLICredentialStore()
+        #expect(store.needsToken && store.loadSession() == nil)
         let broker = XPCSessionBroker(credentials: .init(store: store))
         var generations: Set<UUID> = [await broker.accountGeneration]
         for login in ["first", "second", "second"] {
             let session = GitHubCoreModels.GitHubSession(accessToken: Self.token, tokenType: "Bearer", username: login)
-            try await broker.commitGitHubCLI(session, using: broker.beginAuthorization(), isCurrent: { true })
-            #expect(try store.loadSession()?.username == login)
+            try await broker.commitAuthorization(session, using: broker.beginAuthorization())
+            #expect(store.loadSession()?.username == login)
             generations.insert(await broker.accountGeneration)
         }
         #expect(generations.count == 4)
-        #expect(try image.legacySession() == saved)
-        #expect(defaults.persistentDomain(forName: domain) as? [String: String] == [GitHubCLICredentialStore.sourceKey: "gitHubCLI"])
-
-        // A relaunch has the choice and no token. It must not use the saved OAuth session instead.
-        let relaunched = launch()
-        #expect(relaunched.isSelected && relaunched.needsToken)
-        #expect(try relaunched.loadSession() == nil)
-
-        // Ending the CLI session keeps the choice. Disconnecting forgets it and leaves OAuth as it was.
+        // A new launch has nothing to restore and must read gh.
+        #expect(GitHubCLICredentialStore().needsToken)
         try await broker.signOut()
-        #expect(store.isSelected && store.needsToken)
-        store.deselect()
-        #expect(try store.loadSession() == saved)
-        #expect(!launch().isSelected)
+        #expect(store.needsToken)
     }
 
-    @Test func aLostHelperCannotSelectTheCLI() async throws {
-        let domain = "GitHubCLITests.\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: domain))
-        defer { defaults.removePersistentDomain(forName: domain) }
-        let image = try SyntheticOAuthCredentialImage()
-        let store = GitHubCLICredentialStore(
-            oauth: ProvisionalOAuthCredentialStore(storage: SyntheticOAuthCredentialStorage(image: image)), defaults: defaults
-        )
-        let broker = XPCSessionBroker(credentials: .init(store: store))
-        let session = GitHubCoreModels.GitHubSession(accessToken: Self.token, tokenType: "Bearer", username: "login")
-        let authorization = try await broker.beginAuthorization()
-        await #expect(throws: CancellationError.self) {
-            try await broker.commitGitHubCLI(session, using: authorization, isCurrent: { false })
+    @Test func theRetiredSessionIsDeletedOncePerLaunchAndAFailureIsRetriedAtTheNextLaunch() async throws {
+        let attempts = Mutex(0)
+        func launch(failing: Bool) -> RetiredOAuthSession {
+            RetiredOAuthSession {
+                attempts.withLock { $0 += 1 }
+                if failing { throw CancellationError() }
+            }
         }
-        #expect(!store.isSelected)
+        for (failing, total) in [(true, 1), (false, 2)] {
+            let retired = launch(failing: failing)
+            #expect(attempts.withLock { $0 } == total - 1)
+            await retired.remove()?.value
+            #expect(retired.remove() == nil)
+            #expect(attempts.withLock { $0 } == total)
+        }
     }
 
     private struct FakeGH {

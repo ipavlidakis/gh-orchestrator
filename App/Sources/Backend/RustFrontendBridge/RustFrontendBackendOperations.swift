@@ -4,7 +4,6 @@ import Foundation
 @MainActor
 final class RustFrontendBackendOperations {
     enum Event {
-        case prompt(RustFrontendDevicePrompt)
         case success(RustFrontendBackendSuccess)
         case failure(RustFrontendBackendFailure)
     }
@@ -52,11 +51,6 @@ final class RustFrontendBackendOperations {
             }
         }
         return true
-    }
-
-    func prompt(_ prompt: RustFrontendDevicePrompt, for operation: Operation) {
-        guard operations[operation.id] === operation, operation.task?.isCancelled == false else { return }
-        operation.callback(.prompt(prompt))
     }
 
     func beginWrite(_ operation: Operation) throws {

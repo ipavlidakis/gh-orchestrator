@@ -100,7 +100,6 @@ fn read_viewer_payload(
                     }
                     Message::Success(_) => Err(BackendFailure::StaleReference),
                     Message::Failure(error) => Err(error),
-                    Message::Prompt(_) => return,
                 };
                 completion(reply, cx);
             },
@@ -149,7 +148,6 @@ pub fn write_viewer(
                     }
                     Message::Success(_) => Err(WriteFailure::Uncertain),
                     Message::Failure(_) => Err(write_failure(failure.as_ref(), id)),
-                    Message::Prompt(_) => return,
                 };
                 completion(result, event, cx);
             },

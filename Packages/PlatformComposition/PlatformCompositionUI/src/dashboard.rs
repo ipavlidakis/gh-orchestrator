@@ -1,5 +1,4 @@
-use crate::{Composition, account, backend, clock, dispatch, failure, platform, updater};
-use account_feature_core::AccountAction;
+use crate::{Composition, backend, clock, dispatch, failure, platform, updater};
 use dashboard_feature_ui::{Action, Data, Host};
 use gh_design_system::Palette;
 use gpui::{App, Window};
@@ -22,8 +21,7 @@ impl Host for DashboardHost {
             dashboard: frontend.dashboard(),
             settings: frontend.settings(),
             backend: frontend.backend_status(),
-            account: shell.account.as_deref(),
-            access: shell.access,
+            cli_failure: shell.cli_failure,
             expanded_checks: frontend.expanded_checks(),
             graphql_remaining: shell
                 .diagnostics
@@ -61,8 +59,8 @@ impl Host for DashboardHost {
         dispatch(&self.0, event, cx);
     }
 
-    fn account(&self, action: AccountAction, cx: &mut App) {
-        account::act(&self.0, action, cx);
+    fn reconnect(&self, cx: &mut App) {
+        backend::reconnect(&self.0, cx);
     }
 
     fn has_glass() -> bool {
