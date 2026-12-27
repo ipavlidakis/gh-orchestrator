@@ -68,22 +68,19 @@ impl Host for DashboardHost {
     }
 
     fn glass_layout(bounds: Option<gpui::Bounds<gpui::Pixels>>, filtered: bool, warning: bool) {
-        gh_platform_macos::dashboard_glass(
-            bounds.map(|bounds| {
-                [
-                    f64::from(f32::from(bounds.origin.x)),
-                    f64::from(f32::from(bounds.origin.y)),
-                    f64::from(f32::from(bounds.size.width)),
-                    f64::from(f32::from(bounds.size.height)),
-                ]
-            }),
-            filtered,
-            warning,
-        );
+        gh_platform_macos::dashboard_glass(bounds.map(native_frame), filtered, warning);
     }
 
     fn glass_outline(index: u8, color: gpui::Rgba) {
         gh_platform_macos::dashboard_glass_outline(index, color.into());
+    }
+
+    fn category_glass(bounds: Option<gpui::Bounds<gpui::Pixels>>, selection: &str) {
+        gh_platform_macos::dashboard_category_glass(bounds.map(native_frame), selection);
+    }
+
+    fn category_glass_outline(color: gpui::Rgba) {
+        gh_platform_macos::dashboard_category_glass_outline(color.into());
     }
 
     fn palette(window: &Window) -> Palette {
@@ -117,4 +114,13 @@ impl Host for DashboardHost {
     fn dismiss(&self, cx: &mut App) {
         crate::dismiss_dashboard(&self.0, true, cx);
     }
+}
+
+fn native_frame(bounds: gpui::Bounds<gpui::Pixels>) -> [f64; 4] {
+    [
+        f64::from(f32::from(bounds.origin.x)),
+        f64::from(f32::from(bounds.origin.y)),
+        f64::from(f32::from(bounds.size.width)),
+        f64::from(f32::from(bounds.size.height)),
+    ]
 }

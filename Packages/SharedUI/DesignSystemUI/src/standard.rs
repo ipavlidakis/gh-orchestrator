@@ -6,7 +6,8 @@ mod stepper;
 
 pub use buttons::{
     ButtonStyle, IconButtonKind, button, button_with_accessible_name, disclosure, icon_button,
-    icon_button_with_kind, pop_up_button, toolbar_icon_button, toolbar_status_button,
+    icon_button_with_kind, pop_up_button, toolbar_icon_button, toolbar_pop_up_button,
+    toolbar_status_button,
 };
 pub use indicators::{StatusTone, badge, progress_bar, status_chip};
 pub use selection::{

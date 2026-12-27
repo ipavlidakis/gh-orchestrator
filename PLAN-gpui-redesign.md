@@ -370,7 +370,7 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 
 - owner: `ipavlidakis-bot`
 - status: `in_progress`
-- scope: Move the successful partial listing warning into the toolbar. Preserve accessible rows when a different repository is denied, and verify accessible rows across GraphQL pages, warning interaction and both appearances.
+- scope: Move the successful partial listing warning into the toolbar. Preserve accessible rows when a different repository is denied, and verify accessible rows across GraphQL pages, warning interaction and both appearances. Match the category picker to the 28 pt app mark and style it with matching glass and a solid fallback.
 
 ### Dashboard toolbar glass and table-row highlights
 

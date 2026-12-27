@@ -268,20 +268,9 @@ pub fn pop_up_button(
     p: Palette,
     open: impl Fn(&mut Window, &mut App) + Clone + 'static,
 ) -> impl IntoElement {
-    let selection = selection.into();
-    let view = surface(p)
-        .id(id)
-        .role(Role::ComboBox)
-        .aria_label(name)
-        .aria_value(selection.clone())
-        .aria_expanded(expanded)
+    let popup = pop_up_surface(id, name, selection.into(), expanded, p)
         .h(px(24.))
-        .pl(px(12.))
-        .pr(px(6.))
-        .gap(px(12.))
         .rounded(px(6.))
-        .text_size(px(13.))
-        .child(selection)
         .child(
             div()
                 .flex()
@@ -292,7 +281,64 @@ pub fn pop_up_button(
                 .bg(primary_fill())
                 .child(glyph("chevron.up.chevron.down", "⌃", rgb(0xffffff), 9.)),
         );
-    Availability::new(activate(view, enabled, true, p.card, p, open), enabled)
+    Availability::new(activate(popup, enabled, true, p.card, p, open), enabled)
+}
+
+/// A 28 pt toolbar picker. The native outline is also the signal that the
+/// platform draws the label, chevron and bezel while GPUI handles interaction.
+pub fn toolbar_pop_up_button(
+    id: impl Into<ElementId>,
+    name: impl Into<SharedString>,
+    selection: impl Into<SharedString>,
+    expanded: bool,
+    native_outline: Option<Box<dyn Fn(Rgba)>>,
+    p: Palette,
+    open: impl Fn(&mut Window, &mut App) + Clone + 'static,
+) -> impl IntoElement {
+    let native = native_outline.is_some();
+    let fill = if native { p.card.opacity(0.) } else { p.card };
+    let popup = pop_up_surface(id, name, selection.into(), expanded, p)
+        .h(px(28.))
+        .rounded(px(13.))
+        .bg(fill)
+        .when(native, |popup| popup.border_color(fill).opacity(0.))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(px(16.))
+                .child(glyph("chevron.up.chevron.down", "⌃", p.secondary, 9.)),
+        );
+    let control = Availability::new(
+        super::activation::activate_with_outline(popup, true, true, fill, p, native, open),
+        true,
+    );
+    if let Some(outline) = native_outline {
+        control.with_native_outline(outline)
+    } else {
+        control
+    }
+}
+
+fn pop_up_surface(
+    id: impl Into<ElementId>,
+    name: impl Into<SharedString>,
+    selection: SharedString,
+    expanded: bool,
+    p: Palette,
+) -> gpui::Stateful<gpui::Div> {
+    surface(p)
+        .id(id)
+        .role(Role::ComboBox)
+        .aria_label(name)
+        .aria_value(selection.clone())
+        .aria_expanded(expanded)
+        .pl(px(12.))
+        .pr(px(6.))
+        .gap(px(12.))
+        .text_size(px(13.))
+        .child(selection)
 }
 
 /// An icon-only disclosure for content owned by the caller.

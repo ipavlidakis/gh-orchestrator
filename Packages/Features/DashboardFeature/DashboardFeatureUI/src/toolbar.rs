@@ -21,7 +21,34 @@ impl<H: Host> Dashboard<H> {
             Some(total) => format!("{category}   {total}"),
             None => category.to_owned(),
         };
-        let tracked = self.menu.map(|(kind, _)| kind);
+        let glass = !p.solid && H::has_glass();
+        if !glass {
+            H::category_glass(None, "");
+        }
+        let visible_selection = selection.clone();
+        let category = self
+            .menu_trigger(MenuKind::Category, cx, move |open| {
+                let outline =
+                    glass.then(|| Box::new(H::category_glass_outline) as Box<dyn Fn(gpui::Rgba)>);
+                toolbar_pop_up_button(
+                    "category",
+                    "Category",
+                    selection,
+                    self.menu
+                        .is_some_and(|(kind, _)| kind == MenuKind::Category),
+                    outline,
+                    p,
+                    move |window, cx| open(window, cx),
+                )
+            })
+            .when(glass, |picker| {
+                div()
+                    .flex_none()
+                    .child(picker)
+                    .on_children_prepainted(move |children, _, _| {
+                        H::category_glass(children.first().copied(), &visible_selection)
+                    })
+            });
         let focus = data.settings.focus.clone();
         let mut filter_palette = p;
         filter_palette.foreground = if focus.is_some() {
@@ -37,17 +64,7 @@ impl<H: Host> Dashboard<H> {
             .child(
                 row()
                     .child(mark())
-                    .child(self.menu_trigger(MenuKind::Category, cx, |open| {
-                        pop_up_button(
-                            "category",
-                            "Category",
-                            selection,
-                            tracked == Some(MenuKind::Category),
-                            true,
-                            p,
-                            move |window, cx| open(window, cx),
-                        )
-                    }))
+                    .child(category)
                     .child(div().flex_1())
                     .child(self.header_actions(filter_palette, p, focus.is_some(), warning, cx)),
             )

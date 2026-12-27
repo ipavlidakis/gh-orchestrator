@@ -55,6 +55,8 @@ pub trait Host: Clone + 'static {
     fn has_glass() -> bool;
     fn glass_layout(bounds: Option<gpui::Bounds<gpui::Pixels>>, filtered: bool, warning: bool);
     fn glass_outline(index: u8, color: gpui::Rgba);
+    fn category_glass(bounds: Option<gpui::Bounds<gpui::Pixels>>, selection: &str);
+    fn category_glass_outline(color: gpui::Rgba);
     fn palette(window: &Window) -> Palette;
     fn compare_names(left: &str, right: &str) -> Ordering;
     fn failure(error: &BackendFailure) -> String;

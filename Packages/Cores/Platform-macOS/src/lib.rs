@@ -25,6 +25,14 @@ unsafe extern "C" {
         warning: bool,
     );
     fn gh_macos_dashboard_glass_outline(index: u8, rgba: u32);
+    fn gh_macos_dashboard_category_glass(
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        selection: *const c_char,
+    );
+    fn gh_macos_dashboard_category_glass_outline(rgba: u32);
     fn gh_macos_watch(view: *mut c_void, dashboard: bool);
     fn gh_macos_dashboard(view: *mut c_void, show: bool, height: f64, restore_focus: bool) -> bool;
     fn gh_macos_resize_dashboard(view: *mut c_void, height: f64);
@@ -172,4 +180,15 @@ pub fn dashboard_glass(frame: Option<[f64; 4]>, filtered: bool, warning: bool) {
 
 pub fn dashboard_glass_outline(index: u8, rgba: u32) {
     unsafe { gh_macos_dashboard_glass_outline(index, rgba) }
+}
+
+pub fn dashboard_category_glass(frame: Option<[f64; 4]>, selection: &str) {
+    let [x, y, width, height] = frame.unwrap_or_default();
+    if let Ok(selection) = CString::new(selection) {
+        unsafe { gh_macos_dashboard_category_glass(x, y, width, height, selection.as_ptr()) }
+    }
+}
+
+pub fn dashboard_category_glass_outline(rgba: u32) {
+    unsafe { gh_macos_dashboard_category_glass_outline(rgba) }
 }
