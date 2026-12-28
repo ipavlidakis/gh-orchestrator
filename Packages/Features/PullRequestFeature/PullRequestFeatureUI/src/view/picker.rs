@@ -364,6 +364,26 @@ impl Viewer {
         }
     }
 
+    /// Closes the native field after a section change closed its picker.
+    pub(super) fn follow_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let open = self.state.picker.as_ref().is_some_and(|picker| picker.open);
+        if self.picker.field.is_none() || open {
+            return;
+        }
+        cx.defer_in(window, |view, window, cx| {
+            // The gear that opened the picker is no longer drawn in another section.
+            if view.state.section != Section::Conversation {
+                view.picker.opener = None;
+            }
+            let returns = view.picker.opener.is_some();
+            view.hide_picker(window, cx);
+            if !returns {
+                view.focus(window, cx);
+            }
+            cx.notify();
+        });
+    }
+
     fn hide_picker(&mut self, window: &mut Window, cx: &mut App) {
         // A pending search must not reach the next picker.
         self.picker.searches += 1;

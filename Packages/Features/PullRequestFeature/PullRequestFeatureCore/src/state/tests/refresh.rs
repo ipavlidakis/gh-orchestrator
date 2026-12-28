@@ -112,3 +112,71 @@ fn drafts_the_picker_and_a_confirmation_survive() {
     settle(&mut state);
     assert!(state.picker.as_ref().is_some_and(|picker| picker.open));
 }
+
+#[test]
+fn a_failed_read_keeps_the_data_and_reports_the_refresh_as_failed() {
+    let mut state = visited(Section::Conversation);
+    let checks = state.checks.rows.rows.len();
+    // A leftover error alone is not a failure of the next refresh.
+    state.errors.insert(Resource::FileThreads, "Old".into());
+    state.refresh_window();
+    settle(&mut state);
+    assert!(!state.refresh_failed());
+
+    state.refresh_window();
+    for read in state.drain() {
+        let reply = if read.resource == Resource::Checks {
+            Err(BackendFailure::Unavailable)
+        } else {
+            Ok(response(&read))
+        };
+        state.complete(read, reply);
+    }
+    settle(&mut state);
+    assert!(!state.refreshing() && state.refresh_failed());
+    assert_eq!(state.checks.rows.rows.len(), checks);
+    let tile = |state: &State| crate::document::status(state, None, false)["tiles"][0].clone();
+    assert_eq!(tile(&state)["note"], "Could not refresh");
+
+    state.refresh_window();
+    settle(&mut state);
+    assert!(!state.refresh_failed());
+    assert_ne!(tile(&state)["note"], "Could not refresh");
+}
+
+#[test]
+fn a_press_during_a_refresh_still_clears_the_renderer_error() {
+    let mut state = visited(Section::Files);
+    state.refresh_window();
+    state.drain();
+    state.renderer_error = Some("The document renderer stopped.".into());
+    state.refresh_window();
+    assert_eq!(state.renderer_error, None);
+    assert!(state.drain().is_empty());
+}
+
+#[test]
+fn a_section_change_closes_an_open_picker_and_keeps_a_sent_one() {
+    let link = |section: &str| Link::parse(&format!("{PR}{section}")).unwrap();
+    let leave: [fn(&mut State, Link); 2] = [
+        |state, _| state.select_section(Section::Checks),
+        |state, link| state.present(link),
+    ];
+    for leave in leave {
+        let mut state = visited(Section::Conversation);
+        state.summary.as_mut().unwrap().repository =
+            serde_json::from_value(json!({"viewerPermission":"WRITE"})).unwrap();
+        assert!(state.open_picker(Field::Reviewers, None));
+        // The same section keeps it.
+        state.select_section(Section::Conversation);
+        assert!(state.picker.is_some());
+        leave(&mut state, link("/checks"));
+        state.select_section(Section::Conversation);
+        assert!(state.picker.is_none());
+
+        assert!(state.open_picker(Field::Reviewers, None));
+        state.picker.as_mut().unwrap().open = false;
+        leave(&mut state, link("/checks"));
+        assert!(state.picker.is_some());
+    }
+}

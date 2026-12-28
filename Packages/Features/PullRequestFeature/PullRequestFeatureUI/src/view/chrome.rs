@@ -104,37 +104,22 @@ impl Viewer {
             Section::Checks,
             Section::Files,
         ];
+        let state = &self.state;
         let counts = [
-            self.state
-                .activity
-                .paging
-                .loaded
-                .then_some(self.state.activity.rows.len() as u64),
-            self.state
-                .threads
-                .paging
-                .loaded
-                .then_some(self.state.threads.rows.len() as u64),
-            self.state
-                .checks
-                .rows
-                .paging
-                .loaded
-                .then_some(self.state.checks.rows.rows.len() as u64),
-            self.state
-                .files
-                .paging
-                .loaded
-                .then_some(self.state.files.rows.len() as u64),
+            (&state.activity.paging, state.activity.rows.len()),
+            (&state.threads.paging, state.threads.rows.len()),
+            (&state.checks.rows.paging, state.checks.rows.rows.len()),
+            (&state.files.paging, state.files.rows.len()),
         ];
         // Review… is only in Files changed, so its tab shows that a review waits there.
         let unsent = (!self.state.writes.formal.is_empty()).then(|| "Unsent review".into());
         let segments = ["Conversation", "Comments", "Checks", "Files changed"]
             .into_iter()
             .zip(counts)
-            .map(|(title, count)| Segment {
+            .map(|(title, (paging, count))| Segment {
                 title: title.into(),
-                count,
+                count: paging.loaded.then_some(count as u64),
+                more: paging.next.is_some(),
                 note: unsent.clone().filter(|_| title == "Files changed"),
             })
             .collect::<Vec<_>>();
@@ -352,9 +337,12 @@ impl Viewer {
 
     pub(super) fn status(&self, p: Palette) -> Div {
         let resources = match self.state.section {
-            Section::Conversation => {
-                &[Resource::Summary, Resource::Activity, Resource::Threads][..]
-            }
+            Section::Conversation => &[
+                Resource::Summary,
+                Resource::Checks,
+                Resource::Activity,
+                Resource::Threads,
+            ][..],
             Section::Comments => &[Resource::Summary, Resource::Threads][..],
             Section::Checks | Section::Merge => &[Resource::Summary][..],
             Section::Files => &[Resource::Files, Resource::FileThreads, Resource::Patch][..],

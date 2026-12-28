@@ -116,3 +116,36 @@ fn a_thread_without_loaded_comments_stays_listed_like_the_tab_count() {
     assert!(rows[0].first.is_none() && rows[0].replies == 0);
     assert_eq!(state.comment_authors(), ["sam"].into());
 }
+
+#[test]
+fn a_thread_whose_file_left_the_diff_opens_in_conversation() {
+    let mut state = loaded();
+    let digest = |_: &str| Some(DIGEST.to_owned());
+    state.files.paging.loaded = true;
+    state.files.paging.next = Some("files-2".into());
+    // The file can still be on a later page.
+    assert!(!state.is_file_gone("a.rs"));
+    state.files.paging.next = None;
+    state.changed_files = 1;
+    assert!(!state.is_file_gone("a.rs"));
+    state.changed_files = 0;
+    assert!(state.is_file_gone("a.rs"));
+    let url = state.thread_url("open", digest).unwrap();
+    assert_eq!(url, format!("{PR}#discussion_r1"));
+    state.present(Link::parse(&url).unwrap());
+    assert_eq!(state.section, Section::Conversation);
+    assert_eq!(state.resolve(digest), None);
+    assert!(state.comment_focus.is_some());
+}
+
+#[test]
+fn an_empty_list_does_not_hide_that_more_threads_exist() {
+    let mut state = loaded();
+    assert_eq!(state.no_threads_text().0, "No matching comments");
+    state.threads.paging.next = Some("threads-2".into());
+    assert_eq!(state.no_threads_text().0, "Not all comments are loaded");
+    state.threads.rows.clear();
+    assert_eq!(state.no_threads_text().0, "Not all comments are loaded");
+    state.threads.paging.next = None;
+    assert_eq!(state.no_threads_text().0, "No review comments yet");
+}

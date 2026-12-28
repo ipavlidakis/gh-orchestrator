@@ -116,22 +116,25 @@ impl Tile<'_> {
     fn json(self, state: &State) -> Value {
         let parts: Vec<_> = self.parts.into_iter().filter(|part| part.0 > 0).collect();
         let plus = if self.more { "+" } else { "" };
+        let failed = self
+            .resources
+            .iter()
+            .any(|row| state.errors.contains_key(row));
         // Quiet results, such as skipped checks, lead only when there is nothing else.
         let lead = parts.iter().find(|part| part.2 != "secondary");
         let text = match lead.or(parts.first()) {
-            _ if !self.loaded => {
-                let failed = self
-                    .resources
-                    .iter()
-                    .any(|row| state.errors.contains_key(row));
-                if failed { "Not loaded" } else { "Loading…" }.to_owned()
-            }
+            _ if !self.loaded => if failed { "Not loaded" } else { "Loading…" }.to_owned(),
             Some((1, name, _)) if !self.more && *name == CHANGES => "Changes requested".into(),
             Some((count, name, _)) => format!("{count}{plus} {name}"),
             None if self.more => "Not all loaded".into(),
             None => format!("No {}", self.noun),
         };
-        let note = (self.loaded && self.more).then_some("More not loaded");
+        // A failed read leaves the earlier results in place, so the tile must say so.
+        let note = match (failed, self.more) {
+            _ if !self.loaded => None,
+            (true, _) => Some("Could not refresh"),
+            (false, more) => more.then_some("More not loaded"),
+        };
         let all: Vec<_> = parts
             .iter()
             .map(|(count, name, _)| format!("{count} {name}"))
@@ -149,7 +152,7 @@ impl Tile<'_> {
         json!({
             "title":self.title, "section":self.section.map(section_id),
             "text":text, "note":note, "detail":detail, "segments":segments,
-            "rest":"secondary",
+            "more":self.more, "rest":"secondary",
         })
     }
 }
@@ -252,7 +255,7 @@ fn approvals_tile(state: &State) -> Value {
         loaded: activity.loaded,
         more: activity.next.is_some()
             || requests.is_some_and(|requests| requests.page_info.has_next_page),
-        resources: &[Resource::Activity],
+        resources: &[Resource::Activity, Resource::ReviewRequests],
     }
     .json(state)
 }

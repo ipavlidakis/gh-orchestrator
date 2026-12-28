@@ -81,6 +81,7 @@ pub fn general(
     let segments = ["Browser", "In App"].map(|title| Segment {
         title: title.into(),
         count: None,
+        more: false,
         note: None,
     });
     let poll = i64::from(settings.polling_seconds);
