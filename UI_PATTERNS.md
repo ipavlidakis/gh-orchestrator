@@ -28,10 +28,15 @@ Use this map to find the control, its action owner and a shipping screen before 
 | Navigate PR sections, inspector and GitHub | [Viewer `toolbar`][viewer-toolbar] owns section selection, sidebar toggle and window commands. [`conversation_sidebar`][conversation-ui] shows review and thread state, participants and the permitted lifecycle actions. | [Conversation][conversation], [Checks][checks] |
 | Filter the timeline | [Viewer `activity_section`][viewer-activity] selects one kind of activity and offers View all activity. Core sends the hidden row IDs, and the page keeps the reading position. | [Conversation][conversation] |
 | Change pull request metadata | [Viewer `edit_control` and `picker_popover`][viewer-picker] supply the gear, the spinner and the shared searchable picker. The picker takes one or several choices, people, teams, labels, projects and a project Status. Add a [`Field`][metadata-field] for a new section. The page header owns the inline title editor. | [Conversation][conversation] |
+| List, filter and open review threads | [`comments_panel`][viewer-comments] owns the segments, filter and sort menus and thread rows. A row opens its thread in Files changed. | |
+| See why a pull request can or cannot merge, and merge it | [`merge_button` and `merge_panel`][viewer-merge] show the state and the permitted actions. [`permits_merge`][merge-state] is the only admission rule. [`ViewerReviewSheet`][review-sheet] confirms each change. | |
 | Inspect check logs or Actions details | [Viewer `checks_panel`][viewer-checks] and shared [check rows][checks-ui] expose details and preserve the exact external route supplied for the run, job or check. | [Checks][checks] |
 | Filter files, move the divider or change Viewed | [Viewer file tree][viewer-files] owns selection and divider width. [`ViewerFileFooter`][files-footer] hosts search and file filters. [`ViewerFileHeaderView`][files-header] provides disclosure and Viewed. | [Files changed][files] |
 | Comment on a line, reply or submit a review | [`ViewerWebHost`][web-host] carries document intent to the viewer. [`ViewerReviewSheet`][review-sheet] and [`ViewerFinishReviewSheet`][finish-review] own the native editor and confirmation. Preserve drafts and focus on failure or cancellation. | [Files changed][files], [Conversation][conversation] |
 
+[viewer-comments]: Packages/Features/PullRequestFeature/PullRequestFeatureUI/src/view/comments.rs
+[viewer-merge]: Packages/Features/PullRequestFeature/PullRequestFeatureUI/src/view/merge.rs
+[merge-state]: Packages/Features/PullRequestFeature/PullRequestFeatureCore/src/state/merge.rs
 [buttons]: Packages/SharedUI/DesignSystemUI/src/standard/buttons.rs
 [selection]: Packages/SharedUI/DesignSystemUI/src/standard/selection.rs
 [stepper]: Packages/SharedUI/DesignSystemUI/src/standard/stepper.rs

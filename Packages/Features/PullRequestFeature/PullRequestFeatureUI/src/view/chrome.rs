@@ -1,7 +1,8 @@
 use super::*;
 use gh_design_system::{
-    ButtonStyle, IconButtonKind, Segment, SegmentSelection, SegmentSize, StatusTone, Toolbar,
-    WindowChrome, button, segmented_control, status_chip, toolbar_icon_button, typography,
+    ButtonStyle, IconButtonKind, Segment, SegmentSelection, SegmentSize, StatusTone,
+    TOOLBAR_LEADING_TARGET, Toolbar, WindowChrome, button, segmented_control, status_chip,
+    toolbar_icon_button, typography,
 };
 use gh_presentation::menu::{Menu, MenuEntry, MenuItem};
 use gpui::{Bounds, Pixels, Rgba};
@@ -12,11 +13,14 @@ impl Viewer {
         let id = self.id;
         let glass = !p.solid && (self.host.supports_toolbar_glass)(id);
         let layout = self.host.layout_toolbar_glass;
-        if !glass {
+        let has_sidebar = !matches!(self.state.section, Section::Comments | Section::Merge);
+        if !glass || !has_sidebar {
             layout(id, true, None, 0);
+        }
+        if !glass {
             layout(id, false, None, 0);
         }
-        let toolbar = Toolbar::row(p).when(compact, |row| row.gap_1()).child(
+        let leading = if has_sidebar {
             toolbar_controls(div().relative())
                 .child(toolbar_icon_button(
                     "viewer-sidebar",
@@ -43,8 +47,14 @@ impl Viewer {
                     group.child(glass_frame(move |bounds, _, _| {
                         layout(id, true, Some(bounds), u8::from(shown));
                     }))
-                }),
-        );
+                })
+        } else {
+            // Keeps the title in place in the sections without a sidebar.
+            div().flex_none().w(px(TOOLBAR_LEADING_TARGET))
+        };
+        let toolbar = Toolbar::row(p)
+            .when(compact, |row| row.gap_1())
+            .child(leading);
         let summary = self.state.summary.as_ref();
         let address = &self.state.link.address;
         let mut title = gh_design_system::column().gap_0().flex_1().min_w_0();
@@ -85,13 +95,23 @@ impl Viewer {
                     .flex_none(),
                 ),
         );
-        let sections = [Section::Conversation, Section::Checks, Section::Files];
+        let sections = [
+            Section::Conversation,
+            Section::Comments,
+            Section::Checks,
+            Section::Files,
+        ];
         let counts = [
             self.state
                 .activity
                 .paging
                 .loaded
                 .then_some(self.state.activity.rows.len() as u64),
+            self.state
+                .threads
+                .paging
+                .loaded
+                .then_some(self.state.threads.rows.len() as u64),
             self.state
                 .checks
                 .rows
@@ -104,7 +124,7 @@ impl Viewer {
                 .loaded
                 .then_some(self.state.files.rows.len() as u64),
         ];
-        let segments = ["Conversation", "Checks", "Files changed"]
+        let segments = ["Conversation", "Comments", "Checks", "Files changed"]
             .into_iter()
             .zip(counts)
             .map(|(title, count)| Segment {
@@ -115,7 +135,7 @@ impl Viewer {
         let selection = sections
             .iter()
             .position(|section| *section == self.state.section)
-            .unwrap_or(0);
+            .unwrap_or(sections.len());
         let tabs = segmented_control(
             "viewer-sections",
             "Pull request sections",
@@ -169,7 +189,9 @@ impl Viewer {
                 layout(id, false, Some(bounds), u8::from(files));
             }));
         }
-        let mut actions = toolbar_controls(gh_design_system::row().gap_1()).child(icons);
+        let mut actions = toolbar_controls(gh_design_system::row().gap_1())
+            .child(self.merge_button(p, compact))
+            .child(icons);
         if (self.state.writes.formal.revision.is_some()
             || (self.state.review_revision().is_some()
                 && self.state.review_allowed(crate::review::Event::Comment)))
@@ -332,7 +354,8 @@ impl Viewer {
             Section::Conversation => {
                 &[Resource::Summary, Resource::Activity, Resource::Threads][..]
             }
-            Section::Checks => &[Resource::Summary][..],
+            Section::Comments => &[Resource::Summary, Resource::Threads][..],
+            Section::Checks | Section::Merge => &[Resource::Summary][..],
             Section::Files => &[Resource::Files, Resource::FileThreads, Resource::Patch][..],
         };
         let mut statuses = Vec::new();

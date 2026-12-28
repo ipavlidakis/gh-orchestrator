@@ -26,7 +26,7 @@ impl State {
         })
     }
 
-    pub(super) fn can_write(&self) -> bool {
+    pub fn can_write(&self) -> bool {
         self.summary
             .as_ref()
             .and_then(|summary| summary.repository.as_ref())
@@ -39,7 +39,7 @@ impl State {
             Section::Files if self.review_revision().is_some() && self.files.refresh.is_none() => {
                 (Resource::FileThreads, &self.file_threads)
             }
-            Section::Conversation => (Resource::Threads, &self.threads),
+            Section::Conversation | Section::Comments => (Resource::Threads, &self.threads),
             _ => return None,
         };
         if self.loading(&resource) || self.errors.contains_key(&resource) {
@@ -121,6 +121,7 @@ impl State {
             }
             Action::Delete(deletion) => self.deletable_comment(&deletion.comment).is_some(),
             Action::Lifecycle { change, .. } => self.lifecycle_changes().contains(change),
+            Action::Merge(request) => self.permits_merge(request),
             Action::Task(edit) => self.can_edit_tasks(edit.row()),
             Action::Metadata(edit) => self.allows_edit(edit),
         }
@@ -291,6 +292,7 @@ impl State {
             (Confirmed::Lifecycle(status), Action::Lifecycle { .. }) => {
                 self.apply_lifecycle(status)
             }
+            (Confirmed::Merge(update), Action::Merge(_)) => self.apply_merge(update),
             (Confirmed::Task(text), Action::Task(edit)) => self.apply_task(edit, text),
             (Confirmed::Metadata(receipt), Action::Metadata(edit)) => {
                 self.apply_metadata(edit, receipt)

@@ -185,7 +185,7 @@ impl Viewer {
 }
 
 /// Asks first when the change ends work on the pull request.
-fn request_change(id: u64, change: LifecycleChange, cx: &mut App) {
+pub(super) fn request_change(id: u64, change: LifecycleChange, cx: &mut App) {
     let Some((question, detail)) = change.confirmation() else {
         change_lifecycle(id, change, cx);
         return;

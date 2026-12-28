@@ -86,6 +86,7 @@ impl Writes {
             Target::Resolution(_)
             | Target::Deletion(_)
             | Target::Lifecycle(_)
+            | Target::Merge(_)
             | Target::Task(_)
             | Target::Metadata(_) => "",
         }
@@ -178,6 +179,7 @@ impl Writes {
                 evidence: Evidence::new(body.to_owned(), known_ids),
             },
             Target::Review => Action::Review(self.formal.submission()?),
+            Target::Merge(request) => Action::Merge(request.clone()),
             _ => return None,
         })
     }
@@ -220,6 +222,9 @@ impl Writes {
                     Action::Lifecycle { .. } | Action::Metadata(_) => {
                         "GitHub has yet to confirm this pull request change."
                     }
+                    Action::Merge(_) => {
+                        "GitHub has yet to confirm this merge change. It will not be sent again."
+                    }
                     Action::Task(_) => "GitHub has yet to confirm this task change.",
                     Action::Review(_) => {
                         "GitHub may have received this review. Your draft is still here."
@@ -252,6 +257,7 @@ impl Writes {
         let (action, closes) = match &attempt.action {
             Action::Delete(_) => ("Couldn’t delete the comment. ".into(), true),
             Action::Lifecycle { change, .. } => (change.failure().to_owned(), true),
+            Action::Merge(request) => (request.action.failure().to_owned(), true),
             Action::Task(_) => ("Couldn’t update the task. ".into(), true),
             Action::Metadata(edit) => (edit.field().failure(), true),
             _ => (String::new(), false),
@@ -291,6 +297,7 @@ impl Writes {
             Target::Resolution(_)
             | Target::Deletion(_)
             | Target::Lifecycle(_)
+            | Target::Merge(_)
             | Target::Task(_)
             | Target::Metadata(_) => {}
         }
@@ -305,6 +312,7 @@ impl Writes {
             Confirmed::Resolution(_)
             | Confirmed::Deleted
             | Confirmed::Lifecycle(_)
+            | Confirmed::Merge(_)
             | Confirmed::Task(_)
             | Confirmed::Metadata(_) => (None, None),
         };

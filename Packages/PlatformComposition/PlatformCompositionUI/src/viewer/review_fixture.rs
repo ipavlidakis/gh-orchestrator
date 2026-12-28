@@ -113,6 +113,7 @@ pub(super) fn send(
                 }
                 status
             }
+            "merge" => super::merge_fixture::receipt(&fields),
             "setDescriptionTask" | "updateComment" => super::review_data::edited(&fields),
             _ if super::metadata_fixture::receipt(tag, &fields).is_some() => {
                 super::metadata_fixture::receipt(tag, &fields).unwrap_or_default()
@@ -122,6 +123,10 @@ pub(super) fn send(
         };
         match mode.as_str() {
             "denied" => Err(WriteFailure::Rejected { message: "GitHub denied this change.".into(), stale_diff: false }),
+            "refused" => {
+                let refusal = json!({"backend":{"_0":{"viewer":{"_0":{"actionRejected":{"_0":{"refusedMerge":{}}}}}}}});
+                Err(gh_backend::viewer::write_failure(Some(&refusal), attempt.id))
+            }
             "stale" => Err(WriteFailure::Rejected { message: "The base or head commit changed on GitHub.".into(), stale_diff: true }),
             "lost-http" | "lost-xpc" | "unconfirmed" => {
                 fixture.receipts.insert((id, attempt.id), (receipt, mode != "unconfirmed"));
@@ -129,6 +134,7 @@ pub(super) fn send(
             }
             _ => {
                 super::review_data::keep(&receipt);
+                super::merge_fixture::keep(tag, &receipt);
                 Ok(receipt)
             }
         }

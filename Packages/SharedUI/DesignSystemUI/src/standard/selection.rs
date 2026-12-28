@@ -113,7 +113,8 @@ pub enum SegmentSize {
     Large,
 }
 
-/// The current selection and availability of the segment group.
+/// The current selection and availability of the segment group. An index past
+/// the last segment selects nothing, for content outside the group.
 #[derive(Clone, Copy)]
 pub struct SegmentSelection {
     pub index: usize,
@@ -132,7 +133,7 @@ pub fn segmented_control(
     change: impl Fn(usize, &mut App) + Clone + 'static,
 ) -> impl IntoElement {
     let len = segments.len();
-    let selected = selection.index.min(len.saturating_sub(1));
+    let selected = selection.index.min(len);
     let enabled = selection.enabled && len > 0;
     let fill = p.card.blend(p.foreground.opacity(0.08));
     let large = matches!(size, SegmentSize::Large);
@@ -153,7 +154,7 @@ pub fn segmented_control(
             .aria_keyshortcuts("Left Right Space Enter")
             .on_action(move |_: &Press, _, cx| {
                 cx.stop_propagation();
-                press(selected, cx);
+                press(selected.min(len - 1), cx);
             })
             .on_key_down(move |event, _, cx| {
                 if event.keystroke.modifiers != gpui::Modifiers::default() {

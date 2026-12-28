@@ -7,6 +7,10 @@ use crate::{
     reviewers::ReviewStatus,
 };
 
+fn repository(permission: Option<String>) -> Option<ReviewRepository> {
+    serde_json::from_value(json!({"viewerPermission":permission})).ok()
+}
+
 fn loaded() -> State {
     let mut state = open("");
     for _ in 0..3 {
@@ -14,9 +18,7 @@ fn loaded() -> State {
     }
     let summary = state.summary.as_mut().unwrap();
     summary.viewer_can_update = Some(true);
-    summary.repository = Some(ReviewRepository {
-        viewer_permission: Some("TRIAGE".into()),
-    });
+    summary.repository = repository(Some("TRIAGE".into()));
     state
 }
 
@@ -82,9 +84,7 @@ fn a_filter_hides_other_rows_until_a_jump_needs_one_of_them() {
 fn edit_controls_need_the_rights_for_their_field() {
     let mut state = loaded();
     let permission = |state: &mut State, value: &str| {
-        state.summary.as_mut().unwrap().repository = Some(ReviewRepository {
-            viewer_permission: Some(value.into()),
-        });
+        state.summary.as_mut().unwrap().repository = repository(Some(value.into()));
     };
     assert!(state.can_edit(Field::Title) && state.can_edit(Field::Reviewers));
     // An outside author can rename the pull request but cannot request reviewers.
@@ -450,9 +450,7 @@ fn a_missing_project_scope_stays_in_its_section() {
     }
     let error = state.errors.get(&Resource::ProjectItems).unwrap();
     assert!(error.contains("gh auth refresh -s project"));
-    state.summary.as_mut().unwrap().repository = Some(ReviewRepository {
-        viewer_permission: Some("ADMIN".into()),
-    });
+    state.summary.as_mut().unwrap().repository = repository(Some("ADMIN".into()));
     assert!(!state.can_edit(Field::Projects));
     assert!(state.can_edit(Field::Reviewers) && state.can_edit(Field::Milestone));
 }

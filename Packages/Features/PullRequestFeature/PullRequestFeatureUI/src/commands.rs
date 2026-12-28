@@ -8,6 +8,7 @@ use std::{cmp::Ordering, rc::Rc};
 
 pub type Drive = Rc<dyn Fn(u64, &mut App)>;
 pub type ChangeLifecycle = Rc<dyn Fn(u64, LifecycleChange, &mut App)>;
+pub type ResolveThread = Rc<dyn Fn(u64, &str, &mut App)>;
 pub type OpenBrowser = Rc<dyn Fn(&str, &App)>;
 pub type ReadActions = Rc<dyn Fn(u64, Request, &mut App)>;
 
@@ -30,6 +31,7 @@ pub struct Commands {
     pub open_review: fn(u64, &mut App),
     pub resume_review: fn(u64, &mut App),
     pub change_lifecycle: ChangeLifecycle,
+    pub resolve_thread: ResolveThread,
     pub read_actions: ReadActions,
     pub appearance: fn() -> (bool, bool),
     pub compare_names: fn(&str, &str) -> Ordering,
@@ -66,6 +68,11 @@ pub fn update(id: u64, cx: &mut App, action: impl FnOnce(&mut Viewer)) {
 pub fn change_lifecycle(id: u64, change: LifecycleChange, cx: &mut App) {
     let change_lifecycle = commands(cx).change_lifecycle.clone();
     change_lifecycle(id, change, cx);
+}
+
+pub fn resolve_thread(id: u64, thread: &str, cx: &mut App) {
+    let resolve_thread = commands(cx).resolve_thread.clone();
+    resolve_thread(id, thread, cx);
 }
 
 pub fn open_browser(url: &str, cx: &App) {

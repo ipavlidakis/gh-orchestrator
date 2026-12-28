@@ -32,6 +32,7 @@ SEARCHES = {conversation.fixture(f"search-{name}.request.json"): (f"search-{name
     "ownerprojects": candidates("projectsV2", PROJECT, owned=True),
     "teams": candidates("teams", TEAM, owned=True),
 }.items()}
+RESULTS = dict(SEARCHES.values())
 
 
 class Sidebar:
@@ -41,29 +42,30 @@ class Sidebar:
                          "reviewRequests": fixture("review-requests")["reviewRequests"]}
         self.items = fixture("project-items")
 
-    @staticmethod
-    def route(body):
+    def route(self, body):
         if body in SEARCHES:
-            return SEARCHES[body][0], body
+            return SEARCHES[body][0], None
         request = json.loads(body)
         query = request["query"]
         if query.startswith("mutation "):
             action = query.split("action: ", 1)[1].split("(", 1)[0]
-            return f"write-{action}", request["variables"]["input"]
+            # The second value is a mutation UUID in the trace, and these mutations have none.
+            self.input = request["variables"]["input"]
+            return f"write-{action}", None
         for marker, operation in (("projectItems(", "projects"), ("viewerCanAssign", "metadata"), ("reviewRequests(", "requests")):
             if marker in query:
                 return operation, None
         return None, None
 
-    def respond(self, operation, mode, value):
+    def respond(self, operation, mode, _):
         if operation.startswith("search-"):
-            return 200, SEARCHES[value][1], False
+            return 200, RESULTS[operation], False
         if operation == "projects" and mode == "no-project-scope":
             return 200, NO_SCOPE, False
         if not operation.startswith("write-"):
             node = {"metadata": self.summary, "requests": self.requests, "projects": self.items}[operation]
             return 200, conversation.encode({"data": {"repository": {"pullRequest": node}, "node": PROJECT}}), False
-        action = self.apply(operation.removeprefix("write-"), value)
+        action = self.apply(operation.removeprefix("write-"), self.input)
         if mode == "lose-applied":
             return 0, b"", True
         return 200, conversation.encode({"data": {"action": action}}), True

@@ -122,6 +122,17 @@ pub(super) fn change_lifecycle(
     begin(composition, id, cx, |state| state.change_lifecycle(change));
 }
 
+pub(super) fn resolve_thread(
+    composition: &crate::Composition,
+    id: u64,
+    thread: &str,
+    cx: &mut App,
+) {
+    begin(composition, id, cx, |state| {
+        state.resolve_thread(thread.into())
+    });
+}
+
 /// Starts one write. `start` returns nothing while another write is pending.
 pub(super) fn begin(
     composition: &crate::Composition,
@@ -311,7 +322,7 @@ pub(super) fn finish_write(
                 if stale_diff
                     || matches!(
                         attempt.action,
-                        Action::Lifecycle { .. } | Action::Metadata(_)
+                        Action::Lifecycle { .. } | Action::Merge(_) | Action::Metadata(_)
                     )
                 {
                     state.revalidate_review_revision();

@@ -56,10 +56,10 @@ final class ViewerReviewSheet: NSObject, NSTextViewDelegate, ViewerSheet {
     private let revision = NSTextField(labelWithString: "")
     private let message = NSTextField(wrappingLabelWithString: "")
     private let editor = ReviewTextView()
-    private let submit = NSButton()
-    private let add = NSButton()
-    private let check = NSButton()
-    private let cancel = NSButton()
+    private lazy var submit = ViewerBoxButton("", style: .primary, target: self, action: #selector(submitDraft))
+    private lazy var add = ViewerBoxButton("Add to review", target: self, action: #selector(addAnnotation))
+    private lazy var check = ViewerBoxButton("Check on GitHub", target: self, action: #selector(checkReceipt))
+    private lazy var cancel = ViewerBoxButton("Cancel", target: self, action: #selector(dismiss))
     private var applied: ViewerSheetModel?
 
     init(model: ViewerSheetModel, parent: NSWindow, emit: @escaping ([String: Any]) -> Void) {
@@ -91,12 +91,11 @@ final class ViewerReviewSheet: NSObject, NSTextViewDelegate, ViewerSheet {
 
         let title = NSTextField(labelWithString: model.title)
         title.font = .systemFont(ofSize: 14, weight: .semibold)
-        button(cancel, "Cancel", #selector(dismiss))
         cancel.keyEquivalent = "\u{1b}"
-        button(submit, model.submit, #selector(submitDraft))
         submit.keyEquivalent = "\r"
-        submit.keyEquivalentModifierMask = [.command]
-        submit.bezelColor = .controlAccentColor
+        // Return adds a line while a comment editor has focus.
+        submit.keyEquivalentModifierMask = model.editor ? [.command] : []
+        submit.hint = model.editor ? "⌘⏎" : "⏎"
         let header = NSView()
         for control in [cancel, title, submit] {
             control.translatesAutoresizingMaskIntoConstraints = false
@@ -107,7 +106,7 @@ final class ViewerReviewSheet: NSObject, NSTextViewDelegate, ViewerSheet {
             cancel.leadingAnchor.constraint(equalTo: header.leadingAnchor),
             title.centerXAnchor.constraint(equalTo: header.centerXAnchor),
             submit.trailingAnchor.constraint(equalTo: header.trailingAnchor),
-            header.heightAnchor.constraint(equalToConstant: 28),
+            header.heightAnchor.constraint(equalToConstant: 30),
         ])
         addFullWidth(header)
         caption.lineBreakMode = .byTruncatingMiddle
@@ -129,8 +128,6 @@ final class ViewerReviewSheet: NSObject, NSTextViewDelegate, ViewerSheet {
             stack.addArrangedSubview(hint)
         }
 
-        button(add, "Add to review", #selector(addAnnotation))
-        button(check, "Check on GitHub", #selector(checkReceipt))
         let actions = NSStackView(views: [add, check])
         stack.addArrangedSubview(actions)
         message.font = .systemFont(ofSize: 12)
@@ -169,12 +166,14 @@ final class ViewerReviewSheet: NSObject, NSTextViewDelegate, ViewerSheet {
         }
         editor.isEditable = model.editable
         submit.title = model.working ? "Working…" : model.submit
+        submit.setAccessibilityLabel(submit.title)
         submit.isHidden = model.submit.isEmpty
         submit.isEnabled = model.canSubmit
         add.isHidden = model.title != "Leave comment" || !model.editable
         add.isEnabled = model.add
         check.isHidden = !model.check
         cancel.title = model.editable ? "Cancel" : "Close"
+        cancel.setAccessibilityLabel(cancel.title)
         message.stringValue = model.message ?? ""
         message.isHidden = model.message == nil
         panel.contentView?.layoutSubtreeIfNeeded()
@@ -203,13 +202,6 @@ final class ViewerReviewSheet: NSObject, NSTextViewDelegate, ViewerSheet {
         scroll.documentView = text
         scroll.heightAnchor.constraint(equalToConstant: height).isActive = true
         return scroll
-    }
-
-    private func button(_ button: NSButton, _ title: String, _ action: Selector) {
-        button.title = title
-        button.target = self
-        button.action = action
-        button.bezelStyle = .rounded
     }
 
     func textDidChange(_ notification: Notification) {

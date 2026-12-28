@@ -142,6 +142,7 @@ pub enum Target {
     Resolution(String),
     Deletion(String),
     Lifecycle(LifecycleChange),
+    Merge(MergeRequest),
     Task(String),
     Metadata(Field),
 }
@@ -167,6 +168,7 @@ pub enum Action {
         change: LifecycleChange,
         expected: LifecycleStatus,
     },
+    Merge(MergeRequest),
     Task(TaskEdit),
     Metadata(MetadataEdit),
 }
@@ -223,6 +225,7 @@ impl Attempt {
             Action::Resolve { thread, .. } => Target::Resolution(thread.clone()),
             Action::Delete(deletion) => Target::Deletion(deletion.comment.clone()),
             Action::Lifecycle { change, .. } => Target::Lifecycle(*change),
+            Action::Merge(request) => Target::Merge(request.clone()),
             Action::Task(edit) => Target::Task(edit.row().to_owned()),
             Action::Metadata(edit) => Target::Metadata(edit.field()),
         }
@@ -260,6 +263,7 @@ impl Attempt {
                 json!({"action":change,"expected":expected}),
                 "lifecycle",
             ),
+            Action::Merge(request) => ("merge", json!({"_0":request}), "merge"),
             Action::Task(edit) => match &edit.comment {
                 None => (
                     "setDescriptionTask",
@@ -300,6 +304,7 @@ impl Attempt {
                 "confirmedReview",
             ),
             Action::Lifecycle { .. } => ("lifecycleStatus", json!({}), "lifecycleStatus"),
+            Action::Merge(_) => ("summary", json!({}), "summary"),
             Action::Task(edit) => match &edit.comment {
                 None => ("summary", json!({}), "summary"),
                 Some(comment) => ("comment", json!({"_0":comment}), "comment"),
@@ -334,6 +339,10 @@ impl Attempt {
                 (actual.id == expected.id && change.applied(&actual))
                     .then_some(Confirmed::Lifecycle(actual))
             }
+            Action::Merge(request) => {
+                let update: MergeUpdate = serde_json::from_value(value).ok()?;
+                request.applied(&update).then_some(Confirmed::Merge(update))
+            }
             Action::Task(edit) => {
                 let text: EditedText = serde_json::from_value(value).ok()?;
                 edit.applied(&text.body).then_some(Confirmed::Task(text))
@@ -343,6 +352,7 @@ impl Attempt {
     }
 
     /// Whether a read taken after a lost response shows the write had no effect.
+    /// GitHub can still finish a merge after such a read, so a merge stays uncertain.
     pub fn left_unchanged(&self, value: &Value) -> bool {
         match &self.action {
             Action::Lifecycle { change, expected } => LifecycleStatus::deserialize(value)
@@ -390,6 +400,7 @@ pub enum Confirmed {
     Resolution(Resolution),
     Deleted,
     Lifecycle(LifecycleStatus),
+    Merge(MergeUpdate),
     Task(EditedText),
     Metadata(MetadataReceipt),
 }
@@ -398,7 +409,7 @@ impl Confirmed {
     /// Whether the dashboard shows the value that this write changed.
     pub fn changes_dashboard(&self) -> bool {
         match self {
-            Self::Lifecycle(_) => true,
+            Self::Lifecycle(_) | Self::Merge(_) => true,
             Self::Metadata(receipt) => !matches!(receipt, MetadataReceipt::Project(_)),
             _ => false,
         }
@@ -407,11 +418,13 @@ impl Confirmed {
 
 mod context;
 mod lifecycle;
+mod merge;
 mod metadata;
 mod tasks;
 mod writes;
 pub use context::DiffRow;
 pub use lifecycle::LifecycleChange;
+pub use merge::{MergeAction, MergeMethod, MergeRequest, MergeUpdate};
 pub use metadata::{Edit, Field, MetadataEdit, MetadataReceipt};
 pub use tasks::{Task, TaskEdit, tasks};
 pub use writes::{Phase, Writes};

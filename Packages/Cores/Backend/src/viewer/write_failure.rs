@@ -125,6 +125,10 @@ fn action_rejection(reason: &Value) -> Option<&'static str> {
             "unavailableMetadata",
             "GitHub does not let you make this change. Check your permissions and refresh the pull request.",
         ),
+        (
+            "refusedMerge",
+            "Nothing was sent. The pull request changed on GitHub or merging is no longer allowed. Refresh it and try again.",
+        ),
     ]
     .into_iter()
     .find_map(|(reason_name, message)| reason.get(reason_name).map(|_| message))
@@ -187,6 +191,10 @@ mod tests {
             (
                 json!({"actionRejected":{"_0":{"unavailableLifecycle":{}}}}),
                 "permissions",
+            ),
+            (
+                json!({"actionRejected":{"_0":{"refusedMerge":{}}}}),
+                "Nothing was sent",
             ),
             (
                 json!({"actionRejected":{"_0":{"emptyComment":{}}}}),

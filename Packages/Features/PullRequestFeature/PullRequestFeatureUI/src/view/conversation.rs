@@ -5,7 +5,7 @@ use gh_design_system::{
 };
 
 impl Viewer {
-    pub(super) fn conversation_sidebar(&self, p: Palette, cx: &App) -> impl IntoElement {
+    pub(super) fn conversation_sidebar(&self, p: Palette) -> impl IntoElement {
         let mut content = gh_design_system::column()
             .p_3()
             .gap_3()
@@ -45,89 +45,10 @@ impl Viewer {
             .child(
                 content
                     .child(self.threads_inspector(p))
-                    .child(self.checks_inspector(p, cx))
                     .children(self.merge_inspector(p))
                     .children(self.participants_inspector(p))
                     .children(self.lifecycle_inspector(p)),
             )
-    }
-
-    fn checks_inspector(&self, p: Palette, cx: &App) -> Div {
-        let id = self.id;
-        let checks = &self.state.checks.rows;
-        let shown = if self.inspector_all_checks {
-            checks.rows.len()
-        } else {
-            4
-        };
-        let rows = checks
-            .rows
-            .iter()
-            .take(shown)
-            .enumerate()
-            .map(|(index, check)| {
-                crate::actions::row(&self.state, check, index, id, p, commands(cx).failure)
-            });
-        let mut controls = gh_design_system::row().flex_wrap().gap_1().px_3().pt_1();
-        if checks.rows.len() > 4 {
-            let title = if self.inspector_all_checks {
-                "Show less"
-            } else {
-                "Show more"
-            };
-            controls = controls.child(button(
-                "viewer-inspector-check-disclosure",
-                title,
-                ButtonStyle::Small,
-                true,
-                p,
-                move |_, cx| {
-                    cx.defer(move |cx| {
-                        update(id, cx, |view| {
-                            view.inspector_all_checks = !view.inspector_all_checks;
-                        })
-                    })
-                },
-            ));
-        }
-        if checks.paging.next.is_some() {
-            controls = controls.child(button(
-                "viewer-inspector-next-checks",
-                "Load more checks",
-                ButtonStyle::Small,
-                true,
-                p,
-                move |_, cx| {
-                    cx.defer(move |cx| {
-                        update(id, cx, |view| {
-                            view.inspector_all_checks = true;
-                            view.state.next(Resource::Checks);
-                        })
-                    })
-                },
-            ));
-        }
-        controls = controls.child(button(
-            "viewer-show-checks",
-            "View checks",
-            ButtonStyle::Small,
-            true,
-            p,
-            move |_, cx| {
-                cx.defer(move |cx| {
-                    update(id, cx, |view| view.state.select_section(Section::Checks))
-                })
-            },
-        ));
-        let statuses = self.checks_status(p).into_iter().map(|row| row.px_3());
-        // One child keeps the card free of separators between its rows.
-        let card = gh_design_system::column()
-            .gap_0()
-            .py_2()
-            .children(statuses)
-            .children(rows)
-            .child(controls);
-        form_group("Checks", [card], None, p)
     }
 
     fn merge_inspector(&self, p: Palette) -> Option<Div> {

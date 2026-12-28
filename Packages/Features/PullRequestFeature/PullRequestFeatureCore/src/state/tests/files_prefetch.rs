@@ -190,9 +190,9 @@ fn conversation_refresh_on_the_same_revision_keeps_the_prefetched_catalog() {
             &Resource::Summary,
             &Resource::Checks,
             &Resource::Activity,
-            &Resource::Threads,
             &Resource::ReviewRequests,
-            &Resource::ProjectItems
+            &Resource::ProjectItems,
+            &Resource::Threads
         ]
     );
 }

@@ -2,6 +2,8 @@
 
 use super::*;
 
+#[path = "merge.rs"]
+mod merge;
 #[path = "metadata.rs"]
 mod metadata;
 

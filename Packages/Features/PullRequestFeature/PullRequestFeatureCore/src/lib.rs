@@ -2,6 +2,7 @@
 
 pub mod actions;
 pub mod activity_filter;
+pub mod checks;
 pub mod document;
 #[cfg(any(test, feature = "render-fixture"))]
 pub mod fixture;

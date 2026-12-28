@@ -58,16 +58,34 @@ pub(crate) fn sized_icon_image(
 pub struct Symbol {
     name: &'static str,
     tint: Rgba,
+    points: u16,
+}
+
+impl Symbol {
+    /// Draws the symbol larger or smaller than a standard control icon.
+    pub fn points(mut self, points: u16) -> Self {
+        self.points = points;
+        self
+    }
 }
 
 impl RenderOnce for Symbol {
     fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
-        div().children(icon_image(self.name, self.tint, window.scale_factor()))
+        div().children(sized_icon_image(
+            self.name,
+            self.tint,
+            window.scale_factor(),
+            self.points,
+        ))
     }
 }
 
 pub fn icon(name: &'static str, tint: Rgba) -> Symbol {
-    Symbol { name, tint }
+    Symbol {
+        name,
+        tint,
+        points: ICON_POINTS,
+    }
 }
 
 pub fn mark() -> Div {

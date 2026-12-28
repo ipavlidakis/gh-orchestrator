@@ -1,12 +1,16 @@
 mod changes;
+mod comments;
 mod fields;
 mod links;
+mod merge;
 mod patch;
 mod picker;
 mod reads;
 mod review;
 mod viewed;
 
+pub use comments::{CommentFilter, CommentOptions, ThreadRow};
+pub use merge::MergeStatus;
 pub use picker::status_color;
 pub use viewed::{ViewedAttempt, ViewedError, ViewedRequest};
 
@@ -368,7 +372,12 @@ impl State {
                 }
                 self.load_metadata();
             }
-            Section::Checks => {}
+            Section::Comments => {
+                if !self.threads.paging.loaded {
+                    self.queue(Resource::Threads, None);
+                }
+            }
+            Section::Checks | Section::Merge => {}
             Section::Files => {
                 if !self.files.paging.loaded {
                     self.queue(Resource::Files, None);
@@ -400,13 +409,15 @@ impl State {
             self.refresh_checks();
         }
         match self.section {
-            Section::Conversation => {
-                self.activity.begin_refresh();
+            Section::Conversation | Section::Comments => {
+                if self.section == Section::Conversation {
+                    self.activity.begin_refresh();
+                    self.restart(Resource::Activity);
+                    self.restart(Resource::ReviewRequests);
+                    self.restart(Resource::ProjectItems);
+                }
                 self.threads.begin_refresh();
-                self.restart(Resource::Activity);
                 self.restart(Resource::Threads);
-                self.restart(Resource::ReviewRequests);
-                self.restart(Resource::ProjectItems);
                 let ids: Vec<_> = self
                     .replies
                     .iter()
@@ -420,7 +431,7 @@ impl State {
                     self.restart(Resource::Replies(id));
                 }
             }
-            Section::Checks => {}
+            Section::Checks | Section::Merge => {}
             Section::Files => {
                 self.files.begin_refresh();
                 self.refresh_file_threads = true;

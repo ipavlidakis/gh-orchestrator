@@ -91,7 +91,7 @@ private struct ViewerLifecycleMergeProof {
         #expect(calls.filter(\.applied).map(\.operation) == ["lifecycle-ready", "lifecycle-draft", "lifecycle-close", "lifecycle-reopen"])
     }
 
-    func verifyMerge() async throws -> PRMergeRequest {
+    func verifyMerge(refusal: BackendXPCViewerFailure = .actionRejected(.refusedMerge)) async throws -> PRMergeRequest {
         let offset = try await fixture.trace().count
         try await fixture.control("reset-merge-state")
         let original = try await summary()
@@ -100,14 +100,14 @@ private struct ViewerLifecycleMergeProof {
         let disable = try mergeRequest(.disableAutoMerge, using: original)
         for movement in ["moved-head", "moved-base"] {
             try await fixture.control(movement)
-            await #expect(throws: BackendXPCFailure.viewer(.gitHub(.invalidResponse))) { try await merge(immediate) }
+            await #expect(throws: BackendXPCFailure.viewer(refusal)) { try await merge(immediate) }
         }
         try await fixture.control("wrong-auto-method")
         let scheduled = try await merge(enable)
         #expect(scheduled.id == original.id && scheduled.state == "OPEN" && scheduled.autoMergeRequest?.mergeMethod == .merge)
         try await fixture.control("limit-policy")
         #expect(try await merge(enable) == scheduled)
-        await #expect(throws: BackendXPCFailure.viewer(.gitHub(.invalidResponse))) { try await merge(disable) }
+        await #expect(throws: BackendXPCFailure.viewer(refusal)) { try await merge(disable) }
         try await fixture.control("restore-policy")
         try await fixture.control("omit-auto-merge")
         let cleared = try await merge(disable)
@@ -205,7 +205,7 @@ struct BundledSwiftViewerLifecycleMergeRollbackFixtureTests {
         let status = try await peer.subscribe(.status)
         let proof = ViewerLifecycleMergeProof(fixture: fixture, peer: peer, generation: status.checkpoint.generation)
         try await proof.verifyLifecycle()
-        _ = try await proof.verifyMerge()
+        _ = try await proof.verifyMerge(refusal: .gitHub(.invalidResponse))
         print("SWIFT_VIEWER_LIFECYCLE_MERGE_ROLLBACK helperPID=\(peer.channel.physicalConnection.processIdentifier)")
         _ = try await peer.client.send(.retireAccount(account), on: peer.peer)
         await peer.client.shutdown()

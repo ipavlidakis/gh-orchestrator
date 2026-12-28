@@ -15,7 +15,7 @@ fn current(label: &str) -> String {
     format!(r#"{{"data":{{"repository":{{"pullRequest":{}}}}}}}"#, node(label))
 }
 
-fn text(output: &mut Vec<u8>, value: &str) {
+pub(super) fn text(output: &mut Vec<u8>, value: &str) {
     output.extend((value.len() as u32).to_be_bytes());
     output.extend(value.as_bytes());
 }
@@ -38,16 +38,20 @@ fn add_project() -> Vec<u8> {
 
 impl Reads {
     fn write(&self, token: u64, change: &[u8]) -> Event {
+        self.submit(token, 19, change)
+    }
+
+    pub(super) fn submit(&self, token: u64, operation: u32, change: &[u8]) -> Event {
         let mut bytes = 1_u64.to_be_bytes().to_vec();
         bytes.extend([0; 24]);
         bytes.extend(u128::from(token).to_be_bytes());
         bytes.extend(change);
-        assert_eq!(self.send(viewer_writes::SUBMIT, token, 19, &bytes), OK);
+        assert_eq!(self.send(viewer_writes::SUBMIT, token, operation, &bytes), OK);
         self.0.next().unwrap().0
     }
 
     /// Answers the preflight, starts the only POST and returns it with its body.
-    fn post(&self, preflight: &Event, reply: &str) -> (Event, String) {
+    pub(super) fn post(&self, preflight: &Event, reply: &str) -> (Event, String) {
         self.reply(preflight, reply.as_bytes());
         let (post, bytes) = self.0.next().unwrap();
         assert_eq!((post.tag, post.code), (10, 3));
@@ -55,7 +59,7 @@ impl Reads {
         (post, String::from_utf8(bytes).unwrap())
     }
 
-    fn failure(&self, token: u64) -> (u32, u64) {
+    pub(super) fn failure(&self, token: u64) -> (u32, u64) {
         let event = self.0.next().unwrap().0;
         assert_eq!((event.tag, event.token), (3, token));
         assert!(self.0.next().is_none());
