@@ -150,7 +150,7 @@ final class ViewerNativeCards {
             review: review, fileLevel: fileLevel, expanded: expanded,
             act: { [weak self] in self?.perform($0, on: review.id) },
             // GPUI does not see a scroll above a native view, so its own view gets the event.
-            scroll: { [viewer] in ViewerMount.mounts[viewer]?.scrollDiff($0) }
+            scroll: { [viewer] in ViewerMount.mounts[viewer]?.scrollDiff($0, card: review.id) }
         )
         host.addSubview(card)
         host.card = card
@@ -214,9 +214,10 @@ extension ViewerMount {
         }
     }
 
-    func scrollDiff(_ event: NSEvent) {
+    func scrollDiff(_ event: NSEvent, card: String) {
         let unit: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 20
-        emitNative(["kind": "card-scroll", "x": event.scrollingDeltaX * unit, "y": event.scrollingDeltaY * unit],
+        emitNative(["kind": "card-scroll", "id": card,
+                    "x": event.scrollingDeltaX * unit, "y": event.scrollingDeltaY * unit],
                    generation: 0)
     }
 }

@@ -9,10 +9,13 @@ mod highlight;
 mod line;
 mod lines;
 mod paint;
+mod patches;
 mod places;
 mod pointer;
 mod scroll_bar;
 mod styles;
+#[cfg(test)]
+mod tests;
 mod text;
 mod theme;
 mod viewed;
@@ -26,11 +29,12 @@ use gpui::{
     Bounds, Context, Entity, FocusHandle, KeyDownEvent, Pixels, Role, ScrollEvent, SharedString,
     Subscription, Task, Window, div, prelude::*, px,
 };
+use patches::Parsed;
 use pull_request_feature_core::{
     document,
     native_diff::{FileDiff, Layout},
+    state::Resource,
 };
-use rune_highlights::Lang;
 use std::{collections::BTreeMap, sync::Arc, time::SystemTime};
 use styles::Styles;
 use theme::Theme;
@@ -76,15 +80,6 @@ impl File {
     }
 }
 
-struct Parsed {
-    /// The value is absent if GitHub sent no text or the text is not a patch.
-    diff: Option<(Arc<FileDiff>, Arc<Layout>)>,
-    unavailable: Option<SharedString>,
-    lang: Lang,
-    /// The horizontal scroll position in points.
-    left: f32,
-}
-
 /// The first frames that showed code, for the measurements.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Marks {
@@ -92,11 +87,9 @@ pub struct Marks {
     pub color: Option<SystemTime>,
 }
 
-/// The path, the text, and the reason for a missing text.
-type Patch = (SharedString, Option<String>, Option<SharedString>);
-
-/// The version and order of the files, the permissions, and the numbers of files and patches.
-type Stamp = (u64, u64, [bool; 3], [usize; 2]);
+/// The version and order of the files, the permissions and a failed read, and the numbers of files
+/// and patches.
+type Stamp = (u64, u64, [bool; 4], [usize; 2]);
 
 pub struct NativeDiff {
     viewer: u64,
@@ -109,7 +102,10 @@ pub struct NativeDiff {
     tops: Vec<f64>,
     parsed: BTreeMap<SharedString, Parsed>,
     parsing: Vec<Task<()>>,
-    received: ((u64, u64), usize),
+    /// The versions of the files and patches, and the number of patches that the view has.
+    received: ([u64; 3], usize),
+    /// The last read of the patches failed.
+    failed: bool,
     stamp: Option<Stamp>,
     /// Shows the old file beside the new one.
     split: bool,
@@ -159,7 +155,8 @@ impl NativeDiff {
             tops: vec![TOP],
             parsed: BTreeMap::new(),
             parsing: Vec::new(),
-            received: ((0, 0), 0),
+            received: ([0; 3], 0),
+            failed: false,
             stamp: None,
             split: false,
             allows_viewed: false,
@@ -187,6 +184,7 @@ impl NativeDiff {
             state.file_viewed_available(),
             can_comment,
             can_comment && state.file_actions_available(),
+            state.errors.contains_key(&Resource::Patch),
         ];
         let sizes = [paths.len(), state.patches.len()];
         let stamp = (state.files_version, order, allowed, sizes);
@@ -194,28 +192,8 @@ impl NativeDiff {
             return;
         }
         self.stamp = Some(stamp);
-        [self.allows_viewed, _, self.allows_comments] = allowed;
-        let epochs = (state.file_data_epoch, state.patch_data_epoch);
-        if self.received.0 != epochs || self.received.1 > state.patches.len() {
-            self.received = (epochs, 0);
-            self.parsing.clear();
-            (self.lines, self.text) = (None, None);
-        }
-        if self.received.1 < state.patches.len() {
-            let patches: Vec<_> = state.patches[self.received.1..]
-                .iter()
-                .map(|patch| {
-                    let reason = patch.unavailable.as_ref().map(SharedString::from);
-                    (
-                        SharedString::from(&patch.filename),
-                        patch.patch.clone(),
-                        reason,
-                    )
-                })
-                .collect();
-            self.received.1 = state.patches.len();
-            self.parse(patches, cx);
-        }
+        [self.allows_viewed, _, self.allows_comments, self.failed] = allowed;
+        self.receive(state, cx);
         let rows: BTreeMap<_, _> = state
             .files
             .rows
@@ -259,48 +237,6 @@ impl NativeDiff {
         cx.notify();
     }
 
-    fn parse(&mut self, patches: Vec<Patch>, cx: &mut Context<Self>) {
-        let split = self.split;
-        let work = cx.background_spawn(async move {
-            let read = |(path, patch, unavailable): Patch| {
-                let diff = patch.and_then(|patch| FileDiff::parse(&patch)).map(|diff| {
-                    let layout = Layout::new(&diff, split);
-                    (Arc::new(diff), Arc::new(layout))
-                });
-                let lang = highlight::language(&path);
-                (
-                    path,
-                    Parsed {
-                        diff,
-                        unavailable,
-                        lang,
-                        left: 0.,
-                    },
-                )
-            };
-            patches.into_iter().map(read).collect::<Vec<_>>()
-        });
-        self.parsing.push(cx.spawn(async move |view, cx| {
-            let mut parsed = work.await;
-            let _ = view.update(cx, |view, cx| {
-                if view.split != split {
-                    for (diff, layout) in parsed.iter_mut().filter_map(|(_, one)| one.diff.as_mut())
-                    {
-                        *layout = Arc::new(Layout::new(diff, view.split));
-                    }
-                }
-                for (path, _) in &parsed {
-                    view.styles.remove(path);
-                    // The selection counts the drawn lines, and the new patch can have fewer.
-                    view.text.take_if(|text| text.path == *path);
-                }
-                view.arrange(|view| view.parsed.extend(parsed));
-                view.reveal();
-                cx.notify();
-            });
-        }));
-    }
-
     /// Changes the files, and keeps the same code at the top of the view.
     fn arrange(&mut self, change: impl FnOnce(&mut Self)) {
         let anchor = (self.scroll > 0.)
@@ -311,6 +247,7 @@ impl NativeDiff {
                 (
                     file.path.clone(),
                     file.place(self.scroll - self.tops[index]),
+                    file.collapsed,
                 )
             });
         change(self);
@@ -318,7 +255,10 @@ impl NativeDiff {
         self.tops.clear();
         let mut top = TOP;
         for file in &mut self.files {
-            file.body = match self.parsed.get(&file.path) {
+            let failed = self.failed;
+            let parsed = self.parsed.get(&file.path);
+            let parsed = parsed.filter(|parsed| !(parsed.stale && failed));
+            file.body = match parsed {
                 Some(Parsed {
                     diff: Some((diff, layout)),
                     ..
@@ -326,20 +266,29 @@ impl NativeDiff {
                 Some(parsed) => {
                     Body::Message(parsed.unavailable.clone().unwrap_or(file.empty.clone()))
                 }
+                None if failed => Body::Message("The diff could not be loaded".into()),
                 None => Body::Message("Loading the diff…".into()),
             };
-            file.slots = match self.parsed.contains_key(&file.path) {
-                true => self.cards.slots(&file.path, &file.body),
-                false => Vec::new(),
+            file.slots = match parsed {
+                Some(_) => self.cards.slots(&file.path, &file.body),
+                None => Vec::new(),
             };
             self.tops.push(top);
             top += HEADER + file.height() + FILE_GAP;
         }
         self.tops.push(top);
-        if let Some((path, place)) = anchor
+        if let Some((path, place, was_collapsed)) = anchor
             && let Some(index) = self.file(&path)
         {
-            self.scroll = self.tops[index] + self.files[index].position(&place);
+            let file = &self.files[index];
+            self.scroll = self.tops[index]
+                + match file.collapsed && !was_collapsed {
+                    true => 0.,
+                    // The place can be below the new end of the file.
+                    false => file
+                        .position(&place)
+                        .min(self.tops[index + 1] - self.tops[index]),
+                };
         }
     }
 
@@ -406,19 +355,25 @@ impl NativeDiff {
         let delta = event.delta.pixel_delta(px(20.));
         if delta.x.abs() > delta.y.abs() {
             let y = self.scroll + f64::from(event.position.y - self.bounds.origin.y);
-            let width = f32::from(self.bounds.size.width);
-            if let Some(index) = self.file_at(y)
-                && let Some(parsed) = self.parsed.get_mut(&self.files[index].path)
-                && let Some((diff, layout)) = &parsed.diff
-            {
-                let end = columns::Columns::new(diff, layout, width).end(diff);
-                parsed.left = (parsed.left - f32::from(delta.x)).min(end).max(0.);
-                cx.notify();
+            if let Some(index) = self.file_at(y) {
+                self.pan(index, f32::from(delta.x), cx);
             }
         } else {
             self.scroll_to(self.scroll - f64::from(delta.y), cx);
         }
         cx.stop_propagation();
+    }
+
+    /// Moves the code of one file sideways.
+    fn pan(&mut self, index: usize, x: f32, cx: &mut Context<Self>) {
+        let width = f32::from(self.bounds.size.width);
+        if let Some(parsed) = self.parsed.get_mut(&self.files[index].path)
+            && let Some((diff, layout)) = &parsed.diff
+        {
+            let end = columns::Columns::new(diff, layout, width).end(diff);
+            parsed.left = (parsed.left - x).min(end).max(0.);
+            cx.notify();
+        }
     }
 
     fn key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {

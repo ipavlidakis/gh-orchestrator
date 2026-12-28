@@ -49,8 +49,9 @@ fn event(composition: &crate::Composition, id: u64, section: i32, generation: u6
                     diff.update(cx, |diff, cx| diff.card_resized(card, cx));
                     return;
                 }
-                ("card-scroll", _, Some(y)) => {
-                    diff.update(cx, |diff, cx| diff.scroll_to(diff.scroll() - y, cx));
+                ("card-scroll", Some(card), Some(y)) => {
+                    let x = value["x"].as_f64().unwrap_or_default();
+                    diff.update(cx, |diff, cx| diff.card_scroll(card, (x, y), cx));
                     return;
                 }
                 _ => {}

@@ -56,7 +56,8 @@ impl NativeDiff {
         if let Some(lines) = target.lines {
             let file = &self.files[index];
             let side = if lines.left { Side::Left } else { Side::Right };
-            if let Body::Diff(diff, layout) = &file.body
+            if self.is_current(&file.path)
+                && let Body::Diff(diff, layout) = &file.body
                 && let Some(line) = layout.line_of(diff, side, lines.first)
             {
                 let ends = [lines.first, lines.last].map(|number| (side, number));
@@ -67,7 +68,7 @@ impl NativeDiff {
         // An unread patch above or below can make the document too short for this position.
         let viewport = f64::from(self.bounds.size.height);
         let fits = viewport > 0. && self.scroll + viewport <= self.height();
-        let read = |file: &File| self.parsed.contains_key(&file.path);
+        let read = |file: &File| self.is_current(&file.path);
         if read(&self.files[index]) && (fits || self.files.iter().all(read)) {
             self.target = None;
         }

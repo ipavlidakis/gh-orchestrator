@@ -11,21 +11,19 @@ enum ViewerColors {
     static let control = dynamic(light: 0xF7F7F8, dark: 0x323237)
     static let secondary = dynamic(light: 0x5C5C63, dark: 0xB4B3B8)
     static let accent = dynamic(light: 0x0969DA, dark: 0x4C9AFF)
-    static let accentFill = dynamic(light: 0x0969DA, dark: 0x1F6FEB)
-    static let accentTint = dynamic(light: 0x0969DA, dark: 0x4C9AFF, alpha: 0.14)
     static let submit = dynamic(light: 0x1A7F37, dark: 0x238636)
     static let danger = dynamic(light: 0xB4202B, dark: 0xFF7B72)
     static let warning = dynamic(light: 0x8A4A00, dark: 0xF0A050)
     static let added = dynamic(light: 0xDAFBE1, dark: 0x1D3324)
     static let removed = dynamic(light: 0xFFEBE9, dark: 0x3A2022)
 
-    static func rgb(_ value: Int, alpha: CGFloat = 1) -> NSColor {
+    static func rgb(_ value: Int) -> NSColor {
         NSColor(srgbRed: CGFloat(value >> 16 & 0xFF) / 255, green: CGFloat(value >> 8 & 0xFF) / 255,
-                blue: CGFloat(value & 0xFF) / 255, alpha: alpha)
+                blue: CGFloat(value & 0xFF) / 255, alpha: 1)
     }
 
-    private static func dynamic(light: Int, dark: Int, alpha: CGFloat = 1) -> NSColor {
-        let light = rgb(light, alpha: alpha), dark = rgb(dark, alpha: alpha)
+    private static func dynamic(light: Int, dark: Int) -> NSColor {
+        let light = rgb(light), dark = rgb(dark)
         return NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light }
     }
 }

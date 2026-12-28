@@ -100,7 +100,7 @@ impl NativeDiff {
         cx: &mut Context<Self>,
     ) {
         let height = f64::from(bounds.size.height);
-        self.bounds = bounds;
+        self.resize(bounds, cx);
         self.scroll = self.scroll.min(self.height() - height).max(0.);
         self.request_styles(height, cx);
         let (mut lines, mut colors) = (false, false);

@@ -126,6 +126,11 @@ impl FileDiff {
         Some(diff)
     }
 
+    /// The patch as GitHub sent it.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
     pub fn line(&self, row: Row) -> &str {
         &self.text[row.start as usize..row.end as usize]
     }

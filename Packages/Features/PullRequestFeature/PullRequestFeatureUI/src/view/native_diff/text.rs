@@ -54,7 +54,8 @@ impl Text {
             let (range, _) = self.in_line(line, text.len())?;
             Some(&text[range])
         });
-        (start != end).then(|| lines.collect::<Vec<_>>().join("\n"))
+        let text = lines.collect::<Vec<_>>().join("\n");
+        (!text.is_empty()).then_some(text)
     }
 }
 
@@ -153,9 +154,14 @@ impl NativeDiff {
             .last()
             .map_or(0, |band| band.lines.end.saturating_sub(1));
         let new = usize::from(layout.is_split());
+        let mut column = self.text.as_ref().map_or(new, |text| text.column);
+        // An added or a deleted file has lines in one column only.
+        if (0..=last).all(|line| layout.cells(line)[column].is_none()) {
+            column = new - column;
+        }
         self.text = Some(Text {
             path: self.files[file].path.clone(),
-            column: self.text.as_ref().map_or(new, |text| text.column),
+            column,
             anchor: (0, 0)..(0, 0),
             head: (last, usize::MAX),
         });

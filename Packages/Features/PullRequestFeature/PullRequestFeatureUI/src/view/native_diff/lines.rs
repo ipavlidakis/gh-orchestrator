@@ -74,6 +74,9 @@ impl NativeDiff {
             return false;
         };
         let path = &self.files[hit.file].path;
+        if !self.is_current(path) {
+            return false;
+        }
         let current = self.lines.take().filter(|old| old.path == *path);
         self.lines = match current {
             Some(mut old) if shift => {
@@ -88,7 +91,9 @@ impl NativeDiff {
 
     /// The left and the top edge of the comment button in the view.
     fn comment_button_place(&self) -> Option<(Hit, Point<f32>)> {
-        let hit = self.pointer.hover.filter(|_| self.allows_comments)?;
+        let current = |hit: &Hit| self.is_current(&self.files[hit.file].path);
+        let hit = self.pointer.hover.filter(|_| self.allows_comments);
+        let hit = hit.filter(current)?;
         let Body::Diff(diff, layout) = &self.files[hit.file].body else {
             return None;
         };
@@ -136,8 +141,12 @@ impl NativeDiff {
         };
         let name = SharedString::from(format!("Add comment on {side} line {number}"));
         let (viewer, selection) = (self.viewer, self.comment(hit)?);
+        let Body::Diff(diff, _) = &self.files[hit.file].body else {
+            return None;
+        };
+        let diff = diff.clone();
         let button = header_button("native-diff-comment", name.clone(), true, move |cx| {
-            (commands(cx).line_comment)(viewer, selection.clone(), cx);
+            (commands(cx).line_comment)(viewer, selection.clone(), diff.text(), cx);
         })
         .size_full()
         .justify_center()

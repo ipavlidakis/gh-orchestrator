@@ -52,7 +52,7 @@ pub(super) struct Cards {
     views: BTreeMap<SharedString, (NativeView, bool)>,
     /// Pictures of the cards while the document moves. AppKit and Metal can show a change in
     /// different frames, but a picture is part of the same frame as the code.
-    pictures: BTreeMap<SharedString, Arc<RenderImage>>,
+    pub pictures: BTreeMap<SharedString, Arc<RenderImage>>,
     moving: Option<Task<()>>,
     /// The width of the view that the heights belong to.
     pub width: f32,
@@ -245,6 +245,16 @@ impl NativeDiff {
         self.cards.pictures = current;
     }
 
+    /// Moves the document, or the code below the card, for a scroll on a card.
+    pub fn card_scroll(&mut self, id: &str, (x, y): (f64, f64), cx: &mut Context<Self>) {
+        let has = |file: &File| file.slots.iter().any(|slot| slot.id == id);
+        if x.abs() <= y.abs() {
+            self.scroll_to(self.scroll - y, cx);
+        } else if let Some(index) = self.files.iter().position(has) {
+            self.pan(index, x as f32, cx);
+        }
+    }
+
     pub fn card_resized(&mut self, id: &str, cx: &mut Context<Self>) {
         self.cards.resized(id);
         cx.notify();
@@ -382,7 +392,7 @@ impl NativeDiff {
         cx: &mut Context<Self>,
     ) -> Vec<(usize, gpui::AnyElement)> {
         let height = f64::from(self.bounds.size.height);
-        if height == 0. || self.cards.contents.is_empty() {
+        if height == 0. {
             return Vec::new();
         }
         self.mount_cards(height, window, cx);

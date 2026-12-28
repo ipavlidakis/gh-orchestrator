@@ -18,3 +18,7 @@ gpui = { git = "https://github.com/zed-industries/gpui", rev = "531fd5df2f7fb9c6
 rune-highlights = { git = "https://github.com/anomalyco/rune", rev = "1b03928e806150bd57155a6361e612a6f43629d9" }
 serde_json = "1"
 uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+pull_request_feature_core = { path = "../PullRequestFeatureCore", features = ["render-fixture"] }
+gpui = { git = "https://github.com/zed-industries/gpui", rev = "531fd5df2f7fb9c6f8406f885c5254dfa5755ba9", default-features = false, features = ["test-support"] }
