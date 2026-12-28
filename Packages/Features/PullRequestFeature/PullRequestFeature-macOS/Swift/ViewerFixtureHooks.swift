@@ -63,7 +63,11 @@ func ghViewerFixtureReview(_ id: UInt64, _ command: UnsafePointer<CChar>) {
             window.collectionBehavior.insert(.canJoinAllApplications)
             window.setFrameOrigin(NSPoint(x: screen.visibleFrame.maxX - 12, y: screen.visibleFrame.minY))
             window.orderFrontRegardless()
-        case "page": document.web?.evaluateJavaScript(value)
+        case "page":
+            document.web?.evaluateJavaScript(value) { answer, error in
+                let text = "viewer page=\(answer ?? error?.localizedDescription ?? "none")\n"
+                try? FileHandle.standardError.write(contentsOf: Data(text.utf8))
+            }
         default: return
         }
     }

@@ -1,5 +1,4 @@
 use super::*;
-use gpui::Rgba;
 
 fn files_stamp(
     state: &State,
@@ -18,7 +17,8 @@ fn files_stamp(
 }
 
 impl Viewer {
-    pub(super) fn send_documents(&mut self, window: &Window, dark: bool, background: Rgba) {
+    pub(super) fn send_documents(&mut self, window: &Window, dark: bool, p: Palette) {
+        let background = p.content;
         if let Some(sent) = self.files_sent
             && sent.stamp.0 != self.state.file_document
         {
@@ -33,13 +33,22 @@ impl Viewer {
                     self.state.comment_navigation,
                     dark,
                 );
-                if self.conversation_sent != Some(stamp) {
-                    let mut value =
-                        document::conversation(&self.state, dark, self.host.relative_time);
+                let card = self.status_card(p);
+                let rows_sent =
+                    matches!(&self.conversation_sent, Some((sent, _)) if *sent == stamp);
+                let card_sent = matches!(&self.conversation_sent, Some((_, sent)) if *sent == card);
+                if !rows_sent || !card_sent {
+                    // Without rows, the document only replaces its status card.
+                    let mut value = if rows_sent {
+                        serde_json::json!({})
+                    } else {
+                        document::conversation(&self.state, dark, self.host.relative_time)
+                    };
                     // Cards cover the timeline rail with the panel's own colour.
                     value["background"] = (u32::from(background) >> 8).into();
+                    value["status"] = card.clone();
                     (self.host.document)(window, self.id, 0, self.conversation_document, &value);
-                    self.conversation_sent = Some(stamp);
+                    self.conversation_sent = Some((stamp, card));
                 }
             }
             Section::Files => {

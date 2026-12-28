@@ -127,6 +127,38 @@ a.comment-time { position: relative; z-index: 1; pointer-events: auto; }
 .progress { width: 14px; height: 14px; flex: 0 0 14px; border: 2px solid var(--border); border-top-color: var(--secondary); border-radius: 50%; animation: turn .8s linear infinite; }
 @keyframes turn { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .progress { animation: none; } }
+.status-card { margin: 0 0 24px; border: 1px solid var(--status-border); border-radius: 12px; background: var(--status-panel); container-type: inline-size; font-size: 13px; line-height: 18px; overflow: hidden; }
+.status-card button, .status-card select { font: inherit; color: inherit; }
+.status-top { display: flex; align-items: center; gap: 12px; padding: 12px 16px; }
+.status-top .status-summary { display: flex; flex: 1 1 0; align-items: center; gap: 12px; min-width: 0; padding: 0; text-align: left; }
+.status-badge { display: flex; flex: 0 0 32px; height: 32px; align-items: center; justify-content: center; border-radius: 50%; color: var(--tone); background: color-mix(in srgb, var(--tone) 14%, transparent); }
+.status-badge .icon { width: 20px; height: 20px; }
+.status-title { display: block; font-size: 15px; line-height: 20px; font-weight: 600; }
+.status-reason { display: block; color: var(--status-secondary); overflow-wrap: anywhere; }
+.status-action { display: flex; flex: 0 0 auto; }
+.status-action > button { height: 28px; padding: 0 12px; border: 1px solid var(--status-border); border-radius: 6px; font-weight: 500; white-space: nowrap; }
+.status-action > .primary, .status-method { background: #3b2f88; border-color: #3b2f88; color: #fff; }
+.status-action > .split { border-radius: 6px 0 0 6px; }
+.status-method { position: relative; display: flex; width: 28px; align-items: center; justify-content: center; margin-left: 1px; border-radius: 0 6px 6px 0; }
+.status-method select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.status-method:focus-within { outline: 2px solid var(--link); outline-offset: 2px; }
+.status-action [aria-disabled="true"], .status-method.disabled { opacity: .45; cursor: default; }
+.status-tiles { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--status-border); background: var(--rail); }
+.status-tile { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px 16px; text-align: left; }
+.status-tile + .status-tile { border-left: 1px solid var(--status-border); }
+button.status-tile:hover { background: var(--rail); }
+.status-summary:hover .status-title { text-decoration: underline; }
+.status-card button.status-tile:focus-visible, .status-card .status-summary:focus-visible { outline-offset: -3px; border-radius: 6px; }
+.status-name { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 6px; }
+@container (max-width: 660px) { .status-name span { flex-basis: 100%; } }
+.status-name b { font-weight: 600; }
+.status-name span, .status-note { color: var(--status-secondary); font-size: 12px; }
+.status-line { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.status-line .icon { flex: 0 0 12px; width: 12px; height: 18px; color: var(--status-secondary); }
+.status-bar { display: flex; gap: 2px; height: 8px; flex: 0 0 8px; border-radius: 4px; overflow: hidden; }
+.status-bar span { min-width: 6px; background: var(--tone); }
+.status-bar .unknown { flex: 1 1 0; min-width: 24px; box-shadow: inset 0 0 0 1px var(--status-border); background: repeating-linear-gradient(135deg, var(--tone) 0 1.5px, transparent 1.5px 4.5px); }
+.status-bar .unknown:first-child { border-radius: 4px; }
 .description-actions { display: flex; justify-content: flex-end; margin: 8px 0; font-size: 12px; }
 article.timeline { border: 0; border-radius: 0; background: transparent; padding: 8px 0; display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
 .timeline-symbol { position: relative; width: 28px; height: 28px; flex: 0 0 28px; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--card); color: var(--secondary); }
@@ -193,7 +225,7 @@ button:disabled { cursor: default; opacity: .55; }
     const mounted = new Map(), heights = new Map(), expanded = new Set();
     let allRows = [], byID = new Map(), depths = new Map(), rows = [], indices = new Map(), offsets = [12], frame = 0, width = 0, pendingTask = null;
     // `titleEdit` keeps the title draft while rows change. `unfiltered` keeps the reading position while a filter is on.
-    let titleEdit = null, hiddenRows = new Set(), activityFilter = null, unfiltered = null;
+    let status = null, titleEdit = null, hiddenRows = new Set(), activityFilter = null, unfiltered = null;
 
     function post(message) { window.webkit.messageHandlers.prViewer.postMessage(message); }
     function same(a, b) {
@@ -439,6 +471,7 @@ button:disabled { cursor: default; opacity: .55; }
             metadata.append(text);
             container.append(metadata);
         }
+        if (row.id === "summary" && status) container.append(statusCard());
         const body = element("div", "markdown-body");
         body.id = "content-" + row.id;
         body.hidden = compact || (!row.isSummary && !expanded.has(row.id)) || (row.kind === "review" && !row.body && !row.bodyHTML);
@@ -468,6 +501,88 @@ button:disabled { cursor: default; opacity: .55; }
         if (body.querySelector("math-renderer,.js-render-needs-enrichment")) container.append(element("p", "enrichment-note", "Math and diagrams can be viewed on GitHub."));
         if (container !== node) node.append(container);
         return node;
+    }
+
+    const statusSymbols = {
+        ready: '<circle cx="8" cy="8" r="6.25"/><path d="m5.25 8.25 2 2 3.5-4"/>',
+        blocked: '<circle cx="8" cy="8" r="6.25"/><path d="M8 4.75v4M8 11.2v.05"/>',
+        conflicts: '<path d="M8 2 14.5 13.5h-13ZM8 6.25v3.5M8 11.7v.05"/>',
+        draft: '<circle cx="8" cy="8" r="6.25" stroke-dasharray="2.4 2.5"/>',
+        merged: '<circle cx="4.5" cy="3.5" r="1.75"/><circle cx="4.5" cy="12.5" r="1.75"/><circle cx="11.5" cy="8.5" r="1.75"/><path d="M4.5 5.25v5.5M5 5c.8 2.3 2.4 3.5 4.75 3.5"/>',
+        closed: '<circle cx="8" cy="8" r="6.25"/><path d="m5.75 5.75 4.5 4.5m0-4.5-4.5 4.5"/>',
+        unknown: '<circle cx="8" cy="8" r="6.25"/><path d="M8 4.5V8l2.25 1.5"/>',
+        right: '<path d="m6 3.5 4.5 4.5L6 12.5"/>', down: '<path d="m4 6 4 4 4-4"/>'
+    };
+    function statusSymbol(name) {
+        const holder = element("span");
+        holder.innerHTML = '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true">' + statusSymbols[name] + '</svg>';
+        return holder.firstChild;
+    }
+    function focusStatus(name) {
+        const card = document.querySelector(".status-card");
+        (card?.querySelector('[data-status="' + name + '"]') || card?.querySelector(".status-summary"))?.focus({ preventScroll: true });
+    }
+    // The core decides every word and count. This function only draws them.
+    function statusCard() {
+        const card = element("section", "status-card"), top = element("div", "status-top"), tiles = element("div", "status-tiles");
+        const tone = name => "var(--status-" + name + ")";
+        card.setAttribute("aria-label", "Pull request status");
+        for (const [name, color] of Object.entries(status.colors)) {
+            card.style.setProperty("--status-" + name, color);
+        }
+        const open = (name, section) => {
+            const control = button("", name, function () { post({kind: "status-section", value: section}); });
+            control.dataset.status = section;
+            return control;
+        };
+        const summary = open("status-summary", "merge"), badge = element("span", "status-badge"), text = element("span");
+        badge.style.setProperty("--tone", tone(status.tint)); badge.append(statusSymbol(status.symbol));
+        text.append(element("span", "status-title", status.title), element("span", "status-reason", status.reason));
+        summary.append(badge, text); summary.title = "Open Merge status";
+        summary.setAttribute("aria-label", status.title + ". " + status.reason + " Open Merge status");
+        top.append(summary);
+        const action = status.action;
+        if (action) {
+            const group = element("div", "status-action"), split = action.methods.length > 1;
+            const act = button(action.title, (action.primary ? "primary" : "") + (split ? " split" : ""), function () {
+                if (action.enabled) post({kind: "status-action", value: action.title});
+            });
+            // It keeps the keyboard focus while GitHub reloads the status.
+            act.setAttribute("aria-disabled", String(!action.enabled)); act.dataset.status = "action";
+            group.append(act);
+            if (split) {
+                const holder = element("span", "status-method" + (action.idle ? "" : " disabled")), choice = element("select");
+                for (const method of action.methods) choice.append(new Option(method, method, false, method === action.method));
+                choice.setAttribute("aria-label", "Choose merge method"); choice.title = "Choose merge method";
+                choice.disabled = !action.idle; choice.dataset.status = "method";
+                choice.addEventListener("change", function () { post({kind: "status-method", value: choice.value}); });
+                holder.append(statusSymbol("down"), choice); group.append(holder);
+            }
+            top.append(group);
+        }
+        for (const tile of status.tiles) {
+            const node = tile.section ? open("status-tile", tile.section) : element("div", "status-tile");
+            const line = element("span", "status-line"), name = element("span", "status-name"), bar = element("span", "status-bar");
+            name.append(element("b", "", tile.title), element("span", "", tile.text)); line.append(name);
+            if (tile.section) line.append(statusSymbol("right")); else node.setAttribute("role", "group");
+            for (const segment of tile.segments) {
+                const part = element("span"); part.style.flex = segment.count + " 1 0"; part.style.setProperty("--tone", tone(segment.tint));
+                bar.append(part);
+            }
+            if (!tile.segments.length || tile.note) {
+                const rest = element("span", "unknown"); bar.append(rest);
+                rest.style.setProperty("--tone", tile.rest === "secondary" ? "color-mix(in srgb, var(--status-secondary) 40%, transparent)" : tone(tile.rest));
+            }
+            bar.setAttribute("aria-hidden", "true");
+            node.append(line);
+            node.append(bar);
+            if (tile.note) node.append(element("span", "status-note", tile.note));
+            node.title = tile.detail;
+            node.setAttribute("aria-label", tile.title + ": " + tile.detail + (tile.note ? ". " + tile.note : "") + (tile.section ? ". Open " + tile.title : ""));
+            tiles.append(node);
+        }
+        card.append(top, tiles);
+        return card;
     }
 
     function copyButton(value, title, name) {
@@ -689,6 +804,19 @@ button:disabled { cursor: default; opacity: .55; }
         if (added.length) remeasure(added);
     }
     window.prConversation = {
+        // The card changes in place, so the description keeps its state.
+        setStatus: function (next) {
+            if (same(status, next)) return;
+            status = next;
+            const node = mounted.get("summary"), card = node?.querySelector(".status-card");
+            if (!node) return;
+            const focused = card?.contains(document.activeElement) ? document.activeElement.dataset.status : null;
+            const body = node.querySelector("#content-summary"), fresh = status && statusCard();
+            if (card && fresh) card.replaceWith(fresh);
+            else if (card) card.remove();
+            else if (fresh) body.closest(".comment-card").before(fresh);
+            if (focused) focusStatus(focused);
+        },
         setRows: function (next, hidden = [], filter = null) {
             const filterChanged = activityFilter !== filter;
             if (filterChanged && activityFilter === null) unfiltered = anchor();
@@ -696,6 +824,7 @@ button:disabled { cursor: default; opacity: .55; }
             const titleField = document.activeElement?.closest?.(".title-form") ? document.activeElement : null;
             const selection = titleField?.tagName === "INPUT" ? [titleField.selectionStart, titleField.selectionEnd] : null;
             const saved = anchor(), previous = new Map(allRows.map(function (row) { return [row.id, row]; })), previousDepths = depths;
+            const statusFocus = document.activeElement?.closest?.(".status-card") && document.activeElement.dataset.status;
             const reactionFocus = document.activeElement?.closest(".reactions")?.closest("article")?.dataset.rowId;
             allRows = next;
             const taskRow = pendingTask && next.find(row => row.id === pendingTask.id);
@@ -754,6 +883,7 @@ button:disabled { cursor: default; opacity: .55; }
                 (input || node?.querySelector(".edit-summary"))?.focus({ preventScroll: true });
                 if (input && selection) input.setSelectionRange(...selection);
             }
+            if (statusFocus) focusStatus(statusFocus);
             if (reactionFocus) {
                 const toolbar = mounted.get(reactionFocus)?.querySelector(".reactions");
                 (toolbar?.querySelector(".add-reaction:not(:disabled)") || toolbar)?.focus({preventScroll: true});

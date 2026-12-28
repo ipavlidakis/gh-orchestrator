@@ -73,6 +73,11 @@ fn event(composition: &crate::Composition, id: u64, section: i32, generation: u6
             "task" | "title" if section == 0 => {
                 super::review_flow::document_action(composition, id, kind, &value, cx);
             }
+            "status-section" | "status-method" | "status-action" if section == 0 => {
+                if let Some(choice) = value["value"].as_str() {
+                    pull_request_feature_ui::status_card_event(id, kind, choice, cx);
+                }
+            }
             "line-comment" | "remove-inline-annotation" if section == 1 => {
                 super::review_flow::document_action(composition, id, kind, &value, cx);
             }

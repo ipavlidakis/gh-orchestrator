@@ -16,8 +16,8 @@ use std::collections::BTreeSet;
 pub(super) struct MergeView {
     scroll: ScrollHandle,
     pub(super) expanded: BTreeSet<CheckGroup>,
-    method: Option<MergeMethod>,
-    bypass: bool,
+    pub(super) method: Option<MergeMethod>,
+    pub(super) bypass: bool,
 }
 
 impl Default for MergeView {
@@ -318,12 +318,7 @@ impl Viewer {
                 )));
         }
         let methods = self.state.merge_methods();
-        let Some(method) = self
-            .merge
-            .method
-            .filter(|method| methods.contains(method))
-            .or(methods.first().copied())
-        else {
+        let Some(method) = self.state.merge_method(self.merge.method) else {
             return content.child(note("This repository does not allow a merge method."));
         };
         let can_bypass = self.state.can_bypass_rules();
@@ -382,11 +377,7 @@ impl Viewer {
             .when(methods.len() > 1, |row| {
                 row.child(
                     self.menu_button(menu, p, |view, choice| {
-                        view.merge.method = view
-                            .state
-                            .merge_methods()
-                            .into_iter()
-                            .find(|method| method.title() == choice);
+                        view.choose_merge_method(choice);
                     })
                     .flex()
                     .items_center()
@@ -433,16 +424,7 @@ impl Viewer {
     }
 
     fn merge_progress(&self, p: Palette) -> Option<Div> {
-        let writes = &self.state.writes;
-        let Some(Target::Merge(request)) = writes.pending_target() else {
-            return None;
-        };
-        let (text, waiting) = match writes.phase()? {
-            Phase::Sending if request.action == (MergeAction::Merge {}) => ("Merging…", true),
-            Phase::Sending => ("Changing auto-merge…", true),
-            Phase::Checking => ("Checking the result on GitHub…", true),
-            Phase::Uncertain => ("GitHub has yet to confirm this change.", false),
-        };
+        let (text, waiting) = self.state.merge_progress()?;
         Some(
             controls()
                 .when(waiting, |row| {

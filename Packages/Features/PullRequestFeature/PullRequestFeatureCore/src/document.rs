@@ -1,7 +1,9 @@
 mod inline;
+mod status;
 
 use inline::inline_threads;
 pub(crate) use inline::pending_item;
+pub use status::{StatusAction, check_tint, status, status_action, status_section};
 
 use super::{
     review::{Field, Phase},

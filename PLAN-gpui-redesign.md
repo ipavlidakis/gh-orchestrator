@@ -612,6 +612,15 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - verification: On macOS 27 arm64 with synthetic data, the workspace tests, strict Clippy with all features, formatting, the architecture check and the fixture build passed. Fixture captures cover each merge state, the confirmation, sending, merged and uncertain steps, and Comments with and without rows, in light and dark at 1180 × 820 and 860 × 600. Tab reached the controls of both views in reading order. A bridge test covers the merge refusal code and the uncertain result after a started request. Evidence is in AgentArtifacts run `claude-7df8614db1dd4798`.
 - follow-up: The signed `restore` and `large-reads` journeys, captures of the corrected focus ring on menu buttons, the refused merge message, the toolbar without a sidebar toggle and the prominent sheet button, opening a thread from Comments, VoiceOver and Intel are unverified. The signed merge request has no commit title or message and refuses merge queues, so the sheet states that GitHub uses its defaults and queues open GitHub.
 
+### Status card in Conversation
+
+- owner: `ipavlidakis`
+- status: `in_progress`
+- scope: One card below the title of Conversation with the merge state, one action, and tiles for Checks, Comments and Approvals.
+- decision: The card is part of the conversation page, because that page draws the title and the description. Core builds its text, counts and action from the same functions as Merge status, so there is no second admission rule. An update of the card alone does not send or rebuild the timeline rows.
+- verification: On macOS 27 arm64 with synthetic data, the workspace tests, strict Clippy with all features, formatting, the architecture check and the fixture build passed. Quiet-mode captures cover ready, pending checks, blocked, conflicts, draft, merged, read-only and empty bars in light and dark, and 860 × 600. In the page, the focus moves through the state, the action, the method menu and the two tiles in that order, and stays on the method menu after a choice. Evidence is in AgentArtifacts run `claude-7df8614db1dd4798`.
+- follow-up: The open method menu, hover, VoiceOver and Intel need real focus or hardware and are unverified.
+
 ### Pull request metadata backend
 
 - owner: `ipavlidakis`

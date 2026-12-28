@@ -12,10 +12,13 @@ mod metadata;
 mod participants;
 mod picker;
 mod reviewers;
+mod status_header;
 
 pub use picker::{
     PICKER, PICKER_RESULTS, PickerApply, PickerCancel, PickerDown, PickerToggle, PickerUp,
 };
+
+pub use status_header::status_card_event;
 
 use super::{
     commands::{change_lifecycle, commands, open_browser, update},
@@ -41,7 +44,7 @@ pub struct Viewer {
     conversation_document: u64,
     backwards: bool,
     returning: bool,
-    conversation_sent: Option<(u64, u64, bool)>,
+    conversation_sent: Option<((u64, u64, bool), serde_json::Value)>,
     files_sent: Option<FilesSent>,
     pub sidebar: Sidebar,
     sidebar_scroll: ScrollHandle,
@@ -237,7 +240,7 @@ impl gpui::Render for Viewer {
             window.appearance(),
             gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
         );
-        self.send_documents(window, dark, p.content);
+        self.send_documents(window, dark, p);
         (self.host.review_sheet)(self.id, &crate::sheet::sheet(&self.state));
         let mut body = gh_design_system::column()
             .size_full()

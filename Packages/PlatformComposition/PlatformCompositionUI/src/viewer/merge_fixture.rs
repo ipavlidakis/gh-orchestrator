@@ -18,8 +18,9 @@ thread_local! {
 
 /// `viewer-merge-state <names>` selects a comma-separated set of `ready`, `blocked`,
 /// `behind`, `conflicts`, `draft`, `merged`, `closed`, `unknown`, `admin`, `queue`,
-/// `auto`, `auto-on`, `read-only`, `one-method`, `many-checks`, `no-checks`, `threads`
-/// and `no-threads`, then reloads.
+/// `auto`, `auto-on`, `read-only`, `one-method`, `many-checks`, `no-checks`,
+/// `pending-checks`, `more-checks`, `threads`, `no-threads`, `approved`, `changes` and
+/// `no-reviews`, then reloads.
 pub(super) fn command(line: &str, cx: &mut App) -> bool {
     let Some(id) = cx
         .global::<Windows>()
@@ -154,6 +155,8 @@ pub(super) fn apply(read: &Read, response: &mut Value) {
                 "DRAFT"
             } else if has("behind") {
                 "BEHIND"
+            } else if has("pending-checks") {
+                "UNSTABLE"
             } else if has("ready") {
                 "CLEAN"
             } else {
@@ -183,6 +186,38 @@ pub(super) fn apply(read: &Read, response: &mut Value) {
         Resource::Checks if has("no-checks") => {
             response["checks"] = page(Vec::new(), None);
             response["rollupState"] = Value::Null;
+        }
+        Resource::Checks if has("pending-checks") => {
+            let mut rows = checks(false);
+            for row in &mut rows[5..] {
+                row["status"] = "IN_PROGRESS".into();
+                row["conclusion"] = Value::Null;
+            }
+            response["rollupState"] = "PENDING".into();
+            response["checks"] = page(rows, None);
+        }
+        Resource::Checks if has("more-checks") => {
+            response["rollupState"] = "FAILURE".into();
+            response["checks"] = page(checks(false), Some("next"));
+        }
+        Resource::ReviewRequests if has("no-reviews") => {
+            response["reviewRequests"] = page(Vec::new(), None);
+        }
+        Resource::Activity if has("no-reviews") || has("approved") || has("changes") => {
+            let mut rows = Vec::new();
+            for (name, state, login) in [
+                ("approved", "APPROVED", "fixture-reviewer"),
+                ("changes", "CHANGES_REQUESTED", "fixture-contributor"),
+            ] {
+                if has(name) {
+                    rows.push(
+                        json!({"id":format!("review-{name}"), "__typename":"PullRequestReview",
+                        "body":"", "createdAt":819_124_500.0, "state":state,
+                        "author":{"login":login}}),
+                    );
+                }
+            }
+            *response = page(rows, None);
         }
         Resource::Checks if read.after.is_none() && (has("ready") || has("many-checks")) => {
             let failing = !has("ready");
