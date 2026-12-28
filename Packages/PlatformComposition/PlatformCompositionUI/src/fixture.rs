@@ -1,16 +1,17 @@
+mod dashboard_data;
 mod dashboard_warning;
 mod grouped_lists;
 mod settings;
 
 use crate::{clock::now_ms, dispatch, platform};
+use dashboard_data::snapshot;
 use gh_platform_macos::fixture as native;
 use gpui::{App, Window};
-use platform_composition_core::checks::CheckStatus;
 use platform_composition_core::{
     dashboard::{
-        Authority, BackendFailure, CheckDetails, CheckEntry, CheckState, CheckVerdict,
-        DashboardReference, DashboardRow, DashboardScope, DashboardSnapshot, DashboardStatus,
-        Mergeability, PullRequestAddress, ReviewVerdict,
+        Authority, BackendFailure, CheckTally, CheckVerdict, DashboardReference, DashboardRow,
+        DashboardScope, DashboardSnapshot, DashboardStatus, Mergeability, PullRequestAddress,
+        PullRequestLabel, ReviewVerdict,
     },
     frontend::{BackendStatus, Effect, Event},
     settings::{Category, Repository, SettingsChange},
@@ -22,6 +23,9 @@ use std::time::Duration;
 
 static RECOVER_NEXT_REFRESH: AtomicBool = AtomicBool::new(false);
 static SNAPSHOT_SEQUENCE: AtomicU64 = AtomicU64::new(1);
+thread_local! {
+    static LAST_SCOPE: std::cell::Cell<Option<DashboardScope>> = const { std::cell::Cell::new(None) };
+}
 
 pub fn start(composition: &crate::Composition, cx: &mut App) {
     composition.borrow_mut().account = Some("fixture-maintainer".into());
@@ -149,11 +153,39 @@ fn drive(composition: &crate::Composition, command: &str, cx: &mut App) {
                     .ok();
             }
         }
+        "authored" => dispatch(
+            composition,
+            Event::ChangeSettings(SettingsChange::Category(Category::Authored)),
+            cx,
+        ),
         "review" => dispatch(
             composition,
             Event::ChangeSettings(SettingsChange::Category(Category::ReviewRequested)),
             cx,
         ),
+        "all-open" => dispatch(
+            composition,
+            Event::ChangeSettings(SettingsChange::Category(Category::AllOpen)),
+            cx,
+        ),
+        // Holds the listing in its loading state until the next refresh.
+        "loading" if synthetic => {
+            let scope = LAST_SCOPE.with(std::cell::Cell::get);
+            if let Some(scope) = scope {
+                dispatch(
+                    composition,
+                    Event::DashboardUpdate {
+                        scope,
+                        sequence: SNAPSHOT_SEQUENCE.fetch_add(1, Ordering::Relaxed),
+                        snapshot: DashboardSnapshot::Loading {
+                            last_good: Vec::new(),
+                        },
+                        refreshed_at_ms: None,
+                    },
+                    cx,
+                );
+            }
+        }
         "focus-repo" => {
             let repo = composition
                 .borrow()
@@ -192,24 +224,7 @@ fn drive(composition: &crate::Composition, command: &str, cx: &mut App) {
                 .first()
                 .map(|row| row.address.clone());
             if let Some(address) = address {
-                dispatch(composition, Event::ToggleChecks(address), cx);
-            }
-        }
-        "open-check" => {
-            let url = composition
-                .borrow()
-                .frontend
-                .expanded_checks()
-                .and_then(|(_, state)| {
-                    if let platform_composition_core::dashboard::CheckState::Ready(details) = state
-                    {
-                        details.entries.first().and_then(|entry| entry.url.clone())
-                    } else {
-                        None
-                    }
-                });
-            if let Some(url) = url {
-                dispatch(composition, Event::OpenGitHub(url), cx);
+                dispatch(composition, Event::OpenChecks(address), cx);
             }
         }
         "open-viewer" => dispatch(
@@ -258,14 +273,6 @@ fn report(composition: &crate::Composition, cx: &mut App) {
         DashboardStatus::Failed(BackendFailure::RateLimited { .. }) => "rate-limited",
         DashboardStatus::Failed(_) => "failed",
     };
-    let checks = match frontend.expanded_checks().map(|(_, state)| state) {
-        None | Some(CheckState::Collapsed) => "collapsed",
-        Some(CheckState::Loading) => "loading",
-        Some(CheckState::Ready(_)) => "ready",
-        Some(CheckState::Failed(_)) => "failed",
-        Some(CheckState::Stale { .. }) => "stale",
-        Some(CheckState::Unavailable) => "unavailable",
-    };
     let rows = frontend
         .visible_rows()
         .into_iter()
@@ -274,10 +281,10 @@ fn report(composition: &crate::Composition, cx: &mut App) {
     eprintln!(
         "loopback state {}",
         serde_json::json!({
-            "backend": state, "listing": listing, "checks": checks, "rows": rows,
+            "backend": state, "listing": listing, "rows": rows,
             "dashboardRefreshedAtMs": frontend.dashboard().refreshed_at_ms(),
             "authority": authority.map(|authority| uuid::Uuid::from_bytes(authority.0)),
-            "category": match frontend.settings().category { Category::Authored => "authored", Category::ReviewRequested => "reviewRequested" },
+            "category": match frontend.settings().category { Category::Authored => "authored", Category::ReviewRequested => "reviewRequested", Category::AllOpen => "all" },
             "cli": shell.cli_failure.map(|failure| format!("{failure:?}")), "account": shell.account,
             "diagnostics": shell.diagnostics.iter().map(|record| format!(
                 "{} {} {:?} {:?} {:?}", record.method, record.endpoint, record.status, record.operation, record.error_message
@@ -335,6 +342,7 @@ pub fn apply(composition: &crate::Composition, effect: &Effect, cx: &mut App) ->
                 return true;
             }
             let scope = *scope;
+            LAST_SCOPE.with(|last| last.set(Some(scope)));
             let composition = composition.clone();
             cx.defer(move |cx| {
                 dispatch(
@@ -381,115 +389,8 @@ pub fn apply(composition: &crate::Composition, effect: &Effect, cx: &mut App) ->
                 }
             });
         }
-        Effect::ReadChecks { id, .. } => {
-            let id = *id;
-            let composition = composition.clone();
-            cx.defer(move |cx| dispatch(&composition, Event::ChecksFinished { id, result: Ok(CheckDetails {
-                workflows: Vec::new(),
-                entries: vec![CheckEntry {
-                    name: "macOS · unit tests".into(),
-                    status: CheckStatus::Failed,
-                    started_at_ms: Some(now_ms() - 150_000),
-                    finished_at_ms: Some(now_ms() - 105_000),
-                    context: Some("Build and test".into()),
-                    url: Some("https://github.com/octo-labs/workbench/actions/runs/918/attempts/2#step:4:21".into()),
-                }],
-                is_complete: true,
-            }) }, cx));
-        }
         Effect::OpenBrowser(url) => eprintln!("browser target {url}"),
         _ => return false,
     }
     true
-}
-
-fn repository(name: &str) -> Repository {
-    Repository::new("octo-labs", name).expect("fixture repository")
-}
-
-fn snapshot(scope: DashboardScope) -> DashboardSnapshot {
-    let mut rows = match scope.category {
-        Category::Authored => vec![
-            pull_request(
-                "workbench",
-                42,
-                "Cache branch metadata for offline review",
-                "fixture-maintainer",
-                CheckVerdict::Failed,
-                ReviewVerdict::Required,
-                11,
-            ),
-            pull_request(
-                "desktop-kit",
-                17,
-                "Respect system appearance for settings",
-                "fixture-maintainer",
-                CheckVerdict::Passed,
-                ReviewVerdict::Approved,
-                24,
-            ),
-        ],
-        Category::ReviewRequested => vec![
-            pull_request(
-                "workbench",
-                56,
-                "Improve failed-check context in the dashboard",
-                "fixture-contributor",
-                CheckVerdict::Failed,
-                ReviewVerdict::Required,
-                7,
-            ),
-            pull_request(
-                "workbench",
-                54,
-                "Simplify the release artifact inventory",
-                "fixture-reviewer",
-                CheckVerdict::Pending,
-                ReviewVerdict::Required,
-                32,
-            ),
-        ],
-    };
-    if std::env::var_os("GHO_FRONTEND_DASHBOARD_LONG_LIST").is_some() {
-        rows.extend((100..124).map(|number| {
-            pull_request(
-                "workbench",
-                number,
-                &format!("Synthetic scroll row {number}"),
-                "fixture-maintainer",
-                CheckVerdict::Passed,
-                ReviewVerdict::Approved,
-                24,
-            )
-        }));
-    }
-    dashboard_warning::with_warnings(rows)
-}
-
-fn pull_request(
-    repo: &str,
-    number: u64,
-    title: &str,
-    author: &str,
-    verdict: CheckVerdict,
-    review: ReviewVerdict,
-    age: i64,
-) -> DashboardRow {
-    let time = now_ms();
-    DashboardRow {
-        address: PullRequestAddress {
-            repository: repository(repo),
-            number,
-        },
-        title: title.into(),
-        url: format!("https://github.com/octo-labs/{repo}/pull/{number}"),
-        author: Some(author.into()),
-        is_draft: false,
-        created_at_ms: Some(time - (age + 600) * 60_000),
-        updated_at_ms: Some(time - age * 60_000),
-        review,
-        mergeability: Mergeability::Mergeable,
-        verdict,
-        reference: Some(DashboardReference([number as u8; 16])),
-    }
 }

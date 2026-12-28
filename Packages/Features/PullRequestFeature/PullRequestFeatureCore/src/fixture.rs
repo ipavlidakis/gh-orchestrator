@@ -19,7 +19,7 @@ pub fn response(read: &Read) -> Value {
             "author":{"login":"fixture-maintainer","url":"https://github.com/fixture-maintainer"},
             "createdAt":818_956_800.0,"body":"Keep branch metadata available during reconnect.",
             "bodyHTML":"<p>Keep branch metadata available during reconnect so opening a pull request stays responsive.</p><h3>What changed</h3><ul><li>Cache branch display names with the current head.</li><li>Keep the last successful snapshot during a transient read failure.</li></ul>",
-            "headRefName":"cache-branch-metadata","baseRefName":"main","state":"OPEN","isDraft":false,"locked":false,"viewerDidAuthor":false,
+            "headRefName":"cache-branch-metadata","baseRefName":"main","state":"OPEN","isDraft":false,"isArchived":false,"locked":false,"viewerDidAuthor":false,
             "headRefOid":"bf309f3947283f8f6aae0bc44df1df7da863b36a","baseRefOid":"a733d5f569bdd7c4c56f6e1d3832004939162916",
             "additions":32,"deletions":8,"changedFiles":3,"mergeable":"MERGEABLE","reviewDecision":"REVIEW_REQUIRED",
             "reviewRequests":page(vec![

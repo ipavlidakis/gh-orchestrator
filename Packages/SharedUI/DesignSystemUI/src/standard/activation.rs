@@ -101,7 +101,8 @@ fn interaction_fill(fill: Rgba, overlay: Rgba) -> Rgba {
     }
 }
 
-pub(super) fn tooltip(control: Stateful<Div>, title: SharedString, p: Palette) -> Stateful<Div> {
+/// Shows `title` when the pointer rests on `control`.
+pub fn tooltip(control: Stateful<Div>, title: SharedString, p: Palette) -> Stateful<Div> {
     control.tooltip(move |_, cx| {
         cx.new(|_| Tooltip {
             title: title.clone(),

@@ -151,6 +151,15 @@ pub fn digest(path: &str) -> Option<String> {
     Some(out.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
+pub fn load_avatar(id: u64, address: &str) {
+    unsafe extern "C" {
+        fn gh_viewer_load_avatar(id: u64, address: *const c_char);
+    }
+    if let Ok(address) = CString::new(address) {
+        unsafe { gh_viewer_load_avatar(id, address.as_ptr()) };
+    }
+}
+
 pub fn relative_time(seconds: f64) -> String {
     let mut out = [0; 128];
     unsafe { gh_viewer_relative_time(seconds, out.as_mut_ptr(), out.len()) };

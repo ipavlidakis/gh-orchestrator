@@ -15,6 +15,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 const PAGE_LIMIT: usize = 80;
+/// The conversation lists the newest event first, but GitHub pages from the oldest.
+// ponytail: 500 events load at once. Page backward if longer histories matter.
+const EAGER_PAGES: usize = 10;
 const CATALOG_LIMIT: usize = 30;
 const TRANSFER_LIMIT: usize = 32 * 1024 * 1024;
 const PATCH_LIMIT: usize = 16 * 1024 * 1024;
@@ -100,6 +103,14 @@ impl<T> List<T> {
 
     fn fail(&mut self) {
         self.refresh = None;
+    }
+
+    /// The next page to read without waiting for the viewer.
+    fn eager_next(&self) -> Option<String> {
+        self.paging
+            .next
+            .clone()
+            .filter(|_| self.count < EAGER_PAGES)
     }
 
     fn accept(

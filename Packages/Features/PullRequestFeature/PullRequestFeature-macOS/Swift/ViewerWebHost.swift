@@ -256,6 +256,17 @@ func ghViewerFocusFooter(_ id: UInt64, _ backwards: Bool) {
     MainActor.assumeIsolated { ViewerMount.mounts[id]?.fileFooter?.focus(backwards: backwards) }
 }
 
+@_cdecl("gh_viewer_load_avatar")
+func ghViewerLoadAvatar(_ id: UInt64, _ address: UnsafePointer<CChar>) {
+    let address = String(cString: address)
+    Task { @MainActor in
+        guard let png = await ViewerAvatars.shared.png(at: address) else { return }
+        ViewerMount.mounts[id]?.emit(
+            ["kind": "avatar", "url": address, "data": png.base64EncodedString()], section: -1, generation: 0
+        )
+    }
+}
+
 @_cdecl("gh_viewer_focus_native")
 func ghViewerFocusNative(_ root: UnsafeMutableRawPointer) {
     MainActor.assumeIsolated {

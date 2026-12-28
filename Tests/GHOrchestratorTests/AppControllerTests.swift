@@ -108,71 +108,6 @@ final class AppControllerTests: XCTestCase {
         XCTAssertEqual(controller.requestLogModel.records.map(\.operation), ["latestPublicRelease"])
     }
 
-    func testNativeViewerUsesTheDefaultBackendForConversationChecksFilesAndReview() async throws {
-        let transport = PRViewerFixtureTransport(host: "api.github.com")
-        await transport.release(.catalog)
-        await transport.release(.patches)
-        let store = SettingsStore(storageURL: makeIsolatedStorageURL())
-        store.settings = AppSettings(pullRequestOpenDestination: .inApp)
-        let controller = AppController(
-            settingsStore: store,
-            dataSource: MutableDashboardDataSource(),
-            sleeper: CancellingSleeper(),
-            dockIconVisibilityController: RecordingDockIconVisibilityController(),
-            startAtLoginController: RecordingStartAtLoginController(),
-            notificationDelivery: AppControllerRecordingNotificationDelivery(),
-            startsAutomaticUpdateChecks: false,
-            gitHubTransport: transport,
-            credentialStore: AppGitHubFixtureCredentialStore(session: GitHubSession(
-                accessToken: "fixture-token", tokenType: "Bearer", username: "fixture"
-            )),
-            gitHubConfiguration: .legacyReference(clientID: "fixture-oauth-client"),
-            openURL: { _ in XCTFail("The viewer must stay in the app") }
-        )
-        let url = try XCTUnwrap(URL(string: "https://github.com/orbit/nova/pull/42"))
-        controller.openURL(url)
-        let viewer = try XCTUnwrap(controller.prViewerWindows.values.first)
-        defer { viewer.close() }
-        let model = viewer.model
-        let root = try XCTUnwrap(viewer.window?.contentView)
-        try await waitForNativeViewer {
-            guard let web = self.firstWebView(in: root) else { return false }
-            return (try? await web.evaluateJavaScript("document.querySelector('article.summary h1')?.textContent")) as? String == "Fixture PR"
-                && model.checks.map(\.name) == ["build"] && model.loading.isEmpty
-        }
-        model.loadChecks()
-        try await waitForNativeViewer { model.checks.map(\.name) == ["build", "lint"] }
-        let initialPages = await transport.patchPages
-        XCTAssertEqual(initialPages, [])
-
-        model.showsDiffs = true
-        try await waitForNativeViewer {
-            guard let web = self.firstWebView(in: root) else { return false }
-            return (try? await web.evaluateJavaScript("!!window.prDiff")) as? Bool == true
-                && model.diffs?.patches.count == 101 && model.diffs?.loading == false
-        }
-        model.showsDiffs = false
-        model.refreshCurrentSection()
-        try await waitForNativeViewer { model.loading.isEmpty }
-        let refreshedPages = await transport.patchPages
-        XCTAssertEqual(refreshedPages, [1, 2])
-
-        model.openReview()
-        try await waitForNativeViewer { viewer.window?.attachedSheet != nil }
-        model.reviewDraft.body = "Review from the signed app host."
-        await transport.setReviewResponse(.lost)
-        model.submitReview()
-        try await waitForNativeViewer { model.reviewDraft.uncertain != nil && model.loading.isEmpty }
-        XCTAssertEqual(model.reviewDraft.body, "Review from the signed app host.")
-        model.submitReview()
-        await transport.showReview()
-        model.checkReviewConfirmation()
-        try await waitForNativeViewer { viewer.window?.attachedSheet == nil && model.loading.isEmpty }
-        let writes = await transport.mutations
-        XCTAssertEqual(writes, ["COMMENT"])
-        XCTAssertEqual(model.activity.last?.body, "Review from the signed app host.")
-    }
-
     private func firstWebView(in view: NSView) -> WKWebView? {
         if let web = view as? WKWebView { return web }
         return view.subviews.lazy.compactMap { self.firstWebView(in: $0) }.first
@@ -294,45 +229,6 @@ final class AppControllerTests: XCTestCase {
         XCTAssertTrue(settings.discoveredRepositories.isEmpty)
         XCTAssertNil(controller.requestLogModel.latestRateLimit)
         XCTAssertEqual(controller.requestLogModel.records.first?.operation, "latestPublicRelease")
-    }
-
-    func testPRDestinationRoutesToReusableWindowAndRestoresDockOnClose() async throws {
-        let store = configuredSettingsStore(hideDockIcon: true)
-        let dock = RecordingDockIconVisibilityController()
-        let auth = MutableAuthController(state: .authenticated(username: "alex"))
-        var browserURLs: [URL] = []
-        let controller = AppController(settingsStore: store, dataSource: MutableDashboardDataSource(),
-            authController: auth, sleeper: CancellingSleeper(),
-            dockIconVisibilityController: dock, applicationIconController: RecordingApplicationIconController(),
-            startAtLoginController: RecordingStartAtLoginController(), notificationDelivery: AppControllerRecordingNotificationDelivery(),
-            softwareUpdateChecker: StubSoftwareUpdateChecker(), softwareUpdateInstaller: RecordingSoftwareUpdateInstaller(),
-            startsAutomaticUpdateChecks: false, prDetailService: PRViewerFixtureService(), openURL: { browserURLs.append($0) })
-        let url = URL(string: "https://github.com/orbit/nova/pull/42")!
-        controller.openURL(url)
-        XCTAssertEqual(browserURLs, [url])
-        XCTAssertTrue(controller.prViewerWindows.isEmpty)
-        controller.settingsModel.pullRequestOpenDestination = .inApp
-        controller.openURL(url)
-        let viewer = try XCTUnwrap(controller.prViewerWindows.values.first)
-        defer { viewer.close() }
-        XCTAssertTrue(try XCTUnwrap(viewer.window).isVisible)
-        XCTAssertEqual(dock.appliedValues.last, false)
-        controller.openURL(URL(string: "https://github.com/ORBIT/NOVA/pull/42#discussion_r1")!)
-        XCTAssertEqual(controller.prViewerWindows.count, 1)
-        controller.openInBrowser(url)
-        XCTAssertEqual(browserURLs, [url, url])
-        let job = URL(string: "https://github.com/orbit/nova/actions/runs/1")!
-        controller.openURL(job)
-        XCTAssertEqual(browserURLs.last, job)
-        viewer.close()
-        XCTAssertTrue(controller.prViewerWindows.isEmpty)
-        XCTAssertEqual(dock.appliedValues.last, true)
-        controller.openURL(url)
-        let signedInViewer = try XCTUnwrap(controller.prViewerWindows.values.first)
-        auth.state = .signedOut
-        await waitUntil("PR viewer closes after sign out") { controller.prViewerWindows.isEmpty }
-        XCTAssertFalse(try XCTUnwrap(signedInViewer.window).isVisible)
-        XCTAssertTrue(signedInViewer.model.loading.isEmpty)
     }
 
     func testAppControllerSeedsAndPropagatesAuthenticationStateIntoSettingsAndDashboardModels() async {

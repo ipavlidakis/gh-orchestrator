@@ -7,7 +7,6 @@ publish = false
 [dependencies]
 gh_models = { path = "../../../Cores/Models" }
 gh_settings = { path = "../../../Cores/Settings" }
-checks_feature_ui = { path = "../../ChecksFeature/ChecksFeatureUI" }
 account_feature_ui = { path = "../../AccountFeature/AccountFeatureUI" }
 account_feature_core = { path = "../../AccountFeature/AccountFeatureCore" }
 gh_design_system = { path = "../../../SharedUI/DesignSystemUI" }

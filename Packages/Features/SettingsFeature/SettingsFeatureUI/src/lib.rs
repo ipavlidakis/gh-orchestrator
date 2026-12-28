@@ -199,12 +199,6 @@ pub fn diagnostics(
             limits.review_comments,
             20,
         ),
-        (
-            "Check contexts",
-            QueryLimit::CheckContexts,
-            limits.check_contexts,
-            100,
-        ),
     ];
     column()
         .gap(px(20.))

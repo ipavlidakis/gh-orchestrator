@@ -3,6 +3,7 @@ mod chrome;
 mod conversation;
 mod documents;
 mod files;
+mod participants;
 
 use super::{
     commands::{change_lifecycle, commands, open_browser, update},
@@ -41,6 +42,8 @@ pub struct Viewer {
     threads_expanded: bool,
     show_sidebar: bool,
     show_all_checks: bool,
+    /// Requested participant avatars. The value is absent until the image arrives.
+    avatars: std::collections::BTreeMap<String, Option<std::sync::Arc<gpui::Image>>>,
     style: &'static str,
     wraps: bool,
 }
@@ -85,6 +88,7 @@ impl Viewer {
             threads_expanded: true,
             show_sidebar: true,
             show_all_checks: false,
+            avatars: Default::default(),
             style: "unified",
             wraps: false,
         }
@@ -227,6 +231,7 @@ impl gpui::Render for Viewer {
             .child(self.status(p));
         match self.state.section {
             Section::Conversation => {
+                self.request_avatars();
                 let document = gh_design_system::column()
                     .flex_1()
                     .min_w_0()

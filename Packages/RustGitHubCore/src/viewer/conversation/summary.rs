@@ -26,7 +26,7 @@ baseRefOid headRefOid mergeStateStatus isMergeQueueEnabled viewerCanMergeAsAdmin
 repository { mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed autoMergeAllowed viewerPermission }
 autoMergeRequest { mergeMethod }\n",
     review_request_fields!(),
-    "\ncommits(first: 1) { totalCount }"
+    "\nparticipants(first: 100) { totalCount nodes { login avatarUrl(size: 56) url } }\ncommits(first: 1) { totalCount }"
 );
 
 /// The standalone Swift summary projection. The commit connection supplies
@@ -77,6 +77,10 @@ pub struct ViewerMergeRepository {
 }
 
 impl ViewerMergeRepository {
+    pub fn can_triage(&self) -> bool {
+        self.can_write() || self.viewer_permission.as_deref() == Some("TRIAGE")
+    }
+
     pub fn can_write(&self) -> bool {
         matches!(
             self.viewer_permission.as_deref(),

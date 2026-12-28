@@ -97,16 +97,18 @@ fn preferences_route_exact_links_and_dock_tracks_real_window_visibility() {
     assert_eq!(
         state.dispatch(Event::OpenPullRequest(listed.address.clone())),
         [Effect::OpenViewer {
-            address: listed.address,
-            original_url: listed.url,
+            address: listed.address.clone(),
+            original_url: listed.url.clone(),
         }]
     );
-    let exact = "https://github.com/Example/App/actions/runs/99/attempts/2?x=y#step:1:4".to_owned();
+    let checks = format!("{}/checks", listed.url);
     assert_eq!(
-        state.dispatch(Event::OpenGitHub(exact.clone())),
-        [Effect::OpenBrowser(exact)]
+        state.dispatch(Event::OpenChecks(listed.address.clone())),
+        [Effect::OpenViewer {
+            address: listed.address,
+            original_url: checks,
+        }]
     );
-
     assert_eq!(
         state.dispatch(Event::ChangeSettings(SettingsChange::HideDockIcon(true))),
         [Effect::SetDockVisible(false)]
@@ -140,7 +142,6 @@ fn review_comments_preserve_the_destination_without_dashboard_reads() {
             .dispatch(ready(scope, 0, vec![listed.clone()]))
             .is_empty()
     );
-    assert!(state.expanded_checks().is_none());
 
     let exact = format!("{}/files?diff=split#discussion_r42", listed.url);
     let activate = |thread_url| Event::OpenReviewComments {
@@ -169,7 +170,6 @@ fn review_comments_preserve_the_destination_without_dashboard_reads() {
         );
     }
 
-    assert!(state.expanded_checks().is_none());
     assert!(state.dispatch(ready(scope, 1, vec![])).is_empty());
     assert!(state.dispatch(activate(None)).is_empty());
 }

@@ -40,7 +40,7 @@ pub(super) fn configuration(account: SessionIdentity, body: &[u8]) -> Option<Con
     let interval_seconds @ 15..=900 = input.id()? else {
         return None;
     };
-    let observed_repositories = list(&mut input, 16, |input| {
+    let observed_repositories = list(&mut input, 100, |input| {
         let name = input.text()?;
         Repository::parse(name).ok()?;
         Some(name.to_owned())

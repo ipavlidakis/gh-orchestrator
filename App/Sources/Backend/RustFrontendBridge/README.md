@@ -30,7 +30,7 @@ Frontend dashboard handles are unique to the issuing scope and helper incarnatio
 
 ## Signed fixture lane
 
-Run locally on an authorized macOS signing host. Use the task artifact environment and build the frozen universal helper archive with Rust 1.91.1 via `script/build_rust_backend_bridge.sh`. Generate the fixture graph with `TUIST_RUST_BACKEND_FIXTURE_DIR=<absolute archive directory>`, and `TUIST_RUST_BACKEND_RUNTIME=1`. Build for testing in task-owned DerivedData with a unique result bundle and the project's signed test settings. For a Developer ID Release fixture use `ENABLE_TESTABILITY=YES`, `EXCLUDED_SOURCE_FILE_NAMES="SettingsRenderingTests.swift DesignParityRenderingTests.swift"`, and `LD_RUNPATH_SEARCH_PATHS='$(inherited) @executable_path/../Frameworks'`.
+Run locally on an authorized macOS signing host. Use the task artifact environment and build the frozen universal helper archive with Rust 1.91.1 via `script/build_rust_backend_bridge.sh`. Generate the fixture graph with `TUIST_RUST_BACKEND_FIXTURE_DIR=<absolute archive directory>`, and `TUIST_RUST_BACKEND_RUNTIME=1`. Build for testing in task-owned DerivedData with a unique result bundle and the project's signed test settings. For a Developer ID Release fixture use `ENABLE_TESTABILITY=YES` and `LD_RUNPATH_SEARCH_PATHS='$(inherited) @executable_path/../Frameworks'`.
 
 Run the existing verifier in frontend bridge mode against that `xctestrun` and DerivedData:
 

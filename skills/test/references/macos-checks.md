@@ -57,8 +57,8 @@ TUIST_RUST_FRONTEND_DIR="$frontend_archive" TUIST_RUST_FRONTEND_RENDER_FIXTURE=1
 
 Run only the Debug `xcodebuild` invocation from [macOS app](#macos-app) against that generated workspace. Use a new result bundle and the same DerivedData. Launch the built executable with `GHO_FRONTEND_FIXTURE_DIRECTORY` set to a new absolute directory and `GHO_FRONTEND_FIXTURE_APPEARANCE` set to `light` or `dark`. Feed fixture commands through standard input. See [Dashboard and Settings commands](../../../Packages/PlatformComposition/PlatformCompositionUI/src/fixture.rs) and [Viewer commands](../../../Packages/PlatformComposition/PlatformCompositionUI/src/viewer/fixture.rs).
 
-- Use `status` and `checks` for the dashboard. Use `settings-shortcut` after opening the dashboard, then `account-pane`, `notifications-pane` or `diagnostics-pane`. Use `diagnostics-history` to seed synthetic requests.
-- Use `viewer-preference-in-app` followed by `open-viewer`, then `viewer-conversation`, `viewer-checks` or `viewer-files`.
+- Use `status`, `review`, `all-open` and `loading` for the dashboard. Use `checks` to open the first pull request's checks. Use `settings-shortcut` after opening the dashboard, then `account-pane`, `notifications-pane` or `diagnostics-pane`. Use `diagnostics-history` to seed synthetic requests.
+- Use `viewer-preference-in-app` followed by `open-viewer`, then `viewer-conversation`, `viewer-checks` or `viewer-files`. Use `viewer-tall` to show the whole sidebar.
 - Set `GHO_FRONTEND_CONTROL_GALLERY=1` for the shared controls. Send `capture components` to write the sample PNG into the fixture directory.
 - Capture the running task-owned window for native glass and menus. Match synthetic data, dimensions and appearance across comparisons. Keep task-only evidence in AgentArtifacts. Run all native focus and capture checks serially.
 - Record keyboard and accessibility results separately from image comparisons. Include checked focus and activation paths, and identify any unverified dismissal or live assistive-technology behaviors.

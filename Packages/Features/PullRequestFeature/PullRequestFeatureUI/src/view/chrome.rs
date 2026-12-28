@@ -63,9 +63,7 @@ impl Viewer {
                     _ => ("Pull request", StatusTone::Neutral),
                 }
             };
-            metadata = metadata
-                .child(status_chip("viewer-pr-state", label, tone, p))
-                .children(self.lifecycle_button(p));
+            metadata = metadata.child(status_chip("viewer-pr-state", label, tone, p));
         }
         title = title.child(
             metadata
@@ -190,28 +188,6 @@ impl Viewer {
             .child(title)
             .child(toolbar_controls(div().flex_none()).child(tabs))
             .child(div().flex().flex_1().justify_end().child(actions))
-    }
-
-    /// The one draft change that fits the pull request, or its progress.
-    fn lifecycle_button(&self, p: Palette) -> Option<impl IntoElement> {
-        let writes = &self.state.writes;
-        let change = self.state.lifecycle_change()?;
-        let sending = writes.phase().is_some()
-            && writes.pending_target() == Some(crate::review::Target::Lifecycle);
-        let title = if sending {
-            change.progress()
-        } else {
-            change.title()
-        };
-        let id = self.id;
-        Some(button(
-            "viewer-lifecycle",
-            title,
-            ButtonStyle::Small,
-            writes.phase().is_none(),
-            p,
-            move |_, cx| cx.defer(move |cx| change_lifecycle(id, cx)),
-        ))
     }
 
     fn toolbar_outline(&self, glass: bool, leading: bool, index: u8) -> Option<Box<dyn Fn(Rgba)>> {

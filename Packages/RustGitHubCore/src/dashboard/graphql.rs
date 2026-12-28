@@ -4,8 +4,8 @@ use super::catalog::{CatalogError, DashboardCatalog};
 use super::listing::ListingError;
 use super::projection::MAX_PAGE_ROWS;
 use super::results::{
-    AccessKind, DashboardRefresh, PageError, PullRequestNode, SearchAccess, SearchNode, SearchPage,
-    SearchRollup,
+    AccessKind, CheckTally, DashboardLabel, DashboardRefresh, PageError, PullRequestNode,
+    SearchAccess, SearchNode, SearchPage, SearchRollup,
 };
 use crate::json::{self, Value, swift_integer as integer};
 use fields::{valid_date, valid_url};
@@ -186,7 +186,11 @@ fn search_node(value: &Value) -> Result<SearchNode<'_>, GraphQlListingError> {
         .map(|fields| optional(fields, "login", Value::as_str))
         .transpose()?
         .flatten();
-    let (commit, rollup) = last_commit(fields)?;
+    let LastCommit {
+        oid: commit,
+        rollup,
+        tally,
+    } = last_commit(fields)?;
     let row = PullRequestNode {
         repository,
         number: optional(fields, "number", integer)?,
@@ -201,12 +205,45 @@ fn search_node(value: &Value) -> Result<SearchNode<'_>, GraphQlListingError> {
         head: optional(fields, "headRefOid", Value::as_str)?,
         commit,
         rollup,
+        tally,
+        comments: optional(fields, "totalCommentsCount", integer)?
+            .unwrap_or_default()
+            .max(0),
+        labels: labels(fields)?,
     };
     Ok(if typename == "PullRequest" { SearchNode::PullRequest(row) } else { SearchNode::Other })
 }
 
-fn last_commit(fields: &Object) -> Result<(Option<&str>, SearchRollup<'_>), GraphQlListingError> {
-    let mut last = (None, SearchRollup::Unavailable);
+fn labels(fields: &Object) -> Result<Vec<DashboardLabel>, GraphQlListingError> {
+    let Some(connection) = optional(fields, "labels", object)? else {
+        return Ok(Vec::new());
+    };
+    optional(connection, "nodes", Value::as_array)?
+        .unwrap_or_default()
+        .iter()
+        .filter_map(object)
+        .map(|label| {
+            let color = required(label, "color", Value::as_str)?;
+            Ok(DashboardLabel {
+                name: required(label, "name", Value::as_str)?.into(),
+                color: u32::from_str_radix(color, 16)
+                    .ok()
+                    .filter(|_| color.len() == 6)
+                    .ok_or(InvalidResponse("color"))?,
+            })
+        })
+        .collect()
+}
+
+#[derive(Default)]
+struct LastCommit<'a> {
+    oid: Option<&'a str>,
+    rollup: SearchRollup<'a>,
+    tally: Option<CheckTally>,
+}
+
+fn last_commit(fields: &Object) -> Result<LastCommit<'_>, GraphQlListingError> {
+    let mut last = LastCommit::default();
     if let Some(fields) = optional(fields, "commits", object)? {
         // Decode every element first, as Swift does, and then use the last position.
         for node in optional(fields, "nodes", Value::as_array)?.unwrap_or_default() {
@@ -216,23 +253,52 @@ fn last_commit(fields: &Object) -> Result<(Option<&str>, SearchRollup<'_>), Grap
     Ok(last)
 }
 
-fn commit_node(node: &Value) -> Result<(Option<&str>, SearchRollup<'_>), GraphQlListingError> {
+fn commit_node(node: &Value) -> Result<LastCommit<'_>, GraphQlListingError> {
     if node.is_null() {
-        return Ok((None, SearchRollup::Unavailable));
+        return Ok(LastCommit::default());
     }
     let node = object(node).ok_or(InvalidResponse("commit node"))?;
     let Some(commit) = optional(node, "commit", object)? else {
-        return Ok((None, SearchRollup::Unavailable));
+        return Ok(LastCommit::default());
     };
     let oid = optional(commit, "oid", Value::as_str)?;
-    let rollup = match commit.get("statusCheckRollup") {
-        None => SearchRollup::Unavailable,
-        Some(value) if value.is_null() => SearchRollup::Absent,
+    let (rollup, tally) = match commit.get("statusCheckRollup") {
+        None => (SearchRollup::Unavailable, None),
+        Some(value) if value.is_null() => (SearchRollup::Absent, None),
         Some(value) => {
             let fields = object(value).ok_or(InvalidResponse("statusCheckRollup"))?;
-            optional(fields, "state", Value::as_str)?
-                .map_or(SearchRollup::Unavailable, SearchRollup::Reported)
+            let state = optional(fields, "state", Value::as_str)?
+                .map_or(SearchRollup::Unavailable, SearchRollup::Reported);
+            (
+                state,
+                optional(fields, "contexts", object)?
+                    .map(tally)
+                    .transpose()?,
+            )
         }
     };
-    Ok((oid, rollup))
+    Ok(LastCommit { oid, rollup, tally })
+}
+
+/// Counts checks as GitHub's pull request list does: skipped and neutral runs pass.
+fn tally(contexts: &Object) -> Result<CheckTally, GraphQlListingError> {
+    let count = |fields, key| Ok(optional(fields, key, integer)?.unwrap_or_default().max(0));
+    let mut passed = 0_i64;
+    for key in ["checkRunCountsByState", "statusContextCountsByState"] {
+        for entry in optional(contexts, key, Value::as_array)?.unwrap_or_default() {
+            let entry = object(entry).ok_or(InvalidResponse(key))?;
+            if matches!(
+                required(entry, "state", Value::as_str)?,
+                "SUCCESS" | "NEUTRAL" | "SKIPPED"
+            ) {
+                passed = passed.saturating_add(count(entry, "count")?);
+            }
+        }
+    }
+    let total =
+        count(contexts, "checkRunCount")?.saturating_add(count(contexts, "statusContextCount")?);
+    Ok(CheckTally {
+        passed: passed.min(total),
+        total,
+    })
 }

@@ -144,63 +144,6 @@ final class ActionsCheckDiagnosticsTests: XCTestCase {
         XCTAssertNil(log.latestRateLimit)
     }
 
-    func testActionsPanelShowsAttemptsRetryLogAndGitHubFallbackInBothAppearances() async throws {
-        let transport = Transport()
-        let service = makeService(transport)
-        let revision = try await service.checks(address, after: nil).actionsRevision
-        let model = ActionsCheckPanelModel(
-            provider: service, revision: .inProcess(try XCTUnwrap(revision)), target: .job(id: 50, runID: 99)
-        )
-        await model.loadDetails()
-        for appearance in [ColorScheme.light, .dark] {
-            let text = try capture(model, appearance: appearance, name: "actions-check-\(appearance)")
-            for label in ["Workflow attempt 3", "Job attempt 2", "Retry failed jobs", "Load job log", "Open on GitHub"] {
-                XCTAssertTrue(text.contains(label), "Missing \(label) in \(appearance)")
-            }
-        }
-        let requests = await transport.requests
-        XCTAssertEqual(requests, ["checks", "job", "run", "permission"])
-    }
-
-    func testActionsPanelShowsPermissionAndExpiredLogFailureWithGitHubFallback() async throws {
-        let transport = Transport()
-        await transport.setReadOnly()
-        await transport.setStorageStatus(403)
-        let service = makeService(transport)
-        let revision = try await service.checks(address, after: nil).actionsRevision
-        let model = ActionsCheckPanelModel(
-            provider: service, revision: .inProcess(try XCTUnwrap(revision)), target: .job(id: 50, runID: 99)
-        )
-        await model.loadDetails()
-        await model.loadLog()
-        let text = try capture(model, appearance: .light, name: "actions-check-read-only-expired")
-        XCTAssertTrue(text.contains("requires repository write access"))
-        XCTAssertTrue(text.contains("temporary log link expired"))
-        XCTAssertTrue(text.contains("Load log again") && text.contains("Open on GitHub"))
-    }
-
-    private func capture(_ model: ActionsCheckPanelModel, appearance: ColorScheme, name: String) throws -> String {
-        let panel = ActionsCheckPanel(
-            title: "Build and test", fallbackURL: URL(string: "https://github.com/fixture/project/actions/runs/99/job/50"),
-            model: model, openURL: { _ in }, checksDidChange: {}
-        )
-        .background(Color(nsColor: .windowBackgroundColor))
-        .environment(\.colorScheme, appearance)
-        let renderer = ImageRenderer(content: panel)
-        renderer.scale = 2
-        let image = try XCTUnwrap(renderer.cgImage)
-        let bitmap = NSBitmapImageRep(cgImage: image)
-        let attachment = XCTAttachment(data: try XCTUnwrap(bitmap.representation(using: .png, properties: [:])),
-                                       uniformTypeIdentifier: "public.png")
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
-
-        let recognize = VNRecognizeTextRequest()
-        try VNImageRequestHandler(cgImage: image).perform([recognize])
-        return (recognize.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
-    }
-
     private func makeService(_ transport: Transport) -> PullRequestBackend {
         PullRequestBackend(client: GitHubClient(
             transport: transport, credentialSource: Credential(),

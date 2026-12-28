@@ -43,6 +43,17 @@ fn event(composition: &crate::Composition, id: u64, section: i32, generation: u6
             super::review_flow::sheet_action(composition, id, generation, &value, cx);
             return;
         }
+        if kind == "avatar" {
+            if let (Some(address), Some(png)) = (
+                value["url"].as_str(),
+                value["data"]
+                    .as_str()
+                    .and_then(gh_backend::viewer::patch_bytes),
+            ) {
+                update(id, cx, |viewer| viewer.set_avatar(address.to_owned(), png));
+            }
+            return;
+        }
         let current = window
             .update(cx, |viewer, _, _| {
                 if section == -2 {
@@ -57,6 +68,9 @@ fn event(composition: &crate::Composition, id: u64, section: i32, generation: u6
         }
         match kind {
             "reply" | "resolve" | "delete-comment" if section == 0 || section == 1 => {
+                super::review_flow::document_action(composition, id, kind, &value, cx);
+            }
+            "task" if section == 0 => {
                 super::review_flow::document_action(composition, id, kind, &value, cx);
             }
             "line-comment" | "remove-inline-annotation" if section == 1 => {

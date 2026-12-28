@@ -1,6 +1,8 @@
-//! Comment deletion and the draft state of the pull request.
+//! Comment deletion, task changes and the lifecycle of the pull request.
 use super::*;
-use crate::review::{Action, Attempt, Deletion, LifecycleChange, Target};
+use crate::review::{
+    Action, Attempt, Deletion, EditedText, LifecycleChange, Target, TaskEdit, tasks,
+};
 
 impl State {
     /// The comment in the active section, if GitHub says the viewer wrote it and may delete it.
@@ -95,37 +97,166 @@ impl State {
         }
     }
 
-    /// The one lifecycle change that fits the current state and permissions.
-    pub fn lifecycle_change(&self) -> Option<LifecycleChange> {
-        let summary = self.summary.as_ref()?;
-        let permitted = summary.viewer_did_author == Some(true) || self.can_write();
-        (summary.id.is_some()
-            && summary.state == "OPEN"
-            && summary.is_archived != Some(true)
+    /// The changes that fit the current state and the viewer's permissions.
+    pub fn lifecycle_changes(&self) -> Vec<LifecycleChange> {
+        let Some(summary) = self.summary.as_ref().filter(|summary| summary.id.is_some()) else {
+            return Vec::new();
+        };
+        let open = summary.state == "OPEN";
+        let archived = summary.is_archived == Some(true);
+        let stages = open
             && summary.viewer_can_update != Some(false)
-            && permitted)
-            .then_some(if summary.is_draft {
-                LifecycleChange::ReadyForReview
-            } else {
-                LifecycleChange::ConvertToDraft
+            && (summary.viewer_did_author == Some(true) || self.can_write());
+        // GitHub lets the triage role archive. Only writers lock a conversation.
+        let triages = self.can_write()
+            || summary.repository.as_ref().is_some_and(|repository| {
+                repository.viewer_permission.as_deref() == Some("TRIAGE")
+            });
+        LifecycleChange::ALL
+            .into_iter()
+            .filter(|change| match change {
+                LifecycleChange::Unarchive => archived && triages,
+                _ if archived => false,
+                LifecycleChange::ReadyForReview => stages && summary.is_draft,
+                LifecycleChange::ConvertToDraft => stages && !summary.is_draft,
+                LifecycleChange::Close => open && summary.viewer_can_close == Some(true),
+                LifecycleChange::Reopen => {
+                    summary.state == "CLOSED" && summary.viewer_can_reopen == Some(true)
+                }
+                LifecycleChange::Archive => {
+                    summary.is_archived.is_some() && summary.state != "MERGED" && triages
+                }
+                LifecycleChange::Lock => summary.locked == Some(false) && self.can_write(),
+                LifecycleChange::Unlock => summary.locked == Some(true) && self.can_write(),
             })
+            .collect()
     }
 
-    pub fn change_lifecycle(&mut self) -> Option<Attempt> {
-        let change = self.lifecycle_change()?;
+    pub fn change_lifecycle(&mut self, change: LifecycleChange) -> Option<Attempt> {
         let summary = self.summary.as_ref()?;
         let expected = LifecycleStatus {
             id: summary.id.clone()?,
             state: summary.state.clone(),
             is_draft: summary.is_draft,
+            is_archived: summary.is_archived,
+            locked: summary.locked,
         };
         self.begin_action(Action::Lifecycle { change, expected })
+    }
+
+    /// Whether GitHub lets the viewer edit the text of one conversation row.
+    pub fn can_edit_tasks(&self, row: &str) -> bool {
+        if row == "summary" {
+            return self.summary.as_ref().is_some_and(|summary| {
+                summary.id.is_some() && summary.viewer_can_update == Some(true)
+            });
+        }
+        self.activity.rows.iter().any(|comment| {
+            comment.id == row
+                && comment.kind == "IssueComment"
+                && comment.viewer_can_update == Some(true)
+        }) || self
+            .replies
+            .values()
+            .flat_map(|list| &list.rows)
+            .any(|comment| comment.id == row && comment.viewer_can_update == Some(true))
+    }
+
+    pub fn is_updating_task(&self, row: &str) -> bool {
+        matches!(self.writes.pending_target(), Some(Target::Task(active)) if active == row)
+    }
+
+    /// Changes the task at `offset`, if the row still shows the text the viewer saw.
+    pub fn set_task(
+        &mut self,
+        row: &str,
+        offset: usize,
+        checked: bool,
+        body: &str,
+    ) -> Option<Attempt> {
+        let summary = self.summary.as_ref()?;
+        let pull_request = summary.id.as_deref()?;
+        let target = |kind| CommentTarget {
+            id: row.to_owned(),
+            pull_request_id: pull_request.to_owned(),
+            kind,
+        };
+        let (current, comment, last_edited_at) = if row == "summary" {
+            (&summary.body, None, None)
+        } else if let Some(comment) = self.activity.rows.iter().find(|comment| comment.id == row) {
+            (
+                &comment.body,
+                Some(target(CommentKind::IssueComment)),
+                comment.last_edited_at,
+            )
+        } else {
+            let comment = self
+                .replies
+                .values()
+                .flat_map(|list| &list.rows)
+                .find(|comment| comment.id == row)?;
+            (
+                &comment.body,
+                Some(target(CommentKind::PullRequestReviewComment)),
+                comment.last_edited_at,
+            )
+        };
+        let task = tasks(current)
+            .into_iter()
+            .find(|task| task.offset == offset && task.checked != checked)
+            .filter(|_| current == body)?;
+        let edit = TaskEdit {
+            comment,
+            last_edited_at,
+            task,
+            body: body.to_owned(),
+        };
+        self.begin_action(Action::Task(edit))
+    }
+
+    pub(super) fn apply_task(&mut self, edit: &TaskEdit, text: EditedText) {
+        let Some(comment) = &edit.comment else {
+            // A summary read that started earlier cannot bring the old text back.
+            self.restart(Resource::Summary);
+            if let Some(summary) = &mut self.summary {
+                summary.body = text.body;
+                summary.body_html = text.body_html;
+            }
+            return;
+        };
+        if let Some(row) = self
+            .activity
+            .rows
+            .iter_mut()
+            .find(|row| row.id == comment.id)
+        {
+            self.active.remove(&Resource::Activity);
+            self.activity.refresh = None;
+            row.body = text.body;
+            row.body_html = text.body_html;
+            row.last_edited_at = text.last_edited_at;
+            return;
+        }
+        self.retire_review_thread_reads();
+        for row in self
+            .replies
+            .values_mut()
+            .chain(self.file_replies.values_mut())
+            .flat_map(|list| &mut list.rows)
+            .filter(|row| row.id == comment.id)
+        {
+            row.body.clone_from(&text.body);
+            row.body_html.clone_from(&text.body_html);
+            row.last_edited_at = text.last_edited_at;
+        }
     }
 
     pub(super) fn apply_lifecycle(&mut self, status: LifecycleStatus) {
         if let Some(summary) = &mut self.summary {
             summary.is_draft = status.is_draft;
             summary.state = status.state;
+            summary.is_archived = status.is_archived.or(summary.is_archived);
+            summary.locked = status.locked.or(summary.locked);
         }
         self.restart(Resource::Summary);
         // Load the timeline event now, or when Conversation is next shown.

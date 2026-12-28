@@ -2,10 +2,11 @@ use crate::{Viewer, host::NativeHost};
 use gh_models::dashboard::BackendFailure;
 use gh_presentation::menu::Menu;
 use gpui::{App, Bounds, Global, Pixels, Window, WindowHandle};
-use pull_request_feature_core::actions::Request;
+use pull_request_feature_core::{actions::Request, review::LifecycleChange};
 use std::{cmp::Ordering, rc::Rc};
 
 pub type Drive = Rc<dyn Fn(u64, &mut App)>;
+pub type ChangeLifecycle = Rc<dyn Fn(u64, LifecycleChange, &mut App)>;
 pub type OpenBrowser = Rc<dyn Fn(&str, &App)>;
 pub type ReadActions = Rc<dyn Fn(u64, Request, &mut App)>;
 
@@ -18,7 +19,7 @@ pub struct Commands {
     pub open_browser: OpenBrowser,
     pub open_review: fn(u64, &mut App),
     pub resume_review: fn(u64, &mut App),
-    pub change_lifecycle: Drive,
+    pub change_lifecycle: ChangeLifecycle,
     pub read_actions: ReadActions,
     pub appearance: fn() -> (bool, bool),
     pub compare_names: fn(&str, &str) -> Ordering,
@@ -50,9 +51,9 @@ pub fn update(id: u64, cx: &mut App, action: impl FnOnce(&mut Viewer)) {
     }
 }
 
-pub fn change_lifecycle(id: u64, cx: &mut App) {
+pub fn change_lifecycle(id: u64, change: LifecycleChange, cx: &mut App) {
     let change_lifecycle = commands(cx).change_lifecycle.clone();
-    change_lifecycle(id, cx);
+    change_lifecycle(id, change, cx);
 }
 
 pub fn open_browser(url: &str, cx: &App) {

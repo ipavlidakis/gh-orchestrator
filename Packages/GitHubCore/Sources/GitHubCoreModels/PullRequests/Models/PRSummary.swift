@@ -3,7 +3,7 @@ import Foundation
 /// Pull request metadata, review requests, and a page of checks for the head commit.
 public struct PRSummary: Codable, Equatable, Sendable {
     public let id: String?
-    public let locked: Bool?
+    public private(set) var locked: Bool?
     public private(set) var isArchived: Bool?
     public private(set) var viewerDidAuthor: Bool?
     public let viewerCanUpdate: Bool?
@@ -33,7 +33,15 @@ public struct PRSummary: Codable, Equatable, Sendable {
     public private(set) var repository: PRMergeRepository?
     public var autoMergeRequest: PRAutoMergeRequest?
     public var reviewRequests: PRConnection<PRReviewRequest>?
+    /// The people who took part in the pull request.
+    public var participants: Participants?
     public let commits: CommitConnection
+
+    /// The participant count and the first page of participants.
+    public struct Participants: Codable, Equatable, Sendable {
+        public let totalCount: Int
+        public let nodes: [PRActor]
+    }
 
     /// The total commit count and the commit nodes returned for this summary.
     public struct CommitConnection: Codable, Equatable, Sendable {
@@ -70,7 +78,7 @@ public struct PRSummary: Codable, Equatable, Sendable {
     /// The displayed lifecycle state to bind to a confirmation.
     public var lifecycleStatus: PRLifecycleStatus? {
         guard let id, let state = PRLifecycleStatus.State(rawValue: state) else { return nil }
-        return PRLifecycleStatus(id: id, state: state, isDraft: isDraft, isArchived: isArchived,
+        return PRLifecycleStatus(id: id, state: state, isDraft: isDraft, isArchived: isArchived, locked: locked,
                                  viewerDidAuthor: viewerDidAuthor, viewerCanClose: viewerCanClose,
                                  viewerCanReopen: viewerCanReopen, repository: repository,
                                  autoMergeRequest: autoMergeRequest)
@@ -82,6 +90,7 @@ public struct PRSummary: Codable, Equatable, Sendable {
         state = status.state.rawValue
         isDraft = status.isDraft
         isArchived = status.isArchived
+        locked = status.locked
         viewerDidAuthor = status.viewerDidAuthor
         viewerCanClose = status.viewerCanClose
         viewerCanReopen = status.viewerCanReopen

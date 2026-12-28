@@ -12,7 +12,7 @@ xcodebuild build-for-testing -workspace GHOrchestrator.xcworkspace -scheme GHOrc
     -configuration Release -destination "platform=macOS,arch=$(uname -m)" \
     -derivedDataPath "$derived" -resultBundlePath "$AGENT_RESULTS_DIR/control-build.xcresult" \
     -parallel-testing-enabled NO -only-testing:GHOrchestratorTests/GitHubRequestBaselineTests \
-    ENABLE_TESTABILITY=YES 'EXCLUDED_SOURCE_FILE_NAMES=SettingsRenderingTests.swift DesignParityRenderingTests.swift' \
+    ENABLE_TESTABILITY=YES \
     CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=UBW6JB7T2F 'CODE_SIGN_IDENTITY=Developer ID Application' \
     2>&1 | tee "$AGENT_LOG_DIR/control-build.log" | xcsift
 codesign --verify --deep --strict --verbose=2 "$derived/Build/Products/Release/GHOrchestrator.app"

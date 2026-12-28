@@ -89,17 +89,3 @@ pub fn short_context(value: &str) -> Option<String> {
     }
     (!prefix.is_empty()).then_some(prefix)
 }
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CheckWorkflow {
-    pub run: CheckEntry,
-    pub jobs: Vec<CheckEntry>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CheckDetails {
-    pub workflows: Vec<CheckWorkflow>,
-    pub entries: Vec<CheckEntry>,
-    /// True only when the producer verified that history was not truncated.
-    pub is_complete: bool,
-}

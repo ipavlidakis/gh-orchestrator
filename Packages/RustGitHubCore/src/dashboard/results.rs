@@ -25,7 +25,7 @@ pub enum SearchNode<'a> {
 
 /// Fields from a collapsed pull request node. The decoder supplies the last
 /// returned commit, preserves explicit null rollups, and validates URL and date values.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub struct PullRequestNode<'a> {
     pub repository: Option<&'a str>,
     pub number: Option<i64>,
@@ -40,6 +40,23 @@ pub struct PullRequestNode<'a> {
     pub head: Option<&'a str>,
     pub commit: Option<&'a str>,
     pub rollup: SearchRollup<'a>,
+    pub tally: Option<CheckTally>,
+    pub comments: i64,
+    pub labels: Vec<DashboardLabel>,
+}
+
+/// Passed and total checks on the head commit.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CheckTally {
+    pub passed: i64,
+    pub total: i64,
+}
+
+/// A repository label with its 24-bit RGB color.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DashboardLabel {
+    pub name: String,
+    pub color: u32,
 }
 
 /// Presence of a rollup on the last commit.
@@ -98,6 +115,10 @@ pub struct DashboardRow {
     pub review: Review,
     pub mergeable: Mergeable,
     pub checks: Check,
+    /// Absent when the rollup is missing or withheld.
+    pub tally: Option<CheckTally>,
+    pub comments: i64,
+    pub labels: Vec<DashboardLabel>,
     pub reference: Option<DashboardReference>,
     pub(super) head: Option<String>,
 }
@@ -253,7 +274,7 @@ impl DashboardRefresh {
         let mut addresses = Vec::with_capacity(page.nodes.len());
         for (node, flags) in page.nodes.iter().zip(access) {
             let (row, is_pull_request) = match node {
-                SearchNode::PullRequest(row) => (*row, true),
+                SearchNode::PullRequest(row) => (row.clone(), true),
                 _ => (PullRequestNode::default(), false),
             };
             let repository = row.repository.and_then(repository_parts);
@@ -308,6 +329,11 @@ impl DashboardRefresh {
                     review: selection.review,
                     mergeable: selection.mergeable,
                     checks: selection.checks,
+                    tally: row
+                        .tally
+                        .filter(|_| !matches!(selection.checks, Check::None | Check::Unavailable)),
+                    comments: row.comments,
+                    labels: row.labels,
                     reference: None,
                     head: row
                         .head

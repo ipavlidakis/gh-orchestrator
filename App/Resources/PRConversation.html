@@ -19,7 +19,6 @@ header h1, header h2 { margin: 0; font-size: 14px; font-weight: 600; overflow-wr
 .summary header h1 { font-size: 24px; letter-spacing: -.025em; }
 article.summary { padding: 12px 0 24px; }
 article.heading { padding-left: 0; padding-right: 0; }
-.summary .markdown-body { font-size: 16px; line-height: 1.7; }
 .heading header h2 { font-size: 22px; }
 .avatar { flex: 0 0 28px; height: 28px; border-radius: 50%; background: var(--code); text-align: center; line-height: 28px; font-size: 11px; font-weight: 600; }
 .metadata { margin: 8px 0 12px; color: var(--secondary); font-size: 12px; white-space: pre-line; overflow-wrap: anywhere; }
@@ -59,7 +58,7 @@ summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
 [align="center"] { text-align: center; }
 .task-list-item { list-style-type: none; }
 .task-list-item input { margin: 0 6px 0 -20px; }
-.task-list-item input:not(:disabled) { cursor: pointer; accent-color: var(--text); }
+.task-list-item input:not(:disabled) { cursor: pointer; accent-color: var(--link); }
 .task-list-item input:focus-visible { outline: 2px solid var(--link); outline-offset: 3px; }
 .markdown-alert { border-left: 3px solid var(--blue); padding: 8px 16px; margin-bottom: 16px; }
 .markdown-alert-title { color: var(--blue); font-weight: 600; display: flex; align-items: center; gap: 8px; }
@@ -84,17 +83,24 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .enrichment-note { margin: 12px 0 0; font-size: 12px; color: var(--secondary); }
 [hidden] { display: none !important; }
 
-article.card { padding: 0 0 0 36px; border: 0; background: transparent; border-radius: 0; }
-.comment-card { border: .5px solid var(--border); border-radius: 8px; background: var(--card); overflow: hidden; }
-.card > .avatar { position: absolute; top: 0; left: 0; }
-.comment-card > header { padding: 8px; gap: 6px; flex-wrap: wrap; background: var(--rail); border-bottom: .5px solid var(--border); font-size: 11.5px; }
-.comment-card > header .author { font-size: 12px; font-weight: 600; color: var(--text); }
+article.card { padding: 0; border: 0; background: transparent; border-radius: 0; }
+.comment-card { border: 1px solid var(--border); border-radius: 6px; background: var(--card); overflow: hidden; }
+.comment-card > header { min-height: 44px; padding: 8px 12px; gap: 8px; background: var(--rail); border-bottom: 1px solid var(--border); font-size: 13px; color: var(--secondary); }
+.comment-card.header-only > header { border-bottom: 0; }
+.comment-card > header .author { font-weight: 600; color: var(--text); text-decoration: none; }
+.comment-card > header .author:hover { text-decoration: underline; }
+.comment-time { color: var(--secondary); white-space: nowrap; }
+a.comment-time { position: relative; z-index: 1; pointer-events: auto; }
+.bot { flex: 0 0 auto; padding: 0 6px; border: 1px solid var(--border); border-radius: 999px; font-size: 11px; line-height: 16px; font-weight: 500; }
+.review-badge { position: absolute; right: -4px; bottom: -4px; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--card); box-sizing: content-box; color: #fff; font: 700 9px/14px -apple-system, sans-serif; }
+.review-badge.approved { background: var(--status-success); }
+.review-badge.changes { background: var(--status-danger); }
 .comment-card > .metadata { margin: 8px; font: 11.5px ui-monospace, SFMono-Regular, Menlo, monospace; }
-.comment-card > .markdown-body { padding: 8px; font-size: 12.5px; }
+.comment-card > .markdown-body { padding: 16px; font-size: 14px; line-height: 1.5; }
 .comment-card > footer { padding: 0 8px 8px; margin-top: 4px; gap: 12px; flex-wrap: wrap; }
 .comment-card > .enrichment-note { padding: 0 8px; }
-.avatar { display: block; position: relative; width: 28px; overflow: visible; color: var(--secondary); text-decoration: none; border: .5px solid var(--border); }
-.avatar img { width: 28px; height: 28px; object-fit: cover; position: absolute; inset: 0; }
+.avatar { display: block; position: relative; width: 24px; height: 24px; flex-basis: 24px; line-height: 23px; overflow: visible; color: var(--secondary); text-decoration: none; border: .5px solid var(--border); }
+.avatar img { width: 100%; height: 100%; object-fit: cover; position: absolute; inset: 0; }
 .author { font-weight: 600; }
 .pr-subtitle { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 12px 0 24px; font-size: 14px; color: var(--secondary); }
 .pr-subtitle .author { color: var(--text); }
@@ -102,13 +108,13 @@ article.card { padding: 0 0 0 36px; border: 0; background: transparent; border-r
 .edit-summary { color: var(--secondary); width: 28px; height: 28px; flex: 0 0 28px; }
 .description-actions { display: flex; justify-content: flex-end; margin: 8px 0; font-size: 12px; }
 article.timeline { border: 0; border-radius: 0; background: transparent; padding: 8px 0; display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
-.timeline-symbol { position: relative; width: 28px; height: 28px; flex: 0 0 28px; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--background); color: var(--secondary); }
+.timeline-symbol { position: relative; width: 28px; height: 28px; flex: 0 0 28px; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--card); color: var(--secondary); }
 .timeline .avatar { width: 20px; height: 20px; flex-basis: 20px; line-height: 20px; font-size: 9px; }
-.timeline .avatar img { width: 20px; height: 20px; }
 .timeline-message { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.timeline-message a { color: var(--text); }
-.timeline.commit .timeline-message, .commit-sha { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
-.timeline time { white-space: nowrap; color: var(--secondary); font-size: 11.5px; }
+.timeline-message a { color: var(--secondary); text-decoration: none; }
+.timeline-message a:hover { text-decoration: underline; }
+.commit-sha { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.timeline time { white-space: nowrap; }
 .commit-sha { color: var(--secondary); white-space: nowrap; }
 .icon { width: 16px; height: 16px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.5; }
 
@@ -121,11 +127,16 @@ article.timeline { border: 0; border-radius: 0; background: transparent; padding
 .disclosure-header > time, .chevron, .child-count { position: relative; pointer-events: none; }
 .chevron { width: 7px; height: 7px; flex: 0 0 7px; border-right: 1.5px solid var(--secondary); border-bottom: 1.5px solid var(--secondary); transform: rotate(-45deg); margin: 0 4px; }
 .expanded .chevron { transform: rotate(45deg); }
+.comment-card > .collapsible .chevron { margin-left: auto; }
+.expanded .collapsible:not(:hover) .disclosure:not(:focus-visible) ~ .chevron { opacity: 0; }
 .child-count { color: var(--secondary); font-size: 11px; white-space: nowrap; }
 .avatar img { border-radius: 50%; }
-.resolved-badge { position: absolute; z-index: 2; right: -3px; bottom: -3px; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--background); background: var(--status-success); color: var(--background); font: 600 9px/10px -apple-system, sans-serif; }
-article.timeline { display: block; padding: 0; }
-.timeline > header { gap: 8px; }
+.resolved-badge { position: absolute; z-index: 2; right: -3px; bottom: -3px; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--card); background: var(--status-success); color: var(--card); font: 600 9px/10px -apple-system, sans-serif; }
+article.timeline { display: block; padding: 0; color: var(--secondary); }
+.timeline .author { color: var(--text); text-decoration: none; }
+.copy-sha { display: inline-flex; padding: 4px; color: var(--secondary); }
+.copy-sha:hover { color: var(--text); }
+.timeline > header { gap: 8px; min-height: 28px; }
 .timeline > .markdown-body, .timeline > footer { margin-left: 36px; }
 article.thread .disclosure-title { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; }
 article.conversation-part .comment-card { border-radius: 0; border-top: 0; }
@@ -148,6 +159,7 @@ article.conversation-part .thread-start.thread-end { border-radius: 8px; }
 .reaction { min-width: 30px; min-height: 28px; padding: 3px 8px; border: .5px solid var(--border); border-radius: 999px; color: var(--text); }
 .reaction[aria-pressed=true] { background: var(--branch); border-color: var(--link); }
 button:disabled { cursor: default; opacity: .55; }
+.reactions.read-only button:disabled { opacity: 1; }
 .reaction-picker { display: flex; gap: 4px; flex-wrap: wrap; flex-basis: 100%; }
 </style>
 </head>
@@ -166,8 +178,8 @@ button:disabled { cursor: default; opacity: .55; }
     }
     function estimate(row) {
         if (row.id === "activity-heading") return 64;
-        if (!row.isSummary && row.kind !== "reply" && !expanded.has(row.id)) return 40;
-        if (row.kind === "commit" || row.kind === "event") return 100;
+        if (row.kind === "commit" || row.kind === "event") return 28;
+        if (!row.isSummary && row.kind !== "reply" && !expanded.has(row.id)) return 46;
         return row.isSummary ? 520 : Math.min(460, 140 + (row.bodyHTML || row.body || "").length / 4);
     }
     function rebuild() {
@@ -175,7 +187,7 @@ button:disabled { cursor: default; opacity: .55; }
         offsets = [12];
         for (let i = 0; i < rows.length; i++) {
             const row = rows[i], joined = row.threadID && !row.isThreadEnd && (row.kind === "reply" || expanded.has(row.id));
-            offsets.push(offsets[i] + (heights.get(row.id) || estimate(row)) + (joined ? 0 : 12));
+            offsets.push(offsets[i] + (heights.get(row.id) || estimate(row)) + (joined ? 0 : 16));
         }
         canvas.style.height = (offsets[offsets.length - 1] + 12) + "px";
         const activityStart = rows.findIndex(row => !row.isSummary);
@@ -275,19 +287,30 @@ button:disabled { cursor: default; opacity: .55; }
             : '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4v8m8-8v3c0 3-8 1-8 5"/><circle cx="4" cy="2.5" r="1.5"/><circle cx="4" cy="13.5" r="1.5"/><circle cx="12" cy="2.5" r="1.5"/></svg>';
         return wrapper;
     }
+    const avatars = new Map();
+    function showAvatar(node) {
+        const source = avatars.get(node.dataset.avatar) || node.dataset.avatar;
+        const image = element("img");
+        image.alt = ""; image.loading = "lazy"; image.decoding = "async";
+        image.addEventListener("error", function () { image.remove(); });
+        image.src = source;
+        node.querySelector("img")?.remove();
+        node.append(image);
+    }
+    function isBot(row) {
+        try { return new URL(row.author.url).pathname.startsWith("/apps/"); } catch (_) { return false; }
+    }
     function avatar(row) {
         const author = row.author || {};
         const node = link("", author.url, "avatar");
         node.append(element("span", "", row.title.slice(0, 1).toUpperCase()));
         node.setAttribute("aria-label", row.title + "'s profile");
         if (author.avatarUrl && author.avatarUrl.startsWith("https://")) {
-            const image = element("img");
-            image.alt = ""; image.width = 28; image.height = 28;
-            image.loading = "lazy"; image.decoding = "async";
-            image.addEventListener("error", function () { image.remove(); });
-            image.src = author.avatarUrl;
-            node.append(image);
+            node.dataset.avatar = author.avatarUrl;
+            showAvatar(node);
         }
+        const verdict = { APPROVED: ["approved", "✓"], CHANGES_REQUESTED: ["changes", "±"] }[row.reviewState];
+        if (verdict && !row.badgeResolved) node.append(element("span", "review-badge " + verdict[0], verdict[1]));
         if (row.badgeResolved) {
             node.append(element("span", "resolved-badge", "✓"));
             node.setAttribute("aria-label", row.title + "'s profile, all conversations resolved or outdated");
@@ -339,36 +362,43 @@ button:disabled { cursor: default; opacity: .55; }
                 header.append(edit);
             }
         } else {
-            if (compact) header.append(icon(row.kind === "commit"), avatar(row));
-            else node.append(avatar(row));
-            header.classList.add("disclosure-header");
+            const expandable = !compact && Boolean(row.body || row.bodyHTML || row.childCount);
+            if (compact) header.append(icon(row.kind === "commit"));
+            header.append(avatar(row));
+            if (expandable) header.classList.add("disclosure-header", "collapsible");
             const disclosure = button("", "disclosure", function () { toggle(row.id); });
             disclosure.setAttribute("aria-expanded", String(expanded.has(row.id)));
-            disclosure.setAttribute("aria-label", row.kind === "commit" ? row.body : row.title + " " + row.subtitle);
+            disclosure.setAttribute("aria-label", row.title + " " + row.subtitle);
             disclosure.setAttribute("aria-controls", "content-" + row.id);
             const title = element("div", "disclosure-title");
             if (row.kind === "commit") {
                 title.classList.add("timeline-message");
-                title.textContent = row.body;
+                title.append(link(row.body, row.url), document.createTextNode(" · "), element("time", "", row.time));
                 title.title = row.body;
-            } else if (row.kind === "thread") {
-                title.append(link(row.title, row.author && row.author.url, "author"), document.createTextNode(" · " + row.subtitle));
-                title.title = row.subtitle;
             } else {
                 title.append(link(row.title, row.author && row.author.url, "author"));
-                if (row.kind !== "reply") title.append(document.createTextNode(" · " + row.subtitle));
+                if (isBot(row)) title.append(document.createTextNode(" "), element("span", "bot", "Bot"));
+                if (row.kind !== "comment") title.append(document.createTextNode(" " + row.subtitle));
+                title.append(document.createTextNode(" "));
+                const time = link(row.time, row.url, "comment-time"); time.dataset.external = "true";
+                title.append(time);
             }
-            header.append(disclosure, element("span", "chevron"), title);
+            if (expandable) header.append(disclosure);
+            header.append(title);
             if (row.childCount) header.append(element("span", "child-count", row.childCount + (row.kind === "review" ? (row.childCount === 1 ? " conversation" : " conversations") : (row.childCount === 1 ? " reply" : " replies"))));
-            if (row.kind === "commit") header.append(link(row.id.slice(0, 7), row.url, "commit-sha"));
-            header.append(element("time", "comment-time", row.time));
+            if (expandable) header.append(element("span", "chevron"));
+            if (row.kind === "commit") {
+                const copy = button("", "copy-sha", function () { navigator.clipboard.writeText(row.id); });
+                copy.title = "Copy commit SHA"; copy.setAttribute("aria-label", "Copy commit SHA " + row.id.slice(0, 7));
+                copy.innerHTML = '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1"/></svg>';
+                header.append(link(row.id.slice(0, 7), row.url, "commit-sha"), copy);
+            }
         }
-        if (row.url && !compact && !row.isSummary) header.append(externalLink(row));
         appendCommentActions(header, row);
         container.append(header);
         if (row.header) {
             const metadata = element("div", "pr-subtitle"), info = row.header;
-            metadata.append(avatar(row), link(row.author ? row.author.login : "Deleted user", row.author && row.author.url, "author"), element("time", "", row.time), document.createTextNode(" · "));
+            metadata.append(link(row.author ? row.author.login : "Deleted user", row.author && row.author.url, "author"));
             const repositoryURL = row.url.slice(0, row.url.indexOf("/pull/"));
             for (const [index, branch] of [info.head, info.base].entries()) {
                 if (index) metadata.append(element("span", "", "→"));
@@ -380,11 +410,22 @@ button:disabled { cursor: default; opacity: .55; }
         }
         const body = element("div", "markdown-body");
         body.id = "content-" + row.id;
-        body.hidden = (!row.isSummary && !expanded.has(row.id)) || (row.kind === "review" && !row.body && !row.bodyHTML);
+        body.hidden = compact || (!row.isSummary && !expanded.has(row.id)) || (row.kind === "review" && !row.body && !row.bodyHTML);
+        if (!row.isSummary && body.hidden) container.classList.add("header-only");
         if (!body.hidden && row.bodyHTML !== undefined && row.bodyHTML !== null) body.append(sanitize(row.bodyHTML));
         else if (!body.hidden && row.body) body.append(element("pre", "raw-markdown", row.body));
-        if (row.id === "summary") configureDescriptionTasks(body, row);
-        container.append(body);
+        configureTasks(body, row);
+        if (row.id === "summary") {
+            // The description looks like the author's first comment.
+            const card = element("div", "comment-card"), cardHeader = element("header");
+            const author = { ...row, title: row.author ? row.author.login : "Deleted user" };
+            cardHeader.append(avatar(author), link(author.title, row.author && row.author.url, "author"));
+            if (isBot(row)) cardHeader.append(element("span", "bot", "Bot"));
+            cardHeader.append(element("span", "comment-time", row.time));
+            card.append(cardHeader, body); container.append(card);
+        } else {
+            container.append(body);
+        }
         if (row.id === "summary" && row.canEditDescription) {
             const actions = element("div", "description-actions");
             const edit = button("Edit description", "edit-description", function () { post({kind: "edit-text"}); });
@@ -398,25 +439,29 @@ button:disabled { cursor: default; opacity: .55; }
         return node;
     }
 
-    function configureDescriptionTasks(body, row) {
+    // The shipping app sends `tasks` for any row. The Swift app sends description tasks only.
+    function configureTasks(body, row) {
+        const canEdit = row.canEditTasks ?? row.canEditDescription ?? false;
+        const updating = row.isUpdatingTasks ?? row.isUpdatingDescription ?? false;
         const inputs = Array.from(body.querySelectorAll('input[type="checkbox"]'));
-        const tasks = row.descriptionTasks || [];
+        const tasks = row.tasks || row.descriptionTasks || [];
+        if (!tasks.length) return;
         const matched = inputs.length === tasks.length && inputs.every((input, index) => input.closest(".task-list-item") && input.checked === tasks[index].checked);
         if (!matched) return;
         body.tabIndex = -1;
-        body.setAttribute("aria-busy", String(row.isUpdatingDescription));
+        body.setAttribute("aria-busy", String(updating));
         inputs.forEach(function (input, index) {
             const task = tasks[index];
-            input.disabled = !row.canEditDescription || row.isUpdatingDescription;
+            input.disabled = !canEdit || updating;
             input.dataset.taskOffset = String(task.offset);
             input.setAttribute("aria-label", input.closest("li").textContent.trim());
-            if (pendingTask && row.isUpdatingDescription && pendingTask.offset === task.offset) input.checked = pendingTask.checked;
-            input.title = row.canEditDescription ? "Save this task on GitHub" : "You cannot edit this pull request description";
+            if (pendingTask && pendingTask.id === row.id && updating && pendingTask.offset === task.offset) input.checked = pendingTask.checked;
+            input.title = canEdit ? "Save this task on GitHub" : "You cannot edit this task now";
             input.addEventListener("change", function () {
-                pendingTask = { offset: task.offset, checked: input.checked };
+                pendingTask = { id: row.id, offset: task.offset, checked: input.checked };
                 inputs.forEach(control => { control.disabled = true; });
                 body.setAttribute("aria-busy", "true"); body.focus({preventScroll: true});
-                post({kind: "description-task", offset: String(task.offset), checked: String(input.checked), body: row.body});
+                post({kind: row.tasks ? "task" : "description-task", id: row.id, offset: String(task.offset), checked: String(input.checked), body: row.body});
             });
         });
     }
@@ -425,7 +470,7 @@ button:disabled { cursor: default; opacity: .55; }
     function appendReactions(container, row) {
         const groups = (row.reactionGroups || []).filter(group => reactionTypes[group.content] && group.reactors.totalCount > 0);
         if (!row.canReact && !groups.length) return;
-        const toolbar = element("div", "reactions");
+        const toolbar = element("div", row.canReact ? "reactions" : "reactions read-only");
         toolbar.tabIndex = -1;
         toolbar.setAttribute("role", "group"); toolbar.setAttribute("aria-label", "Comment reactions");
         function reaction(content, count) {
@@ -466,7 +511,6 @@ button:disabled { cursor: default; opacity: .55; }
         node.style.left = "calc(var(--gutter) + " + depth * 24 + "px)";
         const container = element("div", "comment-card" + (first ? " thread-start" : "") + ((!open || row.isThreadEnd) ? " thread-end" : ""));
         if (first) {
-            if (!open) node.append(avatar(row));
             const header = element("header", "disclosure-header");
             const disclosure = button("", "disclosure", () => toggle(row.id));
             disclosure.setAttribute("aria-expanded", String(open)); disclosure.setAttribute("aria-label", row.title + " " + row.subtitle); disclosure.setAttribute("aria-controls", "content-" + row.id);
@@ -536,7 +580,7 @@ button:disabled { cursor: default; opacity: .55; }
             if (!mounted.has(row.id)) {
                 const node = makeRow(row);
                 node.style.top = offsets[i] + "px";
-                // Keep DOM order chronological for keyboard navigation and accessibility.
+                // Keep DOM order equal to visual order for keyboard navigation and accessibility.
                 let before = null;
                 for (const child of canvas.children) if (indices.get(child.dataset.rowId) > i) { before = child; break; }
                 canvas.insertBefore(node, before);
@@ -552,7 +596,8 @@ button:disabled { cursor: default; opacity: .55; }
             const saved = anchor(), previous = new Map(allRows.map(function (row) { return [row.id, row]; })), previousDepths = depths;
             const reactionFocus = document.activeElement?.closest(".reactions")?.closest("article")?.dataset.rowId;
             allRows = next;
-            const completedTask = pendingTask && !next.find(row => row.id === "summary")?.isUpdatingDescription ? pendingTask : null;
+            const taskRow = pendingTask && next.find(row => row.id === pendingTask.id);
+            const completedTask = pendingTask && !(taskRow?.isUpdatingTasks ?? taskRow?.isUpdatingDescription) ? pendingTask : null;
             if (completedTask) pendingTask = null;
             byID = new Map(allRows.map(function (row) { return [row.id, row]; }));
             for (const row of allRows) {
@@ -565,6 +610,8 @@ button:disabled { cursor: default; opacity: .55; }
             depths = new Map();
             for (const row of allRows) depths.set(row.id, row.parentID ? (depths.get(row.parentID) || 0) + 1 : 0);
             const changed = new Set(allRows.filter(row => !same(previous.get(row.id), row) || previousDepths.get(row.id) !== depths.get(row.id)).map(row => row.id));
+            // A refused change sends the same row again. Rebuild it so its checkbox shows GitHub's state.
+            if (completedTask) changed.add(completedTask.id);
             // Keep measured heights until replacement rows are measured, so restoration cannot clamp the scroll position.
             for (const id of heights.keys()) if (!byID.has(id) || (changed.has(id) && !mounted.has(id))) heights.delete(id);
             for (const id of expanded) if (!byID.has(id)) expanded.delete(id);
@@ -588,7 +635,11 @@ button:disabled { cursor: default; opacity: .55; }
                 const toolbar = mounted.get(reactionFocus)?.querySelector(".reactions");
                 (toolbar?.querySelector(".add-reaction:not(:disabled)") || toolbar)?.focus({preventScroll: true});
             }
-            if (completedTask) mounted.get("summary")?.querySelector('input[data-task-offset="' + completedTask.offset + '"]:not(:disabled)')?.focus({preventScroll: true});
+            if (completedTask) mounted.get(completedTask.id)?.querySelector('input[data-task-offset="' + completedTask.offset + '"]:not(:disabled)')?.focus({preventScroll: true});
+        },
+        setAvatar: function (address, image) {
+            avatars.set(address, image);
+            for (const node of document.querySelectorAll(".avatar")) if (node.dataset.avatar === address) showAvatar(node);
         },
         setTheme: function (colors, dark) {
             for (const [key, value] of Object.entries(colors)) document.documentElement.style.setProperty("--" + key, value);

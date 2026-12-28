@@ -1064,7 +1064,6 @@ version = "0.1.0"
 dependencies = [
  "account_feature_core",
  "account_feature_ui",
- "checks_feature_ui",
  "dashboard_feature_core",
  "gh_design_system",
  "gh_models",
@@ -3813,7 +3812,6 @@ name = "platform_composition_core"
 version = "0.1.0"
 dependencies = [
  "account_feature_core",
- "checks_feature_core",
  "dashboard_feature_core",
  "gh_models",
  "gh_presentation",

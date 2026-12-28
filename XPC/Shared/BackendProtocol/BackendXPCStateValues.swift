@@ -51,6 +51,18 @@ struct BackendXPCDashboardRow: Codable, Equatable, Sendable {
     enum Review: String, Codable, Sendable { case none, required, approved, changesRequested }
     enum Mergeability: String, Codable, Sendable { case conflicting, mergeable, unknown }
 
+    /// Passed and total checks on the head commit. Skipped and neutral checks pass.
+    struct CheckTally: Codable, Equatable, Sendable {
+        let passed: Int
+        let total: Int
+    }
+
+    struct Label: Codable, Equatable, Sendable {
+        let name: String
+        /// 24-bit RGB.
+        let color: UInt32
+    }
+
     let address: BackendXPCAddress
     let title: String
     let author: String?
@@ -61,6 +73,9 @@ struct BackendXPCDashboardRow: Codable, Equatable, Sendable {
     var review: Review = .none
     var mergeability: Mergeability = .unknown
     let checks: Checks
+    var tally: CheckTally? = nil
+    var comments = 0
+    var labels: [Label] = []
     let reference: BackendXPCReference?
 }
 

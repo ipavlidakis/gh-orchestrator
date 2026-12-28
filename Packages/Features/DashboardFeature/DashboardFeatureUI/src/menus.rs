@@ -15,6 +15,14 @@ pub(super) enum MenuKind {
     More,
 }
 
+pub(super) fn category_title(category: Category) -> &'static str {
+    match category {
+        Category::Authored => "Authored by me",
+        Category::ReviewRequested => "Needs my review",
+        Category::AllOpen => "All open",
+    }
+}
+
 impl<H: Host> Dashboard<H> {
     pub(super) fn menu_trigger<E: IntoElement>(
         &self,
@@ -123,13 +131,14 @@ fn menu<H: Host>(kind: MenuKind, data: super::Data<'_>, cx: &App) -> (Menu, Vec<
     let entries = &mut menu.entries;
     match kind {
         MenuKind::Category => {
-            for (category, title) in [
-                (Category::Authored, "Authored by me"),
-                (Category::ReviewRequested, "Needs my review"),
+            for category in [
+                Category::Authored,
+                Category::ReviewRequested,
+                Category::AllOpen,
             ] {
                 add(
                     entries,
-                    title.into(),
+                    category_title(category).into(),
                     settings.category == category,
                     change(SettingsChange::Category(category)),
                 );

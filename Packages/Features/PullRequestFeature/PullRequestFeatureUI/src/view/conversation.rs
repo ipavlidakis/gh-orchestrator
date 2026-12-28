@@ -38,7 +38,9 @@ impl Viewer {
                     .child(self.reviews_inspector(p))
                     .child(self.threads_inspector(p))
                     .child(self.checks_inspector(p, cx))
-                    .children(self.merge_inspector(p)),
+                    .children(self.merge_inspector(p))
+                    .children(self.participants_inspector(p))
+                    .children(self.lifecycle_inspector(p)),
             )
     }
 

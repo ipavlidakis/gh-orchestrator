@@ -1,8 +1,5 @@
 use crate::{
-    dashboard::{
-        BackendFailure, CheckDetails, DashboardReference, DashboardScope, DashboardSnapshot,
-        PullRequestAddress, RequestId,
-    },
+    dashboard::{BackendFailure, DashboardScope, DashboardSnapshot, PullRequestAddress, RequestId},
     settings::SettingsChange,
 };
 use account_feature_core::BackendStatus;
@@ -19,12 +16,6 @@ pub enum Effect {
     RefreshDashboard {
         id: RequestId,
         scope: DashboardScope,
-    },
-    ReadChecks {
-        id: RequestId,
-        scope: DashboardScope,
-        reference: DashboardReference,
-        check_limit: u8,
     },
     Cancel(RequestId),
     SaveSettings {
@@ -71,19 +62,14 @@ pub enum Event {
     DashboardVisibility(bool),
     /// Count of actual visible Settings and viewer windows.
     UtilityWindowsVisible(usize),
-    ToggleChecks(PullRequestAddress),
-    ChecksFinished {
-        id: RequestId,
-        result: Result<CheckDetails, BackendFailure>,
-    },
     OpenSettings,
     OpenPullRequest(PullRequestAddress),
+    /// Open the pull request's Checks page.
+    OpenChecks(PullRequestAddress),
     /// Open Conversation or an exact permalink already available to the caller.
     OpenReviewComments {
         address: PullRequestAddress,
         thread_url: Option<String>,
     },
-    /// An explicit GitHub action, carrying an exact trusted destination.
-    OpenGitHub(String),
     NotificationClicked(String),
 }

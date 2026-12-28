@@ -42,8 +42,7 @@ pub struct PageInfo {
 pub struct Actor {
     pub login: String,
     pub url: Option<String>,
-    // Web documents block remote images, so rows never carry it.
-    #[serde(skip_serializing)]
+    // Web documents block remote images. The native host loads this one for them.
     pub avatar_url: Option<String>,
 }
 
@@ -55,6 +54,7 @@ pub struct Summary {
     pub body: String,
     #[serde(rename = "bodyHTML")]
     pub body_html: Option<String>,
+    pub created_at: Option<f64>,
     pub author: Option<Actor>,
     pub head_ref_name: String,
     pub base_ref_name: String,
@@ -72,7 +72,17 @@ pub struct Summary {
     pub locked: Option<bool>,
     pub viewer_did_author: Option<bool>,
     pub viewer_can_update: Option<bool>,
+    pub viewer_can_close: Option<bool>,
+    pub viewer_can_reopen: Option<bool>,
+    pub participants: Option<Participants>,
     pub repository: Option<ReviewRepository>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Participants {
+    pub total_count: usize,
+    pub nodes: Vec<Actor>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -121,6 +131,10 @@ pub struct Activity {
     pub state: Option<String>,
     pub viewer_did_author: Option<bool>,
     pub viewer_can_delete: Option<bool>,
+    pub viewer_can_update: Option<bool>,
+    pub last_edited_at: Option<f64>,
+    /// Shown as GitHub reports them.
+    pub reaction_groups: Option<Value>,
 }
 
 impl Activity {
@@ -145,6 +159,9 @@ pub struct Comment {
     pub author_association: Option<String>,
     pub viewer_did_author: Option<bool>,
     pub viewer_can_delete: Option<bool>,
+    pub viewer_can_update: Option<bool>,
+    pub last_edited_at: Option<f64>,
+    pub reaction_groups: Option<Value>,
 }
 
 impl Comment {
@@ -160,6 +177,23 @@ pub struct LifecycleStatus {
     pub id: String,
     pub state: String,
     pub is_draft: bool,
+    pub is_archived: Option<bool>,
+    pub locked: Option<bool>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum CommentKind {
+    IssueComment,
+    PullRequestReviewComment,
+}
+
+/// The comment one edit changes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct CommentTarget {
+    pub id: String,
+    #[serde(rename = "pullRequestID")]
+    pub pull_request_id: String,
+    pub kind: CommentKind,
 }
 
 #[derive(Clone, Debug, Deserialize)]

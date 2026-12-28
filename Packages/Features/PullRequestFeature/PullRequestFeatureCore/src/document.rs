@@ -37,30 +37,21 @@ pub fn conversation(state: &State, dark: bool, relative_time: impl Fn(f64) -> St
             kind: "summary",
             title: &summary.title,
             subtitle: String::new(),
-            time: String::new(),
+            time: summary.created_at.map(&relative_time).unwrap_or_default(),
             body: &summary.body,
             body_html: summary.body_html.as_deref(),
             url: Some(&conversation_url),
             author: summary.author.as_ref(),
             is_summary: true,
             default_expanded: true,
-            extra: json!({"header":{"head":summary.head_ref_name,"base":summary.base_ref_name}}),
+            extra: tasks(
+                state,
+                "summary",
+                &summary.body,
+                json!({"header":{"head":summary.head_ref_name,"base":summary.base_ref_name}}),
+            ),
         });
     }
-    rows.push(Row {
-        id: "activity-heading",
-        kind: "heading",
-        title: "Activity",
-        subtitle: String::new(),
-        time: String::new(),
-        body: "",
-        body_html: None,
-        url: None,
-        author: None,
-        is_summary: true,
-        default_expanded: true,
-        extra: json!({}),
-    });
     let groups: std::collections::BTreeMap<_, _> = state
         .activity
         .rows
@@ -69,7 +60,8 @@ pub fn conversation(state: &State, dark: bool, relative_time: impl Fn(f64) -> St
         .map(|row| (row.id.as_str(), row.created_at))
         .collect();
     let mut events = Vec::new();
-    for row in &state.activity.rows {
+    // GitHub returns the oldest event first. Equal times keep the newest first here.
+    for row in state.activity.rows.iter().rev() {
         let (kind, subtitle) = match row.kind.as_str() {
             "PullRequestCommit" => ("commit", "Committed"),
             "PullRequestReview" => (
@@ -116,11 +108,18 @@ pub fn conversation(state: &State, dark: bool, relative_time: impl Fn(f64) -> St
                 author: row.author.as_ref(),
                 is_summary: false,
                 default_expanded: matches!(kind, "comment" | "review"),
-                extra: json!({
-                    "childCount": children,
-                    "canDelete": row.can_delete(),
-                    "isDeleting": state.is_deleting(&row.id),
-                }),
+                extra: tasks(
+                    state,
+                    &row.id,
+                    &row.body,
+                    json!({
+                        "childCount": children,
+                        "reviewState": row.state,
+                        "reactionGroups": row.reaction_groups,
+                        "canDelete": row.can_delete(),
+                        "isDeleting": state.is_deleting(&row.id),
+                    }),
+                ),
             },
         ));
     }
@@ -150,21 +149,22 @@ pub fn conversation(state: &State, dark: bool, relative_time: impl Fn(f64) -> St
                 time: relative_time(row.created_at),
                 body: &row.body, body_html: row.body_html.as_deref(), url: Some(&row.url), author: row.author.as_ref(),
                 is_summary: false, default_expanded: !thread.is_resolved && !thread.is_outdated,
-                extra: json!({
+                extra: tasks(state, &row.id, &row.body, json!({
                     "parentID": if first { parent } else { Some(root.id.as_str()) },
                     "threadID": thread.id, "filePath": context, "hasMoreReplies": last && list.paging.next.is_some(),
                     "canReply": last && state.writes.phase().is_none() && thread.viewer_can_reply == Some(true),
                     "canResolve": last && state.writes.phase().is_none() && can_resolve(thread),
                     "isThreadEnd": last, "isResolved": thread.is_resolved, "badgeResolved": first && (thread.is_resolved || thread.is_outdated),
                     "childCount": if first { list.rows.len() - 1 } else { 0 },
-                    "canDelete": row.can_delete(), "isDeleting": state.is_deleting(&row.id)
-                }),
+                    "canDelete": row.can_delete(), "isDeleting": state.is_deleting(&row.id),
+                    "reactionGroups": row.reaction_groups
+                })),
             }));
         }
     }
-    // Keep each thread and its replies together even when several share a review timestamp.
+    // Newest first, like GitHub. Each thread stays below its review and keeps its replies in order.
     events.sort_by(|first, second| {
-        first.0.total_cmp(&second.0).then_with(|| {
+        second.0.total_cmp(&first.0).then_with(|| {
             let group = |row: &Row<'_>| {
                 row.extra
                     .get("threadID")
@@ -185,6 +185,18 @@ pub fn conversation(state: &State, dark: bool, relative_time: impl Fn(f64) -> St
         "navigation":state.comment_navigation,
         "dark":dark,
     })
+}
+
+/// Adds the task markers of one row, and whether the viewer may change them now.
+fn tasks(state: &State, row: &str, body: &str, mut extra: Value) -> Value {
+    let tasks = super::review::tasks(body);
+    if !tasks.is_empty() {
+        extra["tasks"] = json!(tasks);
+        extra["canEditTasks"] =
+            (state.writes.phase().is_none() && state.can_edit_tasks(row)).into();
+        extra["isUpdatingTasks"] = state.is_updating_task(row).into();
+    }
+    extra
 }
 
 fn login(actor: Option<&Actor>) -> &str {

@@ -179,6 +179,14 @@ pub(crate) fn command(composition: &crate::Composition, line: &str, cx: &mut App
                 });
             }
         }),
+        // Shows the whole inspector in one capture.
+        "viewer-tall" => with_last(&ids, cx, |id, cx| {
+            if let Some(window) = handle(id, cx) {
+                let _ = window.update(cx, |_, window, _| {
+                    window.resize(gpui::size(gpui::px(1180.), gpui::px(1080.)));
+                });
+            }
+        }),
         "viewer-scroll-end" => with_last(&ids, cx, |id, _| native::fixture_scroll_end(id)),
         "viewer-arm-footer-menu" => {
             with_last(&ids, cx, |id, _| native::fixture_arm_footer_menu(id))

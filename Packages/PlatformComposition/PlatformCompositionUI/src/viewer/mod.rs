@@ -70,9 +70,9 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
         }),
         open_review: review_flow::open_review,
         resume_review: review_flow::resume,
-        change_lifecycle: Rc::new(move |id, cx| {
+        change_lifecycle: Rc::new(move |id, change, cx| {
             if let Some(composition) = lifecycle_state.upgrade() {
-                review_flow::change_lifecycle(&composition, id, cx);
+                review_flow::change_lifecycle(&composition, id, change, cx);
             }
         }),
         read_actions: Rc::new(move |id, request, cx| {

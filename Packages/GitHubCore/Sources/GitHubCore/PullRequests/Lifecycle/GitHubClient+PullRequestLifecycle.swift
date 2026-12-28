@@ -20,8 +20,7 @@ extension GitHubClient {
         guard current.hasSameState(as: expected) else { throw PRActionRejection.staleLifecycle }
         guard current.permits(action) else { throw PRActionRejection.unavailableLifecycle }
 
-        struct Input: Encodable { let pullRequestId: String }
-        struct Variables: Encodable { let input: Input }
+        struct Variables: Encodable { let input: [String: String] }
         struct Result: Decodable { let action: Payload? }
         struct Payload: Decodable { let pullRequest: PRLifecycleStatus? }
         let mutation = action.mutation
@@ -29,9 +28,9 @@ extension GitHubClient {
         do {
             let result: Result = try await pinned.mutatePullRequest(operation: mutation, query: """
             mutation PRLifecycle($input: \(inputType)!) {
-              action: \(mutation)(input: $input) { pullRequest { \(PRLifecycleStatus.fields) } }
+              action: \(mutation)(input: $input) { \(action.payload(PRLifecycleStatus.fields)) }
             }
-            """, variables: Variables(input: Input(pullRequestId: current.id)))
+            """, variables: Variables(input: [action.inputField: current.id]))
             guard let updated = result.action?.pullRequest, updated.id == current.id,
                   action.isApplied(to: updated) else { throw missingPullRequestMutation() }
             return updated

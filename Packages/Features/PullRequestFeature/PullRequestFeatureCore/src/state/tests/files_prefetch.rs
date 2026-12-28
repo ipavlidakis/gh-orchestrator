@@ -1,5 +1,15 @@
 use super::*;
 
+/// Answers the later activity pages, which load on their own, and returns the other reads.
+fn settle(state: &mut State) -> Vec<Read> {
+    let (activity, rest) = state
+        .drain()
+        .into_iter()
+        .partition(|read| read.resource == Resource::Activity && read.after.is_some());
+    run(activity, state);
+    rest
+}
+
 #[test]
 fn files_reuses_the_completed_or_pending_first_page() {
     for (suffix, select_before_reply) in [("", false), ("/checks", true)] {
@@ -7,7 +17,7 @@ fn files_reuses_the_completed_or_pending_first_page() {
         let initial = state.drain();
         assert!(initial.iter().all(|read| read.resource != Resource::Files));
         run(initial, &mut state);
-        let reads = state.drain();
+        let reads = settle(&mut state);
         let [catalog] = reads.as_slice() else {
             panic!("expected one prefetched page")
         };
@@ -37,7 +47,7 @@ fn files_reuses_the_completed_or_pending_first_page() {
         state.select_section(Section::Conversation);
         next_batch(&mut state);
         state.select_section(Section::Files);
-        assert!(state.drain().is_empty());
+        assert!(settle(&mut state).is_empty());
 
         state.next(Resource::Files);
         let more = find(&mut state, &Resource::Files);
@@ -57,7 +67,7 @@ fn prefetch_requires_a_revision_but_opening_files_can_recover_independently() {
         }
         state.complete(read, Ok(reply));
     }
-    assert!(state.drain().is_empty());
+    assert!(settle(&mut state).is_empty());
     state.select_section(Section::Files);
     let catalog = find(&mut state, &Resource::Files);
     run(vec![catalog], &mut state);
@@ -68,7 +78,8 @@ fn prefetch_requires_a_revision_but_opening_files_can_recover_independently() {
 fn failed_prefetch_is_local_and_files_selection_retries_it() {
     let mut state = open("");
     next_batch(&mut state);
-    let prefetch = find(&mut state, &Resource::Files);
+    let prefetch = settle(&mut state).remove(0);
+    assert_eq!(prefetch.resource, Resource::Files);
     state.complete(prefetch.clone(), Err(BackendFailure::Unavailable));
     assert_eq!(state.errors.len(), 1);
     assert!(state.errors.contains_key(&Resource::Files));
@@ -77,7 +88,7 @@ fn failed_prefetch_is_local_and_files_selection_retries_it() {
     assert!(state.drain().is_empty());
     state.refresh();
     next_batch(&mut state);
-    assert!(state.drain().is_empty());
+    assert!(settle(&mut state).is_empty());
 
     state.select_section(Section::Files);
     let retry = find(&mut state, &Resource::Files);
@@ -159,7 +170,7 @@ fn conversation_refresh_on_the_same_revision_keeps_the_prefetched_catalog() {
         ]
     );
     run(requests, &mut state);
-    let catalog = state.drain();
+    let catalog = settle(&mut state);
     assert!(matches!(catalog.as_slice(), [read] if read.resource == Resource::Files));
     run(catalog, &mut state);
     assert!(state.drain().is_empty());

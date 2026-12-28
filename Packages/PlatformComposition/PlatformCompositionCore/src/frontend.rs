@@ -3,14 +3,13 @@
 
 use crate::{
     dashboard::{
-        Authority, BackendFailure, CheckState, DashboardRow, DashboardScope, DashboardSnapshot,
+        Authority, BackendFailure, DashboardRow, DashboardScope, DashboardSnapshot,
         DashboardStatus, FeedId, PullRequestAddress, RepositorySection, RequestId,
     },
     settings::{
         OpenDestination, Repository, SETTINGS_PATH, Settings, SettingsChange, SettingsDocument,
     },
 };
-use checks_feature_core::Checks;
 use dashboard_feature_core::DashboardState;
 
 pub use account_feature_core::BackendStatus;
@@ -39,7 +38,6 @@ pub struct Frontend {
     dashboard: DashboardState,
     dashboard_visible: bool,
     utility_windows_visible: usize,
-    checks: Checks,
 }
 
 impl Frontend {
@@ -54,7 +52,6 @@ impl Frontend {
             dashboard: DashboardState::default(),
             dashboard_visible: false,
             utility_windows_visible: 0,
-            checks: Checks::default(),
         }
     }
 
@@ -111,13 +108,6 @@ impl Frontend {
         self.dashboard.available_repositories(self.settings())
     }
 
-    pub fn expanded_checks(&self) -> Option<(&PullRequestAddress, &CheckState)> {
-        if !self.dashboard_visible {
-            return None;
-        }
-        self.checks.expanded()
-    }
-
     pub fn dock_visible(&self) -> bool {
         !self.settings().hide_dock_icon || self.utility_windows_visible != 0
     }
@@ -132,7 +122,7 @@ impl Frontend {
                 snapshot,
                 refreshed_at_ms,
             } => {
-                self.dashboard_update(scope, sequence, snapshot, refreshed_at_ms, &mut effects);
+                self.dashboard_update(scope, sequence, snapshot, refreshed_at_ms);
             }
             Event::DashboardEnded { scope, failure } => {
                 if self.feed.as_ref().is_some_and(|feed| feed.scope == scope) {
@@ -159,29 +149,15 @@ impl Frontend {
             Event::ChangeSettings(change) => self.change_settings(change, &mut effects),
             Event::SettingsSaved { id, result } => self.settings_saved(id, result, &mut effects),
             Event::RetrySave => self.save(&mut effects),
-            Event::DashboardVisibility(visible) => {
-                self.dashboard_visible = visible;
-                self.reconcile_checks(&mut effects);
-            }
+            Event::DashboardVisibility(visible) => self.dashboard_visible = visible,
             Event::UtilityWindowsVisible(count) => {
                 let previous = self.dock_visible();
                 self.utility_windows_visible = count;
                 self.update_dock(previous, &mut effects);
             }
-            Event::ToggleChecks(address) => {
-                if self.dashboard_visible && self.filtered_rows().any(|row| row.address == address)
-                {
-                    self.checks.toggle(address);
-                    self.reconcile_checks(&mut effects);
-                }
-            }
-            Event::ChecksFinished { id, result } => {
-                self.checks.finish(id, result);
-            }
             Event::OpenSettings => {
                 if self.dashboard_visible {
                     self.dashboard_visible = false;
-                    self.reconcile_checks(&mut effects);
                     effects.push(Effect::DismissDashboard);
                 }
                 effects.push(Effect::ShowSettings);
@@ -189,13 +165,16 @@ impl Frontend {
             Event::OpenPullRequest(address) => {
                 effects.extend(self.pull_request_route(&address, None));
             }
+            Event::OpenChecks(address) => {
+                let url = self.row(&address).map(|row| format!("{}/checks", row.url));
+                effects.extend(self.pull_request_route(&address, url));
+            }
             Event::OpenReviewComments {
                 address,
                 thread_url,
             } => {
                 effects.extend(self.pull_request_route(&address, thread_url));
             }
-            Event::OpenGitHub(url) => effects.push(Effect::OpenBrowser(url)),
             Event::NotificationClicked(url) => {
                 effects.extend(notification_route(self.settings().open_destination, url));
             }
@@ -203,13 +182,17 @@ impl Frontend {
         effects
     }
 
+    fn row(&self, address: &PullRequestAddress) -> Option<&DashboardRow> {
+        self.filtered_rows().find(|row| &row.address == address)
+    }
+
     fn pull_request_route(
         &self,
         address: &PullRequestAddress,
-        thread_url: Option<String>,
+        url: Option<String>,
     ) -> Option<Effect> {
-        let row = self.filtered_rows().find(|row| &row.address == address)?;
-        let original_url = thread_url.unwrap_or_else(|| row.url.clone());
+        let row = self.row(address)?;
+        let original_url = url.unwrap_or_else(|| row.url.clone());
         Some(match self.settings().open_destination {
             OpenDestination::Browser => Effect::OpenBrowser(original_url),
             OpenDestination::InApp => Effect::OpenViewer {
@@ -234,15 +217,12 @@ impl Frontend {
         if self.backend.authority() != status.authority() {
             self.stop_feed(effects);
             self.dashboard.clear();
-            self.checks = Checks::default();
         }
         self.backend = status;
-        if let BackendStatus::Ready(authority) = self.backend {
-            if self.feed.is_none() {
-                self.start_feed(authority, effects);
-            } else {
-                self.reconcile_checks(effects);
-            }
+        if let BackendStatus::Ready(authority) = self.backend
+            && self.feed.is_none()
+        {
+            self.start_feed(authority, effects);
         }
     }
 
@@ -265,7 +245,6 @@ impl Frontend {
     }
 
     fn stop_feed(&mut self, effects: &mut Vec<Effect>) {
-        effects.extend(self.checks.unavailable().map(Effect::Cancel));
         if let Some((id, _)) = self.refresh.take() {
             effects.push(Effect::Cancel(id));
         }
@@ -298,7 +277,6 @@ impl Frontend {
         sequence: u64,
         snapshot: DashboardSnapshot,
         refreshed_at_ms: Option<i64>,
-        effects: &mut Vec<Effect>,
     ) {
         let Some(feed) = self.feed.as_mut() else {
             return;
@@ -318,60 +296,15 @@ impl Frontend {
                 if failure == BackendFailure::Cancelled {
                     self.dashboard.status_after_cancel()
                 } else {
-                    if self.checks.selected().is_some() {
-                        effects.extend(self.checks.stale(failure.clone()).map(Effect::Cancel));
-                    }
                     DashboardStatus::Failed(failure)
                 }
             }
             DashboardSnapshot::Ready { rows, warnings } => {
                 self.dashboard.set_rows(rows, refreshed_at_ms);
-                self.reconcile_checks(effects);
                 DashboardStatus::Fresh { warnings }
             }
         };
         self.dashboard.set_status(status);
-    }
-
-    fn reconcile_checks(&mut self, effects: &mut Vec<Effect>) {
-        let row = self
-            .checks
-            .selected()
-            .and_then(|address| self.filtered_rows().find(|row| row.address == *address));
-        let Some(row) = row else {
-            effects.extend(self.checks.invalidate().map(Effect::Cancel));
-            self.checks = Checks::default();
-            return;
-        };
-        let reference = row.reference;
-        effects.extend(
-            self.checks
-                .reconcile(reference, self.dashboard_visible)
-                .map(Effect::Cancel),
-        );
-        if !self.dashboard_visible {
-            return;
-        }
-        let Some(reference) = reference else {
-            effects.extend(self.checks.unavailable().map(Effect::Cancel));
-            return;
-        };
-        if !self.checks.needs_read(reference) {
-            return;
-        }
-        let (Some(feed), BackendStatus::Ready(_)) = (&self.feed, &self.backend) else {
-            effects.extend(self.checks.unavailable().map(Effect::Cancel));
-            return;
-        };
-        let scope = feed.scope;
-        let id = RequestId(self.next_id());
-        self.checks.begin(reference, id);
-        effects.push(Effect::ReadChecks {
-            id,
-            scope,
-            reference,
-            check_limit: self.settings().query_limits.check_contexts,
-        });
     }
 
     fn change_settings(&mut self, change: SettingsChange, effects: &mut Vec<Effect>) {
@@ -385,21 +318,15 @@ impl Frontend {
         let feed_changed = category_changed
             || current.polling_seconds != previous.polling_seconds
             || current.query_limits.search != previous.query_limits.search;
-        let check_limit_changed =
-            current.query_limits.check_contexts != previous.query_limits.check_contexts;
         if feed_changed {
             self.stop_feed(effects);
             if category_changed {
                 self.dashboard.clear();
-                self.checks = Checks::default();
             }
             if let BackendStatus::Ready(authority) = self.backend {
                 self.start_feed(authority, effects);
             }
-        } else if check_limit_changed {
-            effects.extend(self.checks.invalidate().map(Effect::Cancel));
         }
-        self.reconcile_checks(effects);
         self.update_dock(dock_visible, effects);
         self.write.dirty = true;
         self.save(effects);

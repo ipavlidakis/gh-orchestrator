@@ -79,6 +79,10 @@ private extension PRLifecycleAction {
         case .convertToDraft: "Convert to draft"
         case .close: "Close pull request"
         case .reopen: "Reopen pull request"
+        case .archive: "Archive pull request"
+        case .unarchive: "Unarchive pull request"
+        case .lock: "Lock conversation"
+        case .unlock: "Unlock conversation"
         }
     }
 
@@ -88,6 +92,9 @@ private extension PRLifecycleAction {
         case .convertToDraft: "pencil"
         case .close: "xmark.circle"
         case .reopen: "arrow.counterclockwise"
+        case .archive, .unarchive: "archivebox"
+        case .lock: "lock"
+        case .unlock: "lock.open"
         }
     }
 
@@ -97,6 +104,10 @@ private extension PRLifecycleAction {
         case .convertToDraft: "This pull request must be marked ready again before it can merge."
         case .close: "This closes the pull request without merging it."
         case .reopen: "This reopens the pull request on GitHub."
+        case .archive: "This closes the pull request and marks it as archived."
+        case .unarchive: "This removes the archived mark. The pull request stays closed."
+        case .lock: "Only people with write access can comment."
+        case .unlock: "Everyone with access can comment again."
         }
     }
 }

@@ -44,6 +44,21 @@ final class ViewerAvatars: NSObject {
         return image
     }
 
+    /// The image as a small PNG for surfaces that cannot draw an `NSImage`.
+    func png(at address: String) async -> Data? {
+        guard let image = await image(at: address),
+              let bitmap = NSBitmapImageRep(
+                  bitmapDataPlanes: nil, pixelsWide: 56, pixelsHigh: 56, bitsPerSample: 8, samplesPerPixel: 4,
+                  hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+              ) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+        NSGraphicsContext.current?.imageInterpolation = .high
+        image.draw(in: NSRect(x: 0, y: 0, width: 56, height: 56))
+        return bitmap.representation(using: .png, properties: [:])
+    }
+
 #if FRONTEND_RENDER_FIXTURE
     /// The fixture stays offline, so it draws a stand-in portrait.
     private static func fixtureImage(_ address: String) -> NSImage {
