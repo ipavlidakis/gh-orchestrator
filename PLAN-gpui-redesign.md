@@ -580,6 +580,15 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - verification: On `f6289e3` new bridge tests failed for a 775 KB patch page and for viewer and dashboard pages of 256 KiB plus one byte. The GitHub core (308), bridge (44) and workspace (103, one ignored) tests, strict Clippy with default and all features, formatting and the architecture check passed. The tests cover each bound and one byte above it. The signed integrated and dashboard details lanes loaded pages above 256 KiB after an oversized page failed, including a 1.3 MB patch page. The signed arm64 loopback `large-reads` journey showed the size-limit message, then loaded 30 jobs, a diff on two patch pages, Checks and Conversation. The universal Release build passed strict signature verification. The viewer-writes lane fails on `f6289e3` as well. Evidence is in AgentArtifacts run `claude-b01f92ea19c2075e`.
 - follow-up: The job pages that a workflow rerun checks before its write keep 256 KiB, so a run with many jobs can still refuse a rerun. Notification listings with long review comments also keep 256 KiB. A review comment above 65,535 bytes cannot cross the dashboard details encoding. Live large pull requests, VoiceOver and Intel execution are unverified.
 
+### Merge status and Comments in the pull request window
+
+- owner: `ipavlidakis`
+- status: `in_progress`
+- scope: A Merge status view with a toolbar button, a Comments view, and four counted sections that fit the 860 pt minimum width.
+- decision: The views use the existing signed merge write and the existing single-write flow. A merge is confirmed in the review sheet. It binds to the head and base that the viewer saw. A later read that shows an open pull request does not settle an uncertain merge, so it is never sent again. GitHub's API names neither the conflicting files nor the unmet branch rules, so the view does not guess them.
+- verification: On macOS 27 arm64 with synthetic data, the workspace tests, strict Clippy with all features, formatting, the architecture check and the fixture build passed. Fixture captures cover each merge state, the confirmation, sending, merged and uncertain steps, and Comments with and without rows, in light and dark at 1180 × 820 and 860 × 600. Tab reached the controls of both views in reading order. Evidence is in AgentArtifacts run `claude-7df8614db1dd4798`.
+- follow-up: The signed `restore` and `large-reads` journeys, a capture of the corrected focus ring on menu buttons, opening a thread from Comments, VoiceOver and Intel are unverified. The signed merge request has no commit title or message and refuses merge queues, so the sheet states that GitHub uses its defaults and queues open GitHub. A merge refused before it is sent reaches the window as an unreadable response.
+
 ## Verification
 
 Each structure issue proves "no change":

@@ -109,6 +109,17 @@ pub(super) fn change_lifecycle(
     begin(composition, id, cx, |state| state.change_lifecycle(change));
 }
 
+pub(super) fn resolve_thread(
+    composition: &crate::Composition,
+    id: u64,
+    thread: &str,
+    cx: &mut App,
+) {
+    begin(composition, id, cx, |state| {
+        state.resolve_thread(thread.into())
+    });
+}
+
 /// Starts one write. `start` returns nothing while another write is pending.
 fn begin(
     composition: &crate::Composition,
@@ -280,7 +291,7 @@ pub(super) fn finish_write(
         match result {
             Ok(value) => {
                 if let Some(outcome) = attempt.outcome(value) {
-                    changed = matches!(outcome, Confirmed::Lifecycle(_));
+                    changed = matches!(outcome, Confirmed::Lifecycle(_) | Confirmed::Merge(_));
                     state.apply_review_receipt(&attempt, outcome);
                 } else {
                     state.writes.uncertain(attempt.id);
@@ -294,8 +305,10 @@ pub(super) fn finish_write(
                 stale_diff,
             }) => {
                 state.writes.reject(attempt.id, message);
-                // A refused draft change usually means the shown state is old.
-                if stale_diff || matches!(attempt.action, Action::Lifecycle { .. }) {
+                // A refused status change usually means the shown state is old.
+                if stale_diff
+                    || matches!(attempt.action, Action::Lifecycle { .. } | Action::Merge(_))
+                {
                     state.revalidate_review_revision();
                 }
             }

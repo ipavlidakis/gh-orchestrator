@@ -1,7 +1,10 @@
 use super::*;
 use gh_design_system::typography;
 use gh_models::checks::CheckStatus;
-use pull_request_feature_core::actions::{check_status, workflow_run};
+use pull_request_feature_core::{
+    actions::workflow_run,
+    checks::{CheckGroup, counts},
+};
 
 impl Viewer {
     pub(super) fn checks_status(&self, p: Palette) -> Vec<Div> {
@@ -50,23 +53,33 @@ impl Viewer {
             content = content.child(header);
         } else {
             let statuses = [
-                (CheckStatus::Failed, "failed", p.danger),
-                (CheckStatus::Passed, "passed", p.success),
-                (CheckStatus::Pending, "pending", p.warning),
-                (CheckStatus::Skipped, "skipped", p.secondary),
-                (CheckStatus::Incomplete, "other", p.secondary),
+                (CheckStatus::Failed, "failed", p.danger, CheckGroup::Failing),
+                (
+                    CheckStatus::Passed,
+                    "passed",
+                    p.success,
+                    CheckGroup::Successful,
+                ),
+                (
+                    CheckStatus::Pending,
+                    "pending",
+                    p.warning,
+                    CheckGroup::Pending,
+                ),
+                (
+                    CheckStatus::Skipped,
+                    "skipped",
+                    p.secondary,
+                    CheckGroup::Skipped,
+                ),
+                (
+                    CheckStatus::Incomplete,
+                    "other",
+                    p.secondary,
+                    CheckGroup::Other,
+                ),
             ];
-            let mut counts = [0; 5];
-            for check in &checks.rows {
-                let index = match check_status(check) {
-                    status if status.is_failure() => 0,
-                    CheckStatus::Passed => 1,
-                    CheckStatus::Pending => 2,
-                    CheckStatus::Skipped => 3,
-                    _ => 4,
-                };
-                counts[index] += 1;
-            }
+            let counts = counts(&checks.rows);
             if checks.paging.next.is_some() {
                 header = header.child(gh_design_system::label(
                     "Loaded checks",
@@ -80,7 +93,8 @@ impl Viewer {
                 .h(px(6.))
                 .rounded_full()
                 .overflow_hidden();
-            for ((status, label, tint), count) in statuses.into_iter().zip(counts) {
+            for (status, label, tint, group) in statuses {
+                let count = counts[group as usize];
                 if count > 0 {
                     header = header.child(checks_feature_ui::status_line(
                         status,
@@ -251,6 +265,7 @@ impl Viewer {
             .min_w_0()
             .min_h_0()
             .overflow_y_scroll()
+            .track_scroll(&self.checks_scroll)
             .child(div().flex().justify_center().child(content))
     }
 }

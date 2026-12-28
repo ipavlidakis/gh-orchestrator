@@ -66,6 +66,12 @@ pub struct Summary {
     pub deletions: u32,
     pub changed_files: Option<u32>,
     pub mergeable: String,
+    pub merge_state_status: Option<String>,
+    pub is_merge_queue_enabled: Option<bool>,
+    pub viewer_can_merge_as_admin: Option<bool>,
+    pub viewer_can_enable_auto_merge: Option<bool>,
+    pub viewer_can_disable_auto_merge: Option<bool>,
+    pub auto_merge_request: Option<AutoMerge>,
     pub review_decision: Option<String>,
     pub review_requests: Option<Page<ReviewRequest>>,
     pub is_archived: Option<bool>,
@@ -99,10 +105,60 @@ pub struct RequestedReviewer {
     pub kind: Option<String>,
 }
 
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct ReviewRepository {
     pub viewer_permission: Option<String>,
+    pub merge_commit_allowed: bool,
+    pub squash_merge_allowed: bool,
+    pub rebase_merge_allowed: bool,
+    pub auto_merge_allowed: bool,
+}
+
+impl ReviewRepository {
+    /// The allowed merge methods, with squash first.
+    pub fn merge_methods(&self) -> Vec<MergeMethod> {
+        [
+            (MergeMethod::Squash, self.squash_merge_allowed),
+            (MergeMethod::Merge, self.merge_commit_allowed),
+            (MergeMethod::Rebase, self.rebase_merge_allowed),
+        ]
+        .into_iter()
+        .filter_map(|(method, allowed)| allowed.then_some(method))
+        .collect()
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum MergeMethod {
+    Merge,
+    Squash,
+    Rebase,
+}
+
+impl MergeMethod {
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Merge => "Create a merge commit",
+            Self::Squash => "Squash and merge",
+            Self::Rebase => "Rebase and merge",
+        }
+    }
+
+    pub fn explanation(self) -> &'static str {
+        match self {
+            Self::Merge => "Add all commits to the base branch with a merge commit.",
+            Self::Squash => "Combine all commits into one commit on the base branch.",
+            Self::Rebase => "Rebase each commit and add it to the base branch.",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoMerge {
+    pub merge_method: MergeMethod,
 }
 
 impl Summary {

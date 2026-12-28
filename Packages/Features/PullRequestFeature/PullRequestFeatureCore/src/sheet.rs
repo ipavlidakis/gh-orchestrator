@@ -49,11 +49,33 @@ pub fn sheet(state: &State) -> Value {
         Target::Resolution(_) => composer("Thread change", ""),
         Target::Deletion(_) => composer("Delete comment", ""),
         Target::Lifecycle(_) => composer("Pull request status", ""),
+        Target::Merge(request) => Composer {
+            context: state.summary.as_ref().map(|summary| {
+                format!(
+                    "{} → {} · {}",
+                    summary.head_ref_name,
+                    request.expected_base_ref_name,
+                    request
+                        .expected_head_oid
+                        .chars()
+                        .take(7)
+                        .collect::<String>()
+                )
+            }),
+            ..composer(request.title(), request.title())
+        },
         Target::Task(_) => composer("Task", ""),
     };
     let formal = *target == Target::Review;
     let stale = revision.is_some_and(|revision| state.review_revision().as_ref() != Some(revision));
-    let message = writes.message.as_deref().or_else(|| if stale && phase.is_none() {
+    let explanation = match target {
+        Target::Merge(request) if state.can_submit_review_draft() => Some(request.explanation()),
+        Target::Merge(_) if phase.is_none() => Some(
+            "The pull request changed. Close this sheet and review the current state.".to_owned(),
+        ),
+        _ => None,
+    };
+    let message = writes.message.as_deref().or(explanation.as_deref()).or_else(|| if stale && phase.is_none() {
         Some(if formal && writes.formal.annotations.is_empty() {
             "The pull request revision changed. Review the current changes before submitting."
         } else if formal {

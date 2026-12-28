@@ -80,7 +80,7 @@ impl Viewer {
                     });
                 }
             }
-            Section::Checks => {}
+            Section::Checks | Section::Comments | Section::Merge => {}
         }
     }
 }

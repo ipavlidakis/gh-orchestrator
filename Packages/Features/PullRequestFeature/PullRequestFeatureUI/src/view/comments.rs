@@ -1,0 +1,385 @@
+//! The Comments section: every loaded review thread, with filters.
+use super::menus::{MenuButton, item};
+use super::*;
+use crate::commands::resolve_thread;
+use crate::review::Target;
+use crate::state::{CommentFilter, ThreadRow};
+use crate::wire::Actor;
+use gh_design_system::{
+    ButtonStyle, Segment, SegmentSelection, SegmentSize, StatusTone, button_with_accessible_name,
+    column, icon, inset_row_control, label, radius, row, segmented_control, spinner, status_chip,
+    typography,
+};
+use gh_presentation::menu::MenuEntry;
+use gpui::{FontWeight, SharedString};
+
+const AVATAR: f32 = 28.;
+
+impl Viewer {
+    /// Asks the native host for the avatars of people who started a thread.
+    pub(super) fn request_comment_avatars(&mut self) {
+        let options = Default::default();
+        let missing: Vec<_> = self
+            .state
+            .listed_threads(&crate::state::CommentOptions {
+                filter: CommentFilter::All,
+                ..options
+            })
+            .into_iter()
+            .filter_map(|row| row.first.author.as_ref()?.avatar_url.clone())
+            .filter(|address| !self.avatars.contains_key(address))
+            .collect();
+        for address in missing {
+            (self.host.load_avatar)(self.id, &address);
+            self.avatars.insert(address, None);
+        }
+    }
+
+    pub(super) fn comments_panel(&self, p: Palette) -> impl IntoElement {
+        let id = self.id;
+        let threads = &self.state.threads;
+        let rows = self.state.listed_threads(&self.comment_options);
+        let mut content = column()
+            .px_5()
+            .py_6()
+            .gap_3()
+            .max_w(px(800.))
+            .w_full()
+            .child(label("Comments", typography::DISPLAY_TITLE, p.foreground))
+            .child(self.comment_controls(p));
+        if !rows.is_empty() {
+            let last = rows.len() - 1;
+            content = content.child(
+                column()
+                    .gap_0()
+                    .rounded(px(radius::SETTINGS_CARD))
+                    .overflow_hidden()
+                    .border_1()
+                    .border_color(p.border)
+                    .bg(p.card)
+                    .children(rows.iter().enumerate().map(|(index, thread)| {
+                        self.thread_row(thread, p)
+                            .when(index < last, |row| row.border_b_1().border_color(p.border))
+                    })),
+            );
+        } else if threads.paging.loaded {
+            let (title, detail) = if threads.rows.is_empty() {
+                (
+                    "No review comments yet",
+                    "Request a review to get feedback on your changes.",
+                )
+            } else {
+                (
+                    "No matching comments",
+                    "Select All or change the filter to see other threads.",
+                )
+            };
+            content = content.child(
+                column()
+                    .items_center()
+                    .py(px(72.))
+                    .child(icon("bubble.left.and.bubble.right", p.secondary).points(28))
+                    .child(
+                        label(title, typography::PAGE_TITLE, p.foreground)
+                            .font_weight(FontWeight::SEMIBOLD),
+                    )
+                    .child(label(detail, typography::TOOLBAR_TITLE, p.secondary)),
+            );
+        }
+        if threads.paging.next.is_some() || self.state.errors.contains_key(&Resource::Threads) {
+            content = content.child(row().child(gh_design_system::control(
+                "viewer-comments-more",
+                "Load more comments",
+                p,
+                move |cx| update(id, cx, |view| view.state.next(Resource::Threads)),
+            )));
+        }
+        div()
+            .id("viewer-comments-panel")
+            .bg(p.content)
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&self.comments_scroll)
+            .child(div().flex().justify_center().child(content))
+    }
+
+    fn comment_controls(&self, p: Palette) -> Div {
+        let id = self.id;
+        let options = &self.comment_options;
+        let segments = CommentFilter::ALL.map(|filter| {
+            let mut counted = options.clone();
+            counted.filter = filter;
+            Segment {
+                title: filter.title().into(),
+                count: self
+                    .state
+                    .threads
+                    .paging
+                    .loaded
+                    .then(|| self.state.listed_threads(&counted).len() as u64),
+            }
+        });
+        let filters = segmented_control(
+            "viewer-comment-filter",
+            "Comment filter",
+            &segments,
+            SegmentSelection {
+                index: options.filter as usize,
+                enabled: true,
+            },
+            SegmentSize::Large,
+            p,
+            move |index, cx| {
+                cx.defer(move |cx| {
+                    update(id, cx, |view| {
+                        view.comment_options.filter = CommentFilter::ALL[index];
+                    })
+                })
+            },
+        );
+        let mut entries = vec![
+            item("outdated", "Hide outdated", options.hide_outdated),
+            MenuEntry::Separator,
+            item("author:", "All authors", options.author.is_none()),
+        ];
+        entries.extend(self.state.comment_authors().into_iter().map(|author| {
+            item(
+                format!("author:{author}"),
+                author,
+                options.author.as_deref() == Some(author),
+            )
+        }));
+        let narrowed = options.hide_outdated || options.author.is_some();
+        let filter = MenuButton {
+            id: "viewer-comment-options",
+            title: if narrowed {
+                "Filter comments (on)"
+            } else {
+                "Filter comments"
+            },
+            symbol: if narrowed {
+                "line.3.horizontal.decrease.circle.fill"
+            } else {
+                "line.3.horizontal.decrease"
+            },
+            enabled: true,
+            entries,
+        };
+        let order = MenuButton {
+            id: "viewer-comment-order",
+            title: "Sort comments",
+            symbol: "list.bullet",
+            enabled: true,
+            entries: vec![
+                item("file", "File and line", !options.newest_first),
+                item("newest", "Newest first", options.newest_first),
+            ],
+        };
+        row()
+            .child(filters)
+            .child(div().flex_1())
+            .child(self.menu_button(filter, p, |view, choice| {
+                let options = &mut view.comment_options;
+                if choice == "outdated" {
+                    options.hide_outdated = !options.hide_outdated;
+                } else if let Some(author) = choice.strip_prefix("author:") {
+                    options.author = (!author.is_empty()).then(|| author.to_owned());
+                }
+            }))
+            .child(self.menu_button(order, p, |view, choice| {
+                view.comment_options.newest_first = choice == "newest";
+            }))
+    }
+
+    fn avatar(&self, author: Option<&Actor>, p: Palette) -> Div {
+        let image = author
+            .and_then(|author| author.avatar_url.as_ref())
+            .and_then(|address| self.avatars.get(address)?.clone());
+        let face = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .size(px(AVATAR))
+            .rounded_full()
+            .bg(p.border)
+            .text_size(px(typography::CAPTION))
+            .text_color(p.secondary);
+        match image {
+            Some(image) => face.child(gpui::img(image).size(px(AVATAR)).rounded_full()),
+            None => face.children(author.map(|author| {
+                let initial = author.login.chars().take(1);
+                initial.flat_map(char::to_uppercase).collect::<String>()
+            })),
+        }
+    }
+
+    fn thread_row(&self, row: &ThreadRow, p: Palette) -> Div {
+        let id = self.id;
+        let thread = row.thread;
+        let author = row
+            .first
+            .author
+            .as_ref()
+            .map_or("Deleted user", |author| author.login.as_str());
+        let (directory, name) = thread
+            .path
+            .rsplit_once('/')
+            .unwrap_or(("", thread.path.as_str()));
+        let place = match row.line() {
+            Some(line) => format!("{name}:{line}"),
+            None => name.to_owned(),
+        };
+        let excerpt = row
+            .first
+            .body
+            .lines()
+            .find(|line| !line.trim().is_empty())
+            .map_or_else(String::new, |line| (self.host.thread_title)(line));
+        let (status, tone) = if thread.is_resolved {
+            ("Resolved", StatusTone::Success)
+        } else {
+            ("Unresolved", StatusTone::Warning)
+        };
+        let replies = match (row.replies, row.more_replies) {
+            (0, false) => None,
+            (0, true) => Some("More replies".to_owned()),
+            (1, false) => Some("1 reply".to_owned()),
+            (count, false) => Some(format!("{count} replies")),
+            (count, true) => Some(format!("{count}+ replies")),
+        };
+        let mut byline = format!(
+            "{author} · {}",
+            (self.host.relative_time)(row.first.created_at)
+        );
+        if let Some(replies) = &replies {
+            byline = format!("{byline} · {replies}");
+        }
+        let outdated = if thread.is_outdated { ", outdated" } else { "" };
+        let name =
+            format!("Open {place} in Files changed. {status}{outdated}. {byline}. {excerpt}");
+        let key = |part: &str| SharedString::from(format!("viewer-comment-{part}:{}", thread.id));
+        let target = thread.id.clone();
+        let heading = gh_design_system::row()
+            .min_w_0()
+            .child(
+                label(place.clone(), typography::BODY, p.foreground)
+                    .flex_none()
+                    .font_family("Menlo")
+                    .font_weight(FontWeight::MEDIUM),
+            )
+            .child(status_chip(key("status"), status, tone, p))
+            .when(thread.is_outdated, |row| {
+                row.child(status_chip(
+                    key("outdated"),
+                    "Outdated",
+                    StatusTone::Neutral,
+                    p,
+                ))
+            })
+            .child(
+                label(directory.to_owned(), typography::CAPTION, p.secondary)
+                    .flex_1()
+                    .min_w_0()
+                    .truncate(),
+            );
+        let open = inset_row_control(key("open"), name, "viewer-comment-row", p, move |cx| {
+            update(id, cx, |view| view.open_thread(&target));
+        })
+        .role(Role::Link)
+        .flex_1()
+        .min_w_0()
+        .justify_start()
+        .items_start()
+        .gap_3()
+        .px_3()
+        .py_2()
+        .child(self.avatar(row.first.author.as_ref(), p))
+        .child(
+            column()
+                .flex_1()
+                .min_w_0()
+                .gap_1()
+                .child(heading)
+                .child(
+                    label(excerpt, typography::TOOLBAR_TITLE, p.foreground)
+                        .font_weight(FontWeight::NORMAL)
+                        .truncate(),
+                )
+                .child(
+                    label(byline, typography::METADATA, p.secondary)
+                        .font_weight(FontWeight::NORMAL)
+                        .truncate(),
+                ),
+        );
+        div()
+            .flex()
+            .items_center()
+            .child(open)
+            .child(self.thread_actions(row, &place, p))
+    }
+
+    fn thread_actions(&self, row: &ThreadRow, place: &str, p: Palette) -> Div {
+        let id = self.id;
+        let thread = row.thread;
+        let writes = &self.state.writes;
+        let idle = writes.phase().is_none();
+        let target = Target::Resolution(thread.id.clone());
+        let resolving = writes.pending_target() == Some(target);
+        let change = |allowed: Option<bool>| allowed == Some(true);
+        let (title, allowed) = if thread.is_resolved {
+            ("Unresolve", change(thread.viewer_can_unresolve))
+        } else {
+            ("Resolve", change(thread.viewer_can_resolve))
+        };
+        let key = |part: &str| SharedString::from(format!("viewer-comment-{part}:{}", thread.id));
+        let reply = thread.id.clone();
+        let resolve = thread.id.clone();
+        gh_design_system::row()
+            .pr_3()
+            .when(resolving, |row| {
+                row.child(spinner(key("progress"), "Updating the thread", p))
+            })
+            .when(change(thread.viewer_can_reply), |row| {
+                row.child(button_with_accessible_name(
+                    key("reply"),
+                    "Reply",
+                    format!("Reply to {place}"),
+                    ButtonStyle::Regular,
+                    idle,
+                    p,
+                    move |_, cx| {
+                        let reply = Target::Reply(reply.clone());
+                        cx.defer(move |cx| update(id, cx, |view| view.state.writes.open(reply)));
+                    },
+                ))
+            })
+            .when(allowed, |row| {
+                row.child(button_with_accessible_name(
+                    key("resolve"),
+                    title,
+                    format!("{title} {place}"),
+                    ButtonStyle::Regular,
+                    idle,
+                    p,
+                    move |_, cx| {
+                        let thread = resolve.clone();
+                        cx.defer(move |cx| resolve_thread(id, &thread, cx));
+                    },
+                ))
+            })
+    }
+
+    /// Follows the same permalink as a thread in Conversation.
+    fn open_thread(&mut self, thread: &str) {
+        if let Some(link) = self
+            .state
+            .thread_url(thread, self.host.digest)
+            .and_then(|url| Link::parse(&url))
+        {
+            self.state.present(link);
+        }
+    }
+}

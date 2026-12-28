@@ -75,6 +75,7 @@ impl Writes {
             Target::Resolution(_)
             | Target::Deletion(_)
             | Target::Lifecycle(_)
+            | Target::Merge(_)
             | Target::Task(_) => "",
         }
     }
@@ -166,6 +167,7 @@ impl Writes {
                 evidence: Evidence::new(body.to_owned(), known_ids),
             },
             Target::Review => Action::Review(self.formal.submission()?),
+            Target::Merge(request) => Action::Merge(request.clone()),
             _ => return None,
         })
     }
@@ -208,6 +210,9 @@ impl Writes {
                     Action::Lifecycle { .. } => {
                         "GitHub has yet to confirm this pull request change."
                     }
+                    Action::Merge(_) => {
+                        "GitHub has yet to confirm this merge change. It will not be sent again."
+                    }
                     Action::Task(_) => "GitHub has yet to confirm this task change.",
                     Action::Review(_) => {
                         "GitHub may have received this review. Your draft is still here."
@@ -240,6 +245,7 @@ impl Writes {
         let (action, closes) = match &attempt.action {
             Action::Delete(_) => ("Couldn’t delete the comment. ", true),
             Action::Lifecycle { change, .. } => (change.failure(), true),
+            Action::Merge(request) => (request.action.failure(), true),
             Action::Task(_) => ("Couldn’t update the task. ", true),
             _ => ("", false),
         };
@@ -278,6 +284,7 @@ impl Writes {
             Target::Resolution(_)
             | Target::Deletion(_)
             | Target::Lifecycle(_)
+            | Target::Merge(_)
             | Target::Task(_) => {}
         }
         if self.composer.as_ref() == Some(&target) {
@@ -291,6 +298,7 @@ impl Writes {
             Confirmed::Resolution(_)
             | Confirmed::Deleted
             | Confirmed::Lifecycle(_)
+            | Confirmed::Merge(_)
             | Confirmed::Task(_) => (None, None),
         };
     }

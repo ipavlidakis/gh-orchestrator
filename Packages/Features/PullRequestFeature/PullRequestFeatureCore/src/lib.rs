@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod actions;
+pub mod checks;
 pub mod document;
 #[cfg(any(test, feature = "render-fixture"))]
 pub mod fixture;

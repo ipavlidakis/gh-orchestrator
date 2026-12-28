@@ -1,5 +1,7 @@
 #[cfg(feature = "render-fixture")]
 pub(super) mod fixture;
+#[cfg(feature = "render-fixture")]
+mod merge_fixture;
 mod native;
 mod review_check;
 #[cfg(feature = "render-fixture")]
@@ -55,6 +57,7 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
     let browser_state = Rc::downgrade(composition);
     let actions_state = Rc::downgrade(composition);
     let lifecycle_state = Rc::downgrade(composition);
+    let resolve_state = Rc::downgrade(composition);
     let close_state = Rc::downgrade(composition);
     cx.set_global(Commands {
         handle,
@@ -73,6 +76,11 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
         change_lifecycle: Rc::new(move |id, change, cx| {
             if let Some(composition) = lifecycle_state.upgrade() {
                 review_flow::change_lifecycle(&composition, id, change, cx);
+            }
+        }),
+        resolve_thread: Rc::new(move |id, thread, cx| {
+            if let Some(composition) = resolve_state.upgrade() {
+                review_flow::resolve_thread(&composition, id, thread, cx);
             }
         }),
         read_actions: Rc::new(move |id, request, cx| {

@@ -113,6 +113,7 @@ pub(super) fn send(
                 }
                 status
             }
+            "merge" => super::merge_fixture::receipt(&fields),
             "setDescriptionTask" | "updateComment" => super::review_data::edited(&fields),
             _ => json!({"id":format!("fixture-{}",attempt.id),"body":fields["body"],"createdAt":819_999_000.0,
                 "url":"https://github.com/octo-labs/workbench/pull/42#discussion_r101"}),
@@ -126,6 +127,7 @@ pub(super) fn send(
             }
             _ => {
                 super::review_data::keep(&receipt);
+                super::merge_fixture::keep(tag, &receipt);
                 Ok(receipt)
             }
         }

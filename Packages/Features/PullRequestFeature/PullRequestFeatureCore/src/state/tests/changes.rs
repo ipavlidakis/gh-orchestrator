@@ -146,6 +146,7 @@ fn lifecycle_offers_only_the_fitting_permitted_changes() {
         summary.viewer_can_reopen = Some(true);
         summary.repository = Some(ReviewRepository {
             viewer_permission: Some("WRITE".into()),
+            ..Default::default()
         });
         change(&mut summary);
         state.summary = Some(summary);
@@ -240,6 +241,7 @@ fn locking_and_archiving_confirm_their_own_flags() {
     let mut state = loaded("");
     state.summary.as_mut().unwrap().repository = Some(ReviewRepository {
         viewer_permission: Some("ADMIN".into()),
+        ..Default::default()
     });
     let status = |state: &str, archived: bool, locked: bool| json!({"id":"PR_viewer_fixture","state":state,"isDraft":false,"isArchived":archived,"locked":locked});
     let attempt = state.change_lifecycle(Lock).unwrap();

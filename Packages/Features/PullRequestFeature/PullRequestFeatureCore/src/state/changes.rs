@@ -10,7 +10,7 @@ impl State {
         let replies = match self.section {
             Section::Files => &self.file_replies,
             Section::Conversation => &self.replies,
-            Section::Checks => return None,
+            Section::Checks | Section::Comments | Section::Merge => return None,
         };
         let thread = replies.iter().find_map(|(thread, list)| {
             list.rows
@@ -258,6 +258,10 @@ impl State {
             summary.is_archived = status.is_archived.or(summary.is_archived);
             summary.locked = status.locked.or(summary.locked);
         }
+        self.reload_after_status_change();
+    }
+
+    pub(super) fn reload_after_status_change(&mut self) {
         self.restart(Resource::Summary);
         // Load the timeline event now, or when Conversation is next shown.
         if self.section == Section::Conversation {

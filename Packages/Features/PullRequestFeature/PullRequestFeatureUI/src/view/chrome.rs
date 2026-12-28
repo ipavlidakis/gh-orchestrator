@@ -85,13 +85,23 @@ impl Viewer {
                     .flex_none(),
                 ),
         );
-        let sections = [Section::Conversation, Section::Checks, Section::Files];
+        let sections = [
+            Section::Conversation,
+            Section::Comments,
+            Section::Checks,
+            Section::Files,
+        ];
         let counts = [
             self.state
                 .activity
                 .paging
                 .loaded
                 .then_some(self.state.activity.rows.len() as u64),
+            self.state
+                .threads
+                .paging
+                .loaded
+                .then_some(self.state.threads.rows.len() as u64),
             self.state
                 .checks
                 .rows
@@ -104,7 +114,7 @@ impl Viewer {
                 .loaded
                 .then_some(self.state.files.rows.len() as u64),
         ];
-        let segments = ["Conversation", "Checks", "Files changed"]
+        let segments = ["Conversation", "Comments", "Checks", "Files changed"]
             .into_iter()
             .zip(counts)
             .map(|(title, count)| Segment {
@@ -115,7 +125,7 @@ impl Viewer {
         let selection = sections
             .iter()
             .position(|section| *section == self.state.section)
-            .unwrap_or(0);
+            .unwrap_or(sections.len());
         let tabs = segmented_control(
             "viewer-sections",
             "Pull request sections",
@@ -169,7 +179,9 @@ impl Viewer {
                 layout(id, false, Some(bounds), u8::from(files));
             }));
         }
-        let mut actions = toolbar_controls(gh_design_system::row().gap_1()).child(icons);
+        let mut actions = toolbar_controls(gh_design_system::row().gap_1())
+            .child(self.merge_button(p, compact))
+            .child(icons);
         if (self.state.writes.formal.revision.is_some()
             || (self.state.review_revision().is_some()
                 && self.state.review_allowed(crate::review::Event::Comment)))
@@ -332,7 +344,8 @@ impl Viewer {
             Section::Conversation => {
                 &[Resource::Summary, Resource::Activity, Resource::Threads][..]
             }
-            Section::Checks => &[Resource::Summary][..],
+            Section::Comments => &[Resource::Summary, Resource::Threads][..],
+            Section::Checks | Section::Merge => &[Resource::Summary][..],
             Section::Files => &[Resource::Files, Resource::FileThreads, Resource::Patch][..],
         };
         let mut statuses = Vec::new();

@@ -312,6 +312,8 @@ fn a_reply_receipt_retires_older_reads_and_keeps_reply_paging_usable() {
 
 mod changes;
 mod checks_recovery;
+mod comments;
+mod merge;
 
 #[test]
 fn signed_activity_rows_load_alongside_summary_threads_and_checks() {

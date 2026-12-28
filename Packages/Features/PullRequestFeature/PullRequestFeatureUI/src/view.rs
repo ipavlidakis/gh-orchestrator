@@ -1,8 +1,12 @@
 mod checks;
 mod chrome;
+mod comments;
 mod conversation;
 mod documents;
 mod files;
+mod menus;
+mod merge;
+mod merge_checks;
 mod participants;
 
 use super::{
@@ -10,7 +14,7 @@ use super::{
     document,
     host::NativeHost,
     sidebar::{Node, Sidebar},
-    state::{Resource, State},
+    state::{CommentOptions, Resource, State},
 };
 use gh_design_system::{BackTab, Palette, Tab};
 use gh_presentation::{Link, Section};
@@ -42,6 +46,10 @@ pub struct Viewer {
     threads_expanded: bool,
     show_sidebar: bool,
     show_all_checks: bool,
+    checks_scroll: ScrollHandle,
+    merge: merge::MergeView,
+    pub comment_options: CommentOptions,
+    comments_scroll: ScrollHandle,
     /// Requested participant avatars. The value is absent until the image arrives.
     avatars: std::collections::BTreeMap<String, Option<std::sync::Arc<gpui::Image>>>,
     style: &'static str,
@@ -88,6 +96,10 @@ impl Viewer {
             threads_expanded: true,
             show_sidebar: true,
             show_all_checks: false,
+            checks_scroll: ScrollHandle::new(),
+            merge: Default::default(),
+            comment_options: Default::default(),
+            comments_scroll: ScrollHandle::new(),
             avatars: Default::default(),
             style: "unified",
             wraps: false,
@@ -180,7 +192,7 @@ impl Viewer {
         match self.state.section {
             Section::Conversation => 0,
             Section::Files => 1,
-            Section::Checks => -1,
+            Section::Checks | Section::Comments | Section::Merge => -1,
         }
     }
 
@@ -195,7 +207,7 @@ impl Viewer {
                     self.state.file_document += 1;
                     self.files_sent = None;
                 }
-                Section::Checks => {}
+                Section::Checks | Section::Comments | Section::Merge => {}
             }
         }
         self.state.refresh();
@@ -256,6 +268,16 @@ impl gpui::Render for Viewer {
                     split = split.child(self.checks_sidebar(p));
                 }
                 body = body.child(split);
+            }
+            Section::Comments | Section::Merge => {
+                (self.host.layout)(window, self.id, -1, Default::default());
+                let panel = if self.state.section == Section::Merge {
+                    self.merge_panel(p, cx).into_any_element()
+                } else {
+                    self.request_comment_avatars();
+                    self.comments_panel(p).into_any_element()
+                };
+                body = body.child(div().flex().flex_1().min_h_0().child(panel));
             }
             Section::Files => {
                 let mut split = div().flex().flex_1().min_h_0();

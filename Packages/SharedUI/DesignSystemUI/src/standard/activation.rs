@@ -82,7 +82,14 @@ pub(super) fn activate_with_outline(
         });
 
     if keyboard_stop {
-        focus_ring(control.focusable().tab_stop(true), p.accent)
+        let control = control.focusable().tab_stop(true);
+        // A shadow would show through a clear fill and hide the symbol.
+        let control = if fill.a == 0. && !outline {
+            control.focus_visible(move |style| style.border_color(p.accent))
+        } else {
+            focus_ring(control, p.accent)
+        };
+        control
             .aria_keyshortcuts("Space Enter")
             .on_action(move |_: &Press, window, cx| {
                 cx.stop_propagation();

@@ -109,34 +109,7 @@ fn event(composition: &crate::Composition, id: u64, section: i32, generation: u6
                     return;
                 };
                 let url = window
-                    .update(cx, |viewer, _, _| {
-                        let thread = viewer
-                            .state
-                            .threads
-                            .rows
-                            .iter()
-                            .find(|row| row.id == thread)?;
-                        let digest = digest(&thread.path)?;
-                        let line = thread
-                            .line
-                            .filter(|_| !thread.is_outdated)
-                            .map(|line| {
-                                format!(
-                                    "{}{line}",
-                                    if thread.diff_side.as_deref() == Some("LEFT") {
-                                        "L"
-                                    } else {
-                                        "R"
-                                    }
-                                )
-                            })
-                            .unwrap_or_default();
-                        let files = viewer
-                            .state
-                            .link
-                            .canonical_url(platform_composition_core::viewer::Section::Files);
-                        Some(format!("{files}#diff-{digest}{line}"))
-                    })
+                    .update(cx, |viewer, _, _| viewer.state.thread_url(thread, digest))
                     .ok()
                     .flatten();
                 if let Some(url) = url {
