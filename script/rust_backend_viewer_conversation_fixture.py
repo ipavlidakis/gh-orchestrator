@@ -64,7 +64,9 @@ def route(operation, request_name, response):
     return operation, fixture(f"{request_name}.request.json"), response
 
 
-SUMMARY = route("summary", "summary", fixture("summary.response.json"))
+SUMMARY = route("summary", "summary-read", fixture("summary.response.json"))
+# Writes check the pull request with a smaller query than the read.
+PREFLIGHT = fixture("summary.request.json")
 ACTIVITY = route("activity-first", "activity-first", ACTIVITY_FIRST)
 LIFECYCLE = route("lifecycle-open", "lifecycle", LIFECYCLE_OPEN)
 STANDARD = (

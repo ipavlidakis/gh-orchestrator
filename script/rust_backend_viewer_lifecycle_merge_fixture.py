@@ -8,7 +8,7 @@ import rust_backend_viewer_conversation_fixture as conversation
 FIXTURES = conversation.FIXTURES.parent / "viewer_writes"
 LIFECYCLE_QUERY = conversation.fixture("lifecycle.request.json")
 LIFECYCLE_BASE = conversation.fixture("lifecycle.response.json")
-SUMMARY_QUERY, SUMMARY_BASE = conversation.SUMMARY[1:]
+SUMMARY_QUERY, SUMMARY_BASE = conversation.PREFLIGHT, conversation.SUMMARY[2]
 ACTIONS = (
     "lifecycle-ready", "lifecycle-draft", "lifecycle-close", "lifecycle-reopen",
     "merge", "enable-auto-merge", "disable-auto-merge",
@@ -16,6 +16,7 @@ ACTIONS = (
 ROUTES = {
     LIFECYCLE_QUERY: "lifecycle",
     SUMMARY_QUERY: "merge-summary",
+    conversation.SUMMARY[1]: "merge-summary",
     **{(FIXTURES / f"{operation}.request.json").read_bytes().removesuffix(b"\n"): operation for operation in ACTIONS},
 }
 MODES = {"deny-action", "moved-head", "moved-base", "omit-auto-merge", "wrong-auto-method"}

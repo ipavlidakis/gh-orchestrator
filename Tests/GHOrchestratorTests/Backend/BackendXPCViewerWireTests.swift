@@ -152,6 +152,28 @@ final class BackendXPCViewerWireTests: XCTestCase {
         XCTAssertEqual(try roundTrip(BackendXPCViewerFailure.reviewRejected(.staleRevision)), .reviewRejected(.staleRevision))
     }
 
+    func testMetadataMessagesMatchTheFrontendContract() throws {
+        typealias Read = BackendXPCViewerRead.Operation
+        typealias Write = BackendXPCViewerWrite.Operation
+        func object(_ value: some Encodable) throws -> NSDictionary {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? NSDictionary)
+        }
+        XCTAssertEqual(try object(Read.projects(source: .owner, query: "road", after: "c")),
+                       ["projects": ["source": "owner", "query": "road", "after": "c"]])
+        XCTAssertEqual(try object(Read.projectItems), ["projectItems": [:]])
+        XCTAssertEqual(try object(Read.reviewRequests), ["reviewRequests": [:]])
+        XCTAssertEqual(try object(Write.updateReviewers(addUserIDs: ["U"], addTeamIDs: ["T"], removeIDs: ["R"])),
+                       ["updateReviewers": ["addUserIDs": ["U"], "addTeamIDs": ["T"], "removeIDs": ["R"]]])
+        XCTAssertEqual(try object(Write.setMilestone(id: nil, expected: "M1")), ["setMilestone": ["expected": "M1"]])
+        XCTAssertEqual(try object(Write.setProjectStatus(projectID: "P", itemID: "I", optionID: "O", expected: nil)),
+                       ["setProjectStatus": ["projectID": "P", "itemID": "I", "optionID": "O"]])
+        XCTAssertEqual(try object(BackendXPCViewerFailure.scopeMissing(.readOrg)), ["scopeMissing": ["_0": "readOrg"]])
+        let page = PRConnection<PRLabel>(nodes: [], pageInfo: PRPageInfo(hasNextPage: false, endCursor: nil))
+        let labels = BackendXPCViewerRead(address: address, operation: .labels(query: "", after: nil))
+        XCTAssertTrue(labels.accepts(try roundTrip(.labels(page))))
+        XCTAssertFalse(labels.accepts(.milestones(PRConnection(nodes: [], pageInfo: page.pageInfo))))
+    }
+
     func testGitHubFailuresEncodeOnlyTypedStatusAndDiscardExternalMessages() throws {
         let externalText = "Untrusted error body supplied by a GitHub integration"
         let failures: [(GitHubAPIClientError, BackendXPCViewerGitHubFailure)] = [

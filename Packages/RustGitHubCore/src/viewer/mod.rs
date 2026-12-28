@@ -12,27 +12,30 @@ pub use checks::{
 pub(crate) use conversation::decode_activity;
 pub(crate) use conversation::{LIFECYCLE_FIELDS, decode_lifecycle};
 pub(crate) use conversation::{
-    SUMMARY_FIELDS, auto_merge_method, decode_review_requests, decode_summary,
-    review_request_fields,
+    REVIEW_REQUEST_FIELDS, SUMMARY_FIELDS, auto_merge_method, decode_item, decode_items,
+    decode_metadata, decode_project, decode_requests, decode_review_requests, decode_summary,
+    merge_repository, metadata_fields, project_item_fields, review_request_fields,
 };
 pub use conversation::{
     ViewerActivity, ViewerActor, ViewerComment, ViewerCommentKind, ViewerCommentTarget,
     ViewerCommentVersion, ViewerConnection, ViewerConversationRead, ViewerConversationResult,
-    ViewerFreshRead, ViewerLifecycleRefresh, ViewerLifecycleState, ViewerLifecycleStatus,
-    ViewerMergeMethod, ViewerMergeRepository, ViewerPageInfo, ViewerReaction,
-    ViewerReactionContent, ViewerReviewComment, ViewerReviewRequest, ViewerReviewThread,
-    ViewerReviewer, ViewerSummary, ViewerThreadReference,
+    ViewerFreshRead, ViewerLabel, ViewerLifecycleRefresh, ViewerLifecycleState,
+    ViewerLifecycleStatus, ViewerLinkedIssue, ViewerMergeMethod, ViewerMergeRepository,
+    ViewerMetadata, ViewerMilestone, ViewerPageInfo, ViewerProject, ViewerProjectItem,
+    ViewerProjectOption, ViewerProjectStatus, ViewerReaction, ViewerReactionContent,
+    ViewerReviewComment, ViewerReviewRequest, ViewerReviewRequests, ViewerReviewThread,
+    ViewerReviewer, ViewerSearch, ViewerSummary, ViewerTeam, ViewerThreadReference,
 };
 pub(crate) use conversation::{ViewerConversationSubject, decode_reactions, decode_threads};
 pub(crate) use conversation::{comment_fields, decode_comment};
 pub use files::{ChangedFile, FILE_LIMIT, FILE_PAGE_SIZE, FileCatalog, FileCatalogPage};
 pub use http::{
     ViewerEndpoints, ViewerFilesEndpoints, ViewerFilesError, ViewerFilesSubscription,
-    ViewerReadError,
+    ViewerReadError, ViewerScope,
 };
 pub(crate) use http::{
     field, graphql_data, matches_graphql_variables, matches_pull_request, object, optional,
-    pull_request, string,
+    pull_request, pull_request_node, scoped_data, string,
 };
 pub use patches::{FilePatch, PATCH_BYTE_LIMIT, PATCH_PAGE_LIMIT, PatchPage};
 

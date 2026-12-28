@@ -589,6 +589,15 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - verification: On macOS 27 arm64 with synthetic data, the workspace tests, strict Clippy with all features, formatting, the architecture check and the fixture build passed. Fixture captures cover each merge state, the confirmation, sending, merged and uncertain steps, and Comments with and without rows, in light and dark at 1180 × 820 and 860 × 600. Tab reached the controls of both views in reading order. Evidence is in AgentArtifacts run `claude-7df8614db1dd4798`.
 - follow-up: The signed `restore` and `large-reads` journeys, a capture of the corrected focus ring on menu buttons, opening a thread from Comments, VoiceOver and Intel are unverified. The signed merge request has no commit title or message and refuses merge queues, so the sheet states that GitHub uses its defaults and queues open GitHub. A merge refused before it is sent reaches the window as an unreadable response.
 
+### Pull request metadata backend
+
+- owner: `ipavlidakis`
+- status: `done` for the reads, writes and wire contract. The sidebar UI is a separate task.
+- scope: The summary carries assignees, labels, milestone, linked issues, permissions and activity counts. Separate reads return project items, review requests with teams, and paged labels, milestones, projects and teams. Writes cover reviewers, assignees, labels, milestone, project membership and project Status. The timeline shows base changes and force pushes with both ends.
+- decisions: Each write reads GitHub first, refuses a value that changed since it was shown, sends one mutation, and reads once more after an ambiguous reply. A token without the `project` or `read:org` scope gives its own error on those operations only. Reviewer changes are sent as additions and removals, so a stale window keeps other people's requests. Requesting reviewers now needs the triage role, as on GitHub, instead of edit access.
+- verification: Rust core, bridge and frontend tests, strict all-feature Clippy, the architecture check, formatting, GitHubCore tests, the XPC wire tests, the signed viewer fixtures and the signed `restore` and `large-reads` journeys passed on arm64. The signed metadata fixture covers each new read and write through the bundled helper. `BundledRustViewerWriteFixtureTests` still expects two error values from before #347.
+- follow-up: Project reads and writes ran against synthetic replies and the public schema only, because no available token has the `project` scope.
+
 ## Verification
 
 Each structure issue proves "no change":

@@ -1,3 +1,4 @@
+use super::metadata::{self, ViewerMetadata};
 use super::{ViewerActor, ViewerConnection, actor, connection};
 use crate::dashboard_details::DetailFields;
 use crate::json::{Value, swift_integer};
@@ -28,6 +29,11 @@ autoMergeRequest { mergeMethod }\n",
     review_request_fields!(),
     "\nparticipants(first: 100) { totalCount nodes { login avatarUrl(size: 56) url } }\ncommits(first: 1) { totalCount }"
 );
+
+/// The displayed summary. Write preflights read only [`FIELDS`].
+pub(super) fn read_fields() -> String {
+    format!("{FIELDS}\n{}", metadata::SUMMARY_FIELDS)
+}
 
 /// The standalone Swift summary projection. The commit connection supplies
 /// its count only. Review requests are the inline first page.
@@ -65,6 +71,7 @@ pub struct ViewerSummary {
     pub auto_merge_method: Option<ViewerMergeMethod>,
     pub review_requests: Option<ViewerConnection<ViewerReviewRequest>>,
     pub commit_count: Option<i64>,
+    pub metadata: ViewerMetadata,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -78,7 +85,11 @@ pub struct ViewerMergeRepository {
 
 impl ViewerMergeRepository {
     pub fn can_triage(&self) -> bool {
-        self.can_write() || self.viewer_permission.as_deref() == Some("TRIAGE")
+        self.can_write()
+            || matches!(
+                self.viewer_permission.as_deref(),
+                Some("TRIAGE" | "MODERATE")
+            )
     }
 
     pub fn can_write(&self) -> bool {
@@ -112,6 +123,18 @@ pub struct ViewerReviewRequest {
     pub id: String,
     pub requested_reviewer: Option<ViewerReviewer>,
     pub is_team: bool,
+    /// Present when the query asked for team details.
+    pub team: Option<ViewerTeam>,
+    pub as_code_owner: Option<bool>,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub struct ViewerTeam {
+    pub id: String,
+    pub name: String,
+    pub slug: String,
+    pub avatar_url: Option<String>,
+    pub url: Option<String>,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -165,10 +188,11 @@ pub(crate) fn decode(
         auto_merge_method: auto_merge_method(pr)?,
         review_requests,
         commit_count: optional(commits, "totalCount", swift_integer)?,
+        metadata: metadata::decode(pr, fields)?,
     })
 }
 
-pub(super) fn merge_repository(
+pub(crate) fn merge_repository(
     pr: &Value,
 ) -> Result<Option<ViewerMergeRepository>, ViewerReadError> {
     optional(pr, "repository", object)?
@@ -205,9 +229,21 @@ fn review_request(
 ) -> Result<ViewerReviewRequest, ViewerReadError> {
     let id = field(value, "id", string)?;
     let mut is_team = false;
+    let mut requested_team = None;
     let requested_reviewer = if let Some(reviewer) = optional(value, "requestedReviewer", object)? {
         is_team = optional(reviewer, "__typename", Value::as_str)? == Some("Team");
         if is_team {
+            if reviewer.get("id").is_some() {
+                requested_team = Some(ViewerTeam {
+                    id: field(reviewer, "id", string)?,
+                    name: field(reviewer, "teamName", string)?,
+                    slug: field(reviewer, "slug", string)?,
+                    avatar_url: optional(reviewer, "teamAvatarUrl", |value| {
+                        fields.url(value.as_str()?)
+                    })?,
+                    url: optional(reviewer, "url", |value| fields.url(value.as_str()?))?,
+                });
+            }
             None
         } else {
             Some(decode_reviewer(reviewer, fields)?)
@@ -219,6 +255,8 @@ fn review_request(
         id,
         requested_reviewer,
         is_team,
+        team: requested_team,
+        as_code_owner: optional(value, "asCodeOwner", Value::as_bool)?,
     })
 }
 
