@@ -1,6 +1,6 @@
 cask "gh-orchestrator" do
-  version "0.9.11"
-  sha256 "2f16cb932c3186a57d3337aba6d81539c72d54bc475c5d9edbdf9d290ea7b9eb"
+  version "0.9.12"
+  sha256 "a57b17fa3f3deebdf873cdaed7efba679a026225a17a7d62e8631cae73441e14"
 
   url "https://github.com/ipavlidakis/gh-orchestrator/releases/download/#{version}/GHOrchestrator-#{version}.dmg"
   name "GHOrchestrator"
