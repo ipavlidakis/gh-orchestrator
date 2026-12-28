@@ -230,6 +230,7 @@ let rustFrontendAppSources: [SourceFileGlob] = [
     "Packages/Features/UpdaterFeature/UpdaterFeature-macOS/*.swift",
     "Packages/Features/PullRequestFeature/PullRequestFeature-macOS/Swift/**",
     "Packages/Cores/Platform-macOS/FrontendPlatform.m",
+    "Packages/Cores/Platform-macOS/FrontendQuietMode.m",
     "Packages/SharedUI/DesignSystemUI-macOS/*.swift",
     "App/Sources/Notifications/LocalNotificationDelivery.swift",
     "App/Sources/StartAtLoginController.swift",

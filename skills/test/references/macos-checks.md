@@ -57,11 +57,31 @@ TUIST_RUST_FRONTEND_DIR="$frontend_archive" TUIST_RUST_FRONTEND_RENDER_FIXTURE=1
 
 Run only the Debug `xcodebuild` invocation from [macOS app](#macos-app) against that generated workspace. Use a new result bundle and the same DerivedData. Launch the built executable with `GHO_FRONTEND_FIXTURE_DIRECTORY` set to a new absolute directory and `GHO_FRONTEND_FIXTURE_APPEARANCE` set to `light` or `dark`. Feed fixture commands through standard input. See [Dashboard and Settings commands](../../../Packages/PlatformComposition/PlatformCompositionUI/src/fixture.rs) and [Viewer commands](../../../Packages/PlatformComposition/PlatformCompositionUI/src/viewer/fixture.rs).
 
+Both fixtures start in [quiet mode](#quiet-mode).
+
 - Use `status`, `review`, `all-open` and `loading` for the dashboard. Use `checks` to open the first pull request's checks. Use `settings-shortcut` after opening the dashboard, then `account-pane`, `notifications-pane` or `diagnostics-pane`. Use `diagnostics-history` to seed synthetic requests.
 - Use `viewer-preference-in-app` followed by `open-viewer`, then `viewer-conversation`, `viewer-checks` or `viewer-files`. Use `viewer-tall` to show the whole sidebar.
 - Set `GHO_FRONTEND_CONTROL_GALLERY=1` for the shared controls. Send `capture components` to write the sample PNG into the fixture directory.
 - Capture the running task-owned window for native glass and menus. Match synthetic data, dimensions and appearance across comparisons. Keep task-only evidence in AgentArtifacts. Run all native focus and capture checks serially.
 - Record keyboard and accessibility results separately from image comparisons. Include checked focus and activation paths, and identify any unverified dismissal or live assistive-technology behaviors.
+
+### Quiet mode
+
+The render and loopback fixtures do not take focus. The app never activates, has no Dock icon and never moves you to another Space. Its windows open behind every other app and let clicks pass through. The code is in [FrontendQuietMode.m](../../../Packages/Cores/Platform-macOS/FrontendQuietMode.m). A production build compiles none of it.
+
+- No launch flag is necessary. The app prints `quiet mode on` to standard error.
+- Set `GHO_FRONTEND_FIXTURE_FOCUS=1` for real focus, activation, Dock and menu checks. Agree a time with the person at the Mac first.
+- Windows draw while they are covered. Wait two seconds after a command, then use `screencapture -x -o -l <window id> <file>`. The app prints dashboard and Settings window IDs. Send `viewer-report` for the viewer ID.
+- The app treats one window as its key window, so focus rings, shortcuts and fixture keys work. macOS keeps the keyboard with the app in use.
+- Native menus are not shown. The app prints `quiet menu not shown:` and the item titles. Capture an open menu with real focus.
+- Copy commands write to a private pasteboard.
+- Hover states, the Dock icon, app activation, dismissal by a click in another app, and VoiceOver also need real focus.
+
+Put the check in front of any fixture command. It records the frontmost app and the pointer before, during and after the run. If the fixture takes focus, gets a Dock icon, covers the app in use or moves the pointer, the check stops the fixture and fails.
+
+```bash
+swift Tests/RustFrontendLoopback/quiet_check.swift "$fixture_app" <command that launches it>
+```
 
 ## Signed loopback
 

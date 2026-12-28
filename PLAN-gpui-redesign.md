@@ -639,6 +639,14 @@ Each design issue proves the look:
 
 ## Shipping documentation follow-up
 
+### Quiet mode for the UI fixtures
+
+- owner: `ipavlidakis`
+- status: `done`
+- scope: Keep the render and loopback fixtures from taking focus on a shared Mac. `FrontendQuietMode.m` installs AppKit overrides before `main` under `FRONTEND_RENDER_FIXTURE`. `GHO_FRONTEND_FIXTURE_FOCUS=1` restores normal focus. Production compiles none of it.
+- verification: `quiet_check.swift` passed on macOS 27.3 around the dashboard, Settings, viewer, review sheet, delete alert and menu commands, and around the signed `restore` and `large-reads` journeys. The fixture was never the frontmost app and never moved the pointer. Captures of covered windows showed current content.
+- limits: Native menus, hover, the Dock icon, app activation, dismissal by a click in another app and VoiceOver need real focus. The normal-focus variable, XCUITest and the Swift reference app suite were not run.
+
 ### #314 Rust design contract
 
 - owner: `ipavlidakis-bot`
