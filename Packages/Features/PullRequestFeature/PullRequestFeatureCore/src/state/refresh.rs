@@ -38,9 +38,13 @@ impl State {
     /// Reloads the current section and every other section that already has data.
     /// Does nothing while an earlier call still runs.
     pub fn refresh_window(&mut self) {
+        self.renderer_error = None;
         if self.refreshing() {
             return;
         }
+        // An error left over from an earlier read must not look like a failure of this one.
+        self.errors
+            .retain(|resource, _| matches!(resource, Resource::Choices(..)));
         self.refresh();
         let section = self.section;
         if section == Section::Files && self.checks.rows.paging.loaded {
@@ -68,6 +72,13 @@ impl State {
                 .active
                 .keys()
                 .any(|resource| !matches!(resource, Resource::Choices(..)))
+    }
+
+    /// Whether a read of the last `refresh_window` failed. The earlier data stays.
+    pub fn refresh_failed(&self) -> bool {
+        self.errors
+            .keys()
+            .any(|resource| !matches!(resource, Resource::Choices(..)))
     }
 
     pub(super) fn settle_refresh(&mut self) {

@@ -338,7 +338,7 @@ impl State {
         self.anchor_replies = 0;
         self.pending = link.anchor.clone();
         if self.section != link.section {
-            self.checks.details = None;
+            self.leave_section();
         }
         self.section = link.section;
         self.link = link;
@@ -348,9 +348,17 @@ impl State {
     pub fn select_section(&mut self, section: Section) {
         if self.section != section {
             self.pending = None;
+            self.leave_section();
             self.section = section;
-            self.checks.details = None;
             self.enter();
+        }
+    }
+
+    fn leave_section(&mut self) {
+        self.checks.details = None;
+        // A closed picker belongs to a change that GitHub has not answered yet.
+        if self.picker.as_ref().is_some_and(|picker| picker.open) {
+            self.close_picker();
         }
     }
 

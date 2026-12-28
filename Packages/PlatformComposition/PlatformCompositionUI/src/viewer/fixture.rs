@@ -240,7 +240,7 @@ pub(crate) fn command(composition: &crate::Composition, line: &str, cx: &mut App
         "viewer-slow-reads" => SLOW_READS.set(!SLOW_READS.get()),
         "viewer-fail-checks-refresh" => with_last(&ids, cx, |id, cx| {
             FAIL_CHECKS.set(true);
-            update(id, cx, |view| view.state.refresh());
+            update(id, cx, super::Viewer::refresh);
         }),
         "viewer-mismatch-checks-head" => with_last(&ids, cx, |id, cx| {
             REVISED.set(true);

@@ -7,6 +7,9 @@ typealias ViewerCallback = @convention(c) (UInt64, Int32, UInt64, UnsafePointer<
 @_cdecl("gh_viewer_announce")
 func ghViewerAnnounce(_ message: UnsafePointer<CChar>) {
     let text = String(cString: message)
+    #if FRONTEND_RENDER_FIXTURE
+    try? FileHandle.standardError.write(contentsOf: Data("viewer announce \(text)\n".utf8))
+    #endif
     MainActor.assumeIsolated {
         NSAccessibility.post(
             element: NSApp as Any, notification: .announcementRequested,

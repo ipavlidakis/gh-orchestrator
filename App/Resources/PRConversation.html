@@ -569,7 +569,7 @@ button:disabled { cursor: default; opacity: .55; }
                 const part = element("span"); part.style.flex = segment.count + " 1 0"; part.style.setProperty("--tone", tone(segment.tint));
                 bar.append(part);
             }
-            if (!tile.segments.length || tile.note) {
+            if (!tile.segments.length || tile.more) {
                 const rest = element("span", "unknown"); bar.append(rest);
                 rest.style.setProperty("--tone", tile.rest === "secondary" ? "color-mix(in srgb, var(--status-secondary) 40%, transparent)" : tone(tile.rest));
             }

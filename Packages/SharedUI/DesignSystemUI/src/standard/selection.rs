@@ -104,6 +104,8 @@ pub fn checkbox(
 pub struct Segment {
     pub title: SharedString,
     pub count: Option<u64>,
+    /// The count covers only a part of the items. A plus sign follows it.
+    pub more: bool,
     /// Something that waits in this segment. A dot shows it, and the name and tooltip say it.
     pub note: Option<SharedString>,
 }
@@ -199,7 +201,8 @@ pub fn segmented_control(
             .when(on && enabled, |view| view.aria_active_descendant())
             .child(segment.title.clone());
         if let Some(count) = segment.count {
-            view = view.aria_value(count.to_string()).child(badge(
+            let count = format!("{count}{}", if segment.more { "+" } else { "" });
+            view = view.aria_value(count.clone()).child(badge(
                 "count",
                 segment.title.clone(),
                 count,

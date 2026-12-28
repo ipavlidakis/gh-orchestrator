@@ -20,7 +20,7 @@ thread_local! {
 /// `behind`, `conflicts`, `draft`, `merged`, `closed`, `unknown`, `admin`, `queue`,
 /// `auto`, `auto-on`, `read-only`, `one-method`, `many-checks`, `no-checks`,
 /// `pending-checks`, `more-checks`, `threads`, `no-threads`, `approved`, `changes` and
-/// `no-reviews`, then reloads.
+/// `no-reviews`, `long-path` and `partial` (both with `threads`), then reloads.
 pub(super) fn command(line: &str, cx: &mut App) -> bool {
     let Some(id) = cx
         .global::<Windows>()
@@ -228,7 +228,16 @@ pub(super) fn apply(read: &Read, response: &mut Value) {
             *response = page(Vec::new(), None);
         }
         Resource::Threads if has("threads") && read.after.is_none() => {
-            *response = page(threads(), None);
+            let mut rows = threads();
+            if has("long-path") {
+                rows[0]["path"] = "Sources/Persistence/BranchSnapshotCacheReconnectCompatibilityRegressionCoordinatorTests.swift".into();
+            }
+            *response = page(rows, has("partial").then_some("threads-2"));
+        }
+        // Every page has a next one, so the list stops at the eager page limit.
+        Resource::Threads if has("partial") => {
+            let next = format!("{}+", read.after.as_deref().unwrap_or_default());
+            *response = page(Vec::new(), Some(&next));
         }
         _ => {}
     }

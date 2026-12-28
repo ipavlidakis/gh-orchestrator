@@ -209,17 +209,10 @@ impl Viewer {
 
     pub fn refresh(&mut self) {
         if self.state.renderer_error.is_some() {
-            match self.state.section {
-                Section::Conversation => {
-                    self.conversation_document += 1;
-                    self.conversation_sent = None;
-                }
-                Section::Files => {
-                    self.state.file_document += 1;
-                    self.files_sent = None;
-                }
-                Section::Checks | Section::Comments | Section::Merge => {}
-            }
+            // Either page can be the one that stopped, also behind another section.
+            self.conversation_document += 1;
+            self.conversation_sent = None;
+            self.state.file_document += 1;
         }
         self.state.refresh_window();
     }
@@ -244,11 +237,14 @@ impl gpui::Render for Viewer {
             window.appearance(),
             gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
         );
+        self.follow_picker(window, cx);
         let refreshing = self.state.refreshing();
         if refreshing != self.announced_refresh {
             self.announced_refresh = refreshing;
             (self.host.announce)(if refreshing {
                 "Refreshing the pull request"
+            } else if self.state.refresh_failed() {
+                "Some of the pull request could not be refreshed"
             } else {
                 "Pull request refreshed"
             });
