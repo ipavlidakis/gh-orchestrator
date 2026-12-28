@@ -343,18 +343,23 @@ impl NativeDiff {
         if wanted.is_empty() {
             return;
         }
+        let mut built = false;
         for (id, file_level, width) in wanted {
             let mut view = self.cards.views.remove(&id).map(|(view, _)| view);
             let card = (self.viewer, id.as_ref(), file_level);
-            // A card that the host cannot build keeps its space and is not tried again.
+            // A card that the host cannot build keeps its space until another frame.
             self.cards.stale.remove(&id);
             self.cards.pictures.remove(&id);
             if let Some(height) = (host.card)(card, width, &mut view, window, cx) {
                 self.cards.heights.insert(id.clone(), height);
+                built = true;
             }
             if let Some(view) = view {
                 self.cards.views.insert(id, (view, file_level));
             }
+        }
+        if !built {
+            return;
         }
         self.arrange(|_| {});
         // The new heights can bring other cards near.

@@ -73,6 +73,7 @@ fn invalid_patches_are_refused() {
         "@@ -1 +1 @@\n-a",
         "@@ -1,x +1 @@\n a",
         "@@ -1 +1 @@\n-a\n+b\n+c",
+        "@@ -1,0 +1,0 @@\n",
     ] {
         assert!(FileDiff::parse(patch).is_none(), "{patch:?}");
     }

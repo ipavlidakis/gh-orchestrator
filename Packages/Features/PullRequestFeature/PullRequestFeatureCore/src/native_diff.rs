@@ -118,7 +118,8 @@ impl FileDiff {
             }
             diff.largest_number = diff.largest_number.max(old).max(new);
         }
-        if diff.hunks.is_empty() || old_left != 0 || new_left != 0 {
+        let empty = diff.hunks.iter().any(|hunk| hunk.rows.is_empty());
+        if diff.hunks.is_empty() || empty || old_left != 0 || new_left != 0 {
             return None;
         }
         diff.rows.shrink_to_fit();

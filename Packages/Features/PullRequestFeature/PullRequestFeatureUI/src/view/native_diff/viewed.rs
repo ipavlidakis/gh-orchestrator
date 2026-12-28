@@ -1,5 +1,4 @@
-//! The Viewed checkbox of a file header. It has the size, the colours and the states of
-//! `ViewerViewedButton`, so both views look the same.
+//! The Viewed checkbox of a file header. It looks like the one on GitHub.
 use super::{File, headers::header_button};
 use crate::commands::commands;
 use gh_design_system::{Palette, icon, label, spinner, tooltip, typography};
@@ -128,7 +127,7 @@ pub(super) fn viewed_button(
     }
 }
 
-/// A 14 point box with the tick of `ViewerViewedButton`. Layout would round the box and not the
+/// A 14 point box with a tick. Layout would round the box and not the
 /// tick, so one canvas draws both.
 fn checkbox(on: bool, c: &Colors) -> impl IntoElement + use<> {
     let (filled, outline) = (c.accent_fill, c.secondary);

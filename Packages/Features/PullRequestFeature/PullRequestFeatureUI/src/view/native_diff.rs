@@ -291,6 +291,8 @@ impl NativeDiff {
                 }
                 for (path, _) in &parsed {
                     view.styles.remove(path);
+                    // The selection counts the drawn lines, and the new patch can have fewer.
+                    view.text.take_if(|text| text.path == *path);
                 }
                 view.arrange(|view| view.parsed.extend(parsed));
                 view.reveal();
