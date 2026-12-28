@@ -6,6 +6,7 @@ mod conversation;
 mod lifecycle;
 mod line_comment;
 mod merge;
+mod metadata;
 mod review;
 mod reviewers;
 mod summary;
@@ -40,6 +41,11 @@ pub use merge::{
     MergeAction, MergeAdmission, MergeCommand, MergeDispatch, MergeFailure, MergeMutation,
     MergeNext, MergeOutcome, MergePreflight, MergeReadback, MergeSubmission, MergeUpdate,
 };
+pub use metadata::{
+    MetadataAdmission, MetadataChange, MetadataCommand, MetadataDispatch, MetadataFailure,
+    MetadataMutation, MetadataNext, MetadataOutcome, MetadataPreflight, MetadataReadback,
+    MetadataSubmission, MetadataUpdate,
+};
 pub use review::{
     ReviewAdmission, ReviewAnnotation, ReviewAnnotationsRead, ReviewCommand, ReviewConfirmation,
     ReviewConfirmationNext, ReviewEvent, ReviewFailure, ReviewOutcome, ReviewPreflight,
@@ -61,7 +67,7 @@ use crate::reads::{
     Clock, Completion, Origin, RateLimit, ReadCoordinator, ReadError, ReadKind, ReadRequest,
     ReadScope, Response, Subscription, Transport, TransportFailure,
 };
-use crate::viewer::{DiffRevision, ViewerEndpoints, ViewerError, ViewerReads};
+use crate::viewer::{DiffRevision, ViewerEndpoints, ViewerError, ViewerReads, ViewerScope};
 use std::collections::{HashSet, VecDeque};
 
 const PREFLIGHT: &str = "pullRequestDiffWritePreflight";
@@ -232,6 +238,7 @@ pub enum ViewerWriteRejection {
     RateLimited(RateLimit),
     GraphQlRejected,
     FileViewedGraphQl(FileViewedGraphQlFailure),
+    MissingScope(ViewerScope),
 }
 
 pub type FileViewedRejection = ViewerWriteRejection;

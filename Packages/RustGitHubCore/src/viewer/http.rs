@@ -47,6 +47,15 @@ pub enum ViewerReadError {
     GraphQl(Vec<String>),
     MissingData,
     MissingPullRequest,
+    /// The token has no such scope. GitHub then refuses the whole query.
+    MissingScope(ViewerScope),
+}
+
+/// A token scope that the summary and the conversation do not need.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ViewerScope {
+    Project,
+    ReadOrg,
 }
 
 pub type ViewerFilesError = ViewerReadError;
@@ -328,13 +337,16 @@ pub(crate) fn pull_request<T>(
     bytes: &[u8],
     decode: impl FnOnce(&Value) -> Result<T, ViewerReadError>,
 ) -> Result<T, ViewerReadError> {
-    graphql_data(bytes, |data| {
-        let repository =
-            optional(data, "repository", object)?.ok_or(ViewerReadError::MissingPullRequest)?;
-        let pr = optional(repository, "pullRequest", object)?
-            .ok_or(ViewerReadError::MissingPullRequest)?;
-        decode(pr)
-    })
+    graphql_data(bytes, |data| decode(pull_request_node(data)?))
+}
+
+pub(crate) fn repository_node(data: &Value) -> Result<&Value, ViewerReadError> {
+    optional(data, "repository", object)?.ok_or(ViewerReadError::MissingPullRequest)
+}
+
+pub(crate) fn pull_request_node(data: &Value) -> Result<&Value, ViewerReadError> {
+    optional(repository_node(data)?, "pullRequest", object)?
+        .ok_or(ViewerReadError::MissingPullRequest)
 }
 
 pub(crate) fn graphql_data<T>(
@@ -347,7 +359,7 @@ pub(crate) fn graphql_data<T>(
     }
     if let Some(errors) = optional(&envelope, "errors", Value::as_array)? {
         let mut messages = Vec::new();
-        for error in errors {
+        for error in errors.iter().filter(|error| !hides_linked_issue(error)) {
             let message = field(error, "message", Value::as_str)?.trim();
             if !message.is_empty() {
                 messages.push(message.into());
@@ -359,6 +371,36 @@ pub(crate) fn graphql_data<T>(
     }
     let data = optional(&envelope, "data", object)?.ok_or(ViewerFilesError::MissingData)?;
     decode(data)
+}
+
+/// GitHub reports a linked issue in a repository the viewer cannot read as an
+/// error beside otherwise complete data. That must not hide the pull request.
+fn hides_linked_issue(error: &Value) -> bool {
+    let path = error.get("path").and_then(Value::as_array);
+    path.and_then(|path| path.get(2)).and_then(Value::as_str) == Some("closingIssuesReferences")
+}
+
+/// Decodes a reply to a query that needs `scope`, and reports a token without it.
+pub(crate) fn scoped_data<T>(
+    bytes: &[u8],
+    scope: ViewerScope,
+    decode: impl FnOnce(&Value) -> Result<T, ViewerReadError>,
+) -> Result<T, ViewerReadError> {
+    graphql_data(bytes, decode).map_err(|error| match error {
+        ViewerReadError::GraphQl(_) if lacks_scope(bytes) => ViewerReadError::MissingScope(scope),
+        error => error,
+    })
+}
+
+fn lacks_scope(bytes: &[u8]) -> bool {
+    json::parse(bytes, LARGE_RESPONSE_BYTES).is_ok_and(|envelope| {
+        let errors = envelope.get("errors").and_then(Value::as_array);
+        errors.is_some_and(|errors| {
+            errors.iter().any(|error| {
+                error.get("type").and_then(Value::as_str) == Some("INSUFFICIENT_SCOPES")
+            })
+        })
+    })
 }
 
 pub(crate) fn matches_graphql_variables(

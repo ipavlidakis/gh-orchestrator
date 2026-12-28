@@ -7,7 +7,7 @@ use crate::viewer::ViewerReadError;
 use crate::viewer::http::{field, object, optional, string};
 use std::time::SystemTime;
 
-pub(super) const FIELDS: &str = "timelineItems(first: 50, after: $after, itemTypes: [ISSUE_COMMENT, PULL_REQUEST_REVIEW, PULL_REQUEST_COMMIT, MERGED_EVENT, CLOSED_EVENT, REOPENED_EVENT, READY_FOR_REVIEW_EVENT, CONVERT_TO_DRAFT_EVENT]) {
+pub(super) const FIELDS: &str = "timelineItems(first: 50, after: $after, itemTypes: [ISSUE_COMMENT, PULL_REQUEST_REVIEW, PULL_REQUEST_COMMIT, MERGED_EVENT, CLOSED_EVENT, REOPENED_EVENT, READY_FOR_REVIEW_EVENT, CONVERT_TO_DRAFT_EVENT, BASE_REF_CHANGED_EVENT, AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT, HEAD_REF_FORCE_PUSHED_EVENT, BASE_REF_FORCE_PUSHED_EVENT]) {
   pageInfo { hasNextPage endCursor }
   nodes {
     __typename
@@ -19,6 +19,10 @@ pub(super) const FIELDS: &str = "timelineItems(first: 50, after: $after, itemTyp
     ... on ReopenedEvent { id createdAt actor { login avatarUrl(size: 56) url } }
     ... on ReadyForReviewEvent { id createdAt actor { login avatarUrl(size: 56) url } }
     ... on ConvertToDraftEvent { id createdAt actor { login avatarUrl(size: 56) url } }
+    ... on BaseRefChangedEvent { id createdAt actor { login avatarUrl(size: 56) url } before: previousRefName after: currentRefName }
+    ... on AutomaticBaseChangeSucceededEvent { id createdAt actor { login avatarUrl(size: 56) url } before: oldBase after: newBase }
+    ... on HeadRefForcePushedEvent { id createdAt actor { login avatarUrl(size: 56) url } beforeCommit { oid } afterCommit { oid } }
+    ... on BaseRefForcePushedEvent { id createdAt actor { login avatarUrl(size: 56) url } beforeCommit { oid } afterCommit { oid } }
   }
 }";
 
@@ -39,6 +43,10 @@ pub struct ViewerActivity {
     pub last_edited_at: Option<SystemTime>,
     pub viewer_can_react: Option<bool>,
     pub reaction_groups: Option<Vec<ViewerReaction>>,
+    /// The old and new branch names of a base change, or the old and new
+    /// commits of a force push. GitHub can drop a commit that nothing refers to.
+    pub before: Option<String>,
+    pub after: Option<String>,
 }
 
 impl ViewerActivity {
@@ -119,7 +127,20 @@ pub(crate) fn decode_activity(
         last_edited_at: optional(node, "lastEditedAt", date)?,
         viewer_can_react: optional(node, "viewerCanReact", Value::as_bool)?,
         reaction_groups: decode_reactions(node)?,
+        before: ref_change(node, "before", "beforeCommit")?,
+        after: ref_change(node, "after", "afterCommit")?,
     })
+}
+
+fn ref_change(
+    node: &Value,
+    name: &'static str,
+    commit: &'static str,
+) -> Result<Option<String>, ViewerReadError> {
+    match optional(node, commit, object)? {
+        Some(commit) => field(commit, "oid", string).map(Some),
+        None => optional(node, name, string),
+    }
 }
 
 fn git_actor(

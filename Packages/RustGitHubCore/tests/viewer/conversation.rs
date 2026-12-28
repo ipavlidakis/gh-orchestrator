@@ -6,10 +6,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 mod fresh_reads;
 #[path = "leaf_reads.rs"]
 mod leaf_reads;
+#[path = "metadata.rs"]
+mod metadata;
 #[path = "threads.rs"]
 mod threads;
 
-const SUMMARY_REQUEST: &[u8] = include_bytes!("../fixtures/viewer/summary.request.json");
+const SUMMARY_REQUEST: &[u8] = include_bytes!("../fixtures/viewer/summary-read.request.json");
 const ACTIVITY_FIRST_REQUEST: &[u8] =
     include_bytes!("../fixtures/viewer/activity-first.request.json");
 const ACTIVITY_NEXT_REQUEST: &[u8] =

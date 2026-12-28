@@ -1,8 +1,10 @@
 mod activity;
 mod comment;
 mod lifecycle;
+mod metadata;
+mod projects;
 mod reaction;
-mod reviewers;
+mod search;
 mod summary;
 mod threads;
 mod viewed;
@@ -13,20 +15,32 @@ pub use comment::{ViewerComment, ViewerCommentKind, ViewerCommentTarget, ViewerC
 pub(crate) use comment::{comment_fields, decode_comment};
 pub(crate) use lifecycle::{FIELDS as LIFECYCLE_FIELDS, decode as decode_lifecycle};
 pub use lifecycle::{ViewerLifecycleState, ViewerLifecycleStatus};
+pub(crate) use metadata::{
+    REVIEW_REQUEST_FIELDS, decode as decode_metadata, decode_requests, metadata_fields,
+};
+pub use metadata::{
+    ViewerLabel, ViewerLinkedIssue, ViewerMetadata, ViewerMilestone, ViewerReviewRequests,
+};
+pub(crate) use projects::{decode_item, decode_items, decode_project, project_item_fields};
+pub use projects::{
+    ViewerProject, ViewerProjectItem, ViewerProjectOption, ViewerProjectStatus,
+};
 pub(crate) use reaction::decode_reactions;
 pub use reaction::{ViewerReaction, ViewerReactionContent};
+pub use search::ViewerSearch;
 pub(crate) use summary::{
     FIELDS as SUMMARY_FIELDS, auto_merge_method, decode as decode_summary, decode_review_requests,
-    review_request_fields,
+    merge_repository, review_request_fields,
 };
 pub use summary::{
     ViewerMergeMethod, ViewerMergeRepository, ViewerReviewRequest, ViewerReviewer, ViewerSummary,
+    ViewerTeam,
 };
 pub(crate) use threads::decode_threads;
 pub use threads::{ViewerReviewComment, ViewerReviewThread, ViewerThreadReference};
 
-use super::http::{field, object, optional, pull_request, string};
-use super::{DiffRevision, ViewerEndpoints, ViewerError, ViewerReadError, ViewerReads};
+use super::http::{field, object, optional, pull_request, pull_request_node, scoped_data, string};
+use super::{DiffRevision, ViewerEndpoints, ViewerError, ViewerReadError, ViewerReads, ViewerScope};
 use crate::dashboard_details::{DashboardScope, DetailFields};
 use crate::json::Value;
 use crate::reads::{
@@ -49,10 +63,14 @@ pub enum ViewerConversationRead<'a> {
         thread: &'a ViewerThreadReference,
         after: Option<&'a str>,
     },
-    Reviewers {
+    Search {
+        kind: ViewerSearch,
         query: &'a str,
         after: Option<&'a str>,
     },
+    ProjectItems,
+    /// The summary's review requests with team details.
+    ReviewRequests,
 }
 
 /// A typed summary or page, routed to its original subscriber.
@@ -66,9 +84,28 @@ pub enum ViewerConversationResult {
         comments: ViewerConnection<ViewerReviewComment>,
     },
     Reviewers(ViewerConnection<ViewerReviewer>),
+    Labels(ViewerConnection<ViewerLabel>),
+    Milestones(ViewerConnection<ViewerMilestone>),
+    Projects(ViewerConnection<ViewerProject>),
+    Teams(ViewerConnection<ViewerTeam>),
+    ProjectItems(ViewerConnection<ViewerProjectItem>),
+    ReviewRequests(ViewerReviewRequests),
     LifecycleStatus(ViewerLifecycleStatus),
     FileViewed(bool),
     Comment(ViewerComment),
+}
+
+impl ViewerConversationResult {
+    fn search_page(&self) -> Option<&ViewerPageInfo> {
+        match self {
+            Self::Reviewers(page) => Some(&page.page_info),
+            Self::Labels(page) => Some(&page.page_info),
+            Self::Milestones(page) => Some(&page.page_info),
+            Self::Projects(page) => Some(&page.page_info),
+            Self::Teams(page) => Some(&page.page_info),
+            _ => None,
+        }
+    }
 }
 
 /// Fresh admission and the prior matching subscribers to notify of cancellation.
@@ -95,7 +132,9 @@ enum ReadKey {
     Activity,
     Threads,
     Replies(ViewerThreadReference),
-    Reviewers,
+    Search(ViewerSearch),
+    ProjectItems,
+    ReviewRequests,
     LifecycleStatus,
     FileViewed {
         path: String,
@@ -133,7 +172,7 @@ pub(super) struct Conversation {
     pending: Vec<Pending>,
     threads: BTreeMap<String, ViewerThreadReference>,
     subjects: BTreeMap<String, ViewerConversationSubject>,
-    reviewer_search: Option<reviewers::Search>,
+    searches: BTreeMap<ViewerSearch, search::Search>,
     summary_node: Option<String>,
     summary_revision: Option<DiffRevision>,
 }
@@ -207,15 +246,15 @@ impl ViewerReads {
         reads: &mut ReadCoordinator<impl Clock, impl Transport>,
     ) -> Result<Subscription, ViewerReadError> {
         self.synchronize_conversation(dashboard, reads)?;
-        if let ViewerConversationRead::Reviewers { query, after } = selection {
-            self.prepare_reviewer_search(query, after, reads)?;
+        if let ViewerConversationRead::Search { kind, query, after } = selection {
+            self.prepare_search(kind, query, after, reads)?;
         }
         let address = self.address();
         let (key, after, request) = match selection {
             ViewerConversationRead::Summary => (
                 ReadKey::Summary,
                 None,
-                endpoints.graphql(address, None, "pullRequestSummary", summary::FIELDS),
+                endpoints.graphql(address, None, "pullRequestSummary", &summary::read_fields()),
             ),
             ViewerConversationRead::Activity { after } => (
                 ReadKey::Activity,
@@ -235,10 +274,25 @@ impl ViewerReads {
                     threads::replies_request(endpoints, thread, after),
                 )
             }
-            ViewerConversationRead::Reviewers { query, after } => (
-                ReadKey::Reviewers,
+            ViewerConversationRead::Search { kind, query, after } => (
+                ReadKey::Search(kind),
                 after,
-                reviewers::request(endpoints, address, query, after),
+                search::request(endpoints, address, kind, query, after),
+            ),
+            ViewerConversationRead::ProjectItems => (
+                ReadKey::ProjectItems,
+                None,
+                endpoints.graphql(address, None, "pullRequestProjectItems", projects::FIELDS),
+            ),
+            ViewerConversationRead::ReviewRequests => (
+                ReadKey::ReviewRequests,
+                None,
+                endpoints.graphql(
+                    address,
+                    None,
+                    "pullRequestReviewRequests",
+                    REVIEW_REQUEST_FIELDS,
+                ),
             ),
         };
         let request = request.with_maximum_response_bytes(LARGE_RESPONSE_BYTES);
@@ -360,8 +414,9 @@ impl ViewerReads {
         }
     }
 
-    fn prepare_reviewer_search(
+    fn prepare_search(
         &mut self,
+        kind: ViewerSearch,
         query: &str,
         after: Option<&str>,
         reads: &mut ReadCoordinator<impl Clock, impl Transport>,
@@ -369,18 +424,19 @@ impl ViewerReads {
         if after.is_none() {
             if let Some(pending) = self
                 .conversation_reads
-                .take_matching(|pending| pending.key == ReadKey::Reviewers)
+                .take_matching(|pending| pending.key == ReadKey::Search(kind))
             {
                 let _ = reads.cancel(pending.subscription);
             }
-            self.conversation_reads.reviewer_search = Some(reviewers::Search {
+            let search = search::Search {
                 query: query.to_owned(),
                 next: None,
-            });
+            };
+            self.conversation_reads.searches.insert(kind, search);
         } else if !self
             .conversation_reads
-            .reviewer_search
-            .as_ref()
+            .searches
+            .get(&kind)
             .is_some_and(|search| search.query == query && search.next.as_deref() == after)
         {
             return Err(ViewerError::InvalidCursor);
@@ -492,17 +548,22 @@ impl ViewerReads {
                 }
                 Ok(ViewerConversationResult::Replies { thread, comments })
             }
-            ReadKey::Reviewers => {
-                let page = reviewers::decode(&bytes, fields)?;
-                let next = page.page_info.next_cursor(after)?.map(str::to_owned);
-                let search = self
-                    .conversation_reads
-                    .reviewer_search
-                    .as_mut()
-                    .expect("pending reviewer search");
-                search.next = next;
-                Ok(ViewerConversationResult::Reviewers(page))
+            ReadKey::Search(kind) => {
+                let page = search::decode(kind, &bytes, fields)?;
+                let info = page.search_page().expect("a search page");
+                let next = info.next_cursor(after)?.map(str::to_owned);
+                let searches = &mut self.conversation_reads.searches;
+                searches.get_mut(&kind).expect("pending search").next = next;
+                Ok(page)
             }
+            ReadKey::ProjectItems => scoped_data(&bytes, ViewerScope::Project, |data| {
+                decode_items(pull_request_node(data)?, fields)
+            })
+            .map(ViewerConversationResult::ProjectItems),
+            ReadKey::ReviewRequests => scoped_data(&bytes, ViewerScope::ReadOrg, |data| {
+                decode_requests(pull_request_node(data)?, fields)
+            })
+            .map(ViewerConversationResult::ReviewRequests),
             ReadKey::LifecycleStatus => {
                 let status = pull_request(&bytes, lifecycle::decode)?;
                 Ok(ViewerConversationResult::LifecycleStatus(status))
@@ -621,6 +682,18 @@ impl ViewerPageInfo {
 pub struct ViewerConnection<T> {
     pub nodes: Vec<T>,
     pub page_info: ViewerPageInfo,
+}
+
+impl<T> ViewerConnection<T> {
+    fn empty() -> Self {
+        Self {
+            nodes: Vec::new(),
+            page_info: ViewerPageInfo {
+                has_next_page: false,
+                end_cursor: None,
+            },
+        }
+    }
 }
 
 #[derive(Debug, Eq, PartialEq)]

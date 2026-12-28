@@ -20,11 +20,37 @@
       "nodes": [
         {"id":"R1","requestedReviewer":{"__typename":"User","id":"U1","login":"reviewer","name":"Dev", "url":"https://github.com/reviewer"}},
         null,
-        {"id":"R2","requestedReviewer":{"__typename":"Team"}},
+        {"id":"R2","asCodeOwner":true,"requestedReviewer":{"__typename":"Team"}},
         {"id":"R3","requestedReviewer":{"__typename":"Bot","id":"B1","login":"review-bot"}},
         {"id":"R4","requestedReviewer":null}
       ]
     },
-    "commits": {"totalCount": 13}
+    "commits": {"totalCount": 13},
+    "viewerCanAssign": true, "viewerCanLabel": true,
+    "assignees": {
+      "nodes": [
+        {"id":"U1","login":"reviewer","name":"Dev","avatarUrl":"https://example.test/avatar","url":"https://github.com/reviewer"},
+        {"id":"B1","login":"review-bot","avatarUrl":null,"url":"https://github.com/apps/review-bot"}
+      ],
+      "pageInfo": {"hasNextPage": false, "endCursor": null}
+    },
+    "labels": {
+      "nodes": [{"id":"L1","name":"bug","color":"d73a4a","description":"Something is broken"}],
+      "pageInfo": {"hasNextPage": false, "endCursor": null}
+    },
+    "milestone": {
+      "id":"M1", "number":4, "title":"Next", "url":"https://github.com/fixture/project/milestone/4",
+      "dueOn":"2026-10-10T00:00:00.500Z", "progressPercentage":92.5
+    },
+    "closingIssuesReferences": {
+      "nodes": [
+        {"id":"I12","number":12,"title":"Show metadata","url":"https://github.com/fixture/project/issues/12","state":"OPEN"},
+        null
+      ],
+      "pageInfo": {"hasNextPage": false, "endCursor": null}
+    },
+    "timelineCommits": {"filteredCount": 13},
+    "timelineRefChanges": {"filteredCount": 2},
+    "timelineComments": {"filteredCount": 3}
   }}}
 }
