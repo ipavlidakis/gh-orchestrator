@@ -292,7 +292,12 @@ fn finish(
                 changed = outcome.changes_dashboard();
                 state.apply_review_receipt(attempt, *outcome);
             }
-            Finding::Unchanged => state.writes.unchanged(attempt.id),
+            Finding::Unchanged => {
+                state.writes.unchanged(attempt.id);
+                if matches!(attempt.action, Action::Metadata(_)) {
+                    state.revalidate_review_revision();
+                }
+            }
             Finding::Unknown => state.writes.uncertain(attempt.id),
         }
         state.touch_comments();
@@ -300,4 +305,5 @@ fn finish(
     if changed {
         review_flow::refresh_dashboard(composition, cx);
     }
+    review_flow::begin(composition, id, cx, |state| state.continue_picker(attempt));
 }

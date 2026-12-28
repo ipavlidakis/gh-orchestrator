@@ -4,6 +4,7 @@ mod chrome;
 mod conversation;
 mod documents;
 mod files;
+mod metadata;
 mod participants;
 mod picker;
 mod reviewers;

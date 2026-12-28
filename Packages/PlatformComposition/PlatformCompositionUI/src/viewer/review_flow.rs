@@ -307,8 +307,13 @@ pub(super) fn finish_write(
                 stale_diff,
             }) => {
                 state.writes.reject(attempt.id, message);
-                // A refused draft change usually means the shown state is old.
-                if stale_diff || matches!(attempt.action, Action::Lifecycle { .. }) {
+                // A refused change usually means the shown state is old.
+                if stale_diff
+                    || matches!(
+                        attempt.action,
+                        Action::Lifecycle { .. } | Action::Metadata(_)
+                    )
+                {
                     state.revalidate_review_revision();
                 }
             }
@@ -318,6 +323,7 @@ pub(super) fn finish_write(
     if changed {
         refresh_dashboard(composition, cx);
     }
+    begin(composition, id, cx, |state| state.continue_picker(&attempt));
 }
 
 /// The dashboard shows the title, the draft state and the review requests too.

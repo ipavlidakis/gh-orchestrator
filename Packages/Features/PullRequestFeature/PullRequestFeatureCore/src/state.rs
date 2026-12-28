@@ -1,11 +1,13 @@
 mod changes;
+mod fields;
 mod links;
-mod metadata;
 mod patch;
+mod picker;
 mod reads;
 mod review;
 mod viewed;
 
+pub use picker::status_color;
 pub use viewed::{ViewedAttempt, ViewedError, ViewedRequest};
 
 use super::wire::*;
@@ -30,8 +32,11 @@ pub enum Resource {
     Activity,
     Threads,
     Replies(String),
-    /// The people whose name matches the search text.
-    Reviewers(String),
+    /// The review requests with team details.
+    ReviewRequests,
+    ProjectItems,
+    /// The picker choices that match the search text.
+    Choices(super::picker::Source, String),
     FileThreads,
     FileReplies(String),
     Checks,
@@ -64,10 +69,8 @@ impl Read {
                 fields["threadID"] = json!(id);
                 ("replies", fields)
             }
-            Resource::Reviewers(query) => {
-                let mut fields = cursor;
-                fields["query"] = json!(query);
-                ("reviewers", fields)
+            Resource::ReviewRequests | Resource::ProjectItems | Resource::Choices(..) => {
+                self.metadata_operation()
             }
             Resource::Checks => ("checks", cursor),
             Resource::Files => ("files", cursor),
@@ -223,6 +226,9 @@ pub struct State {
     pub activity: List<Activity>,
     pub activity_filter: Option<super::activity_filter::ActivityFilter>,
     pub picker: Option<super::picker::Picker>,
+    /// Absent without the scope that reads teams.
+    pub review_requests: Option<metadata::ReviewRequests>,
+    pub project_items: Option<Page<metadata::ProjectItem>>,
     pub threads: List<Thread>,
     pub replies: BTreeMap<String, List<Comment>>,
     pub file_threads: List<Thread>,
@@ -277,6 +283,8 @@ impl State {
             activity: List::default(),
             activity_filter: None,
             picker: None,
+            review_requests: None,
+            project_items: None,
             threads: List::default(),
             replies: BTreeMap::new(),
             file_threads: List::default(),
@@ -358,6 +366,7 @@ impl State {
                 if !self.threads.paging.loaded {
                     self.queue(Resource::Threads, None);
                 }
+                self.load_metadata();
             }
             Section::Checks => {}
             Section::Files => {
@@ -396,6 +405,8 @@ impl State {
                 self.threads.begin_refresh();
                 self.restart(Resource::Activity);
                 self.restart(Resource::Threads);
+                self.restart(Resource::ReviewRequests);
+                self.restart(Resource::ProjectItems);
                 let ids: Vec<_> = self
                     .replies
                     .iter()

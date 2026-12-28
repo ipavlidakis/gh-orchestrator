@@ -17,6 +17,7 @@ pub struct Reviewer {
     pub is_team: bool,
     pub avatar: Option<String>,
     pub status: ReviewStatus,
+    pub is_code_owner: bool,
     /// The timeline row of the review.
     pub review: Option<String>,
 }
@@ -24,8 +25,8 @@ pub struct Reviewer {
 impl State {
     pub fn reviewers(&self) -> Vec<Reviewer> {
         let summary = self.summary.as_ref();
-        let requests = summary
-            .and_then(|summary| summary.review_requests.as_ref())
+        let requests = self
+            .current_requests()
             .into_iter()
             .flat_map(|page| &page.nodes);
         let requested: Vec<_> = requests
@@ -41,6 +42,7 @@ impl State {
                     is_team,
                     avatar: reviewer.avatar_url.clone(),
                     status: ReviewStatus::Pending,
+                    is_code_owner: request.as_code_owner == Some(true),
                     review: None,
                 })
             })
@@ -76,6 +78,7 @@ impl State {
                     .as_ref()
                     .and_then(|actor| actor.avatar_url.clone()),
                 status,
+                is_code_owner: false,
                 review: Some(row.id.clone()),
             };
             match reviewers.iter_mut().find(|current| is(&current.name)) {

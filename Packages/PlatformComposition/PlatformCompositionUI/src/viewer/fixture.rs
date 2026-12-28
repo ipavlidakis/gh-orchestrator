@@ -299,6 +299,7 @@ pub(super) fn submit(id: u64, read: Read, cx: &mut App) {
     );
     let mut response = response(&read);
     super::review_data::apply(&read, &mut response);
+    let refused = super::metadata_fixture::apply(&read, &mut response).err();
     let fail = read.resource == Resource::Checks && FAIL_CHECKS.replace(false);
     if read.resource == Resource::Checks && read.after.is_none() {
         match std::env::var("GHO_FRONTEND_VIEWER_CHECKS_FIXTURE").as_deref() {
@@ -376,7 +377,9 @@ pub(super) fn submit(id: u64, read: Read, cx: &mut App) {
                 75
             }))
             .await;
-        let result = if fail {
+        let result = if let Some(refused) = refused {
+            Err(refused)
+        } else if fail {
             record("fixture", "checks refresh failed");
             Err(BackendFailure::Request {
                 status: Some(503),

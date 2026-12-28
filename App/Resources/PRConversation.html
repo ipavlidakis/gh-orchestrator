@@ -529,8 +529,8 @@ button:disabled { cursor: default; opacity: .55; }
             if (event.key === "Enter") submit(); else if (!locked) closeTitle();
         });
         form.append(input, save, cancel);
-        if (row.titlePhase === "uncertain") {
-            const note = element("p", "enrichment-note", "GitHub did not confirm this title.");
+        if (row.titlePhase === "uncertain" || titleEdit.changed) {
+            const note = element("p", "enrichment-note", row.titlePhase === "uncertain" ? "GitHub did not confirm this title." : "The title changed on GitHub to “" + row.title + "”.");
             note.setAttribute("role", "status"); form.append(note);
         }
         return form;
@@ -716,7 +716,11 @@ button:disabled { cursor: default; opacity: .55; }
             if (titleEdit && summary && !summary.titlePhase) {
                 const saved = titleEdit.draft.trim() === summary.title && summary.title !== titleEdit.previous;
                 if (saved || !summary.canEditTitle) titleEdit = null;
-                else titleEdit.sent = false;
+                else {
+                    // Saving again replaces the title that GitHub has now.
+                    if (summary.title !== titleEdit.previous) titleEdit.changed = true;
+                    titleEdit.previous = summary.title; titleEdit.sent = false;
+                }
                 changed.add("summary");
             }
             // A refused change sends the same row again. Rebuild it so its checkbox shows GitHub's state.

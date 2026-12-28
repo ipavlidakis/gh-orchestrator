@@ -6,7 +6,7 @@ pub(crate) use inline::pending_item;
 use super::{
     review::{Field, Phase},
     state::State,
-    wire::{Actor, Summary},
+    wire::{Activity, Actor, Summary},
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -84,6 +84,7 @@ pub fn conversation(state: &State, dark: bool, relative_time: impl Fn(f64) -> St
             "ConvertToDraftEvent" => ("event", "converted to draft"),
             _ => ("event", "Updated this pull request"),
         };
+        let subtitle = ref_change(row).unwrap_or_else(|| subtitle.to_owned());
         let children = state
             .threads
             .rows
@@ -104,7 +105,7 @@ pub fn conversation(state: &State, dark: bool, relative_time: impl Fn(f64) -> St
                 id: &row.id,
                 kind,
                 title: login(row.author.as_ref()),
-                subtitle: subtitle.into(),
+                subtitle,
                 time: relative_time(row.created_at),
                 body: &row.body,
                 body_html: row.body_html.as_deref(),
@@ -193,6 +194,37 @@ pub fn conversation(state: &State, dark: bool, relative_time: impl Fn(f64) -> St
     })
 }
 
+/// The text of a base change or a force push. GitHub drops commits that no branch has.
+fn ref_change(row: &Activity) -> Option<String> {
+    if !row.is_ref_change() {
+        return None;
+    }
+    let is_push = row.kind.ends_with("ForcePushedEvent");
+    let text = match row.kind.as_str() {
+        "BaseRefChangedEvent" => "changed the base branch",
+        "AutomaticBaseChangeSucceededEvent" => "changed the base branch automatically",
+        "HeadRefForcePushedEvent" => "force-pushed the head branch",
+        _ => "force-pushed the base branch",
+    };
+    let name = |name: &String| -> String {
+        if is_push {
+            name.chars().take(7).collect()
+        } else {
+            name.clone()
+        }
+    };
+    let part = |word, value: &Option<String>| {
+        value
+            .as_ref()
+            .map_or_else(String::new, |value| format!(" {word} {}", name(value)))
+    };
+    Some(format!(
+        "{text}{}{}",
+        part("from", &row.before),
+        part("to", &row.after)
+    ))
+}
+
 /// The page header: number, state, commits, branches and the title editor.
 fn header(state: &State, summary: &Summary, relative_time: impl Fn(f64) -> String) -> Value {
     let merge = state
@@ -206,13 +238,13 @@ fn header(state: &State, summary: &Summary, relative_time: impl Fn(f64) -> Strin
             "base": summary.base_ref_name,
             "number": state.link.address.number,
             "state": if summary.is_draft && summary.state == "OPEN" { "DRAFT" } else { &summary.state },
-            "commits": summary.commits.as_ref().and_then(|commits| commits.total_count),
+            "commits": summary.timeline_commits.map(|total| total.filtered_count),
             "mergedBy": merge.and_then(|row| row.author.as_ref()),
             "mergedTime": merge.map(|row| relative_time(row.created_at)),
         },
         "canEditTitle": state.can_edit(Field::Title),
         "isWriting": state.writes.phase().is_some(),
-        "titlePhase": state.edit_phase(Field::Title).map(|phase| match phase {
+        "titlePhase": state.edit_phase(Field::Title, None).map(|phase| match phase {
             Phase::Uncertain => "uncertain",
             Phase::Sending | Phase::Checking => "sending",
         }),

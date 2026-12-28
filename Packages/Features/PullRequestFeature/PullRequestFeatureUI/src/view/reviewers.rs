@@ -1,5 +1,4 @@
 //! Reviewers in the conversation sidebar.
-use super::activity::section;
 use super::*;
 use crate::review::Field;
 use crate::reviewers::{ReviewStatus, Reviewer};
@@ -9,8 +8,7 @@ impl Viewer {
     pub(super) fn reviewers_section(&self, p: Palette) -> Div {
         let reviewers = self.state.reviewers();
         let summary = self.state.summary.as_ref();
-        let mut group = section("Reviewers", self.edit_control(Field::Reviewers, p), p)
-            .children(self.picker_popover(Field::Reviewers, p));
+        let mut group = self.field_section(Field::Reviewers, p);
         let decision = summary.and_then(|summary| summary.review_decision.as_deref());
         let decision = match decision {
             Some("APPROVED") => Some("Approved"),
@@ -28,8 +26,11 @@ impl Viewer {
                 .iter()
                 .map(|reviewer| self.reviewer_row(reviewer, p)),
         );
-        let requests = summary.and_then(|summary| summary.review_requests.as_ref());
-        if requests.is_some_and(|page| page.page_info.has_next_page) {
+        if self
+            .state
+            .current_requests()
+            .is_some_and(|page| page.page_info.has_next_page)
+        {
             let url = self.state.link.canonical_url(Section::Conversation);
             group = group.child(gh_design_system::control(
                 "viewer-more-reviewers",
@@ -51,6 +52,11 @@ impl Viewer {
         };
         let id = self.id;
         let key = gpui::SharedString::from(format!("viewer-reviewer:{}", reviewer.id));
+        let status = if reviewer.is_code_owner {
+            format!("{status} from a code owner")
+        } else {
+            status.to_owned()
+        };
         let name = format!("{}, {status}", reviewer.name);
         let row = match reviewer.review.clone() {
             Some(target) => row_control(
@@ -66,11 +72,8 @@ impl Viewer {
                 .h(px(28.))
                 .px_2(),
         };
-        let face = if reviewer.is_team {
-            gh_design_system::row()
-                .size(px(20.))
-                .justify_center()
-                .child(icon("person.2", p.secondary))
+        let face = if reviewer.is_team && reviewer.avatar.is_none() {
+            team_face(p)
         } else {
             self.avatar(&reviewer.name, reviewer.avatar.as_ref(), 20., p)
         };
@@ -83,7 +86,18 @@ impl Viewer {
                     .min_w_0()
                     .truncate(),
             )
+            .when(reviewer.is_code_owner, |row| {
+                row.child(label("Code owner", typography::CAPTION, p.secondary))
+            })
             .child(icon(symbol, tint));
         tooltip(row, status.into(), p)
     }
+}
+
+/// A team without an image.
+pub(super) fn team_face(p: Palette) -> Div {
+    gh_design_system::row()
+        .size(px(20.))
+        .justify_center()
+        .child(icon("person.2", p.secondary))
 }

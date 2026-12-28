@@ -76,7 +76,6 @@ pub struct Summary {
     pub viewer_can_close: Option<bool>,
     pub viewer_can_reopen: Option<bool>,
     pub participants: Option<Participants>,
-    pub commits: Option<CommitCount>,
     pub repository: Option<ReviewRepository>,
     pub viewer_can_assign: Option<bool>,
     pub viewer_can_label: Option<bool>,
@@ -104,12 +103,6 @@ pub struct ReviewRequest {
     pub id: String,
     pub requested_reviewer: Option<RequestedReviewer>,
     pub as_code_owner: Option<bool>,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CommitCount {
-    pub total_count: Option<usize>,
 }
 
 #[derive(Clone, Debug, Deserialize)]

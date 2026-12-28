@@ -9,13 +9,12 @@ impl Viewer {
         let current = self.state.activity_filter;
         let rows = ActivityFilter::ALL.into_iter().filter_map(|filter| {
             let count = self.state.activity_count(filter);
-            let partial = self.state.activity_is_partial(filter);
             // GitHub reports these events only for pull requests that have them.
             if filter == ActivityFilter::BranchChanges && count == 0 {
                 return None;
             }
             let selected = current == Some(filter);
-            let total = format!("{count}{}", if partial { "+" } else { "" });
+            let total = count.to_string();
             let row = |content: Div| {
                 content
                     .child(icon(

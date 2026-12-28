@@ -1,5 +1,6 @@
 //! Participants and pull request actions at the bottom of the conversation sidebar.
 use super::*;
+use crate::picker::Mark;
 use crate::review::{LifecycleChange, Phase, Target};
 use gh_design_system::{form_group, icon, label, row_control, spinner, typography};
 use gpui::{Image, ImageFormat, PromptButton, PromptLevel};
@@ -24,9 +25,19 @@ impl Viewer {
             .picker
             .iter()
             .flat_map(|picker| picker.rows())
-            .filter_map(|choice| choice.avatar.clone());
+            .filter_map(|choice| match &choice.mark {
+                Mark::Person(avatar) | Mark::Team(avatar) => avatar.clone(),
+                Mark::None | Mark::Color(_) => None,
+            });
+        let summary = self.state.summary.as_ref();
+        let assignees = summary
+            .and_then(|summary| summary.assignees.as_ref())
+            .into_iter()
+            .flat_map(|people| &people.nodes)
+            .filter_map(|person| person.avatar_url.clone());
         let addresses: Vec<_> = participants
             .chain(reviewers.filter_map(|reviewer| reviewer.avatar))
+            .chain(assignees)
             .chain(choices)
             .collect();
         for address in addresses {

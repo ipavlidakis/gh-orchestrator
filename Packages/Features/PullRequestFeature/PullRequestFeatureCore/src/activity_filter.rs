@@ -1,7 +1,6 @@
 //! The sidebar filter for the conversation timeline.
 use crate::state::State;
 use crate::wire::Activity;
-use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ActivityFilter {
@@ -17,7 +16,7 @@ impl ActivityFilter {
         match self {
             Self::Commits => "Commits",
             Self::BranchChanges => "Base changes and force pushes",
-            Self::Comments => "Comments",
+            Self::Comments => "Comments and reviews",
         }
     }
 
@@ -38,29 +37,20 @@ impl State {
         }
     }
 
-    /// The loaded events that `filter` keeps. Comments count each reply.
+    /// The timeline entries of one kind. GitHub's total does not count the replies inside a review.
     pub fn activity_count(&self, filter: ActivityFilter) -> usize {
-        let rows = self.activity.rows.iter();
-        if filter == ActivityFilter::Comments {
-            let replies: usize = self
-                .threads
-                .rows
-                .iter()
-                .filter_map(|thread| self.replies.get(&thread.id))
-                .map(|list| list.rows.len())
-                .sum();
-            replies + rows.filter(|row| has_comment(row)).count()
-        } else {
-            rows.filter(|row| kind(row) == Some(filter)).count()
-        }
-    }
-
-    /// Whether GitHub has more events than this window loaded.
-    pub fn activity_is_partial(&self, filter: ActivityFilter) -> bool {
-        self.activity.paging.next.is_some()
-            || (filter == ActivityFilter::Comments
-                && (self.threads.paging.next.is_some()
-                    || self.replies.values().any(|list| list.paging.next.is_some())))
+        let total = self.summary.as_ref().and_then(|summary| match filter {
+            ActivityFilter::Commits => summary.timeline_commits,
+            ActivityFilter::BranchChanges => summary.timeline_ref_changes,
+            ActivityFilter::Comments => summary.timeline_comments,
+        });
+        total.map_or_else(
+            || {
+                let rows = self.activity.rows.iter();
+                rows.filter(|row| kind(row) == Some(filter)).count()
+            },
+            |total| total.filtered_count,
+        )
     }
 
     /// The timeline rows that the current filter leaves out.
@@ -69,20 +59,8 @@ impl State {
             return Vec::new();
         };
         let comments = filter == ActivityFilter::Comments;
-        let discussed: BTreeSet<_> = self
-            .threads
-            .rows
-            .iter()
-            .filter_map(|thread| thread.comments.nodes.first()?.pull_request_review.as_ref())
-            .map(|review| review.id.as_str())
-            .collect();
-        let events = self.activity.rows.iter().filter(|row| {
-            if comments {
-                !has_comment(row) && !discussed.contains(row.id.as_str())
-            } else {
-                kind(row) != Some(filter)
-            }
-        });
+        let events = self.activity.rows.iter();
+        let events = events.filter(|row| kind(row) != Some(filter));
         let replies = self
             .replies
             .values()
@@ -102,21 +80,11 @@ impl State {
     }
 }
 
-fn has_comment(row: &Activity) -> bool {
-    match row.kind.as_str() {
-        "IssueComment" => true,
-        "PullRequestReview" => !row.body.trim().is_empty(),
-        _ => false,
-    }
-}
-
 fn kind(row: &Activity) -> Option<ActivityFilter> {
     match row.kind.as_str() {
         "PullRequestCommit" => Some(ActivityFilter::Commits),
-        "HeadRefForcePushedEvent"
-        | "BaseRefForcePushedEvent"
-        | "BaseRefChangedEvent"
-        | "AutomaticBaseChangeSucceededEvent" => Some(ActivityFilter::BranchChanges),
+        "IssueComment" | "PullRequestReview" => Some(ActivityFilter::Comments),
+        _ if row.is_ref_change() => Some(ActivityFilter::BranchChanges),
         _ => None,
     }
 }

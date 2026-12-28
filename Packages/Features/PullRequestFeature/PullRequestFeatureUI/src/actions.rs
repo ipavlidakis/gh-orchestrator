@@ -7,7 +7,7 @@ use gh_design_system::{
     Palette, column, control, icon, inset_row_control, label, row as controls, typography,
 };
 use gh_models::{checks::CheckEntry, dashboard::BackendFailure};
-use gpui::{App, Div, FontWeight, Role, prelude::*};
+use gpui::{App, Div, FontWeight, Role, prelude::*, px};
 use pull_request_feature_core::actions::{Request, check_status, complete_details, toggle_details};
 use serde_json::Value;
 use uuid::Uuid;
@@ -72,19 +72,20 @@ pub fn row(
             .px_3()
             .child(heading.child(icon("arrow.up.right", p.secondary))),
         ),
-        None => heading.px_3(),
+        // Matches the height and the clear border of a linked row.
+        None => heading.min_h(px(28.)).px(px(13.)),
     };
     let mut body = column()
         .bg(p.card)
         .py_1()
-        .gap_1()
+        .gap_0()
         .child(heading)
         .children(entry.context.map(|text| {
             label(text, typography::COMPACT_METADATA, p.secondary)
                 .mx_3()
                 .px_2()
                 .py_1()
-                .rounded(gpui::px(gh_design_system::radius::CONTROL))
+                .rounded(px(gh_design_system::radius::CONTROL))
                 .bg(p.foreground.opacity(0.06))
         }));
     if let Some(request) = request {
@@ -96,11 +97,16 @@ pub fn row(
         };
         let verb = if expanded { "Hide" } else { "Show" };
         body = body.child(
-            controls().px_3().child(
+            // The text starts below the check name, after the status symbol.
+            controls().pl(px(26.)).child(
                 control(("viewer-check-details", index), title, p, move |cx| {
                     toggle(window, request.clone(), cx)
                 })
-                .aria_label(format!("{verb} Actions details for {}", check.name)),
+                .aria_label(format!("{verb} Actions details for {}", check.name))
+                .aria_expanded(expanded)
+                .min_h(px(22.))
+                .border_color(p.border.opacity(0.))
+                .text_color(p.secondary),
             ),
         );
     }

@@ -31,12 +31,10 @@ impl Viewer {
                     typography::METADATA,
                     p.danger,
                 ));
-            content = content.child(self.reviewers_section(p)).child(form_group(
-                "Changes",
-                [changes],
-                None,
-                p,
-            ));
+            content = content
+                .child(self.reviewers_section(p))
+                .children(self.metadata_sections(p))
+                .child(form_group("Changes", [changes], None, p));
         }
         SidebarSurface::surface(p, 320.)
             .id("viewer-inspector")
@@ -70,7 +68,7 @@ impl Viewer {
             .map(|(index, check)| {
                 crate::actions::row(&self.state, check, index, id, p, commands(cx).failure)
             });
-        let mut controls = gh_design_system::row().flex_wrap().gap_1().p_2();
+        let mut controls = gh_design_system::row().flex_wrap().gap_1().px_3().pt_1();
         if checks.rows.len() > 4 {
             let title = if self.inspector_all_checks {
                 "Show less"
@@ -121,15 +119,15 @@ impl Viewer {
                 })
             },
         ));
-        form_group(
-            "Checks",
-            self.checks_status(p)
-                .into_iter()
-                .chain(rows)
-                .chain([controls]),
-            None,
-            p,
-        )
+        let statuses = self.checks_status(p).into_iter().map(|row| row.px_3());
+        // One child keeps the card free of separators between its rows.
+        let card = gh_design_system::column()
+            .gap_0()
+            .py_2()
+            .children(statuses)
+            .children(rows)
+            .child(controls);
+        form_group("Checks", [card], None, p)
     }
 
     fn merge_inspector(&self, p: Palette) -> Option<Div> {

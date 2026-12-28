@@ -1,6 +1,6 @@
 //! The searchable picker behind every sidebar gear.
 use super::*;
-use crate::picker::Choice;
+use crate::picker::{Choice, Mark};
 use crate::review::{Field, Phase};
 use gh_design_system::{
     ButtonStyle, IconButtonKind, TextFieldHandle, TextFieldKind, TextFieldModel, button, icon,
@@ -38,18 +38,24 @@ pub(super) struct PickerView {
 
 impl Viewer {
     /// The gear, or nothing for viewers who cannot change the field.
-    pub(super) fn edit_control(&self, field: Field, p: Palette) -> Option<AnyElement> {
+    pub(super) fn edit_control(
+        &self,
+        field: Field,
+        item: Option<&str>,
+        p: Palette,
+    ) -> Option<AnyElement> {
         if !self.state.can_edit(field) {
             return None;
         }
         let id = self.id;
         let idle = self.state.writes.phase().is_none();
-        let sending = self
-            .state
-            .edit_phase(field)
-            .is_some_and(|phase| phase != Phase::Uncertain);
+        let target = item.map(str::to_owned);
         let gear = icon_button_with_kind(
-            ("viewer-edit", field as usize),
+            gpui::SharedString::from(format!(
+                "viewer-edit:{}:{}",
+                field.title(),
+                item.unwrap_or_default()
+            )),
             format!("Edit {}", field.title().to_lowercase()),
             "gearshape",
             IconButtonKind::Menu,
@@ -58,36 +64,58 @@ impl Viewer {
             move |window, cx| {
                 if idle {
                     let opener = window.focused(cx);
-                    cx.defer(move |cx| open(id, field, opener, cx));
+                    let item = target.clone();
+                    cx.defer(move |cx| open(id, field, item, opener, cx));
                 }
             },
         );
-        let mut control = gh_design_system::row().gap_1();
-        if sending {
-            control = control.child(spinner(
-                ("viewer-edit-progress", field as usize),
-                format!("Saving {}", field.title().to_lowercase()),
-                p,
-            ));
-        }
         Some(
-            control
+            gh_design_system::row()
+                .gap_1()
+                .children(self.edit_progress(field, item, p))
                 .child(div().when(!idle, |gear| gear.opacity(0.45)).child(gear))
                 .into_any_element(),
         )
     }
 
-    pub(super) fn picker_popover(&self, field: Field, p: Palette) -> Option<AnyElement> {
-        let picker = self
-            .state
-            .picker
-            .as_ref()
-            .filter(|picker| picker.open && picker.field == field)?;
+    /// A spinner while GitHub has the change to this field or project item.
+    pub(super) fn edit_progress(
+        &self,
+        field: Field,
+        item: Option<&str>,
+        p: Palette,
+    ) -> Option<AnyElement> {
+        let phase = self.state.edit_phase(field, item)?;
+        (phase != Phase::Uncertain).then(|| {
+            spinner(
+                "viewer-edit-progress",
+                format!("Saving {}", field.title().to_lowercase()),
+                p,
+            )
+            .into_any_element()
+        })
+    }
+
+    pub(super) fn picker_popover(
+        &self,
+        field: Field,
+        item: Option<&str>,
+        p: Palette,
+    ) -> Option<AnyElement> {
+        let picker = self.state.picker.as_ref().filter(|picker| {
+            picker.open && picker.field == field && picker.item.as_deref() == item
+        })?;
         let search = self.picker.field.as_ref()?;
         let id = self.id;
-        let resource = Resource::Reviewers(picker.query().to_owned());
-        let loading = self.state.loading(&resource);
-        let error = self.state.errors.get(&resource);
+        let reads = self.state.choice_reads();
+        let loading = reads.iter().any(|read| self.state.loading(read));
+        let error = reads.iter().find_map(|read| self.state.errors.get(read));
+        // Without this scope the picker offers people only.
+        let teams = self
+            .state
+            .errors
+            .get(&Resource::ReviewRequests)
+            .filter(|_| field == Field::Reviewers);
         let rows = picker.rows();
         let status = if let Some(error) = error {
             Some((error.clone(), p.danger))
@@ -95,9 +123,12 @@ impl Viewer {
             Some(("Searching…".into(), p.secondary))
         } else if rows.is_empty() {
             Some(("No matches".into(), p.secondary))
+        } else if picker.is_full() {
+            Some(("GitHub allows ten assignees.".into(), p.secondary))
         } else {
-            None
+            teams.map(|error| (error.clone(), p.secondary))
         };
+        let single = picker.is_single();
         let list = gh_design_system::column()
             .id("viewer-picker-results")
             .role(Role::Group)
@@ -112,6 +143,7 @@ impl Viewer {
                     choice,
                     picker.is_selected(&choice.id),
                     index == picker.highlighted(),
+                    single,
                     p,
                 )
             }));
@@ -201,6 +233,7 @@ impl Viewer {
         choice: &Choice,
         selected: bool,
         highlighted: bool,
+        single: bool,
         p: Palette,
     ) -> Stateful<Div> {
         let id = self.id;
@@ -214,7 +247,7 @@ impl Viewer {
                 choice.id
             )))
             .aria_label(if choice.locked {
-                format!("{name}. Already requested")
+                format!("{name}. You cannot change this here")
             } else {
                 name
             })
@@ -240,25 +273,43 @@ impl Viewer {
                     .flex_none()
                     .when(selected, |mark| mark.child(icon("checkmark", p.accent))),
             )
-            .child(self.avatar(&choice.title, choice.avatar.as_ref(), 20., p))
-            .child(label(choice.title.clone(), typography::BODY, p.foreground).flex_none())
+            .children(match &choice.mark {
+                Mark::None => None,
+                Mark::Color(color) => Some(super::metadata::dot(*color)),
+                Mark::Team(None) => Some(super::reviewers::team_face(p)),
+                Mark::Person(avatar) | Mark::Team(avatar) => {
+                    Some(self.avatar(&choice.title, avatar.as_ref(), 20., p))
+                }
+            })
+            .child(
+                label(choice.title.clone(), typography::BODY, p.foreground)
+                    .max_w(px(200.))
+                    .flex_none()
+                    .truncate(),
+            )
             .children(choice.detail.as_ref().map(|detail| {
                 label(detail.clone(), typography::METADATA, p.secondary)
                     .flex_1()
                     .min_w_0()
                     .truncate()
             }));
-        toggled(row, selected, Role::CheckBox)
+        let role = if single {
+            Role::RadioButton
+        } else {
+            Role::CheckBox
+        };
+        toggled(row, selected, role)
     }
 
     fn show_picker(
         &mut self,
         field: Field,
+        item: Option<&str>,
         opener: Option<FocusHandle>,
         window: &mut Window,
         cx: &mut App,
     ) {
-        if !self.state.open_picker(field) {
+        if !self.state.open_picker(field, item) {
             return;
         }
         let Some(picker) = &self.state.picker else {
@@ -267,7 +318,15 @@ impl Viewer {
         let model = TextFieldModel {
             kind: TextFieldKind::Search,
             label: format!("Search {}", field.title().to_lowercase()),
-            placeholder: "Search people".into(),
+            placeholder: match field {
+                Field::Reviewers if self.state.reads_teams() => "Search people and teams",
+                Field::Reviewers | Field::Assignees => "Search people",
+                Field::Labels => "Search labels",
+                Field::Projects => "Search projects",
+                Field::Milestone => "Search milestones",
+                Field::Title | Field::Status => "Search",
+            }
+            .into(),
             value: picker.query().to_owned(),
         };
         let id = self.id;
@@ -314,9 +373,9 @@ impl Viewer {
     }
 }
 
-fn open(id: u64, field: Field, opener: Option<FocusHandle>, cx: &mut App) {
+fn open(id: u64, field: Field, item: Option<String>, opener: Option<FocusHandle>, cx: &mut App) {
     with_window(id, cx, |view, window, cx| {
-        view.show_picker(field, opener, window, cx);
+        view.show_picker(field, item.as_deref(), opener, window, cx);
     });
 }
 

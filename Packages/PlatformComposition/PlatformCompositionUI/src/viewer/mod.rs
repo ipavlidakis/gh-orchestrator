@@ -1,5 +1,7 @@
 #[cfg(feature = "render-fixture")]
 pub(super) mod fixture;
+#[cfg(feature = "render-fixture")]
+mod metadata_fixture;
 mod native;
 mod review_check;
 #[cfg(feature = "render-fixture")]

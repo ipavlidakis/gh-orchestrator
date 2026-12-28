@@ -149,7 +149,7 @@ pub fn segmented_control(
     if enabled {
         let press = change.clone();
         let arrow = change.clone();
-        group = focus_ring(group.focusable().tab_stop(true), fill, p.accent)
+        group = focus_ring(group.focusable().tab_stop(true), p.accent)
             .aria_keyshortcuts("Left Right Space Enter")
             .on_action(move |_: &Press, _, cx| {
                 cx.stop_propagation();

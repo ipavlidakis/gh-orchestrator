@@ -7,26 +7,18 @@ use std::cell::RefCell;
 
 const VARIABLE: &str = "GHO_FRONTEND_VIEWER_REVIEW_FIXTURE";
 const VIEWER: &str = "fixture-maintainer";
-const SUMMARY: &str = "PR_viewer_fixture";
+pub(super) const SUMMARY: &str = "PR_viewer_fixture";
 
 thread_local! {
     static STATUS: RefCell<Value> = const { RefCell::new(Value::Null) };
     static TEXTS: RefCell<Vec<Value>> = const { RefCell::new(Vec::new()) };
-    static REQUESTS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Later reads report the lifecycle state or text that a confirmed write left behind.
 pub(super) fn keep(receipt: &Value) {
+    super::metadata_fixture::keep(receipt);
     if receipt["isDraft"].is_boolean() {
         STATUS.set(receipt.clone());
-    } else if let Some(requests) = receipt["reviewRequests"]["nodes"].as_array() {
-        REQUESTS.set(
-            requests
-                .iter()
-                .filter_map(|request| request["requestedReviewer"]["login"].as_str())
-                .map(str::to_owned)
-                .collect(),
-        );
     } else if receipt["bodyHTML"].is_string() {
         TEXTS.with_borrow_mut(|texts| texts.push(receipt.clone()));
     }
@@ -49,31 +41,8 @@ pub(super) fn edited(fields: &Value) -> Value {
         "url":"https://github.com/octo-labs/workbench/pull/42"})
 }
 
-/// The receipt for a title change or for new review requests.
-pub(super) fn metadata(tag: &str, fields: &Value) -> Value {
-    if tag == "updateText" {
-        let body = fields["body"].as_str().unwrap_or_default();
-        return json!({"id":SUMMARY, "title":fields["title"], "body":body, "bodyHTML":html(body)});
-    }
-    let mut logins = REQUESTS.with_borrow(Clone::clone);
-    let added = fields["userIDs"].as_array().into_iter().flatten();
-    logins.extend(added.filter_map(|id| Some(id.as_str()?.strip_prefix("U_")?.to_owned())));
-    json!({"id":SUMMARY, "reviewRequests":requests(&logins)})
-}
-
-fn requests(logins: &[String]) -> Value {
-    let mut nodes = vec![json!({"id":"request-team", "requestedReviewer":{"__typename":"Team"}})];
-    nodes.extend(logins.iter().map(|login| {
-        let mut reviewer = actor(login);
-        reviewer["__typename"] = "User".into();
-        reviewer["id"] = format!("U_{login}").into();
-        json!({"id":format!("request-{login}"), "requestedReviewer":reviewer})
-    }));
-    page(nodes, None)
-}
-
 /// Renders the paragraphs and task lists that this fixture uses.
-fn html(body: &str) -> String {
+pub(super) fn html(body: &str) -> String {
     let mut out = String::new();
     for block in body.split("\n\n") {
         if block.starts_with("- [") {
@@ -107,13 +76,19 @@ fn text(row: &mut Value) {
     });
 }
 
-/// `GHO_FRONTEND_VIEWER_REVIEW_FIXTURE` names a comma-separated set of
-/// `own`, `draft`, `merged` and `read-only`. Any value selects the long review data.
+/// Whether the environment names `part`, or anything at all when it is empty.
+pub(super) fn variant(part: &str) -> bool {
+    std::env::var(VARIABLE)
+        .is_ok_and(|variant| part.is_empty() || variant.split(',').any(|name| name == part))
+}
+
+/// `GHO_FRONTEND_VIEWER_REVIEW_FIXTURE` names a comma-separated set of `own`, `draft`, `merged`,
+/// `read-only`, `no-projects` and `no-teams`. Any value selects the long review data.
 pub(super) fn apply(read: &Read, response: &mut Value) {
-    let Ok(variant) = std::env::var(VARIABLE) else {
+    if !variant("") {
         return;
-    };
-    let has = |name| variant.split(',').any(|part| part == name);
+    }
+    let has = variant;
     match read.resource {
         Resource::Summary => {
             let author = if has("own") {
@@ -127,13 +102,6 @@ pub(super) fn apply(read: &Read, response: &mut Value) {
             response["repository"] =
                 json!({"viewerPermission":if has("read-only") { "READ" } else { "WRITE" }});
             response["isDraft"] = has("draft").into();
-            response["commits"] = json!({"totalCount":3});
-            REQUESTS.with_borrow_mut(|logins| {
-                if logins.is_empty() {
-                    logins.push("fixture-designer".into());
-                }
-                response["reviewRequests"] = requests(logins);
-            });
             if has("merged") {
                 response["state"] = "MERGED".into();
             }
@@ -194,7 +162,8 @@ pub(super) fn apply(read: &Read, response: &mut Value) {
             bot["author"]["url"] = "https://github.com/apps/workbench-checks".into();
             bot["reactionGroups"] = json!([{"content":"THUMBS_UP","viewerHasReacted":false,"reactors":{"totalCount":2}}]);
             if let Some(nodes) = response["nodes"].as_array_mut() {
-                nodes.insert(1, own);
+                nodes.splice(0..0, super::metadata_fixture::ref_changes());
+                nodes.insert(3, own);
                 nodes.insert(0, bot);
                 nodes.insert(
                     0,
@@ -312,7 +281,7 @@ fn commit(oid: &str, message: &str, time: f64) -> Value {
         "url":format!("https://github.com/octo-labs/workbench/commit/{oid}")})
 }
 
-fn actor(login: &str) -> Value {
+pub(super) fn actor(login: &str) -> Value {
     json!({"login":login, "url":format!("https://github.com/{login}"),
         "avatarUrl":format!("https://avatars.githubusercontent.com/{login}?s=56")})
 }

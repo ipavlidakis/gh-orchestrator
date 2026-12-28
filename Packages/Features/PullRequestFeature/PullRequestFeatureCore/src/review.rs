@@ -304,7 +304,7 @@ impl Attempt {
                 None => ("summary", json!({}), "summary"),
                 Some(comment) => ("comment", json!({"_0":comment}), "comment"),
             },
-            Action::Metadata(_) => ("summary", json!({}), "summary"),
+            Action::Metadata(edit) => edit.confirmation(),
             Action::Resolve { .. } | Action::Delete(_) => return None,
         })
     }
@@ -397,7 +397,11 @@ pub enum Confirmed {
 impl Confirmed {
     /// Whether the dashboard shows the value that this write changed.
     pub fn changes_dashboard(&self) -> bool {
-        matches!(self, Self::Lifecycle(_) | Self::Metadata(_))
+        match self {
+            Self::Lifecycle(_) => true,
+            Self::Metadata(receipt) => !matches!(receipt, MetadataReceipt::Project(_)),
+            _ => false,
+        }
     }
 }
 
@@ -408,7 +412,7 @@ mod tasks;
 mod writes;
 pub use context::DiffRow;
 pub use lifecycle::LifecycleChange;
-pub use metadata::{Field, MetadataChange, MetadataEdit, MetadataReceipt};
+pub use metadata::{Edit, Field, MetadataEdit, MetadataReceipt};
 pub use tasks::{Task, TaskEdit, tasks};
 pub use writes::{Phase, Writes};
 

@@ -31,6 +31,17 @@ impl Writes {
         self.pending.as_ref().map(|(attempt, _)| attempt.target())
     }
 
+    /// The metadata edit that GitHub has not settled.
+    pub fn pending_metadata(&self) -> Option<(&MetadataEdit, Phase)> {
+        match &self.pending {
+            Some((attempt, phase)) => match &attempt.action {
+                Action::Metadata(edit) => Some((edit, *phase)),
+                _ => None,
+            },
+            None => None,
+        }
+    }
+
     pub fn matches(&self, id: Uuid, phase: Phase) -> bool {
         self.pending
             .as_ref()
@@ -239,11 +250,11 @@ impl Writes {
         };
         let target = attempt.target();
         let (action, closes) = match &attempt.action {
-            Action::Delete(_) => ("Couldn’t delete the comment. ", true),
-            Action::Lifecycle { change, .. } => (change.failure(), true),
-            Action::Task(_) => ("Couldn’t update the task. ", true),
+            Action::Delete(_) => ("Couldn’t delete the comment. ".into(), true),
+            Action::Lifecycle { change, .. } => (change.failure().to_owned(), true),
+            Action::Task(_) => ("Couldn’t update the task. ".into(), true),
             Action::Metadata(edit) => (edit.field().failure(), true),
-            _ => ("", false),
+            _ => (String::new(), false),
         };
         if closes && self.composer.as_ref() == Some(&target) {
             self.composer = None;

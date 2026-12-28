@@ -35,6 +35,8 @@
 - 2026-12-28: The owner asked to drop or port the tests that drive the retired SwiftUI layout. They are dropped. The render fixture, Rust tests and signed loopback journeys cover the shipping interface. Tests of the shared Swift models, transport and XPC code stay.
 - 2026-12-28: The owner asked for GitHub's pull request header and sidebar with working edits. A gear or edit control appears only for a viewer with the rights to change that item. Other viewers see the value. A spinner leads the item while a change is sent. An uncertain change is never sent twice. Every sidebar gear opens the same picker.
 - 2026-12-28: The Reviewers section replaces the Reviews card. The Changes, Threads, Checks and Merge status cards stay until a view on `main` shows the same content. The reviewer write can only add people, so the picker locks the people who are already requested.
+- 2026-12-28: The metadata backend can remove requests and includes teams, so requested reviewers are no longer locked. Without the `read:org` scope, the picker only adds people.
+- 2026-12-28: The owner asked for fewer lines in the Checks card. Sidebar cards have no lines between their rows. `DESIGN.md` records the rule.
 
 ## Starting point before the redesign
 
@@ -390,6 +392,14 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - verification: Formatting, the architecture check (29 crates, zero violations), strict all-feature Clippy and the default workspace suite (120 passed, one ignored) passed. The render fixture and the Developer ID-signed loopback built, and the `restore` and `large-reads` journeys passed. Synthetic light and dark captures at 1180x820 and 860x600 cover the editable, read-only, merged, picker, saving, uncertain, title editing and filtered states.
 - follow-up: Live VoiceOver and input methods in the picker search field are not verified. A click inside the web page does not close the picker.
 - notes: Phase 2 needs the metadata backend. It adds Assignees, Labels, Projects, Milestone and Development to the shared picker. It also adds reviewer removal, team names, code owners, and the base change and force push events. The filter row for those events appears when the backend sends them.
+
+### Editable sidebar metadata
+
+- owner: feature/pr-header-sidebar
+- status: in_progress
+- scope: Phase 2 of the GitHub header and sidebar. Reviewers and teams, Assignees, Labels, Projects with Status, Milestone and Development use the metadata backend. The activity filter counts base changes and force pushes.
+- verification: Formatting, the architecture check (29 crates, zero violations), strict all-feature Clippy and the default workspace suite (130 passed, one ignored) passed. The render fixture and the Developer ID-signed loopback built. No window was opened, so the sidebar states and the Checks card are not checked by eye.
+- follow-up: Captures of the new sidebar states, and the `restore` and `large-reads` journeys on this build, wait for a launch mode that does not take focus. Live VoiceOver is not verified.
 
 ### GitHub parity for dashboard rows and Conversation
 
