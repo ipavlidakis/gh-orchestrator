@@ -1,12 +1,11 @@
 //! The comment cards of the diff. AppKit draws a card, and GPUI places it between two lines.
-use super::{Body, File, HEADER, INSET, MESSAGE, NativeDiff, paint::gutter_width};
+use super::{Body, File, HEADER, INSET, MESSAGE, NativeDiff};
 use crate::commands::commands;
 use gpui::{
     Bounds, Context, NativeView, Pixels, RenderImage, SharedString, Task, Window, div, fill, img,
     point, prelude::*, px, size,
 };
-use pull_request_feature_core::document;
-use pull_request_feature_core::state::State;
+use pull_request_feature_core::{document, native_diff::LINE_HEIGHT, review::Side, state::State};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -31,11 +30,13 @@ pub(super) struct Slot {
     shift: f32,
     height: f32,
     file_level: bool,
+    /// The column of the line, if the old file is beside the new one.
+    column: usize,
 }
 
 struct Anchor {
     id: SharedString,
-    left: bool,
+    side: Side,
     line: u32,
     line_only: bool,
 }
@@ -67,7 +68,7 @@ impl File {
     /// The height of the lines or of the message, without cards.
     fn lines(&self) -> f32 {
         match &self.body {
-            Body::Diff(diff) => diff.height,
+            Body::Diff(_, layout) => layout.height,
             Body::Message(_) => MESSAGE as f32,
         }
     }
@@ -130,9 +131,9 @@ impl Cards {
         let mut slots: Vec<_> = anchors
             .filter_map(|anchor| {
                 let below = match body {
-                    Body::Diff(diff) if anchor.line > 0 => {
-                        diff.below_line(anchor.left, anchor.line)
-                    }
+                    Body::Diff(diff, layout) if anchor.line > 0 => layout
+                        .line_of(diff, anchor.side, anchor.line)
+                        .map(|line| layout.top(line) + LINE_HEIGHT),
                     _ => None,
                 };
                 (below.is_some() || !anchor.line_only).then(|| Slot {
@@ -141,6 +142,12 @@ impl Cards {
                     shift: 0.,
                     height: *self.heights.get(&anchor.id).unwrap_or(&EXPECTED),
                     file_level: below.is_none(),
+                    column: match body {
+                        Body::Diff(_, layout) if layout.is_split() => {
+                            usize::from(anchor.side == Side::Right)
+                        }
+                        _ => 0,
+                    },
                 })
             })
             .collect();
@@ -186,7 +193,10 @@ impl NativeDiff {
             let text = |key: &str| anchor[key].as_str().unwrap_or_default().to_owned();
             let row = Anchor {
                 id: text("id").into(),
-                left: anchor["side"] == "deletions",
+                side: match anchor["side"] == "deletions" {
+                    true => Side::Left,
+                    false => Side::Right,
+                },
                 line: anchor["line"].as_u64().unwrap_or_default() as u32,
                 line_only: anchor["lineOnly"] == true,
             };
@@ -214,7 +224,7 @@ impl NativeDiff {
         if self.cards.moving.is_some() {
             let host = commands(cx).native_host;
             for (index, _, slot) in self.visible_slots(0., height) {
-                let size = [self.card_columns(index).1, slot.height];
+                let size = [self.card_columns(index, slot.column).1, slot.height];
                 let picture = pictures.remove(&slot.id).or_else(|| {
                     (host.draw_card)(self.viewer, &slot.id, size, window.scale_factor())
                 });
@@ -276,16 +286,18 @@ impl NativeDiff {
     }
 
     /// The left edge and the width of a card, as in the web view.
-    pub(super) fn card_columns(&self, index: usize) -> (f32, f32) {
-        let gutter = match &self.files[index].body {
-            Body::Diff(diff) => gutter_width(diff),
-            Body::Message(_) => 0.,
+    pub(super) fn card_columns(&self, index: usize, column: usize) -> (f32, f32) {
+        let view = f32::from(self.bounds.size.width);
+        let (left, end) = match &self.files[index].body {
+            Body::Diff(diff, layout) => {
+                let columns = self.columns(diff, layout);
+                let x = columns.x(column);
+                (x + columns.gutter, x + columns.width)
+            }
+            Body::Message(_) => (f32::from(INSET), view - f32::from(INSET)),
         };
-        let (view, left) = (
-            f32::from(self.bounds.size.width),
-            (f32::from(INSET) + gutter).ceil(),
-        );
-        let content = view - left - f32::from(INSET);
+        let left = left.ceil();
+        let content = end - left;
         (left, content.min((view / 2.).max(480.)).floor())
     }
 
@@ -310,7 +322,8 @@ impl NativeDiff {
             if !ready && (visible || y > -height && y < 2. * height) {
                 ahead += usize::from(!visible);
                 if visible || ahead <= AHEAD {
-                    wanted.push((slot.id.clone(), slot.file_level, self.card_columns(index).1));
+                    let width = self.card_columns(index, slot.column).1;
+                    wanted.push((slot.id.clone(), slot.file_level, width));
                 }
             }
         }
@@ -366,7 +379,7 @@ impl NativeDiff {
         self.visible_slots(0., height)
             .filter_map(|(index, y, slot)| {
                 let view = self.cards.views.get(&slot.id)?.0.clone();
-                let (left, width) = self.card_columns(index);
+                let (left, width) = self.card_columns(index, slot.column);
                 let place = div()
                     .absolute()
                     .left(px(left))
@@ -389,13 +402,13 @@ impl NativeDiff {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pull_request_feature_core::native_diff::FileDiff;
+    use pull_request_feature_core::native_diff::{FileDiff, Layout};
 
     fn file(body: Body) -> File {
         let mut cards = Cards::default();
         let anchor = |id: &str, line, line_only| Anchor {
             id: SharedString::from(id.to_owned()),
-            left: false,
+            side: Side::Right,
             line,
             line_only,
         };
@@ -427,7 +440,8 @@ mod tests {
     #[test]
     fn cards_take_space_between_the_lines_and_keep_the_place_in_the_view() {
         let diff = FileDiff::parse("@@ -1,3 +1,3 @@\n a\n b\n c").unwrap();
-        let file = file(Body::Diff(Arc::new(diff)));
+        let layout = Layout::new(&diff, false);
+        let file = file(Body::Diff(Arc::new(diff), Arc::new(layout)));
         let ids: Vec<_> = file.slots.iter().map(|slot| slot.id.as_ref()).collect();
         assert_eq!(ids, ["outdated", "first", "second on 1", "last"]);
         assert!(file.slots[0].file_level && !file.slots[1].file_level);

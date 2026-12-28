@@ -1,30 +1,22 @@
-//! Draws the visible lines, and describes them to assistive technology.
-use super::{Body, HEADER, INSET, NativeDiff, Theme, line::Display, styles::part_start};
+//! Draws the visible lines.
+use super::{
+    Body, HEADER, INSET, NativeDiff, Theme,
+    columns::{ADVANCE, Columns},
+    line::Display,
+    styles::part_start,
+};
 use gpui::{
-    App, Bounds, ContentMask, Context, Element, ElementId, Entity, Font, GlobalElementId, Hsla,
-    InspectorElementId, LayoutId, Pixels, Point, Rgba, Role, ShapedLine, SharedString, Style,
-    TextAlign, TextRun, Window, accesskit, fill, font, point, px, relative, size,
+    App, Bounds, ContentMask, Context, Font, Hsla, Pixels, Point, Rgba, ShapedLine, SharedString,
+    TextAlign, TextRun, Window, fill, font, point, px, size,
 };
 use pull_request_feature_core::native_diff::{
-    FileDiff, GAP, LINE_HEIGHT, Row, RowKind, SEPARATOR_HEIGHT,
+    FileDiff, GAP, LINE_HEIGHT, Layout, Row, RowKind, SEPARATOR_HEIGHT,
 };
-use std::time::SystemTime;
+use std::{ops::Range, time::SystemTime};
 
 const FONT: &str = ".AppleSystemUIFontMonospaced";
 const FONT_SIZE: Pixels = px(13.);
-/// The advance of one SF Mono column at the font size.
-const COLUMN: f32 = 8.036_133;
 const LINE: Pixels = px(LINE_HEIGHT);
-
-pub(super) fn gutter_width(diff: &FileDiff) -> f32 {
-    let digits = diff.largest_number.max(1).ilog10() + 1;
-    (digits + 3) as f32 * COLUMN + 2.
-}
-
-/// The width that shows the widest line of a file, with the insets of the view.
-pub(super) fn code_width(diff: &FileDiff) -> f32 {
-    gutter_width(diff) + (diff.columns + 2) as f32 * COLUMN + 2. * f32::from(INSET)
-}
 
 fn shape(text: String, runs: &[(usize, Hsla)], face: &Font, window: &Window) -> ShapedLine {
     let runs: Vec<_> = runs
@@ -55,10 +47,13 @@ fn rectangle(x: f32, y: f32, width: f32, height: f32) -> Bounds<Pixels> {
 struct Area<'a> {
     path: &'a SharedString,
     diff: &'a FileDiff,
+    layout: &'a Layout,
     theme: &'a Theme,
-    /// The position of the file body and the width of its rows.
+    columns: Columns,
+    /// The selected lines, and the columns that show them.
+    selected: Option<(Range<usize>, [bool; 2])>,
+    /// The position of the file body.
     origin: Point<f32>,
-    width: f32,
     left: f32,
     /// The visible range of the body.
     top: f32,
@@ -67,18 +62,19 @@ struct Area<'a> {
 
 impl NativeDiff {
     /// Starts background work for the lines in and near the view.
-    fn request_styles(&mut self, height: f64, cx: &mut Context<Self>) {
+    pub(super) fn request_styles(&mut self, height: f64, cx: &mut Context<Self>) {
         let mut styles = std::mem::take(&mut self.styles);
         styles.begin_frame();
         for (index, _, lines) in self.visible_parts(-height, height * 2.) {
             let file = &self.files[index];
-            let Body::Diff(diff) = &file.body else {
+            let Body::Diff(diff, layout) = &file.body else {
                 continue;
             };
             let lang = self.parsed[&file.path].lang;
             let (top, bottom) = (lines.start, lines.end);
-            for hunk in diff.hunks_in(top, bottom) {
-                let rows = diff.rows_in(&diff.hunks[hunk], top, bottom);
+            for hunk in layout.bands_in(top, bottom) {
+                let lines = Layout::lines_in(&layout.bands[hunk], top, bottom);
+                let rows = lines.flat_map(|line| layout.cells(line)).flatten();
                 styles.request((&file.path, lang), diff, hunk, rows, cx);
             }
         }
@@ -86,7 +82,12 @@ impl NativeDiff {
         self.styles = styles;
     }
 
-    fn paint(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn paint(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let height = f64::from(bounds.size.height);
         self.bounds = bounds;
         self.scroll = self.scroll.min(self.height() - height).max(0.);
@@ -97,28 +98,32 @@ impl NativeDiff {
         for (index, body, lines_in) in self.visible_parts(0., height) {
             let file = &self.files[index];
             let origin = point(
-                f32::from(bounds.origin.x + INSET),
+                f32::from(bounds.origin.x),
                 (f64::from(bounds.origin.y) + body) as f32,
             );
-            let width = f32::from(bounds.size.width - INSET * 2.);
             match &file.body {
                 Body::Message(text) => {
                     let runs = [(text.len(), self.theme.number.into())];
                     let line = shape(text.to_string(), &runs, &font(".SystemUIFont"), window);
                     draw(
                         &line,
-                        point(px(origin.x + 8.), px(origin.y + 4.)),
+                        point(px(origin.x + 8.) + INSET, px(origin.y + 4.)),
                         window,
                         cx,
                     );
                 }
-                Body::Diff(diff) => {
+                Body::Diff(diff, layout) => {
+                    let selected = self.lines.selected.as_ref();
                     let area = Area {
                         path: &file.path,
                         diff,
+                        layout,
                         theme: &self.theme,
+                        columns: self.columns(diff, layout),
+                        selected: selected
+                            .filter(|selected| selected.path == file.path)
+                            .and_then(|selected| selected.drawn(diff, layout)),
                         origin,
-                        width,
                         left: self.parsed[&file.path].left,
                         top: lines_in.start.max((HEADER - body) as f32),
                         bottom: lines_in.end,
@@ -147,144 +152,133 @@ impl NativeDiff {
     /// Returns true if a visible line has syntax colours.
     fn paint_file(&self, area: &Area, window: &mut Window, cx: &mut App) -> bool {
         let face = font(FONT);
-        let (diff, theme) = (area.diff, area.theme);
-        let gutter = gutter_width(diff);
+        let (diff, layout, columns) = (area.diff, area.layout, area.columns);
         let mut colored = false;
-        let base = rectangle(
-            area.origin.x,
-            area.origin.y + area.top,
-            area.width,
-            (area.bottom - area.top).max(0.),
-        );
-        window.paint_quad(fill(base, theme.base));
-        for index in diff.hunks_in(area.top, area.bottom) {
-            let hunk = &diff.hunks[index];
-            if hunk.skipped > 0 && hunk.top > area.top {
-                let y = area.origin.y + hunk.top - GAP - SEPARATOR_HEIGHT;
-                let bar = rectangle(area.origin.x + 8., y, area.width - 16., SEPARATOR_HEIGHT);
-                window.paint_quad(fill(bar, theme.separator).corner_radii(px(6.)));
-                let lines = if hunk.skipped == 1 { "line" } else { "lines" };
-                let text = format!("{} unmodified {lines}", hunk.skipped);
-                let runs = [(text.len(), theme.number.into())];
-                let line = shape(text, &runs, &font(".SystemUIFont"), window);
-                draw(
-                    &line,
-                    point(px(area.origin.x + 16.), px(y + 6.)),
-                    window,
-                    cx,
-                );
-            }
-            let rows = diff.rows_in(hunk, area.top, area.bottom);
-            let y = |row: usize| {
-                area.origin.y + hunk.top + (row - hunk.rows.start) as f32 * LINE_HEIGHT
-            };
-            let mut start = rows.start;
-            for block in diff.rows[rows.clone()].chunk_by(|a, b| a.kind == b.kind) {
-                paint_block(area, block, y(start), gutter, window, cx);
-                start += block.len();
-            }
-            let code = rectangle(
-                area.origin.x + gutter,
-                area.origin.y,
-                area.width - gutter,
-                diff.height,
+        for column in 0..columns.count {
+            let base = rectangle(
+                area.origin.x + columns.x(column),
+                area.origin.y + area.top,
+                columns.width,
+                (area.bottom - area.top).max(0.),
             );
-            window.with_content_mask(Some(ContentMask { bounds: code }), |window| {
-                for row in rows {
-                    let start = part_start(hunk.rows.start, row);
-                    let style = self.styles.row(area.path, start, row);
-                    colored |= style.is_some_and(|style| !style.spans.is_empty());
-                    paint_code(area, row, y(row), code, style, &face, window, cx);
+            window.paint_quad(fill(base, area.theme.base));
+        }
+        for index in layout.bands_in(area.top, area.bottom) {
+            let (hunk, band) = (&diff.hunks[index], &layout.bands[index]);
+            if hunk.skipped > 0 && band.top > area.top {
+                paint_separator(area, hunk.skipped, band.top, window, cx);
+            }
+            let lines = Layout::lines_in(band, area.top, area.bottom);
+            let y = |line: usize| {
+                area.origin.y + band.top + (line - band.lines.start) as f32 * LINE_HEIGHT
+            };
+            for column in 0..columns.count {
+                let cells: Vec<_> = lines
+                    .clone()
+                    .map(|line| Cell {
+                        row: layout.cells(line)[column].map(|row| diff.rows[row]),
+                        number: layout.address(diff, line, column).map(|(_, number)| number),
+                        selected: area.selected.as_ref().is_some_and(|(lines, columns)| {
+                            columns[column] && lines.contains(&line)
+                        }),
+                    })
+                    .collect();
+                let x = area.origin.x + columns.x(column);
+                let mut start = lines.start;
+                let block = |cell: &Cell| (cell.row.map(|row| row.kind), cell.selected);
+                for cells in cells.chunk_by(|a, b| block(a) == block(b)) {
+                    paint_block(area, cells, point(x, y(start)), window, cx);
+                    start += cells.len();
                 }
-            });
+                let code = rectangle(
+                    x + columns.gutter,
+                    area.origin.y,
+                    columns.width - columns.gutter,
+                    layout.height,
+                );
+                window.with_content_mask(Some(ContentMask { bounds: code }), |window| {
+                    for line in lines.clone() {
+                        let Some(row) = layout.cells(line)[column] else {
+                            continue;
+                        };
+                        let start = part_start(hunk.rows.start, row);
+                        let style = self.styles.row(area.path, start, row);
+                        colored |= style.is_some_and(|style| !style.spans.is_empty());
+                        paint_code(area, row, y(line), code, style, &face, window, cx);
+                    }
+                });
+            }
         }
         colored
     }
+}
 
-    /// The visible lines as text. VoiceOver reads nothing from drawn text by itself.
-    fn describe(&self, bounds: Bounds<Pixels>, scale: f64) -> Lines {
-        let height = f64::from(bounds.size.height);
-        let mut lines = Lines::new();
-        for (index, body, lines_in) in self.visible_parts(0., height) {
-            let file = &self.files[index];
-            let Body::Diff(diff) = &file.body else {
-                continue;
-            };
-            let (top, bottom) = (lines_in.start.max((HEADER - body) as f32), lines_in.end);
-            for hunk in &diff.hunks[diff.hunks_in(top, bottom)] {
-                for row in diff.rows_in(hunk, top, bottom) {
-                    let line = diff.rows[row];
-                    let mut node = accesskit::Node::new(Role::Label);
-                    node.set_value(spoken(line, diff.line(line)));
-                    let y = f64::from(bounds.origin.y)
-                        + body
-                        + f64::from(hunk.top)
-                        + (row - hunk.rows.start) as f64 * f64::from(LINE_HEIGHT);
-                    node.set_bounds(accesskit::Rect {
-                        x0: f64::from(bounds.origin.x) * scale,
-                        y0: y * scale,
-                        x1: f64::from(bounds.right()) * scale,
-                        y1: (y + f64::from(LINE_HEIGHT)) * scale,
-                    });
-                    lines.push(((file.path.clone(), row), node));
-                }
-            }
+fn paint_separator(area: &Area, skipped: u32, top: f32, window: &mut Window, cx: &mut App) {
+    let y = area.origin.y + top - GAP - SEPARATOR_HEIGHT;
+    let lines = if skipped == 1 { "line" } else { "lines" };
+    let text = format!("{skipped} unmodified {lines}");
+    let runs = [(text.len(), area.theme.number.into())];
+    let line = shape(text, &runs, &font(".SystemUIFont"), window);
+    for column in 0..area.columns.count {
+        let x = area.origin.x + area.columns.x(column) + 8.;
+        let bar = rectangle(x, y, area.columns.width - 16., SEPARATOR_HEIGHT);
+        window.paint_quad(fill(bar, area.theme.separator).corner_radii(px(6.)));
+        if column == 0 {
+            draw(&line, point(px(x + 8.), px(y + 6.)), window, cx);
         }
-        lines
     }
 }
 
-/// The identity and the description of each visible line.
-type Lines = Vec<((SharedString, usize), accesskit::Node)>;
-
-fn spoken(row: Row, text: &str) -> String {
-    match row.kind {
-        RowKind::Context => format!("{}: {text}", row.number),
-        RowKind::Addition => format!("Added, {}: {text}", row.number),
-        RowKind::Deletion => format!("Deleted, {}: {text}", row.number),
-        RowKind::NoNewline => text.trim().to_owned(),
-    }
+/// One line in one column. The other column can have more lines.
+struct Cell {
+    row: Option<Row>,
+    number: Option<u32>,
+    selected: bool,
 }
 
-/// Draws the backgrounds and the numbers of rows of one kind.
-fn paint_block(area: &Area, rows: &[Row], y: f32, gutter: f32, window: &mut Window, cx: &mut App) {
-    let theme = area.theme;
-    let height = rows.len() as f32 * LINE_HEIGHT;
-    let mut paint = |x: f32, width: f32, color: Rgba| {
-        window.paint_quad(fill(rectangle(area.origin.x + x, y, width, height), color));
+/// Draws the backgrounds and the numbers of cells of one kind.
+fn paint_block(area: &Area, cells: &[Cell], at: Point<f32>, window: &mut Window, cx: &mut App) {
+    let (theme, columns, gutter) = (area.theme, area.columns, area.columns.gutter);
+    let height = cells.len() as f32 * LINE_HEIGHT;
+    let Some(row) = cells[0].row else {
+        let place = rectangle(at.x + gutter, at.y, columns.width - gutter, height);
+        let hatch = gpui::pattern_slash(theme.hatch, 1.4, 6.6);
+        window.paint_quad(fill(place, hatch));
+        return;
     };
-    let side = match rows[0].kind {
+    let mut paint = |x: f32, width: f32, color: Rgba| {
+        window.paint_quad(fill(rectangle(at.x + x, at.y, width, height), color));
+    };
+    let side = match row.kind {
         RowKind::Addition => Some(&theme.addition),
         RowKind::Deletion => Some(&theme.deletion),
         RowKind::Context | RowKind::NoNewline => None,
     };
-    if let Some(side) = side {
-        paint(0., gutter - 2., side.gutter);
-        paint(gutter - 2., 2., theme.base);
-        paint(gutter, area.width - gutter, side.line);
-        if rows[0].kind == RowKind::Addition {
-            paint(0., 4., side.mark);
-        } else {
-            for stripe in 0..(height / 4.) as usize {
-                let y = y + stripe as f32 * 4.;
-                window.paint_quad(fill(rectangle(area.origin.x, y, 4., 2.), side.mark));
-            }
+    let shade = side.map_or(&theme.context, |side| &side.shade);
+    let [line, number] = shade[usize::from(cells[0].selected)];
+    if side.is_some() || cells[0].selected {
+        paint(0., gutter - 2., number);
+        paint(gutter, columns.width - gutter, line);
+    }
+    if row.kind == RowKind::Addition {
+        paint(0., 4., theme.addition.mark);
+    } else if row.kind == RowKind::Deletion {
+        for stripe in 0..(height / 4.) as usize {
+            let y = at.y + stripe as f32 * 4.;
+            window.paint_quad(fill(rectangle(at.x, y, 4., 2.), theme.deletion.mark));
         }
     }
-    let color = side.map_or(theme.number, |side| side.mark);
-    for (index, row) in rows.iter().enumerate() {
-        if row.kind == RowKind::NoNewline {
-            continue;
-        }
-        let text = row.number.to_string();
-        let x = area.origin.x + gutter - 2. - (text.len() + 1) as f32 * COLUMN;
-        let line = shape(
-            text.clone(),
-            &[(text.len(), color.into())],
-            &font(FONT),
-            window,
-        );
-        let y = y + index as f32 * LINE_HEIGHT;
+    let color = match cells[0].selected {
+        true => theme.selected_number,
+        false => side.map_or(theme.number, |side| side.mark),
+    };
+    for (index, number) in cells.iter().map(|cell| cell.number).enumerate() {
+        let Some(number) = number else { continue };
+        let text = number.to_string();
+        let x = at.x + gutter - 2. - (text.len() + 1) as f32 * ADVANCE;
+        let runs = [(text.len(), color.into())];
+        let line = shape(text, &runs, &font(FONT), window);
+        let y = at.y + index as f32 * LINE_HEIGHT;
         draw(&line, point(px(x), px(y)), window, cx);
     }
 }
@@ -306,8 +300,8 @@ fn paint_code(
     if source.is_empty() {
         return;
     }
-    let first = (area.left / COLUMN) as usize;
-    let count = (f32::from(code.size.width) / COLUMN) as usize + 2;
+    let first = (area.left / ADVANCE) as usize;
+    let count = (f32::from(code.size.width) / ADVANCE) as usize + 2;
     let display = Display::new(source, first..first + count);
     let mut runs: Vec<(usize, Hsla)> = Vec::new();
     let mut end = 0;
@@ -328,7 +322,7 @@ fn paint_code(
         theme.text
     };
     runs.push((display.text.len() - end, plain));
-    let x = f32::from(code.origin.x) + COLUMN - area.left + display.column as f32 * COLUMN;
+    let x = f32::from(code.origin.x) + ADVANCE - area.left + display.column as f32 * ADVANCE;
     let words = style.map_or(&[][..], |style| &style.words);
     let word = if row.kind == RowKind::Deletion {
         theme.deletion.word
@@ -347,78 +341,4 @@ fn paint_code(
         window.paint_quad(fill(quad, word).corner_radii(px(3.)));
     }
     draw(&line, point(px(x), px(y)), window, cx);
-}
-
-/// The element that draws the code. A canvas cannot add nodes to the accessibility tree.
-pub(super) struct Code(pub Entity<NativeDiff>);
-
-impl Element for Code {
-    type RequestLayoutState = ();
-    type PrepaintState = Lines;
-
-    fn id(&self) -> Option<ElementId> {
-        Some("native-diff-code".into())
-    }
-
-    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
-        None
-    }
-
-    fn a11y_role(&self) -> Option<Role> {
-        Some(Role::Document)
-    }
-
-    fn a11y_synthetic_children(
-        &mut self,
-        lines: &mut Lines,
-        builder: &mut gpui::A11ySubtreeBuilder,
-    ) {
-        for (key, node) in lines.drain(..) {
-            builder.push_child(builder.synthetic_node_id(key), node);
-        }
-    }
-
-    fn request_layout(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> (LayoutId, ()) {
-        let style = Style {
-            size: size(relative(1.).into(), relative(1.).into()),
-            ..Style::default()
-        };
-        (window.request_layout(style, [], cx), ())
-    }
-
-    fn prepaint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        bounds: Bounds<Pixels>,
-        (): &mut (),
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Lines {
-        if window.is_a11y_active() {
-            let scale = f64::from(window.scale_factor());
-            self.0.read(cx).describe(bounds, scale)
-        } else {
-            Lines::new()
-        }
-    }
-
-    fn paint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        bounds: Bounds<Pixels>,
-        (): &mut (),
-        _: &mut Lines,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        self.0.update(cx, |view, cx| view.paint(bounds, window, cx));
-    }
 }

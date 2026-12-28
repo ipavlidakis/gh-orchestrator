@@ -3,9 +3,12 @@
 //! `PLAN-gpui-redesign.md` records the trial.
 
 mod cards;
+mod code;
+mod columns;
 mod headers;
 mod highlight;
 mod line;
+mod lines;
 mod paint;
 mod scroll_bar;
 mod styles;
@@ -18,7 +21,10 @@ use gpui::{
     Bounds, Context, Entity, FocusHandle, KeyDownEvent, Pixels, Role, ScrollEvent, SharedString,
     Task, Window, div, prelude::*, px,
 };
-use pull_request_feature_core::{document, native_diff::FileDiff};
+use pull_request_feature_core::{
+    document,
+    native_diff::{FileDiff, Layout},
+};
 use rune_highlights::Lang;
 use std::{collections::BTreeMap, sync::Arc, time::SystemTime};
 use styles::Styles;
@@ -49,7 +55,7 @@ struct File {
 }
 
 enum Body {
-    Diff(Arc<FileDiff>),
+    Diff(Arc<FileDiff>, Arc<Layout>),
     Message(SharedString),
 }
 
@@ -57,7 +63,7 @@ impl File {
     fn height(&self) -> f64 {
         match &self.body {
             _ if self.collapsed => 0.,
-            Body::Diff(diff) => f64::from(diff.height) + self.cards_height(),
+            Body::Diff(_, layout) => f64::from(layout.height) + self.cards_height(),
             Body::Message(_) => MESSAGE + self.cards_height(),
         }
     }
@@ -65,7 +71,7 @@ impl File {
 
 struct Parsed {
     /// The value is absent if GitHub sent no text or the text is not a patch.
-    diff: Option<Arc<FileDiff>>,
+    diff: Option<(Arc<FileDiff>, Arc<Layout>)>,
     unavailable: Option<SharedString>,
     lang: Lang,
     /// The horizontal scroll position in points.
@@ -82,8 +88,8 @@ pub struct Marks {
 /// The path, the text, and the reason for a missing text.
 type Patch = (SharedString, Option<String>, Option<SharedString>);
 
-/// The version and order of the files, the Viewed and comment permissions, and the numbers of files and patches.
-type Stamp = (u64, u64, bool, bool, usize, usize);
+/// The version and order of the files, the permissions, and the numbers of files and patches.
+type Stamp = (u64, u64, [bool; 3], [usize; 2]);
 
 pub struct NativeDiff {
     viewer: u64,
@@ -96,6 +102,7 @@ pub struct NativeDiff {
     received: ((u64, u64), usize),
     stamp: Option<Stamp>,
     allows_viewed: bool,
+    allows_comments: bool,
     navigation: u64,
     scroll: f64,
     bounds: Bounds<Pixels>,
@@ -103,6 +110,7 @@ pub struct NativeDiff {
     styles: Styles,
     bar: scroll_bar::ScrollBar,
     cards: cards::Cards,
+    lines: lines::Lines,
     theme: Theme,
     pub marks: Marks,
 }
@@ -137,6 +145,7 @@ impl NativeDiff {
             received: ((0, 0), 0),
             stamp: None,
             allows_viewed: false,
+            allows_comments: false,
             navigation: 0,
             scroll: 0.,
             bounds: Bounds::default(),
@@ -144,6 +153,7 @@ impl NativeDiff {
             styles: Styles::default(),
             bar: scroll_bar::ScrollBar::default(),
             cards: cards::Cards::default(),
+            lines: lines::Lines::default(),
             theme: Theme::new(false),
             marks: Marks::default(),
         }
@@ -151,24 +161,24 @@ impl NativeDiff {
 
     /// Takes the files and the new patches. A background task reads the patch text.
     fn sync(&mut self, state: &State, paths: &[String], order: u64, cx: &mut Context<Self>) {
-        let allowed = state.file_viewed_available();
-        let stamp = (
-            state.files_version,
-            order,
-            allowed,
-            document::can_comment(state),
-            paths.len(),
-            state.patches.len(),
-        );
+        let can_comment = document::can_comment(state);
+        let allowed = [
+            state.file_viewed_available(),
+            can_comment,
+            can_comment && state.file_actions_available(),
+        ];
+        let sizes = [paths.len(), state.patches.len()];
+        let stamp = (state.files_version, order, allowed, sizes);
         if self.stamp == Some(stamp) && self.navigation == state.navigation {
             return;
         }
         self.stamp = Some(stamp);
-        self.allows_viewed = allowed;
+        [self.allows_viewed, _, self.allows_comments] = allowed;
         let epochs = (state.file_data_epoch, state.patch_data_epoch);
         if self.received.0 != epochs || self.received.1 > state.patches.len() {
             self.received = (epochs, 0);
             self.parsing.clear();
+            self.lines.selected = None;
         }
         if self.received.1 < state.patches.len() {
             let patches: Vec<_> = state.patches[self.received.1..]
@@ -237,9 +247,10 @@ impl NativeDiff {
     fn parse(&mut self, patches: Vec<Patch>, cx: &mut Context<Self>) {
         let work = cx.background_spawn(async move {
             let read = |(path, patch, unavailable): Patch| {
-                let diff = patch
-                    .and_then(|patch| FileDiff::parse(&patch))
-                    .map(Arc::new);
+                let diff = patch.and_then(|patch| FileDiff::parse(&patch)).map(|diff| {
+                    let layout = Layout::new(&diff, false);
+                    (Arc::new(diff), Arc::new(layout))
+                });
                 let lang = highlight::language(&path);
                 (
                     path,
@@ -278,13 +289,15 @@ impl NativeDiff {
                 )
             });
         change(self);
+        self.lines.hover = None;
         self.tops.clear();
         let mut top = TOP;
         for file in &mut self.files {
             file.body = match self.parsed.get(&file.path) {
                 Some(Parsed {
-                    diff: Some(diff), ..
-                }) => Body::Diff(diff.clone()),
+                    diff: Some((diff, layout)),
+                    ..
+                }) => Body::Diff(diff.clone(), layout.clone()),
                 Some(parsed) => {
                     Body::Message(parsed.unavailable.clone().unwrap_or(file.empty.clone()))
                 }
@@ -328,6 +341,7 @@ impl NativeDiff {
         let scroll = scroll.min(end).max(0.);
         if scroll != self.scroll {
             self.scroll = scroll;
+            self.lines.hover = None;
             self.bar.moved(cx);
             cx.notify();
             self.cards_move(cx);
@@ -362,11 +376,12 @@ impl NativeDiff {
         let delta = event.delta.pixel_delta(px(20.));
         if delta.x.abs() > delta.y.abs() {
             let y = self.scroll + f64::from(event.position.y - self.bounds.origin.y);
+            let width = f32::from(self.bounds.size.width);
             if let Some(index) = self.file_at(y)
                 && let Some(parsed) = self.parsed.get_mut(&self.files[index].path)
-                && let Some(diff) = &parsed.diff
+                && let Some((diff, layout)) = &parsed.diff
             {
-                let end = paint::code_width(diff) - f32::from(self.bounds.size.width);
+                let end = columns::Columns::new(diff, layout, width).end(diff);
                 parsed.left = (parsed.left - f32::from(delta.x)).min(end).max(0.);
                 cx.notify();
             }
@@ -417,8 +432,9 @@ impl gpui::Render for NativeDiff {
             .bg(p.content)
             .on_scroll(cx.listener(Self::wheel))
             .on_key_down(cx.listener(Self::key))
-            .child(paint::Code(cx.entity()))
+            .child(code::Code(cx.entity()))
             .children(self.cards(window, cx))
+            .children(self.comment_button(p))
             .children(self.headers(window, p))
             .child(self.scroll_bar(cx))
     }

@@ -3,7 +3,7 @@ use super::{NativeDiff, highlight, highlight::RowStyle};
 use gpui::{AppContext, Context, SharedString, Task};
 use pull_request_feature_core::native_diff::FileDiff;
 use rune_highlights::Lang;
-use std::{collections::BTreeMap, ops::Range, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc};
 
 /// Parts that stay in memory after they leave the view.
 const LIMIT: usize = 32;
@@ -54,15 +54,18 @@ impl Styles {
         (path, lang): (&SharedString, Lang),
         diff: &Arc<FileDiff>,
         hunk: usize,
-        rows: Range<usize>,
+        rows: impl Iterator<Item = usize>,
         cx: &mut Context<NativeDiff>,
     ) {
         let all = diff.hunks[hunk].rows.clone();
-        let mut start = part_start(all.start, rows.start);
-        while start < rows.end {
-            let chunk = start..(start + highlight::CHUNK).min(all.end);
+        let mut last = None;
+        for start in rows.map(|row| part_start(all.start, row)) {
             let key = (path.clone(), start);
-            start = chunk.end;
+            if last == Some(start) || self.needed.contains(&key) {
+                continue;
+            }
+            last = Some(start);
+            let chunk = start..(start + highlight::CHUNK).min(all.end);
             self.needed.push(key.clone());
             if self.parts.contains_key(&key) {
                 continue;

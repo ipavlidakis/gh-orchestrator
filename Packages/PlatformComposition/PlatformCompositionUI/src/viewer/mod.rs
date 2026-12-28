@@ -90,6 +90,8 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
         }),
         #[cfg(feature = "native-diff-trial")]
         set_viewed: viewed::command(composition),
+        #[cfg(feature = "native-diff-trial")]
+        line_comment: review_flow::line_comment,
         read_actions: Rc::new(move |id, request, cx| {
             if let Some(composition) = actions_state.upgrade() {
                 read_actions(&composition, id, request, cx);

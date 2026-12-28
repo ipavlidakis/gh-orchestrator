@@ -86,18 +86,7 @@ pub(super) fn document_action(
             else {
                 return;
             };
-            super::update(id, cx, |view| {
-                let state = &mut view.state;
-                if let Some(revision) = state.review_revision()
-                    && state.review_allowed(Event::Comment)
-                    && state.line_is_current(&selection, &revision)
-                {
-                    state.writes.open(Target::Line {
-                        selection,
-                        revision,
-                    });
-                }
-            });
+            line_comment(id, selection, cx);
         }
         "remove-inline-annotation" => {
             if let Some(annotation) = value["id"]
@@ -111,6 +100,22 @@ pub(super) fn document_action(
         }
         _ => {}
     }
+}
+
+/// Opens the sheet for a comment on the lines, if the diff still contains them.
+pub(super) fn line_comment(id: u64, selection: Selection, cx: &mut App) {
+    super::update(id, cx, |view| {
+        let state = &mut view.state;
+        if let Some(revision) = state.review_revision()
+            && state.review_allowed(Event::Comment)
+            && state.line_is_current(&selection, &revision)
+        {
+            state.writes.open(Target::Line {
+                selection,
+                revision,
+            });
+        }
+    });
 }
 
 pub(super) fn change_lifecycle(

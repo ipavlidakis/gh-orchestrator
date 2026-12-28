@@ -11,25 +11,31 @@ pub(super) struct Theme {
     pub separator: Rgba,
     /// The space beside a comment card.
     pub slot: Rgba,
+    /// The lines of a selection and their numbers, for unchanged lines.
+    pub context: Shade,
+    pub selected_number: Rgba,
+    /// The stripes of a line that only the other side has.
+    pub hatch: Rgba,
     pub addition: Side,
     pub deletion: Side,
     tokens: Vec<Hsla>,
 }
 
+/// The colours of the code and of the number, first without and then with a selection.
+type Shade = [[Rgba; 2]; 2];
+
 pub(super) struct Side {
     pub mark: Rgba,
-    pub line: Rgba,
-    pub gutter: Rgba,
+    pub shade: Shade,
     pub word: Rgba,
 }
 
 impl Theme {
     pub fn new(dark: bool) -> Self {
         let pick = |light: u32, night: u32| rgb(if dark { night } else { light });
-        let side = |mark: Rgba, line, gutter| Side {
+        let side = |mark: Rgba, shade| Side {
             mark,
-            line,
-            gutter,
+            shade,
             word: mark.opacity(if dark { 0.2 } else { 0.15 }),
         };
         let text = pick(0x0a0a0a, 0xfafafa);
@@ -46,15 +52,25 @@ impl Theme {
             base: pick(0xffffff, 0x0a0a0a),
             separator: pick(0xf3f3f3, 0x2b2b2b),
             slot: pick(0xfafafa, 0x1a1a1a),
+            context: [
+                [pick(0xffffff, 0x0a0a0a); 2],
+                [pick(0xe0edff, 0x1f2d3f), pick(0xd4e6ff, 0x234163)],
+            ],
+            selected_number: pick(0x1a5c95, 0x67adff),
+            hatch: pick(0xe7e7e7, 0x1a1a1b),
             addition: side(
                 pick(0x18a46c, 0x07c480),
-                pick(0xe7f4ec, 0x182d22),
-                pick(0xedf7f1, 0x16241c),
+                [
+                    [pick(0xe7f4ec, 0x182d22), pick(0xedf7f1, 0x16241c)],
+                    [pick(0xcee4f0, 0x234753), pick(0xc8e1f5, 0x255370)],
+                ],
             ),
             deletion: side(
                 pick(0xd52c36, 0xff2e3f),
-                pick(0xffe8e4, 0x381917),
-                pick(0xffeeeb, 0x2d1714),
+                [
+                    [pick(0xffe8e4, 0x381917), pick(0xffeeeb, 0x2d1714)],
+                    [pick(0xe2dbea, 0x46374a), pick(0xd6daf1, 0x42496a)],
+                ],
             ),
             tokens,
         }

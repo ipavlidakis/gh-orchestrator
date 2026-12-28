@@ -4,7 +4,7 @@ fn shape(patch: &str) -> Vec<(RowKind, u32, String)> {
     let diff = FileDiff::parse(patch).unwrap();
     diff.rows
         .iter()
-        .map(|row| (row.kind, row.number, diff.line(*row).to_owned()))
+        .map(|row| (row.kind, row.new.max(row.old), diff.line(*row).to_owned()))
         .collect()
 }
 
@@ -39,12 +39,19 @@ fn separators_count_the_skipped_lines_and_move_the_rows() {
     let skipped: Vec<_> = diff.hunks.iter().map(|hunk| hunk.skipped).collect();
     // Lines 1-3, then 6-10, then 11-19 of the new file.
     assert_eq!(skipped, [3, 5, 9]);
-    assert_eq!(diff.hunks[0].top, 40.);
-    assert_eq!(diff.hunks[1].top, 40. + 40. + 48.);
-    assert_eq!(diff.height, diff.hunks[2].top + 40. + GAP);
-    assert_eq!(diff.hunks_in(0., 41.), 0..1);
-    assert_eq!(diff.rows_in(&diff.hunks[0], 60., 61.), 1..2);
-    assert_eq!(diff.hunks_in(diff.height, diff.height + 9.), 3..3);
+    let layout = Layout::new(&diff, false);
+    assert_eq!(layout.bands[0].top, 40.);
+    assert_eq!(layout.bands[1].top, 40. + 40. + 48.);
+    assert_eq!(layout.height, layout.bands[2].top + 40. + GAP);
+    assert_eq!(layout.bands_in(0., 41.), 0..1);
+    assert_eq!(Layout::lines_in(&layout.bands[0], 60., 61.), 1..2);
+    assert_eq!(layout.bands_in(layout.height, layout.height + 9.), 3..3);
+    let lines = [39., 40., 79., 80., 128.].map(|y| layout.line_at(y));
+    assert_eq!(lines, [None, Some(0), Some(1), None, Some(2)]);
+    assert_eq!(
+        [0, 1, 2, 3].map(|line| layout.top(line)),
+        [40., 60., 128., 196.]
+    );
 }
 
 #[test]
@@ -95,21 +102,61 @@ fn only_changed_words_are_marked() {
 }
 
 #[test]
-fn a_comment_goes_below_the_line_of_its_side() {
+fn a_line_has_the_address_that_github_uses() {
+    use Side::*;
     let diff = FileDiff::parse("@@ -4,3 +4,3 @@\n a\n-b\n+c\n d\n@@ -20 +20 @@\n-e\n+f").unwrap();
-    let below = |left, line| {
-        let bottom = diff.below_line(left, line)?;
-        let hunk = diff.hunks.iter().rfind(|hunk| hunk.top < bottom)?;
-        Some(hunk.rows.start + ((bottom - hunk.top) / LINE_HEIGHT) as usize - 1)
-    };
-    // The rows are a, b, c, d, e and f.
+    let layout = Layout::new(&diff, false);
+    let addresses: Vec<_> = (0..6)
+        .filter_map(|line| layout.address(&diff, line, 0))
+        .collect();
     assert_eq!(
-        [4, 5, 6, 20].map(|line| below(true, line)),
-        [Some(0), Some(1), Some(3), Some(4)]
+        addresses,
+        [
+            (Right, 4),
+            (Left, 5),
+            (Right, 5),
+            (Right, 6),
+            (Left, 20),
+            (Right, 20)
+        ]
+    );
+    let line = |layout: &Layout, side, number| layout.line_of(&diff, side, number);
+    // An unchanged line has a number on each side.
+    assert_eq!(
+        [4, 5, 6, 20, 7].map(|n| line(&layout, Left, n)),
+        [Some(0), Some(1), Some(3), Some(4), None]
     );
     assert_eq!(
-        [4, 5, 6, 20].map(|line| below(false, line)),
-        [Some(0), Some(2), Some(3), Some(5)]
+        [4, 5, 6, 20, 7].map(|n| line(&layout, Right, n)),
+        [Some(0), Some(2), Some(3), Some(5), None]
     );
-    assert_eq!((below(true, 7), below(false, 21)), (None, None));
+    let split = Layout::new(&diff, true);
+    assert_eq!(split.address(&diff, 0, 0), Some((Left, 4)));
+    assert_eq!(split.address(&diff, 0, 1), Some((Right, 4)));
+    assert_eq!([5, 6].map(|n| line(&split, Left, n)), [Some(1), Some(2)]);
+    assert_eq!([5, 6].map(|n| line(&split, Right, n)), [Some(1), Some(2)]);
+}
+
+#[test]
+fn both_sides_of_a_change_are_beside_each_other() {
+    let patch = "@@ -1,5 +1,4 @@\n a\n-b\n-c\n-d\n+e\n f\n+g\n\\ No newline at end of file\n";
+    let diff = FileDiff::parse(patch).unwrap();
+    let split = Layout::new(&diff, true);
+    let cells: Vec<_> = (0..split.bands[0].lines.end)
+        .map(|line| split.cells(line))
+        .collect();
+    // The rows are a, b, c, d, e, f, g and the marker, which stays below g.
+    assert_eq!(
+        cells,
+        [
+            [Some(0), Some(0)],
+            [Some(1), Some(4)],
+            [Some(2), None],
+            [Some(3), None],
+            [Some(5), Some(5)],
+            [None, Some(6)],
+            [None, Some(7)],
+        ]
+    );
+    assert_eq!(split.height, 7. * LINE_HEIGHT + GAP);
 }

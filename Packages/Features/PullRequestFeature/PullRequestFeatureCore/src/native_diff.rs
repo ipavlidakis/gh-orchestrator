@@ -1,10 +1,13 @@
 //! Trial: the rows of one unified text patch, kept as ranges into the patch text.
 //! `PLAN-gpui-redesign.md` records the trial. Normal builds do not compile this module.
 
+mod layout;
 mod words;
 
+pub use layout::{Band, Layout};
 pub use words::changed_words;
 
+use crate::review::Side;
 use std::{ops::Range, sync::Arc};
 
 pub const LINE_HEIGHT: f32 = 20.;
@@ -26,10 +29,20 @@ pub enum RowKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Row {
     pub kind: RowKind,
-    /// The old line number of a deletion, and the new line number of any other row.
-    pub number: u32,
+    /// The numbers in the old and the new file. The number of the other side of a change is zero.
+    old: u32,
+    new: u32,
     start: u32,
     end: u32,
+}
+
+impl Row {
+    pub fn number(&self, side: Side) -> u32 {
+        match side {
+            Side::Left => self.old,
+            Side::Right => self.new,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -37,10 +50,6 @@ pub struct Hunk {
     pub rows: Range<usize>,
     /// Unmodified lines between the previous hunk and this one.
     pub skipped: u32,
-    /// The top of the first row, below the separator.
-    pub top: f32,
-    /// The old number of the first row.
-    old: u32,
 }
 
 #[derive(Debug)]
@@ -48,7 +57,6 @@ pub struct FileDiff {
     text: Arc<str>,
     pub rows: Vec<Row>,
     pub hunks: Vec<Hunk>,
-    pub height: f32,
     /// An upper bound for the columns of the widest line, with tabs of two columns.
     pub columns: usize,
     pub largest_number: u32,
@@ -62,7 +70,6 @@ impl FileDiff {
             text: text.into(),
             rows: Vec::with_capacity(text.len() / 32),
             hunks: Vec::new(),
-            height: 0.,
             columns: 0,
             largest_number: 0,
         };
@@ -75,19 +82,20 @@ impl FileDiff {
                 let (old_range, new_range) = header(line)?;
                 let first = new_range.0 + u32::from(new_range.1 == 0);
                 let skipped = first.saturating_sub(new.max(1));
-                diff.begin_hunk(skipped, old_range.0);
+                let rows = diff.rows.len()..diff.rows.len();
+                diff.hunks.push(Hunk { rows, skipped });
                 (old, old_left) = old_range;
                 // An empty side names the line before the hunk.
                 (new, new_left) = (first, new_range.1);
                 continue;
             }
-            let (kind, number) = match line.as_bytes().first() {
-                Some(b'\\') => (RowKind::NoNewline, 0),
-                Some(b'-') if old_left > 0 => (RowKind::Deletion, take(&mut old, &mut old_left)),
-                Some(b'+') if new_left > 0 => (RowKind::Addition, take(&mut new, &mut new_left)),
+            let (kind, old, new) = match line.as_bytes().first() {
+                Some(b'\\') => (RowKind::NoNewline, 0, 0),
+                Some(b'-') if old_left > 0 => (RowKind::Deletion, take(&mut old, &mut old_left), 0),
+                Some(b'+') if new_left > 0 => (RowKind::Addition, 0, take(&mut new, &mut new_left)),
                 Some(b' ') | None if old_left > 0 && new_left > 0 => {
-                    take(&mut old, &mut old_left);
-                    (RowKind::Context, take(&mut new, &mut new_left))
+                    let old = take(&mut old, &mut old_left);
+                    (RowKind::Context, old, take(&mut new, &mut new_left))
                 }
                 // A trailing line break ends the patch.
                 None if offset > text.len() => break,
@@ -99,79 +107,27 @@ impl FileDiff {
             let content_start = start + usize::from(!content.is_empty());
             diff.rows.push(Row {
                 kind,
-                number,
+                old,
+                new,
                 start: content_start as u32,
                 end: (start + content.len()) as u32,
             });
             hunk.rows.end = diff.rows.len();
-            diff.height += LINE_HEIGHT;
             if content.len() * 2 > diff.columns {
                 let tabs = content.bytes().filter(|byte| *byte == b'\t').count();
                 diff.columns = diff.columns.max(content.len() + tabs);
             }
-            diff.largest_number = diff.largest_number.max(number);
+            diff.largest_number = diff.largest_number.max(old).max(new);
         }
         if diff.hunks.is_empty() || old_left != 0 || new_left != 0 {
             return None;
         }
-        diff.height += GAP;
         diff.rows.shrink_to_fit();
         Some(diff)
     }
 
-    fn begin_hunk(&mut self, skipped: u32, old: u32) {
-        if skipped > 0 {
-            // The first separator touches the file header.
-            self.height += SEPARATOR_HEIGHT + GAP * if self.hunks.is_empty() { 1. } else { 2. };
-        }
-        self.hunks.push(Hunk {
-            rows: self.rows.len()..self.rows.len(),
-            skipped,
-            top: self.height,
-            old,
-        });
-    }
-
     pub fn line(&self, row: Row) -> &str {
         &self.text[row.start as usize..row.end as usize]
-    }
-
-    /// The hunks that touch a vertical range of the file body.
-    pub fn hunks_in(&self, top: f32, bottom: f32) -> Range<usize> {
-        let first = self
-            .hunks
-            .partition_point(|hunk| hunk.top + hunk.rows.len() as f32 * LINE_HEIGHT <= top);
-        let end = self
-            .hunks
-            .partition_point(|hunk| hunk.top - SEPARATOR_HEIGHT - GAP < bottom);
-        first..end.max(first)
-    }
-
-    /// The bottom of the row with a line number of the old or the new file.
-    pub fn below_line(&self, left: bool, line: u32) -> Option<f32> {
-        self.hunks.iter().find_map(|hunk| {
-            let mut old = hunk.old;
-            let row = self.rows[hunk.rows.clone()].iter().position(|row| {
-                let number = match row.kind {
-                    RowKind::NoNewline => return false,
-                    RowKind::Addition => (!left).then_some(row.number),
-                    RowKind::Deletion | RowKind::Context if left => Some(old),
-                    RowKind::Context => Some(row.number),
-                    RowKind::Deletion => None,
-                };
-                old += u32::from(row.kind != RowKind::Addition);
-                number == Some(line)
-            })?;
-            Some(hunk.top + (row + 1) as f32 * LINE_HEIGHT)
-        })
-    }
-
-    /// The rows of one hunk that touch a vertical range of the file body.
-    pub fn rows_in(&self, hunk: &Hunk, top: f32, bottom: f32) -> Range<usize> {
-        let count = hunk.rows.len();
-        let first = (((top - hunk.top) / LINE_HEIGHT).floor().max(0.) as usize).min(count);
-        let end = (((bottom - hunk.top) / LINE_HEIGHT).ceil().max(0.) as usize).min(count);
-        hunk.rows.start + first..hunk.rows.start + end.max(first)
     }
 
     /// Edited line pairs of one hunk. The first deletion belongs to the first addition of a block.
@@ -205,13 +161,13 @@ fn take(number: &mut u32, left: &mut u32) -> u32 {
     current
 }
 
-type Side = (u32, u32);
+type Extent = (u32, u32);
 
 /// Reads `@@ -old,count +new,count @@`. An omitted count is one.
-fn header(line: &str) -> Option<(Side, Side)> {
+fn header(line: &str) -> Option<(Extent, Extent)> {
     let (ranges, _) = line.strip_prefix("@@ -")?.split_once(" @@")?;
     let (old, new) = ranges.split_once(" +")?;
-    let side = |text: &str| -> Option<Side> {
+    let side = |text: &str| -> Option<Extent> {
         let (start, count) = text.split_once(',').unwrap_or((text, "1"));
         Some((start.parse().ok()?, count.parse().ok()?))
     };
