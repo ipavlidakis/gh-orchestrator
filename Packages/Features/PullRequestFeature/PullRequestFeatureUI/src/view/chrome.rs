@@ -89,7 +89,10 @@ impl Viewer {
         .px_1()
         .gap_1()
         .min_w_0()
-        .child(text(repository).min_w_0().truncate())
+        // The compact toolbar of Files changed has room for the number only.
+        .when(!(compact && self.state.section == Section::Files), |link| {
+            link.child(text(repository).min_w_0().truncate())
+        })
         .child(text(format!("#{number}")).flex_none());
         title = title.child(metadata.child(
             toolbar_controls(div().min_w_0()).child(gh_design_system::tooltip(
