@@ -136,7 +136,6 @@ impl NativeDiff {
                 }
             }
         }
-        self.paint_indicator(bounds, window);
         if (lines && self.marks.line.is_none()) || (colors && self.marks.color.is_none()) {
             let view = cx.entity();
             window.on_next_frame(move |_, cx| {
@@ -209,24 +208,6 @@ impl NativeDiff {
             });
         }
         colored
-    }
-
-    /// ponytail: this shows the position only. A real view needs a scroller that can be dragged.
-    fn paint_indicator(&self, bounds: Bounds<Pixels>, window: &mut Window) {
-        let (view, all) = (f64::from(bounds.size.height), self.height());
-        if all <= view {
-            return;
-        }
-        let track = view - 6.;
-        let height = (track * view / all).max(20.);
-        let top = 3. + (track - height) * self.scroll / (all - view);
-        let thumb = rectangle(
-            f32::from(bounds.right()) - 8.,
-            f32::from(bounds.origin.y) + top as f32,
-            5.,
-            height as f32,
-        );
-        window.paint_quad(fill(thumb, self.theme.number.opacity(0.6)).corner_radii(px(3.)));
     }
 
     /// The visible lines as text. VoiceOver reads nothing from drawn text by itself.

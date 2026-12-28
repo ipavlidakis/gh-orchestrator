@@ -6,7 +6,7 @@ use super::{
     state::{Read, Resource},
     update,
 };
-use gpui::{App, Entity, Window};
+use gpui::{App, Entity, PlatformInput, Window};
 use platform_composition_core::viewer::Section;
 use pull_request_feature_core::fixture::{base64, page};
 use pull_request_feature_ui::NativeDiff;
@@ -118,7 +118,15 @@ pub(super) fn command(id: u64, line: &str, cx: &mut App) -> bool {
             view.update(cx, |view, cx| view.scroll_to(*top, cx));
         }),
         ("jump", [fraction]) => {
-            with_view(id, cx, |view, _, cx| {
+            with_view(id, cx, |view, window, cx| {
+                step(
+                    view.clone(),
+                    Rc::default(),
+                    ("jump-frames", None, 1.),
+                    Instant::now(),
+                    window,
+                    cx,
+                );
                 view.update(cx, |view, cx| {
                     let end = view.height() - f64::from(view.viewport().size.height);
                     record("bench", &format!("jump {}", epoch(SystemTime::now())));
@@ -129,11 +137,47 @@ pub(super) fn command(id: u64, line: &str, cx: &mut App) -> bool {
             watch(id, "jump", cx);
         }
         ("steady", [speed, seconds]) => {
-            let run = Rc::new(RefCell::new(Vec::new()));
-            let (speed, seconds) = (*speed, *seconds);
+            let run = ("steady", Some(*speed), *seconds);
             with_view(id, cx, |view, window, cx| {
-                step(view, run, speed, seconds, Instant::now(), window, cx);
+                step(view, Rc::default(), run, Instant::now(), window, cx);
             });
+        }
+        // Presses at the first point, moves to each later one, and lets go.
+        ("drag", [x, y, rest @ ..]) => {
+            let at = |x: f64, y: f64| gpui::point(gpui::px(x as f32), gpui::px(y as f32));
+            let (start, button) = (at(*x, *y), gpui::MouseButton::Left);
+            let mut events = vec![PlatformInput::MouseDown(gpui::MouseDownEvent {
+                position: start,
+                click_count: 1,
+                ..Default::default()
+            })];
+            let mut last = start;
+            for to in rest.as_chunks::<2>().0 {
+                last = at(to[0], to[1]);
+                events.push(PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                    position: last,
+                    pressed_button: Some(button),
+                    ..Default::default()
+                }));
+            }
+            events.push(PlatformInput::MouseUp(gpui::MouseUpEvent {
+                position: last,
+                click_count: 1,
+                ..Default::default()
+            }));
+            for event in events {
+                let Some(window) = handle(id, cx) else {
+                    return true;
+                };
+                let _ = gpui::AnyWindowHandle::from(window).update(cx, |_, window, cx| {
+                    window.draw(cx).clear(cx);
+                    window.dispatch_event(event, cx);
+                });
+                with_view(id, cx, |view, _, cx| {
+                    let scroll = view.read(cx).scroll();
+                    record("bench", &format!("drag {scroll:.1}"));
+                });
+            }
         }
         ("tree", _) => {
             if let Some(window) = handle(id, cx) {
@@ -184,25 +228,26 @@ fn watch(id: u64, name: &'static str, cx: &mut App) {
     .detach();
 }
 
-/// Moves the document at a constant speed, and keeps the time of each frame.
+/// Keeps the time of each frame for some seconds. A speed moves the document.
 fn step(
     view: Entity<NativeDiff>,
-    run: Rc<RefCell<Vec<f64>>>,
-    speed: f64,
-    seconds: f64,
+    times: Rc<RefCell<Vec<f64>>>,
+    run: (&'static str, Option<f64>, f64),
     start: Instant,
     window: &mut Window,
     cx: &mut App,
 ) {
     let elapsed = start.elapsed().as_secs_f64();
-    run.borrow_mut().push(elapsed * 1_000.);
-    if elapsed >= seconds {
-        record("bench", &format!("steady {}", json!(*run.borrow())));
+    times.borrow_mut().push(elapsed * 1_000.);
+    if elapsed >= run.2 {
+        record("bench", &format!("{} {}", run.0, json!(*times.borrow())));
         return;
     }
     view.update(cx, |view, cx| {
-        view.scroll_to(elapsed * speed, cx);
+        if let Some(speed) = run.1 {
+            view.scroll_to(elapsed * speed, cx);
+        }
         cx.notify();
     });
-    window.on_next_frame(move |window, cx| step(view, run, speed, seconds, start, window, cx));
+    window.on_next_frame(move |window, cx| step(view, times, run, start, window, cx));
 }

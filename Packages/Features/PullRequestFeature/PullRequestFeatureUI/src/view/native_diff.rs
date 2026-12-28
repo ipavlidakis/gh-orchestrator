@@ -6,6 +6,7 @@ mod headers;
 mod highlight;
 mod line;
 mod paint;
+mod scroll_bar;
 mod styles;
 mod theme;
 mod viewed;
@@ -98,6 +99,7 @@ pub struct NativeDiff {
     bounds: Bounds<Pixels>,
     visible_file: Option<SharedString>,
     styles: Styles,
+    bar: scroll_bar::ScrollBar,
     theme: Theme,
     pub marks: Marks,
 }
@@ -137,6 +139,7 @@ impl NativeDiff {
             bounds: Bounds::default(),
             visible_file: None,
             styles: Styles::default(),
+            bar: scroll_bar::ScrollBar::default(),
             theme: Theme::new(false),
             marks: Marks::default(),
         }
@@ -313,6 +316,7 @@ impl NativeDiff {
         let scroll = scroll.min(end).max(0.);
         if scroll != self.scroll {
             self.scroll = scroll;
+            self.bar.moved(cx);
             cx.notify();
         }
         self.report_visible_file(cx);
@@ -402,5 +406,6 @@ impl gpui::Render for NativeDiff {
             .on_key_down(cx.listener(Self::key))
             .child(paint::Code(cx.entity()))
             .children(self.headers(window, p))
+            .child(self.scroll_bar(cx))
     }
 }
