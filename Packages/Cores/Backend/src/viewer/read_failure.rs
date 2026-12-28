@@ -6,6 +6,12 @@ pub(crate) fn read_failure(failure: &Value) -> BackendFailure {
     if failure.get("diffRevisionChanged").is_some() {
         return BackendFailure::StaleReference;
     }
+    if let Some(scope) = super::metadata::MissingScope::from_viewer(failure) {
+        return BackendFailure::Request {
+            status: None,
+            message: scope.message().into(),
+        };
+    }
     let github = &failure["gitHub"]["_0"];
     let status = github
         .pointer("/httpStatus/_0")
