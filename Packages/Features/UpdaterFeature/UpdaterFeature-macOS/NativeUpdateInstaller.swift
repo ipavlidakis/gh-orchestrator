@@ -88,6 +88,9 @@ struct NativeUpdateInstaller: Sendable {
                 /usr/bin/open -n "$2"
                 """, "GHOrchestratorUpdate", String(pid), prepared.target.path]
             try process.run()
+        } afterSuccess: {
+            OlderRecoveryCopies(target: prepared.target, current: prepared.directory, appID: Self.appID,
+                                replacedVersion: prepared.originalVersion).remove()
         }
     }
 

@@ -4,6 +4,7 @@
 
 ## Decision Log
 
+- 2026-12-28: The owner decided that the updater keeps only the most recent recovery copy. A successful update removes older recovery folders. [Rules and verification](#one-recovery-copy-after-an-update)
 - 2026-12-16: The owner approved one Rust frontend and one signed Rust GitHub runtime for the next stable release. Rust owns frontend state, flows and UI composition, and all GitHub feature policy. Both selectable Swift authenticated backends and their selectors retire from the shipped app and helper. Thin Swift/ObjC macOS adapters may remain within the boundary below. Preserve stock settings and Keychain identity, including the saved backend override. The rollback is an explicit reinstall of the exact signed 0.7.0 release.
 - 2026-12-16: Ship macOS 15+ on Apple Silicon and Intel as one universal app. Start toolkit qualification with Rune at the reviewed revision below. A recorded required Rune toolkit failure is the only trigger for trying GPUI. Keep the existing bundled Pierre exception and document the Windows/Linux porting path.
 - 2026-12-16: Preserve Browser/In App with Browser as the fresh default. Retain native Conversation, Checks and Files, replies, resolve/reopen, line comments and formal review. Open GitHub for advanced PR actions and deeper Actions. Keep failed-job summaries and editable notification rules. Defer Insights charts and retain their saved settings.
@@ -140,6 +141,17 @@ Coordinate any shared edits before touching app entry, `Project.swift`, shared A
 - remaining OAuth code: The Swift reference graph (`TUIST_LEGACY_BACKEND_REFERENCE=1`) keeps its device flow and reads the client ID only from its launch environment. The shipping app keeps `RetiredOAuthSession` for the cleanup, and the `oauthAppRestricted` reason, because GitHub can still return it for a `gh` token.
 - verification: Rust workspace, core and bridge tests, workspace Clippy with all features, formatting and the architecture check pass. The all-features test run has the known `documents.rs:110` failure. GitHubCore and GHOrchestratorCore package tests pass. A signed universal Release build has no client ID key, device-flow endpoint or token endpoint in either architecture. The signed `github-cli` loopback journey passes in light and dark, including an upgrade with a synthetic session in a fixture Keychain file and a retried delete. The signed admission and frontend bridge suites and 32 signing denials pass. The viewer-writes fixture and several window rendering tests fail in the same way on `44f3d22`.
 - not verified: Live GitHub, a real `gh` token, deletion of the real login Keychain item, x86_64 at runtime, macOS 15, notarization, keyboard and VoiceOver.
+
+### One recovery copy after an update
+
+- owner: `ipavlidakis/updater-recovery-copies`
+- status: `done`
+- scope: After the swap and the relaunch step succeed, remove the recovery folders of earlier updates and keep the one from this update. [User guide](Applications/macOS/GHOrchestrator/UpdateRecovery.md)
+- rules: Only a direct sibling of the installed app qualifies. Its name is `GHOrchestrator Recovery ` plus a UUID as the updater writes it. The folder and its app are real directories, and the folder holds only `GHOrchestrator.app` with our bundle identifier, apart from `.DS_Store`. A folder with a running executable stays. That check uses the kernel's current path, because an app that was moved while it was running still reports its launch location to AppKit.
+- concurrent update: A staged copy is newer than the version that its update replaces. Cleanup never removes a copy above the version that this update replaced, and it skips a partly copied app without an `Info.plist`. This also protects updates that an older app version prepares. If the installed app has already moved past a staged copy, cleanup can remove that copy. Its install would fail the installed-version check in any case.
+- failures: Cleanup cannot throw. A folder that cannot be removed does not stop the update or the other removals. A removal that stops halfway can leave an incomplete older copy.
+- verification: `NativeUpdaterFixture.swift` passes in a temporary directory, compiled with the updater sources and GHOrchestratorCore. It covers the kept copy, removed older copies, wrong names, symlinks, an extra file, another bundle identifier, a staged and a partly copied update, a running app that was moved, three failed updates and a failed deletion. Removing any one of eight guards makes it fail. The 115 GHOrchestratorCore tests and the architecture check pass.
+- not verified: A real signed update, x86_64 and macOS 15 at runtime.
 
 ## Verification and release gates
 
