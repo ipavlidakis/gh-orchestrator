@@ -15,6 +15,37 @@ final class ViewerNativeCards {
             super.layout()
             card?.frame = bounds
         }
+
+        override var acceptsFirstResponder: Bool { card?.keyboardButtons.isEmpty == false }
+
+        /// GPUI gives the focus to the whole card. Its first control takes it, or its last one with Shift.
+        override func becomeFirstResponder() -> Bool {
+            let backwards = NSApp.currentEvent.map { $0.type == .keyDown && $0.modifierFlags.contains(.shift) } ?? false
+            // AppKit is still setting this view as the first responder.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, window?.firstResponder === self, let buttons = card?.keyboardButtons else { return }
+                window?.makeFirstResponder(backwards ? buttons.last : buttons.first)
+            }
+            return true
+        }
+
+        /// Tab goes through the controls of the card. GPUI gets the keys that the card does not use.
+        override func keyDown(with event: NSEvent) {
+            let buttons = card?.keyboardButtons ?? []
+            guard event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
+                  let index = buttons.firstIndex(where: { $0 === window?.firstResponder }) else {
+                return super.keyDown(with: event)
+            }
+            switch event.keyCode {
+            case 48:
+                let next = index + (event.modifierFlags.contains(.shift) ? -1 : 1)
+                guard buttons.indices.contains(next) else { return super.keyDown(with: event) }
+                window?.makeFirstResponder(buttons[next])
+            case 36, 76:
+                if !event.isARepeat { buttons[index].performClick(nil) }
+            default: super.keyDown(with: event)
+            }
+        }
     }
 
     private static var viewers: [UInt64: ViewerNativeCards] = [:]

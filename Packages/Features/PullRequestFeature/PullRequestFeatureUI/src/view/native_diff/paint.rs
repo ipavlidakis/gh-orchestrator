@@ -241,10 +241,14 @@ impl NativeDiff {
     }
 }
 
+pub(super) fn skipped(count: u32) -> String {
+    let lines = if count == 1 { "line" } else { "lines" };
+    format!("{count} unmodified {lines}")
+}
+
 fn paint_separator(area: &Area, skipped: u32, top: f32, window: &mut Window, cx: &mut App) {
     let y = area.origin.y + top - GAP - SEPARATOR_HEIGHT;
-    let lines = if skipped == 1 { "line" } else { "lines" };
-    let text = format!("{skipped} unmodified {lines}");
+    let text = self::skipped(skipped);
     let runs = [(text.len(), area.theme.number.into())];
     let line = shape(text, &runs, &font(".SystemUIFont"), window);
     for column in 0..area.columns.count {

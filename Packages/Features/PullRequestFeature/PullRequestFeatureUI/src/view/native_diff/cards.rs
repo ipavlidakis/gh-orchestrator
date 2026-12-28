@@ -2,8 +2,8 @@
 use super::{Body, File, HEADER, INSET, MESSAGE, NativeDiff};
 use crate::commands::commands;
 use gpui::{
-    Bounds, Context, NativeView, Pixels, RenderImage, SharedString, Task, Window, div, fill, img,
-    point, prelude::*, px, size,
+    Bounds, Context, Focusable, NativeView, Pixels, RenderImage, SharedString, Task, Window, div,
+    fill, img, point, prelude::*, px, size,
 };
 use pull_request_feature_core::{document, native_diff::LINE_HEIGHT, review::Side, state::State};
 use serde_json::Value;
@@ -31,7 +31,7 @@ pub(super) struct Slot {
     height: f32,
     file_level: bool,
     /// The column of the line, if the old file is beside the new one.
-    column: usize,
+    pub column: usize,
 }
 
 struct Anchor {
@@ -158,6 +158,12 @@ impl Cards {
             shift += slot.height;
         }
         slots
+    }
+
+    pub fn name(&self, id: &str) -> String {
+        let card = self.contents.get(id);
+        card.map_or("", |card| card["label"].as_str().unwrap_or_default())
+            .to_owned()
     }
 
     /// Measures a card again in the next frame.
@@ -364,12 +370,12 @@ impl NativeDiff {
         }
     }
 
-    /// The visible cards. The file headers come after them and cover them.
+    /// The visible cards and their files, at positions in the view.
     pub(super) fn cards(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Vec<gpui::AnyElement> {
+    ) -> Vec<(usize, gpui::AnyElement)> {
         let height = f64::from(self.bounds.size.height);
         if height == 0. || self.cards.contents.is_empty() {
             return Vec::new();
@@ -393,7 +399,11 @@ impl NativeDiff {
                         .bg(self.theme.slot)
                         .child(img(picture.clone()).size_full())
                 });
-                Some(place.child(view).children(picture).into_any_element())
+                // Tab goes to the card, and the card gives the focus to its first control.
+                let focus = view.focus_handle(cx).tab_stop(true);
+                let view = view.into_element().track_focus(&focus);
+                let card = place.child(view).children(picture);
+                Some((index, card.into_any_element()))
             })
             .collect()
     }

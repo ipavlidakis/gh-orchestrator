@@ -42,6 +42,7 @@ final class ViewerMount {
         self.callback = callback
         guard let window = root.window else { return }
         window.titleVisibility = .hidden
+        ViewerAccessibility.includeNativeViews(in: window)
         let center = NotificationCenter.default
         for name in [
             NSWindow.willCloseNotification, NSWindow.didMiniaturizeNotification,

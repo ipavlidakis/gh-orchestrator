@@ -30,8 +30,25 @@ func ghViewerFixtureScrollEnd(_ id: UInt64) {
     }
 }
 
+@MainActor
+private func fixtureRow(_ element: Any, depth: Int) -> String {
+    guard let node = element as? NSAccessibilityProtocol else { return "unknown" }
+    let value = node.accessibilityValue().map { " value=\($0)" } ?? ""
+    let row = "\(depth) \(node.accessibilityRole()?.rawValue ?? "none") label=\(node.accessibilityLabel() ?? "")"
+        + " title=\(node.accessibilityTitle() ?? "")\(value) help=\(node.accessibilityHelp() ?? "")"
+        + " enabled=\(node.isAccessibilityEnabled()) frame=\(NSStringFromRect(node.accessibilityFrame()))"
+    return row.replacingOccurrences(of: "\n", with: " ")
+}
+
+@MainActor
+private func fixtureDescribe(_ element: Any, depth: Int) {
+    guard depth < 40, let node = element as? NSAccessibilityProtocol else { return }
+    try? FileHandle.standardError.write(contentsOf: Data("viewer ax \(fixtureRow(element, depth: depth))\n".utf8))
+    for child in node.accessibilityChildren() ?? [] { fixtureDescribe(child, depth: depth + 1) }
+}
+
 /// Drives review controls: `scroll-to <y>`, `menu <comment>`, `delete <comment>`,
-/// `viewed <path>`, `collapse <card>`, `page <script>`, `command-r`, `backstage`, `discard` and `sheet-key submit|tab|escape`.
+/// `key tab|back-tab|space|return|down`, `accessibility`, `viewed <path>`, `collapse <card>`, `page <script>`, `command-r`, `backstage`, `discard` and `sheet-key submit|tab|escape`.
 @_cdecl("gh_viewer_fixture_review")
 func ghViewerFixtureReview(_ id: UInt64, _ command: UnsafePointer<CChar>) {
     MainActor.assumeIsolated {
@@ -66,6 +83,26 @@ func ghViewerFixtureReview(_ id: UInt64, _ command: UnsafePointer<CChar>) {
                 characters: characters, charactersIgnoringModifiers: characters, isARepeat: false,
                 keyCode: submits ? 36 : value == "tab" ? 48 : 53
             ) { NSApp.postEvent(event, atStart: false) }
+        // Gives a real key event to the first responder of the window.
+        case "key":
+            guard let window = mount.root?.window,
+                  let key = ["tab": ("\t", 48), "back-tab": ("\u{19}", 48), "space": (" ", 49), "return": ("\r", 36),
+                             "down": ("\u{F701}", 125)][value]
+            else { return }
+            if let event = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: value == "back-tab" ? .shift : [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: key.0, charactersIgnoringModifiers: key.0, isARepeat: false, keyCode: UInt16(key.1)
+            ) {
+                // GPUI runs this command inside an update, and takes no unused key until the update ends.
+                DispatchQueue.main.async { window.sendEvent(event) }
+            }
+        // Prints what assistive technology reads in the window.
+        case "accessibility":
+            guard let window = mount.root?.window else { return }
+            fixtureDescribe(window, depth: 0)
+            let focused = window.accessibilityFocusedUIElement.map { fixtureRow($0, depth: 0) } ?? "none"
+            try? FileHandle.standardError.write(contentsOf: Data("viewer axfocus \(focused)\n".utf8))
         case "viewed": document?.fileHeaderViews[value]?.fixturePressViewed()
         case "collapse": document?.fixtureToggle(value)
         // Leaves only the window's edge on the screen. Captures stay possible while another app is active,
@@ -111,7 +148,9 @@ func ghViewerFixtureReport(_ root: UnsafeMutableRawPointer) {
         let title = window.title
         let content = view.bounds
         let scale = window.backingScaleFactor
-        let responder = window.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
+        let responder = window.firstResponder.map {
+            "\(type(of: $0)):\(($0 as? NSButton)?.accessibilityLabel() ?? "")"
+        } ?? "none"
         let report = "viewer native title=\(title) number=\(window.windowNumber) content=\(Int(content.width))x\(Int(content.height)) scale=\(scale) responder=\(responder)\n"
         try? FileHandle.standardError.write(contentsOf: Data(report.utf8))
         if let mount = ViewerMount.mounts.values.first(where: { $0.root === view }) {

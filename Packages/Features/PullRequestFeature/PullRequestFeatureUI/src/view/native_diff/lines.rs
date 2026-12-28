@@ -126,8 +126,8 @@ impl NativeDiff {
         Some(selected.unwrap_or(&line).selection(diff, layout))
     }
 
-    /// The button that comments on the line under the pointer. The file headers cover it.
-    pub(super) fn comment_button(&self, p: Palette) -> Option<impl IntoElement + use<>> {
+    /// The button that comments on the line under the pointer, and the file of the line.
+    pub(super) fn comment_button(&self, p: Palette) -> Option<(usize, gpui::AnyElement)> {
         let (hit, place) = self.comment_button_place()?;
         let (side, number) = self.address(hit)?;
         let side = match side {
@@ -150,14 +150,13 @@ impl NativeDiff {
         .border_color(p.accent.opacity(0.))
         .focus_visible(move |style| style.border_color(p.accent))
         .child(gh_design_system::label("+", typography::BODY, p.foreground));
-        Some(
-            gpui::div()
-                .absolute()
-                .left(px(place.x))
-                .top(px(place.y))
-                .size(px(BUTTON))
-                .child(tooltip(button, name, p)),
-        )
+        let button = gpui::div()
+            .absolute()
+            .left(px(place.x))
+            .top(px(place.y))
+            .size(px(BUTTON))
+            .child(tooltip(button, name, p));
+        Some((hit.file, button.into_any_element()))
     }
 
     /// The position in the view of a position in a file body without cards.

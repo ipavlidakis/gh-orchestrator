@@ -3,6 +3,7 @@
 mod cards;
 mod code;
 mod columns;
+mod groups;
 mod headers;
 mod highlight;
 mod line;
@@ -23,7 +24,7 @@ use crate::{
 };
 use gpui::{
     Bounds, Context, Entity, FocusHandle, KeyDownEvent, Pixels, Role, ScrollEvent, SharedString,
-    Task, Window, div, prelude::*, px,
+    Subscription, Task, Window, div, prelude::*, px,
 };
 use pull_request_feature_core::{
     document,
@@ -100,6 +101,9 @@ type Stamp = (u64, u64, [bool; 3], [usize; 2]);
 pub struct NativeDiff {
     viewer: u64,
     focus: FocusHandle,
+    /// The view or one of its controls had the focus in the last frame.
+    focused: bool,
+    focus_lost: Option<Subscription>,
     files: Vec<File>,
     /// The top of each file, then the end of the last one.
     tops: Vec<f64>,
@@ -149,6 +153,8 @@ impl NativeDiff {
         Self {
             viewer,
             focus: cx.focus_handle().tab_stop(true),
+            focused: false,
+            focus_lost: None,
             files: Vec::new(),
             tops: vec![TOP],
             parsed: BTreeMap::new(),
@@ -440,13 +446,22 @@ impl gpui::Render for NativeDiff {
             window.appearance(),
             gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
         );
+        self.focused = self.focus.contains_focused(window, cx);
+        // A control that scrolls away loses the focus. The keys then scroll the document.
+        self.focus_lost.get_or_insert_with(|| {
+            cx.on_focus_lost(window, |view, window, cx| {
+                if view.focused {
+                    window.focus(&view.focus, cx);
+                }
+            })
+        });
         if self.theme.dark != dark {
             self.theme = Theme::new(dark);
         }
         div()
             .id("native-diff")
             .track_focus(&self.focus)
-            .role(Role::ScrollView)
+            .role(Role::Group)
             .aria_label("Pull request file diffs")
             .relative()
             .size_full()
@@ -457,9 +472,7 @@ impl gpui::Render for NativeDiff {
             .on_action(cx.listener(Self::copy))
             .on_action(cx.listener(Self::select_all))
             .child(code::Code(cx.entity()))
-            .children(self.cards(window, cx))
-            .children(self.comment_button(p))
-            .children(self.headers(window, p))
+            .children(self.groups(window, cx, p))
             .child(self.scroll_bar(cx))
     }
 }

@@ -2,7 +2,7 @@ use super::{HEADER, INSET, NativeDiff, viewed::viewed_button};
 use crate::commands::update;
 use gh_design_system::{Palette, Press, icon, label, row, tooltip, typography};
 use gpui::{
-    AccessibleAction, App, Div, ElementId, FontWeight, Role, SharedString, Stateful, Window, div,
+    AccessibleAction, App, Div, ElementId, FontWeight, Role, SharedString, Stateful, div,
     prelude::*, px, rgb,
 };
 
@@ -37,25 +37,11 @@ pub(super) fn header_button(
 }
 
 impl NativeDiff {
-    /// The headers of the visible files. The header of the first one stays at the top.
-    pub(super) fn headers(&self, window: &Window, p: Palette) -> Vec<gpui::AnyElement> {
-        // The window is never smaller than this view, so no layout pass is necessary.
-        let end = self.scroll + f64::from(window.viewport_size().height);
-        let Some(first) = self.file_at(self.scroll) else {
-            return Vec::new();
-        };
-        let visible = self.files.iter().enumerate().skip(first);
-        visible
-            .take_while(|(index, _)| self.tops[*index] < end)
-            .map(|(index, _)| self.header(index, p).into_any_element())
-            .collect()
-    }
-
-    fn header(&self, index: usize, p: Palette) -> impl IntoElement + use<> {
+    /// The header of a file, at a position in the group of the file.
+    pub(super) fn header(&self, index: usize, y: f64, p: Palette) -> impl IntoElement + use<> {
         let file = &self.files[index];
         let dark = self.theme.dark;
         let top = self.tops[index] - self.scroll;
-        let last = top + file.height();
         let pick = |light: u32, night: u32| rgb(if dark { night } else { light });
         let text = pick(0x000000, 0xffffff);
         let counts = |text: String, count: u32, color| {
@@ -101,7 +87,7 @@ impl NativeDiff {
             .absolute()
             .left(INSET)
             .right(INSET)
-            .top(px(top.max(0.).min(last.max(top)) as f32))
+            .top(px(y as f32))
             .h(px(HEADER as f32))
             .gap_0()
             .bg(p.content)

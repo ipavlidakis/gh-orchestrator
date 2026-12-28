@@ -4,8 +4,9 @@ use super::{File, headers::header_button};
 use crate::commands::commands;
 use gh_design_system::{Palette, icon, label, spinner, tooltip, typography};
 use gpui::{
-    BorderStyle, FontWeight, PathBuilder, Rgba, Role, Toggled, canvas, div, fill, point,
-    prelude::*, px, quad, rgb,
+    App, BorderStyle, Bounds, Div, Element, ElementId, FontWeight, GlobalElementId,
+    InspectorElementId, LayoutId, PathBuilder, Pixels, Rgba, Role, Stateful, Toggled, Window,
+    accesskit, canvas, div, fill, point, prelude::*, px, quad, rgb,
 };
 
 /// The colours of `ViewerColors`.
@@ -121,7 +122,10 @@ pub(super) fn viewed_button(
         )
         .font_weight(FontWeight::SEMIBOLD),
     );
-    tooltip(button, help, p)
+    Described {
+        control: tooltip(button, help, p),
+        enabled,
+    }
 }
 
 /// A 14 point box with the tick of `ViewerViewedButton`. Layout would round the box and not the
@@ -155,4 +159,71 @@ fn checkbox(on: bool, c: &Colors) -> impl IntoElement + use<> {
         },
     )
     .size_full()
+}
+
+/// Tells assistive technology that a control is disabled. A `div` has no property for it.
+struct Described {
+    control: Stateful<Div>,
+    enabled: bool,
+}
+
+impl Element for Described {
+    type RequestLayoutState = <Stateful<Div> as Element>::RequestLayoutState;
+    type PrepaintState = <Stateful<Div> as Element>::PrepaintState;
+
+    fn id(&self) -> Option<ElementId> {
+        Element::id(&self.control)
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        self.control.source_location()
+    }
+
+    fn a11y_role(&self) -> Option<Role> {
+        self.control.a11y_role()
+    }
+
+    fn write_a11y_info(&self, node: &mut accesskit::Node) {
+        self.control.write_a11y_info(node);
+        if !self.enabled {
+            node.set_disabled();
+        }
+    }
+
+    fn request_layout(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        self.control.request_layout(id, inspector, window, cx)
+    }
+
+    fn prepaint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        layout: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        self.control
+            .prepaint(id, inspector, bounds, layout, window, cx)
+    }
+
+    fn paint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        layout: &mut Self::RequestLayoutState,
+        prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.control
+            .paint(id, inspector, bounds, layout, prepaint, window, cx);
+    }
 }
