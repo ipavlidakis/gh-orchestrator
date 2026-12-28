@@ -197,6 +197,8 @@ pub(crate) fn command(composition: &crate::Composition, line: &str, cx: &mut App
         "viewer-key enter" => Some("enter"),
         "viewer-key escape" => Some("escape"),
         "viewer-key apply" => Some("cmd-enter"),
+        "viewer-key copy" => Some("cmd-c"),
+        "viewer-key select-all" => Some("cmd-a"),
         _ => None,
     };
     if let Some(key) = key

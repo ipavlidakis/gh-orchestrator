@@ -2,9 +2,13 @@
 use super::{
     Body, HEADER, INSET, NativeDiff, Theme,
     columns::{ADVANCE, Columns},
+    highlight::RowStyle,
     line::Display,
     styles::part_start,
+    text::{Text, visible},
 };
+use crate::commands::commands;
+use gh_design_system::Palette;
 use gpui::{
     App, Bounds, ContentMask, Context, Font, Hsla, Pixels, Point, Rgba, ShapedLine, SharedString,
     TextAlign, TextRun, Window, fill, font, point, px, size,
@@ -14,11 +18,16 @@ use pull_request_feature_core::native_diff::{
 };
 use std::{ops::Range, time::SystemTime};
 
-const FONT: &str = ".AppleSystemUIFontMonospaced";
+pub(super) const FONT: &str = ".AppleSystemUIFontMonospaced";
 const FONT_SIZE: Pixels = px(13.);
 const LINE: Pixels = px(LINE_HEIGHT);
 
-fn shape(text: String, runs: &[(usize, Hsla)], face: &Font, window: &Window) -> ShapedLine {
+pub(super) fn shape(
+    text: String,
+    runs: &[(usize, Hsla)],
+    face: &Font,
+    window: &Window,
+) -> ShapedLine {
     let runs: Vec<_> = runs
         .iter()
         .map(|(len, color)| TextRun {
@@ -52,6 +61,8 @@ struct Area<'a> {
     columns: Columns,
     /// The selected lines, and the columns that show them.
     selected: Option<(Range<usize>, [bool; 2])>,
+    text: Option<&'a Text>,
+    text_color: Hsla,
     /// The position of the file body.
     origin: Point<f32>,
     left: f32,
@@ -93,6 +104,9 @@ impl NativeDiff {
         self.scroll = self.scroll.min(self.height() - height).max(0.);
         self.request_styles(height, cx);
         let (mut lines, mut colors) = (false, false);
+        let solid = (commands(cx).appearance)().1;
+        let palette = Palette::for_window(window.appearance(), solid);
+        let text_color = palette.accent.opacity(0.25).into();
         self.paint_slots(bounds, window);
         // The headers cover the code above this position.
         for (index, body, lines_in) in self.visible_parts(0., height) {
@@ -113,7 +127,7 @@ impl NativeDiff {
                     );
                 }
                 Body::Diff(diff, layout) => {
-                    let selected = self.lines.selected.as_ref();
+                    let selected = self.lines.as_ref();
                     let area = Area {
                         path: &file.path,
                         diff,
@@ -123,6 +137,8 @@ impl NativeDiff {
                         selected: selected
                             .filter(|selected| selected.path == file.path)
                             .and_then(|selected| selected.drawn(diff, layout)),
+                        text: self.text.as_ref().filter(|text| text.path == file.path),
+                        text_color,
                         origin,
                         left: self.parsed[&file.path].left,
                         top: lines_in.start.max((HEADER - body) as f32),
@@ -204,7 +220,19 @@ impl NativeDiff {
                         let start = part_start(hunk.rows.start, row);
                         let style = self.styles.row(area.path, start, row);
                         colored |= style.is_some_and(|style| !style.spans.is_empty());
-                        paint_code(area, row, y(line), code, style, &face, window, cx);
+                        let text = area.text.filter(|text| text.column == column);
+                        let length = diff.line(diff.rows[row]).len();
+                        let selected = text.and_then(|text| text.in_line(line, length));
+                        paint_code(
+                            area,
+                            row,
+                            y(line),
+                            code,
+                            (style, selected),
+                            &face,
+                            window,
+                            cx,
+                        );
                     }
                 });
             }
@@ -289,7 +317,7 @@ fn paint_code(
     row: usize,
     y: f32,
     code: Bounds<Pixels>,
-    style: Option<&super::highlight::RowStyle>,
+    (style, selected): (Option<&RowStyle>, Option<(Range<usize>, bool)>),
     face: &Font,
     window: &mut Window,
     cx: &mut App,
@@ -297,12 +325,16 @@ fn paint_code(
     let (diff, theme) = (area.diff, area.theme);
     let row = diff.rows[row];
     let source = diff.line(row);
-    if source.is_empty() {
+    if source.is_empty() && selected.is_none() {
         return;
     }
-    let first = (area.left / ADVANCE) as usize;
-    let count = (f32::from(code.size.width) / ADVANCE) as usize + 2;
-    let display = Display::new(source, first..first + count);
+    let display = Display::new(source, visible(&area.columns, area.left));
+    let selected = selected.map(|(range, more)| {
+        (
+            display.position(range.start)..display.position(range.end),
+            more,
+        )
+    });
     let mut runs: Vec<(usize, Hsla)> = Vec::new();
     let mut end = 0;
     for span in style.iter().flat_map(|style| &style.spans) {
@@ -339,6 +371,14 @@ fn paint_code(
         let to = f32::from(line.x_for_index(range.end));
         let quad = rectangle(x + from, y, to - from, LINE_HEIGHT);
         window.paint_quad(fill(quad, word).corner_radii(px(3.)));
+    }
+    if let Some((range, more)) = selected {
+        let from = f32::from(line.x_for_index(range.start));
+        // A short part after the text shows that the line break is in the selection.
+        let end = if more { ADVANCE / 2. } else { 0. };
+        let to = f32::from(line.x_for_index(range.end)) + end;
+        let quad = rectangle(x + from, y, to - from, LINE_HEIGHT);
+        window.paint_quad(fill(quad, area.text_color));
     }
     draw(&line, point(px(x), px(y)), window, cx);
 }

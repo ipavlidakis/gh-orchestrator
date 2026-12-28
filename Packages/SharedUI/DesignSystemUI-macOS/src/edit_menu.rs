@@ -1,6 +1,5 @@
+use gh_design_system::{Copy, Cut, Paste, SelectAll};
 use gpui::{App, KeyBinding, Menu, MenuItem, OsAction};
-
-gpui::actions!(gh_native_edit, [Cut, Copy, Paste, SelectAll]);
 
 /// Expose standard edit commands to the current AppKit first responder, then the menus of the app.
 pub fn install_menus(menus: impl IntoIterator<Item = Menu>, cx: &mut App) {

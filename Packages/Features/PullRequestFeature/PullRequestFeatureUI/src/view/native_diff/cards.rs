@@ -25,7 +25,7 @@ const AHEAD: usize = 2;
 pub(super) struct Slot {
     pub id: SharedString,
     /// The position in the body without cards.
-    at: f32,
+    pub at: f32,
     /// The height of the cards above it in this file.
     shift: f32,
     height: f32,

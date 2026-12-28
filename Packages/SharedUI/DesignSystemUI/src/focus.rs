@@ -1,6 +1,7 @@
 use gpui::{App, Context, Div, FocusHandle, Stateful, Window, prelude::*};
 
 gpui::actions!(gh_frontend, [Tab, BackTab, Press]);
+gpui::actions!(gh_native_edit, [Cut, Copy, Paste, SelectAll]);
 
 pub fn root<T: 'static>(body: Div, focus: &FocusHandle, cx: &Context<T>) -> Stateful<Div> {
     body.id("root")

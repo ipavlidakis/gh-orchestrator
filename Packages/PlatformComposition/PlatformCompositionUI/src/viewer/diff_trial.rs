@@ -177,7 +177,7 @@ pub(super) fn command(id: u64, line: &str, cx: &mut App) -> bool {
         ("hold", [x, from, to, seconds]) => {
             let (x, from, to, seconds) = (*x, *from, *to, *seconds);
             let start = Instant::now();
-            pointer(id, (x, from), Press::Down, cx);
+            pointer(id, (x, from), Press::Down(1), cx);
             with_view(id, cx, |view, window, cx| {
                 let run = ("drive-frames", None, seconds);
                 step(view, Rc::default(), run, start, window, cx);
@@ -199,7 +199,7 @@ pub(super) fn command(id: u64, line: &str, cx: &mut App) -> bool {
         ("more-files", _) => update(id, cx, |view| view.state.next(Resource::Files)),
         // Presses at the first point, moves to each later one, and lets go.
         ("drag", [x, y, rest @ ..]) => {
-            let mut points = vec![((*x, *y), Press::Down)];
+            let mut points = vec![((*x, *y), Press::Down(1))];
             let moves = rest.as_chunks::<2>().0.iter();
             points.extend(moves.map(|to| ((to[0], to[1]), Press::Move)));
             points.extend(points.last().map(|(point, _)| (*point, Press::Up)));
@@ -210,6 +210,10 @@ pub(super) fn command(id: u64, line: &str, cx: &mut App) -> bool {
                     record("bench", &format!("drag {scroll:.1}"));
                 });
             }
+        }
+        ("click", [x, y, count]) => {
+            pointer(id, (*x, *y), Press::Down(*count as usize), cx);
+            pointer(id, (*x, *y), Press::Up, cx);
         }
         ("tree", _) => {
             if let Some(window) = handle(id, cx) {
@@ -224,7 +228,8 @@ pub(super) fn command(id: u64, line: &str, cx: &mut App) -> bool {
 
 #[derive(Clone, Copy)]
 enum Press {
-    Down,
+    /// The number of this press in a double or triple click.
+    Down(usize),
     Move,
     Up,
 }
@@ -233,9 +238,9 @@ enum Press {
 fn pointer(id: u64, (x, y): (f64, f64), press: Press, cx: &mut App) {
     let position = gpui::point(gpui::px(x as f32), gpui::px(y as f32));
     let event = match press {
-        Press::Down => PlatformInput::MouseDown(gpui::MouseDownEvent {
+        Press::Down(click_count) => PlatformInput::MouseDown(gpui::MouseDownEvent {
             position,
-            click_count: 1,
+            click_count,
             ..Default::default()
         }),
         Press::Move => PlatformInput::MouseMove(gpui::MouseMoveEvent {

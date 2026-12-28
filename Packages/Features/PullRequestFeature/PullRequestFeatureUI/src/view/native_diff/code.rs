@@ -129,6 +129,6 @@ impl Element for Code {
         cx: &mut App,
     ) {
         self.0.update(cx, |view, cx| view.paint(bounds, window, cx));
-        super::lines::listen(&self.0, hitbox, window);
+        super::pointer::listen(&self.0, hitbox, window, cx);
     }
 }

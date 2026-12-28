@@ -1,11 +1,9 @@
 //! Selects lines for a comment. The numbers select, and the button beside the pointer comments.
-use super::{Body, NativeDiff, headers::header_button};
+use super::{Body, NativeDiff, headers::header_button, pointer::Hit};
 use crate::commands::commands;
 use gh_design_system::{Palette, tooltip, typography};
 use gpui::{
-    App, Context, DispatchPhase, Entity, Hitbox, IntoElement, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, Point, SharedString, Window, black, prelude::*, px,
-    white,
+    Bounds, IntoElement, Pixels, Point, SharedString, black, point, prelude::*, px, size, white,
 };
 use pull_request_feature_core::{
     native_diff::{FileDiff, LINE_HEIGHT, Layout},
@@ -13,32 +11,18 @@ use pull_request_feature_core::{
 };
 use std::ops::Range;
 
-/// The side and the number of a line.
-type Address = (Side, u32);
+/// The size of the comment button.
+const BUTTON: f32 = 24.;
 
-/// A line under the pointer.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Hit {
-    pub file: usize,
-    pub line: usize,
-    pub column: usize,
-    /// The horizontal position in the column.
-    pub x: f32,
-}
+/// The side and the number of a line.
+pub(super) type Address = (Side, u32);
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Selected {
     pub path: SharedString,
     /// The line that stays when the pointer moves, and the other end.
     anchor: Address,
-    head: Address,
-}
-
-#[derive(Default)]
-pub(super) struct Lines {
-    pub selected: Option<Selected>,
-    pub hover: Option<Hit>,
-    dragging: bool,
+    pub head: Address,
 }
 
 impl Selected {
@@ -78,51 +62,17 @@ impl Selected {
 }
 
 impl NativeDiff {
-    /// The line at a position in the window.
-    pub(super) fn hit(&self, position: Point<Pixels>) -> Option<Hit> {
-        let position = position - self.bounds.origin;
-        let y = f64::from(position.y);
-        let (file, body, _) = self.visible_parts(y, y + 0.5).next()?;
-        let Body::Diff(diff, layout) = &self.files[file].body else {
-            return None;
-        };
-        let (column, x) = self.columns(diff, layout).at(position.x.into())?;
-        let line = layout.line_at((y - body) as f32)?;
-        Some(Hit {
-            file,
-            line,
-            column,
-            x,
-        })
-    }
-
-    fn address(&self, hit: Hit) -> Option<Address> {
-        match &self.files[hit.file].body {
-            Body::Diff(diff, layout) => layout.address(diff, hit.line, hit.column),
-            Body::Message(_) => None,
-        }
-    }
-
-    fn press(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
-        let Some(hit) = self.hit(event.position) else {
-            return;
-        };
+    /// Starts or extends a selection. Returns false if the press removed it.
+    pub(super) fn press_number(&mut self, hit: Hit, shift: bool) -> bool {
         let (Some(address), Body::Diff(diff, layout)) =
             (self.address(hit), &self.files[hit.file].body)
         else {
-            return;
+            return false;
         };
-        let gutter = self.columns(diff, layout).gutter;
-        let on_button = self.lines.hover.is_some_and(|line| line.line == hit.line)
-            && self.allows_comments
-            && (gutter - 12. ..gutter + 12.).contains(&hit.x);
-        if hit.x >= gutter || on_button {
-            return;
-        }
         let path = &self.files[hit.file].path;
-        let current = self.lines.selected.take().filter(|old| old.path == *path);
-        self.lines.selected = match current {
-            Some(mut old) if event.modifiers.shift => {
+        let current = self.lines.take().filter(|old| old.path == *path);
+        self.lines = match current {
+            Some(mut old) if shift => {
                 old.extend(diff, layout, address);
                 Some(old)
             }
@@ -133,28 +83,27 @@ impl NativeDiff {
                 head: address,
             }),
         };
-        self.lines.dragging = self.lines.selected.is_some();
-        cx.notify();
+        self.lines.is_some()
     }
 
-    fn point(&mut self, event: &MouseMoveEvent, inside: bool, cx: &mut Context<Self>) {
-        let hit = inside.then(|| self.hit(event.position)).flatten();
-        let hit = hit.filter(|hit| self.address(*hit).is_some());
-        if self.lines.dragging
-            && let Some(hit) = hit
-            && let Some(head) = self.address(hit)
-            && let Some(selected) = &mut self.lines.selected
-            && selected.path == self.files[hit.file].path
-            && selected.head != head
-        {
-            selected.head = head;
-            cx.notify();
-        }
-        let line = |hit: Option<Hit>| hit.map(|hit| (hit.file, hit.line, hit.column));
-        if line(hit) != line(self.lines.hover) {
-            cx.notify();
-        }
-        self.lines.hover = hit;
+    /// The left and the top edge of the comment button in the view.
+    fn comment_button_place(&self) -> Option<(Hit, Point<f32>)> {
+        let hit = self.pointer.hover.filter(|_| self.allows_comments)?;
+        let Body::Diff(diff, layout) = &self.files[hit.file].body else {
+            return None;
+        };
+        let columns = self.columns(diff, layout);
+        let top = self.line_y(hit.file, layout.top(hit.line)) as f32;
+        let left = columns.x(hit.column) + columns.gutter - BUTTON / 2.;
+        Some((hit, point(left, top - (BUTTON - LINE_HEIGHT) / 2.)))
+    }
+
+    pub(super) fn on_comment_button(&self, position: Point<Pixels>) -> bool {
+        let position = position - self.bounds.origin;
+        self.comment_button_place().is_some_and(|(_, place)| {
+            let size = size(px(BUTTON), px(BUTTON));
+            Bounds::new(place.map(px), size).contains(&position)
+        })
     }
 
     /// Opens the comment sheet for the line, or for the selection that contains it.
@@ -177,18 +126,13 @@ impl NativeDiff {
             anchor: address,
             head: address,
         };
-        let selected = self.lines.selected.as_ref().filter(includes);
+        let selected = self.lines.as_ref().filter(includes);
         Some(selected.unwrap_or(&line).selection(diff, layout))
     }
 
     /// The button that comments on the line under the pointer. The file headers cover it.
     pub(super) fn comment_button(&self, p: Palette) -> Option<impl IntoElement + use<>> {
-        let hit = self.lines.hover.filter(|_| self.allows_comments)?;
-        let Body::Diff(diff, layout) = &self.files[hit.file].body else {
-            return None;
-        };
-        let top = self.line_y(hit.file, layout.top(hit.line));
-        let columns = self.columns(diff, layout);
+        let (hit, place) = self.comment_button_place()?;
         let (side, number) = self.address(hit)?;
         let side = match side {
             Side::Left => "old",
@@ -213,9 +157,9 @@ impl NativeDiff {
         Some(
             gpui::div()
                 .absolute()
-                .left(px(columns.x(hit.column) + columns.gutter - 12.))
-                .top(px(top as f32 - (24. - LINE_HEIGHT) / 2.))
-                .size(px(24.))
+                .left(px(place.x))
+                .top(px(place.y))
+                .size(px(BUTTON))
                 .child(tooltip(button, name, p)),
         )
     }
@@ -225,31 +169,6 @@ impl NativeDiff {
         let place = super::cards::Place::Line(f64::from(y));
         self.tops[file] + super::HEADER + self.files[file].position(&place) - self.scroll
     }
-}
-
-/// Follows the pointer in the code. The controls above the code get their own events.
-pub(super) fn listen(view: &Entity<NativeDiff>, hitbox: &Hitbox, window: &mut Window) {
-    let (press, point, release) = (view.clone(), view.clone(), view.clone());
-    let (over, inside) = (hitbox.clone(), hitbox.clone());
-    window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx: &mut App| {
-        if phase == DispatchPhase::Bubble
-            && event.button == MouseButton::Left
-            && over.is_hovered(window)
-        {
-            press.update(cx, |view, cx| view.press(event, cx));
-        }
-    });
-    window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx: &mut App| {
-        if phase == DispatchPhase::Bubble {
-            let inside = inside.is_hovered(window);
-            point.update(cx, |view, cx| view.point(event, inside, cx));
-        }
-    });
-    window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx: &mut App| {
-        if phase == DispatchPhase::Bubble {
-            release.update(cx, |view, _| view.lines.dragging = false);
-        }
-    });
 }
 
 #[cfg(test)]

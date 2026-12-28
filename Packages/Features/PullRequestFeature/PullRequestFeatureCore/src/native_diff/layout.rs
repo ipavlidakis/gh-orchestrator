@@ -99,6 +99,14 @@ impl Layout {
         (y >= band.top).then(|| Self::lines_in(band, y, y + 1.).next())?
     }
 
+    /// The line at or above a vertical position, or the first line.
+    pub fn nearest(&self, y: f32) -> usize {
+        let after = self.bands.partition_point(|band| band.top <= y);
+        let band = &self.bands[after.saturating_sub(1)];
+        let line = ((y - band.top) / LINE_HEIGHT).max(0.) as usize;
+        (band.lines.start + line).min(band.lines.end.saturating_sub(1))
+    }
+
     pub fn top(&self, line: usize) -> f32 {
         let band = self
             .bands

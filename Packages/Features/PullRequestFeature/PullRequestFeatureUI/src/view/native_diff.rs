@@ -10,8 +10,10 @@ mod highlight;
 mod line;
 mod lines;
 mod paint;
+mod pointer;
 mod scroll_bar;
 mod styles;
+mod text;
 mod theme;
 mod viewed;
 
@@ -110,7 +112,11 @@ pub struct NativeDiff {
     styles: Styles,
     bar: scroll_bar::ScrollBar,
     cards: cards::Cards,
-    lines: lines::Lines,
+    /// The lines that are selected for a comment.
+    lines: Option<lines::Selected>,
+    /// The text that is selected for a copy.
+    text: Option<text::Text>,
+    pointer: pointer::Pointer,
     theme: Theme,
     pub marks: Marks,
 }
@@ -153,7 +159,9 @@ impl NativeDiff {
             styles: Styles::default(),
             bar: scroll_bar::ScrollBar::default(),
             cards: cards::Cards::default(),
-            lines: lines::Lines::default(),
+            lines: None,
+            text: None,
+            pointer: pointer::Pointer::default(),
             theme: Theme::new(false),
             marks: Marks::default(),
         }
@@ -178,7 +186,7 @@ impl NativeDiff {
         if self.received.0 != epochs || self.received.1 > state.patches.len() {
             self.received = (epochs, 0);
             self.parsing.clear();
-            self.lines.selected = None;
+            (self.lines, self.text) = (None, None);
         }
         if self.received.1 < state.patches.len() {
             let patches: Vec<_> = state.patches[self.received.1..]
@@ -231,11 +239,8 @@ impl NativeDiff {
         self.arrange(|view| view.files = files);
         if self.navigation != state.navigation {
             self.navigation = state.navigation;
-            let target = state.selected.as_ref().and_then(|selected| {
-                self.files
-                    .iter()
-                    .position(|file| file.path == selected.path.as_str())
-            });
+            let target = state.selected.as_ref();
+            let target = target.and_then(|selected| self.file(&selected.path));
             if let Some(index) = target {
                 self.scroll = self.tops[index];
             }
@@ -289,7 +294,7 @@ impl NativeDiff {
                 )
             });
         change(self);
-        self.lines.hover = None;
+        self.pointer.hover = None;
         self.tops.clear();
         let mut top = TOP;
         for file in &mut self.files {
@@ -312,10 +317,14 @@ impl NativeDiff {
         }
         self.tops.push(top);
         if let Some((path, place)) = anchor
-            && let Some(index) = self.files.iter().position(|file| file.path == path)
+            && let Some(index) = self.file(&path)
         {
             self.scroll = self.tops[index] + self.files[index].position(&place);
         }
+    }
+
+    fn file(&self, path: &str) -> Option<usize> {
+        self.files.iter().position(|file| file.path == path)
     }
 
     fn file_at(&self, y: f64) -> Option<usize> {
@@ -341,7 +350,7 @@ impl NativeDiff {
         let scroll = scroll.min(end).max(0.);
         if scroll != self.scroll {
             self.scroll = scroll;
-            self.lines.hover = None;
+            self.pointer.hover = None;
             self.bar.moved(cx);
             cx.notify();
             self.cards_move(cx);
@@ -432,6 +441,8 @@ impl gpui::Render for NativeDiff {
             .bg(p.content)
             .on_scroll(cx.listener(Self::wheel))
             .on_key_down(cx.listener(Self::key))
+            .on_action(cx.listener(Self::copy))
+            .on_action(cx.listener(Self::select_all))
             .child(code::Code(cx.entity()))
             .children(self.cards(window, cx))
             .children(self.comment_button(p))

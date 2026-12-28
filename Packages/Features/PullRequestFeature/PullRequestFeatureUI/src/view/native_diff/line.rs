@@ -9,20 +9,16 @@ pub(super) struct Display {
     pub text: String,
     /// The first drawn column.
     pub column: usize,
-    /// The drawn position of each source byte, if a tab moves the text.
-    positions: Option<Vec<usize>>,
+    /// The first drawn byte of the source.
+    first: usize,
+    /// The drawn position of each source byte after the first one.
+    positions: Vec<usize>,
 }
 
 impl Display {
     pub fn new(line: &str, visible: Range<usize>) -> Self {
         let cut = line.len() > MAX_STYLED_LINE;
-        if !cut && !line.contains('\t') {
-            return Self {
-                text: line.to_owned(),
-                column: 0,
-                positions: None,
-            };
-        }
+        let mut first = 0;
         let mut text = String::new();
         let mut positions = Vec::new();
         let mut column = 0;
@@ -37,10 +33,10 @@ impl Display {
             } else {
                 1
             };
-            if !cut {
+            if cut && column < visible.start {
+                first += character.len_utf8();
+            } else {
                 positions.extend(std::iter::repeat_n(text.len(), character.len_utf8()));
-            }
-            if !cut || column >= visible.start {
                 if character == '\t' {
                     text.extend(std::iter::repeat_n(' ', width));
                 } else {
@@ -53,14 +49,19 @@ impl Display {
         Self {
             text,
             column: if cut { visible.start.min(column) } else { 0 },
-            positions: (!cut).then_some(positions),
+            first,
+            positions,
         }
     }
 
     pub fn position(&self, source: usize) -> usize {
-        self.positions
-            .as_ref()
-            .map_or(source, |positions| positions[source])
+        let index = source.saturating_sub(self.first);
+        self.positions[index.min(self.positions.len() - 1)]
+    }
+
+    /// The source byte that is drawn at a position. The inside of a tab gives the byte after it.
+    pub fn source(&self, position: usize) -> usize {
+        self.first + self.positions.partition_point(|at| *at < position)
     }
 }
 
@@ -76,9 +77,12 @@ mod tests {
             [0, 1, 2, 3, 4, 6].map(|at| display.position(at)),
             [0, 1, 2, 3, 4, 6]
         );
-        assert_eq!(Display::new("\tx", 0..9).position(1), 2);
+        assert_eq!([0, 2, 3, 5].map(|at| display.source(at)), [0, 2, 3, 4]);
+        let tab = Display::new("\tx", 0..9);
+        assert_eq!((tab.position(1), tab.source(1), tab.source(2)), (2, 1, 1));
         let long = "0123456789".repeat(200);
         let display = Display::new(&long, 1_005..1_010);
         assert_eq!((display.text.as_str(), display.column), ("56789", 1_005));
+        assert_eq!((display.position(3), display.source(2)), (0, 1_007));
     }
 }
