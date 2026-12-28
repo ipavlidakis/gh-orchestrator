@@ -1,6 +1,9 @@
 //! Whether the loaded summary lets the viewer merge, and why not.
 use super::*;
-use crate::review::{MergeAction, MergeRequest, MergeUpdate, Target};
+use crate::{
+    checks::{CheckGroup, counts},
+    review::{MergeAction, MergeRequest, MergeUpdate, Phase, Target},
+};
 
 /// The merge state GitHub reports for the loaded head commit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,7 +21,7 @@ pub enum MergeStatus {
 impl MergeStatus {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Ready => "Ready to merge",
+            Self::Ready => "Able to merge",
             Self::Blocked => "Merging is blocked",
             Self::Conflicts => "Merge conflicts",
             Self::Draft => "Draft",
@@ -52,7 +55,7 @@ impl State {
         }
     }
 
-    /// Only the reasons GitHub reports. The API does not name the unmet branch rules.
+    /// Only the reasons GitHub reports, with the main one first. The API does not name the unmet branch rules.
     pub fn merge_reasons(&self) -> Vec<String> {
         let Some(summary) = &self.summary else {
             return Vec::new();
@@ -63,7 +66,17 @@ impl State {
             MergeStatus::Ready => {
                 let mut reasons = vec![no_conflicts];
                 if summary.merge_state_status.as_deref() == Some("UNSTABLE") {
-                    reasons.push("Some checks that are not required did not pass.".into());
+                    let rows = &self.checks.rows;
+                    let counts = counts(&rows.rows);
+                    let pending = rows.paging.next.is_none()
+                        && counts[CheckGroup::Failing as usize] == 0
+                        && counts[CheckGroup::Pending as usize] > 0;
+                    let reason = if pending {
+                        "Some checks that are not required are still in progress."
+                    } else {
+                        "Some checks that are not required did not pass."
+                    };
+                    reasons.insert(0, reason.into());
                 }
                 reasons
             }
@@ -92,7 +105,9 @@ impl State {
                 vec!["This pull request was closed without a merge.".into()]
             }
             MergeStatus::Unknown => {
-                vec!["GitHub has not calculated the result yet. Refresh in a moment.".into()]
+                vec![
+                    "GitHub has not calculated the result yet. Press Command-R in a moment.".into(),
+                ]
             }
             _ => Vec::new(),
         }
@@ -105,6 +120,27 @@ impl State {
             .and_then(|summary| summary.repository.as_ref())
             .map(ReviewRepository::merge_methods)
             .unwrap_or_default()
+    }
+
+    /// The method the viewer chose, or the first one the repository allows.
+    pub fn merge_method(&self, chosen: Option<MergeMethod>) -> Option<MergeMethod> {
+        let methods = self.merge_methods();
+        chosen
+            .filter(|method| methods.contains(method))
+            .or(methods.first().copied())
+    }
+
+    /// The progress of a merge change, and whether it still runs.
+    pub fn merge_progress(&self) -> Option<(&'static str, bool)> {
+        let Some(Target::Merge(request)) = self.writes.pending_target() else {
+            return None;
+        };
+        Some(match self.writes.phase()? {
+            Phase::Sending if request.action == (MergeAction::Merge {}) => ("Merging…", true),
+            Phase::Sending => ("Changing auto-merge…", true),
+            Phase::Checking => ("Checking the result on GitHub…", true),
+            Phase::Uncertain => ("GitHub has yet to confirm this change.", false),
+        })
     }
 
     /// Whether the viewer may skip branch rules that block this merge.

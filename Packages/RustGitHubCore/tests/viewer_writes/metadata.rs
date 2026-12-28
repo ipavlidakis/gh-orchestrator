@@ -273,6 +273,63 @@ fn stale_and_refused_changes_send_no_mutation() {
     assert!(f.posts.is_empty());
 }
 
+/// Adds one more node to the connection called `name`.
+fn with_node(body: &str, name: &str, node: &str) -> String {
+    let start = body.find(&format!("\"{name}\": {{")).unwrap();
+    let nodes = start + body[start..].find("[").unwrap() + 1;
+    format!("{}{node}, {}", &body[..nodes], &body[nodes..])
+}
+
+#[test]
+fn a_hidden_value_stops_every_change_that_would_drop_it() {
+    let mut f = Fixture::new();
+    let requests = requests();
+    let hidden = r#"{"id":"R9","asCodeOwner":false,"requestedReviewer":null}"#;
+    for (index, (change, current)) in [
+        (assignees(&["U2"]), with_node(SUMMARY, "assignees", "null")),
+        // The query does not name every type that can be an assignee.
+        (assignees(&["U2"]), with_node(SUMMARY, "assignees", "{}")),
+        (assignees(&["U1", "B1"]), with_node(SUMMARY, "assignees", "null")),
+        (labels(&["L2"]), with_node(SUMMARY, "labels", "null")),
+        (reviewers(&[], &[], &["U1"]), with_node(&requests, "reviewRequests", "null")),
+        (reviewers(&[], &[], &["U1"]), with_node(&requests, "reviewRequests", hidden)),
+        (reviewers(&[], &[], &["gone"]), with_node(&requests, "reviewRequests", "null")),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let result = preflight(&mut f, COMMAND + index as u128, change, &current);
+        assert_eq!(result.err(), Some(MetadataFailure::Unavailable), "case {index}");
+    }
+    assert!(f.posts.is_empty());
+    // A change that names no other value stays possible.
+    start(&mut f, COMMAND + 10, milestone(None), &with_node(SUMMARY, "labels", "null"));
+    start(&mut f, COMMAND + 11, reviewers(&["U2"], &[], &[]), &with_node(&requests, "reviewRequests", "null"));
+    assert_eq!(f.posts.len(), 2);
+}
+
+#[test]
+fn an_archived_repository_is_read_only() {
+    let mut f = Fixture::new();
+    let archived = |body: &str| {
+        let role = body.find("\"viewerPermission\"").unwrap();
+        format!("{}\"isArchived\": true, {}", &body[..role], &body[role..])
+    };
+    for (index, (change, current)) in [
+        (assignees(&["U2"]), archived(SUMMARY)),
+        (labels(&["L2"]), archived(SUMMARY)),
+        (milestone(None), archived(SUMMARY)),
+        (reviewers(&["U2"], &[], &[]), archived(&requests())),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let result = preflight(&mut f, COMMAND + index as u128, change, &current);
+        assert_eq!(result.err(), Some(MetadataFailure::Unavailable), "case {index}");
+    }
+    assert!(f.posts.is_empty());
+}
+
 #[test]
 fn a_payload_with_the_requested_value_confirms_it() {
     let mut f = Fixture::new();

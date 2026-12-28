@@ -145,6 +145,7 @@ fn lifecycle_offers_only_the_fitting_permitted_changes() {
         summary.viewer_can_close = Some(true);
         summary.viewer_can_reopen = Some(true);
         summary.repository = Some(ReviewRepository {
+            is_archived: None,
             viewer_permission: Some("WRITE".into()),
             ..Default::default()
         });
@@ -240,6 +241,7 @@ fn locking_and_archiving_confirm_their_own_flags() {
     use LifecycleChange::{Archive, Lock, Unarchive, Unlock};
     let mut state = loaded("");
     state.summary.as_mut().unwrap().repository = Some(ReviewRepository {
+        is_archived: None,
         viewer_permission: Some("ADMIN".into()),
         ..Default::default()
     });

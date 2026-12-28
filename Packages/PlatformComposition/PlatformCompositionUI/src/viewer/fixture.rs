@@ -16,6 +16,9 @@ thread_local! {
     static MENU: std::cell::RefCell<Option<(Option<FocusHandle>, MenuCompletion)>> =
         const { std::cell::RefCell::new(None) };
     static FAIL_CHECKS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static ALL_VIEWED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static NO_PATCHES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static SLOW_READS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static REVISED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -230,9 +233,14 @@ pub(crate) fn command(composition: &crate::Composition, line: &str, cx: &mut App
         "viewer-all-extensions" => {
             with_last(&ids, cx, |id, _| native::fixture_footer(id, false, None))
         }
+        // Every file starts viewed, so the diff page shows only collapsed headers.
+        "viewer-all-viewed" => ALL_VIEWED.set(!ALL_VIEWED.get()),
+        "viewer-no-patches" => NO_PATCHES.set(!NO_PATCHES.get()),
+        // Keeps later reads in flight long enough to capture their progress.
+        "viewer-slow-reads" => SLOW_READS.set(!SLOW_READS.get()),
         "viewer-fail-checks-refresh" => with_last(&ids, cx, |id, cx| {
             FAIL_CHECKS.set(true);
-            update(id, cx, |view| view.state.refresh());
+            update(id, cx, super::Viewer::refresh);
         }),
         "viewer-mismatch-checks-head" => with_last(&ids, cx, |id, cx| {
             REVISED.set(true);
@@ -276,9 +284,7 @@ pub(crate) fn command(composition: &crate::Composition, line: &str, cx: &mut App
                 }
             }
         }
-        "viewer-refresh" => with_last(&ids, cx, |id, cx| {
-            update(id, cx, |view| view.state.refresh())
-        }),
+        "viewer-refresh" => with_last(&ids, cx, |id, cx| update(id, cx, super::Viewer::refresh)),
         "viewer-conversation" => with_last(&ids, cx, |id, cx| {
             update(id, cx, |view| {
                 view.state.select_section(Section::Conversation)
@@ -329,6 +335,7 @@ pub(super) fn submit(id: u64, read: Read, cx: &mut App) {
     super::review_data::apply(&read, &mut response);
     let refused = super::metadata_fixture::apply(&read, &mut response).err();
     super::merge_fixture::apply(&read, &mut response);
+    let slow = SLOW_READS.get();
     let fail = read.resource == Resource::Checks && FAIL_CHECKS.replace(false);
     if read.resource == Resource::Checks && read.after.is_none() {
         match std::env::var("GHO_FRONTEND_VIEWER_CHECKS_FIXTURE").as_deref() {
@@ -383,6 +390,20 @@ pub(super) fn submit(id: u64, read: Read, cx: &mut App) {
             response["files"]["nodes"][0]["additions"] = json!(1);
         }
     }
+    if ALL_VIEWED.get()
+        && let Some(nodes) = response["files"]["nodes"].as_array_mut()
+    {
+        for node in nodes {
+            node["viewerViewedState"] = json!("VIEWED");
+        }
+    }
+    if NO_PATCHES.get() && read.resource == Resource::Patch {
+        // GitHub sends no text patch for a binary or a very large file.
+        let patches = json!([{"filename":"Sources/Branches.swift","sha":"file-1"}]);
+        response["bytes"] = json!(pull_request_feature_core::fixture::base64(
+            patches.to_string().as_bytes()
+        ));
+    }
     if REVISED.get() {
         match read.resource {
             Resource::Summary | Resource::Files | Resource::Checks => {
@@ -400,7 +421,9 @@ pub(super) fn submit(id: u64, read: Read, cx: &mut App) {
     }
     cx.spawn(async move |cx| {
         cx.background_executor()
-            .timer(Duration::from_millis(if read.after.is_some() {
+            .timer(Duration::from_millis(if slow {
+                4_000
+            } else if read.after.is_some() {
                 220
             } else {
                 75

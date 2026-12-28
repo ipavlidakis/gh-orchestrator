@@ -247,20 +247,28 @@ impl Render for Gallery {
             Segment {
                 title: "Browser".into(),
                 count: None,
+                more: false,
+                note: None,
             },
             Segment {
                 title: "In App".into(),
                 count: None,
+                more: false,
+                note: None,
             },
         ];
         let filters = [
             Segment {
                 title: "Open".into(),
                 count: Some(12),
+                more: false,
+                note: None,
             },
             Segment {
                 title: "Merged".into(),
                 count: None,
+                more: false,
+                note: None,
             },
         ];
 
@@ -427,7 +435,7 @@ impl Render for Gallery {
                 )
                 .child(
                     self.row("Badge and progress bar")
-                        .child(self.measured("badge", badge("badge", "Pull requests", 12, p)))
+                        .child(self.measured("badge", badge("badge", "Pull requests", "12", p)))
                         .child(
                             div().w(px(160.)).child(
                                 self.measured(

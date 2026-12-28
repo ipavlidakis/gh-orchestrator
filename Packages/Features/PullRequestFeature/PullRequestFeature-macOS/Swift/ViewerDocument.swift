@@ -121,6 +121,8 @@ final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMessageHandl
                 next[key] = (pending[key] as? [[String: Any]] ?? []) + (body[key] as? [[String: Any]] ?? [])
             }
         }
+        // A status update has no rows. It must not drop rows that still wait.
+        if section == 0, body["rows"] == nil, let pending = payload { next = pending.merging(body) { $1 } }
         payload = next
         if ready { flush() }
     }
@@ -129,6 +131,8 @@ final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMessageHandl
         guard active, ready, let payload else { return }
         self.payload = nil
         if section == 0 {
+            call("window.prConversation.setStatus(status)", args: ["status": payload["status"] ?? NSNull()])
+            guard payload["rows"] != nil else { return }
             let dark = payload["dark"] as? Bool ?? false
             let background = payload["background"] as? Int ?? 0
             let theme = [dark ? 1 : 0, background]
@@ -348,6 +352,8 @@ final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMessageHandl
             if let title = value["title"] as? String, let previous = value["previous"] as? String {
                 emit(["kind": kind, "title": title, "previous": previous])
             }
+        case (0, "status-section"), (0, "status-method"), (0, "status-action"):
+            if let choice = value["value"] as? String { emit(["kind": kind, "value": choice]) }
         case (0, "comment-menu"):
             if let id = value["id"] as? String, let x = (value["x"] as? String).flatMap(Double.init),
                let y = (value["y"] as? String).flatMap(Double.init), x.isFinite, y.isFinite {
@@ -432,7 +438,7 @@ final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMessageHandl
 
     private static let focusBridge = """
         (() => {
-          const elements = () => [...document.querySelectorAll('a[href],button,summary,[tabindex]')]
+          const elements = () => [...document.querySelectorAll('a[href],button,select,summary,[tabindex]')]
             .filter(node => node.tabIndex >= 0 && !node.disabled && node.getClientRects().length);
           window.ghoFocusDocument = backwards => {
             const nodes = elements();

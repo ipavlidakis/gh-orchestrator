@@ -157,12 +157,19 @@ pub struct ProjectUpdate {
 }
 
 impl Summary {
+    /// GitHub makes an archived pull request, and all of an archived repository, read-only.
+    pub fn is_read_only(&self) -> bool {
+        let repository = self.repository.as_ref();
+        self.is_archived == Some(true)
+            || repository.is_some_and(|repository| repository.is_archived == Some(true))
+    }
+
     pub fn can_assign(&self) -> bool {
-        self.viewer_can_assign == Some(true) && self.is_archived != Some(true)
+        self.viewer_can_assign == Some(true) && !self.is_read_only()
     }
 
     pub fn can_label(&self) -> bool {
-        self.viewer_can_label == Some(true) && self.is_archived != Some(true)
+        self.viewer_can_label == Some(true) && !self.is_read_only()
     }
 
     /// GitHub gives no per-viewer flag for milestones or review requests. Its
@@ -172,7 +179,7 @@ impl Summary {
             .repository
             .as_ref()
             .and_then(|repository| repository.viewer_permission.as_deref());
-        self.is_archived != Some(true)
+        !self.is_read_only()
             && matches!(
                 permission,
                 Some("TRIAGE" | "MODERATE" | "WRITE" | "MAINTAIN" | "ADMIN")

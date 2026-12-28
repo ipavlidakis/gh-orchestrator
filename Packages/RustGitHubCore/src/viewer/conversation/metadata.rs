@@ -9,7 +9,8 @@ use crate::viewer::http::{field, object, optional, string};
 use std::time::SystemTime;
 
 /// The editable metadata, shared by the summary, write preflights and mutation payloads.
-/// Assigned actors include bots, which `assignees` leaves out.
+/// Assigned actors include bots, which `assignees` leaves out. An organization
+/// has no fields here, because they could need the read:org scope.
 macro_rules! metadata_fields {
     () => {
         "assignees: assignedActors(first: 100) {
@@ -17,7 +18,6 @@ macro_rules! metadata_fields {
     ... on User { id login name avatarUrl(size: 56) url }
     ... on Bot { id login avatarUrl(size: 56) url }
     ... on Mannequin { id login avatarUrl(size: 56) url }
-    ... on Organization { id login name avatarUrl(size: 56) url }
   }
   pageInfo { hasNextPage endCursor }
 }
@@ -28,7 +28,7 @@ milestone { id number title url dueOn progressPercentage }"
 pub(crate) use metadata_fields;
 
 pub(super) const SUMMARY_FIELDS: &str = concat!(
-    "viewerCanAssign viewerCanLabel\n",
+    "viewerCanAssign viewerCanLabel repository { isArchived }\n",
     metadata_fields!(),
     "
 closingIssuesReferences(first: 50) { nodes { id number title url state } pageInfo { hasNextPage endCursor } }

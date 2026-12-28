@@ -7,6 +7,8 @@ use crate::{
     reviewers::ReviewStatus,
 };
 
+mod recovery;
+
 fn repository(permission: Option<String>) -> Option<ReviewRepository> {
     serde_json::from_value(json!({"viewerPermission":permission})).ok()
 }

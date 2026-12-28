@@ -314,6 +314,7 @@ mod changes;
 mod checks_recovery;
 mod comments;
 mod merge;
+mod refresh;
 
 #[test]
 fn signed_activity_rows_load_alongside_summary_threads_and_checks() {

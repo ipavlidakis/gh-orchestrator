@@ -180,8 +180,50 @@ fn a_missing_scope_is_distinct_and_leaves_the_summary_readable() {
     let request = f.wire.0.borrow().sent.last().unwrap().1.body.clone().unwrap();
     let request = String::from_utf8(request).unwrap();
     assert!(!request.contains("project") || !request.contains("projectItems"));
-    assert!(!request.contains("on Team"));
+    for name in ["on Organization", "on Team", "teams", "organization"] {
+        assert!(!request.contains(name), "{name}");
+    }
     assert!(last(&mut f, SUMMARY_RESPONSE).is_ok());
+
+    // GitHub returns an empty object for an assigned organization.
+    subscribe(&mut f, ViewerConversationRead::Summary);
+    let bot = r#"{"id":"B1","login":"review-bot","avatarUrl":null,"url":"https://github.com/apps/review-bot"}"#;
+    let body = String::from_utf8_lossy(SUMMARY_RESPONSE);
+    assert!(body.contains(bot));
+    let value = summary(last(&mut f, body.replace(bot, "{}")).unwrap());
+    assert_eq!(value.metadata.assignees.unwrap().nodes.len(), 1);
+}
+
+#[test]
+fn a_repeated_first_page_replaces_the_pending_read() {
+    for selection in [
+        ViewerConversationRead::Summary,
+        ViewerConversationRead::ProjectItems,
+        ViewerConversationRead::ReviewRequests,
+        FIRST,
+        ViewerConversationRead::Threads { after: None },
+    ] {
+        let mut f = Fixture::new();
+        let old = subscribe(&mut f, selection);
+        let new = subscribe(&mut f, selection);
+        assert_ne!(old, new);
+        assert_eq!(f.wire.0.borrow().sent.len(), 2, "{selection:?}");
+        let first = f.wire.0.borrow().sent[0].0;
+        assert_eq!(f.wire.0.borrow().cancelled, [first]);
+        assert!(reply(&mut f, 0, 200, SUMMARY_RESPONSE).is_empty());
+        let replies = reply(&mut f, 1, 200, SUMMARY_RESPONSE);
+        assert_eq!(replies.len(), 1);
+        assert_eq!(replies[0].subscription, new);
+    }
+    // A later page does not replace a pending first page.
+    let mut f = Fixture::new();
+    subscribe(&mut f, FIRST);
+    let next = ViewerConversationRead::Activity { after: Some("next") };
+    assert_eq!(
+        f.viewer
+            .subscribe_conversation(next, scope(&f.catalog), &f.endpoints, &mut f.reads),
+        Err(ViewerReadError::Viewer(ViewerError::UnexpectedReply))
+    );
 }
 
 #[test]

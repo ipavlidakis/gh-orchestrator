@@ -11,11 +11,26 @@ public struct PRConnection<Node: Decodable & Sendable>: Decodable, Sendable {
 
     private enum CodingKeys: String, CodingKey { case nodes, pageInfo }
 
-    /// Decodes a connection page, skipping null nodes.
+    /// Decodes a connection page, skipping nodes that GitHub withheld.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        nodes = try container.decode([Node?].self, forKey: .nodes).compactMap { $0 }
+        nodes = try container.decode([Element].self, forKey: .nodes).compactMap(\.node)
         pageInfo = try container.decode(PRPageInfo.self, forKey: .pageInfo)
+    }
+
+    /// A node, or nothing for null and for an empty object. GitHub returns an empty object for a type the query does not name.
+    private struct Element: Decodable {
+        let node: Node?
+
+        init(from decoder: any Decoder) throws {
+            let value = try decoder.singleValueContainer()
+            let isHidden = value.decodeNil() || (try? value.decode([String: Ignored].self))?.isEmpty == true
+            node = isHidden ? nil : try value.decode(Node.self)
+        }
+    }
+
+    private struct Ignored: Decodable {
+        init(from decoder: any Decoder) {}
     }
 }
 

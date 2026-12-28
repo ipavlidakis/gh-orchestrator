@@ -7,12 +7,7 @@ use gpui::{PathBuilder, Rgba, point};
 use pull_request_feature_core::checks::{self, CheckGroup};
 
 fn tint(group: CheckGroup, p: Palette) -> Rgba {
-    match group {
-        CheckGroup::Failing => p.danger,
-        CheckGroup::Pending => p.warning,
-        CheckGroup::Skipped | CheckGroup::Other => p.secondary,
-        CheckGroup::Successful => p.success,
-    }
+    status_header::tone(document::check_tint(group), p)
 }
 
 /// The share of each result, starting at the top.

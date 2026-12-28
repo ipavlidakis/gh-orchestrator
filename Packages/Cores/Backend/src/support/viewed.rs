@@ -113,15 +113,13 @@ pub(crate) fn viewed_rejection_message(value: &Value) -> Option<&'static str> {
             "This organization’s IP allow list blocked the change. Connect to an allowed network or VPN and try again."
         }
         GraphQlReason::TargetUnavailable => {
-            "GitHub could not find this pull request or file. Check your repository access and refresh the pull request."
+            "GitHub could not find this pull request or file. Check your repository access, then press Command-R."
         }
         GraphQlReason::Rejected => match stage {
             Stage::Preflight => {
-                "GitHub could not verify the current diff. Refresh the pull request before changing Viewed."
+                "GitHub could not verify the current diff. Press Command-R before you change Viewed."
             }
-            Stage::Mutation => {
-                "GitHub rejected the Viewed change. Refresh the pull request and try again."
-            }
+            Stage::Mutation => "GitHub rejected the Viewed change. Press Command-R and try again.",
         },
     })
 }

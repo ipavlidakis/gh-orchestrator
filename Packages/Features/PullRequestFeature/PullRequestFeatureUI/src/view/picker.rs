@@ -118,8 +118,11 @@ impl Viewer {
             .errors
             .get(&Resource::ReviewRequests)
             .filter(|_| field == Field::Reviewers);
+        let blocked = self.state.needs_team_access();
         let rows = picker.rows();
-        let status = if let Some(error) = error {
+        let status = if let Some(error) = teams.filter(|_| blocked) {
+            Some((error.clone(), p.danger))
+        } else if let Some(error) = error {
             Some((error.clone(), p.danger))
         } else if loading && rows.is_empty() {
             Some(("Searching…".into(), p.secondary))
@@ -149,7 +152,8 @@ impl Viewer {
                     p,
                 )
             }));
-        let more = picker.has_more() || error.is_some();
+        let retry = blocked || error.is_some();
+        let more = picker.has_more() || retry;
         let changed = picker.difference() != Default::default();
         let results = gh_design_system::column()
             .key_context(PICKER_RESULTS)
@@ -166,11 +170,7 @@ impl Viewer {
             .when(more && !loading, |row| {
                 row.child(button(
                     "viewer-picker-more",
-                    if error.is_some() {
-                        "Try again"
-                    } else {
-                        "Load more"
-                    },
+                    if retry { "Try again" } else { "Load more" },
                     ButtonStyle::Small,
                     true,
                     p,
@@ -192,7 +192,7 @@ impl Viewer {
                 "viewer-picker-apply",
                 "Apply",
                 ButtonStyle::Small,
-                changed,
+                changed && !blocked,
                 p,
                 move |_, cx| cx.defer(move |cx| apply(id, cx)),
             ));
@@ -362,6 +362,26 @@ impl Viewer {
         if let Some(field) = &self.picker.field {
             field.set_background(p.card);
         }
+    }
+
+    /// Closes the native field after a section change closed its picker.
+    pub(super) fn follow_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let open = self.state.picker.as_ref().is_some_and(|picker| picker.open);
+        if self.picker.field.is_none() || open {
+            return;
+        }
+        cx.defer_in(window, |view, window, cx| {
+            // The gear that opened the picker is no longer drawn in another section.
+            if view.state.section != Section::Conversation {
+                view.picker.opener = None;
+            }
+            let returns = view.picker.opener.is_some();
+            view.hide_picker(window, cx);
+            if !returns {
+                view.focus(window, cx);
+            }
+            cx.notify();
+        });
     }
 
     fn hide_picker(&mut self, window: &mut Window, cx: &mut App) {

@@ -121,7 +121,7 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
                 review_flow::begin(&composition, id, cx, State::submit_picker);
             }
         }),
-        failure: crate::failure::failure,
+        failure: crate::failure::viewer_failure,
         native_host: pull_request_feature_macos::host(native::relative_time),
     });
     cx.on_window_closed(move |cx, window| {

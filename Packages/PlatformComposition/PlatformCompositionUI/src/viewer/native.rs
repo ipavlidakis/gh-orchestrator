@@ -39,6 +39,10 @@ fn event(composition: &crate::Composition, id: u64, section: i32, generation: u6
             sync_settings_visibility(composition, cx);
             return;
         }
+        if kind == "refresh" {
+            update(id, cx, pull_request_feature_ui::Viewer::refresh);
+            return;
+        }
         if section == -3 {
             super::review_flow::sheet_action(composition, id, generation, &value, cx);
             return;
@@ -72,6 +76,11 @@ fn event(composition: &crate::Composition, id: u64, section: i32, generation: u6
             }
             "task" | "title" if section == 0 => {
                 super::review_flow::document_action(composition, id, kind, &value, cx);
+            }
+            "status-section" | "status-method" | "status-action" if section == 0 => {
+                if let Some(choice) = value["value"].as_str() {
+                    pull_request_feature_ui::status_card_event(id, kind, choice, cx);
+                }
             }
             "line-comment" | "remove-inline-annotation" if section == 1 => {
                 super::review_flow::document_action(composition, id, kind, &value, cx);
@@ -160,7 +169,7 @@ fn event(composition: &crate::Composition, id: u64, section: i32, generation: u6
             }
             "renderer-error" => update(id, cx, |viewer| {
                 viewer.state.renderer_error =
-                    Some("The document renderer stopped. Use Refresh to try again.".into());
+                    Some("The document renderer stopped. Press Command-R to try again.".into());
             }),
             _ => {}
         }

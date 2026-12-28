@@ -6,6 +6,7 @@ mod merge;
 mod patch;
 mod picker;
 mod reads;
+mod refresh;
 mod review;
 mod viewed;
 
@@ -271,6 +272,7 @@ pub struct State {
     patch_refresh_pages: usize,
     patch_replacement: Vec<Patch>,
     replacement_bytes: usize,
+    refreshing: bool,
 }
 
 impl State {
@@ -326,6 +328,7 @@ impl State {
             patch_refresh_pages: 0,
             patch_replacement: Vec::new(),
             replacement_bytes: 0,
+            refreshing: false,
         };
         state.enter();
         state
@@ -335,7 +338,7 @@ impl State {
         self.anchor_replies = 0;
         self.pending = link.anchor.clone();
         if self.section != link.section {
-            self.checks.details = None;
+            self.leave_section();
         }
         self.section = link.section;
         self.link = link;
@@ -345,9 +348,17 @@ impl State {
     pub fn select_section(&mut self, section: Section) {
         if self.section != section {
             self.pending = None;
+            self.leave_section();
             self.section = section;
-            self.checks.details = None;
             self.enter();
+        }
+    }
+
+    fn leave_section(&mut self) {
+        self.checks.details = None;
+        // A closed picker belongs to a change that GitHub has not answered yet.
+        if self.picker.as_ref().is_some_and(|picker| picker.open) {
+            self.close_picker();
         }
     }
 
@@ -383,72 +394,6 @@ impl State {
                     self.queue(Resource::Files, None);
                 }
                 self.load_file_details();
-            }
-        }
-    }
-
-    pub fn refresh_checks(&mut self) {
-        match &self.checks_recovery {
-            ChecksRecovery::AwaitingSummary(_) => return,
-            ChecksRecovery::NeedsSummary(mismatch) => {
-                self.checks_recovery = ChecksRecovery::AwaitingSummary(mismatch.clone());
-                self.active.remove(&Resource::Checks);
-                self.errors.remove(&Resource::Checks);
-                self.queue(Resource::Summary, None);
-            }
-            ChecksRecovery::Current => self.restart(Resource::Checks),
-        }
-        self.checks.details = None;
-        self.checks.rows.begin_refresh();
-    }
-
-    pub fn refresh(&mut self) {
-        self.renderer_error = None;
-        self.restart(Resource::Summary);
-        if self.section != Section::Files {
-            self.refresh_checks();
-        }
-        match self.section {
-            Section::Conversation | Section::Comments => {
-                if self.section == Section::Conversation {
-                    self.activity.begin_refresh();
-                    self.restart(Resource::Activity);
-                    self.restart(Resource::ReviewRequests);
-                    self.restart(Resource::ProjectItems);
-                }
-                self.threads.begin_refresh();
-                self.restart(Resource::Threads);
-                let ids: Vec<_> = self
-                    .replies
-                    .iter()
-                    .filter(|(_, list)| list.count > 1)
-                    .map(|(id, _)| id.clone())
-                    .collect();
-                for id in ids {
-                    if let Some(list) = self.replies.get_mut(&id) {
-                        list.begin_refresh();
-                    }
-                    self.restart(Resource::Replies(id));
-                }
-            }
-            Section::Checks | Section::Merge => {}
-            Section::Files => {
-                self.files.begin_refresh();
-                self.refresh_file_threads = true;
-                self.active.retain(|resource, _| {
-                    !matches!(resource, Resource::FileThreads | Resource::FileReplies(_))
-                });
-                self.patch_refresh_pages = self.patch_pages;
-                self.patch_replacement.clear();
-                self.replacement_bytes = 0;
-                self.patch_pages = 0;
-                self.patch_finished = false;
-                self.patch_transfer = None;
-                self.active.remove(&Resource::Patch);
-                self.errors.remove(&Resource::Patch);
-                if self.files.paging.loaded || !self.loading(&Resource::Files) {
-                    self.restart(Resource::Files);
-                }
             }
         }
     }

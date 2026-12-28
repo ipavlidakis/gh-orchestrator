@@ -12,12 +12,15 @@ const root = document.getElementById('diffs');
 const workerURL = URL.createObjectURL(new Blob([__DIFF_WORKER_SOURCE__], { type: 'text/javascript' }));
 const pool = new WorkerPoolManager({
   workerFactory: () => new Worker(workerURL), poolSize: 1, totalASTLRUCacheSize: 8,
-  onWorkerError: event => { event.preventDefault(); post({ kind: 'error', message: 'Diff highlighting failed. Refresh files to retry.' }); },
+  onWorkerError: event => { event.preventDefault(); post({ kind: 'error', message: 'Diff highlighting failed. Press Command-R to retry.' }); },
 }, {
   preferredHighlighter: 'shiki-js', theme: { light: 'pierre-light', dark: 'pierre-dark' },
   lineDiffType: 'word', maxLineDiffLength: 1_000, tokenizeMaxLineLength: 1_000,
 });
 const files = new Map(), patches = new Map(), items = new Map(), failedPatches = new Set();
+// Pierre compares a prepared file by identity. An equal new object for the same
+// header makes it throw, so each path keeps one object for the life of the page.
+const headerFiles = new Map();
 const threadsByPath = new Map(), threadHeights = new Map();
 let threadVersion = 0, pendingThread;
 let threadResizeAnchor, threadResizeFrame, interactionRevision = 0;
@@ -105,7 +108,7 @@ function syncChrome() {
 }
 const view = new CodeView(viewOptions(), pool);
 view.setup(root);
-pool.initialize().then(() => view.render(true)).catch(error => post({ kind: 'error', message: error.message || 'Diff highlighting could not start. Refresh files to retry.' }));
+pool.initialize().then(() => view.render(true)).catch(error => post({ kind: 'error', message: error.message || 'Diff highlighting could not start. Press Command-R to retry.' }));
 
 function itemFor(file, patch) {
   const oldPath = file.changeType === 'ADDED' ? '/dev/null' : 'a/file';
@@ -203,7 +206,8 @@ window.prDiff = {
       }
       const headerOnly = collapsed.has(path) || !patches.has(path) || failedPatches.has(path);
       if (!entry) {
-        entry = { item: { type: 'file', id: path, file: { name: path, contents: '' } } };
+        if (!headerFiles.has(path)) headerFiles.set(path, { name: path, contents: '' });
+        entry = { item: { type: 'file', id: path, file: headerFiles.get(path) } };
         items.set(path, entry);
       }
       if (entry.item.collapsed !== headerOnly || entry.threadVersion !== threadVersion) {
@@ -243,7 +247,7 @@ new ResizeObserver(scheduleChrome).observe(root);
 window.addEventListener('pagehide', () => { view.cleanUp(); pool.terminate(); URL.revokeObjectURL(workerURL); });
 window.addEventListener('error', event => {
   const location = event.filename && event.lineno ? ` (${event.filename}:${event.lineno}:${event.colno})` : '';
-  post({ kind: 'error', message: (event.error?.message || event.message || 'Diff rendering failed. Refresh files to retry.') + location });
+  post({ kind: 'error', message: (event.error?.message || event.message || 'Diff rendering failed. Press Command-R to retry.') + location });
 });
-window.addEventListener('unhandledrejection', event => post({ kind: 'error', message: event.reason?.message || 'Diff rendering failed. Refresh files to retry.' }));
+window.addEventListener('unhandledrejection', event => post({ kind: 'error', message: event.reason?.message || 'Diff rendering failed. Press Command-R to retry.' }));
 

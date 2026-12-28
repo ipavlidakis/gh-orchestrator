@@ -53,10 +53,10 @@ pub fn status_chip(
 pub fn badge(
     id: impl Into<ElementId>,
     name: impl Into<SharedString>,
-    count: u64,
+    count: impl Into<SharedString>,
     p: Palette,
 ) -> impl IntoElement {
-    let text = count.to_string();
+    let text = count.into();
     div()
         .id(id)
         .role(Role::Label)

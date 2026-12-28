@@ -90,6 +90,15 @@ pub fn draw_toolbar_outline(id: u64, leading: bool, index: u8, rgba: u32) {
     unsafe { gh_viewer_draw_toolbar_outline(id, leading, index, rgba) }
 }
 
+pub fn announce(message: &str) {
+    unsafe extern "C" {
+        fn gh_viewer_announce(message: *const c_char);
+    }
+    if let Ok(message) = CString::new(message) {
+        unsafe { gh_viewer_announce(message.as_ptr()) };
+    }
+}
+
 pub fn layout(
     window: &impl HasWindowHandle,
     id: u64,

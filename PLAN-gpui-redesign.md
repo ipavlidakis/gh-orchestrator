@@ -36,6 +36,7 @@
 - 2026-12-28: The owner asked for GitHub's pull request header and sidebar with working edits. A gear or edit control appears only for a viewer with the rights to change that item. Other viewers see the value. A spinner leads the item while a change is sent. An uncertain change is never sent twice. Every sidebar gear opens the same picker.
 - 2026-12-28: The Reviewers section replaces the Reviews card. The Changes, Threads, Checks and Merge status cards stay until a view on `main` shows the same content. The reviewer write can only add people, so the picker locks the people who are already requested.
 - 2026-12-28: The metadata backend can remove requests and includes teams, so requested reviewers are no longer locked. Without the `read:org` scope, the picker only adds people.
+- 2026-12-28: An archived repository is read-only, as in GitHub's documentation. The sidebar gears, Merge and the state changes hide there. If team access fails while the reviewer picker is open, a change with teams or removals stays in the picker until the teams load again.
 - 2026-12-28: The owner asked for fewer lines in the Checks card. Sidebar cards have no lines between their rows. `DESIGN.md` records the rule.
 - 2026-12-28: The Checks card left the Conversation sidebar because the Checks section shows all of it. The Changes, Threads and Merge status cards stay. Files changed does not show the total added and deleted lines. Comments opens a thread in Files changed, not in Conversation. Merge status does not say that a blocked or draft pull request has no conflicts.
 - 2026-12-28: The Changes, Threads and Merge status cards left the Conversation sidebar too. The Files changed list heading shows the total added and deleted lines. Merge status says when a blocked or draft pull request has no conflicts. Threads have no replacement, because the timeline and Comments show them.
@@ -613,6 +614,24 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - verification: On macOS 27 arm64 with synthetic data, the workspace tests, strict Clippy with all features, formatting, the architecture check and the fixture build passed. Fixture captures cover each merge state, the confirmation, sending, merged and uncertain steps, and Comments with and without rows, in light and dark at 1180 × 820 and 860 × 600. Tab reached the controls of both views in reading order. A bridge test covers the merge refusal code and the uncertain result after a started request. Evidence is in AgentArtifacts run `claude-7df8614db1dd4798`.
 - follow-up: The signed `restore` and `large-reads` journeys, captures of the corrected focus ring on menu buttons, the refused merge message, the toolbar without a sidebar toggle and the prominent sheet button, opening a thread from Comments, VoiceOver and Intel are unverified. The signed merge request has no commit title or message and refuses merge queues, so the sheet states that GitHub uses its defaults and queues open GitHub.
 
+### Status card in Conversation
+
+- owner: `ipavlidakis`
+- status: `in_progress`
+- scope: One card below the title of Conversation with the merge state, one action, and tiles for Checks, Comments and Approvals.
+- decision: The card is part of the conversation page, because that page draws the title and the description. Core builds its text, counts and action from the same functions as Merge status, so there is no second admission rule. An update of the card alone does not send or rebuild the timeline rows.
+- verification: On macOS 27 arm64 with synthetic data, the workspace tests, strict Clippy with all features, formatting, the architecture check and the fixture build passed. Quiet-mode captures cover ready, pending checks, blocked, conflicts, draft, merged, read-only and empty bars in light and dark, and 860 × 600. In the page, the focus moves through the state, the action, the method menu and the two tiles in that order, and stays on the method menu after a choice. Evidence is in AgentArtifacts run `claude-7df8614db1dd4798`.
+- follow-up: The open method menu, hover, VoiceOver and Intel need real focus or hardware and are unverified.
+
+### Pull request toolbar and Command-R
+
+- owner: `ipavlidakis`
+- status: `done`
+- scope: The toolbar loses its Refresh and Open on GitHub buttons. Command-R refreshes the window, the repository and number open GitHub, and Review shows only in Files changed.
+- decision: The diff page keeps one file object for each collapsed header, because Pierre stops when an equal new object replaces a prepared one. `script/pr-diff/check.swift` covers this. Files changed shows no Merge status button. A refresh reloads every section that has data, because the status card in Conversation reads all of them. The native host catches Command-R, because WebKit and native fields take keys before GPUI. A View menu lists the shortcut. A failed read keeps the earlier data, and the error row, the tile and the announcement report it.
+- verification: On macOS 27 arm64 with synthetic data, the workspace, bridge and RustGitHubCore tests, strict Clippy with all features, formatting, the architecture check and the fixture build passed. In quiet mode, real key events in the review sheet, in the web page and in each section gave one set of reads for three presses, kept the review draft and the page focus, and did not reload the page. A refresh before Files changed opens, and repeated refreshes inside it, no longer stop the diff renderer. Evidence is in AgentArtifacts run `claude-7df8614db1dd4798`.
+- follow-up: A click on the GitHub link or the menu item, Command-R in a native text field, VoiceOver and Intel are unverified.
+
 ### Pull request metadata backend
 
 - owner: `ipavlidakis`
@@ -620,6 +639,7 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - scope: The summary carries assignees, labels, milestone, linked issues, permissions and activity counts. Separate reads return project items, review requests with teams, and paged labels, milestones, projects and teams. Writes cover reviewers, assignees, labels, milestone, project membership and project Status. The timeline shows base changes and force pushes with both ends.
 - decisions: Each write reads GitHub first, refuses a value that changed since it was shown, sends one mutation, and reads once more after an ambiguous reply. A token without the `project` or `read:org` scope gives its own error on those operations only. Reviewer changes are sent as additions and removals, so a stale window keeps other people's requests. Requesting reviewers now needs the triage role, as on GitHub, instead of edit access.
 - verification: Rust core, bridge and frontend tests, strict all-feature Clippy, the architecture check, formatting, GitHubCore tests, the XPC wire tests, the signed viewer fixtures and the signed `restore` and `large-reads` journeys passed on arm64. The signed metadata fixture covers each new read and write through the bundled helper. `BundledRustViewerWriteFixtureTests` still expects two error values from before #347.
+- review fixes: A repeated first page cancels and replaces the pending read. A team that code review assignment replaced confirms a write reply, but stays uncertain in a later read. A hidden reviewer, assignee or label stops a change that would drop it. The summary asks for no organization or team fields.
 - follow-up: Project reads and writes ran against synthetic replies and the public schema only, because no available token has the `project` scope.
 
 ## Verification

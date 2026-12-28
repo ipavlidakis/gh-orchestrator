@@ -5,6 +5,8 @@ public struct PRMergeRepository: Codable, Equatable, Sendable {
     public let rebaseMergeAllowed: Bool
     public let autoMergeAllowed: Bool
     public let viewerPermission: String?
+    /// Whether the repository is archived, and so read-only. Absent when the query did not ask.
+    public private(set) var isArchived: Bool?
 
     /// Whether GitHub grants write, maintain, or admin access to the viewer.
     public var canWrite: Bool { ["WRITE", "MAINTAIN", "ADMIN"].contains(viewerPermission ?? "") }

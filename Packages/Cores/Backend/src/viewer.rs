@@ -128,6 +128,7 @@ pub struct RequestedReviewer {
 #[serde(rename_all = "camelCase", default)]
 pub struct ReviewRepository {
     pub viewer_permission: Option<String>,
+    pub is_archived: Option<bool>,
     pub merge_commit_allowed: bool,
     pub squash_merge_allowed: bool,
     pub rebase_merge_allowed: bool,

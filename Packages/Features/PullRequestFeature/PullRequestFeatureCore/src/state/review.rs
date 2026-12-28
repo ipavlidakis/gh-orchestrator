@@ -20,7 +20,7 @@ impl State {
     pub fn review_allowed(&self, event: Event) -> bool {
         self.summary.as_ref().is_some_and(|summary| {
             summary.state == "OPEN"
-                && summary.is_archived != Some(true)
+                && !summary.is_read_only()
                 && (summary.locked == Some(false) || self.can_write())
                 && (event == Event::Comment || summary.viewer_did_author == Some(false))
         })
@@ -30,6 +30,7 @@ impl State {
         self.summary
             .as_ref()
             .and_then(|summary| summary.repository.as_ref())
+            .filter(|repository| repository.is_archived != Some(true))
             .and_then(|repository| repository.viewer_permission.as_deref())
             .is_some_and(|permission| matches!(permission, "WRITE" | "MAINTAIN" | "ADMIN"))
     }

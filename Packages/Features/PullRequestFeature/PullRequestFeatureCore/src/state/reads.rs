@@ -196,6 +196,7 @@ impl State {
                 self.errors.insert(read.resource, error);
             }
         }
+        self.settle_refresh();
     }
 
     fn accept(
@@ -481,11 +482,9 @@ fn error_text(resource: &Resource, error: &BackendFailure) -> String {
         }
         BackendFailure::AccessDenied => "GitHub denied access to this pull request.".into(),
         BackendFailure::StaleReference => {
-            "The pull request changed. Refresh to load its current revision.".into()
+            "The pull request changed. Press Command-R to reload it.".into()
         }
-        BackendFailure::RateLimited { .. } => {
-            "GitHub rate limited this request. Try refreshing later.".into()
-        }
+        BackendFailure::RateLimited { .. } => "Rate limited. Wait, then press Command-R.".into(),
         BackendFailure::Request { message, .. } if *resource == Resource::Patch => {
             format!("The diff could not be loaded. {message}")
         }
@@ -495,6 +494,6 @@ fn error_text(resource: &Resource, error: &BackendFailure) -> String {
             "File review threads could not be loaded.".into()
         }
         _ if *resource == Resource::Files => "The changed files could not be loaded.".into(),
-        _ => "The pull request read did not finish. Refresh to try again.".into(),
+        _ => "The pull request read did not finish. Press Command-R to try again.".into(),
     }
 }

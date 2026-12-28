@@ -54,7 +54,7 @@ pub fn write_failure(value: Option<&Value>, id: Uuid) -> WriteFailure {
         || github.pointer("/httpStatus/_0").and_then(Value::as_u64) == Some(403)
     {
         (
-            "GitHub denied this change. Check your permissions and refresh the pull request.",
+            "GitHub denied this change. Check your permissions, then press Command-R.",
             false,
         )
     } else if backend.get("expiredReference").is_some()
@@ -62,12 +62,12 @@ pub fn write_failure(value: Option<&Value>, id: Uuid) -> WriteFailure {
         || backend.get("staleGeneration").is_some()
     {
         (
-            "This pull request changed. Refresh it before trying again.",
+            "This pull request changed. Press Command-R before you try again.",
             false,
         )
     } else if github.pointer("/httpStatus/_0").and_then(Value::as_u64) == Some(404) {
         (
-            "GitHub could not find this pull request or file. Check your repository access and refresh the pull request.",
+            "GitHub could not find this pull request or file. Check your repository access, then press Command-R.",
             false,
         )
     } else if github.get("transportUnavailable").is_some() {
@@ -77,7 +77,7 @@ pub fn write_failure(value: Option<&Value>, id: Uuid) -> WriteFailure {
         )
     } else if github.get("invalidResponse").is_some() {
         (
-            "GitHub returned an unreadable response. Refresh the pull request and try again.",
+            "GitHub returned an unreadable response. Press Command-R and try again.",
             false,
         )
     } else if backend.get("throttled").is_some() || github.get("throttled").is_some() {
@@ -91,7 +91,7 @@ pub fn write_failure(value: Option<&Value>, id: Uuid) -> WriteFailure {
         || backend.get("capacityExceeded").is_some()
     {
         (
-            "GitHub rejected the change. Refresh the pull request and try again.",
+            "GitHub rejected the change. Press Command-R and try again.",
             false,
         )
     } else {
@@ -107,27 +107,27 @@ fn action_rejection(reason: &Value) -> Option<&'static str> {
     [
         (
             "unavailableComment",
-            "GitHub no longer lets you change this comment. Refresh the pull request.",
+            "GitHub no longer lets you change this comment. Press Command-R to load the current comments.",
         ),
         (
             "staleLifecycle",
-            "The pull request state changed on GitHub. Refresh it and try again.",
+            "The pull request state changed on GitHub. Press Command-R and try again.",
         ),
         (
             "unavailableLifecycle",
-            "GitHub does not let you change this pull request. Check your permissions and refresh it.",
+            "GitHub does not let you change this pull request. Check your permissions, then press Command-R.",
         ),
         (
             "staleMetadata",
-            "This value changed on GitHub. Refresh the pull request and choose again.",
+            "This value changed on GitHub. Press Command-R and choose again.",
         ),
         (
             "unavailableMetadata",
-            "GitHub does not let you make this change. Check your permissions and refresh the pull request.",
+            "GitHub does not let you make this change. Check your permissions, then press Command-R.",
         ),
         (
             "refusedMerge",
-            "Nothing was sent. The pull request changed on GitHub or merging is no longer allowed. Refresh it and try again.",
+            "Nothing was sent. The pull request changed on GitHub or merging is no longer allowed. Press Command-R and try again.",
         ),
     ]
     .into_iter()

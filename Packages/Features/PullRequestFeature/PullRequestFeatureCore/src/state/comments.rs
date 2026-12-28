@@ -121,9 +121,44 @@ impl State {
         rows
     }
 
-    /// The Files changed permalink of one thread. An outdated thread has no current line.
+    /// Whether the complete file list no longer has this path.
+    pub fn is_file_gone(&self, path: &str) -> bool {
+        let files = &self.files;
+        files.paging.loaded
+            && files.paging.next.is_none()
+            && files.rows.len() >= self.changed_files
+            && !files.rows.iter().any(|file| file.path == path)
+    }
+
+    /// The heading and the advice of an empty list.
+    pub fn no_threads_text(&self) -> (&'static str, &'static str) {
+        if self.threads.paging.next.is_some() {
+            (
+                "Not all comments are loaded",
+                "The loaded comments have no match. Load more to see the others.",
+            )
+        } else if self.threads.rows.is_empty() {
+            (
+                "No review comments yet",
+                "Request a review to get feedback on your changes.",
+            )
+        } else {
+            (
+                "No matching comments",
+                "Select All or change the filter to see other threads.",
+            )
+        }
+    }
+
+    /// The permalink of one thread in Files changed. An outdated thread has no current line.
+    /// A thread whose file left the diff opens in Conversation.
     pub fn thread_url(&self, id: &str, digest: impl Fn(&str) -> Option<String>) -> Option<String> {
         let thread = self.threads.rows.iter().find(|row| row.id == id)?;
+        if self.is_file_gone(&thread.path)
+            && let Some(comment) = self.replies.get(id).and_then(|list| list.rows.first())
+        {
+            return Some(comment.url.clone());
+        }
         let digest = digest(&thread.path)?;
         let line = thread
             .line

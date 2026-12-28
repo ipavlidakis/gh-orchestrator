@@ -81,22 +81,27 @@ pub struct ViewerMergeRepository {
     pub rebase_merge_allowed: bool,
     pub auto_merge_allowed: bool,
     pub viewer_permission: Option<String>,
+    /// GitHub makes everything in an archived repository read-only. Absent when
+    /// the query did not ask.
+    pub is_archived: Option<bool>,
 }
 
 impl ViewerMergeRepository {
     pub fn can_triage(&self) -> bool {
         self.can_write()
-            || matches!(
-                self.viewer_permission.as_deref(),
-                Some("TRIAGE" | "MODERATE")
-            )
+            || self.is_archived != Some(true)
+                && matches!(
+                    self.viewer_permission.as_deref(),
+                    Some("TRIAGE" | "MODERATE")
+                )
     }
 
     pub fn can_write(&self) -> bool {
-        matches!(
-            self.viewer_permission.as_deref(),
-            Some("WRITE" | "MAINTAIN" | "ADMIN")
-        )
+        self.is_archived != Some(true)
+            && matches!(
+                self.viewer_permission.as_deref(),
+                Some("WRITE" | "MAINTAIN" | "ADMIN")
+            )
     }
 }
 
@@ -213,6 +218,7 @@ fn repository(value: &Value) -> Result<ViewerMergeRepository, ViewerReadError> {
         rebase_merge_allowed: field(value, "rebaseMergeAllowed", Value::as_bool)?,
         auto_merge_allowed: field(value, "autoMergeAllowed", Value::as_bool)?,
         viewer_permission: optional(value, "viewerPermission", string)?,
+        is_archived: optional(value, "isArchived", Value::as_bool)?,
     })
 }
 

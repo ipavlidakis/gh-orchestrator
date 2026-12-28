@@ -12,10 +12,15 @@ mod metadata;
 mod participants;
 mod picker;
 mod reviewers;
+mod status_header;
 
 pub use picker::{
     PICKER, PICKER_RESULTS, PickerApply, PickerCancel, PickerDown, PickerToggle, PickerUp,
 };
+
+pub use status_header::status_card_event;
+
+gpui::actions!(gh_viewer, [RefreshPullRequest]);
 
 use super::{
     commands::{change_lifecycle, commands, open_browser, update},
@@ -41,7 +46,8 @@ pub struct Viewer {
     conversation_document: u64,
     backwards: bool,
     returning: bool,
-    conversation_sent: Option<(u64, u64, bool)>,
+    announced_refresh: bool,
+    conversation_sent: Option<((u64, u64, bool), serde_json::Value)>,
     files_sent: Option<FilesSent>,
     pub sidebar: Sidebar,
     sidebar_scroll: ScrollHandle,
@@ -89,6 +95,7 @@ impl Viewer {
             conversation_document: 1,
             backwards: false,
             returning: false,
+            announced_refresh: false,
             conversation_sent: None,
             files_sent: None,
             sidebar: Sidebar::default(),
@@ -200,21 +207,14 @@ impl Viewer {
         }
     }
 
-    fn refresh(&mut self) {
+    pub fn refresh(&mut self) {
         if self.state.renderer_error.is_some() {
-            match self.state.section {
-                Section::Conversation => {
-                    self.conversation_document += 1;
-                    self.conversation_sent = None;
-                }
-                Section::Files => {
-                    self.state.file_document += 1;
-                    self.files_sent = None;
-                }
-                Section::Checks | Section::Comments | Section::Merge => {}
-            }
+            // Either page can be the one that stopped, also behind another section.
+            self.conversation_document += 1;
+            self.conversation_sent = None;
+            self.state.file_document += 1;
         }
-        self.state.refresh();
+        self.state.refresh_window();
     }
 }
 
@@ -237,7 +237,19 @@ impl gpui::Render for Viewer {
             window.appearance(),
             gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
         );
-        self.send_documents(window, dark, p.content);
+        self.follow_picker(window, cx);
+        let refreshing = self.state.refreshing();
+        if refreshing != self.announced_refresh {
+            self.announced_refresh = refreshing;
+            (self.host.announce)(if refreshing {
+                "Refreshing the pull request"
+            } else if self.state.refresh_failed() {
+                "Some of the pull request could not be refreshed"
+            } else {
+                "Pull request refreshed"
+            });
+        }
+        self.send_documents(window, dark, p);
         (self.host.review_sheet)(self.id, &crate::sheet::sheet(&self.state));
         let mut body = gh_design_system::column()
             .size_full()
@@ -310,6 +322,10 @@ impl gpui::Render for Viewer {
                     view.file_sidebar_drag_offset = None;
                 }),
             )
+            .on_action(cx.listener(|viewer, _: &RefreshPullRequest, _, cx| {
+                let id = viewer.id;
+                cx.defer(move |cx| update(id, cx, Self::refresh));
+            }))
             .on_action(cx.listener(|viewer, _: &Tab, window, cx| {
                 viewer.backwards = false;
                 window.focus_next(cx);

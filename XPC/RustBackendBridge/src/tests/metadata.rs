@@ -123,3 +123,33 @@ fn refused_changes_send_no_mutation() {
         assert_eq!(reads.failure(token), (code, 0));
     }
 }
+
+#[test]
+fn a_repeated_read_cancels_the_pending_one_and_answers_its_caller() {
+    let page = r#"{"data":{"repository":{"pullRequest":{"id":"PR","projectItems":{"nodes":[],"pageInfo":{"hasNextPage":false}}}}}}"#;
+    let reads = Reads::viewer();
+    let old = reads.start_viewer(2, 19, &[]);
+    let mut input = 1_u64.to_be_bytes().to_vec();
+    input.extend([0; 24]);
+    assert_eq!(reads.send(14, 3, 19, &input), OK);
+    let (mut aborted, mut cancelled, mut replacement) = (None, None, None);
+    while let Some((event, _)) = reads.0.next() {
+        match event.tag {
+            2 => aborted = Some(event.token),
+            3 => cancelled = Some((event.token, event.code)),
+            _ => replacement = Some(event),
+        }
+    }
+    assert_eq!((aborted, cancelled), (Some(old.token), Some((2, 1))));
+    assert_eq!(reads.send(7, old.token, 200, page.as_bytes()), STALE);
+    reads.reply(&replacement.unwrap(), page.as_bytes());
+    assert_eq!(reads.terminal(3, 0), page.as_bytes());
+
+    // Other reads stay pending.
+    let requests = reads.start_viewer(4, 20, &[]);
+    let items = reads.start_viewer(5, 19, &[]);
+    reads.reply(&requests, NO_SCOPE.as_bytes());
+    assert_eq!(reads.failure(4), (52, 2));
+    reads.reply(&items, page.as_bytes());
+    reads.terminal(5, 0);
+}

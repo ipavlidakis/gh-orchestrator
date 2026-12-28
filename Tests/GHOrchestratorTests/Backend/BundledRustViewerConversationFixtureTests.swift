@@ -222,7 +222,7 @@ struct BundledRustViewerConversationFixtureTests {
 
     private let proof: [(operation: String, bytes: Int, request: String, response: String)] = [
         ("summary", 2890,
-         "f76735d5e6f81c6113f96bfd9c7728eabe11e58696804a58586c39c243d4fcd5",
+         "1bf0cf1b225548d8c1f105cfe42dbe788c07926c155932852d83f4baffe4201e",
          "c18b9b84dfefe9ba3941d1e6b6c5319fe536bcd264062721438f5721af09a2e7"),
         ("activity-first", 1799,
          "80d9abfbbd086f67cc0665bb6dd4088cb56f94f156d041f795d91983627b64a3",
@@ -270,7 +270,7 @@ struct BundledRustViewerConversationFixtureTests {
          "80d9abfbbd086f67cc0665bb6dd4088cb56f94f156d041f795d91983627b64a3",
          "c43be66f7274331154547a2bf851bddbd88d1834f6717776e1694ce343d02fcf"),
         ("summary", 2890,
-         "f76735d5e6f81c6113f96bfd9c7728eabe11e58696804a58586c39c243d4fcd5",
+         "1bf0cf1b225548d8c1f105cfe42dbe788c07926c155932852d83f4baffe4201e",
          "c18b9b84dfefe9ba3941d1e6b6c5319fe536bcd264062721438f5721af09a2e7"),
     ]
 }

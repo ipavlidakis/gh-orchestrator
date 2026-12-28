@@ -31,11 +31,22 @@ func ghViewerFixtureScrollEnd(_ id: UInt64) {
 }
 
 /// Drives review controls: `scroll-to <y>`, `menu <comment>`, `delete <comment>`,
-/// `viewed <path>`, `collapse <card>`, `page <script>`, `backstage`, `discard` and `sheet-key submit|tab|escape`.
+/// `viewed <path>`, `collapse <card>`, `page <script>`, `command-r`, `backstage`, `discard` and `sheet-key submit|tab|escape`.
 @_cdecl("gh_viewer_fixture_review")
 func ghViewerFixtureReview(_ id: UInt64, _ command: UnsafePointer<CChar>) {
     MainActor.assumeIsolated {
-        guard let mount = ViewerMount.mounts[id], let document = mount.documents[mount.visible] else { return }
+        guard let mount = ViewerMount.mounts[id] else { return }
+        // Sends the real key event, so the window's key handling runs, also in a section without a page.
+        if String(cString: command) == "command-r", let window = mount.root?.window {
+            if let event = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: .command,
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: (window.attachedSheet ?? window).windowNumber, context: nil,
+                characters: "r", charactersIgnoringModifiers: "r", isARepeat: false, keyCode: 15
+            ) { NSApp.postEvent(event, atStart: false) }
+            return
+        }
+        guard let document = mount.documents[mount.visible] else { return }
         let parts = String(cString: command).split(separator: " ", maxSplits: 1).map(String.init)
         let value = parts.count == 2 ? parts[1] : ""
         switch parts[0] {
@@ -63,7 +74,11 @@ func ghViewerFixtureReview(_ id: UInt64, _ command: UnsafePointer<CChar>) {
             window.collectionBehavior.insert(.canJoinAllApplications)
             window.setFrameOrigin(NSPoint(x: screen.visibleFrame.maxX - 12, y: screen.visibleFrame.minY))
             window.orderFrontRegardless()
-        case "page": document.web?.evaluateJavaScript(value)
+        case "page":
+            document.web?.evaluateJavaScript(value) { answer, error in
+                let text = "viewer page=\(answer ?? error?.localizedDescription ?? "none")\n"
+                try? FileHandle.standardError.write(contentsOf: Data(text.utf8))
+            }
         default: return
         }
     }

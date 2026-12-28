@@ -62,17 +62,7 @@ impl Viewer {
                     })),
             );
         } else if threads.paging.loaded {
-            let (title, detail) = if threads.rows.is_empty() {
-                (
-                    "No review comments yet",
-                    "Request a review to get feedback on your changes.",
-                )
-            } else {
-                (
-                    "No matching comments",
-                    "Select All or change the filter to see other threads.",
-                )
-            };
+            let (title, detail) = self.state.no_threads_text();
             content = content.child(
                 column()
                     .items_center()
@@ -118,6 +108,8 @@ impl Viewer {
                     .paging
                     .loaded
                     .then(|| self.state.listed_threads(&counted).len() as u64),
+                more: self.state.threads.paging.next.is_some(),
+                note: None,
             }
         });
         let filters = segmented_control(
@@ -203,6 +195,10 @@ impl Viewer {
             Some(line) => format!("{name}:{line}"),
             None => name.to_owned(),
         };
+        let full = match row.line() {
+            Some(line) => format!("{}:{line}", thread.path),
+            None => thread.path.clone(),
+        };
         let excerpt = row.first.map_or_else(
             || "The comments in this thread are not available.".to_owned(),
             |comment| {
@@ -234,18 +230,27 @@ impl Viewer {
             .collect::<Vec<_>>()
             .join(" · ");
         let outdated = if thread.is_outdated { ", outdated" } else { "" };
+        let destination = if self.state.is_file_gone(&thread.path) {
+            "Conversation. The file is no longer in the diff"
+        } else {
+            "Files changed"
+        };
         let name =
-            format!("Open {place} in Files changed. {status}{outdated}. {byline}. {excerpt}");
+            format!("Open {place} in {destination}. {status}{outdated}. {byline}. {excerpt}");
         let key = |part: &str| SharedString::from(format!("viewer-comment-{part}:{}", thread.id));
         let target = thread.id.clone();
         let heading = gh_design_system::row()
             .min_w_0()
-            .child(
+            .child(gh_design_system::tooltip(
                 label(place.clone(), typography::BODY, p.foreground)
-                    .flex_none()
+                    .id(key("place"))
+                    .min_w_0()
+                    .truncate()
                     .font_family("Menlo")
                     .font_weight(FontWeight::MEDIUM),
-            )
+                full.into(),
+                p,
+            ))
             .child(status_chip(key("status"), status, tone, p))
             .when(thread.is_outdated, |row| {
                 row.child(status_chip(
@@ -319,6 +324,7 @@ impl Viewer {
         let reply = thread.id.clone();
         let resolve = thread.id.clone();
         gh_design_system::row()
+            .flex_none()
             .pr_3()
             .when(resolving, |row| {
                 row.child(spinner(key("progress"), "Updating the thread", p))

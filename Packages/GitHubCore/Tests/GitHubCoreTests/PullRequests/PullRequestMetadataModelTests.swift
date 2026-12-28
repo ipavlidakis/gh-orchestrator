@@ -20,6 +20,16 @@ final class PullRequestMetadataModelTests: XCTestCase {
         XCTAssertNil(try decode(PRReviewRequest.self, #"{"id":"R1","requestedReviewer":{"__typename":"Team"}}"#).team)
     }
 
+    func testAConnectionSkipsWithheldNodesAndStillRefusesABrokenOne() throws {
+        let page = { (node: String) in
+            #"{"nodes":[\#(node),{"id":"U1","login":"octo"}],"pageInfo":{"hasNextPage":false}}"#
+        }
+        for hidden in ["null", "{}"] {
+            XCTAssertEqual(try decode(PRConnection<PRReviewer>.self, page(hidden)).nodes.map(\.id), ["U1"])
+        }
+        XCTAssertThrowsError(try decode(PRConnection<PRReviewer>.self, page(#"{"id":"U2"}"#)))
+    }
+
     func testRefChangesKeepBothEndsThroughARoundTrip() throws {
         for (ends, before, after) in [
             (#""before":"main","after":"develop""#, "main", "develop"),
