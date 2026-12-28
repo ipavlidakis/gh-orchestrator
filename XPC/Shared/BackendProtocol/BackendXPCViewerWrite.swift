@@ -13,6 +13,15 @@ struct BackendXPCViewerWrite: Codable, Equatable, Sendable {
         case setDescriptionTask(offset: Int, checked: Bool, expectedBody: String)
         case updateText(title: String, body: String, expectedTitle: String, expectedBody: String)
         case requestReviewers(userIDs: [String])
+        /// Adds and removes review requests. Requests that it does not name stay.
+        case updateReviewers(addUserIDs: [String], addTeamIDs: [String], removeIDs: [String])
+        /// `expected` is the displayed value. GitHub's current value must match it or the new one.
+        case setAssignees(ids: [String], expected: [String])
+        case setLabels(ids: [String], expected: [String])
+        case setMilestone(id: String?, expected: String?)
+        case addProjectItem(projectID: String)
+        case removeProjectItem(projectID: String, itemID: String)
+        case setProjectStatus(projectID: String, itemID: String, optionID: String?, expected: String?)
         case merge(PRMergeRequest)
         case setFileViewed(path: String, viewed: Bool, expected: PRDiffRevision)
         case addLineComment(selection: PRDiffLineSelection, body: String, expected: PRDiffRevision)
@@ -29,6 +38,8 @@ struct BackendXPCViewerWrite: Codable, Equatable, Sendable {
         case (.addComment, .comment), (.reply, .comment), (.deleteComment, .acknowledged),
              (.setResolved, .resolution), (.setReaction, .reaction), (.setDescriptionTask, .description),
              (.updateText, .text), (.requestReviewers, .reviewers), (.merge, .merge),
+             (.updateReviewers, .reviewers), (.setAssignees, .metadata), (.setLabels, .metadata), (.setMilestone, .metadata),
+             (.addProjectItem, .projectItem), (.removeProjectItem, .projectItem), (.setProjectStatus, .projectItem),
              (.setFileViewed, .acknowledged), (.addLineComment, .comment), (.addFileComment, .comment), (.submitReview, .review),
              (.updateLifecycle, .lifecycle), (.updateComment, .comment):
             true
@@ -46,6 +57,8 @@ enum BackendXPCViewerWriteResult: Codable, Equatable, Sendable {
     case description(PRDescriptionUpdate)
     case text(PRTextUpdate)
     case reviewers(PRReviewersUpdate)
+    case metadata(PRMetadata)
+    case projectItem(PRProjectUpdate)
     case merge(PRMergeUpdate)
     case review(PRActivity)
     case lifecycle(PRLifecycleStatus)

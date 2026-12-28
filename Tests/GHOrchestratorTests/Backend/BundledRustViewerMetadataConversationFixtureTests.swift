@@ -85,6 +85,58 @@ private struct ViewerMetadataConversationProof {
         #expect(calls.filter(\.applied).map(\.operation) == ["description-task", "update-text", "update-text", "request-reviewers", "request-reviewers"])
     }
 
+    /// The Swift reference service has none of these operations.
+    func verifySidebar() async throws {
+        try await fixture.control("enable-sidebar")
+        let before = try await summary()
+        #expect(before.assignees?.nodes.map(\.id) == ["U1", "B1"] && before.labels?.nodes.map(\.name) == ["bug"])
+        #expect(before.milestone?.dueOn?.timeIntervalSince1970 == 1_791_590_400.5)
+        #expect(before.closingIssuesReferences?.nodes.map(\.number) == [12] && before.timelineRefChanges?.filteredCount == 2)
+        let query = "de\"v"
+        guard case .labels(let labels) = try await read(.labels(query: query, after: nil)),
+              case .milestones(let milestones) = try await read(.milestones(query: query, after: nil)),
+              case .projects(let projects) = try await read(.projects(source: .repository, query: query, after: nil)),
+              case .projects(let owned) = try await read(.projects(source: .owner, query: query, after: nil)),
+              case .teams(let teams) = try await read(.teams(query: query, after: nil)),
+              case .reviewRequests(let requests) = try await read(.reviewRequests),
+              case .projectItems(let items) = try await read(.projectItems) else { throw BackendXPCFailure.invalidMessage }
+        #expect(labels.nodes.map(\.id) == ["L2"] && milestones.nodes.map(\.id) == ["M2"] && teams.nodes.map(\.slug) == ["core"])
+        #expect(projects == owned && projects.nodes.map(\.id) == ["P9"] && projects.nodes.first?.field == nil)
+        #expect(requests.reviewRequests.nodes[1].team?.name == "Core" && requests.reviewRequests.nodes[1].asCodeOwner == true)
+        #expect(items.nodes.map(\.fieldValueByName?.optionId) == ["todo", nil])
+
+        guard case .metadata(let assigned) = try await write(.setAssignees(ids: ["U2"], expected: ["U1", "B1"])),
+              case .metadata(let cleared) = try await write(.setMilestone(id: nil, expected: "M1")),
+              case .reviewers(let reviewers) = try await write(.updateReviewers(addUserIDs: ["U2"], addTeamIDs: [], removeIDs: ["U1"])),
+              case .projectItem(let added) = try await write(.addProjectItem(projectID: "P9")),
+              case .projectItem(let done) = try await write(
+                  .setProjectStatus(projectID: "P1", itemID: "I1", optionID: "done", expected: "todo")
+              ),
+              case .projectItem(let removed) = try await write(.removeProjectItem(projectID: "P9", itemID: "I9")) else {
+            throw BackendXPCFailure.invalidMessage
+        }
+        #expect(assigned.assignees.nodes.map(\.id) == ["U2"] && cleared.milestone == nil)
+        #expect(reviewers.reviewRequests.nodes.map { $0.team?.id ?? $0.requestedReviewer?.id } == ["T1", "B1", "U2"])
+        #expect(added.item?.id == "I9" && done.item?.fieldValueByName?.optionId == "done")
+        #expect(removed.projectID == "P9" && removed.item == nil)
+
+        // The response is lost, so one readback confirms the change.
+        try await fixture.control("lose-applied")
+        let start = try await fixture.trace().count
+        guard case .metadata(let labelled) = try await write(.setLabels(ids: ["L2"], expected: ["L1"])) else {
+            throw BackendXPCFailure.invalidMessage
+        }
+        #expect(labelled.labels.nodes.map(\.id) == ["L2"])
+        #expect(try await fixture.trace().dropFirst(start).map(\.operation) == ["metadata", "write-updatePullRequest", "metadata"])
+        await #expect(throws: BackendXPCFailure.viewer(.actionRejected(.staleMetadata))) {
+            try await write(.setLabels(ids: [], expected: ["L1"]))
+        }
+        try await fixture.control("no-project-scope")
+        await #expect(throws: BackendXPCFailure.viewer(.scopeMissing(.project))) { try await read(.projectItems) }
+        #expect(try await summary().labels?.nodes.map(\.id) == ["L2"])
+        try await fixture.verifyTraffic(fixture.trace())
+    }
+
     func verifyConversation(requireIssuedTarget: Bool) async throws -> BackendXPCViewerWrite.Operation {
         let start = try await fixture.trace().count
         try await fixture.control("enable-conversation")
@@ -157,6 +209,7 @@ struct BundledRustViewerMetadataConversationFixtureTests {
         try await peer.bind(reference, subscription: dashboard.id)
         let proof = ViewerMetadataConversationProof(fixture: fixture, peer: peer, generation: reference.generation)
         try await proof.verifyMetadata()
+        try await proof.verifySidebar()
         let resolve = try await proof.verifyConversation(requireIssuedTarget: true)
         let command = UUID()
         try await fixture.control("hold-resolution")

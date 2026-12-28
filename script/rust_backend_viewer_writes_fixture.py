@@ -9,6 +9,7 @@ import rust_backend_viewer_fresh_reads_fixture as fresh
 import rust_backend_viewer_lifecycle_merge_fixture as lifecycle_merge
 import rust_backend_viewer_metadata_conversation_fixture as detail
 import rust_backend_viewer_comment_review_fixture as posting
+import rust_backend_viewer_sidebar_fixture as sidebar
 from rust_backend_viewer_fixture import REVISION_FIELDS
 
 
@@ -66,7 +67,7 @@ ROUTES = {
 }
 HOLDS = {"hold-preflight": "revision", "hold-post": "mark", "hold-merge": "merge", "hold-resolution": "resolve-thread",
          "hold-review": "submit-review-comment"}
-COMMANDS = {"wrong-revision", "lose-applied", "lose-unapplied", "deny-edit", "reset-comments"} | VIEWED_DENIALS.keys() | lifecycle_merge.MODES | detail.MODES | posting.MODES
+COMMANDS = {"wrong-revision", "lose-applied", "lose-unapplied", "deny-edit", "reset-comments"} | VIEWED_DENIALS.keys() | lifecycle_merge.MODES | detail.MODES | posting.MODES | sidebar.MODES
 
 
 def configure(server):
@@ -98,6 +99,8 @@ def control(handler, gate_type):
             server.viewer_detail_write = detail.Metadata()
         elif action == "enable-conversation":
             server.viewer_detail_write = detail.Conversation()
+        elif action == "enable-sidebar":
+            server.viewer_detail_write = sidebar.Sidebar()
         elif action in posting.ACTIVATIONS:
             server.viewer_posting = posting.Posting()
             server.viewer_writes_control = None
@@ -111,7 +114,7 @@ def control(handler, gate_type):
             server.viewer_writes_hold = (HOLDS[action], gate_type())
     if action == "trace":
         handler.reply(200, data)
-    elif action in COMMANDS | HOLDS.keys() | lifecycle_merge.CONTROLS | detail.CONTROLS | detail.ACTIVATIONS | posting.ACTIVATIONS | {"enable-lifecycle-merge"}:
+    elif action in COMMANDS | HOLDS.keys() | lifecycle_merge.CONTROLS | detail.CONTROLS | detail.ACTIVATIONS | posting.ACTIVATIONS | {"enable-lifecycle-merge", "enable-sidebar"}:
         handler.reply(204)
     elif action == "arrived" and gate is not None:
         handler.reply(204 if gate.arrived.wait(10) else 408)
@@ -158,7 +161,7 @@ def respond(handler, request):
                 server.viewer_writes_control = None
         elif detail_route is not None:
             status, body, applied = detail_fixture.respond(detail_route, mode, token)
-            if detail_route in detail.DIRECT + detail.DELETES + detail.METADATA or (detail_route in detail.PERMISSIONS and mode == "deny-delete"):
+            if detail_route in detail.DIRECT + detail.DELETES + detail.METADATA or (detail_route in detail.PERMISSIONS and mode == "deny-delete") or detail_route.startswith("write-") or mode in sidebar.MODES:
                 server.viewer_writes_control = None
         elif policy_route is not None:
             status, body, applied = lifecycle.respond(policy_route, mode)

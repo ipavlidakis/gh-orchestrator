@@ -92,8 +92,8 @@ struct BundledRustViewerFreshReadsFixtureTests {
         let summaries = try await trace(endpoint, at: "viewer-conversation/trace").dropFirst(earlierConversation.count)
         #expect(summaries.compactMap(\.operation) == ["summary", "summary"])
         #expect(summaries.allSatisfy {
-            $0.requestSHA256 == "336b1d34c7d62242733bf8bc7ea087de8cfd1158a93bdfface61a6a101ad3b59" &&
-                $0.responseSHA256 == "e67e97aa23278aace4096e2b60c4476c9b31c2b4e9c771d4c676e62f8793f746"
+            $0.requestSHA256 == "f76735d5e6f81c6113f96bfd9c7728eabe11e58696804a58586c39c243d4fcd5" &&
+                $0.responseSHA256 == "c18b9b84dfefe9ba3941d1e6b6c5319fe536bcd264062721438f5721af09a2e7"
         })
         let audit = try await replacement.audit(account)
         #expect(audit.attempts == baseline.attempts + 18)

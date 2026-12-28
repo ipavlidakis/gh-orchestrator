@@ -36,6 +36,19 @@ public struct PRSummary: Codable, Equatable, Sendable {
     /// The people who took part in the pull request.
     public var participants: Participants?
     public let commits: CommitConnection
+    public private(set) var viewerCanAssign: Bool?
+    public private(set) var viewerCanLabel: Bool?
+    /// The assigned users and bots.
+    public var assignees: PRConnection<PRReviewer>?
+    public var labels: PRConnection<PRLabel>?
+    public var milestone: PRMilestone?
+    /// The issues that merging this pull request closes.
+    public private(set) var closingIssuesReferences: PRConnection<PRLinkedIssue>?
+    public private(set) var timelineCommits: PRTimelineCount?
+    /// The base branch changes and force pushes in the timeline.
+    public private(set) var timelineRefChanges: PRTimelineCount?
+    /// The comments and reviews in the timeline.
+    public private(set) var timelineComments: PRTimelineCount?
 
     /// The participant count and the first page of participants.
     public struct Participants: Codable, Equatable, Sendable {
