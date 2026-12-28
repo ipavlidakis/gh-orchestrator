@@ -286,7 +286,7 @@ struct BackendXPCViewerAdapter: PullRequestDetailLoading, PullRequestDiffLoading
         case .viewer(.diffRevisionChanged): PullRequestDiffRevisionChanged()
         case .viewer(.actionRejected(let error)): error
         case .viewer(.reviewRejected(let error)): error
-        case .viewer(.fileViewedGraphQL): appGitHubError(.graphQLRejected)
+        case .viewer(.fileViewedGraphQL), .viewer(.scopeMissing): appGitHubError(.graphQLRejected)
         case .viewer(.gitHub(let failure, _)): appGitHubError(failure)
         case .cancelled: CancellationError()
         default: failure

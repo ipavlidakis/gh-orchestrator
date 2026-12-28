@@ -43,6 +43,8 @@ fn reviewers_pin_exact_swift_union_payload_and_typed_connection() {
                 ViewerReviewRequest {
                     id: "R1".into(),
                     is_team: false,
+                    team: None,
+                    as_code_owner: None,
                     requested_reviewer: Some(ViewerReviewer {
                         id: "U1".into(),
                         name: Some("Dev".into()),
@@ -56,11 +58,15 @@ fn reviewers_pin_exact_swift_union_payload_and_typed_connection() {
                 ViewerReviewRequest {
                     id: "R2".into(),
                     is_team: true,
+                    team: None,
+                    as_code_owner: None,
                     requested_reviewer: None,
                 },
                 ViewerReviewRequest {
                     id: "R3".into(),
                     is_team: false,
+                    team: None,
+                    as_code_owner: None,
                     requested_reviewer: Some(ViewerReviewer {
                         id: "B1".into(),
                         name: None,
@@ -74,6 +80,8 @@ fn reviewers_pin_exact_swift_union_payload_and_typed_connection() {
                 ViewerReviewRequest {
                     id: "R4".into(),
                     is_team: false,
+                    team: None,
+                    as_code_owner: None,
                     requested_reviewer: None,
                 },
             ],
@@ -117,13 +125,13 @@ fn rejects_empty_or_canonically_duplicate_selections_without_http() {
 }
 
 #[test]
-fn noop_keeps_the_existing_connection_only_after_fresh_edit_permission() {
+fn noop_keeps_the_existing_connection_only_after_fresh_triage_permission() {
     let mut f = Fixture::new();
     let summary = SUMMARY.replace(r#""id":"U1""#, r#""id":"Café""#);
     let selected = &["Cafe\u{301}", "B1"];
     for (index, current) in [
-        summary.replace(r#""viewerCanUpdate": true"#, r#""viewerCanUpdate": false"#),
-        summary.replace(r#""viewerCanUpdate": true"#, r#""viewerCanUpdate": null"#),
+        summary.replace("MAINTAIN", "READ"),
+        summary.replace(r#""isArchived": false"#, r#""isArchived": true"#),
         summary.replace(r#""id": "PR_fixture""#, r#""id": null"#),
     ]
     .into_iter()
@@ -140,7 +148,10 @@ fn noop_keeps_the_existing_connection_only_after_fresh_edit_permission() {
     }
 
     let preflight = begin(&mut f, COMMAND + 3, selected).preflight.unwrap();
-    let reply = f.last_reply(200, &summary);
+    let triage = summary
+        .replace("MAINTAIN", "TRIAGE")
+        .replace(r#""viewerCanUpdate": true"#, r#""viewerCanUpdate": false"#);
+    let reply = f.last_reply(200, &triage);
     let ReviewersDispatch::AlreadyApplied(update) =
         submit(&mut f, preflight, reply, VIEWER).unwrap()
     else {

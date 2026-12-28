@@ -9,7 +9,8 @@ use gh_rust_github_core::viewer::{
 use gh_rust_github_core::viewer_writes::{
     CommentConfirmation, CommentEditCommand, DeleteCommentCommand, DiffCommentCommand,
     DiffCommentLocation, DiffLineSelection, DiffSide, FileViewedCommand, LifecycleAction,
-    LifecycleCommand, MergeAction, MergeCommand, MergeUpdate, ReactionUpdate, ReviewAnnotation,
+    LifecycleCommand, MergeAction, MergeCommand, MergeUpdate, MetadataChange, MetadataCommand,
+    MetadataUpdate, ReactionUpdate, ReviewAnnotation,
     ReviewCommand, ReviewEvent, ReviewRequest, ReviewersCommand, ReviewersUpdate, TextChange,
     TextCommand, TextUpdate, ThreadResolutionUpdate,
 };
@@ -22,6 +23,7 @@ pub(super) enum Operation<'a> {
     Merge(MergeCommand),
     Text(TextCommand),
     Reviewers(ReviewersCommand),
+    Metadata(MetadataCommand),
     Delete(DeleteCommentCommand),
     Conversation(Conversation),
     Create {
@@ -161,13 +163,7 @@ pub(super) fn decode(
             },
         }),
         6 => {
-            let count = u32::from_be_bytes(input.read()?) as usize;
-            if count > input.0.len() / 4 {
-                return None;
-            }
-            let user_ids = (0..count)
-                .map(|_| text(&mut input).map(str::to_owned))
-                .collect::<Option<_>>()?;
+            let user_ids = texts(&mut input)?;
             Operation::Reviewers(ReviewersCommand { id, user_ids })
         }
         7 => Operation::Delete(DeleteCommentCommand {
@@ -252,6 +248,10 @@ pub(super) fn decode(
             confirmation(&mut input)?,
         ),
         16 => Operation::ConfirmReview(u128::from_be_bytes(input.read()?)),
+        19 => Operation::Metadata(MetadataCommand {
+            id,
+            change: metadata_change(&mut input)?,
+        }),
         _ => return None,
     };
     input.0.is_empty().then_some((generation, id, operation))
@@ -284,18 +284,66 @@ fn confirmation(input: &mut Input<'_>) -> Option<CommentConfirmation> {
     let seconds = i64::from_be_bytes(input.read()?);
     let nanos = u32::from_be_bytes(input.read()?);
     let started = settings::dashboard_instant(seconds, nanos)?;
-    let count = u32::from_be_bytes(input.read()?) as usize;
-    if count > input.0.len() / 4 {
-        return None;
-    }
-    let known_ids = (0..count)
-        .map(|_| text(input).map(str::to_owned))
-        .collect::<Option<_>>()?;
+    let known_ids = texts(input)?;
     Some(CommentConfirmation {
         body,
         started,
         known_ids,
     })
+}
+
+fn metadata_change(input: &mut Input<'_>) -> Option<MetadataChange> {
+    Some(match input.byte()? {
+        0 => MetadataChange::Reviewers {
+            add_users: texts(input)?,
+            add_teams: texts(input)?,
+            remove: texts(input)?,
+        },
+        1 => MetadataChange::Assignees {
+            ids: texts(input)?,
+            expected: texts(input)?,
+        },
+        2 => MetadataChange::Labels {
+            ids: texts(input)?,
+            expected: texts(input)?,
+        },
+        3 => MetadataChange::Milestone {
+            id: optional_text(input)?,
+            expected: optional_text(input)?,
+        },
+        4 => MetadataChange::AddProject {
+            project: text(input)?.into(),
+        },
+        5 => MetadataChange::RemoveProject {
+            project: text(input)?.into(),
+            item: text(input)?.into(),
+        },
+        6 => MetadataChange::ProjectStatus {
+            project: text(input)?.into(),
+            item: text(input)?.into(),
+            option: optional_text(input)?,
+            expected: optional_text(input)?,
+        },
+        _ => return None,
+    })
+}
+
+fn texts<T: FromIterator<String>>(input: &mut Input<'_>) -> Option<T> {
+    let count = u32::from_be_bytes(input.read()?) as usize;
+    if count > input.0.len() / 4 {
+        return None;
+    }
+    (0..count)
+        .map(|_| text(input).map(str::to_owned))
+        .collect()
+}
+
+fn optional_text(input: &mut Input<'_>) -> Option<Option<String>> {
+    if flag(input)? {
+        Some(Some(text(input)?.into()))
+    } else {
+        Some(None)
+    }
 }
 
 fn flag(input: &mut Input<'_>) -> Option<bool> {
@@ -442,6 +490,11 @@ pub(super) fn reviewers(update: &ReviewersUpdate) -> Option<Vec<u8>> {
         }
     }
     (output.0.len() <= MAX_BODY).then_some(output.0)
+}
+
+pub(super) fn metadata(update: MetadataUpdate) -> Option<Vec<u8>> {
+    let bytes = update.0.into_bytes();
+    (bytes.len() <= MAX_BODY).then_some(bytes)
 }
 
 pub(super) fn resolution(update: &ThreadResolutionUpdate) -> Option<Vec<u8>> {

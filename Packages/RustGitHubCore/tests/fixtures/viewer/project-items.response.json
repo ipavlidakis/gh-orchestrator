@@ -1,0 +1,12 @@
+{
+  "data": {"repository": {"pullRequest": {"id": "PR_fixture", "projectItems": {
+    "nodes": [
+      {"id":"I1","isArchived":false,"fieldValueByName":{"optionId":"todo"},
+       "project":{"id":"P1","title":"Roadmap","url":"https://github.com/users/fixture/projects/1","closed":false,"viewerCanUpdate":true,
+         "field":{"id":"F1","options":[{"id":"todo","name":"Todo","color":"GRAY","description":""},{"id":"done","name":"Done","color":"GREEN","description":"Finished"}]}}},
+      {"id":"I2","isArchived":true,"fieldValueByName":{},
+       "project":{"id":"P2","title":"Notes","url":"https://github.com/users/fixture/projects/2","closed":false,"viewerCanUpdate":false,"field":{}}}
+    ],
+    "pageInfo": {"hasNextPage": false, "endCursor": null}
+  }}}}
+}

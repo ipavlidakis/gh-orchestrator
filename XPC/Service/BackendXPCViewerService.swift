@@ -54,7 +54,7 @@ actor BackendXPCViewerService {
                 return .confirmedComment(try await backend.confirmComment(address, threadID: threadID, confirmation: confirmation))
             case .confirmLineComment(let selection, let confirmation):
                 return .confirmedComment(try await backend.confirmLineComment(address, selection: selection, confirmation: confirmation))
-            case .confirmFileComment:
+            case .confirmFileComment, .labels, .milestones, .projects, .teams, .projectItems, .reviewRequests:
                 throw BackendXPCFailure.unavailable
             case .reviewers(let query, let after):
                 return .reviewers(try await backend.reviewers(address, query: query, after: after))
@@ -109,7 +109,8 @@ actor BackendXPCViewerService {
                 return .acknowledged
             case .addLineComment(let selection, let body, let expected):
                 return .comment(try await backend.addLineComment(address, selection: selection, body: body, expected: expected))
-            case .addFileComment:
+            case .addFileComment, .updateReviewers, .setAssignees, .setLabels, .setMilestone, .addProjectItem, .removeProjectItem,
+                 .setProjectStatus:
                 throw BackendXPCFailure.unavailable
             case .submitReview(let review):
                 return .review(try await submitReview(review, id: id, address: address, generation: generation))

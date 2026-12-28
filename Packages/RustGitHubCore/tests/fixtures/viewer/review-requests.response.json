@@ -1,0 +1,10 @@
+{
+  "data": {"repository": {"pullRequest": {"id": "PR_fixture", "reviewRequests": {
+    "nodes": [
+      {"id":"R1","asCodeOwner":false,"requestedReviewer":{"__typename":"User","id":"U1","login":"reviewer","name":"Dev","avatarUrl":"https://example.test/avatar","url":"https://github.com/reviewer"}},
+      {"id":"R2","asCodeOwner":true,"requestedReviewer":{"__typename":"Team","id":"T1","teamName":"Core","slug":"core","teamAvatarUrl":"https://example.test/team","url":"https://github.com/orgs/fixture/teams/core"}},
+      {"id":"R3","asCodeOwner":false,"requestedReviewer":{"__typename":"Bot","id":"B1","login":"review-bot","avatarUrl":null,"url":"https://github.com/apps/review-bot"}}
+    ],
+    "pageInfo": {"hasNextPage": false, "endCursor": null}
+  }}}}
+}

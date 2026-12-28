@@ -5,6 +5,10 @@ struct BackendXPCViewerRead: Codable, Equatable, Sendable {
     let address: BackendXPCAddress
     let operation: Operation
 
+    enum ProjectSource: String, Codable, Sendable {
+        case repository, owner
+    }
+
     enum Operation: Codable, Equatable, Sendable {
         case summary
         case checks(after: String?)
@@ -15,6 +19,12 @@ struct BackendXPCViewerRead: Codable, Equatable, Sendable {
         case confirmLineComment(selection: PRDiffLineSelection, confirmation: PRCommentConfirmation)
         case confirmFileComment(path: String, confirmation: PRCommentConfirmation)
         case reviewers(query: String, after: String?)
+        case labels(query: String, after: String?)
+        case milestones(query: String, after: String?)
+        case projects(source: ProjectSource, query: String, after: String?)
+        case teams(query: String, after: String?)
+        case projectItems
+        case reviewRequests
         case files(after: String?)
         case patchPage(BackendXPCViewerPatchPage, offset: Int)
         case fileViewed(path: String, after: String?, expected: PRDiffRevision)
@@ -34,7 +44,8 @@ struct BackendXPCViewerRead: Codable, Equatable, Sendable {
             return chunk.isValid(for: page, offset: offset)
         case (.summary, .summary), (.activity, .activity), (.threads, .threads), (.replies, .replies),
              (.confirmComment, .confirmedComment), (.confirmLineComment, .confirmedComment), (.confirmFileComment, .confirmedComment),
-             (.reviewers, .reviewers), (.files, .files), (.fileViewed, .fileViewed),
+             (.reviewers, .reviewers), (.labels, .labels), (.milestones, .milestones), (.projects, .projects),
+             (.teams, .teams), (.projectItems, .projectItems), (.reviewRequests, .reviewRequests), (.files, .files), (.fileViewed, .fileViewed),
              (.confirmReview, .confirmedReview), (.lifecycleStatus, .lifecycleStatus), (.comment, .comment),
              (.invalidate, .invalidated):
             return true
@@ -52,6 +63,12 @@ enum BackendXPCViewerReadResult: Codable, Equatable, Sendable {
     case replies(PRConnection<PRComment>)
     case confirmedComment(PRComment?)
     case reviewers(PRConnection<PRReviewer>)
+    case labels(PRConnection<PRLabel>)
+    case milestones(PRConnection<PRMilestone>)
+    case projects(PRConnection<PRProject>)
+    case teams(PRConnection<PRTeam>)
+    case projectItems(PRConnection<PRProjectItem>)
+    case reviewRequests(PRReviewersUpdate)
     case files(PRDiffSnapshot)
     case patchPage(BackendXPCViewerPatchChunk)
     case fileViewed(Bool)

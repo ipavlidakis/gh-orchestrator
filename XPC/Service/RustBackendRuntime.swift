@@ -1079,6 +1079,9 @@ final class RustBackendRuntime {
             case GH_BRIDGE_VIEWER_WRITE_EMPTY_COMMENT: return .failed(.viewer(.actionRejected(.emptyComment)))
             case GH_BRIDGE_VIEWER_WRITE_STALE_LIFECYCLE: return .failed(.viewer(.actionRejected(.staleLifecycle)))
             case GH_BRIDGE_VIEWER_WRITE_UNAVAILABLE_LIFECYCLE: return .failed(.viewer(.actionRejected(.unavailableLifecycle)))
+            case GH_BRIDGE_VIEWER_STALE_METADATA: return .failed(.viewer(.actionRejected(.staleMetadata)))
+            case GH_BRIDGE_VIEWER_UNAVAILABLE_METADATA: return .failed(.viewer(.actionRejected(.unavailableMetadata)))
+            case GH_BRIDGE_VIEWER_MISSING_SCOPE: return Self.missingScope(event.value)
             case GH_BRIDGE_VIEWER_REVIEW_REJECTED:
                 let reasons: [PRReviewRejection] = [.invalidContent, .staleRevision, .closed, .archived, .locked, .ownPullRequest]
                 guard event.value < reasons.count else { return .failed(.invalidMessage) }
@@ -1204,6 +1207,7 @@ final class RustBackendRuntime {
                 } catch {
                     return .failed(error as? BackendXPCFailure ?? .invalidMessage)
                 }
+            case GH_BRIDGE_VIEWER_MISSING_SCOPE: return Self.missingScope(event.value)
             case GH_BRIDGE_VIEWER_REVISION_CHANGED: return .failed(.viewer(.diffRevisionChanged))
             case GH_BRIDGE_VIEWER_CHECKS_CHANGED_HEAD: return .failed(.dashboard(.detail(.changedHead)))
             case GH_BRIDGE_VIEWER_GRAPHQL_REJECTED: return .failed(.viewer(.gitHub(.graphQLRejected)))
@@ -1260,6 +1264,14 @@ final class RustBackendRuntime {
                 retryAt: Date(timeIntervalSince1970: Double(event.value) / 1000)
             )))
         default: return .failed(.unavailable)
+        }
+    }
+
+    private static func missingScope(_ value: UInt64) -> BackendXPCResult {
+        switch value {
+        case 1: .failed(.viewer(.scopeMissing(.project)))
+        case 2: .failed(.viewer(.scopeMissing(.readOrg)))
+        default: .failed(.invalidMessage)
         }
     }
 

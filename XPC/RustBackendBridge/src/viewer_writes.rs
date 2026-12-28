@@ -21,7 +21,8 @@ use gh_rust_github_core::viewer_writes::{
     LifecycleFailure, LifecycleNext, LifecycleOutcome, LifecyclePreflight, LifecycleReadback,
     LifecycleSubmission, MergeDispatch, MergeFailure, MergeNext, MergeOutcome, MergePreflight,
     MergeReadback, MergeSubmission, ReviewersDispatch, ReviewersFailure, ReviewersOutcome,
-    ReviewersPreflight, ReviewersSubmission, TextDispatch, TextFailure, TextOutcome, TextPreflight,
+    MetadataDispatch, MetadataFailure, MetadataNext, MetadataOutcome, MetadataPreflight,
+    MetadataReadback, MetadataSubmission, ReviewersPreflight, ReviewersSubmission, TextDispatch, TextFailure, TextOutcome, TextPreflight,
     TextSubmission, ViewerWriteAdmissionError, ViewerWritePost, ViewerWriteRejection,
     ViewerWriteScope, ViewerWrites,
 };
@@ -53,6 +54,8 @@ const STALE_COMMENT: u32 = 45;
 const EMPTY_COMMENT: u32 = 46;
 const STALE_LIFECYCLE: u32 = 47;
 const UNAVAILABLE_LIFECYCLE: u32 = 48;
+const STALE_METADATA: u32 = 50;
+const UNAVAILABLE_METADATA: u32 = 51;
 
 #[derive(Default)]
 pub(super) struct Driver {
@@ -93,6 +96,8 @@ enum Read {
     MergeReadback(MergeReadback),
     Text(TextPreflight),
     Reviewers(ReviewersPreflight),
+    Metadata(MetadataPreflight),
+    MetadataReadback(MetadataReadback),
     Delete(DeleteCommentPreflight),
     Line(LineCommentPreflight, LineAttempt),
     Review(ReviewPreflight),
@@ -114,6 +119,8 @@ impl Read {
             Self::MergeReadback(read) => read.subscription(),
             Self::Text(read) => read.subscription(),
             Self::Reviewers(read) => read.subscription(),
+            Self::Metadata(read) => read.subscription(),
+            Self::MetadataReadback(read) => read.subscription(),
             Self::Delete(read) => read.subscription(),
             Self::Line(read, _) => read.subscription(),
             Self::Review(read) => read.subscription(),
@@ -127,7 +134,10 @@ impl Read {
     fn after_start(&self) -> bool {
         matches!(
             self,
-            Self::EditReadback(_) | Self::LifecycleReadback(_) | Self::MergeReadback(_)
+            Self::EditReadback(_)
+                | Self::LifecycleReadback(_)
+                | Self::MergeReadback(_)
+                | Self::MetadataReadback(_)
         )
     }
 }
@@ -139,6 +149,7 @@ enum Mutation {
     Merge(MergeSubmission),
     Text(TextSubmission),
     Reviewers(ReviewersSubmission),
+    Metadata(MetadataSubmission),
     Conversation(ConversationSubmission),
     Create(CommentCreateSubmission),
     Line(LineCommentSubmission, Option<LineAttempt>),
@@ -263,6 +274,20 @@ impl From<ReviewersFailure> for Failed {
             ReviewersFailure::InvalidSelection
             | ReviewersFailure::Unavailable
             | ReviewersFailure::UnexpectedCompletion => Self::Code(8),
+        }
+    }
+}
+
+impl From<MetadataFailure> for Failed {
+    fn from(error: MetadataFailure) -> Self {
+        match error {
+            MetadataFailure::Admission(error) => error.into(),
+            MetadataFailure::Read(error) => Self::Read(error),
+            MetadataFailure::Stale => Self::Code(STALE_METADATA),
+            MetadataFailure::Unavailable => Self::Code(UNAVAILABLE_METADATA),
+            MetadataFailure::InvalidSelection | MetadataFailure::UnexpectedCompletion => {
+                Self::Code(8)
+            }
         }
     }
 }
@@ -402,6 +427,14 @@ impl Bridge {
                     result.preflight.map(Read::Reviewers).map_err(Failed::from)
                 };
                 (preflight, result.invalidated)
+            }
+            codec::Operation::Metadata(metadata) => {
+                let result =
+                    writes.begin_metadata(metadata, context, &endpoints, &mut self.coordinator);
+                (
+                    result.preflight.map(Read::Metadata).map_err(Failed::from),
+                    result.invalidated,
+                )
             }
             codec::Operation::Delete(delete) => {
                 let result =
@@ -704,6 +737,23 @@ impl Bridge {
                     Ok(ReviewersDispatch::AlreadyApplied(_)) => Err(Failed::Code(8)),
                     Err(error) => Err(error.into()),
                 }
+            }
+            Read::Metadata(read) => match read.submit(
+                completion,
+                context,
+                &mut self.coordinator,
+                &platform,
+                |outgoing| post = Some(outgoing),
+            ) {
+                Ok(MetadataDispatch::Submitted(submission)) => Ok(Mutation::Metadata(submission)),
+                Ok(MetadataDispatch::AlreadyApplied(update)) => {
+                    return self.viewer_write_payload(owner, codec::metadata(update), false);
+                }
+                Err(error) => Err(error.into()),
+            },
+            Read::MetadataReadback(read) => {
+                let outcome = read.finish(completion, context, &mut self.coordinator, &platform);
+                return self.finish_viewer_metadata(owner, command, outcome);
             }
             Read::Delete(read) => read
                 .submit(
@@ -1079,6 +1129,23 @@ impl Bridge {
                     }
                 }
             }
+            Mutation::Metadata(submission) => {
+                let result = submission.finish(
+                    response,
+                    context,
+                    &endpoints(self.origin.clone()),
+                    &mut self.coordinator,
+                    &callbacks.operation(owner.token),
+                );
+                self.finish(result.invalidated, command, false, Some(callbacks));
+                match result.next {
+                    MetadataNext::Finished(outcome) => {
+                        self.finish_viewer_metadata(owner, command, outcome)
+                    }
+                    MetadataNext::Readback(readback) => self
+                        .queue_viewer_write(owner, Stage::Read(Read::MetadataReadback(readback))),
+                }
+            }
             Mutation::Conversation(submission) => {
                 let platform = callbacks.operation(owner.token);
                 let result = submission.finish(response, context, &mut self.coordinator, &|id| {
@@ -1198,6 +1265,25 @@ impl Bridge {
         }
     }
 
+    fn finish_viewer_metadata(
+        &mut self,
+        owner: Owner,
+        command: &Command,
+        outcome: MetadataOutcome,
+    ) {
+        match outcome {
+            MetadataOutcome::Confirmed(update) => {
+                self.viewer_write_payload(owner, codec::metadata(update), true)
+            }
+            MetadataOutcome::Rejected(error) => {
+                self.viewer_write_failure(owner, command, Failed::Rejected(error), false)
+            }
+            MetadataOutcome::Uncertain { command_id } => {
+                self.viewer_write_uncertain(owner, command_id)
+            }
+        }
+    }
+
     fn viewer_write_payload(&mut self, owner: Owner, bytes: Option<Vec<u8>>, submitted: bool) {
         if let Some(bytes) = bytes {
             self.emit_terminal(owner.scope, owner.token, 0, 0, bytes.into());
@@ -1243,6 +1329,9 @@ impl Bridge {
                 ViewerWriteRejection::GraphQlRejected | ViewerWriteRejection::FileViewedGraphQl(_),
             ) => {
                 return self.viewer_write_code(owner, 15);
+            }
+            Failed::Rejected(ViewerWriteRejection::MissingScope(scope)) => {
+                ViewerReadError::MissingScope(scope)
             }
             Failed::Rejected(ViewerWriteRejection::HttpStatus(status)) => {
                 ViewerReadError::Read(ReadError::HttpStatus(status))

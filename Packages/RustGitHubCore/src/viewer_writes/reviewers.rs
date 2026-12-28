@@ -145,7 +145,7 @@ impl ReviewersPreflight {
         self.subscription
     }
 
-    /// Checks the fresh edit capability before looking at existing requests.
+    /// Checks the fresh triage permission before looking at existing requests.
     /// A mutation adds only missing users and preserves existing requests.
     pub fn submit(
         self,
@@ -166,10 +166,10 @@ impl ReviewersPreflight {
                 SummaryFailure::UnexpectedCompletion => ReviewersFailure::UnexpectedCompletion,
                 SummaryFailure::Read(error) => ReviewersFailure::Read(error),
             })?;
-        let Some(id) = current
-            .id
-            .filter(|_| current.viewer_can_update == Some(true))
-        else {
+        // GitHub lets the triage role request reviews without edit access.
+        let permitted = current.is_archived != Some(true)
+            && current.repository.is_some_and(|repository| repository.can_triage());
+        let Some(id) = current.id.filter(|_| permitted) else {
             return Err(ReviewersFailure::Unavailable);
         };
         let requested: HashSet<_> = current

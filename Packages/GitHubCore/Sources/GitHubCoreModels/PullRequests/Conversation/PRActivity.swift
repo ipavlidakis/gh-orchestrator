@@ -23,9 +23,14 @@ public struct PRActivity: Codable, Identifiable, Equatable, Sendable {
     public var canDelete: Bool { kind == "IssueComment" && viewerDidAuthor == true && viewerCanDelete == true }
     public var viewerCanReact: Bool?
     public var reactionGroups: [PRReactionGroup]?
+    /// The old branch of a base change, or the old commit of a force push when GitHub still has it.
+    public let before: String?
+    /// The new branch of a base change, or the new commit of a force push when GitHub still has it.
+    public let after: String?
 
-    private enum CodingKeys: String, CodingKey { case id, __typename, body, bodyHTML, url, createdAt, submittedAt, author, actor, state, commit, comments, viewerCanReact, reactionGroups, viewerDidAuthor, viewerCanDelete, viewerCanUpdate, lastEditedAt }
+    private enum CodingKeys: String, CodingKey { case id, __typename, body, bodyHTML, url, createdAt, submittedAt, author, actor, state, commit, comments, viewerCanReact, reactionGroups, viewerDidAuthor, viewerCanDelete, viewerCanUpdate, lastEditedAt, before, after, beforeCommit, afterCommit }
     private struct ReviewComments: Codable { let totalCount: Int }
+    private struct RefCommit: Decodable { let oid: String }
     private struct Commit: Decodable {
         let oid: String
         let messageHeadline: String
@@ -65,6 +70,8 @@ public struct PRActivity: Codable, Identifiable, Equatable, Sendable {
         lastEditedAt = try c.decodeIfPresent(Date.self, forKey: .lastEditedAt)
         viewerCanReact = try c.decodeIfPresent(Bool.self, forKey: .viewerCanReact)
         reactionGroups = try c.decodeIfPresent([PRReactionGroup].self, forKey: .reactionGroups)
+        before = try c.decodeIfPresent(RefCommit.self, forKey: .beforeCommit)?.oid ?? c.decodeIfPresent(String.self, forKey: .before)
+        after = try c.decodeIfPresent(RefCommit.self, forKey: .afterCommit)?.oid ?? c.decodeIfPresent(String.self, forKey: .after)
     }
 
     /// Encodes the normalized timeline entry, including review counts and viewer permissions.
@@ -85,6 +92,8 @@ public struct PRActivity: Codable, Identifiable, Equatable, Sendable {
         try values.encodeIfPresent(lastEditedAt, forKey: .lastEditedAt)
         try values.encodeIfPresent(viewerCanReact, forKey: .viewerCanReact)
         try values.encodeIfPresent(reactionGroups, forKey: .reactionGroups)
+        try values.encodeIfPresent(before, forKey: .before)
+        try values.encodeIfPresent(after, forKey: .after)
     }
 
     /// Creates a top-level timeline entry from a newly posted issue comment.
@@ -94,5 +103,6 @@ public struct PRActivity: Codable, Identifiable, Equatable, Sendable {
         viewerCanReact = comment.viewerCanReact; reactionGroups = comment.reactionGroups
         viewerDidAuthor = comment.viewerDidAuthor; viewerCanDelete = comment.viewerCanDelete
         viewerCanUpdate = comment.viewerCanUpdate; lastEditedAt = comment.lastEditedAt
+        before = nil; after = nil
     }
 }

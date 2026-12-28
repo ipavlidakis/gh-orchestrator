@@ -11,6 +11,13 @@ enum BackendXPCViewerFailure: Codable, Equatable, Sendable {
     )
     case gitHub(BackendXPCViewerGitHubFailure, viewedStage: FileViewedStage? = nil)
 
+    /// The token lacks a scope that only this operation needs. The rest of the pull request stays usable.
+    case scopeMissing(Scope)
+
+    enum Scope: String, Codable, Sendable {
+        case project, readOrg
+    }
+
     enum FileViewedStage: String, Codable, Sendable {
         case preflight, mutation
     }

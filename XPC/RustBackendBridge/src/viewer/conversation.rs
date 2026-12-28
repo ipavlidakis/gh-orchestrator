@@ -8,7 +8,7 @@ use gh_rust_github_core::dashboard_details::DashboardScope;
 use gh_rust_github_core::reads::{Completion, ReadError};
 use gh_rust_github_core::viewer::{
     DiffRevision, ViewerCommentKind, ViewerCommentTarget, ViewerConversationRead,
-    ViewerConversationResult, ViewerEndpoints, ViewerError, ViewerFreshRead, ViewerReadError,
+    ViewerConversationResult, ViewerEndpoints, ViewerError, ViewerFreshRead, ViewerReadError, ViewerSearch,
 };
 use std::sync::Arc;
 
@@ -20,6 +20,13 @@ const REVIEWERS: u32 = 9;
 const LIFECYCLE_STATUS: u32 = 10;
 const FILE_VIEWED: u32 = 11;
 const COMMENT: u32 = 12;
+const LABELS: u32 = 14;
+const MILESTONES: u32 = 15;
+const REPOSITORY_PROJECTS: u32 = 16;
+const OWNER_PROJECTS: u32 = 17;
+const TEAMS: u32 = 18;
+const PROJECT_ITEMS: u32 = 19;
+const REVIEW_REQUESTS: u32 = 20;
 
 pub(super) fn requires_fresh_reads(code: u32) -> bool {
     matches!(code, FILE_VIEWED | COMMENT)
@@ -32,11 +39,24 @@ pub(super) fn handles(code: u32) -> bool {
             | ACTIVITY
             | THREADS
             | REPLIES
-            | REVIEWERS
             | LIFECYCLE_STATUS
             | FILE_VIEWED
             | COMMENT
-    )
+            | PROJECT_ITEMS
+            | REVIEW_REQUESTS
+    ) || search(code).is_some()
+}
+
+fn search(code: u32) -> Option<ViewerSearch> {
+    Some(match code {
+        REVIEWERS => ViewerSearch::Reviewers,
+        LABELS => ViewerSearch::Labels,
+        MILESTONES => ViewerSearch::Milestones,
+        REPOSITORY_PROJECTS => ViewerSearch::RepositoryProjects,
+        OWNER_PROJECTS => ViewerSearch::OwnerProjects,
+        TEAMS => ViewerSearch::Teams,
+        _ => return None,
+    })
 }
 
 enum Read<'a> {
@@ -44,7 +64,9 @@ enum Read<'a> {
     Activity(Option<&'a str>),
     Threads(Option<&'a str>),
     Replies(&'a str, Option<&'a str>),
-    Reviewers(&'a str, Option<&'a str>),
+    Search(ViewerSearch, &'a str, Option<&'a str>),
+    ProjectItems,
+    ReviewRequests,
     Lifecycle,
     FileViewed {
         path: &'a str,
@@ -69,7 +91,8 @@ impl<'a> Read<'a> {
             ACTIVITY => Self::Activity(cursor(&mut input)?),
             THREADS => Self::Threads(cursor(&mut input)?),
             REPLIES => Self::Replies(input.text()?, cursor(&mut input)?),
-            REVIEWERS => Self::Reviewers(input.text()?, cursor(&mut input)?),
+            PROJECT_ITEMS => Self::ProjectItems,
+            REVIEW_REQUESTS => Self::ReviewRequests,
             LIFECYCLE_STATUS => Self::Lifecycle,
             FILE_VIEWED => Self::FileViewed {
                 path: input.text()?,
@@ -89,7 +112,7 @@ impl<'a> Read<'a> {
                 id: input.text()?.into(),
                 pull_request_id: input.text()?.into(),
             }),
-            _ => return None,
+            code => Self::Search(search(code)?, input.text()?, cursor(&mut input)?),
         };
         input.0.is_empty().then_some(read)
     }
@@ -98,7 +121,7 @@ impl<'a> Read<'a> {
 pub(crate) struct ConversationWork {
     pub(crate) binding: u64,
     generation: DashboardGeneration,
-    reviewers: bool,
+    search: Option<ViewerSearch>,
 }
 
 impl Bridge {
@@ -140,10 +163,10 @@ impl Bridge {
             );
             return OK;
         }
-        if matches!(read, Read::Reviewers(_, None))
+        if let Read::Search(kind, _, None) = read
             && let Some(previous) = self.pending.iter().find(|work| {
                 work.scope == scope
-                    && matches!(&work.work, PendingWork::Conversation(work) if work.binding == binding && work.reviewers)
+                    && matches!(&work.work, PendingWork::Conversation(work) if work.binding == binding && work.search == Some(kind))
             })
         {
             let completion = self.coordinator.cancel(previous.subscription);
@@ -225,9 +248,11 @@ impl Bridge {
                             after,
                         }
                     }
-                    Read::Reviewers(query, after) => {
-                        ViewerConversationRead::Reviewers { query, after }
+                    Read::Search(kind, query, after) => {
+                        ViewerConversationRead::Search { kind, query, after }
                     }
+                    Read::ProjectItems => ViewerConversationRead::ProjectItems,
+                    Read::ReviewRequests => ViewerConversationRead::ReviewRequests,
                     Read::Lifecycle | Read::FileViewed { .. } | Read::Comment(_) => unreachable!(),
                 };
                 ViewerFreshRead {
@@ -251,7 +276,7 @@ impl Bridge {
                 work: PendingWork::Conversation(ConversationWork {
                     binding,
                     generation,
-                    reviewers: command.code == REVIEWERS,
+                    search: search(command.code),
                 }),
             }),
             Err(ViewerReadError::Viewer(

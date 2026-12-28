@@ -23,6 +23,7 @@ def request(operation):
 
 METADATA_ROUTES = {
     conversation.SUMMARY[1]: "metadata-summary",
+    conversation.PREFLIGHT: "metadata-summary",
     **{request(operation): operation for operation in METADATA},
 }
 CONVERSATION_ROUTES = {
@@ -45,6 +46,7 @@ class Metadata:
     def control(self, action):
         if action in ("limit-metadata", "restore-metadata"):
             self.summary["viewerCanUpdate"] = action == "restore-metadata"
+            self.summary["repository"]["viewerPermission"] = "MAINTAIN" if action == "restore-metadata" else "READ"
         elif action == "reset-text":
             original = json.loads(conversation.SUMMARY[2])["data"]["repository"]["pullRequest"]
             self.summary.update(title=original["title"], body=DESCRIPTION, bodyHTML=HTML)

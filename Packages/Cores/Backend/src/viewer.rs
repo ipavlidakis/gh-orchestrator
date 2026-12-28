@@ -1,3 +1,4 @@
+pub mod metadata;
 mod read_failure;
 mod write_failure;
 pub(crate) use read_failure::read_failure;
@@ -23,14 +24,14 @@ pub fn request(address: &PullRequestAddress, tag: &str, fields: Value) -> Value 
     }}}}})
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Page<T> {
     pub nodes: Vec<T>,
     pub page_info: PageInfo,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct PageInfo {
     pub has_next_page: bool,
@@ -77,6 +78,17 @@ pub struct Summary {
     pub participants: Option<Participants>,
     pub commits: Option<CommitCount>,
     pub repository: Option<ReviewRepository>,
+    pub viewer_can_assign: Option<bool>,
+    pub viewer_can_label: Option<bool>,
+    pub assignees: Option<Page<metadata::Person>>,
+    pub labels: Option<Page<metadata::Label>>,
+    pub milestone: Option<metadata::Milestone>,
+    pub closing_issues_references: Option<Page<metadata::LinkedIssue>>,
+    /// Timeline totals for the commit, base change and force push, and comment
+    /// and review entries.
+    pub timeline_commits: Option<metadata::TimelineCount>,
+    pub timeline_ref_changes: Option<metadata::TimelineCount>,
+    pub timeline_comments: Option<metadata::TimelineCount>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -91,6 +103,7 @@ pub struct Participants {
 pub struct ReviewRequest {
     pub id: String,
     pub requested_reviewer: Option<RequestedReviewer>,
+    pub as_code_owner: Option<bool>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -108,6 +121,8 @@ pub struct RequestedReviewer {
     pub avatar_url: Option<String>,
     #[serde(rename = "__typename")]
     pub kind: Option<String>,
+    /// Teams only, and only from the review request read or write.
+    pub slug: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -146,9 +161,23 @@ pub struct Activity {
     pub last_edited_at: Option<f64>,
     /// Shown as GitHub reports them.
     pub reaction_groups: Option<Value>,
+    /// The branches of a base change, or the commit SHAs of a force push.
+    pub before: Option<String>,
+    pub after: Option<String>,
 }
 
 impl Activity {
+    /// Whether this entry belongs to "Base changes and force pushes".
+    pub fn is_ref_change(&self) -> bool {
+        matches!(
+            self.kind.as_str(),
+            "BaseRefChangedEvent"
+                | "AutomaticBaseChangeSucceededEvent"
+                | "HeadRefForcePushedEvent"
+                | "BaseRefForcePushedEvent"
+        )
+    }
+
     pub fn can_delete(&self) -> bool {
         self.kind == "IssueComment"
             && self.viewer_did_author == Some(true)
