@@ -303,7 +303,6 @@ pub fn files(
     dark: bool,
     changes: FileChanges,
     style: &str,
-    wraps: bool,
     relative_time: impl Fn(f64) -> String,
 ) -> Value {
     let target = state.selected.as_ref().and_then(|selection| {
@@ -339,7 +338,7 @@ pub fn files(
             "threadID": target.as_ref().map(|_| "viewer-permalink"),
             "focus": state.selected.is_some(),
         },
-        "options": {"style":style,"wraps":wraps,"dark":dark}
+        "options": {"style":style,"dark":dark}
     })
 }
 

@@ -55,7 +55,7 @@ pub(super) struct Cards {
     pictures: BTreeMap<SharedString, Arc<RenderImage>>,
     moving: Option<Task<()>>,
     /// The width of the view that the heights belong to.
-    width: f32,
+    pub width: f32,
 }
 
 /// The place at the top of the view, which stays there while the document changes.

@@ -103,6 +103,8 @@ pub struct NativeDiff {
     parsing: Vec<Task<()>>,
     received: ((u64, u64), usize),
     stamp: Option<Stamp>,
+    /// Shows the old file beside the new one.
+    split: bool,
     allows_viewed: bool,
     allows_comments: bool,
     navigation: u64,
@@ -133,6 +135,7 @@ impl Viewer {
             .get_or_insert_with(|| cx.new(|cx| NativeDiff::new(id, cx)))
             .clone();
         view.update(cx, |view, cx| {
+            view.set_split(self.style == "split");
             view.sync(&self.state, &self.sidebar.paths, self.sidebar.epoch(), cx);
         });
         Some(view)
@@ -150,6 +153,7 @@ impl NativeDiff {
             parsing: Vec::new(),
             received: ((0, 0), 0),
             stamp: None,
+            split: false,
             allows_viewed: false,
             allows_comments: false,
             navigation: 0,
@@ -249,11 +253,50 @@ impl NativeDiff {
         cx.notify();
     }
 
+    /// Puts the lines in one or two columns, and keeps the line at the top of the view.
+    fn set_split(&mut self, split: bool) {
+        if self.split == split {
+            return;
+        }
+        let top = self.file_at(self.scroll).and_then(|index| {
+            let place = self.files[index].place(self.scroll - self.tops[index]);
+            let (Body::Diff(diff, layout), cards::Place::Line(y)) =
+                (&self.files[index].body, place)
+            else {
+                return None;
+            };
+            let line = (y > 0.).then(|| layout.nearest(y as f32))?;
+            let address = layout
+                .address(diff, line, 0)
+                .or(layout.address(diff, line, 1))?;
+            Some((index, address, y - f64::from(layout.top(line))))
+        });
+        self.split = split;
+        self.text = None;
+        // The cards have another width, so the next frame measures them again.
+        self.cards.width = 0.;
+        self.arrange(|view| {
+            for parsed in view.parsed.values_mut() {
+                parsed.left = 0.;
+                if let Some((diff, layout)) = &mut parsed.diff {
+                    *layout = Arc::new(Layout::new(diff, split));
+                }
+            }
+        });
+        if let Some((index, (side, number), rest)) = top
+            && let Body::Diff(diff, layout) = &self.files[index].body
+            && let Some(line) = layout.line_of(diff, side, number)
+        {
+            self.scroll += self.line_y(index, layout.top(line)) - HEADER + rest;
+        }
+    }
+
     fn parse(&mut self, patches: Vec<Patch>, cx: &mut Context<Self>) {
+        let split = self.split;
         let work = cx.background_spawn(async move {
             let read = |(path, patch, unavailable): Patch| {
                 let diff = patch.and_then(|patch| FileDiff::parse(&patch)).map(|diff| {
-                    let layout = Layout::new(&diff, false);
+                    let layout = Layout::new(&diff, split);
                     (Arc::new(diff), Arc::new(layout))
                 });
                 let lang = highlight::language(&path);
@@ -270,8 +313,14 @@ impl NativeDiff {
             patches.into_iter().map(read).collect::<Vec<_>>()
         });
         self.parsing.push(cx.spawn(async move |view, cx| {
-            let parsed = work.await;
+            let mut parsed = work.await;
             let _ = view.update(cx, |view, cx| {
+                if view.split != split {
+                    for (diff, layout) in parsed.iter_mut().filter_map(|(_, one)| one.diff.as_mut())
+                    {
+                        *layout = Arc::new(Layout::new(diff, view.split));
+                    }
+                }
                 for (path, _) in &parsed {
                     view.styles.remove(path);
                 }

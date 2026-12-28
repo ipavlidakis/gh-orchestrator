@@ -211,24 +211,19 @@ impl Viewer {
 
     fn diff_settings(&self, p: Palette, glass: bool) -> Div {
         let id = self.id;
-        #[cfg(feature = "native-diff-trial")]
-        let native = self.shows_native_diff;
-        #[cfg(not(feature = "native-diff-trial"))]
-        let native = false;
         let mut model = Menu {
             title: "Diff settings".into(),
             entries: [
                 ("unified", "Unified diff", self.style == "unified"),
                 ("split", "Split diff", self.style == "split"),
-                ("wrap", "Wrap lines", self.wraps),
             ]
             .into_iter()
             .map(|(id, title, checked)| {
                 MenuEntry::Item(MenuItem {
                     id: id.into(),
                     title: title.into(),
-                    checked: checked && !native,
-                    enabled: !native,
+                    checked,
+                    enabled: true,
                     shortcut: None,
                 })
             })
@@ -249,8 +244,8 @@ impl Viewer {
             MenuEntry::Separator,
             MenuEntry::Item(MenuItem {
                 id: "native".into(),
-                title: "Native view (trial, read only)".into(),
-                checked: native,
+                title: "Native view (trial)".into(),
+                checked: self.shows_native_diff,
                 enabled: true,
                 shortcut: None,
             }),
@@ -291,7 +286,6 @@ impl Viewer {
                                             view.style = "unified"
                                         }
                                         "split" if view.style != "split" => view.style = "split",
-                                        "wrap" => view.wraps = !view.wraps,
                                         #[cfg(feature = "native-diff-trial")]
                                         "native" => view.shows_native_diff ^= true,
                                         "viewed" => {

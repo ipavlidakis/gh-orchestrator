@@ -67,7 +67,6 @@ pub struct Viewer {
     /// Requested participant avatars. The value is absent until the image arrives.
     avatars: std::collections::BTreeMap<String, Option<std::sync::Arc<gpui::Image>>>,
     style: &'static str,
-    wraps: bool,
     #[cfg(feature = "native-diff-trial")]
     pub native_diff: Option<gpui::Entity<native_diff::NativeDiff>>,
     /// Shows the native document instead of the web view.
@@ -120,7 +119,6 @@ impl Viewer {
             comments_scroll: ScrollHandle::new(),
             avatars: Default::default(),
             style: "unified",
-            wraps: false,
             #[cfg(feature = "native-diff-trial")]
             native_diff: None,
             #[cfg(feature = "native-diff-trial")]

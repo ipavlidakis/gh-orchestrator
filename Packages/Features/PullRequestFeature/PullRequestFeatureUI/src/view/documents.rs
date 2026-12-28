@@ -76,7 +76,6 @@ impl Viewer {
                         dark,
                         changes,
                         self.style,
-                        self.wraps,
                         self.host.relative_time,
                     );
                     // Pinned native headers cover the code with the panel's own colour.
