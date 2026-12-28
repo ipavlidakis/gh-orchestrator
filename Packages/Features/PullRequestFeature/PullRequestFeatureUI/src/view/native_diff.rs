@@ -8,6 +8,7 @@ mod highlight;
 mod line;
 mod lines;
 mod paint;
+mod places;
 mod pointer;
 mod scroll_bar;
 mod styles;
@@ -16,7 +17,10 @@ mod theme;
 mod viewed;
 
 use super::Viewer;
-use crate::{commands::handle, state::State};
+use crate::{
+    commands::handle,
+    state::{FileFocus, State},
+};
 use gpui::{
     Bounds, Context, Entity, FocusHandle, KeyDownEvent, Pixels, Role, ScrollEvent, SharedString,
     Task, Window, div, prelude::*, px,
@@ -107,7 +111,9 @@ pub struct NativeDiff {
     split: bool,
     allows_viewed: bool,
     allows_comments: bool,
-    navigation: u64,
+    navigation: Option<u64>,
+    /// A file or a line of a link that is not in the view yet.
+    target: Option<FileFocus>,
     scroll: f64,
     bounds: Bounds<Pixels>,
     visible_file: Option<SharedString>,
@@ -152,7 +158,8 @@ impl NativeDiff {
             split: false,
             allows_viewed: false,
             allows_comments: false,
-            navigation: 0,
+            navigation: None,
+            target: None,
             scroll: 0.,
             bounds: Bounds::default(),
             visible_file: None,
@@ -177,7 +184,7 @@ impl NativeDiff {
         ];
         let sizes = [paths.len(), state.patches.len()];
         let stamp = (state.files_version, order, allowed, sizes);
-        if self.stamp == Some(stamp) && self.navigation == state.navigation {
+        if self.stamp == Some(stamp) && self.navigation == Some(state.navigation) {
             return;
         }
         self.stamp = Some(stamp);
@@ -237,54 +244,13 @@ impl NativeDiff {
         let files = files.collect();
         self.sync_cards(state, paths, cx);
         self.arrange(|view| view.files = files);
-        if self.navigation != state.navigation {
-            self.navigation = state.navigation;
-            let target = state.selected.as_ref();
-            let target = target.and_then(|selected| self.file(&selected.path));
-            if let Some(index) = target {
-                self.scroll = self.tops[index];
-            }
+        if self.navigation != Some(state.navigation) {
+            self.navigation = Some(state.navigation);
+            self.target = state.selected.clone();
         }
+        self.reveal();
         self.report_visible_file(cx);
         cx.notify();
-    }
-
-    /// Puts the lines in one or two columns, and keeps the line at the top of the view.
-    fn set_split(&mut self, split: bool) {
-        if self.split == split {
-            return;
-        }
-        let top = self.file_at(self.scroll).and_then(|index| {
-            let place = self.files[index].place(self.scroll - self.tops[index]);
-            let (Body::Diff(diff, layout), cards::Place::Line(y)) =
-                (&self.files[index].body, place)
-            else {
-                return None;
-            };
-            let line = (y > 0.).then(|| layout.nearest(y as f32))?;
-            let address = layout
-                .address(diff, line, 0)
-                .or(layout.address(diff, line, 1))?;
-            Some((index, address, y - f64::from(layout.top(line))))
-        });
-        self.split = split;
-        self.text = None;
-        // The cards have another width, so the next frame measures them again.
-        self.cards.width = 0.;
-        self.arrange(|view| {
-            for parsed in view.parsed.values_mut() {
-                parsed.left = 0.;
-                if let Some((diff, layout)) = &mut parsed.diff {
-                    *layout = Arc::new(Layout::new(diff, split));
-                }
-            }
-        });
-        if let Some((index, (side, number), rest)) = top
-            && let Body::Diff(diff, layout) = &self.files[index].body
-            && let Some(line) = layout.line_of(diff, side, number)
-        {
-            self.scroll += self.line_y(index, layout.top(line)) - HEADER + rest;
-        }
     }
 
     fn parse(&mut self, patches: Vec<Patch>, cx: &mut Context<Self>) {
@@ -321,6 +287,7 @@ impl NativeDiff {
                     view.styles.remove(path);
                 }
                 view.arrange(|view| view.parsed.extend(parsed));
+                view.reveal();
                 cx.notify();
             });
         }));
@@ -391,6 +358,7 @@ impl NativeDiff {
     }
 
     pub fn scroll_to(&mut self, scroll: f64, cx: &mut Context<Self>) {
+        self.target = None;
         let end = self.height() - f64::from(self.bounds.size.height);
         let scroll = scroll.min(end).max(0.);
         if scroll != self.scroll {

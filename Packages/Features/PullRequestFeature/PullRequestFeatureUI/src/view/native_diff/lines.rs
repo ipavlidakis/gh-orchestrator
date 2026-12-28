@@ -26,6 +26,10 @@ pub(super) struct Selected {
 }
 
 impl Selected {
+    pub fn new(path: SharedString, [anchor, head]: [Address; 2]) -> Self {
+        Self { path, anchor, head }
+    }
+
     /// The drawn lines of the selection, and the columns that it covers.
     pub fn drawn(&self, diff: &FileDiff, layout: &Layout) -> Option<(Range<usize>, [bool; 2])> {
         let ends = [self.anchor, self.head];
@@ -77,11 +81,7 @@ impl NativeDiff {
                 Some(old)
             }
             Some(old) if old.anchor == address && old.head == address => None,
-            _ => Some(Selected {
-                path: path.clone(),
-                anchor: address,
-                head: address,
-            }),
+            _ => Some(Selected::new(path.clone(), [address; 2])),
         };
         self.lines.is_some()
     }
@@ -121,11 +121,7 @@ impl NativeDiff {
                     .drawn(diff, layout)
                     .is_some_and(|(lines, _)| lines.contains(&hit.line))
         };
-        let line = Selected {
-            path: file.path.clone(),
-            anchor: address,
-            head: address,
-        };
+        let line = Selected::new(file.path.clone(), [address; 2]);
         let selected = self.lines.as_ref().filter(includes);
         Some(selected.unwrap_or(&line).selection(diff, layout))
     }
