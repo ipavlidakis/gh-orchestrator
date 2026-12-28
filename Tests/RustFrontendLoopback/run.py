@@ -91,7 +91,9 @@ class Scenario:
             "pullRequestOpenDestination": "inApp", "automaticallyCheckForUpdates": False,
         }
         (self.path / "settings.json").write_text(json.dumps(settings))
-        argv = ["/usr/bin/open", "-n", "-a", str(self.bundle), "--stdin", str(self.input),
+        focus = os.environ.get("GHO_FRONTEND_FIXTURE_FOCUS") == "1"
+        # Without -g, `open` activates the app that it launches.
+        argv = ["/usr/bin/open", *([] if focus else ["-g"]), "-n", "-a", str(self.bundle), "--stdin", str(self.input),
                 "--stderr", str(self.log), "--stdout", str(self.path / "app.stdout.log")]
         environment = {
             "GHO_FRONTEND_FIXTURE_DIRECTORY": str(self.path),
@@ -99,7 +101,7 @@ class Scenario:
             "GHO_FRONTEND_LOOPBACK_GH": str(gh),
             **(extra or {}),
         }
-        for key in ("CFFIXED_USER_HOME", "TMPDIR"):
+        for key in ("CFFIXED_USER_HOME", "TMPDIR", "GHO_FRONTEND_FIXTURE_FOCUS"):
             if key in os.environ:
                 environment[key] = os.environ[key]
         print("Fixture launch requested", flush=True)

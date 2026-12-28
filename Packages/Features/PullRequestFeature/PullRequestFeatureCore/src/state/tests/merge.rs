@@ -95,6 +95,19 @@ fn merging_needs_every_condition_the_signed_service_checks() {
 }
 
 #[test]
+fn a_blocked_or_draft_pull_request_says_when_it_has_no_conflicts() {
+    let says_so = |overrides: Value| {
+        let reasons = with(overrides).merge_reasons();
+        assert!(!reasons[0].contains("no conflicts"), "the blocker is first");
+        reasons[1..] == ["This branch has no conflicts with main."]
+    };
+    assert!(says_so(json!({"mergeStateStatus":"BLOCKED"})));
+    assert!(says_so(json!({"mergeStateStatus":"BEHIND"})));
+    assert!(says_so(json!({"isDraft":true})));
+    assert!(!says_so(json!({"isDraft":true,"mergeable":"UNKNOWN"})));
+}
+
+#[test]
 fn a_bypass_needs_the_right_and_an_explicit_request() {
     for status in ["BLOCKED", "BEHIND"] {
         let admin = with(json!({"mergeStateStatus":status,"viewerCanMergeAsAdmin":true}));

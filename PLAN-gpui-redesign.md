@@ -38,6 +38,7 @@
 - 2026-12-28: The metadata backend can remove requests and includes teams, so requested reviewers are no longer locked. Without the `read:org` scope, the picker only adds people.
 - 2026-12-28: The owner asked for fewer lines in the Checks card. Sidebar cards have no lines between their rows. `DESIGN.md` records the rule.
 - 2026-12-28: The Checks card left the Conversation sidebar because the Checks section shows all of it. The Changes, Threads and Merge status cards stay. Files changed does not show the total added and deleted lines. Comments opens a thread in Files changed, not in Conversation. Merge status does not say that a blocked or draft pull request has no conflicts.
+- 2026-12-28: The Changes, Threads and Merge status cards left the Conversation sidebar too. The Files changed list heading shows the total added and deleted lines. Merge status says when a blocked or draft pull request has no conflicts. Threads have no replacement, because the timeline and Comments show them.
 
 ## Starting point before the redesign
 
@@ -638,6 +639,14 @@ Each design issue proves the look:
 4. Evidence follows [DESIGN.md](DESIGN.md#verifying-ui-changes).
 
 ## Shipping documentation follow-up
+
+### Quiet mode for the UI fixtures
+
+- owner: `ipavlidakis`
+- status: `done`
+- scope: Keep the render and loopback fixtures from taking focus on a shared Mac. `FrontendQuietMode.m` installs AppKit overrides before `main` under `FRONTEND_RENDER_FIXTURE`. `GHO_FRONTEND_FIXTURE_FOCUS=1` restores normal focus. Production compiles none of it.
+- verification: `quiet_check.swift` passed on macOS 27.3 around the dashboard, Settings, viewer, review sheet, delete alert and menu commands, and around the signed `restore` and `large-reads` journeys. The fixture was never the frontmost app and never moved the pointer. Captures of covered windows showed current content.
+- limits: Native menus, hover, the Dock icon, app activation, dismissal by a click in another app and VoiceOver need real focus. The normal-focus variable, XCUITest and the Swift reference app suite were not run.
 
 ### #314 Rust design contract
 

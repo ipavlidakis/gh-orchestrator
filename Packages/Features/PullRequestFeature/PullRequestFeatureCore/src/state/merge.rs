@@ -58,24 +58,36 @@ impl State {
             return Vec::new();
         };
         let base = &summary.base_ref_name;
+        let no_conflicts = format!("This branch has no conflicts with {base}.");
         match self.merge_status() {
             MergeStatus::Ready => {
-                let mut reasons = vec![format!("This branch has no conflicts with {base}.")];
+                let mut reasons = vec![no_conflicts];
                 if summary.merge_state_status.as_deref() == Some("UNSTABLE") {
                     reasons.push("Some checks that are not required did not pass.".into());
                 }
                 reasons
             }
             MergeStatus::Blocked if summary.merge_state_status.as_deref() == Some("BEHIND") => {
-                vec![format!(
-                    "This branch is out of date with {base}. Update it before you merge."
-                )]
+                vec![
+                    format!("This branch is out of date with {base}. Update it before you merge."),
+                    no_conflicts,
+                ]
             }
-            MergeStatus::Blocked => vec![match summary.review_decision.as_deref() {
-                Some("CHANGES_REQUESTED") => "A reviewer requested changes.".into(),
-                Some("REVIEW_REQUIRED") => "An approving review is required.".into(),
-                _ => format!("The branch rules for {base} are not met."),
-            }],
+            MergeStatus::Blocked => vec![
+                match summary.review_decision.as_deref() {
+                    Some("CHANGES_REQUESTED") => "A reviewer requested changes.".into(),
+                    Some("REVIEW_REQUIRED") => "An approving review is required.".into(),
+                    _ => format!("The branch rules for {base} are not met."),
+                },
+                no_conflicts,
+            ],
+            MergeStatus::Draft => {
+                let mut reasons = vec!["Draft pull requests cannot be merged.".into()];
+                if summary.mergeable == "MERGEABLE" {
+                    reasons.push(no_conflicts);
+                }
+                reasons
+            }
             MergeStatus::Closed => {
                 vec!["This pull request was closed without a merge.".into()]
             }

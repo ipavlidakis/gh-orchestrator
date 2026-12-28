@@ -71,8 +71,12 @@ impl Viewer {
         let id = self.id;
         let heading = gh_design_system::row()
             .px_4()
-            .h(px(34.))
+            .py_1()
+            .min_h(px(34.))
             .flex_none()
+            .flex_wrap()
+            .justify_between()
+            .gap_x_2()
             .child(label(
                 format!(
                     "{} of {} files · {} viewed",
@@ -82,7 +86,22 @@ impl Viewer {
                 ),
                 typography::METADATA,
                 p.secondary,
-            ));
+            ))
+            .children(self.state.summary.as_ref().map(|summary| {
+                gh_design_system::row()
+                    .flex_none()
+                    .gap_1()
+                    .child(label(
+                        format!("+{}", summary.additions),
+                        typography::METADATA,
+                        p.success,
+                    ))
+                    .child(label(
+                        format!("−{}", summary.deletions),
+                        typography::METADATA,
+                        p.danger,
+                    ))
+            }));
         let reveal_file = std::mem::take(&mut self.reveal_file);
         let visible = self
             .sidebar

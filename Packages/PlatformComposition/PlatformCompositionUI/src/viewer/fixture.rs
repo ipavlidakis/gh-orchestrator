@@ -152,6 +152,32 @@ pub(crate) fn command(composition: &crate::Composition, line: &str, cx: &mut App
         });
         return true;
     }
+    // Turns the wheel over the sidebar. A negative distance shows the lower sections.
+    if let Some(distance) = line
+        .strip_prefix("viewer-sidebar-scroll ")
+        .and_then(|distance| distance.parse::<f32>().ok())
+    {
+        with_last(&ids, cx, |id, cx| {
+            if let Some(window) = handle(id, cx) {
+                let _ = gpui::AnyWindowHandle::from(window).update(cx, |_, window, cx| {
+                    window.draw(cx).clear(cx);
+                    let size = window.viewport_size();
+                    window.dispatch_event(
+                        gpui::PlatformInput::Scroll(gpui::ScrollEvent {
+                            position: gpui::point(size.width - gpui::px(100.), size.height / 2.),
+                            delta: gpui::ScrollDelta::Pixels(gpui::point(
+                                gpui::px(0.),
+                                gpui::px(distance),
+                            )),
+                            ..Default::default()
+                        }),
+                        cx,
+                    );
+                });
+            }
+        });
+        return true;
+    }
     let key = match line {
         "viewer-key tab" => Some("tab"),
         "viewer-key space" => Some("space"),
