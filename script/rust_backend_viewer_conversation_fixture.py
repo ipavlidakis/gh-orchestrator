@@ -82,7 +82,9 @@ STANDARD = (
     route("reviewers-next", "reviewers-next", REVIEWERS_NEXT),
     LIFECYCLE,
 )
-BY_REQUEST = {request: (operation, body) for operation, request, body in STANDARD}
+# The Rust app also reads these for the Conversation sidebar.
+SIDEBAR = tuple(route(name, name, fixture(f"{name}.response.json")) for name in ("review-requests", "project-items"))
+BY_REQUEST = {request: (operation, body) for operation, request, body in STANDARD + SIDEBAR}
 AFTER_STANDARD = (
     ("lifecycle-closed", LIFECYCLE[1], LIFECYCLE_CLOSED),
     ("lifecycle-superseded", LIFECYCLE[1], LIFECYCLE_CLOSED),
