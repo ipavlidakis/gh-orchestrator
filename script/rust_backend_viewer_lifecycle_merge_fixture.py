@@ -16,6 +16,7 @@ ACTIONS = (
 ROUTES = {
     LIFECYCLE_QUERY: "lifecycle",
     SUMMARY_QUERY: "merge-summary",
+    conversation.SUMMARY[1]: "merge-summary",
     **{(FIXTURES / f"{operation}.request.json").read_bytes().removesuffix(b"\n"): operation for operation in ACTIONS},
 }
 MODES = {"deny-action", "moved-head", "moved-base", "omit-auto-merge", "wrong-auto-method"}

@@ -171,7 +171,7 @@ final class BackendXPCViewerWireTests: XCTestCase {
         let page = PRConnection<PRLabel>(nodes: [], pageInfo: PRPageInfo(hasNextPage: false, endCursor: nil))
         let labels = BackendXPCViewerRead(address: address, operation: .labels(query: "", after: nil))
         XCTAssertTrue(labels.accepts(try roundTrip(.labels(page))))
-        XCTAssertFalse(labels.accepts(.acknowledged))
+        XCTAssertFalse(labels.accepts(.milestones(PRConnection(nodes: [], pageInfo: page.pageInfo))))
     }
 
     func testGitHubFailuresEncodeOnlyTypedStatusAndDiscardExternalMessages() throws {
