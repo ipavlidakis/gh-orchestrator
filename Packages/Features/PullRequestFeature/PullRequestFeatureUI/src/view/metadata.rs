@@ -1,5 +1,5 @@
 //! Assignees, labels, projects, milestone and linked issues in the conversation sidebar.
-use super::activity::section;
+use super::activity::{ROW_INSET, row_list, section};
 use super::*;
 use crate::review::Field;
 use crate::wire::metadata::{LinkedIssue, Person, ProjectItem};
@@ -51,7 +51,7 @@ impl Viewer {
             return group.child(note("No one assigned", p));
         }
         group
-            .children(people.iter().map(|person| self.person_row(person, p)))
+            .child(row_list().children(people.iter().map(|person| self.person_row(person, p))))
             .children(
                 page.is_some_and(|page| page.page_info.has_next_page)
                     .then(|| {
@@ -69,7 +69,7 @@ impl Viewer {
             .role(Role::Label)
             .aria_label(person.login.clone())
             .h(px(28.))
-            .px_2()
+            .px(ROW_INSET)
             .child(self.avatar(&person.login, person.avatar_url.as_ref(), 20., p))
             .child(
                 label(person.login.clone(), typography::BODY, p.foreground)
@@ -162,28 +162,35 @@ impl Viewer {
             .can_set_status()
             .then(|| self.edit_control(Field::Status, Some(&item.id), p))
             .flatten();
-        let mut row = gh_design_system::column().gap_0().child(
-            gh_design_system::row()
-                .w_full()
-                .children(
-                    edit.is_none()
-                        .then(|| self.edit_progress(Field::Projects, Some(&item.id), p))
-                        .flatten(),
-                )
-                .child(title),
-        );
+        let mut card = gh_design_system::column()
+            .gap_0()
+            .py_1()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(p.border)
+            .bg(p.card)
+            .child(
+                gh_design_system::row()
+                    .w_full()
+                    .children(
+                        edit.is_none()
+                            .then(|| self.edit_progress(Field::Projects, Some(&item.id), p))
+                            .flatten(),
+                    )
+                    .child(title),
+            );
         if !text.is_empty() {
-            row = row.child(
+            card = card.child(
                 gh_design_system::row()
                     .w_full()
                     .min_h(px(28.))
-                    .pl_2()
+                    .px(ROW_INSET)
                     .children(status.map(|status| dot(status_color(&status.color))))
                     .child(note(text, p).flex_1().min_w_0().truncate())
                     .children(edit),
             );
         }
-        row.children(self.picker_popover(Field::Status, Some(&item.id), p))
+        card.children(self.picker_popover(Field::Status, Some(&item.id), p))
     }
 
     fn milestone_section(&self, p: Palette) -> Div {
@@ -206,25 +213,27 @@ impl Viewer {
                     .w(gpui::relative(progress as f32 / 100.))
                     .bg(p.success),
             );
-        group.child(div().px_2().child(bar)).child(
-            row_control(
-                "viewer-milestone",
-                format!(
-                    "Open milestone {} on GitHub. {progress:.0}% complete",
-                    milestone.title
-                ),
-                p,
-                move |cx| open_browser(&url, cx),
-            )
-            .role(Role::Link)
-            .gap_2()
-            .child(
-                label(milestone.title.clone(), typography::BODY, p.foreground)
-                    .flex_1()
-                    .min_w_0()
-                    .truncate(),
-            )
-            .child(note(format!("{progress:.0}%"), p)),
+        group.child(bar).child(
+            row_list().child(
+                row_control(
+                    "viewer-milestone",
+                    format!(
+                        "Open milestone {} on GitHub. {progress:.0}% complete",
+                        milestone.title
+                    ),
+                    p,
+                    move |cx| open_browser(&url, cx),
+                )
+                .role(Role::Link)
+                .gap_2()
+                .child(
+                    label(milestone.title.clone(), typography::BODY, p.foreground)
+                        .flex_1()
+                        .min_w_0()
+                        .truncate(),
+                )
+                .child(note(format!("{progress:.0}%"), p)),
+            ),
         )
     }
 
@@ -239,7 +248,7 @@ impl Viewer {
         } else {
             group
                 .child(note("Merging this pull request can close these issues.", p))
-                .children(issues.iter().map(|issue| issue_row(issue, p)))
+                .child(row_list().children(issues.iter().map(|issue| issue_row(issue, p))))
         };
         let more = page.is_some_and(|page| page.page_info.has_next_page);
         let edits = summary.is_some_and(|summary| summary.viewer_can_update == Some(true));

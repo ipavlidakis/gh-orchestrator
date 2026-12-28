@@ -72,6 +72,8 @@ impl Viewer {
         Some(
             gh_design_system::row()
                 .gap_1()
+                // The gear itself, not its hit area, ends at the section's edge.
+                .mr(-super::activity::ROW_INSET)
                 .children(self.edit_progress(field, item, p))
                 .child(div().when(!idle, |gear| gear.opacity(0.45)).child(gear))
                 .into_any_element(),
