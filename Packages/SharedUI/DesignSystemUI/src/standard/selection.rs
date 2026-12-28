@@ -104,6 +104,8 @@ pub fn checkbox(
 pub struct Segment {
     pub title: SharedString,
     pub count: Option<u64>,
+    /// Something that waits in this segment. A dot shows it, and the name and tooltip say it.
+    pub note: Option<SharedString>,
 }
 
 /// The regular and expanded bezel heights for a segmented control.
@@ -174,12 +176,16 @@ pub fn segmented_control(
 
     for (index, segment) in segments.iter().enumerate() {
         let on = index == selected;
+        let name = match &segment.note {
+            Some(note) => format!("{}. {note}", segment.title).into(),
+            None => segment.title.clone(),
+        };
         let background = if on { p.card } else { fill };
         let choose = change.clone();
         let mut view = surface(p)
             .id(index)
             .role(Role::RadioButton)
-            .aria_label(segment.title.clone())
+            .aria_label(name.clone())
             .aria_toggled(toggled(on))
             .aria_selected(on)
             .h_full()
@@ -200,12 +206,15 @@ pub fn segmented_control(
                 p,
             ));
         }
+        if segment.note.is_some() {
+            view = view.child(div().flex_none().size(px(6.)).rounded_full().bg(p.accent));
+        }
         group = group.child(Availability::new(
             tooltip(
                 activate(view, enabled, false, background, p, move |_, cx| {
                     choose(index, cx);
                 }),
-                segment.title.clone(),
+                name,
                 p,
             ),
             enabled,

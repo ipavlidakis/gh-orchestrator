@@ -32,6 +32,7 @@ const DASHBOARD_LIMIT: f32 = 620.;
 use dashboard_feature_ui::Dismiss;
 use pull_request_feature_ui::{
     PICKER, PICKER_RESULTS, PickerApply, PickerCancel, PickerDown, PickerToggle, PickerUp,
+    RefreshPullRequest,
 };
 
 struct CompositionState {
@@ -95,9 +96,13 @@ pub fn start(cx: &mut App, adapters: Adapters, path: PathBuf, _synthetic: bool) 
         KeyBinding::new("up", PickerUp, Some(PICKER_RESULTS)),
         KeyBinding::new("down", PickerDown, Some(PICKER_RESULTS)),
         KeyBinding::new("enter", PickerToggle, Some(PICKER_RESULTS)),
+        KeyBinding::new("cmd-r", RefreshPullRequest, None),
     ]);
     platform::install_services(adapters.platform);
-    gh_design_system_macos::install_edit_menu(cx);
+    gh_design_system_macos::install_menus(
+        [gpui::Menu::new("View").items([gpui::MenuItem::action("Refresh", RefreshPullRequest)])],
+        cx,
+    );
     #[cfg(feature = "render-fixture")]
     if _synthetic && std::env::var_os("GHO_FRONTEND_CONTROL_GALLERY").is_some() {
         control_gallery::run(cx);

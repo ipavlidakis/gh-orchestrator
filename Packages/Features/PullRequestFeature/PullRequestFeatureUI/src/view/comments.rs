@@ -118,6 +118,7 @@ impl Viewer {
                     .paging
                     .loaded
                     .then(|| self.state.listed_threads(&counted).len() as u64),
+                note: None,
             }
         });
         let filters = segmented_control(

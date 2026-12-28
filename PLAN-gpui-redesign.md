@@ -622,6 +622,15 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - verification: On macOS 27 arm64 with synthetic data, the workspace tests, strict Clippy with all features, formatting, the architecture check and the fixture build passed. Quiet-mode captures cover ready, pending checks, blocked, conflicts, draft, merged, read-only and empty bars in light and dark, and 860 × 600. In the page, the focus moves through the state, the action, the method menu and the two tiles in that order, and stays on the method menu after a choice. Evidence is in AgentArtifacts run `claude-7df8614db1dd4798`.
 - follow-up: The open method menu, hover, VoiceOver and Intel need real focus or hardware and are unverified.
 
+### Pull request toolbar and Command-R
+
+- owner: `ipavlidakis`
+- status: `in_progress`
+- scope: The toolbar loses its Refresh and Open on GitHub buttons. Command-R refreshes the window, the repository and number open GitHub, and Review shows only in Files changed.
+- decision: A refresh reloads every section that has data, because the status card in Conversation reads all of them. The native host catches Command-R, because WebKit and native fields take keys before GPUI. A View menu lists the shortcut.
+- verification: VERIFY
+- follow-up: VoiceOver and Intel are unverified.
+
 ### Pull request metadata backend
 
 - owner: `ipavlidakis`

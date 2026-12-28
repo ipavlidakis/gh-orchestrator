@@ -39,6 +39,10 @@ fn event(composition: &crate::Composition, id: u64, section: i32, generation: u6
             sync_settings_visibility(composition, cx);
             return;
         }
+        if kind == "refresh" {
+            update(id, cx, pull_request_feature_ui::Viewer::refresh);
+            return;
+        }
         if section == -3 {
             super::review_flow::sheet_action(composition, id, generation, &value, cx);
             return;
@@ -165,7 +169,7 @@ fn event(composition: &crate::Composition, id: u64, section: i32, generation: u6
             }
             "renderer-error" => update(id, cx, |viewer| {
                 viewer.state.renderer_error =
-                    Some("The document renderer stopped. Use Refresh to try again.".into());
+                    Some("The document renderer stopped. Press Command-R to try again.".into());
             }),
             _ => {}
         }

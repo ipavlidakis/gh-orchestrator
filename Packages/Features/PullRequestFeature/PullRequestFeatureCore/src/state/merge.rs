@@ -105,7 +105,9 @@ impl State {
                 vec!["This pull request was closed without a merge.".into()]
             }
             MergeStatus::Unknown => {
-                vec!["GitHub has not calculated the result yet. Refresh in a moment.".into()]
+                vec![
+                    "GitHub has not calculated the result yet. Press Command-R in a moment.".into(),
+                ]
             }
             _ => Vec::new(),
         }

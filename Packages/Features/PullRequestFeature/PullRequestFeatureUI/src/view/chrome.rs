@@ -75,26 +75,26 @@ impl Viewer {
             };
             metadata = metadata.child(status_chip("viewer-pr-state", label, tone, p));
         }
-        title = title.child(
-            metadata
-                .child(
-                    gh_design_system::label(
-                        address.repository.full_name(),
-                        typography::METADATA,
-                        p.secondary,
-                    )
-                    .min_w_0()
-                    .truncate(),
-                )
-                .child(
-                    gh_design_system::label(
-                        format!("#{}", address.number),
-                        typography::METADATA,
-                        p.secondary,
-                    )
-                    .flex_none(),
-                ),
-        );
+        let (repository, number) = (address.repository.full_name(), address.number);
+        let url = self.state.link.github_url(self.state.section);
+        let name = format!("Open {repository} #{number} on GitHub");
+        let text = |text: String| gh_design_system::label(text, typography::METADATA, p.secondary);
+        let link = gh_design_system::control("viewer-github", "", p, move |cx| {
+            open_browser(&url, cx);
+        })
+        .role(Role::Link)
+        .aria_label(name.clone())
+        .gap_1()
+        .min_w_0()
+        .child(text(repository).min_w_0().truncate())
+        .child(text(format!("#{number}")).flex_none());
+        title = title.child(metadata.child(
+            toolbar_controls(div().min_w_0()).child(gh_design_system::tooltip(
+                link,
+                name.into(),
+                p,
+            )),
+        ));
         let sections = [
             Section::Conversation,
             Section::Comments,
@@ -124,12 +124,15 @@ impl Viewer {
                 .loaded
                 .then_some(self.state.files.rows.len() as u64),
         ];
+        // Review… is only in Files changed, so its tab shows that a review waits there.
+        let unsent = (!self.state.writes.formal.is_empty()).then(|| "Unsent review".into());
         let segments = ["Conversation", "Comments", "Checks", "Files changed"]
             .into_iter()
             .zip(counts)
             .map(|(title, count)| Segment {
                 title: title.into(),
                 count,
+                note: unsent.clone().filter(|_| title == "Files changed"),
             })
             .collect::<Vec<_>>();
         let selection = sections
@@ -158,43 +161,36 @@ impl Viewer {
                 })
             },
         );
-        let url = self.state.link.github_url(self.state.section);
-        let mut icons = gh_design_system::row()
-            .relative()
-            .gap(px(2.))
-            .child(toolbar_icon_button(
-                "viewer-refresh",
-                "Refresh",
-                "arrow.clockwise",
-                IconButtonKind::Push,
-                self.toolbar_outline(glass, false, 0),
-                p,
-                move |_, cx| cx.defer(move |cx| update(id, cx, Self::refresh)),
-            ))
-            .child(toolbar_icon_button(
-                "viewer-browser",
-                "Open in GitHub",
-                "arrow.up.right.square",
-                IconButtonKind::Push,
-                self.toolbar_outline(glass, false, 1),
-                p,
-                move |_, cx| open_browser(&url, cx),
-            ));
         let files = self.state.section == Section::Files;
-        if files {
-            icons = icons.child(self.diff_settings(p, glass));
+        if !files {
+            layout(id, false, None, 0);
         }
-        if glass {
-            icons = icons.child(glass_frame(move |bounds, _, _| {
-                layout(id, false, Some(bounds), u8::from(files));
+        // The slot stays, so the progress does not move the other items.
+        let progress = div()
+            .flex_none()
+            .size(px(16.))
+            .children(self.state.refreshing().then(|| {
+                gh_design_system::spinner("viewer-refreshing", "Refreshing the pull request", p)
             }));
-        }
         let mut actions = toolbar_controls(gh_design_system::row().gap_1())
-            .child(self.merge_button(p, compact))
-            .child(icons);
-        if (self.state.writes.formal.revision.is_some()
-            || (self.state.review_revision().is_some()
-                && self.state.review_allowed(crate::review::Event::Comment)))
+            .child(progress)
+            .child(self.merge_button(p, compact));
+        if files {
+            actions = actions.child(
+                gh_design_system::row()
+                    .relative()
+                    .child(self.diff_settings(p, glass))
+                    .when(glass, |icons| {
+                        icons.child(glass_frame(move |bounds, _, _| {
+                            layout(id, false, Some(bounds), 0);
+                        }))
+                    }),
+            );
+        }
+        if files
+            && (self.state.writes.formal.revision.is_some()
+                || (self.state.review_revision().is_some()
+                    && self.state.review_allowed(crate::review::Event::Comment)))
             && self.state.writes.phase().is_none()
         {
             actions = actions.child(button(
@@ -269,7 +265,7 @@ impl Viewer {
                 "Diff settings",
                 "gearshape",
                 IconButtonKind::Menu,
-                self.toolbar_outline(glass, false, 2),
+                self.toolbar_outline(glass, false, 0),
                 p,
                 move |window, cx| {
                     if let Some(anchor) = anchor.get() {

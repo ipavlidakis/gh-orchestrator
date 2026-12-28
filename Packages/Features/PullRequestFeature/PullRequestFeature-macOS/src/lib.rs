@@ -36,6 +36,7 @@ pub const fn host(relative_time: fn(f64) -> String) -> NativeHost {
         digest: native::digest,
         relative_time,
         thread_title: native::thread_title,
+        announce: native::announce,
         load_avatar: native::load_avatar,
     }
 }

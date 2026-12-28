@@ -247,20 +247,24 @@ impl Render for Gallery {
             Segment {
                 title: "Browser".into(),
                 count: None,
+                note: None,
             },
             Segment {
                 title: "In App".into(),
                 count: None,
+                note: None,
             },
         ];
         let filters = [
             Segment {
                 title: "Open".into(),
                 count: Some(12),
+                note: None,
             },
             Segment {
                 title: "Merged".into(),
                 count: None,
+                note: None,
             },
         ];
 

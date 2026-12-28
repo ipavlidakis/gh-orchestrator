@@ -71,6 +71,9 @@ pub fn sheet(state: &State) -> Value {
     let stale = revision.is_some_and(|revision| state.review_revision().as_ref() != Some(revision));
     let explanation = match target {
         Target::Merge(request) if state.can_submit_review_draft() => Some(request.explanation()),
+        Target::Merge(_) if phase.is_none() && state.refreshing() => {
+            Some("Loading the current state from GitHub…".to_owned())
+        }
         Target::Merge(_) if phase.is_none() => Some(
             "The pull request changed. Close this sheet and review the current state.".to_owned(),
         ),

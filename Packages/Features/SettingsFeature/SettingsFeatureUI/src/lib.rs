@@ -81,6 +81,7 @@ pub fn general(
     let segments = ["Browser", "In App"].map(|title| Segment {
         title: title.into(),
         count: None,
+        note: None,
     });
     let poll = i64::from(settings.polling_seconds);
     let show_dock = apply.clone();

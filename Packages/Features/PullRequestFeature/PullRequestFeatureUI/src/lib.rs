@@ -6,8 +6,8 @@ pub mod host;
 mod view;
 
 pub use view::{
-    PICKER, PICKER_RESULTS, PickerApply, PickerCancel, PickerDown, PickerToggle, PickerUp, Viewer,
-    status_card_event,
+    PICKER, PICKER_RESULTS, PickerApply, PickerCancel, PickerDown, PickerToggle, PickerUp,
+    RefreshPullRequest, Viewer, status_card_event,
 };
 
 use gh_backend::viewer as wire;

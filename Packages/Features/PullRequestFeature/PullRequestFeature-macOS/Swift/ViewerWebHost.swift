@@ -4,6 +4,17 @@ import WebKit
 
 typealias ViewerCallback = @convention(c) (UInt64, Int32, UInt64, UnsafePointer<CChar>) -> Void
 
+@_cdecl("gh_viewer_announce")
+func ghViewerAnnounce(_ message: UnsafePointer<CChar>) {
+    let text = String(cString: message)
+    MainActor.assumeIsolated {
+        NSAccessibility.post(
+            element: NSApp as Any, notification: .announcementRequested,
+            userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue]
+        )
+    }
+}
+
 /// AppKit owns the native mounting surface. Each document belongs to a single
 /// Rust window and revision and receives only presentation data.
 @MainActor
@@ -46,8 +57,15 @@ final class ViewerMount {
             })
         }
         keyboardMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, let window = self.root?.window, event.window === window else { return event }
+            guard let self, let window = self.root?.window, let target = event.window,
+                  target === window || target === window.attachedSheet else { return event }
             let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            // Handled before the web view and the text fields see it, also in a sheet of this window.
+            if modifiers == .command, event.charactersIgnoringModifiers == "r" {
+                if !event.isARepeat { self.emit(["kind": "refresh"], section: -1, generation: 0) }
+                return nil
+            }
+            guard target === window else { return event }
             if modifiers == .command, event.charactersIgnoringModifiers == "w",
                window.isKeyWindow, window.attachedSheet == nil, NSApp.modalWindow == nil {
                 if !event.isARepeat {

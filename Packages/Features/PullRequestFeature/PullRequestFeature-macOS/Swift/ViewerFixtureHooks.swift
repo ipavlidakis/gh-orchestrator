@@ -31,7 +31,7 @@ func ghViewerFixtureScrollEnd(_ id: UInt64) {
 }
 
 /// Drives review controls: `scroll-to <y>`, `menu <comment>`, `delete <comment>`,
-/// `viewed <path>`, `collapse <card>`, `page <script>`, `backstage`, `discard` and `sheet-key submit|tab|escape`.
+/// `viewed <path>`, `collapse <card>`, `page <script>`, `command-r`, `backstage`, `discard` and `sheet-key submit|tab|escape`.
 @_cdecl("gh_viewer_fixture_review")
 func ghViewerFixtureReview(_ id: UInt64, _ command: UnsafePointer<CChar>) {
     MainActor.assumeIsolated {
@@ -63,6 +63,15 @@ func ghViewerFixtureReview(_ id: UInt64, _ command: UnsafePointer<CChar>) {
             window.collectionBehavior.insert(.canJoinAllApplications)
             window.setFrameOrigin(NSPoint(x: screen.visibleFrame.maxX - 12, y: screen.visibleFrame.minY))
             window.orderFrontRegardless()
+        // Sends the real key event, so the window's key handling runs.
+        case "command-r":
+            guard let window = mount.root?.window else { return }
+            let target = window.attachedSheet ?? window
+            if let event = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: .command,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: target.windowNumber, context: nil,
+                characters: "r", charactersIgnoringModifiers: "r", isARepeat: false, keyCode: 15
+            ) { NSApp.postEvent(event, atStart: false) }
         case "page":
             document.web?.evaluateJavaScript(value) { answer, error in
                 let text = "viewer page=\(answer ?? error?.localizedDescription ?? "none")\n"

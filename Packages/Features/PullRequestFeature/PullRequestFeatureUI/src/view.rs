@@ -20,6 +20,8 @@ pub use picker::{
 
 pub use status_header::status_card_event;
 
+gpui::actions!(gh_viewer, [RefreshPullRequest]);
+
 use super::{
     commands::{change_lifecycle, commands, open_browser, update},
     document,
@@ -44,6 +46,7 @@ pub struct Viewer {
     conversation_document: u64,
     backwards: bool,
     returning: bool,
+    announced_refresh: bool,
     conversation_sent: Option<((u64, u64, bool), serde_json::Value)>,
     files_sent: Option<FilesSent>,
     pub sidebar: Sidebar,
@@ -92,6 +95,7 @@ impl Viewer {
             conversation_document: 1,
             backwards: false,
             returning: false,
+            announced_refresh: false,
             conversation_sent: None,
             files_sent: None,
             sidebar: Sidebar::default(),
@@ -203,7 +207,7 @@ impl Viewer {
         }
     }
 
-    fn refresh(&mut self) {
+    pub fn refresh(&mut self) {
         if self.state.renderer_error.is_some() {
             match self.state.section {
                 Section::Conversation => {
@@ -217,7 +221,7 @@ impl Viewer {
                 Section::Checks | Section::Comments | Section::Merge => {}
             }
         }
-        self.state.refresh();
+        self.state.refresh_window();
     }
 }
 
@@ -240,6 +244,15 @@ impl gpui::Render for Viewer {
             window.appearance(),
             gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
         );
+        let refreshing = self.state.refreshing();
+        if refreshing != self.announced_refresh {
+            self.announced_refresh = refreshing;
+            (self.host.announce)(if refreshing {
+                "Refreshing the pull request"
+            } else {
+                "Pull request refreshed"
+            });
+        }
         self.send_documents(window, dark, p);
         (self.host.review_sheet)(self.id, &crate::sheet::sheet(&self.state));
         let mut body = gh_design_system::column()
@@ -313,6 +326,10 @@ impl gpui::Render for Viewer {
                     view.file_sidebar_drag_offset = None;
                 }),
             )
+            .on_action(cx.listener(|viewer, _: &RefreshPullRequest, _, cx| {
+                let id = viewer.id;
+                cx.defer(move |cx| update(id, cx, Self::refresh));
+            }))
             .on_action(cx.listener(|viewer, _: &Tab, window, cx| {
                 viewer.backwards = false;
                 window.focus_next(cx);

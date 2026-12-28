@@ -72,7 +72,7 @@ private final class ViewerToolbarGlass: NSGlassEffectView {
         self.variant = variant
         let symbols = leading
             ? ["sidebar.left"]
-            : ["arrow.clockwise", "arrow.up.right.square"] + (variant == 1 ? ["gearshape"] : [])
+            : ["gearshape"]
         let content = NSStackView()
         content.frame = bounds
         content.orientation = .horizontal

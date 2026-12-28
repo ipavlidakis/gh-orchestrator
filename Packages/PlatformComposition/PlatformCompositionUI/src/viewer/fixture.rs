@@ -276,9 +276,7 @@ pub(crate) fn command(composition: &crate::Composition, line: &str, cx: &mut App
                 }
             }
         }
-        "viewer-refresh" => with_last(&ids, cx, |id, cx| {
-            update(id, cx, |view| view.state.refresh())
-        }),
+        "viewer-refresh" => with_last(&ids, cx, |id, cx| update(id, cx, super::Viewer::refresh)),
         "viewer-conversation" => with_last(&ids, cx, |id, cx| {
             update(id, cx, |view| {
                 view.state.select_section(Section::Conversation)
