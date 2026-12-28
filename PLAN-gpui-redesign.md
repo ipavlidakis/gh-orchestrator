@@ -38,6 +38,7 @@
 - 2026-12-28: The metadata backend can remove requests and includes teams, so requested reviewers are no longer locked. Without the `read:org` scope, the picker only adds people.
 - 2026-12-28: The owner asked for fewer lines in the Checks card. Sidebar cards have no lines between their rows. `DESIGN.md` records the rule.
 - 2026-12-28: The Checks card left the Conversation sidebar because the Checks section shows all of it. The Changes, Threads and Merge status cards stay. Files changed does not show the total added and deleted lines. Comments opens a thread in Files changed, not in Conversation. Merge status does not say that a blocked or draft pull request has no conflicts.
+- 2026-12-28: The Changes, Threads and Merge status cards left the Conversation sidebar too. The Files changed list heading shows the total added and deleted lines. Merge status says when a blocked or draft pull request has no conflicts. Threads have no replacement, because the timeline and Comments show them.
 
 ## Starting point before the redesign
 

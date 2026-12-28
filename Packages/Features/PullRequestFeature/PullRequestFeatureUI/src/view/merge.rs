@@ -218,7 +218,7 @@ impl Viewer {
                 symbol,
                 tint,
                 "This pull request is still a work in progress",
-                &["Draft pull requests cannot be merged.".into()],
+                &self.state.merge_reasons(),
                 p,
             ))
             .children(
