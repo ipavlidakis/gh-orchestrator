@@ -1,6 +1,6 @@
 # Rust frontend and stable macOS cutover
 
-[Milestone 3](https://github.com/ipavlidakis/gh-orchestrator/milestone/3) replaces the shipped frontend and completes the transition to a single Rust GitHub runtime. This plan governs the next stable release. The [repo contract](AGENTS.md) describes the current Swift app during the cutover. The [design guide](DESIGN.md#rust-frontend-cutover) identifies the affected surfaces and the existing design canvas remains the visual reference.
+[Milestone 3](https://github.com/ipavlidakis/gh-orchestrator/milestone/3) replaces the shipped frontend and completes the transition to a single Rust GitHub runtime. This plan records the release cutover and its qualification. The [repo contract](AGENTS.md) and [architecture guide](ARCHITECTURE.md) describe the shipping Rust app. The [design guide](DESIGN.md#rust-frontend-cutover) identifies the affected surfaces.
 
 ## Decision Log
 

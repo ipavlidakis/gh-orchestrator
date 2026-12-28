@@ -34,7 +34,7 @@ To uninstall:
 brew uninstall --cask ipavlidakis/gh-orchestrator/gh-orchestrator
 ```
 
-Uninstalling preserves your settings and GitHub session in Keychain.
+Uninstalling preserves your app settings. You stay signed in to GitHub CLI.
 
 ## Features
 
@@ -46,7 +46,9 @@ Uninstalling preserves your settings and GitHub session in Keychain.
 - Group pull requests by repository and sort them by recent activity.
 - Expand checks inline to inspect GitHub Actions workflows and jobs. Open review comments from the pull request row.
 - Read failed-job summaries and available failure context in the app. Open GitHub to view full logs or rerun jobs when your permissions allow.
+- See the last successful refresh time in the dashboard footer.
 - Keep the last successful dashboard snapshot visible when a refresh fails, with an inline stale-data warning banner.
+- Keep viewing accessible pull requests when GitHub restricts access to some results. A toolbar warning explains the restriction.
 
 ### Native pull request viewer
 
@@ -68,7 +70,7 @@ Uninstalling preserves your settings and GitHub session in Keychain.
 ### Settings, notifications, and maintenance
 
 - Native macOS Settings window with panes for General, GitHub, Notifications, and Diagnostics.
-- Search GitHub repositories from the Notifications pane. Configured repositories and their local preferences stay visible without searching.
+- Search GitHub repositories from the Notifications pane or enter `owner/name` to add one directly. Configured repositories and their local preferences stay visible without searching.
 - Per-repository local notifications with trigger toggles plus optional workflow and job filters.
 - Native macOS alerts when PR-attached workflow jobs finish, whether they succeed or fail. Customize the repositories, events, workflows and jobs that notify you in Settings → Notifications.
 - Actions Insights charts are deferred. Previously saved Insights settings are preserved.
@@ -78,39 +80,35 @@ Uninstalling preserves your settings and GitHub session in Keychain.
 
 ## Screenshots
 
-Screenshots from the previous SwiftUI app use fictional pull requests and repositories.
+The Rust app captures use fictional pull requests and repositories. The [reference gallery](Design/GPUIRedesign/README.md) includes light and dark screenshots for each surface.
 
 ### Conversation
 
-![Native pull request conversation with description, reviews, checks and merge status](docs/screenshots/pr-viewer-conversation.png)
+![Pull request conversation with activity, reviews, threads and check status](Design/GPUIRedesign/viewer-conversation.png)
 
 ### Files changed
 
-![Native file tree and Swift diff with inline comments and GitHub-synchronized viewed state](docs/screenshots/pr-viewer-files.png)
+![File tree and Swift diff with an inline review comment and Viewed controls](Design/GPUIRedesign/viewer-files.png)
 
 <table>
   <tr>
     <td align="center" valign="top">
-      <img src="docs/screenshots/dashboard-overview.png" alt="Dashboard overview" width="360"><br>
-      <strong>Dashboard overview</strong><br>
-      Authored/review-requested categories, repository focus, and grouped pull requests.
+      <img src="Design/GPUIRedesign/dashboard.png" alt="Dashboard overview" width="360"><br>
+      Dashboard overview
     </td>
     <td align="center" valign="top">
-      <img src="docs/screenshots/dashboard-pr-details.png" alt="Expanded pull request details" width="360"><br>
-      <strong>Expanded PR details</strong><br>
-      Actions workflows, jobs, failures, and step counts inline.
+      <img src="Design/GPUIRedesign/dashboard-expanded.png" alt="Dashboard with expanded check details" width="360"><br>
+      Expanded check details
     </td>
   </tr>
   <tr>
     <td align="center" valign="top">
-      <img src="docs/screenshots/dashboard-comments.png" alt="Expanded unresolved review comments" width="360"><br>
-      <strong>Expanded review comments</strong><br>
-      Unresolved thread context without leaving the menu bar.
+      <img src="Design/GPUIRedesign/settings-notifications.png" alt="Notification rules for a selected repository" width="360"><br>
+      Notification settings
     </td>
     <td align="center" valign="top">
-      <img src="docs/screenshots/settings-notifications.png" alt="Notifications settings" width="360"><br>
-      <strong>Notifications settings</strong><br>
-      Repository search and saved notification rules with selected workflow/job filters.
+      <img src="Design/GPUIRedesign/viewer-checks.png" alt="Pull request checks with a status summary" width="360"><br>
+      Pull request checks
     </td>
   </tr>
 </table>
@@ -128,9 +126,10 @@ WebKit, browser launch, and notifications.
 Applications/macOS/GHOrchestrator/  macOS entry point and Rust frontend adapter
 Packages/PlatformComposition/      Rust app composition and GPUI shell
 Packages/Features/                 Rust feature state and UI
-Packages/Cores/Backend-macOS/       Rust GitHub runtime
+Packages/Cores/Backend-macOS/       Rust frontend adapter for the typed backend bridge
+Packages/RustGitHubCore/            Rust GitHub operations and response policy
 App/                               Swift platform adapters and reference app code
-XPC/                               Bundled service and typed bridge
+XPC/                               Bundled service and Rust runtime bridge
 docs/                              Product website
 Casks/                             Homebrew cask
 ```
@@ -144,6 +143,8 @@ first launch and the separate production and Swift reference verification lanes.
 
 ## Additional Docs
 
+- [Architecture and package rules](ARCHITECTURE.md)
+- [Design guide](DESIGN.md) and [UI patterns](UI_PATTERNS.md)
 - [GitHubCore Swift package](Packages/GitHubCore/README.md)
 - Source builds: [BUILDING.md](BUILDING.md)
 - Release workflow: [RELEASING.md](RELEASING.md)

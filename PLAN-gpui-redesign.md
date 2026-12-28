@@ -17,12 +17,12 @@
 | 2 | Text and search fields | Native field in a GPUI native view | Keep the current custom hosts | GPUI has no text field. Its native view gives focus and keyboard for free. |
 | 3 | Accent colour | Keep the brand indigo `#3B2F88` | Follow the system accent colour | GPUI cannot read the system accent. The brand colour needs no adapter. |
 | 4 | Group titles in Settings | Sentence case | Uppercase labels | System Settings uses sentence case. |
-| 5 | Cargo workspace | One frontend workspace at the repository root | Keep `App/RustFrontend` as the root | The layer folders need one common root. |
+| 5 | Cargo workspace | One frontend workspace at the repository root | Keep the former frontend directory as the root | The layer folders need one common root. |
 
 - 2026-12-17: The owner decided that dashboard job rows do not show failure text. Each row has one line: status, name and duration. The text would make the list too long. The failure text stays in the pull request window.
 - 2026-12-17: The owner removed playground crates from the plan. Captures use the existing `render-fixture` build.
 - 2026-12-17: The worker on #209 made the dependency rules exact, so that a script can check them. A crate can depend on its own layer. The Application crate counts as a `-macOS` crate. A `-macOS` crate can depend on another `-macOS` crate. The file limit is 500 lines with a list of exceptions. Rule 7 stays a review rule.
-- 2026-12-17: The two crates in `App/RustFrontend` are legacy crates in the check script until they move. A layer crate does not depend on a legacy crate.
+- 2026-12-17: The check script initially treated the two former frontend crates as legacy members until they moved. A layer crate does not depend on a legacy crate.
 - 2026-12-17: The owner excluded VoiceOver checks from this milestone. Controls still get accessibility roles and labels, because GPUI supplies them at low cost.
 - 2026-12-26: The viewer keeps the native toolbar capsule. Its symbols and complete interaction outlines share one AppKit content layer, driven by the existing GPUI controls.
 - 2026-12-26: File headers use compact circular actions with the toolbar symbol styling. The header toggles disclosure, Viewed uses the confirmed GitHub state, and Comment opens a standalone file review comment composer.
@@ -31,7 +31,7 @@
 - 2026-12-27: Pending review comments stay local drafts that one `submitReview` sends. The window does not read or change a review that is already pending on GitHub.
 - 2026-12-28: The owner asked to move partial-access warnings into a dashboard toolbar icon. Show the explanation on hover and by keyboard activation. Keep the stale-results warning and Retry in the list for a failed refresh. Place the warning at the leading edge of the trailing controls. Match the category picker to the 28 pt app mark and give it the same native glass treatment as the trailing controls, with a solid fallback.
 
-## The problem today
+## Starting point before the redesign
 
 1. **One large crate.** `gh_macos_frontend` holds views, wire code, state, native calls and fixtures. Four files have more than 700 lines.
 2. **Views call the backend and AppKit directly.** A view cannot run in a test or on a second platform.
@@ -65,21 +65,21 @@ Features: Dashboard, Checks, Account, Settings, Notifications, PullRequest, Upda
 
 Folder names follow vesputio-fullstack. Crate names use snake case, for example `dashboard_feature_core`.
 
-### Where today's code goes
+### How the original frontend code moved
 
-| Today | Target |
+| Original responsibility | Current owner |
 | --- | --- |
-| `App/RustFrontend/src/dashboard.rs`, `checks.rs` | `Cores/Models` |
-| `App/RustFrontend/src/settings/*` | `Cores/Settings` |
-| `App/RustFrontend/src/viewer.rs` | `Cores/Presentation` |
-| `macos/src/wire.rs`, `viewer/wire.rs` | `Cores/Backend` |
-| `macos/src/backend.rs` | `Cores/Backend-macOS` |
-| `macos/src/platform.rs`, `storage.rs`, `Mac/FrontendPlatform.*` | `Cores/Platform` and `Cores/Platform-macOS` |
-| `macos/src/ui.rs`, the row and control helpers of `settings.rs` | `SharedUI/DesignSystemUI` |
-| `macos/src/dashboard.rs`, `checks.rs` | `DashboardFeature`, `ChecksFeature`, `AccountFeature` |
-| `macos/src/settings*`, `notifications.rs`, `updater/*`, `src/updater/*` | `SettingsFeature`, `NotificationsFeature`, `UpdaterFeature` |
-| `macos/src/viewer/*`, `Mac/Viewer*.swift` | `PullRequestFeature` |
-| `src/frontend.rs`, `macos/src/lib.rs`, `Mac/FrontendMain.swift` | `PlatformComposition` and `Applications/macOS/GHOrchestrator` |
+| Dashboard and checks domain models | `Cores/Models` |
+| Saved settings | `Cores/Settings` |
+| Viewer presentation values | `Cores/Presentation` |
+| Backend wire messages | `Cores/Backend` |
+| Backend ABI client | `Cores/Backend-macOS` |
+| Platform services and storage | `Cores/Platform` and `Cores/Platform-macOS` |
+| Shared rows and controls | `SharedUI/DesignSystemUI` |
+| Dashboard, checks and account screens | `DashboardFeature`, `ChecksFeature`, `AccountFeature` |
+| Settings, notifications and updates | `SettingsFeature`, `NotificationsFeature`, `UpdaterFeature` |
+| Viewer and native document hosts | `PullRequestFeature` |
+| Root reducer, app shell and entry | `PlatformComposition` and `Applications/macOS/GHOrchestrator` |
 
 ### Dependency rules
 
@@ -287,7 +287,7 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - inputs: First parent `a77842758042cc3a8acf624775d68c47b905c2bb` carries #214 over #328/#213 and #322. Second parent `54ae04dec57373c79ff3ac908d663cccc32a0d90` is the prior #213/#325 rehearsal and carries reviewed #325/`917a01f47604f14b192eb70d52fbae18d2345313`.
 - resolution: Keep #214's Settings pane routing and Account action dispatch. Take #325's extracted viewer core, UI and macOS adapter in place of the old viewer implementation. Keep the prior rehearsal's injected browser, status, row, incomplete and stale commands and its shared Checks presenter. Combine local workspace dependencies, lockfile entries and Swift source globs. Preserve both fixture entry routes.
 - verification: Locked default and all-feature workspace tests, strict Clippy, formatting and architecture passed. The architecture checker reports 27 crates, 2 legacy components and zero violations. All 626 external lockfile records match the inputs. Direct manifest evaluation preserved production, synthetic render and signed-loopback source and dependency graphs. Synthetic native verification and its focus limits are recorded in the local task evidence. The earlier nested SwiftPM sandbox failure remains open for signed integration.
-- seams for #216: `macos/src/lib.rs` still owns `Shell`, launch wiring, Dashboard and Settings windows, and the reducer effect router. `backend/` still binds session authority, scoped Dashboard and viewer lifecycle, typed request completion and cancellation to the app. `dashboard.rs`, `account.rs`, `settings.rs` and `settings/notification_host.rs` wire feature actions, pane focus, notification catalog and session changes. `updater/` holds the independent anonymous effect and timer driver. `viewer/mod.rs` holds link routing, window registry and scoped transport, while `viewer/native.rs` and `viewer/review_flow.rs` route validated callbacks and scoped writes. `FrontendMain.swift`, the Swift bridge, and `Project.swift` still assemble the native entry, bundled runtime and fixture profiles. The host reduction remains a separate task.
+- seams for #216: At this point the former macOS root still owned the windows, launch wiring and reducer effect router. Backend code bound session authority, feature lifecycle and typed completion to the app. Feature hosts wired dashboard and Settings actions, notification catalog, viewer routing and scoped writes. The updater used an independent anonymous path. Reducing the native host and moving window composition remained separate work for #216.
 
 ### #216 Thin macOS host
 
@@ -298,7 +298,7 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - verification: Rust 1.100.0 on macOS arm64. Locked workspace tests pass with default and all features (55 and 56 passed respectively, one ignored in each). Formatting, strict Clippy for both feature sets, and the dependency check pass. All 626 external lock records match the base. Direct manifest evaluation confirms the Swift entry glob is the sole change to production, render and signed-loopback wiring. The native static library exports `gh_macos_frontend_run`. Ten synthetic Dashboard, Settings and PR Checks frames match the exact base byte for byte in light and dark. Isolated fixture logs confirm Settings visibility, preference persistence, the scoped PR Checks read and the exact browser and Actions targets.
 - portability follow-up: `d4b8cec56d6453a45c3c88442a8c516f1d7af472` limits the macOS adapter exception to PlatformCompositionUI. The architecture self-test rejects a PlatformCompositionCore dependency on the Dashboard macOS adapter and accepts the intended portable Core dependencies. The locked workspace check reports 28 crates and zero violations.
 - open verification: full Tuist generation and build-and-run are blocked by the Storage-only resolver and nested SwiftPM sandbox constraints. The stock signed Dashboard, Settings and PR fixture journeys remain open. The background synthetic harness exercises native Settings routing with a fixture event. Foreground keyboard traversal and focus return remain unverified. Live VoiceOver is deferred.
-- reconciliation: apply parallel Dashboard, Settings and PR redesign edits targeting `App/RustFrontend/macos/src` to their moved files under `PlatformCompositionUI/src` or to the owning feature UI. Reconcile concurrent edits in `Project.swift` and the feature host interfaces with the new composition wiring.
+- reconciliation: apply parallel Dashboard, Settings and PR redesign edits targeting the former macOS frontend crate to their moved files under `PlatformCompositionUI/src` or to the owning feature UI. Reconcile concurrent edits in `Project.swift` and the feature host interfaces with the new composition wiring.
 
 ### #217 Tokens, unified title bar and sidebar material
 
@@ -585,3 +585,57 @@ Each design issue proves the look:
 2. The worker compares each PNG with its mockup and, for a control, with the AppKit capture.
 3. The worker records keyboard results apart from the images.
 4. Evidence follows [DESIGN.md](DESIGN.md#verifying-ui-changes).
+
+## Shipping documentation follow-up
+
+### #314 Rust design contract
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- verification: Checked the semantic palette, dimensions, chrome and surface guidance against the Rust components. Updated the canvas to the milestone reference.
+
+### #315 Interaction patterns
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- verification: Mapped shared controls and feature actions to the owning Rust code, native adapters and gallery screens in `UI_PATTERNS.md`.
+
+### #316 Package architecture
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- verification: Checked the five layers, signed runtime, separate toolchains and eight dependency rules against `Project.swift`, the crate manifests and the architecture checker.
+
+### #317 App captures
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- verification: Captured 12 matched light and dark pairs from the arm64 Rust render fixture at main `049315a` on macOS 27.2.1. Dashboard, native menus, Settings, PR windows and the GPUI control gallery use synthetic records. Replaced the UI images in the reference gallery and linked them from the README. The package diagram stays with the design history.
+
+### #318 Collaboration and verification guidance
+
+- owner: `ipavlidakis-bot`
+- status: `done`
+- verification: Updated the repo contract, current plan pointers and project skills for the active Rust layer paths and verification commands. No Markdown references remain to the removed frontend directory.
+
+### #319 Milestone verification
+
+- owner: `ipavlidakis-bot`
+- status: `done` for the verification and evidence below.
+- source: The gallery and fixture builds use shipping Rust source `049315a`. The documentation candidate has the same source, tests and lock file.
+- verification: Formatting, strict all-feature Clippy, architecture (29 crates, zero violations), default Rust workspace (113 passed, one ignored), Rust GitHub core (309), Rust bridge (44) and both Swift packages (115 and 164) passed. Tuist generation and both the render and Developer ID-signed arm64 builds passed. The signed footer, two-page partial listing, repository search, repository by name, large reads and GitHub CLI journeys passed. The signed restoration journey passed when an accessibility action selected the native category entry after the script’s own menu click timed out.
+- keyboard and accessibility: Native accessibility reported focus on the dashboard warning and category picker. Return revealed the full warning. In Settings, Tab visited Show Dock icon, Start at login and the Browser segment. In the viewer, Tab reached the section selector and Left and Right switched between Files and Checks while retaining focus. Live VoiceOver is outside the milestone scope.
+- follow-up: The unassisted restoration journey still times out at the category-menu click. The all-feature workspace suite still fails the existing Viewer test `files_stamp_changes_when_a_delayed_summary_enables_line_comments`. Intel runtime and cross-app focus restore remain open. The bot received HTTP 403 when assigning the issue, so task ownership is recorded here.
+- evidence: AgentArtifacts run `other-a981d64069bdbb33`, index `rust-documentation-evidence.md`. The reference gallery contains the 24 selected PNGs.
+
+#### Open milestone issues
+
+GitHub listed 101 closed and nine open issues in milestone 4 at verification. The issue state stays with the owner.
+
+| Issue | Recorded follow-up |
+| --- | --- |
+| [#221](https://github.com/ipavlidakis/gh-orchestrator/issues/221) | Dashboard default and expanded captures, native menus, one-line failed job, footer and stale state are verified. Cross-app dismissal and focus restore, both native Sort paths and Quit still need a full interaction pass. The restoration scenario exercised Escape and Settings after selecting the category through accessibility. |
+| [#226](https://github.com/ipavlidakis/gh-orchestrator/issues/226) | Design, patterns, architecture, current captures and guidance are in the documentation PR. Track the remaining verification under #319. |
+| [#293](https://github.com/ipavlidakis/gh-orchestrator/issues/293) | #355 shipped the footer. The signed fixture and gallery cover refresh time, visible counts, quota, filtered and stale states. |
+| [#314](https://github.com/ipavlidakis/gh-orchestrator/issues/314), [#315](https://github.com/ipavlidakis/gh-orchestrator/issues/315), [#316](https://github.com/ipavlidakis/gh-orchestrator/issues/316), [#317](https://github.com/ipavlidakis/gh-orchestrator/issues/317), [#318](https://github.com/ipavlidakis/gh-orchestrator/issues/318) | The design contract, interaction map, package architecture, 12 light and dark capture pairs and current project instructions are ready for review in the documentation PR. |
+| [#319](https://github.com/ipavlidakis/gh-orchestrator/issues/319) | Default tests and six unassisted signed journeys pass. The assisted restoration result and the two inherited test issues are recorded above. |
