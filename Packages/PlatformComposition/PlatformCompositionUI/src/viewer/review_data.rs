@@ -12,12 +12,21 @@ const SUMMARY: &str = "PR_viewer_fixture";
 thread_local! {
     static STATUS: RefCell<Value> = const { RefCell::new(Value::Null) };
     static TEXTS: RefCell<Vec<Value>> = const { RefCell::new(Vec::new()) };
+    static REQUESTS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Later reads report the lifecycle state or text that a confirmed write left behind.
 pub(super) fn keep(receipt: &Value) {
     if receipt["isDraft"].is_boolean() {
         STATUS.set(receipt.clone());
+    } else if let Some(requests) = receipt["reviewRequests"]["nodes"].as_array() {
+        REQUESTS.set(
+            requests
+                .iter()
+                .filter_map(|request| request["requestedReviewer"]["login"].as_str())
+                .map(str::to_owned)
+                .collect(),
+        );
     } else if receipt["bodyHTML"].is_string() {
         TEXTS.with_borrow_mut(|texts| texts.push(receipt.clone()));
     }
@@ -38,6 +47,29 @@ pub(super) fn edited(fields: &Value) -> Value {
     json!({"id":fields["_0"]["id"].as_str().unwrap_or(SUMMARY), "body":body, "bodyHTML":html(&body),
         "createdAt":819_122_000.0, "lastEditedAt":819_126_000.0,
         "url":"https://github.com/octo-labs/workbench/pull/42"})
+}
+
+/// The receipt for a title change or for new review requests.
+pub(super) fn metadata(tag: &str, fields: &Value) -> Value {
+    if tag == "updateText" {
+        let body = fields["body"].as_str().unwrap_or_default();
+        return json!({"id":SUMMARY, "title":fields["title"], "body":body, "bodyHTML":html(body)});
+    }
+    let mut logins = REQUESTS.with_borrow(Clone::clone);
+    let added = fields["userIDs"].as_array().into_iter().flatten();
+    logins.extend(added.filter_map(|id| Some(id.as_str()?.strip_prefix("U_")?.to_owned())));
+    json!({"id":SUMMARY, "reviewRequests":requests(&logins)})
+}
+
+fn requests(logins: &[String]) -> Value {
+    let mut nodes = vec![json!({"id":"request-team", "requestedReviewer":{"__typename":"Team"}})];
+    nodes.extend(logins.iter().map(|login| {
+        let mut reviewer = actor(login);
+        reviewer["__typename"] = "User".into();
+        reviewer["id"] = format!("U_{login}").into();
+        json!({"id":format!("request-{login}"), "requestedReviewer":reviewer})
+    }));
+    page(nodes, None)
 }
 
 /// Renders the paragraphs and task lists that this fixture uses.
@@ -65,15 +97,18 @@ fn html(body: &str) -> String {
 fn text(row: &mut Value) {
     TEXTS.with_borrow(|texts| {
         if let Some(text) = texts.iter().rev().find(|text| text["id"] == row["id"]) {
-            row["body"] = text["body"].clone();
-            row["bodyHTML"] = text["bodyHTML"].clone();
+            for key in ["title", "body", "bodyHTML"] {
+                if !text[key].is_null() {
+                    row[key] = text[key].clone();
+                }
+            }
             row["lastEditedAt"] = text["lastEditedAt"].clone();
         }
     });
 }
 
 /// `GHO_FRONTEND_VIEWER_REVIEW_FIXTURE` names a comma-separated set of
-/// `own`, `draft` and `read-only`. Any value selects the long review data.
+/// `own`, `draft`, `merged` and `read-only`. Any value selects the long review data.
 pub(super) fn apply(read: &Read, response: &mut Value) {
     let Ok(variant) = std::env::var(VARIABLE) else {
         return;
@@ -92,6 +127,16 @@ pub(super) fn apply(read: &Read, response: &mut Value) {
             response["repository"] =
                 json!({"viewerPermission":if has("read-only") { "READ" } else { "WRITE" }});
             response["isDraft"] = has("draft").into();
+            response["commits"] = json!({"totalCount":3});
+            REQUESTS.with_borrow_mut(|logins| {
+                if logins.is_empty() {
+                    logins.push("fixture-designer".into());
+                }
+                response["reviewRequests"] = requests(logins);
+            });
+            if has("merged") {
+                response["state"] = "MERGED".into();
+            }
             response["viewerCanClose"] = (!has("read-only")).into();
             response["viewerCanReopen"] = (!has("read-only")).into();
             response["participants"] = json!({"totalCount":3, "nodes":[
@@ -176,6 +221,10 @@ pub(super) fn apply(read: &Read, response: &mut Value) {
                     "Keep the last snapshot after a failed read",
                     819_125_800.0,
                 ));
+                if has("merged") {
+                    nodes.push(json!({"id":"merged","__typename":"MergedEvent","body":"",
+                        "createdAt":819_126_400.0,"author":actor(VIEWER)}));
+                }
                 nodes.push(
                     json!({"id":"review-approved","__typename":"PullRequestReview","body":"",
                     "createdAt":819_126_000.0,"state":"APPROVED","author":actor("fixture-reviewer"),

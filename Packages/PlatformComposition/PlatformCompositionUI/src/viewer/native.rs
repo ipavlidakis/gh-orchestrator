@@ -70,7 +70,7 @@ fn event(composition: &crate::Composition, id: u64, section: i32, generation: u6
             "reply" | "resolve" | "delete-comment" if section == 0 || section == 1 => {
                 super::review_flow::document_action(composition, id, kind, &value, cx);
             }
-            "task" if section == 0 => {
+            "task" | "title" if section == 0 => {
                 super::review_flow::document_action(composition, id, kind, &value, cx);
             }
             "line-comment" | "remove-inline-annotation" if section == 1 => {

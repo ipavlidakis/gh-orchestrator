@@ -18,12 +18,11 @@ pub(super) fn surface(p: Palette) -> Div {
         .line_height(px(16.))
 }
 
-pub(super) fn focus_ring(control: Stateful<Div>, accent: Rgba) -> Stateful<Div> {
-    control.focus_visible(move |style| {
-        style.shadow(vec![
-            BoxShadow::new(px(0.), px(0.), accent.into()).spread_radius(px(2.)),
-        ])
-    })
+/// An outer shadow shows through a clear `fill`, so such a control draws its ring inside.
+pub(super) fn focus_ring(control: Stateful<Div>, fill: Rgba, accent: Rgba) -> Stateful<Div> {
+    let ring = BoxShadow::new(px(0.), px(0.), accent.into()).spread_radius(px(2.));
+    let ring = if fill.a < 1. { ring.inset() } else { ring };
+    control.focus_visible(move |style| style.shadow(vec![ring]))
 }
 
 pub(super) fn activate(
@@ -82,7 +81,7 @@ pub(super) fn activate_with_outline(
         });
 
     if keyboard_stop {
-        focus_ring(control.focusable().tab_stop(true), p.accent)
+        focus_ring(control.focusable().tab_stop(true), fill, p.accent)
             .aria_keyshortcuts("Space Enter")
             .on_action(move |_: &Press, window, cx| {
                 cx.stop_propagation();

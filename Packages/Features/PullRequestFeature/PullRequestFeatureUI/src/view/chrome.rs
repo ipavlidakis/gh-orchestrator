@@ -373,6 +373,7 @@ impl Viewer {
                     Resource::Activity => "Loading activity…",
                     Resource::Threads | Resource::FileThreads => "Loading threads…",
                     Resource::Checks => "Loading checks…",
+                    Resource::Reviewers(_) => "Loading people…",
                     Resource::Files => "Loading changed files…",
                     Resource::Patch => "Loading diff…",
                     Resource::Replies(_) | Resource::FileReplies(_) => "Loading replies…",

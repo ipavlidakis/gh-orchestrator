@@ -22,8 +22,7 @@ impl State {
                             })
                     });
                 if let Some(id) = found {
-                    self.comment_focus = Some(id);
-                    self.comment_navigation += 1;
+                    self.focus_comment(id);
                     self.pending = None;
                 } else {
                     let mut resources = vec![Resource::Activity, Resource::Threads];

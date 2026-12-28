@@ -144,14 +144,16 @@ final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMessageHandl
                     url: row["url"] as? String, canDelete: row["canDelete"] as? Bool == true
                 )
             }
-            var arguments: [String: Any] = ["rows": payload["rows"] ?? []]
+            var arguments: [String: Any] = [
+                "rows": payload["rows"] ?? [], "hidden": payload["hidden"] ?? [], "filter": payload["filter"] ?? NSNull()
+            ]
             if let navigation = payload["navigation"] as? UInt64, navigation != navigationRevision {
                 navigationRevision = navigation
                 arguments["focus"] = payload["focus"] ?? NSNull()
             } else {
                 arguments["focus"] = NSNull()
             }
-            call("window.prConversation.setRows(rows); if (focus !== null) window.prConversation.focus(focus)", args: arguments)
+            call("window.prConversation.setRows(rows, hidden, filter); if (focus !== null) window.prConversation.focus(focus)", args: arguments)
             loadAvatars(payload["rows"] as? [[String: Any]] ?? [])
         } else {
             flushFiles(payload)
@@ -341,6 +343,10 @@ final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMessageHandl
             if let id = value["id"] as? String, let offset = value["offset"] as? String,
                let checked = value["checked"] as? String, let body = value["body"] as? String {
                 emit(["kind": kind, "id": id, "offset": offset, "checked": checked, "body": body])
+            }
+        case (0, "title"):
+            if let title = value["title"] as? String, let previous = value["previous"] as? String {
+                emit(["kind": kind, "title": title, "previous": previous])
             }
         case (0, "comment-menu"):
             if let id = value["id"] as? String, let x = (value["x"] as? String).flatMap(Double.init),

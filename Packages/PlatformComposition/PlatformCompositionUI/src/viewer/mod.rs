@@ -55,6 +55,7 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
     let browser_state = Rc::downgrade(composition);
     let actions_state = Rc::downgrade(composition);
     let lifecycle_state = Rc::downgrade(composition);
+    let picker_state = Rc::downgrade(composition);
     let close_state = Rc::downgrade(composition);
     cx.set_global(Commands {
         handle,
@@ -96,6 +97,20 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
                 Box::new(move |choice| platform::update(|cx| completion(choice, cx))),
             );
         },
+        mount_text_field: |model, edited, window, cx| {
+            use gh_design_system::TextFieldPort;
+            let edited = Rc::new(edited);
+            let edited = Box::new(move |value: String| {
+                let edited = edited.clone();
+                platform::update(move |cx| edited(value, cx));
+            });
+            gh_design_system_macos::NativeControls.mount_text_field(model, edited, window, cx)
+        },
+        submit_picker: Rc::new(move |id, cx| {
+            if let Some(composition) = picker_state.upgrade() {
+                review_flow::begin(&composition, id, cx, State::submit_picker);
+            }
+        }),
         failure: crate::failure::failure,
         native_host: pull_request_feature_macos::host(native::relative_time),
     });

@@ -75,6 +75,7 @@ pub struct Summary {
     pub viewer_can_close: Option<bool>,
     pub viewer_can_reopen: Option<bool>,
     pub participants: Option<Participants>,
+    pub commits: Option<CommitCount>,
     pub repository: Option<ReviewRepository>,
 }
 
@@ -93,8 +94,18 @@ pub struct ReviewRequest {
 }
 
 #[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitCount {
+    pub total_count: Option<usize>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RequestedReviewer {
+    pub id: Option<String>,
     pub login: Option<String>,
+    pub name: Option<String>,
+    pub avatar_url: Option<String>,
     #[serde(rename = "__typename")]
     pub kind: Option<String>,
 }

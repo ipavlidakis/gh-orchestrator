@@ -188,7 +188,7 @@ impl State {
                     Resource::Patch => {
                         self.patch_transfer = None;
                     }
-                    Resource::Summary => {}
+                    Resource::Summary | Resource::Reviewers(_) => {}
                 }
                 self.errors.insert(read.resource, error);
             }
@@ -324,6 +324,7 @@ impl State {
                     return Ok(more);
                 }
             }
+            Resource::Reviewers(query) => self.accept_reviewers(query, first, decode(value)?)?,
             Resource::Checks => {
                 let page: ChecksPage = decode(value)?;
                 if let Some((summary, _)) = self

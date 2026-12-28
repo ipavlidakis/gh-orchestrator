@@ -143,6 +143,7 @@ pub enum Target {
     Deletion(String),
     Lifecycle(LifecycleChange),
     Task(String),
+    Metadata(Field),
 }
 
 #[derive(Clone, Debug)]
@@ -167,6 +168,7 @@ pub enum Action {
         expected: LifecycleStatus,
     },
     Task(TaskEdit),
+    Metadata(MetadataEdit),
 }
 
 /// One comment the viewer wrote. `thread` is absent for a top-level comment.
@@ -222,6 +224,7 @@ impl Attempt {
             Action::Delete(deletion) => Target::Deletion(deletion.comment.clone()),
             Action::Lifecycle { change, .. } => Target::Lifecycle(*change),
             Action::Task(edit) => Target::Task(edit.row().to_owned()),
+            Action::Metadata(edit) => Target::Metadata(edit.field()),
         }
     }
 
@@ -271,6 +274,7 @@ impl Attempt {
                     "comment",
                 ),
             },
+            Action::Metadata(edit) => edit.operation(),
         }
     }
 
@@ -300,6 +304,7 @@ impl Attempt {
                 None => ("summary", json!({}), "summary"),
                 Some(comment) => ("comment", json!({"_0":comment}), "comment"),
             },
+            Action::Metadata(_) => ("summary", json!({}), "summary"),
             Action::Resolve { .. } | Action::Delete(_) => return None,
         })
     }
@@ -333,6 +338,7 @@ impl Attempt {
                 let text: EditedText = serde_json::from_value(value).ok()?;
                 edit.applied(&text.body).then_some(Confirmed::Task(text))
             }
+            Action::Metadata(edit) => edit.outcome(value).map(Confirmed::Metadata),
         }
     }
 
@@ -342,6 +348,7 @@ impl Attempt {
             Action::Lifecycle { change, expected } => LifecycleStatus::deserialize(value)
                 .is_ok_and(|actual| actual.id == expected.id && !change.applied(&actual)),
             Action::Task(edit) => value["body"] == edit.body.as_str(),
+            Action::Metadata(edit) => edit.left_unchanged(value),
             _ => false,
         }
     }
@@ -384,14 +391,24 @@ pub enum Confirmed {
     Deleted,
     Lifecycle(LifecycleStatus),
     Task(EditedText),
+    Metadata(MetadataReceipt),
+}
+
+impl Confirmed {
+    /// Whether the dashboard shows the value that this write changed.
+    pub fn changes_dashboard(&self) -> bool {
+        matches!(self, Self::Lifecycle(_) | Self::Metadata(_))
+    }
 }
 
 mod context;
 mod lifecycle;
+mod metadata;
 mod tasks;
 mod writes;
 pub use context::DiffRow;
 pub use lifecycle::LifecycleChange;
+pub use metadata::{Field, MetadataChange, MetadataEdit, MetadataReceipt};
 pub use tasks::{Task, TaskEdit, tasks};
 pub use writes::{Phase, Writes};
 

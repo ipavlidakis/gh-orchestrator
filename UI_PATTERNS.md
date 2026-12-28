@@ -26,6 +26,8 @@ Use this map to find the control, its action owner and a shipping screen before 
 | Manage repository alerts | [`NotificationPane` and `NotificationFocus`][notifications-ui] pair repository search and selection with workflow, job and event options. | [Notifications][notifications] |
 | Inspect request history and limits | [Settings `diagnostics`][settings-ui] presents the history and result limits. The [Settings host][settings-host] handles export. | [Diagnostics][diagnostics] |
 | Navigate PR sections, inspector and GitHub | [Viewer `toolbar`][viewer-toolbar] owns section selection, sidebar toggle and window commands. [`conversation_sidebar`][conversation-ui] shows review and thread state, participants and the permitted lifecycle actions. | [Conversation][conversation], [Checks][checks] |
+| Filter the timeline | [Viewer `activity_section`][viewer-activity] selects one kind of activity and offers View all activity. Core sends the hidden row IDs, and the page keeps the reading position. | [Conversation][conversation] |
+| Change pull request metadata | [Viewer `edit_control` and `picker_popover`][viewer-picker] supply the gear, the spinner and the shared searchable picker. Add a [`Field`][metadata-field] for a new section. The page header owns the inline title editor. | [Conversation][conversation] |
 | Inspect check logs or Actions details | [Viewer `checks_panel`][viewer-checks] and shared [check rows][checks-ui] expose details and preserve the exact external route supplied for the run, job or check. | [Checks][checks] |
 | Filter files, move the divider or change Viewed | [Viewer file tree][viewer-files] owns selection and divider width. [`ViewerFileFooter`][files-footer] hosts search and file filters. [`ViewerFileHeaderView`][files-header] provides disclosure and Viewed. | [Files changed][files] |
 | Comment on a line, reply or submit a review | [`ViewerWebHost`][web-host] carries document intent to the viewer. [`ViewerReviewSheet`][review-sheet] and [`ViewerFinishReviewSheet`][finish-review] own the native editor and confirmation. Preserve drafts and focus on failure or cancellation. | [Files changed][files], [Conversation][conversation] |
@@ -52,6 +54,9 @@ Use this map to find the control, its action owner and a shipping screen before 
 [notifications-ui]: Packages/Features/NotificationsFeature/NotificationsFeatureUI/src/lib.rs
 [viewer-toolbar]: Packages/Features/PullRequestFeature/PullRequestFeatureUI/src/view/chrome.rs
 [conversation-ui]: Packages/Features/PullRequestFeature/PullRequestFeatureUI/src/view/conversation.rs
+[viewer-activity]: Packages/Features/PullRequestFeature/PullRequestFeatureUI/src/view/activity.rs
+[viewer-picker]: Packages/Features/PullRequestFeature/PullRequestFeatureUI/src/view/picker.rs
+[metadata-field]: Packages/Features/PullRequestFeature/PullRequestFeatureCore/src/review/metadata.rs
 [viewer-checks]: Packages/Features/PullRequestFeature/PullRequestFeatureUI/src/view/checks.rs
 [viewer-files]: Packages/Features/PullRequestFeature/PullRequestFeatureUI/src/view/files.rs
 [files-header]: Packages/Features/PullRequestFeature/PullRequestFeature-macOS/Swift/ViewerFileHeaderView.swift

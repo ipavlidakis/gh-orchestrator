@@ -464,4 +464,5 @@ fn viewed_uses_issued_page_and_changes_only_after_readback() {
 }
 
 mod files_prefetch;
+mod metadata;
 mod viewed;

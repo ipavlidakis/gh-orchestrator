@@ -6,7 +6,13 @@ use gh_design_system::{
 
 impl Viewer {
     pub(super) fn conversation_sidebar(&self, p: Palette, cx: &App) -> impl IntoElement {
-        let mut content = gh_design_system::column().p_3().gap_3();
+        let mut content = gh_design_system::column()
+            .p_3()
+            .gap_3()
+            // A count of zero before the first page would be wrong.
+            .when(self.state.activity.paging.loaded, |content| {
+                content.child(self.activity_section(p))
+            });
         if let Some(summary) = &self.state.summary {
             let changes = gh_design_system::row()
                 .px_3()
@@ -25,7 +31,12 @@ impl Viewer {
                     typography::METADATA,
                     p.danger,
                 ));
-            content = content.child(form_group("Changes", [changes], None, p));
+            content = content.child(self.reviewers_section(p)).child(form_group(
+                "Changes",
+                [changes],
+                None,
+                p,
+            ));
         }
         SidebarSurface::surface(p, 320.)
             .id("viewer-inspector")
@@ -35,7 +46,6 @@ impl Viewer {
             .track_scroll(&self.inspector_scroll)
             .child(
                 content
-                    .child(self.reviews_inspector(p))
                     .child(self.threads_inspector(p))
                     .child(self.checks_inspector(p, cx))
                     .children(self.merge_inspector(p))
@@ -166,137 +176,6 @@ impl Viewer {
         Some(form_group("Merge status", [status], None, p))
     }
 
-    fn reviews_inspector(&self, p: Palette) -> Div {
-        let id = self.id;
-        let mut group = gh_design_system::column()
-            .gap_1()
-            .rounded(px(10.))
-            .border_1()
-            .border_color(p.border)
-            .bg(p.card)
-            .p_2()
-            .child(
-                row_control("viewer-inspector-reviews", "Reviews", p, move |cx| {
-                    update(id, cx, |view| {
-                        view.reviews_expanded = !view.reviews_expanded
-                    });
-                })
-                .aria_expanded(self.reviews_expanded)
-                .gap_2()
-                .child(icon(
-                    if self.reviews_expanded {
-                        "chevron.down"
-                    } else {
-                        "chevron.right"
-                    },
-                    p.secondary,
-                ))
-                .child(label("Reviews", typography::SECTION_TITLE, p.foreground)),
-            );
-        if !self.reviews_expanded {
-            return group;
-        }
-        let summary = self.state.summary.as_ref();
-        if let Some(decision) = summary.and_then(|summary| summary.review_decision.as_deref()) {
-            let text = match decision {
-                "APPROVED" => "Approved",
-                "CHANGES_REQUESTED" => "Changes requested",
-                "REVIEW_REQUIRED" => "Review required",
-                _ => "No review decision",
-            };
-            group = group.child(gh_design_system::label(
-                text,
-                typography::METADATA,
-                p.secondary,
-            ));
-        }
-        let requests = summary.and_then(|summary| summary.review_requests.as_ref());
-        let pr = self.state.link.canonical_url(Section::Conversation);
-        for request in requests.into_iter().flat_map(|page| &page.nodes) {
-            let Some(reviewer) = &request.requested_reviewer else {
-                continue;
-            };
-            if reviewer.kind.as_deref() == Some("Team") {
-                let url = pr.clone();
-                group = group.child(
-                    gh_design_system::control(
-                        gpui::SharedString::from(format!("viewer-request:{}", request.id)),
-                        "Team review requested",
-                        p,
-                        move |cx| open_browser(&url, cx),
-                    )
-                    .justify_start(),
-                );
-            } else if let Some(login) = &reviewer.login {
-                group = group.child(
-                    gh_design_system::row()
-                        .gap_2()
-                        .justify_between()
-                        .child(
-                            gh_design_system::label(
-                                login.clone(),
-                                typography::TOOLBAR_TITLE,
-                                p.foreground,
-                            )
-                            .truncate(),
-                        )
-                        .child(gh_design_system::label(
-                            "Requested",
-                            typography::METADATA,
-                            p.secondary,
-                        )),
-                );
-            }
-        }
-        if requests.is_some_and(|page| page.page_info.has_next_page) {
-            group = group.child(gh_design_system::control(
-                "viewer-more-reviewers",
-                "More reviewers on GitHub",
-                p,
-                move |cx| open_browser(&pr, cx),
-            ));
-        }
-        let reviews = crate::inspector::latest_reviews(&self.state.activity.rows, requests);
-        if reviews.is_empty() && requests.is_none_or(|page| page.nodes.is_empty()) {
-            group = group.child(gh_design_system::label(
-                "No loaded reviews",
-                typography::METADATA,
-                p.secondary,
-            ));
-        }
-        for review in reviews {
-            let author = review
-                .author
-                .as_ref()
-                .map_or("Deleted user", |actor| actor.login.as_str());
-            let (status, color) = match review.state.as_deref() {
-                Some("APPROVED") => ("Approved", p.success),
-                Some("CHANGES_REQUESTED") => ("Changes requested", p.danger),
-                Some("DISMISSED") => ("Dismissed", p.secondary),
-                _ => ("Reviewed", p.secondary),
-            };
-            let target = review.id.clone();
-            group = group.child(
-                row_control(
-                    gpui::SharedString::from(format!("viewer-inspector-review:{target}")),
-                    author.to_owned(),
-                    p,
-                    move |cx| focus_conversation(id, &target, cx),
-                )
-                .justify_between()
-                .gap_1()
-                .aria_label(format!("Go to {author}'s review. {status}"))
-                .child(
-                    label(author.to_owned(), typography::BODY, p.foreground)
-                        .min_w_0()
-                        .truncate(),
-                )
-                .child(label(status, typography::CAPTION, color).flex_none()),
-            );
-        }
-        group
-    }
-
     fn threads_inspector(&self, p: Palette) -> Div {
         let id = self.id;
         let mut group = gh_design_system::column()
@@ -409,6 +288,9 @@ impl Viewer {
                 p,
                 move |cx| open_browser(&url, cx),
             ));
+        if self.state.activity_filter.is_some() && !self.show_sidebar {
+            controls = controls.child(activity::clear_filter("viewer-controls-all", id, p));
+        }
         if self.state.activity.paging.next.is_some()
             || self.state.errors.contains_key(&Resource::Activity)
         {

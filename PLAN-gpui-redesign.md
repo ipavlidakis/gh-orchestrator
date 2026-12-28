@@ -33,6 +33,8 @@
 
 - 2026-12-28: The owner asked for GitHub's look for dashboard rows and the Conversation page, and for a refresh spinner in the dashboard toolbar. Dashboard rows no longer expand checks. The check tally opens the pull request's checks. All open lists open pull requests in the configured repositories, up to 100 repositories. The pull request window shows participants and ends its sidebar with the permitted ready or draft, close or reopen, archive and lock actions. Task list checkboxes in the description and comments save to GitHub.
 - 2026-12-28: The owner asked to drop or port the tests that drive the retired SwiftUI layout. They are dropped. The render fixture, Rust tests and signed loopback journeys cover the shipping interface. Tests of the shared Swift models, transport and XPC code stay.
+- 2026-12-28: The owner asked for GitHub's pull request header and sidebar with working edits. A gear or edit control appears only for a viewer with the rights to change that item. Other viewers see the value. A spinner leads the item while a change is sent. An uncertain change is never sent twice. Every sidebar gear opens the same picker.
+- 2026-12-28: The Reviewers section replaces the Reviews card. The Changes, Threads, Checks and Merge status cards stay until a view on `main` shows the same content. The reviewer write can only add people, so the picker locks the people who are already requested.
 
 ## Starting point before the redesign
 
@@ -379,6 +381,15 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - visual evidence: The synthetic light and dark captures show the leading warning, 28 pt category picker, solid fallback and stale Retry. A 440 × 138 pt empty dashboard showed the full IP-denial text on hover at the same size. Tab and Return revealed the warning, and Shift-Tab and Return opened the native category menu. The macOS accessibility tree exposed the complete warning and category selection. Evidence is indexed in `dashboard-toolbar-evidence.md` in AgentArtifacts run `other-a981d64069bdbb33`.
 - visual approval: The owner approved the toolbar layout at `148966122f1f628d2420ba93d6c6d1ee445b908f` in the orchestrator thread.
 - follow-up: The separate toolbar branch targets main after #355 lands. Live VoiceOver, native macOS 15, and native category-menu dismissal by automation remain unverified.
+
+### GitHub header, activity filter and reviewers picker
+
+- owner: feature/pr-header-sidebar
+- status: done
+- scope: Phase 1 of the GitHub header and sidebar. The page header shows the title, number, state, commit count and copyable branch names, with an inline title editor. The sidebar filters the timeline by activity and requests reviewers through the shared picker.
+- verification: Formatting, the architecture check (29 crates, zero violations), strict all-feature Clippy and the default workspace suite (120 passed, one ignored) passed. The render fixture and the Developer ID-signed loopback built, and the `restore` and `large-reads` journeys passed. Synthetic light and dark captures at 1180x820 and 860x600 cover the editable, read-only, merged, picker, saving, uncertain, title editing and filtered states.
+- follow-up: Live VoiceOver and input methods in the picker search field are not verified. A click inside the web page does not close the picker.
+- notes: Phase 2 needs the metadata backend. It adds Assignees, Labels, Projects, Milestone and Development to the shared picker. It also adds reviewer removal, team names, code owners, and the base change and force push events. The filter row for those events appears when the backend sends them.
 
 ### GitHub parity for dashboard rows and Conversation
 

@@ -30,6 +30,9 @@ const DASHBOARD_WIDTH: f32 = dashboard_feature_ui::WIDTH;
 const DASHBOARD_LIMIT: f32 = 620.;
 
 use dashboard_feature_ui::Dismiss;
+use pull_request_feature_ui::{
+    PICKER, PICKER_RESULTS, PickerApply, PickerCancel, PickerDown, PickerToggle, PickerUp,
+};
 
 struct CompositionState {
     frontend: Frontend,
@@ -87,6 +90,11 @@ pub fn start(cx: &mut App, adapters: Adapters, path: PathBuf, _synthetic: bool) 
         KeyBinding::new("enter", Press, None),
         KeyBinding::new("space", Press, None),
         KeyBinding::new("escape", Dismiss, None),
+        KeyBinding::new("escape", PickerCancel, Some(PICKER)),
+        KeyBinding::new("cmd-enter", PickerApply, Some(PICKER)),
+        KeyBinding::new("up", PickerUp, Some(PICKER_RESULTS)),
+        KeyBinding::new("down", PickerDown, Some(PICKER_RESULTS)),
+        KeyBinding::new("enter", PickerToggle, Some(PICKER_RESULTS)),
     ]);
     platform::install_services(adapters.platform);
     gh_design_system_macos::install_edit_menu(cx);

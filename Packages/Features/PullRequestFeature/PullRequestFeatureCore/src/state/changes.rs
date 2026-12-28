@@ -107,11 +107,8 @@ impl State {
         let stages = open
             && summary.viewer_can_update != Some(false)
             && (summary.viewer_did_author == Some(true) || self.can_write());
-        // GitHub lets the triage role archive. Only writers lock a conversation.
-        let triages = self.can_write()
-            || summary.repository.as_ref().is_some_and(|repository| {
-                repository.viewer_permission.as_deref() == Some("TRIAGE")
-            });
+        // Only writers lock a conversation.
+        let triages = self.can_triage();
         LifecycleChange::ALL
             .into_iter()
             .filter(|change| match change {

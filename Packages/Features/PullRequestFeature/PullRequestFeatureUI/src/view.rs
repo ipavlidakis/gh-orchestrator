@@ -1,9 +1,16 @@
+mod activity;
 mod checks;
 mod chrome;
 mod conversation;
 mod documents;
 mod files;
 mod participants;
+mod picker;
+mod reviewers;
+
+pub use picker::{
+    PICKER, PICKER_RESULTS, PickerApply, PickerCancel, PickerDown, PickerToggle, PickerUp,
+};
 
 use super::{
     commands::{change_lifecycle, commands, open_browser, update},
@@ -38,10 +45,10 @@ pub struct Viewer {
     inspector_scroll: ScrollHandle,
     inspector_all_checks: bool,
     reveal_file: bool,
-    reviews_expanded: bool,
     threads_expanded: bool,
     show_sidebar: bool,
     show_all_checks: bool,
+    picker: picker::PickerView,
     /// Requested participant avatars. The value is absent until the image arrives.
     avatars: std::collections::BTreeMap<String, Option<std::sync::Arc<gpui::Image>>>,
     style: &'static str,
@@ -84,10 +91,10 @@ impl Viewer {
             inspector_scroll: ScrollHandle::new(),
             inspector_all_checks: false,
             reveal_file: false,
-            reviews_expanded: true,
             threads_expanded: true,
             show_sidebar: true,
             show_all_checks: false,
+            picker: Default::default(),
             avatars: Default::default(),
             style: "unified",
             wraps: false,
@@ -232,6 +239,7 @@ impl gpui::Render for Viewer {
         match self.state.section {
             Section::Conversation => {
                 self.request_avatars();
+                self.tint_picker(p);
                 let document = gh_design_system::column()
                     .flex_1()
                     .min_w_0()
@@ -295,8 +303,5 @@ impl gpui::Render for Viewer {
 }
 
 fn focus_conversation(id: u64, target: &str, cx: &mut App) {
-    update(id, cx, |view| {
-        view.state.comment_focus = Some(target.to_owned());
-        view.state.comment_navigation += 1;
-    });
+    update(id, cx, |view| view.state.focus_comment(target.to_owned()));
 }

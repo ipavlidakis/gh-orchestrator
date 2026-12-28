@@ -122,6 +122,7 @@ impl State {
             Action::Delete(deletion) => self.deletable_comment(&deletion.comment).is_some(),
             Action::Lifecycle { change, .. } => self.lifecycle_changes().contains(change),
             Action::Task(edit) => self.can_edit_tasks(edit.row()),
+            Action::Metadata(edit) => self.can_edit(edit.field()),
         }
     }
 
@@ -291,6 +292,7 @@ impl State {
                 self.apply_lifecycle(status)
             }
             (Confirmed::Task(text), Action::Task(edit)) => self.apply_task(edit, text),
+            (Confirmed::Metadata(receipt), _) => self.apply_metadata(receipt),
             _ => {}
         }
         self.conversation_version += 1;

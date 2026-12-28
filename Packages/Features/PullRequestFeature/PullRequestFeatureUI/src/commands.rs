@@ -1,4 +1,5 @@
 use crate::{Viewer, host::NativeHost};
+use gh_design_system::{TextFieldHandle, TextFieldModel};
 use gh_models::dashboard::BackendFailure;
 use gh_presentation::menu::Menu;
 use gpui::{App, Bounds, Global, Pixels, Window, WindowHandle};
@@ -9,6 +10,15 @@ pub type Drive = Rc<dyn Fn(u64, &mut App)>;
 pub type ChangeLifecycle = Rc<dyn Fn(u64, LifecycleChange, &mut App)>;
 pub type OpenBrowser = Rc<dyn Fn(&str, &App)>;
 pub type ReadActions = Rc<dyn Fn(u64, Request, &mut App)>;
+
+pub type SubmitPicker = Rc<dyn Fn(u64, &mut App)>;
+/// Mounts an AppKit text field. The callback receives each edit.
+pub type MountTextField = fn(
+    &TextFieldModel,
+    Box<dyn Fn(String, &mut App)>,
+    &mut Window,
+    &mut App,
+) -> Option<Box<dyn TextFieldHandle>>;
 
 pub type ShowMenu =
     fn(&Menu, Bounds<Pixels>, &Window, Box<dyn FnOnce(Option<String>, &mut App)>, &App);
@@ -24,6 +34,8 @@ pub struct Commands {
     pub appearance: fn() -> (bool, bool),
     pub compare_names: fn(&str, &str) -> Ordering,
     pub show_menu: ShowMenu,
+    pub mount_text_field: MountTextField,
+    pub submit_picker: SubmitPicker,
     pub failure: fn(&BackendFailure) -> String,
     pub native_host: NativeHost,
 }

@@ -113,6 +113,7 @@ pub(super) fn send(
                 }
                 status
             }
+            "updateText" | "requestReviewers" => super::review_data::metadata(tag, &fields),
             "setDescriptionTask" | "updateComment" => super::review_data::edited(&fields),
             _ => json!({"id":format!("fixture-{}",attempt.id),"body":fields["body"],"createdAt":819_999_000.0,
                 "url":"https://github.com/octo-labs/workbench/pull/42#discussion_r101"}),

@@ -3,7 +3,11 @@ mod inline;
 use inline::inline_threads;
 pub(crate) use inline::pending_item;
 
-use super::{state::State, wire::Actor};
+use super::{
+    review::{Field, Phase},
+    state::State,
+    wire::{Actor, Summary},
+};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -48,7 +52,7 @@ pub fn conversation(state: &State, dark: bool, relative_time: impl Fn(f64) -> St
                 state,
                 "summary",
                 &summary.body,
-                json!({"header":{"head":summary.head_ref_name,"base":summary.base_ref_name}}),
+                header(state, summary, &relative_time),
             ),
         });
     }
@@ -180,10 +184,38 @@ pub fn conversation(state: &State, dark: bool, relative_time: impl Fn(f64) -> St
     rows.extend(events.into_iter().map(|(_, _, row)| row));
     json!({
         "rows":rows,
+        "hidden":state.hidden_activity(),
+        "filter":state.activity_filter.map(crate::activity_filter::ActivityFilter::title),
         "baseURL":conversation_url,
         "focus":state.comment_focus,
         "navigation":state.comment_navigation,
         "dark":dark,
+    })
+}
+
+/// The page header: number, state, commits, branches and the title editor.
+fn header(state: &State, summary: &Summary, relative_time: impl Fn(f64) -> String) -> Value {
+    let merge = state
+        .activity
+        .rows
+        .iter()
+        .rfind(|row| row.kind == "MergedEvent" && summary.state == "MERGED");
+    json!({
+        "header": {
+            "head": summary.head_ref_name,
+            "base": summary.base_ref_name,
+            "number": state.link.address.number,
+            "state": if summary.is_draft && summary.state == "OPEN" { "DRAFT" } else { &summary.state },
+            "commits": summary.commits.as_ref().and_then(|commits| commits.total_count),
+            "mergedBy": merge.and_then(|row| row.author.as_ref()),
+            "mergedTime": merge.map(|row| relative_time(row.created_at)),
+        },
+        "canEditTitle": state.can_edit(Field::Title),
+        "isWriting": state.writes.phase().is_some(),
+        "titlePhase": state.edit_phase(Field::Title).map(|phase| match phase {
+            Phase::Uncertain => "uncertain",
+            Phase::Sending | Phase::Checking => "sending",
+        }),
     })
 }
 

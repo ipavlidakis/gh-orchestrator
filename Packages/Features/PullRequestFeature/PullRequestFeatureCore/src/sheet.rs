@@ -50,6 +50,7 @@ pub fn sheet(state: &State) -> Value {
         Target::Deletion(_) => composer("Delete comment", ""),
         Target::Lifecycle(_) => composer("Pull request status", ""),
         Target::Task(_) => composer("Task", ""),
+        Target::Metadata(field) => composer(field.title(), ""),
     };
     let formal = *target == Target::Review;
     let stale = revision.is_some_and(|revision| state.review_revision().as_ref() != Some(revision));

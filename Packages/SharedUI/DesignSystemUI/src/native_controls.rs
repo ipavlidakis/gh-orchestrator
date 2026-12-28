@@ -1,4 +1,4 @@
-use gpui::{App, Bounds, FocusHandle, NativeView, Pixels, Window};
+use gpui::{App, Bounds, FocusHandle, NativeView, Pixels, Rgba, Window};
 
 use gh_presentation::menu::Menu;
 
@@ -47,4 +47,7 @@ pub trait TextFieldHandle {
 
     /// Apply a new model value. Echoing the current edit preserves its caret.
     fn set_value(&self, value: &str);
+
+    /// Fills the corners outside the rounded field. Clear corners show the window material.
+    fn set_background(&self, color: Rgba);
 }

@@ -14,15 +14,25 @@ impl Viewer {
             .state
             .summary
             .as_ref()
-            .and_then(|summary| summary.participants.as_ref());
-        for address in participants
+            .and_then(|summary| summary.participants.as_ref())
             .into_iter()
             .flat_map(|people| &people.nodes)
-            .filter_map(|person| person.avatar_url.as_ref())
-        {
-            if !self.avatars.contains_key(address) {
-                self.avatars.insert(address.clone(), None);
-                (self.host.load_avatar)(self.id, address);
+            .filter_map(|person| person.avatar_url.clone());
+        let reviewers = self.state.reviewers().into_iter();
+        let choices = self
+            .state
+            .picker
+            .iter()
+            .flat_map(|picker| picker.rows())
+            .filter_map(|choice| choice.avatar.clone());
+        let addresses: Vec<_> = participants
+            .chain(reviewers.filter_map(|reviewer| reviewer.avatar))
+            .chain(choices)
+            .collect();
+        for address in addresses {
+            if !self.avatars.contains_key(&address) {
+                (self.host.load_avatar)(self.id, &address);
+                self.avatars.insert(address, None);
             }
         }
     }
@@ -30,6 +40,35 @@ impl Viewer {
     pub fn set_avatar(&mut self, address: String, png: Vec<u8>) {
         let image = Image::from_bytes(ImageFormat::Png, png);
         self.avatars.insert(address, Some(Arc::new(image)));
+    }
+
+    /// A round profile image, or the initial until the image arrives.
+    pub(super) fn avatar(
+        &self,
+        name: &str,
+        address: Option<&String>,
+        size: f32,
+        p: Palette,
+    ) -> Div {
+        let face = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .size(px(size))
+            .rounded_full()
+            .bg(p.border)
+            .text_size(px(11.))
+            .text_color(p.secondary);
+        match address.and_then(|address| self.avatars.get(address)?.clone()) {
+            Some(image) => face.child(gpui::img(image).size(px(size)).rounded_full()),
+            None => face.child(
+                name.chars()
+                    .take(1)
+                    .flat_map(char::to_uppercase)
+                    .collect::<String>(),
+            ),
+        }
     }
 
     pub(super) fn participants_inspector(&self, p: Palette) -> Option<Div> {
@@ -44,38 +83,25 @@ impl Viewer {
             .py_2();
         for person in &people.nodes {
             let url = person.url.clone();
-            let image = person
-                .avatar_url
-                .as_ref()
-                .and_then(|address| self.avatars.get(address)?.clone());
-            let initial = person.login.chars().take(1).flat_map(char::to_uppercase);
-            let face = div()
+            let face = self
+                .avatar(&person.login, person.avatar_url.as_ref(), AVATAR, p)
                 .id(gpui::SharedString::from(format!(
                     "viewer-participant:{}",
                     person.login
                 )))
                 .role(Role::Link)
                 .aria_label(person.login.clone())
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .size(px(AVATAR))
-                .rounded_full()
-                .bg(p.border)
-                .text_size(px(11.))
-                .text_color(p.secondary)
                 .cursor_pointer()
                 .on_click(move |_, _, cx| {
                     if let Some(url) = &url {
                         open_browser(url, cx);
                     }
                 });
-            let face = gh_design_system::tooltip(face, person.login.clone().into(), p);
-            faces = faces.child(match image {
-                Some(image) => face.child(gpui::img(image).size(px(AVATAR)).rounded_full()),
-                None => face.child(initial.collect::<String>()),
-            });
+            faces = faces.child(gh_design_system::tooltip(
+                face,
+                person.login.clone().into(),
+                p,
+            ));
         }
         let hidden = people.total_count.saturating_sub(people.nodes.len());
         if hidden > 0 {

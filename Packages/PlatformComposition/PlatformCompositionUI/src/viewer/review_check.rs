@@ -289,7 +289,7 @@ fn finish(
         }
         match finding {
             Finding::Confirmed(outcome) => {
-                changed = matches!(*outcome, Confirmed::Lifecycle(_));
+                changed = outcome.changes_dashboard();
                 state.apply_review_receipt(attempt, *outcome);
             }
             Finding::Unchanged => state.writes.unchanged(attempt.id),

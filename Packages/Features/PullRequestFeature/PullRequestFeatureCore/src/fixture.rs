@@ -85,6 +85,26 @@ pub fn response(read: &Read) -> Value {
             )],
             None,
         ),
+        Resource::Reviewers(query) => {
+            let people = [
+                ("fixture-reviewer", "Robin Reviewer"),
+                ("fixture-designer", "Dana Designer"),
+                ("fixture-triager", ""),
+                ("fixture-contributor", "Casey Contributor"),
+                ("fixture-release-engineer", "Remy Release"),
+                ("fixture-docs", "Dev Docs"),
+            ];
+            let found = people
+                .iter()
+                .filter(|(login, name)| {
+                    login.contains(query.as_str()) || name.to_lowercase().contains(query.as_str())
+                })
+                .map(|(login, name)| {
+                    json!({"id":format!("U_{login}"),"login":login,"name":name,
+                        "avatarUrl":format!("https://avatars.githubusercontent.com/{login}?s=56")})
+                });
+            page(found.collect(), None)
+        }
         Resource::Checks => {
             let entries = if first {
                 vec![

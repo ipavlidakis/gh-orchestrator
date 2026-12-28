@@ -2,7 +2,7 @@ use crate::NativeControls;
 use gh_design_system::{
     BackTab, Tab, TextFieldHandle, TextFieldKind, TextFieldModel, TextFieldPort,
 };
-use gpui::{App, FocusHandle, Focusable, NativeView, Window};
+use gpui::{App, FocusHandle, Focusable, NativeView, Rgba, Window};
 use std::ffi::c_void;
 use std::ptr::{self, NonNull};
 
@@ -23,6 +23,7 @@ unsafe extern "C" {
         view: *mut *mut c_void,
     ) -> *mut c_void;
     fn gh_design_field_set(owner: *mut c_void, value: *const u8, len: usize);
+    fn gh_design_field_set_background(owner: *mut c_void, red: f32, green: f32, blue: f32);
     fn gh_design_field_release(owner: *mut c_void);
 }
 
@@ -68,6 +69,12 @@ impl TextFieldHandle for Field {
 
     fn set_value(&self, value: &str) {
         unsafe { gh_design_field_set(self.owner.as_ptr(), value.as_ptr(), value.len()) };
+    }
+
+    fn set_background(&self, color: Rgba) {
+        unsafe {
+            gh_design_field_set_background(self.owner.as_ptr(), color.r, color.g, color.b);
+        }
     }
 }
 

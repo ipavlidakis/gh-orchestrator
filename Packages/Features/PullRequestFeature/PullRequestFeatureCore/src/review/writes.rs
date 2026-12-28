@@ -75,7 +75,8 @@ impl Writes {
             Target::Resolution(_)
             | Target::Deletion(_)
             | Target::Lifecycle(_)
-            | Target::Task(_) => "",
+            | Target::Task(_)
+            | Target::Metadata(_) => "",
         }
     }
 
@@ -205,7 +206,7 @@ impl Writes {
                 match attempt.action {
                     Action::Resolve { .. } => "GitHub has yet to confirm this thread change.",
                     Action::Delete(_) => "GitHub may have deleted this comment.",
-                    Action::Lifecycle { .. } => {
+                    Action::Lifecycle { .. } | Action::Metadata(_) => {
                         "GitHub has yet to confirm this pull request change."
                     }
                     Action::Task(_) => "GitHub has yet to confirm this task change.",
@@ -241,6 +242,7 @@ impl Writes {
             Action::Delete(_) => ("Couldn’t delete the comment. ", true),
             Action::Lifecycle { change, .. } => (change.failure(), true),
             Action::Task(_) => ("Couldn’t update the task. ", true),
+            Action::Metadata(edit) => (edit.field().failure(), true),
             _ => ("", false),
         };
         if closes && self.composer.as_ref() == Some(&target) {
@@ -278,7 +280,8 @@ impl Writes {
             Target::Resolution(_)
             | Target::Deletion(_)
             | Target::Lifecycle(_)
-            | Target::Task(_) => {}
+            | Target::Task(_)
+            | Target::Metadata(_) => {}
         }
         if self.composer.as_ref() == Some(&target) {
             self.composer = None;
@@ -291,7 +294,8 @@ impl Writes {
             Confirmed::Resolution(_)
             | Confirmed::Deleted
             | Confirmed::Lifecycle(_)
-            | Confirmed::Task(_) => (None, None),
+            | Confirmed::Task(_)
+            | Confirmed::Metadata(_) => (None, None),
         };
     }
 }

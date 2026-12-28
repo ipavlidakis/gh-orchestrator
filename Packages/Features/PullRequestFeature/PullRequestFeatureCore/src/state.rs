@@ -1,5 +1,6 @@
 mod changes;
 mod links;
+mod metadata;
 mod patch;
 mod reads;
 mod review;
@@ -29,6 +30,8 @@ pub enum Resource {
     Activity,
     Threads,
     Replies(String),
+    /// The people whose name matches the search text.
+    Reviewers(String),
     FileThreads,
     FileReplies(String),
     Checks,
@@ -60,6 +63,11 @@ impl Read {
                 let mut fields = cursor;
                 fields["threadID"] = json!(id);
                 ("replies", fields)
+            }
+            Resource::Reviewers(query) => {
+                let mut fields = cursor;
+                fields["query"] = json!(query);
+                ("reviewers", fields)
             }
             Resource::Checks => ("checks", cursor),
             Resource::Files => ("files", cursor),
@@ -213,6 +221,8 @@ pub struct State {
     pub section: Section,
     pub summary: Option<Summary>,
     pub activity: List<Activity>,
+    pub activity_filter: Option<super::activity_filter::ActivityFilter>,
+    pub picker: Option<super::picker::Picker>,
     pub threads: List<Thread>,
     pub replies: BTreeMap<String, List<Comment>>,
     pub file_threads: List<Thread>,
@@ -265,6 +275,8 @@ impl State {
             pending,
             summary: None,
             activity: List::default(),
+            activity_filter: None,
+            picker: None,
             threads: List::default(),
             replies: BTreeMap::new(),
             file_threads: List::default(),
