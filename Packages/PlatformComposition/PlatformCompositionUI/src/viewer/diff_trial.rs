@@ -142,6 +142,7 @@ pub(super) fn command(id: u64, line: &str, cx: &mut App) -> bool {
                 step(view, Rc::default(), run, Instant::now(), window, cx);
             });
         }
+        ("more-files", _) => update(id, cx, |view| view.state.next(Resource::Files)),
         // Presses at the first point, moves to each later one, and lets go.
         ("drag", [x, y, rest @ ..]) => {
             let at = |x: f64, y: f64| gpui::point(gpui::px(x as f32), gpui::px(y as f32));
@@ -207,6 +208,7 @@ fn with_view(
 /// Prints the first frames with code and with colours.
 fn watch(id: u64, name: &'static str, cx: &mut App) {
     cx.spawn(async move |cx| {
+        let mut plain = 0;
         for _ in 0..2_000 {
             cx.background_executor()
                 .timer(Duration::from_millis(5))
@@ -215,12 +217,15 @@ fn watch(id: u64, name: &'static str, cx: &mut App) {
             cx.update(|cx| {
                 with_view(id, cx, |view, _, cx| marks = Some(view.read(cx).marks));
             });
-            if let Some(marks) = marks
-                && let (Some(line), Some(color)) = (marks.line, marks.color)
-            {
-                let text = format!("{name} {} {}", epoch(line), epoch(color));
-                record("bench", &text);
-                return;
+            if let Some(line) = marks.and_then(|marks| marks.line) {
+                // Some text has no syntax colours. The second time is then zero.
+                let color = marks.and_then(|marks| marks.color);
+                plain += 1;
+                if color.is_some() || plain == 300 {
+                    let color = color.map_or(0., epoch);
+                    record("bench", &format!("{name} {} {color}", epoch(line)));
+                    return;
+                }
             }
         }
         record("bench", &format!("{name} timeout"));
