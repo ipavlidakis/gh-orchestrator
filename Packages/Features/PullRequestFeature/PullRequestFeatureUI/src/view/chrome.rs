@@ -79,11 +79,14 @@ impl Viewer {
         let url = self.state.link.github_url(self.state.section);
         let name = format!("Open {repository} #{number} on GitHub");
         let text = |text: String| gh_design_system::label(text, typography::METADATA, p.secondary);
-        let link = gh_design_system::control("viewer-github", "", p, move |cx| {
+        // As high as the state beside it, so the title keeps its place.
+        let link = gh_design_system::row_control("viewer-github", name.clone(), p, move |cx| {
             open_browser(&url, cx);
         })
         .role(Role::Link)
-        .aria_label(name.clone())
+        .min_h(px(18.))
+        .h(px(18.))
+        .px_1()
         .gap_1()
         .min_w_0()
         .child(text(repository).min_w_0().truncate())
@@ -386,7 +389,8 @@ impl Viewer {
                 } else {
                     statuses.push(message);
                 }
-            } else if self.state.loading(resource) {
+            // The toolbar shows a refresh, so this row must not push the content down.
+            } else if self.state.loading(resource) && !self.state.refreshing() {
                 let text = match resource {
                     Resource::Summary => "Loading pull request…",
                     Resource::Activity => "Loading activity…",

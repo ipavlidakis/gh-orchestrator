@@ -16,6 +16,7 @@ thread_local! {
     static MENU: std::cell::RefCell<Option<(Option<FocusHandle>, MenuCompletion)>> =
         const { std::cell::RefCell::new(None) };
     static FAIL_CHECKS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static SLOW_READS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static REVISED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -230,6 +231,8 @@ pub(crate) fn command(composition: &crate::Composition, line: &str, cx: &mut App
         "viewer-all-extensions" => {
             with_last(&ids, cx, |id, _| native::fixture_footer(id, false, None))
         }
+        // Keeps later reads in flight long enough to capture their progress.
+        "viewer-slow-reads" => SLOW_READS.set(!SLOW_READS.get()),
         "viewer-fail-checks-refresh" => with_last(&ids, cx, |id, cx| {
             FAIL_CHECKS.set(true);
             update(id, cx, |view| view.state.refresh());
@@ -327,6 +330,7 @@ pub(super) fn submit(id: u64, read: Read, cx: &mut App) {
     super::review_data::apply(&read, &mut response);
     let refused = super::metadata_fixture::apply(&read, &mut response).err();
     super::merge_fixture::apply(&read, &mut response);
+    let slow = SLOW_READS.get();
     let fail = read.resource == Resource::Checks && FAIL_CHECKS.replace(false);
     if read.resource == Resource::Checks && read.after.is_none() {
         match std::env::var("GHO_FRONTEND_VIEWER_CHECKS_FIXTURE").as_deref() {
@@ -398,7 +402,9 @@ pub(super) fn submit(id: u64, read: Read, cx: &mut App) {
     }
     cx.spawn(async move |cx| {
         cx.background_executor()
-            .timer(Duration::from_millis(if read.after.is_some() {
+            .timer(Duration::from_millis(if slow {
+                4_000
+            } else if read.after.is_some() {
                 220
             } else {
                 75

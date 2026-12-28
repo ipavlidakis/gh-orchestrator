@@ -627,8 +627,8 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - owner: `ipavlidakis`
 - status: `in_progress`
 - scope: The toolbar loses its Refresh and Open on GitHub buttons. Command-R refreshes the window, the repository and number open GitHub, and Review shows only in Files changed.
-- decision: A refresh reloads every section that has data, because the status card in Conversation reads all of them. The native host catches Command-R, because WebKit and native fields take keys before GPUI. A View menu lists the shortcut.
-- verification: VERIFY
+- decision: A full reset of the diff page now releases Pierre's prepared layouts first, because Pierre stops when a new object replaces a prepared one. A refresh reloads every section that has data, because the status card in Conversation reads all of them. The native host catches Command-R, because WebKit and native fields take keys before GPUI. A View menu lists the shortcut.
+- verification: On macOS 27 arm64 with synthetic data, the workspace, bridge and RustGitHubCore tests, strict Clippy with all features, formatting, the architecture check and the fixture build passed. In quiet mode, real key events in the review sheet, in the web page and in each section gave one set of reads for three presses, kept the review draft and the page focus, and did not reload the page. A refresh before Files changed opens, and repeated refreshes inside it, no longer stop the diff renderer. Evidence is in AgentArtifacts run `claude-7df8614db1dd4798`.
 - follow-up: VoiceOver and Intel are unverified.
 
 ### Pull request metadata backend

@@ -482,11 +482,9 @@ fn error_text(resource: &Resource, error: &BackendFailure) -> String {
         }
         BackendFailure::AccessDenied => "GitHub denied access to this pull request.".into(),
         BackendFailure::StaleReference => {
-            "The pull request changed. Press Command-R to load its current revision.".into()
+            "The pull request changed. Press Command-R to reload it.".into()
         }
-        BackendFailure::RateLimited { .. } => {
-            "GitHub rate limited this request. Wait, then press Command-R.".into()
-        }
+        BackendFailure::RateLimited { .. } => "Rate limited. Wait, then press Command-R.".into(),
         BackendFailure::Request { message, .. } if *resource == Resource::Patch => {
             format!("The diff could not be loaded. {message}")
         }
