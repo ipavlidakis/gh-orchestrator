@@ -62,6 +62,18 @@ pub struct Adapters {
     pub storage: Arc<dyn gh_platform::Storage>,
 }
 
+/// Ends the app on a panic, as `panic = "abort"` does. The release profile unwinds only for the
+/// lexers of the diff, which come from another project and must not end the app.
+pub fn end_on_panic() {
+    let report = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        report(panic);
+        if !pull_request_feature_ui::is_styling() {
+            std::process::abort();
+        }
+    }));
+}
+
 pub fn start(cx: &mut App, adapters: Adapters, path: PathBuf, _synthetic: bool) {
     gh_design_system::set_icon_source(&platform::Symbols);
     let (document, settings_read_error) = storage::load(adapters.storage.as_ref(), &path);

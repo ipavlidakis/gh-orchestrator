@@ -26,9 +26,6 @@ if [[ $configuration == Release ]]; then
     profile=release
     cargo_flags+=(--release)
 fi
-if [[ -n ${GH_FRONTEND_FEATURES:-} ]]; then
-    cargo_flags+=(--features "$GH_FRONTEND_FEATURES")
-fi
 
 archives=()
 for architecture in "$@"; do

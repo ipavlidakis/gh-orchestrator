@@ -239,17 +239,6 @@ impl Viewer {
                 shortcut: None,
             }),
         ]);
-        #[cfg(feature = "native-diff-trial")]
-        model.entries.extend([
-            MenuEntry::Separator,
-            MenuEntry::Item(MenuItem {
-                id: "native".into(),
-                title: "Native view (trial)".into(),
-                checked: self.shows_native_diff,
-                enabled: true,
-                shortcut: None,
-            }),
-        ]);
         let viewed_url = self.state.selected.as_ref().map(|selection| {
             (self.host.digest)(&selection.path).map_or_else(
                 || self.state.link.canonical_url(Section::Files),
@@ -286,8 +275,6 @@ impl Viewer {
                                             view.style = "unified"
                                         }
                                         "split" if view.style != "split" => view.style = "split",
-                                        #[cfg(feature = "native-diff-trial")]
-                                        "native" => view.shows_native_diff ^= true,
                                         "viewed" => {
                                             browser = viewed_url;
                                             return;

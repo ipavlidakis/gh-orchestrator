@@ -6,7 +6,6 @@ publish = false
 
 [features]
 render-fixture = ["gpui_platform/test-support", "platform_composition_ui/render-fixture"]
-native-diff-trial = ["platform_composition_ui/native-diff-trial"]
 
 [lib]
 crate-type = ["staticlib"]

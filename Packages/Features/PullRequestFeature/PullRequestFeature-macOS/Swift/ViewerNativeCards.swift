@@ -1,4 +1,3 @@
-#if NATIVE_DIFF_TRIAL
 import AppKit
 
 /// Trial: the comment cards of the native diff. GPUI places each host view in its scene.
@@ -223,4 +222,3 @@ func ghViewerDrawCard(_ viewer: UInt64, _ id: UnsafePointer<CChar>, _ width: Dou
 func ghViewerDropCard(_ viewer: UInt64, _ id: UnsafePointer<CChar>) {
     MainActor.assumeIsolated { ViewerNativeCards.of(viewer).drop(String(cString: id)) }
 }
-#endif

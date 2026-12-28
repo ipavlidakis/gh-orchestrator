@@ -1,4 +1,4 @@
-//! Fixture data and measurements for the native diff trial. `GHO_FRONTEND_DIFF_DATA` names a JSON
+//! Fixture data and measurements for the diff. `GHO_FRONTEND_DIFF_DATA` names a JSON
 //! file with the changed files. The commands print one `viewer bench` line for each result.
 use super::{
     fixture::record,
@@ -111,9 +111,11 @@ pub(super) fn command(id: u64, line: &str, cx: &mut App) -> bool {
     let values: Vec<f64> = words.filter_map(|word| word.parse().ok()).collect();
     match (name, values.as_slice()) {
         ("web" | "native", _) => update(id, cx, |view| {
-            view.shows_native_diff = name == "native";
+            view.web_diff = name == "web";
             view.state.files_version += 1;
         }),
+        // Proves that a panic outside the lexers ends the app.
+        ("panic", _) => panic!("forced by the fixture"),
         ("redraw", _) => update(id, cx, |_| {}),
         ("open", _) => {
             record("bench", &format!("open {}", epoch(SystemTime::now())));

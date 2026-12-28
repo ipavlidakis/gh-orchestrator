@@ -1,7 +1,7 @@
 //! Syntax colours and changed words of a part of a hunk. It runs off the main thread.
 use pull_request_feature_core::native_diff::{FileDiff, MAX_STYLED_LINE, RowKind, changed_words};
 use rune_highlights::{Highlighter, Lang, Token};
-use std::{ops::Range, panic::catch_unwind};
+use std::{cell::Cell, ops::Range, panic::catch_unwind};
 
 /// The rows of a hunk that one background task styles.
 pub(super) const CHUNK: usize = 1_024;
@@ -61,7 +61,16 @@ fn token_map(lang: Lang) -> Vec<u8> {
     map
 }
 
-/// Shows plain text if the lexers panic. This needs `panic = "unwind"`, which the trial build sets.
+thread_local! {
+    static STYLING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// True while a panic of this thread only stops the lexers. The app must end on each other panic.
+pub fn is_styling() -> bool {
+    STYLING.get()
+}
+
+/// Shows plain text if the lexers panic. This needs `panic = "unwind"`.
 pub(super) fn style_or_plain(
     diff: &FileDiff,
     hunk: usize,
@@ -69,8 +78,10 @@ pub(super) fn style_or_plain(
     lang: Lang,
 ) -> Vec<RowStyle> {
     let rows = chunk.len();
-    catch_unwind(|| style(diff, hunk, chunk, lang))
-        .unwrap_or_else(|_| vec![RowStyle::default(); rows])
+    STYLING.set(true);
+    let styles = catch_unwind(|| style(diff, hunk, chunk, lang));
+    STYLING.set(false);
+    styles.unwrap_or_else(|_| vec![RowStyle::default(); rows])
 }
 
 /// A line with this text makes the fixture panic, to prove that the app stays open.

@@ -1,6 +1,4 @@
-//! Trial: all file diffs in one native scroll. The diff settings menu of a build with the
-//! `native-diff-trial` feature changes between this view and the web view.
-//! `PLAN-gpui-redesign.md` records the trial.
+//! All file diffs in one scroll.
 
 mod cards;
 mod code;
@@ -31,6 +29,8 @@ use rune_highlights::Lang;
 use std::{collections::BTreeMap, sync::Arc, time::SystemTime};
 use styles::Styles;
 use theme::Theme;
+
+pub use highlight::is_styling;
 
 const HEADER: f64 = 44.;
 const TOP: f64 = 8.;
@@ -124,11 +124,7 @@ pub struct NativeDiff {
 }
 
 impl Viewer {
-    /// The native document, or nothing if the web view shows the files.
-    pub(super) fn native_document(&mut self, cx: &mut Context<Self>) -> Option<Entity<NativeDiff>> {
-        if !self.shows_native_diff {
-            return None;
-        }
+    pub(super) fn native_document(&mut self, cx: &mut Context<Self>) -> Entity<NativeDiff> {
         let id = self.id;
         let view = self
             .native_diff
@@ -138,7 +134,7 @@ impl Viewer {
             view.set_split(self.style == "split");
             view.sync(&self.state, &self.sidebar.paths, self.sidebar.epoch(), cx);
         });
-        Some(view)
+        view
     }
 }
 

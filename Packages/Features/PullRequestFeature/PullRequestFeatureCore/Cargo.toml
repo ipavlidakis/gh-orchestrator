@@ -6,7 +6,6 @@ publish = false
 
 [features]
 render-fixture = []
-native-diff-trial = []
 
 [dependencies]
 gh_backend = { path = "../../../Cores/Backend" }

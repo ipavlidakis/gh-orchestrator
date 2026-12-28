@@ -48,9 +48,7 @@ func ghViewerFixtureReview(_ id: UInt64, _ command: UnsafePointer<CChar>) {
         }
         let parts = String(cString: command).split(separator: " ", maxSplits: 1).map(String.init)
         let value = parts.count == 2 ? parts[1] : ""
-#if NATIVE_DIFF_TRIAL
         if mount.visible == -1 { ViewerNativeCards.of(id).fixture(parts[0], value) }
-#endif
         let document = mount.documents[mount.visible]
         switch parts[0] {
         case "scroll-to":
@@ -129,11 +127,9 @@ func ghViewerFixtureReport(_ root: UnsafeMutableRawPointer) {
             if let footer = mount.fileFooter, !footer.isHidden {
                 try? FileHandle.standardError.write(contentsOf: Data((footer.fixtureReport + "\n").utf8))
             }
-#if NATIVE_DIFF_TRIAL
             for line in ViewerNativeCards.of(mount.id).fixtureAccessibility {
                 try? FileHandle.standardError.write(contentsOf: Data((line + "\n").utf8))
             }
-#endif
             guard let document = mount.documents[mount.visible], let web = document.web else { return }
             for line in document.fixtureAccessibility {
                 try? FileHandle.standardError.write(contentsOf: Data((line + "\n").utf8))

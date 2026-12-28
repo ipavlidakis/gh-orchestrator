@@ -26,10 +26,6 @@ precondition(!frontendLoopbackFixture || (rustBackendFixtureDirectory != nil && 
     && !frontendRenderFixture && !admissionTests && !nativeProbe
     && environment["TUIST_RUST_BACKEND_RUNTIME"] == "1"),
     "The signed loopback profile requires the isolated backend and frontend fixture archives.")
-// Trial: Files changed can show the native diff. See PLAN-gpui-redesign.md.
-// The lexers catch their own panics, and that needs unwinding.
-let nativeDiffTrial = environment["TUIST_NATIVE_DIFF_TRIAL"] == "1"
-precondition(!nativeDiffTrial || rustFrontend, "The native diff trial needs the Rust frontend.")
 let frontendArchiveDirectory = rustFrontendDirectory ?? "$(DERIVED_FILE_DIR)/rust-frontend"
 precondition(rustFrontendDirectory == nil || rustFrontend, "The frontend archive is used by the Rust app target.")
 precondition(!frontendRenderFixture || (rustFrontend && rustFrontendDirectory != nil && rustBackendReleaseDirectory == nil),
@@ -317,7 +313,6 @@ let appSwiftFlags = [
     "$(inherited)", proofSwiftFlag, developmentFlags, rustBackendAppFlag, productionFlags, admissionAppFlag,
     rustActionsWritesRollbackFlag, rustBackendRuntimeFlag, rustBackendReleaseFlag,
     frontendFixtureDriver ? " -DFRONTEND_RENDER_FIXTURE" : "",
-    nativeDiffTrial ? " -DNATIVE_DIFF_TRIAL" : "",
     frontendLoopbackFixture ? " -DFRONTEND_LOOPBACK_FIXTURE" : ""
 ].joined()
 
@@ -350,13 +345,10 @@ let appTarget: Target = .target(
         "XPCTransportProof": "$(GH_XPC_PROOF_SWIFT_FLAG)"
     ] : [:]) { _, reference in reference }),
     sources: .sourceFilesList(globs: appSources),
-    resources: nativeDiffTrial
-        ? ["App/Resources/**", "Packages/Features/PullRequestFeature/PullRequestFeatureUI/NativeDiffNotices.txt"]
-        : ["App/Resources/**"],
+    resources: ["App/Resources/**"],
     scripts: rustFrontend && rustFrontendDirectory == nil ? [
         .pre(
-            script: (nativeDiffTrial ? "GH_FRONTEND_FEATURES=native-diff-trial CARGO_PROFILE_RELEASE_PANIC=unwind " : "")
-                + #""$SRCROOT/script/build_rust_frontend.sh" "$DERIVED_FILE_DIR/rust-frontend" "$CONFIGURATION" $ARCHS"#,
+            script: #""$SRCROOT/script/build_rust_frontend.sh" "$DERIVED_FILE_DIR/rust-frontend" "$CONFIGURATION" $ARCHS"#,
             name: "Build Rust frontend",
             basedOnDependencyAnalysis: false
         )

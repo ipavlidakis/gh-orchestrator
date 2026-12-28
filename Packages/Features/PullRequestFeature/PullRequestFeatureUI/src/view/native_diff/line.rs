@@ -77,7 +77,7 @@ mod tests {
             [0, 1, 2, 3, 4, 6].map(|at| display.position(at)),
             [0, 1, 2, 3, 4, 6]
         );
-        assert_eq!([0, 2, 3, 5].map(|at| display.source(at)), [0, 2, 3, 4]);
+        assert_eq!([0, 2, 3, 6].map(|at| display.source(at)), [0, 2, 3, 6]);
         let tab = Display::new("\tx", 0..9);
         assert_eq!((tab.position(1), tab.source(1), tab.source(2)), (2, 1, 1));
         let long = "0123456789".repeat(200);

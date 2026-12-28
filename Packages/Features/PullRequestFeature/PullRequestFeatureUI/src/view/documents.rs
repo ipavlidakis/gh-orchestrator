@@ -51,8 +51,7 @@ impl Viewer {
                     self.conversation_sent = Some((stamp, card));
                 }
             }
-            #[cfg(feature = "native-diff-trial")]
-            Section::Files if self.shows_native_diff => {}
+            Section::Files if !self.shows_web_diff() => {}
             Section::Files => {
                 let stamp = files_stamp(&self.state, self.sidebar.epoch(), dark);
                 if self.files_sent.is_none_or(|sent| sent.stamp != stamp) {

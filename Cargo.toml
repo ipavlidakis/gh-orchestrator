@@ -59,5 +59,6 @@ exclude = [
 opt-level = "z"
 lto = "fat"
 codegen-units = 1
-panic = "abort"
+# platform_composition_ui::end_on_panic keeps each panic fatal, except in the diff lexers.
+panic = "unwind"
 strip = "symbols"

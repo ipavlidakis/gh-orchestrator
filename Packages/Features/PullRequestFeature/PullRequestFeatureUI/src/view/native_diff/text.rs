@@ -65,27 +65,19 @@ fn word(text: &str, at: usize) -> Range<usize> {
         _ if character.is_whitespace() => 1,
         _ => 2,
     };
-    let Some(found) = text[at..].chars().next().or(text.chars().next_back()) else {
+    // The end of a line belongs to its last character.
+    let last = text.chars().next_back().map_or(0, char::len_utf8);
+    let at = at.min(text.len() - last);
+    let Some(found) = text[at..].chars().next() else {
         return 0..0;
     };
     let same = |other: &char| kind(found) < 2 && kind(*other) == kind(found);
-    let before: usize = text[..at]
-        .chars()
-        .rev()
-        .take_while(same)
-        .map(char::len_utf8)
-        .sum();
-    let after: usize = text[at..]
-        .chars()
-        .take_while(same)
-        .map(char::len_utf8)
-        .sum();
-    let sign = if before + after == 0 {
-        found.len_utf8()
-    } else {
-        0
+    let length = |characters: &mut dyn Iterator<Item = char>| -> usize {
+        characters.take_while(same).map(char::len_utf8).sum()
     };
-    at - before..(at + after + sign).min(text.len())
+    let before = length(&mut text[..at].chars().rev());
+    let after = length(&mut text[at..].chars()).max(found.len_utf8());
+    at - before..at + after
 }
 
 impl NativeDiff {
@@ -205,10 +197,10 @@ mod tests {
         let text = "let é_1 = a.b;";
         for (at, found) in [
             (0, "let"),
-            (5, "é_1"),
+            (6, "é_1"),
             (4, "é_1"),
-            (9, " "),
-            (10, "="),
+            (8, " "),
+            (9, "="),
             (15, ";"),
         ] {
             assert_eq!(&text[word(text, at.min(text.len()))], found, "{at}");

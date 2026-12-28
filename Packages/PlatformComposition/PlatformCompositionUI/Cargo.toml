@@ -6,7 +6,6 @@ publish = false
 
 [features]
 render-fixture = ["gh_platform_macos/fixture", "pull_request_feature_core/render-fixture", "pull_request_feature_ui/render-fixture", "pull_request_feature_macos/render-fixture"]
-native-diff-trial = ["pull_request_feature_macos/native-diff-trial"]
 
 [dependencies]
 platform_composition_core = { path = "../PlatformCompositionCore" }

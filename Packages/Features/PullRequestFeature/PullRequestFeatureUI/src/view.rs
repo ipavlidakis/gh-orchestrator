@@ -9,7 +9,6 @@ mod menus;
 mod merge;
 mod merge_checks;
 mod metadata;
-#[cfg(feature = "native-diff-trial")]
 pub mod native_diff;
 mod participants;
 mod picker;
@@ -67,11 +66,10 @@ pub struct Viewer {
     /// Requested participant avatars. The value is absent until the image arrives.
     avatars: std::collections::BTreeMap<String, Option<std::sync::Arc<gpui::Image>>>,
     style: &'static str,
-    #[cfg(feature = "native-diff-trial")]
     pub native_diff: Option<gpui::Entity<native_diff::NativeDiff>>,
-    /// Shows the native document instead of the web view.
-    #[cfg(feature = "native-diff-trial")]
-    pub shows_native_diff: bool,
+    /// Shows the web view until it is removed, to compare both.
+    #[cfg(feature = "render-fixture")]
+    pub web_diff: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -119,10 +117,9 @@ impl Viewer {
             comments_scroll: ScrollHandle::new(),
             avatars: Default::default(),
             style: "unified",
-            #[cfg(feature = "native-diff-trial")]
             native_diff: None,
-            #[cfg(feature = "native-diff-trial")]
-            shows_native_diff: true,
+            #[cfg(feature = "render-fixture")]
+            web_diff: false,
         }
     }
 
@@ -214,6 +211,13 @@ impl Viewer {
             Section::Files => 1,
             Section::Checks | Section::Comments | Section::Merge => -1,
         }
+    }
+
+    fn shows_web_diff(&self) -> bool {
+        #[cfg(feature = "render-fixture")]
+        return self.web_diff;
+        #[cfg(not(feature = "render-fixture"))]
+        false
     }
 
     pub fn refresh(&mut self) {
@@ -313,17 +317,14 @@ impl gpui::Render for Viewer {
                         .child(self.file_tree(p, width))
                         .child(self.file_divider(p, width, cx));
                 }
-                #[cfg(feature = "native-diff-trial")]
-                if let Some(diff) = self.native_document(cx) {
-                    (self.host.layout)(window, self.id, -1, Default::default());
-                    body = body.child(split.child(div().flex_1().min_w_0().min_h_0().child(diff)));
+                if self.shows_web_diff() {
+                    split = split.child(self.doc_panel(p));
                 } else {
-                    body = body.child(split.child(self.doc_panel(p)));
+                    (self.host.layout)(window, self.id, -1, Default::default());
+                    let diff = self.native_document(cx);
+                    split = split.child(div().flex_1().min_w_0().min_h_0().child(diff));
                 }
-                #[cfg(not(feature = "native-diff-trial"))]
-                {
-                    body = body.child(split.child(self.doc_panel(p)));
-                }
+                body = body.child(split);
             }
         }
         body.id("viewer-root")

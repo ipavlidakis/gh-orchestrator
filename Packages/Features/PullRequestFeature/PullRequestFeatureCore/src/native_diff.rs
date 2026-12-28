@@ -1,5 +1,4 @@
-//! Trial: the rows of one unified text patch, kept as ranges into the patch text.
-//! `PLAN-gpui-redesign.md` records the trial. Normal builds do not compile this module.
+//! The rows of one unified text patch, kept as ranges into the patch text.
 
 mod layout;
 mod words;

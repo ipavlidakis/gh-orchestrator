@@ -38,18 +38,13 @@ pub const fn host(relative_time: fn(f64) -> String) -> NativeHost {
         thread_title: native::thread_title,
         announce: native::announce,
         load_avatar: native::load_avatar,
-        #[cfg(feature = "native-diff-trial")]
         cards: |id, generation, value| native::cards(id, generation, &value.to_string()),
-        #[cfg(feature = "native-diff-trial")]
         card,
-        #[cfg(feature = "native-diff-trial")]
         draw_card,
-        #[cfg(feature = "native-diff-trial")]
         drop_card: native::drop_card,
     }
 }
 
-#[cfg(feature = "native-diff-trial")]
 fn card(
     (viewer, id, file_level): (u64, &str, bool),
     width: f32,
@@ -66,7 +61,6 @@ fn card(
     slot.is_some().then_some(height as f32)
 }
 
-#[cfg(feature = "native-diff-trial")]
 fn draw_card(
     viewer: u64,
     id: &str,

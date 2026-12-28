@@ -5,8 +5,7 @@ pub mod commands;
 pub mod host;
 mod view;
 
-#[cfg(feature = "native-diff-trial")]
-pub use view::native_diff::NativeDiff;
+pub use view::native_diff::{NativeDiff, is_styling};
 pub use view::{
     PICKER, PICKER_RESULTS, PickerApply, PickerCancel, PickerDown, PickerToggle, PickerUp,
     RefreshPullRequest, Viewer, status_card_event,

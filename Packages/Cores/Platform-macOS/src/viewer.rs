@@ -131,7 +131,6 @@ pub fn review_sheet(id: u64, payload: &str) {
     }
 }
 
-#[cfg(feature = "native-diff-trial")]
 unsafe extern "C" {
     fn gh_viewer_cards(id: u64, generation: u64, json: *const c_char);
     fn gh_viewer_card(
@@ -153,7 +152,6 @@ unsafe extern "C" {
     fn gh_viewer_drop_card(viewer: u64, id: *const c_char);
 }
 
-#[cfg(feature = "native-diff-trial")]
 pub fn cards(id: u64, generation: u64, payload: &str) {
     if let Ok(payload) = CString::new(payload) {
         unsafe { gh_viewer_cards(id, generation, payload.as_ptr()) };
@@ -161,7 +159,6 @@ pub fn cards(id: u64, generation: u64, payload: &str) {
 }
 
 /// The view of a comment card, and its height for a width.
-#[cfg(feature = "native-diff-trial")]
 pub fn card(
     viewer: u64,
     id: &str,
@@ -175,7 +172,6 @@ pub fn card(
 }
 
 /// Draws a card into BGRA pixels with premultiplied alpha.
-#[cfg(feature = "native-diff-trial")]
 pub fn draw_card(
     viewer: u64,
     id: &str,
@@ -190,7 +186,6 @@ pub fn draw_card(
         .then_some(data)
 }
 
-#[cfg(feature = "native-diff-trial")]
 pub fn drop_card(viewer: u64, id: &str) {
     if let Ok(id) = CString::new(id) {
         unsafe { gh_viewer_drop_card(viewer, id.as_ptr()) };

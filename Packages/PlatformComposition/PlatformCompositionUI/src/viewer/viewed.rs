@@ -11,7 +11,6 @@ use gh_backend::{
 use gpui::App;
 use serde_json::{Value, json};
 
-#[cfg(feature = "native-diff-trial")]
 pub(super) fn command(
     composition: &crate::Composition,
 ) -> pull_request_feature_ui::commands::ResolveThread {

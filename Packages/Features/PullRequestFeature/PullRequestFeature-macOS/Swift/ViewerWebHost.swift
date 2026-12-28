@@ -111,9 +111,7 @@ final class ViewerMount {
         fileFooter?.removeFromSuperview()
         toolbarGlass.values.forEach { $0.removeFromSuperview() }
         toolbarGlass.removeAll()
-#if NATIVE_DIFF_TRIAL
         ViewerNativeCards.retire(id)
-#endif
     }
 
     func document(section: Int32, generation: UInt64, baseURL: URL?) -> ViewerDocument? {
