@@ -580,6 +580,15 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - verification: On `f6289e3` new bridge tests failed for a 775 KB patch page and for viewer and dashboard pages of 256 KiB plus one byte. The GitHub core (308), bridge (44) and workspace (103, one ignored) tests, strict Clippy with default and all features, formatting and the architecture check passed. The tests cover each bound and one byte above it. The signed integrated and dashboard details lanes loaded pages above 256 KiB after an oversized page failed, including a 1.3 MB patch page. The signed arm64 loopback `large-reads` journey showed the size-limit message, then loaded 30 jobs, a diff on two patch pages, Checks and Conversation. The universal Release build passed strict signature verification. The viewer-writes lane fails on `f6289e3` as well. Evidence is in AgentArtifacts run `claude-b01f92ea19c2075e`.
 - follow-up: The job pages that a workflow rerun checks before its write keep 256 KiB, so a run with many jobs can still refuse a rerun. Notification listings with long review comments also keep 256 KiB. A review comment above 65,535 bytes cannot cross the dashboard details encoding. Live large pull requests, VoiceOver and Intel execution are unverified.
 
+### Pull request metadata backend
+
+- owner: `ipavlidakis`
+- status: `done` for the reads, writes and wire contract. The sidebar UI is a separate task.
+- scope: The summary carries assignees, labels, milestone, linked issues, permissions and activity counts. Separate reads return project items, review requests with teams, and paged labels, milestones, projects and teams. Writes cover reviewers, assignees, labels, milestone, project membership and project Status. The timeline shows base changes and force pushes with both ends.
+- decisions: Each write reads GitHub first, refuses a value that changed since it was shown, sends one mutation, and reads once more after an ambiguous reply. A token without the `project` or `read:org` scope gives its own error on those operations only. Reviewer changes are sent as additions and removals, so a stale window keeps other people's requests. Requesting reviewers now needs the triage role, as on GitHub, instead of edit access.
+- verification: Rust core, bridge and frontend tests, strict all-feature Clippy, the architecture check, formatting, GitHubCore tests, the XPC wire tests, the signed viewer fixtures and the signed `restore` and `large-reads` journeys passed on arm64. The signed metadata fixture covers each new read and write through the bundled helper. `BundledRustViewerWriteFixtureTests` still expects two error values from before #347.
+- follow-up: Project reads and writes ran against synthetic replies and the public schema only, because no available token has the `project` scope.
+
 ## Verification
 
 Each structure issue proves "no change":
