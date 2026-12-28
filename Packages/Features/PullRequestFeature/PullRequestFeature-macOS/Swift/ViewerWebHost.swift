@@ -69,6 +69,7 @@ final class ViewerMount {
                 if !event.isARepeat { self.emit(["kind": "refresh"], section: -1, generation: 0) }
                 return nil
             }
+            if let text = target.firstResponder as? NSTextView, Self.edit(text, event, modifiers) { return nil }
             guard target === window else { return event }
             if modifiers == .command, event.charactersIgnoringModifiers == "w",
                window.isKeyWindow, window.attachedSheet == nil, NSApp.modalWindow == nil {
@@ -92,6 +93,24 @@ final class ViewerMount {
             }
             return event
         }
+    }
+
+    /// Edits native text before the diff takes the key for its own selection. The Edit menu has no Undo.
+    private static func edit(_ text: NSTextView, _ event: NSEvent, _ modifiers: NSEvent.ModifierFlags) -> Bool {
+        let key = event.charactersIgnoringModifiers?.lowercased()
+        if key == "z", modifiers == .command || modifiers == [.command, .shift] {
+            if modifiers == .command { text.undoManager?.undo() } else { text.undoManager?.redo() }
+            return true
+        }
+        let actions = [
+            "x": #selector(NSText.cut(_:)), "c": #selector(NSText.copy(_:)),
+            "v": #selector(NSText.paste(_:)), "a": #selector(NSText.selectAll(_:))
+        ]
+        guard modifiers == .command, let key, let action = actions[key] else { return false }
+        if text.validateUserInterfaceItem(NSMenuItem(title: "", action: action, keyEquivalent: "")) {
+            NSApp.sendAction(action, to: text, from: nil)
+        }
+        return true
     }
 
     func retire() {

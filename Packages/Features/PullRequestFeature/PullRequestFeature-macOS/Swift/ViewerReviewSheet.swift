@@ -187,6 +187,7 @@ final class ViewerReviewSheet: NSObject, NSTextViewDelegate, ViewerSheet {
 
     private func editorScroll(_ text: NSTextView, height: CGFloat, label: String) -> NSScrollView {
         text.isRichText = false
+        text.allowsUndo = true
         text.isAutomaticQuoteSubstitutionEnabled = false
         text.isAutomaticDashSubstitutionEnabled = false
         text.isVerticallyResizable = true
