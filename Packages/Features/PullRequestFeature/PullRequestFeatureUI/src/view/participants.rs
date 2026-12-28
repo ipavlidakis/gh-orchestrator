@@ -1,8 +1,9 @@
 //! Participants and pull request actions at the bottom of the conversation sidebar.
+use super::activity::{row_list, section};
 use super::*;
 use crate::picker::Mark;
 use crate::review::{LifecycleChange, Phase, Target};
-use gh_design_system::{form_group, icon, label, row_control, spinner, typography};
+use gh_design_system::{icon, label, row_control, spinner, typography};
 use gpui::{Image, ImageFormat, PromptButton, PromptLevel};
 use std::sync::Arc;
 
@@ -87,11 +88,7 @@ impl Viewer {
         if people.nodes.is_empty() {
             return None;
         }
-        let mut faces = gh_design_system::row()
-            .flex_wrap()
-            .gap(px(6.))
-            .px_3()
-            .py_2();
+        let mut faces = gh_design_system::row().flex_wrap().gap(px(6.));
         for person in &people.nodes {
             let url = person.url.clone();
             let face = self
@@ -124,12 +121,14 @@ impl Viewer {
         }
         let count = people.total_count.max(people.nodes.len());
         let title = format!("{count} participant{}", if count == 1 { "" } else { "s" });
-        Some(form_group(title, [faces], None, p))
+        Some(section(title, None, p).child(faces))
     }
 
-    /// Lists only the changes that GitHub lets the viewer make.
+    /// The permitted changes that the Merge status view does not offer.
     pub(super) fn lifecycle_inspector(&self, p: Palette) -> Option<Div> {
-        let changes = self.state.lifecycle_changes();
+        use LifecycleChange::{Archive, Lock, Unarchive, Unlock};
+        let mut changes = self.state.lifecycle_changes();
+        changes.retain(|change| matches!(change, Archive | Unarchive | Lock | Unlock));
         if changes.is_empty() {
             return None;
         }
@@ -143,11 +142,6 @@ impl Viewer {
         let idle = writes.phase().is_none();
         let id = self.id;
         let rows = changes.into_iter().map(|change| {
-            let tint = if change == LifecycleChange::Close {
-                p.danger
-            } else {
-                p.foreground
-            };
             let row = row_control(
                 ("viewer-lifecycle", change as usize),
                 change.title(),
@@ -160,7 +154,6 @@ impl Viewer {
             )
             .gap_2()
             .h(px(28.))
-            .px_3()
             .when(!idle && sending != Some(change), |row| row.opacity(0.5));
             let row = if sending == Some(change) {
                 row.child(spinner(
@@ -169,18 +162,11 @@ impl Viewer {
                     p,
                 ))
             } else {
-                row.child(icon(change.symbol(), tint))
+                row.child(icon(change.symbol(), p.foreground))
             };
-            row.child(label(change.title(), typography::BODY, tint))
+            row.child(label(change.title(), typography::BODY, p.foreground))
         });
-        Some(
-            gh_design_system::column()
-                .gap_0()
-                .pt_2()
-                .border_t_1()
-                .border_color(p.border)
-                .children(rows),
-        )
+        Some(row_list().gap_0().children(rows))
     }
 }
 

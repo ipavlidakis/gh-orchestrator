@@ -1,4 +1,5 @@
 //! Reviewers in the conversation sidebar.
+use super::activity::{ROW_INSET, row_list};
 use super::*;
 use crate::review::Field;
 use crate::reviewers::{ReviewStatus, Reviewer};
@@ -21,10 +22,12 @@ impl Viewer {
         if reviewers.is_empty() {
             group = group.child(label("No reviewers", typography::METADATA, p.secondary));
         }
-        group = group.children(
-            reviewers
-                .iter()
-                .map(|reviewer| self.reviewer_row(reviewer, p)),
+        group = group.child(
+            row_list().children(
+                reviewers
+                    .iter()
+                    .map(|reviewer| self.reviewer_row(reviewer, p)),
+            ),
         );
         if self
             .state
@@ -70,7 +73,7 @@ impl Viewer {
                 .role(Role::Label)
                 .aria_label(name)
                 .h(px(28.))
-                .px_2(),
+                .px(ROW_INSET),
         };
         let face = if reviewer.is_team && reviewer.avatar.is_none() {
             team_face(p)

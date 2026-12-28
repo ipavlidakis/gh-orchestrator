@@ -16,7 +16,7 @@ pub enum LifecycleChange {
 }
 
 impl LifecycleChange {
-    /// Every change, in the order the sidebar lists them.
+    /// Every change, in the order the window lists them.
     pub const ALL: [Self; 8] = [
         Self::ReadyForReview,
         Self::ConvertToDraft,
