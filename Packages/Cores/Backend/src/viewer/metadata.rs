@@ -255,7 +255,7 @@ impl MetadataRead<'_> {
             Self::Teams { query, after } => {
                 ("teams", json!({"query":query,"after":after}), "teams")
             }
-            Self::ReviewRequests => ("reviewRequests", json!({}), "reviewers"),
+            Self::ReviewRequests => ("reviewRequests", json!({}), "reviewRequests"),
         }
     }
 }
