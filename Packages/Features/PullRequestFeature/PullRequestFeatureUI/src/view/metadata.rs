@@ -22,8 +22,12 @@ pub(super) fn dot(color: u32) -> Div {
 impl Viewer {
     /// A section with its gear and, below the title, its picker.
     pub(super) fn field_section(&self, field: Field, p: Palette) -> Div {
-        section(field.title(), self.edit_control(field, None, p), p)
-            .children(self.picker_popover(field, None, p))
+        section(field.title(), self.edit_control(field, None, p), p).children(
+            self.picker_popover(field, None, p).map(|picker| {
+                // The picker floats, so its place must not add a gap to the section.
+                div().mb(px(-4.)).child(picker)
+            }),
+        )
     }
 
     pub(super) fn metadata_sections(&self, p: Palette) -> [Div; 5] {
