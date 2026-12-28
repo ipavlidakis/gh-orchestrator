@@ -13,6 +13,8 @@ pub enum Section {
     Conversation,
     Checks,
     Files,
+    Comments,
+    Merge,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -117,7 +119,8 @@ impl Link {
 
     pub fn canonical_url(&self, section: Section) -> String {
         let suffix = match section {
-            Section::Conversation => "",
+            // GitHub shows comments and the merge box on the pull request page.
+            Section::Conversation | Section::Comments | Section::Merge => "",
             Section::Checks => "/checks",
             Section::Files => "/files",
         };

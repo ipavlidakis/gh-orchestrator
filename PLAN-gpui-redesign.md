@@ -33,6 +33,13 @@
 
 - 2026-12-28: The owner asked for GitHub's look for dashboard rows and the Conversation page, and for a refresh spinner in the dashboard toolbar. Dashboard rows no longer expand checks. The check tally opens the pull request's checks. All open lists open pull requests in the configured repositories, up to 100 repositories. The pull request window shows participants and ends its sidebar with the permitted ready or draft, close or reopen, archive and lock actions. Task list checkboxes in the description and comments save to GitHub.
 - 2026-12-28: The owner asked to drop or port the tests that drive the retired SwiftUI layout. They are dropped. The render fixture, Rust tests and signed loopback journeys cover the shipping interface. Tests of the shared Swift models, transport and XPC code stay.
+- 2026-12-28: The owner asked for GitHub's pull request header and sidebar with working edits. A gear or edit control appears only for a viewer with the rights to change that item. Other viewers see the value. A spinner leads the item while a change is sent. An uncertain change is never sent twice. Every sidebar gear opens the same picker.
+- 2026-12-28: The Reviewers section replaces the Reviews card. The Changes, Threads, Checks and Merge status cards stay until a view on `main` shows the same content. The reviewer write can only add people, so the picker locks the people who are already requested.
+- 2026-12-28: The metadata backend can remove requests and includes teams, so requested reviewers are no longer locked. Without the `read:org` scope, the picker only adds people.
+- 2026-12-28: The owner asked for fewer lines in the Checks card. Sidebar cards have no lines between their rows. `DESIGN.md` records the rule.
+- 2026-12-28: The Checks card left the Conversation sidebar because the Checks section shows all of it. The Changes, Threads and Merge status cards stay. Files changed does not show the total added and deleted lines. Comments opens a thread in Files changed, not in Conversation. Merge status does not say that a blocked or draft pull request has no conflicts.
+- 2026-12-28: The Changes, Threads and Merge status cards left the Conversation sidebar too. The Files changed list heading shows the total added and deleted lines. Merge status says when a blocked or draft pull request has no conflicts. Threads have no replacement, because the timeline and Comments show them.
+- 2026-12-28: The owner confirmed that the Conversation sidebar has the same structure as GitHub's: Activity, Reviewers, Assignees, Labels, Projects, Milestone, Development and participants, with no cards except the project box. Close, reopen, draft and ready for review are in Merge status only. Archive and lock stay below the participants, because no other view has them.
 
 ## Starting point before the redesign
 
@@ -380,6 +387,23 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - visual approval: The owner approved the toolbar layout at `148966122f1f628d2420ba93d6c6d1ee445b908f` in the orchestrator thread.
 - follow-up: The separate toolbar branch targets main after #355 lands. Live VoiceOver, native macOS 15, and native category-menu dismissal by automation remain unverified.
 
+### GitHub header, activity filter and reviewers picker
+
+- owner: feature/pr-header-sidebar
+- status: done
+- scope: Phase 1 of the GitHub header and sidebar. The page header shows the title, number, state, commit count and copyable branch names, with an inline title editor. The sidebar filters the timeline by activity and requests reviewers through the shared picker.
+- verification: Formatting, the architecture check (29 crates, zero violations), strict all-feature Clippy and the default workspace suite (120 passed, one ignored) passed. The render fixture and the Developer ID-signed loopback built, and the `restore` and `large-reads` journeys passed. Synthetic light and dark captures at 1180x820 and 860x600 cover the editable, read-only, merged, picker, saving, uncertain, title editing and filtered states.
+- follow-up: Live VoiceOver and input methods in the picker search field are not verified. A click inside the web page does not close the picker.
+- notes: Phase 2 needs the metadata backend. It adds Assignees, Labels, Projects, Milestone and Development to the shared picker. It also adds reviewer removal, team names, code owners, and the base change and force push events. The filter row for those events appears when the backend sends them.
+
+### Editable sidebar metadata
+
+- owner: feature/pr-header-sidebar
+- status: in_progress
+- scope: Phase 2 of the GitHub header and sidebar. Reviewers and teams, Assignees, Labels, Projects with Status, Milestone and Development use the metadata backend. The activity filter counts base changes and force pushes.
+- verification: Formatting, the architecture check (29 crates, zero violations), strict all-feature Clippy and the default workspace suite (142 passed, one ignored) passed. The render fixture and the Developer ID-signed loopback built. No window was opened, so the sidebar states and the Checks card are not checked by eye.
+- follow-up: Captures of the new sidebar states, and the `restore` and `large-reads` journeys on this build, wait for a launch mode that does not take focus. Live VoiceOver is not verified.
+
 ### GitHub parity for dashboard rows and Conversation
 
 - owner: `ipavlidakis`
@@ -580,6 +604,24 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - verification: On `f6289e3` new bridge tests failed for a 775 KB patch page and for viewer and dashboard pages of 256 KiB plus one byte. The GitHub core (308), bridge (44) and workspace (103, one ignored) tests, strict Clippy with default and all features, formatting and the architecture check passed. The tests cover each bound and one byte above it. The signed integrated and dashboard details lanes loaded pages above 256 KiB after an oversized page failed, including a 1.3 MB patch page. The signed arm64 loopback `large-reads` journey showed the size-limit message, then loaded 30 jobs, a diff on two patch pages, Checks and Conversation. The universal Release build passed strict signature verification. The viewer-writes lane fails on `f6289e3` as well. Evidence is in AgentArtifacts run `claude-b01f92ea19c2075e`.
 - follow-up: The job pages that a workflow rerun checks before its write keep 256 KiB, so a run with many jobs can still refuse a rerun. Notification listings with long review comments also keep 256 KiB. A review comment above 65,535 bytes cannot cross the dashboard details encoding. Live large pull requests, VoiceOver and Intel execution are unverified.
 
+### Merge status and Comments in the pull request window
+
+- owner: `ipavlidakis`
+- status: `in_progress`
+- scope: A Merge status view with a toolbar button, a Comments view, and four counted sections that fit the 860 pt minimum width.
+- decision: The views use the existing signed merge write and the existing single-write flow. A merge is confirmed in the review sheet. It binds to the head and base that the viewer saw. A later read that shows an open pull request does not settle an uncertain merge, so it is never sent again. A merge refused before it is sent has its own typed reason, so it is neither uncertain nor an unreadable response. GitHub's API names neither the conflicting files nor the unmet branch rules, so the view does not guess them.
+- verification: On macOS 27 arm64 with synthetic data, the workspace tests, strict Clippy with all features, formatting, the architecture check and the fixture build passed. Fixture captures cover each merge state, the confirmation, sending, merged and uncertain steps, and Comments with and without rows, in light and dark at 1180 × 820 and 860 × 600. Tab reached the controls of both views in reading order. A bridge test covers the merge refusal code and the uncertain result after a started request. Evidence is in AgentArtifacts run `claude-7df8614db1dd4798`.
+- follow-up: The signed `restore` and `large-reads` journeys, captures of the corrected focus ring on menu buttons, the refused merge message, the toolbar without a sidebar toggle and the prominent sheet button, opening a thread from Comments, VoiceOver and Intel are unverified. The signed merge request has no commit title or message and refuses merge queues, so the sheet states that GitHub uses its defaults and queues open GitHub.
+
+### Pull request metadata backend
+
+- owner: `ipavlidakis`
+- status: `done` for the reads, writes and wire contract. The sidebar UI is a separate task.
+- scope: The summary carries assignees, labels, milestone, linked issues, permissions and activity counts. Separate reads return project items, review requests with teams, and paged labels, milestones, projects and teams. Writes cover reviewers, assignees, labels, milestone, project membership and project Status. The timeline shows base changes and force pushes with both ends.
+- decisions: Each write reads GitHub first, refuses a value that changed since it was shown, sends one mutation, and reads once more after an ambiguous reply. A token without the `project` or `read:org` scope gives its own error on those operations only. Reviewer changes are sent as additions and removals, so a stale window keeps other people's requests. Requesting reviewers now needs the triage role, as on GitHub, instead of edit access.
+- verification: Rust core, bridge and frontend tests, strict all-feature Clippy, the architecture check, formatting, GitHubCore tests, the XPC wire tests, the signed viewer fixtures and the signed `restore` and `large-reads` journeys passed on arm64. The signed metadata fixture covers each new read and write through the bundled helper. `BundledRustViewerWriteFixtureTests` still expects two error values from before #347.
+- follow-up: Project reads and writes ran against synthetic replies and the public schema only, because no available token has the `project` scope.
+
 ## Verification
 
 Each structure issue proves "no change":
@@ -598,6 +640,14 @@ Each design issue proves the look:
 4. Evidence follows [DESIGN.md](DESIGN.md#verifying-ui-changes).
 
 ## Shipping documentation follow-up
+
+### Quiet mode for the UI fixtures
+
+- owner: `ipavlidakis`
+- status: `done`
+- scope: Keep the render and loopback fixtures from taking focus on a shared Mac. `FrontendQuietMode.m` installs AppKit overrides before `main` under `FRONTEND_RENDER_FIXTURE`. `GHO_FRONTEND_FIXTURE_FOCUS=1` restores normal focus. Production compiles none of it.
+- verification: `quiet_check.swift` passed on macOS 27.3 around the dashboard, Settings, viewer, review sheet, delete alert and menu commands, and around the signed `restore` and `large-reads` journeys. The fixture was never the frontmost app and never moved the pointer. Captures of covered windows showed current content.
+- limits: Native menus, hover, the Dock icon, app activation, dismissal by a click in another app and VoiceOver need real focus. The normal-focus variable, XCUITest and the Swift reference app suite were not run.
 
 ### #314 Rust design contract
 

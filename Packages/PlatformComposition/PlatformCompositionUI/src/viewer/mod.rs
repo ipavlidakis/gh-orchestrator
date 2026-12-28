@@ -1,5 +1,9 @@
 #[cfg(feature = "render-fixture")]
 pub(super) mod fixture;
+#[cfg(feature = "render-fixture")]
+mod merge_fixture;
+#[cfg(feature = "render-fixture")]
+mod metadata_fixture;
 mod native;
 mod review_check;
 #[cfg(feature = "render-fixture")]
@@ -55,6 +59,8 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
     let browser_state = Rc::downgrade(composition);
     let actions_state = Rc::downgrade(composition);
     let lifecycle_state = Rc::downgrade(composition);
+    let picker_state = Rc::downgrade(composition);
+    let resolve_state = Rc::downgrade(composition);
     let close_state = Rc::downgrade(composition);
     cx.set_global(Commands {
         handle,
@@ -73,6 +79,11 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
         change_lifecycle: Rc::new(move |id, change, cx| {
             if let Some(composition) = lifecycle_state.upgrade() {
                 review_flow::change_lifecycle(&composition, id, change, cx);
+            }
+        }),
+        resolve_thread: Rc::new(move |id, thread, cx| {
+            if let Some(composition) = resolve_state.upgrade() {
+                review_flow::resolve_thread(&composition, id, thread, cx);
             }
         }),
         read_actions: Rc::new(move |id, request, cx| {
@@ -96,6 +107,20 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
                 Box::new(move |choice| platform::update(|cx| completion(choice, cx))),
             );
         },
+        mount_text_field: |model, edited, window, cx| {
+            use gh_design_system::TextFieldPort;
+            let edited = Rc::new(edited);
+            let edited = Box::new(move |value: String| {
+                let edited = edited.clone();
+                platform::update(move |cx| edited(value, cx));
+            });
+            gh_design_system_macos::NativeControls.mount_text_field(model, edited, window, cx)
+        },
+        submit_picker: Rc::new(move |id, cx| {
+            if let Some(composition) = picker_state.upgrade() {
+                review_flow::begin(&composition, id, cx, State::submit_picker);
+            }
+        }),
         failure: crate::failure::failure,
         native_host: pull_request_feature_macos::host(native::relative_time),
     });
@@ -107,26 +132,19 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
     .detach();
 }
 
+fn handles(cx: &App) -> Vec<WindowHandle<Viewer>> {
+    let entries = cx.global::<Windows>().entries.values();
+    entries.filter_map(|entry| entry.handle).collect()
+}
+
 pub(super) fn refresh_appearance(cx: &mut App) {
-    let handles: Vec<_> = cx
-        .global::<Windows>()
-        .entries
-        .values()
-        .filter_map(|entry| entry.handle)
-        .collect();
-    for handle in handles {
+    for handle in handles(cx) {
         let _ = handle.update(cx, |_, _, cx| cx.notify());
     }
 }
 
 pub(super) fn window_count(cx: &mut App) -> usize {
-    let handles: Vec<_> = cx
-        .global::<Windows>()
-        .entries
-        .values()
-        .filter_map(|entry| entry.handle)
-        .collect();
-    handles
+    handles(cx)
         .into_iter()
         .filter(|handle| {
             handle

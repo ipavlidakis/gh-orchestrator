@@ -5,7 +5,11 @@ pub mod commands;
 pub mod host;
 mod view;
 
-pub use view::Viewer;
+pub use view::{
+    PICKER, PICKER_RESULTS, PickerApply, PickerCancel, PickerDown, PickerToggle, PickerUp, Viewer,
+};
 
 use gh_backend::viewer as wire;
-use pull_request_feature_core::{document, inspector, review, sheet, sidebar, state};
+use pull_request_feature_core::{
+    activity_filter as activity, document, picker, review, reviewers, sheet, sidebar, state,
+};

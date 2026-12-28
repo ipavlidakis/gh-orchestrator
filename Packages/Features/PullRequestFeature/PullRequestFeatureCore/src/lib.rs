@@ -1,11 +1,14 @@
 #![forbid(unsafe_code)]
 
 pub mod actions;
+pub mod activity_filter;
+pub mod checks;
 pub mod document;
 #[cfg(any(test, feature = "render-fixture"))]
 pub mod fixture;
-pub mod inspector;
+pub mod picker;
 pub mod review;
+pub mod reviewers;
 pub mod sheet;
 pub mod sidebar;
 pub mod state;

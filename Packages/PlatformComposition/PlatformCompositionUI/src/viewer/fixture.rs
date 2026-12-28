@@ -47,7 +47,9 @@ pub(super) fn show_menu(
 }
 
 pub(crate) fn command(composition: &crate::Composition, line: &str, cx: &mut App) -> bool {
-    if super::review_fixture::command(composition, line, cx) {
+    if super::review_fixture::command(composition, line, cx)
+        || super::merge_fixture::command(line, cx)
+    {
         return true;
     }
     if line == "viewer-preference-in-app" {
@@ -150,11 +152,42 @@ pub(crate) fn command(composition: &crate::Composition, line: &str, cx: &mut App
         });
         return true;
     }
+    // Turns the wheel over the sidebar. A negative distance shows the lower sections.
+    if let Some(distance) = line
+        .strip_prefix("viewer-sidebar-scroll ")
+        .and_then(|distance| distance.parse::<f32>().ok())
+    {
+        with_last(&ids, cx, |id, cx| {
+            if let Some(window) = handle(id, cx) {
+                let _ = gpui::AnyWindowHandle::from(window).update(cx, |_, window, cx| {
+                    window.draw(cx).clear(cx);
+                    let size = window.viewport_size();
+                    window.dispatch_event(
+                        gpui::PlatformInput::Scroll(gpui::ScrollEvent {
+                            position: gpui::point(size.width - gpui::px(100.), size.height / 2.),
+                            delta: gpui::ScrollDelta::Pixels(gpui::point(
+                                gpui::px(0.),
+                                gpui::px(distance),
+                            )),
+                            ..Default::default()
+                        }),
+                        cx,
+                    );
+                });
+            }
+        });
+        return true;
+    }
     let key = match line {
         "viewer-key tab" => Some("tab"),
         "viewer-key space" => Some("space"),
         "viewer-key left" => Some("left"),
         "viewer-key right" => Some("right"),
+        "viewer-key up" => Some("up"),
+        "viewer-key down" => Some("down"),
+        "viewer-key enter" => Some("enter"),
+        "viewer-key escape" => Some("escape"),
+        "viewer-key apply" => Some("cmd-enter"),
         _ => None,
     };
     if let Some(key) = key
@@ -294,6 +327,8 @@ pub(super) fn submit(id: u64, read: Read, cx: &mut App) {
     );
     let mut response = response(&read);
     super::review_data::apply(&read, &mut response);
+    let refused = super::metadata_fixture::apply(&read, &mut response).err();
+    super::merge_fixture::apply(&read, &mut response);
     let fail = read.resource == Resource::Checks && FAIL_CHECKS.replace(false);
     if read.resource == Resource::Checks && read.after.is_none() {
         match std::env::var("GHO_FRONTEND_VIEWER_CHECKS_FIXTURE").as_deref() {
@@ -371,7 +406,9 @@ pub(super) fn submit(id: u64, read: Read, cx: &mut App) {
                 75
             }))
             .await;
-        let result = if fail {
+        let result = if let Some(refused) = refused {
+            Err(refused)
+        } else if fail {
             record("fixture", "checks refresh failed");
             Err(BackendFailure::Request {
                 status: Some(503),

@@ -31,6 +31,17 @@ impl Writes {
         self.pending.as_ref().map(|(attempt, _)| attempt.target())
     }
 
+    /// The metadata edit that GitHub has not settled.
+    pub fn pending_metadata(&self) -> Option<(&MetadataEdit, Phase)> {
+        match &self.pending {
+            Some((attempt, phase)) => match &attempt.action {
+                Action::Metadata(edit) => Some((edit, *phase)),
+                _ => None,
+            },
+            None => None,
+        }
+    }
+
     pub fn matches(&self, id: Uuid, phase: Phase) -> bool {
         self.pending
             .as_ref()
@@ -75,7 +86,9 @@ impl Writes {
             Target::Resolution(_)
             | Target::Deletion(_)
             | Target::Lifecycle(_)
-            | Target::Task(_) => "",
+            | Target::Merge(_)
+            | Target::Task(_)
+            | Target::Metadata(_) => "",
         }
     }
 
@@ -166,6 +179,7 @@ impl Writes {
                 evidence: Evidence::new(body.to_owned(), known_ids),
             },
             Target::Review => Action::Review(self.formal.submission()?),
+            Target::Merge(request) => Action::Merge(request.clone()),
             _ => return None,
         })
     }
@@ -205,8 +219,11 @@ impl Writes {
                 match attempt.action {
                     Action::Resolve { .. } => "GitHub has yet to confirm this thread change.",
                     Action::Delete(_) => "GitHub may have deleted this comment.",
-                    Action::Lifecycle { .. } => {
+                    Action::Lifecycle { .. } | Action::Metadata(_) => {
                         "GitHub has yet to confirm this pull request change."
+                    }
+                    Action::Merge(_) => {
+                        "GitHub has yet to confirm this merge change. It will not be sent again."
                     }
                     Action::Task(_) => "GitHub has yet to confirm this task change.",
                     Action::Review(_) => {
@@ -238,10 +255,12 @@ impl Writes {
         };
         let target = attempt.target();
         let (action, closes) = match &attempt.action {
-            Action::Delete(_) => ("Couldn’t delete the comment. ", true),
-            Action::Lifecycle { change, .. } => (change.failure(), true),
-            Action::Task(_) => ("Couldn’t update the task. ", true),
-            _ => ("", false),
+            Action::Delete(_) => ("Couldn’t delete the comment. ".into(), true),
+            Action::Lifecycle { change, .. } => (change.failure().to_owned(), true),
+            Action::Merge(request) => (request.action.failure().to_owned(), true),
+            Action::Task(_) => ("Couldn’t update the task. ".into(), true),
+            Action::Metadata(edit) => (edit.field().failure(), true),
+            _ => (String::new(), false),
         };
         if closes && self.composer.as_ref() == Some(&target) {
             self.composer = None;
@@ -278,7 +297,9 @@ impl Writes {
             Target::Resolution(_)
             | Target::Deletion(_)
             | Target::Lifecycle(_)
-            | Target::Task(_) => {}
+            | Target::Merge(_)
+            | Target::Task(_)
+            | Target::Metadata(_) => {}
         }
         if self.composer.as_ref() == Some(&target) {
             self.composer = None;
@@ -291,7 +312,9 @@ impl Writes {
             Confirmed::Resolution(_)
             | Confirmed::Deleted
             | Confirmed::Lifecycle(_)
-            | Confirmed::Task(_) => (None, None),
+            | Confirmed::Merge(_)
+            | Confirmed::Task(_)
+            | Confirmed::Metadata(_) => (None, None),
         };
     }
 }

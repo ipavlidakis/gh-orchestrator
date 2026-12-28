@@ -68,6 +68,19 @@ pub(super) fn document_action(
                 attempt
             });
         }
+        "title" => {
+            let (Some(title), Some(previous)) =
+                (value["title"].as_str(), value["previous"].as_str())
+            else {
+                return;
+            };
+            begin(composition, id, cx, |state| {
+                let attempt = state.edit_title(title, previous);
+                // The page locks its title field until the next rows arrive.
+                state.touch_comments();
+                attempt
+            });
+        }
         "line-comment" => {
             let Ok(selection) = serde_json::from_value::<Selection>(value["selection"].clone())
             else {
@@ -109,8 +122,19 @@ pub(super) fn change_lifecycle(
     begin(composition, id, cx, |state| state.change_lifecycle(change));
 }
 
+pub(super) fn resolve_thread(
+    composition: &crate::Composition,
+    id: u64,
+    thread: &str,
+    cx: &mut App,
+) {
+    begin(composition, id, cx, |state| {
+        state.resolve_thread(thread.into())
+    });
+}
+
 /// Starts one write. `start` returns nothing while another write is pending.
-fn begin(
+pub(super) fn begin(
     composition: &crate::Composition,
     id: u64,
     cx: &mut App,
@@ -280,7 +304,7 @@ pub(super) fn finish_write(
         match result {
             Ok(value) => {
                 if let Some(outcome) = attempt.outcome(value) {
-                    changed = matches!(outcome, Confirmed::Lifecycle(_));
+                    changed = outcome.changes_dashboard();
                     state.apply_review_receipt(&attempt, outcome);
                 } else {
                     state.writes.uncertain(attempt.id);
@@ -294,8 +318,13 @@ pub(super) fn finish_write(
                 stale_diff,
             }) => {
                 state.writes.reject(attempt.id, message);
-                // A refused draft change usually means the shown state is old.
-                if stale_diff || matches!(attempt.action, Action::Lifecycle { .. }) {
+                // A refused change usually means the shown state is old.
+                if stale_diff
+                    || matches!(
+                        attempt.action,
+                        Action::Lifecycle { .. } | Action::Merge(_) | Action::Metadata(_)
+                    )
+                {
                     state.revalidate_review_revision();
                 }
             }
@@ -305,9 +334,10 @@ pub(super) fn finish_write(
     if changed {
         refresh_dashboard(composition, cx);
     }
+    begin(composition, id, cx, |state| state.continue_picker(&attempt));
 }
 
-/// The dashboard shows the draft state too.
+/// The dashboard shows the title, the draft state and the review requests too.
 pub(super) fn refresh_dashboard(composition: &crate::Composition, cx: &mut App) {
     crate::dispatch(composition, frontend::Event::Refresh, cx);
 }

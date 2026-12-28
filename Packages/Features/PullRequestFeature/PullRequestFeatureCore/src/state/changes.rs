@@ -10,7 +10,7 @@ impl State {
         let replies = match self.section {
             Section::Files => &self.file_replies,
             Section::Conversation => &self.replies,
-            Section::Checks => return None,
+            Section::Checks | Section::Comments | Section::Merge => return None,
         };
         let thread = replies.iter().find_map(|(thread, list)| {
             list.rows
@@ -107,11 +107,8 @@ impl State {
         let stages = open
             && summary.viewer_can_update != Some(false)
             && (summary.viewer_did_author == Some(true) || self.can_write());
-        // GitHub lets the triage role archive. Only writers lock a conversation.
-        let triages = self.can_write()
-            || summary.repository.as_ref().is_some_and(|repository| {
-                repository.viewer_permission.as_deref() == Some("TRIAGE")
-            });
+        // Only writers lock a conversation.
+        let triages = self.can_triage();
         LifecycleChange::ALL
             .into_iter()
             .filter(|change| match change {
@@ -258,6 +255,10 @@ impl State {
             summary.is_archived = status.is_archived.or(summary.is_archived);
             summary.locked = status.locked.or(summary.locked);
         }
+        self.reload_after_status_change();
+    }
+
+    pub(super) fn reload_after_status_change(&mut self) {
         self.restart(Resource::Summary);
         // Load the timeline event now, or when Conversation is next shown.
         if self.section == Section::Conversation {

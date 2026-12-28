@@ -31,7 +31,7 @@ func ghViewerFixtureScrollEnd(_ id: UInt64) {
 }
 
 /// Drives review controls: `scroll-to <y>`, `menu <comment>`, `delete <comment>`,
-/// `viewed <path>`, `collapse <card>`, `discard` and `sheet-key submit|tab|escape`.
+/// `viewed <path>`, `collapse <card>`, `page <script>`, `backstage`, `discard` and `sheet-key submit|tab|escape`.
 @_cdecl("gh_viewer_fixture_review")
 func ghViewerFixtureReview(_ id: UInt64, _ command: UnsafePointer<CChar>) {
     MainActor.assumeIsolated {
@@ -56,6 +56,14 @@ func ghViewerFixtureReview(_ id: UInt64, _ command: UnsafePointer<CChar>) {
             ) { NSApp.postEvent(event, atStart: false) }
         case "viewed": document.fileHeaderViews[value]?.fixturePressViewed()
         case "collapse": document.fixtureToggle(value)
+        // Leaves only the window's edge on the screen. Captures stay possible while another app is active,
+        // also with Stage Manager. A window that is fully covered or off the screen stops drawing.
+        case "backstage":
+            guard let window = mount.root?.window, let screen = window.screen ?? NSScreen.main else { return }
+            window.collectionBehavior.insert(.canJoinAllApplications)
+            window.setFrameOrigin(NSPoint(x: screen.visibleFrame.maxX - 12, y: screen.visibleFrame.minY))
+            window.orderFrontRegardless()
+        case "page": document.web?.evaluateJavaScript(value)
         default: return
         }
     }

@@ -93,6 +93,11 @@ class ViewerBoxButton: NSButton {
         return NSSize(width: ceil(size(title).width + hintWidth + 2 * Self.inset), height: boxHeight)
     }
 
+    /// A held key that opened a sheet must not also confirm it.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        !event.isARepeat && super.performKeyEquivalent(with: event)
+    }
+
     override var allowsVibrancy: Bool { false }
     override var focusRingMaskBounds: NSRect { bounds }
     override func drawFocusRingMask() { box.fill() }

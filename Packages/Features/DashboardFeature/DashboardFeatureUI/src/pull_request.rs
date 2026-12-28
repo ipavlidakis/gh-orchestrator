@@ -1,10 +1,8 @@
 use super::{Action, Host};
-use gh_design_system::{Palette, column, control, icon, label, row};
-use gh_models::dashboard::{
-    CheckVerdict, DashboardRow, Mergeability, PullRequestLabel, ReviewVerdict,
-};
+use gh_design_system::{Palette, column, control, icon, label, label_tag, row};
+use gh_models::dashboard::{CheckVerdict, DashboardRow, Mergeability, ReviewVerdict};
 use gh_models::time::relative_age;
-use gpui::{Div, FontWeight, PathBuilder, Rgba, Role, canvas, div, point, prelude::*, px, rgb};
+use gpui::{FontWeight, PathBuilder, Rgba, Role, canvas, div, point, prelude::*, px};
 
 /// One pull request in the order GitHub's list uses: state, title and labels,
 /// then a metadata line with the review state and the check count.
@@ -110,7 +108,11 @@ pub(super) fn pull_request<H: Host>(
                                         .line_clamp(2),
                                 ),
                         )
-                        .children(pr.labels.iter().map(tag)),
+                        .children(
+                            pr.labels
+                                .iter()
+                                .map(|tag| label_tag(tag.name.clone(), tag.color)),
+                        ),
                 )
                 .child(row().w_full().flex_wrap().gap_0().children(
                     metadata.into_iter().enumerate().map(|(index, item)| {
@@ -196,41 +198,4 @@ fn symbol(draft: bool, tint: Rgba) -> impl IntoElement {
         },
     )
     .size(px(16.))
-}
-
-fn tag(tag: &PullRequestLabel) -> Div {
-    label(tag.name.clone(), 11., label_text(tag.color))
-        .font_weight(FontWeight::MEDIUM)
-        .max_w_full()
-        .truncate()
-        .px(px(7.))
-        .rounded_full()
-        .bg(rgb(tag.color))
-}
-
-/// Black or white, whichever GitHub picks for a label of this color.
-fn label_text(color: u32) -> Rgba {
-    let [_, red, green, blue] = color.to_be_bytes().map(f32::from);
-    let lightness = (red * 0.2126 + green * 0.7152 + blue * 0.0722) / 255.;
-    rgb(if lightness > 0.453 {
-        0x000000
-    } else {
-        0xffffff
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn label_text_matches_github_on_its_default_labels() {
-        for (color, text) in [
-            (0xd73a4a, 0xffffff),
-            (0xa2eeef, 0x000000),
-            (0x0075ca, 0xffffff),
-        ] {
-            assert_eq!(label_text(color), rgb(text), "{color:06x}");
-        }
-    }
 }

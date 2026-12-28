@@ -119,6 +119,38 @@ pub(crate) fn append_json_string(output: &mut String, text: &str) {
     output.push('"');
 }
 
+/// Writes a parsed value as JSON. Object keys come out in sorted order.
+pub(crate) fn append_value(output: &mut String, value: &Value) {
+    match value {
+        Value::Null => output.push_str("null"),
+        Value::Bool(value) => output.push_str(if *value { "true" } else { "false" }),
+        Value::Number(value) => output.push_str(value),
+        Value::String(value) => append_json_string(output, value),
+        Value::Array(array) => {
+            output.push('[');
+            for (index, value) in array.iter().enumerate() {
+                if index != 0 {
+                    output.push(',');
+                }
+                append_value(output, value);
+            }
+            output.push(']');
+        }
+        Value::Object(object) => {
+            output.push('{');
+            for (index, (key, value)) in object.iter().enumerate() {
+                if index != 0 {
+                    output.push(',');
+                }
+                append_json_string(output, key);
+                output.push(':');
+                append_value(output, value);
+            }
+            output.push('}');
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorKind {
     Size,

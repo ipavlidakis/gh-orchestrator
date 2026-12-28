@@ -312,6 +312,8 @@ fn a_reply_receipt_retires_older_reads_and_keeps_reply_paging_usable() {
 
 mod changes;
 mod checks_recovery;
+mod comments;
+mod merge;
 
 #[test]
 fn signed_activity_rows_load_alongside_summary_threads_and_checks() {
@@ -464,4 +466,5 @@ fn viewed_uses_issued_page_and_changes_only_after_readback() {
 }
 
 mod files_prefetch;
+mod metadata;
 mod viewed;

@@ -1,16 +1,28 @@
+mod activity;
 mod checks;
 mod chrome;
+mod comments;
 mod conversation;
 mod documents;
 mod files;
+mod menus;
+mod merge;
+mod merge_checks;
+mod metadata;
 mod participants;
+mod picker;
+mod reviewers;
+
+pub use picker::{
+    PICKER, PICKER_RESULTS, PickerApply, PickerCancel, PickerDown, PickerToggle, PickerUp,
+};
 
 use super::{
     commands::{change_lifecycle, commands, open_browser, update},
     document,
     host::NativeHost,
     sidebar::{Node, Sidebar},
-    state::{Resource, State},
+    state::{CommentOptions, Resource, State},
 };
 use gh_design_system::{BackTab, Palette, Tab};
 use gh_presentation::{Link, Section};
@@ -36,12 +48,14 @@ pub struct Viewer {
     file_sidebar_width: f32,
     file_sidebar_drag_offset: Option<f32>,
     inspector_scroll: ScrollHandle,
-    inspector_all_checks: bool,
     reveal_file: bool,
-    reviews_expanded: bool,
-    threads_expanded: bool,
     show_sidebar: bool,
     show_all_checks: bool,
+    picker: picker::PickerView,
+    checks_scroll: ScrollHandle,
+    merge: merge::MergeView,
+    pub comment_options: CommentOptions,
+    comments_scroll: ScrollHandle,
     /// Requested participant avatars. The value is absent until the image arrives.
     avatars: std::collections::BTreeMap<String, Option<std::sync::Arc<gpui::Image>>>,
     style: &'static str,
@@ -82,12 +96,14 @@ impl Viewer {
             file_sidebar_width: files::DEFAULT_SIDEBAR_WIDTH,
             file_sidebar_drag_offset: None,
             inspector_scroll: ScrollHandle::new(),
-            inspector_all_checks: false,
             reveal_file: false,
-            reviews_expanded: true,
-            threads_expanded: true,
             show_sidebar: true,
             show_all_checks: false,
+            picker: Default::default(),
+            checks_scroll: ScrollHandle::new(),
+            merge: Default::default(),
+            comment_options: Default::default(),
+            comments_scroll: ScrollHandle::new(),
             avatars: Default::default(),
             style: "unified",
             wraps: false,
@@ -180,7 +196,7 @@ impl Viewer {
         match self.state.section {
             Section::Conversation => 0,
             Section::Files => 1,
-            Section::Checks => -1,
+            Section::Checks | Section::Comments | Section::Merge => -1,
         }
     }
 
@@ -195,7 +211,7 @@ impl Viewer {
                     self.state.file_document += 1;
                     self.files_sent = None;
                 }
-                Section::Checks => {}
+                Section::Checks | Section::Comments | Section::Merge => {}
             }
         }
         self.state.refresh();
@@ -232,6 +248,7 @@ impl gpui::Render for Viewer {
         match self.state.section {
             Section::Conversation => {
                 self.request_avatars();
+                self.tint_picker(p);
                 let document = gh_design_system::column()
                     .flex_1()
                     .min_w_0()
@@ -241,7 +258,7 @@ impl gpui::Render for Viewer {
                     .child(self.conversation_controls(p));
                 let mut split = div().flex().flex_1().min_h_0().child(document);
                 if self.show_sidebar {
-                    split = split.child(self.conversation_sidebar(p, cx));
+                    split = split.child(self.conversation_sidebar(p));
                 }
                 body = body.child(split);
             }
@@ -256,6 +273,16 @@ impl gpui::Render for Viewer {
                     split = split.child(self.checks_sidebar(p));
                 }
                 body = body.child(split);
+            }
+            Section::Comments | Section::Merge => {
+                (self.host.layout)(window, self.id, -1, Default::default());
+                let panel = if self.state.section == Section::Merge {
+                    self.merge_panel(p, cx).into_any_element()
+                } else {
+                    self.request_comment_avatars();
+                    self.comments_panel(p).into_any_element()
+                };
+                body = body.child(div().flex().flex_1().min_h_0().child(panel));
             }
             Section::Files => {
                 let mut split = div().flex().flex_1().min_h_0();
@@ -295,8 +322,5 @@ impl gpui::Render for Viewer {
 }
 
 fn focus_conversation(id: u64, target: &str, cx: &mut App) {
-    update(id, cx, |view| {
-        view.state.comment_focus = Some(target.to_owned());
-        view.state.comment_navigation += 1;
-    });
+    update(id, cx, |view| view.state.focus_comment(target.to_owned()));
 }

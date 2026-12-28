@@ -1,3 +1,6 @@
+mod metadata;
+pub use metadata::{assignees, labels, milestones, project_item};
+
 use crate::state::{Read, Resource};
 use serde_json::{Value, json};
 
@@ -85,6 +88,9 @@ pub fn response(read: &Read) -> Value {
             )],
             None,
         ),
+        Resource::ReviewRequests | Resource::ProjectItems | Resource::Choices(..) => {
+            metadata::response(read)
+        }
         Resource::Checks => {
             let entries = if first {
                 vec![

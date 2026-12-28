@@ -34,6 +34,8 @@ pub fn write_failure(value: Option<&Value>, id: Uuid) -> WriteFailure {
             return WriteFailure::Uncertain;
         };
         (message, false)
+    } else if let Some(scope) = super::metadata::MissingScope::from_viewer(viewer) {
+        (scope.message(), false)
     } else if backend.get("signedOut").is_some()
         || github.get("missingSession").is_some()
         || github.pointer("/httpStatus/_0").and_then(Value::as_u64) == Some(401)
@@ -115,6 +117,18 @@ fn action_rejection(reason: &Value) -> Option<&'static str> {
             "unavailableLifecycle",
             "GitHub does not let you change this pull request. Check your permissions and refresh it.",
         ),
+        (
+            "staleMetadata",
+            "This value changed on GitHub. Refresh the pull request and choose again.",
+        ),
+        (
+            "unavailableMetadata",
+            "GitHub does not let you make this change. Check your permissions and refresh the pull request.",
+        ),
+        (
+            "refusedMerge",
+            "Nothing was sent. The pull request changed on GitHub or merging is no longer allowed. Refresh it and try again.",
+        ),
     ]
     .into_iter()
     .find_map(|(reason_name, message)| reason.get(reason_name).map(|_| message))
@@ -179,8 +193,24 @@ mod tests {
                 "permissions",
             ),
             (
+                json!({"actionRejected":{"_0":{"refusedMerge":{}}}}),
+                "Nothing was sent",
+            ),
+            (
                 json!({"actionRejected":{"_0":{"emptyComment":{}}}}),
                 "denied",
+            ),
+            (
+                json!({"actionRejected":{"_0":{"staleMetadata":{}}}}),
+                "value changed",
+            ),
+            (
+                json!({"actionRejected":{"_0":{"unavailableMetadata":{}}}}),
+                "permissions",
+            ),
+            (
+                json!({"scopeMissing":{"_0":"project"}}),
+                "gh auth refresh -s project",
             ),
         ] {
             let failure = json!({"backend":{"_0":{"viewer":{"_0":viewer}}}});

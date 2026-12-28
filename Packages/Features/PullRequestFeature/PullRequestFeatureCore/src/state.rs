@@ -1,10 +1,17 @@
 mod changes;
+mod comments;
+mod fields;
 mod links;
+mod merge;
 mod patch;
+mod picker;
 mod reads;
 mod review;
 mod viewed;
 
+pub use comments::{CommentFilter, CommentOptions, ThreadRow};
+pub use merge::MergeStatus;
+pub use picker::status_color;
 pub use viewed::{ViewedAttempt, ViewedError, ViewedRequest};
 
 use super::wire::*;
@@ -29,6 +36,11 @@ pub enum Resource {
     Activity,
     Threads,
     Replies(String),
+    /// The review requests with team details.
+    ReviewRequests,
+    ProjectItems,
+    /// The picker choices that match the search text.
+    Choices(super::picker::Source, String),
     FileThreads,
     FileReplies(String),
     Checks,
@@ -60,6 +72,9 @@ impl Read {
                 let mut fields = cursor;
                 fields["threadID"] = json!(id);
                 ("replies", fields)
+            }
+            Resource::ReviewRequests | Resource::ProjectItems | Resource::Choices(..) => {
+                self.metadata_operation()
             }
             Resource::Checks => ("checks", cursor),
             Resource::Files => ("files", cursor),
@@ -213,6 +228,11 @@ pub struct State {
     pub section: Section,
     pub summary: Option<Summary>,
     pub activity: List<Activity>,
+    pub activity_filter: Option<super::activity_filter::ActivityFilter>,
+    pub picker: Option<super::picker::Picker>,
+    /// Absent without the scope that reads teams.
+    pub review_requests: Option<metadata::ReviewRequests>,
+    pub project_items: Option<Page<metadata::ProjectItem>>,
     pub threads: List<Thread>,
     pub replies: BTreeMap<String, List<Comment>>,
     pub file_threads: List<Thread>,
@@ -265,6 +285,10 @@ impl State {
             pending,
             summary: None,
             activity: List::default(),
+            activity_filter: None,
+            picker: None,
+            review_requests: None,
+            project_items: None,
             threads: List::default(),
             replies: BTreeMap::new(),
             file_threads: List::default(),
@@ -346,8 +370,14 @@ impl State {
                 if !self.threads.paging.loaded {
                     self.queue(Resource::Threads, None);
                 }
+                self.load_metadata();
             }
-            Section::Checks => {}
+            Section::Comments => {
+                if !self.threads.paging.loaded {
+                    self.queue(Resource::Threads, None);
+                }
+            }
+            Section::Checks | Section::Merge => {}
             Section::Files => {
                 if !self.files.paging.loaded {
                     self.queue(Resource::Files, None);
@@ -379,10 +409,14 @@ impl State {
             self.refresh_checks();
         }
         match self.section {
-            Section::Conversation => {
-                self.activity.begin_refresh();
+            Section::Conversation | Section::Comments => {
+                if self.section == Section::Conversation {
+                    self.activity.begin_refresh();
+                    self.restart(Resource::Activity);
+                    self.restart(Resource::ReviewRequests);
+                    self.restart(Resource::ProjectItems);
+                }
                 self.threads.begin_refresh();
-                self.restart(Resource::Activity);
                 self.restart(Resource::Threads);
                 let ids: Vec<_> = self
                     .replies
@@ -397,7 +431,7 @@ impl State {
                     self.restart(Resource::Replies(id));
                 }
             }
-            Section::Checks => {}
+            Section::Checks | Section::Merge => {}
             Section::Files => {
                 self.files.begin_refresh();
                 self.refresh_file_threads = true;

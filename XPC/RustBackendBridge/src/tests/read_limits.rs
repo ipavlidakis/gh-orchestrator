@@ -2,6 +2,11 @@
 
 use super::*;
 
+#[path = "merge.rs"]
+mod merge;
+#[path = "metadata.rs"]
+mod metadata;
+
 const ORDINARY: usize = 256 * 1024;
 const LARGE: usize = 4 * 1024 * 1024;
 const PATCH: usize = 8 * 1024 * 1024;

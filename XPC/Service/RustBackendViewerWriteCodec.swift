@@ -6,6 +6,7 @@ import GitHubCoreModels
 enum RustBackendViewerWriteCodec {
     enum Reply: Equatable {
         case acknowledged, fileViewed, comment, lifecycle, merge, text, description, reviewers, resolution, reaction, review
+        case metadata, reviewRequests, projectItem
         case confirmedComment, confirmedReview
 
         var isConfirmation: Bool { self == .confirmedComment || self == .confirmedReview }
@@ -81,10 +82,37 @@ enum RustBackendViewerWriteCodec {
             try text(expectedBody, to: &bytes)
             route = (UInt32(GH_BRIDGE_VIEWER_WRITE_TASK), .description)
         case .requestReviewers(let ids):
-            guard let count = UInt32(exactly: ids.count) else { throw BackendXPCFailure.capacityExceeded }
-            RustBackendDashboardCodec.append(count, to: &bytes)
-            for id in ids { try text(id, to: &bytes) }
+            try texts(ids, to: &bytes)
             route = (UInt32(GH_BRIDGE_VIEWER_WRITE_REVIEWERS), .reviewers)
+        case .updateReviewers(let addUserIDs, let addTeamIDs, let removeIDs):
+            bytes.append(0)
+            for ids in [addUserIDs, addTeamIDs, removeIDs] { try texts(ids, to: &bytes) }
+            route = (UInt32(GH_BRIDGE_VIEWER_WRITE_METADATA), .reviewRequests)
+        case .setAssignees(let ids, let expected):
+            bytes.append(1)
+            for ids in [ids, expected] { try texts(ids, to: &bytes) }
+            route = (UInt32(GH_BRIDGE_VIEWER_WRITE_METADATA), .metadata)
+        case .setLabels(let ids, let expected):
+            bytes.append(2)
+            for ids in [ids, expected] { try texts(ids, to: &bytes) }
+            route = (UInt32(GH_BRIDGE_VIEWER_WRITE_METADATA), .metadata)
+        case .setMilestone(let id, let expected):
+            bytes.append(3)
+            for id in [id, expected] { try optionalText(id, to: &bytes) }
+            route = (UInt32(GH_BRIDGE_VIEWER_WRITE_METADATA), .metadata)
+        case .addProjectItem(let projectID):
+            bytes.append(4)
+            try text(projectID, to: &bytes)
+            route = (UInt32(GH_BRIDGE_VIEWER_WRITE_METADATA), .projectItem)
+        case .removeProjectItem(let projectID, let itemID):
+            bytes.append(5)
+            for id in [projectID, itemID] { try text(id, to: &bytes) }
+            route = (UInt32(GH_BRIDGE_VIEWER_WRITE_METADATA), .projectItem)
+        case .setProjectStatus(let projectID, let itemID, let optionID, let expected):
+            bytes.append(6)
+            for id in [projectID, itemID] { try text(id, to: &bytes) }
+            for id in [optionID, expected] { try optionalText(id, to: &bytes) }
+            route = (UInt32(GH_BRIDGE_VIEWER_WRITE_METADATA), .projectItem)
         case .deleteComment(let id):
             try text(id, to: &bytes)
             RustBackendDashboardCodec.append(UUID(), to: &bytes)
@@ -194,6 +222,12 @@ enum RustBackendViewerWriteCodec {
         case .reviewers:
             let fields = try reviewerFields(&input)
             return .reviewers(try project(PRReviewersUpdate.self, fields: fields, input: input))
+        case .metadata:
+            return .metadata(try RustBackendViewerConversationCodec.gitHubDecoder().decode(PRMetadata.self, from: bytes))
+        case .reviewRequests:
+            return .reviewers(try RustBackendViewerConversationCodec.gitHubDecoder().decode(PRReviewersUpdate.self, from: bytes))
+        case .projectItem:
+            return .projectItem(try RustBackendViewerConversationCodec.gitHubDecoder().decode(PRProjectUpdate.self, from: bytes))
         case .resolution:
             let fields: [String: Any] = [
                 "id": try text(&input), "isResolved": try input.flag(),
@@ -401,6 +435,17 @@ enum RustBackendViewerWriteCodec {
         }
         withUnsafeBytes(of: count.bigEndian) { bytes.append(contentsOf: $0) }
         bytes.append(contentsOf: value.utf8)
+    }
+
+    private static func texts(_ values: [String], to bytes: inout Data) throws {
+        guard let count = UInt32(exactly: values.count) else { throw BackendXPCFailure.capacityExceeded }
+        RustBackendDashboardCodec.append(count, to: &bytes)
+        for value in values { try text(value, to: &bytes) }
+    }
+
+    private static func optionalText(_ value: String?, to bytes: inout Data) throws {
+        bytes.append(value == nil ? 0 : 1)
+        if let value { try text(value, to: &bytes) }
     }
 
     private static func text(_ input: inout RustBackendSettingsCodec.Input) throws -> String {

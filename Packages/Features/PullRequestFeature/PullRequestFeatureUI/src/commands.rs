@@ -1,4 +1,5 @@
 use crate::{Viewer, host::NativeHost};
+use gh_design_system::{TextFieldHandle, TextFieldModel};
 use gh_models::dashboard::BackendFailure;
 use gh_presentation::menu::Menu;
 use gpui::{App, Bounds, Global, Pixels, Window, WindowHandle};
@@ -7,8 +8,18 @@ use std::{cmp::Ordering, rc::Rc};
 
 pub type Drive = Rc<dyn Fn(u64, &mut App)>;
 pub type ChangeLifecycle = Rc<dyn Fn(u64, LifecycleChange, &mut App)>;
+pub type ResolveThread = Rc<dyn Fn(u64, &str, &mut App)>;
 pub type OpenBrowser = Rc<dyn Fn(&str, &App)>;
 pub type ReadActions = Rc<dyn Fn(u64, Request, &mut App)>;
+
+pub type SubmitPicker = Rc<dyn Fn(u64, &mut App)>;
+/// Mounts an AppKit text field. The callback receives each edit.
+pub type MountTextField = fn(
+    &TextFieldModel,
+    Box<dyn Fn(String, &mut App)>,
+    &mut Window,
+    &mut App,
+) -> Option<Box<dyn TextFieldHandle>>;
 
 pub type ShowMenu =
     fn(&Menu, Bounds<Pixels>, &Window, Box<dyn FnOnce(Option<String>, &mut App)>, &App);
@@ -20,10 +31,13 @@ pub struct Commands {
     pub open_review: fn(u64, &mut App),
     pub resume_review: fn(u64, &mut App),
     pub change_lifecycle: ChangeLifecycle,
+    pub resolve_thread: ResolveThread,
     pub read_actions: ReadActions,
     pub appearance: fn() -> (bool, bool),
     pub compare_names: fn(&str, &str) -> Ordering,
     pub show_menu: ShowMenu,
+    pub mount_text_field: MountTextField,
+    pub submit_picker: SubmitPicker,
     pub failure: fn(&BackendFailure) -> String,
     pub native_host: NativeHost,
 }
@@ -54,6 +68,11 @@ pub fn update(id: u64, cx: &mut App, action: impl FnOnce(&mut Viewer)) {
 pub fn change_lifecycle(id: u64, change: LifecycleChange, cx: &mut App) {
     let change_lifecycle = commands(cx).change_lifecycle.clone();
     change_lifecycle(id, change, cx);
+}
+
+pub fn resolve_thread(id: u64, thread: &str, cx: &mut App) {
+    let resolve_thread = commands(cx).resolve_thread.clone();
+    resolve_thread(id, thread, cx);
 }
 
 pub fn open_browser(url: &str, cx: &App) {

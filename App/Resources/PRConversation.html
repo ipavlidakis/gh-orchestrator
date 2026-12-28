@@ -106,6 +106,27 @@ a.comment-time { position: relative; z-index: 1; pointer-events: auto; }
 .pr-subtitle .author { color: var(--text); }
 .branch { color: var(--secondary); text-decoration: none; overflow-wrap: anywhere; }
 .edit-summary { color: var(--secondary); width: 28px; height: 28px; flex: 0 0 28px; }
+.pr-number { color: var(--secondary); font-weight: 400; }
+.pr-subtitle .merge-text { min-width: 0; flex: 1 1 300px; line-height: 26px; }
+.pr-subtitle .author { text-decoration: none; font-weight: 600; }
+.pr-subtitle .author:hover { text-decoration: underline; }
+.state-pill { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; align-self: flex-start; height: 26px; padding: 0 10px; border-radius: 999px; color: #fff; font-size: 13px; font-weight: 500; line-height: 26px; }
+.state-pill.open { background: #1f883d; }
+.state-pill.merged { background: #8250df; }
+.state-pill.closed { background: #cf222e; }
+.state-pill.draft { background: #59636e; }
+.branch-name { display: inline-flex; align-items: center; max-width: 100%; vertical-align: middle; }
+.branch-name .branch { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; border-radius: 6px; background: var(--branch); color: var(--link); font: 12px/20px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.title-form { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.title-form input { flex: 1 1 240px; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); font: 15px -apple-system, sans-serif; }
+.title-form input:focus { outline: 2px solid var(--link); outline-offset: -1px; }
+.title-form input:read-only { color: var(--secondary); }
+.title-form button { height: 32px; padding: 0 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); font: 500 13px -apple-system, sans-serif; }
+.title-form button.save { background: #1f883d; border-color: #1f883d; color: #fff; }
+.title-form .enrichment-note { flex-basis: 100%; margin: 0; }
+.progress { width: 14px; height: 14px; flex: 0 0 14px; border: 2px solid var(--border); border-top-color: var(--secondary); border-radius: 50%; animation: turn .8s linear infinite; }
+@keyframes turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .progress { animation: none; } }
 .description-actions { display: flex; justify-content: flex-end; margin: 8px 0; font-size: 12px; }
 article.timeline { border: 0; border-radius: 0; background: transparent; padding: 8px 0; display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
 .timeline-symbol { position: relative; width: 28px; height: 28px; flex: 0 0 28px; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--card); color: var(--secondary); }
@@ -171,6 +192,8 @@ button:disabled { cursor: default; opacity: .55; }
     const canvas = document.getElementById("conversation");
     const mounted = new Map(), heights = new Map(), expanded = new Set();
     let allRows = [], byID = new Map(), depths = new Map(), rows = [], indices = new Map(), offsets = [12], frame = 0, width = 0, pendingTask = null;
+    // `titleEdit` keeps the title draft while rows change. `unfiltered` keeps the reading position while a filter is on.
+    let titleEdit = null, hiddenRows = new Set(), activityFilter = null, unfiltered = null;
 
     function post(message) { window.webkit.messageHandlers.prViewer.postMessage(message); }
     function same(a, b) {
@@ -198,7 +221,7 @@ button:disabled { cursor: default; opacity: .55; }
     function visibleRows() {
         const visible = new Map();
         rows = allRows.filter(function (row) {
-            const show = !row.parentID || (visible.get(row.parentID) && expanded.has(row.parentID));
+            const show = !hiddenRows.has(row.id) && (!row.parentID || (visible.get(row.parentID) && expanded.has(row.parentID)));
             visible.set(row.id, show);
             return show;
         });
@@ -353,11 +376,18 @@ button:disabled { cursor: default; opacity: .55; }
         const header = element("header");
         if (row.isSummary) {
             const title = element(row.id === "summary" ? "h1" : "h2", "", row.title);
-            header.append(title);
-            if (row.id === "summary" && row.canEditDescription) {
-                const edit = button("", "edit-summary", function () { post({kind: "edit-text"}); });
+            if (row.header?.number) title.append(document.createTextNode(" "), element("span", "pr-number", "#" + row.header.number));
+            const editsTitle = row.id === "summary" && titleEdit;
+            header.append(editsTitle ? titleForm(row) : title);
+            if (row.id === "summary" && !editsTitle && (row.canEditTitle || row.canEditDescription)) {
+                const edit = button("", "edit-summary", function () {
+                    if (!row.canEditTitle) { post({kind: "edit-text"}); return; }
+                    titleEdit = { draft: row.title, previous: row.title, sent: false };
+                    redraw(row.id);
+                    mounted.get(row.id)?.querySelector(".title-form input")?.select();
+                });
                 edit.setAttribute("aria-label", "Edit pull request title"); edit.title = "Edit pull request title";
-                edit.disabled = row.isUpdatingDescription;
+                edit.disabled = row.isUpdatingDescription || row.isWriting;
                 edit.innerHTML = '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m10 2 4 4-8 8H2v-4Z"/><path d="m8 4 4 4"/></svg>';
                 header.append(edit);
             }
@@ -388,9 +418,7 @@ button:disabled { cursor: default; opacity: .55; }
             if (row.childCount) header.append(element("span", "child-count", row.childCount + (row.kind === "review" ? (row.childCount === 1 ? " conversation" : " conversations") : (row.childCount === 1 ? " reply" : " replies"))));
             if (expandable) header.append(element("span", "chevron"));
             if (row.kind === "commit") {
-                const copy = button("", "copy-sha", function () { navigator.clipboard.writeText(row.id); });
-                copy.title = "Copy commit SHA"; copy.setAttribute("aria-label", "Copy commit SHA " + row.id.slice(0, 7));
-                copy.innerHTML = '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1"/></svg>';
+                const copy = copyButton(row.id, "Copy commit SHA", "Copy commit SHA " + row.id.slice(0, 7));
                 header.append(link(row.id.slice(0, 7), row.url, "commit-sha"), copy);
             }
         }
@@ -398,14 +426,17 @@ button:disabled { cursor: default; opacity: .55; }
         container.append(header);
         if (row.header) {
             const metadata = element("div", "pr-subtitle"), info = row.header;
-            metadata.append(link(row.author ? row.author.login : "Deleted user", row.author && row.author.url, "author"));
+            const merged = info.state === "MERGED", states = { OPEN: "Open", DRAFT: "Draft", MERGED: "Merged", CLOSED: "Closed" };
+            if (states[info.state]) metadata.append(statePill(info.state, states[info.state]));
+            const text = element("div", "merge-text"), actor = merged ? info.mergedBy : row.author;
+            const commits = info.commits == null ? "" : info.commits + (info.commits === 1 ? " commit " : " commits ");
+            // A merge whose event is not loaded has no known actor.
+            if (merged && !actor) text.append(commits ? commits + "merged" : "Merged");
+            else text.append(link(actor ? actor.login : "Deleted user", actor && actor.url, "author"), (merged ? " merged " : " wants to merge ") + commits.trim());
             const repositoryURL = row.url.slice(0, row.url.indexOf("/pull/"));
-            for (const [index, branch] of [info.head, info.base].entries()) {
-                if (index) metadata.append(element("span", "", "→"));
-                const branchLink = link(branch, repositoryURL + "/tree/" + branch.split("/").map(encodeURIComponent).join("/"), "branch");
-                branchLink.title = branch;
-                metadata.append(branchLink);
-            }
+            text.append(" into ", branchName(info.base, repositoryURL), " from ", branchName(info.head, repositoryURL));
+            if (merged && info.mergedTime) text.append(" " + info.mergedTime);
+            metadata.append(text);
             container.append(metadata);
         }
         const body = element("div", "markdown-body");
@@ -437,6 +468,72 @@ button:disabled { cursor: default; opacity: .55; }
         if (body.querySelector("math-renderer,.js-render-needs-enrichment")) container.append(element("p", "enrichment-note", "Math and diagrams can be viewed on GitHub."));
         if (container !== node) node.append(container);
         return node;
+    }
+
+    function copyButton(value, title, name) {
+        const copy = button("", "copy-sha", function () { navigator.clipboard.writeText(value); });
+        copy.title = title; copy.setAttribute("aria-label", name);
+        copy.innerHTML = '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1"/></svg>';
+        return copy;
+    }
+    function statePill(state, title) {
+        const pill = element("span", "state-pill " + state.toLowerCase()), paths = {
+            MERGED: '<circle cx="4.5" cy="3.5" r="1.75"/><circle cx="4.5" cy="12.5" r="1.75"/><circle cx="11.5" cy="8.5" r="1.75"/><path d="M4.5 5.25v5.5M5 5c.8 2.3 2.4 3.5 4.75 3.5"/>',
+            CLOSED: '<circle cx="4" cy="3.5" r="1.75"/><circle cx="4" cy="12.5" r="1.75"/><circle cx="12" cy="12.5" r="1.75"/><path d="M4 5.25v5.5M12 7.5v3.25M10.25 2.25l3.5 3.5m0-3.5-3.5 3.5"/>'
+        };
+        pill.innerHTML = '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true">' + (paths[state] || '<circle cx="4" cy="3.5" r="1.75"/><circle cx="4" cy="12.5" r="1.75"/><circle cx="12" cy="12.5" r="1.75"/><path d="M4 5.25v5.5M12 10.75V6a2.5 2.5 0 0 0-2.5-2.5H8m1.75-1.75L8 3.5l1.75 1.75"/>') + '</svg>';
+        pill.append(title);
+        return pill;
+    }
+    function branchName(branch, repositoryURL) {
+        const name = element("span", "branch-name");
+        const target = link(branch, repositoryURL + "/tree/" + branch.split("/").map(encodeURIComponent).join("/"), "branch");
+        target.title = branch;
+        name.append(target, copyButton(branch, "Copy branch name", "Copy branch name " + branch));
+        return name;
+    }
+    function redraw(id) {
+        const node = mounted.get(id);
+        if (!node) return;
+        observer.unobserve(node); node.remove(); mounted.delete(id); render();
+    }
+    function closeTitle() {
+        titleEdit = null; redraw("summary");
+        mounted.get("summary")?.querySelector(".edit-summary")?.focus({ preventScroll: true });
+    }
+    function titleForm(row) {
+        const form = element("div", "title-form"), input = element("input"), sending = titleEdit.sent || row.titlePhase === "sending";
+        const locked = sending || row.isWriting;
+        if (sending) {
+            const progress = element("span", "progress");
+            progress.setAttribute("role", "progressbar"); progress.setAttribute("aria-label", "Saving the title");
+            form.append(progress);
+        }
+        // The page moves the focus between elements with a tab index.
+        input.type = "text"; input.tabIndex = 0; input.value = titleEdit.draft; input.readOnly = locked;
+        input.setAttribute("aria-label", "Pull request title");
+        const save = button("Save", "save", submit), cancel = button("Cancel", "", closeTitle);
+        function valid() { const title = input.value.trim(); return !locked && title !== "" && title !== titleEdit.previous; }
+        function submit() {
+            if (!valid()) return;
+            titleEdit.sent = true;
+            post({ kind: "title", title: input.value, previous: titleEdit.previous });
+            redraw(row.id);
+            mounted.get(row.id)?.querySelector(".title-form input")?.focus({ preventScroll: true });
+        }
+        save.disabled = !valid(); cancel.disabled = locked;
+        input.addEventListener("input", function () { titleEdit.draft = input.value; save.disabled = !valid(); });
+        input.addEventListener("keydown", function (event) {
+            if (event.isComposing || (event.key !== "Enter" && event.key !== "Escape")) return;
+            event.preventDefault(); event.stopPropagation();
+            if (event.key === "Enter") submit(); else if (!locked) closeTitle();
+        });
+        form.append(input, save, cancel);
+        if (row.titlePhase === "uncertain" || titleEdit.changed) {
+            const note = element("p", "enrichment-note", row.titlePhase === "uncertain" ? "GitHub did not confirm this title." : "The title changed on GitHub to “" + row.title + "”.");
+            note.setAttribute("role", "status"); form.append(note);
+        }
+        return form;
     }
 
     // The shipping app sends `tasks` for any row. The Swift app sends description tasks only.
@@ -592,7 +689,12 @@ button:disabled { cursor: default; opacity: .55; }
         if (added.length) remeasure(added);
     }
     window.prConversation = {
-        setRows: function (next) {
+        setRows: function (next, hidden = [], filter = null) {
+            const filterChanged = activityFilter !== filter;
+            if (filterChanged && activityFilter === null) unfiltered = anchor();
+            activityFilter = filter; hiddenRows = new Set(hidden);
+            const titleField = document.activeElement?.closest?.(".title-form") ? document.activeElement : null;
+            const selection = titleField?.tagName === "INPUT" ? [titleField.selectionStart, titleField.selectionEnd] : null;
             const saved = anchor(), previous = new Map(allRows.map(function (row) { return [row.id, row]; })), previousDepths = depths;
             const reactionFocus = document.activeElement?.closest(".reactions")?.closest("article")?.dataset.rowId;
             allRows = next;
@@ -610,6 +712,17 @@ button:disabled { cursor: default; opacity: .55; }
             depths = new Map();
             for (const row of allRows) depths.set(row.id, row.parentID ? (depths.get(row.parentID) || 0) + 1 : 0);
             const changed = new Set(allRows.filter(row => !same(previous.get(row.id), row) || previousDepths.get(row.id) !== depths.get(row.id)).map(row => row.id));
+            const summary = byID.get("summary");
+            if (titleEdit && summary && !summary.titlePhase) {
+                const saved = titleEdit.draft.trim() === summary.title && summary.title !== titleEdit.previous;
+                if (saved || !summary.canEditTitle) titleEdit = null;
+                else {
+                    // Saving again replaces the title that GitHub has now.
+                    if (summary.title !== titleEdit.previous) titleEdit.changed = true;
+                    titleEdit.previous = summary.title; titleEdit.sent = false;
+                }
+                changed.add("summary");
+            }
             // A refused change sends the same row again. Rebuild it so its checkbox shows GitHub's state.
             if (completedTask) changed.add(completedTask.id);
             // Keep measured heights until replacement rows are measured, so restoration cannot clamp the scroll position.
@@ -630,7 +743,17 @@ button:disabled { cursor: default; opacity: .55; }
                     parent = byID.get(parent.parentID);
                 }
             }
-            visibleRows(); restore(saved); render();
+            visibleRows();
+            const activityStart = rows.findIndex(row => !row.isSummary);
+            if (!filterChanged) restore(saved);
+            else if (filter === null) { restore(unfiltered); unfiltered = null; }
+            else if (activityStart !== -1) window.scrollTo(0, Math.max(0, offsets[activityStart] - 12));
+            render();
+            if (titleField) {
+                const node = mounted.get("summary"), input = node?.querySelector(".title-form input");
+                (input || node?.querySelector(".edit-summary"))?.focus({ preventScroll: true });
+                if (input && selection) input.setSelectionRange(...selection);
+            }
             if (reactionFocus) {
                 const toolbar = mounted.get(reactionFocus)?.querySelector(".reactions");
                 (toolbar?.querySelector(".add-reaction:not(:disabled)") || toolbar)?.focus({preventScroll: true});

@@ -3,7 +3,11 @@ mod inline;
 use inline::inline_threads;
 pub(crate) use inline::pending_item;
 
-use super::{state::State, wire::Actor};
+use super::{
+    review::{Field, Phase},
+    state::State,
+    wire::{Activity, Actor, Summary},
+};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -48,7 +52,7 @@ pub fn conversation(state: &State, dark: bool, relative_time: impl Fn(f64) -> St
                 state,
                 "summary",
                 &summary.body,
-                json!({"header":{"head":summary.head_ref_name,"base":summary.base_ref_name}}),
+                header(state, summary, &relative_time),
             ),
         });
     }
@@ -80,6 +84,7 @@ pub fn conversation(state: &State, dark: bool, relative_time: impl Fn(f64) -> St
             "ConvertToDraftEvent" => ("event", "converted to draft"),
             _ => ("event", "Updated this pull request"),
         };
+        let subtitle = ref_change(row).unwrap_or_else(|| subtitle.to_owned());
         let children = state
             .threads
             .rows
@@ -100,7 +105,7 @@ pub fn conversation(state: &State, dark: bool, relative_time: impl Fn(f64) -> St
                 id: &row.id,
                 kind,
                 title: login(row.author.as_ref()),
-                subtitle: subtitle.into(),
+                subtitle,
                 time: relative_time(row.created_at),
                 body: &row.body,
                 body_html: row.body_html.as_deref(),
@@ -180,10 +185,69 @@ pub fn conversation(state: &State, dark: bool, relative_time: impl Fn(f64) -> St
     rows.extend(events.into_iter().map(|(_, _, row)| row));
     json!({
         "rows":rows,
+        "hidden":state.hidden_activity(),
+        "filter":state.activity_filter.map(crate::activity_filter::ActivityFilter::title),
         "baseURL":conversation_url,
         "focus":state.comment_focus,
         "navigation":state.comment_navigation,
         "dark":dark,
+    })
+}
+
+/// The text of a base change or a force push. GitHub drops commits that no branch has.
+fn ref_change(row: &Activity) -> Option<String> {
+    if !row.is_ref_change() {
+        return None;
+    }
+    let is_push = row.kind.ends_with("ForcePushedEvent");
+    let text = match row.kind.as_str() {
+        "BaseRefChangedEvent" => "changed the base branch",
+        "AutomaticBaseChangeSucceededEvent" => "changed the base branch automatically",
+        "HeadRefForcePushedEvent" => "force-pushed the head branch",
+        _ => "force-pushed the base branch",
+    };
+    let name = |name: &String| -> String {
+        if is_push {
+            name.chars().take(7).collect()
+        } else {
+            name.clone()
+        }
+    };
+    let part = |word, value: &Option<String>| {
+        value
+            .as_ref()
+            .map_or_else(String::new, |value| format!(" {word} {}", name(value)))
+    };
+    Some(format!(
+        "{text}{}{}",
+        part("from", &row.before),
+        part("to", &row.after)
+    ))
+}
+
+/// The page header: number, state, commits, branches and the title editor.
+fn header(state: &State, summary: &Summary, relative_time: impl Fn(f64) -> String) -> Value {
+    let merge = state
+        .activity
+        .rows
+        .iter()
+        .rfind(|row| row.kind == "MergedEvent" && summary.state == "MERGED");
+    json!({
+        "header": {
+            "head": summary.head_ref_name,
+            "base": summary.base_ref_name,
+            "number": state.link.address.number,
+            "state": if summary.is_draft && summary.state == "OPEN" { "DRAFT" } else { &summary.state },
+            "commits": summary.timeline_commits.map(|total| total.filtered_count),
+            "mergedBy": merge.and_then(|row| row.author.as_ref()),
+            "mergedTime": merge.map(|row| relative_time(row.created_at)),
+        },
+        "canEditTitle": state.can_edit(Field::Title),
+        "isWriting": state.writes.phase().is_some(),
+        "titlePhase": state.edit_phase(Field::Title, None).map(|phase| match phase {
+            Phase::Uncertain => "uncertain",
+            Phase::Sending | Phase::Checking => "sending",
+        }),
     })
 }
 

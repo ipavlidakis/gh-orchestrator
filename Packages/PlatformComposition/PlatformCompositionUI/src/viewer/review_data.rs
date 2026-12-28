@@ -7,7 +7,7 @@ use std::cell::RefCell;
 
 const VARIABLE: &str = "GHO_FRONTEND_VIEWER_REVIEW_FIXTURE";
 const VIEWER: &str = "fixture-maintainer";
-const SUMMARY: &str = "PR_viewer_fixture";
+pub(super) const SUMMARY: &str = "PR_viewer_fixture";
 
 thread_local! {
     static STATUS: RefCell<Value> = const { RefCell::new(Value::Null) };
@@ -16,6 +16,7 @@ thread_local! {
 
 /// Later reads report the lifecycle state or text that a confirmed write left behind.
 pub(super) fn keep(receipt: &Value) {
+    super::metadata_fixture::keep(receipt);
     if receipt["isDraft"].is_boolean() {
         STATUS.set(receipt.clone());
     } else if receipt["bodyHTML"].is_string() {
@@ -41,7 +42,7 @@ pub(super) fn edited(fields: &Value) -> Value {
 }
 
 /// Renders the paragraphs and task lists that this fixture uses.
-fn html(body: &str) -> String {
+pub(super) fn html(body: &str) -> String {
     let mut out = String::new();
     for block in body.split("\n\n") {
         if block.starts_with("- [") {
@@ -65,20 +66,29 @@ fn html(body: &str) -> String {
 fn text(row: &mut Value) {
     TEXTS.with_borrow(|texts| {
         if let Some(text) = texts.iter().rev().find(|text| text["id"] == row["id"]) {
-            row["body"] = text["body"].clone();
-            row["bodyHTML"] = text["bodyHTML"].clone();
+            for key in ["title", "body", "bodyHTML"] {
+                if !text[key].is_null() {
+                    row[key] = text[key].clone();
+                }
+            }
             row["lastEditedAt"] = text["lastEditedAt"].clone();
         }
     });
 }
 
-/// `GHO_FRONTEND_VIEWER_REVIEW_FIXTURE` names a comma-separated set of
-/// `own`, `draft` and `read-only`. Any value selects the long review data.
+/// Whether the environment names `part`, or anything at all when it is empty.
+pub(super) fn variant(part: &str) -> bool {
+    std::env::var(VARIABLE)
+        .is_ok_and(|variant| part.is_empty() || variant.split(',').any(|name| name == part))
+}
+
+/// `GHO_FRONTEND_VIEWER_REVIEW_FIXTURE` names a comma-separated set of `own`, `draft`, `merged`,
+/// `read-only`, `no-projects` and `no-teams`. Any value selects the long review data.
 pub(super) fn apply(read: &Read, response: &mut Value) {
-    let Ok(variant) = std::env::var(VARIABLE) else {
+    if !variant("") {
         return;
-    };
-    let has = |name| variant.split(',').any(|part| part == name);
+    }
+    let has = variant;
     match read.resource {
         Resource::Summary => {
             let author = if has("own") {
@@ -92,6 +102,9 @@ pub(super) fn apply(read: &Read, response: &mut Value) {
             response["repository"] =
                 json!({"viewerPermission":if has("read-only") { "READ" } else { "WRITE" }});
             response["isDraft"] = has("draft").into();
+            if has("merged") {
+                response["state"] = "MERGED".into();
+            }
             response["viewerCanClose"] = (!has("read-only")).into();
             response["viewerCanReopen"] = (!has("read-only")).into();
             response["participants"] = json!({"totalCount":3, "nodes":[
@@ -149,7 +162,8 @@ pub(super) fn apply(read: &Read, response: &mut Value) {
             bot["author"]["url"] = "https://github.com/apps/workbench-checks".into();
             bot["reactionGroups"] = json!([{"content":"THUMBS_UP","viewerHasReacted":false,"reactors":{"totalCount":2}}]);
             if let Some(nodes) = response["nodes"].as_array_mut() {
-                nodes.insert(1, own);
+                nodes.splice(0..0, super::metadata_fixture::ref_changes());
+                nodes.insert(3, own);
                 nodes.insert(0, bot);
                 nodes.insert(
                     0,
@@ -176,6 +190,10 @@ pub(super) fn apply(read: &Read, response: &mut Value) {
                     "Keep the last snapshot after a failed read",
                     819_125_800.0,
                 ));
+                if has("merged") {
+                    nodes.push(json!({"id":"merged","__typename":"MergedEvent","body":"",
+                        "createdAt":819_126_400.0,"author":actor(VIEWER)}));
+                }
                 nodes.push(
                     json!({"id":"review-approved","__typename":"PullRequestReview","body":"",
                     "createdAt":819_126_000.0,"state":"APPROVED","author":actor("fixture-reviewer"),
@@ -263,7 +281,7 @@ fn commit(oid: &str, message: &str, time: f64) -> Value {
         "url":format!("https://github.com/octo-labs/workbench/commit/{oid}")})
 }
 
-fn actor(login: &str) -> Value {
+pub(super) fn actor(login: &str) -> Value {
     json!({"login":login, "url":format!("https://github.com/{login}"),
         "avatarUrl":format!("https://avatars.githubusercontent.com/{login}?s=56")})
 }

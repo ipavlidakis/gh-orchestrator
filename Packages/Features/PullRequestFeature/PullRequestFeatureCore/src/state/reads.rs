@@ -188,7 +188,10 @@ impl State {
                     Resource::Patch => {
                         self.patch_transfer = None;
                     }
-                    Resource::Summary => {}
+                    Resource::Summary
+                    | Resource::ReviewRequests
+                    | Resource::ProjectItems
+                    | Resource::Choices(..) => {}
                 }
                 self.errors.insert(read.resource, error);
             }
@@ -323,6 +326,9 @@ impl State {
                     }
                     return Ok(more);
                 }
+            }
+            Resource::ReviewRequests | Resource::ProjectItems | Resource::Choices(..) => {
+                self.accept_metadata(read, first, value)?;
             }
             Resource::Checks => {
                 let page: ChecksPage = decode(value)?;
@@ -464,7 +470,7 @@ impl State {
     }
 }
 
-fn decode<T: DeserializeOwned>(value: Value) -> Result<T, &'static str> {
+pub(super) fn decode<T: DeserializeOwned>(value: Value) -> Result<T, &'static str> {
     serde_json::from_value(value).map_err(|_| "The pull request response could not be read.")
 }
 

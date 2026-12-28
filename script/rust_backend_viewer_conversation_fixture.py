@@ -64,7 +64,9 @@ def route(operation, request_name, response):
     return operation, fixture(f"{request_name}.request.json"), response
 
 
-SUMMARY = route("summary", "summary", fixture("summary.response.json"))
+SUMMARY = route("summary", "summary-read", fixture("summary.response.json"))
+# Writes check the pull request with a smaller query than the read.
+PREFLIGHT = fixture("summary.request.json")
 ACTIVITY = route("activity-first", "activity-first", ACTIVITY_FIRST)
 LIFECYCLE = route("lifecycle-open", "lifecycle", LIFECYCLE_OPEN)
 STANDARD = (
@@ -80,7 +82,9 @@ STANDARD = (
     route("reviewers-next", "reviewers-next", REVIEWERS_NEXT),
     LIFECYCLE,
 )
-BY_REQUEST = {request: (operation, body) for operation, request, body in STANDARD}
+# The Rust app also reads these for the Conversation sidebar.
+SIDEBAR = tuple(route(name, name, fixture(f"{name}.response.json")) for name in ("review-requests", "project-items"))
+BY_REQUEST = {request: (operation, body) for operation, request, body in STANDARD + SIDEBAR}
 AFTER_STANDARD = (
     ("lifecycle-closed", LIFECYCLE[1], LIFECYCLE_CLOSED),
     ("lifecycle-superseded", LIFECYCLE[1], LIFECYCLE_CLOSED),
