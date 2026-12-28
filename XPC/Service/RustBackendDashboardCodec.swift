@@ -90,6 +90,13 @@ enum RustBackendDashboardCodec {
                 let review = try input.choice([BackendXPCDashboardRow.Review.none, .required, .approved, .changesRequested])
                 let mergeability = try input.choice([BackendXPCDashboardRow.Mergeability.unknown, .mergeable, .conflicting])
                 let checks = try input.choice([BackendXPCDashboardRow.Checks.missing, .withheld, .pending, .successful, .failed])
+                let tally = try input.flag() ? BackendXPCDashboardRow.CheckTally(
+                    passed: input.count(), total: input.count()
+                ) : nil
+                let comments = try input.count()
+                let labels = try (0..<input.integer(UInt8.self)).map { _ in
+                    BackendXPCDashboardRow.Label(name: try input.string(), color: try input.integer(UInt32.self))
+                }
                 let reference = try input.flag() ? BackendXPCReference(
                     incarnation: incarnation, generation: generation, scope: .dashboard(category),
                     id: input.uuid(), address: address, head: input.string(), base: nil
@@ -97,7 +104,7 @@ enum RustBackendDashboardCodec {
                 return BackendXPCDashboardRow(
                     address: address, title: title, author: author, url: url, isDraft: draft,
                     createdAt: created, updatedAt: updated, review: review, mergeability: mergeability,
-                    checks: checks, reference: reference
+                    checks: checks, tally: tally, comments: comments, labels: labels, reference: reference
                 )
             }
             let copiedWarnings = try (0..<warnings).map { _ in
@@ -163,6 +170,12 @@ enum RustBackendDashboardCodec {
             let index = Int(try integer(UInt8.self))
             guard values.indices.contains(index) else { throw BackendXPCFailure.invalidMessage }
             return values[index]
+        }
+
+        mutating func count() throws -> Int {
+            let value = Int(try integer(Int64.self))
+            guard value >= 0 else { throw BackendXPCFailure.invalidMessage }
+            return value
         }
 
         mutating func flag() throws -> Bool { try choice([false, true]) }

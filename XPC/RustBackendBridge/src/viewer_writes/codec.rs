@@ -101,6 +101,10 @@ pub(super) fn decode(
                 1 => LifecycleAction::ConvertToDraft,
                 2 => LifecycleAction::Close,
                 3 => LifecycleAction::Reopen,
+                4 => LifecycleAction::Archive,
+                5 => LifecycleAction::Unarchive,
+                6 => LifecycleAction::Lock,
+                7 => LifecycleAction::Unlock,
                 _ => return None,
             };
             let expected = ViewerLifecycleStatus {
@@ -108,6 +112,7 @@ pub(super) fn decode(
                 state: lifecycle_state(input.byte()?)?,
                 is_draft: flag(&mut input)?,
                 is_archived: None,
+                locked: None,
                 viewer_did_author: None,
                 viewer_can_close: None,
                 viewer_can_reopen: None,
@@ -360,6 +365,7 @@ pub(super) fn lifecycle(status: &ViewerLifecycleStatus) -> Option<Vec<u8>> {
     });
     output.0.push(u8::from(status.is_draft));
     output.optional_flag(status.is_archived);
+    output.optional_flag(status.locked);
     output.optional_flag(status.viewer_did_author);
     output.optional_flag(status.viewer_can_close);
     output.optional_flag(status.viewer_can_reopen);

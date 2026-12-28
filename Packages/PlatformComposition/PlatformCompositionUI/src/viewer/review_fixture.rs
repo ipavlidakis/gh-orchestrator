@@ -38,9 +38,14 @@ pub(super) fn command(composition: &crate::Composition, line: &str, cx: &mut App
     match action {
         "open" => review_flow::open_review(id, cx),
         "resume" => review_flow::resume(id, cx),
-        "lifecycle" => review_flow::change_lifecycle(composition, id, cx),
         _ => {
-            if let Ok(value) = serde_json::from_str::<Value>(action) {
+            if let Some(change) = action.strip_prefix("lifecycle ").and_then(|name| {
+                LifecycleChange::ALL
+                    .into_iter()
+                    .find(|change| json!(change) == name)
+            }) {
+                review_flow::change_lifecycle(composition, id, change, cx);
+            } else if let Ok(value) = serde_json::from_str::<Value>(action) {
                 if value["document"].as_bool() == Some(true) {
                     review_flow::document_action(
                         composition,
@@ -91,8 +96,24 @@ pub(super) fn send(
             "setResolved" => json!({"id":fields["threadID"],"isResolved":fields["resolved"],
                 "viewerCanResolve":true,"viewerCanUnresolve":true}),
             "deleteComment" => Value::Null,
-            "updateLifecycle" => json!({"id":fields["expected"]["id"],"state":"OPEN",
-                "isDraft":fields["action"] == "convertToDraft"}),
+            "updateLifecycle" => {
+                let mut status = fields["expected"].clone();
+                match fields["action"].as_str().unwrap_or_default() {
+                    "readyForReview" => status["isDraft"] = false.into(),
+                    "convertToDraft" => status["isDraft"] = true.into(),
+                    "close" => status["state"] = "CLOSED".into(),
+                    "reopen" => status["state"] = "OPEN".into(),
+                    "archive" => {
+                        status["state"] = "CLOSED".into();
+                        status["isArchived"] = true.into();
+                    }
+                    "unarchive" => status["isArchived"] = false.into(),
+                    "lock" => status["locked"] = true.into(),
+                    _ => status["locked"] = false.into(),
+                }
+                status
+            }
+            "setDescriptionTask" | "updateComment" => super::review_data::edited(&fields),
             _ => json!({"id":format!("fixture-{}",attempt.id),"body":fields["body"],"createdAt":819_999_000.0,
                 "url":"https://github.com/octo-labs/workbench/pull/42#discussion_r101"}),
         };
@@ -104,9 +125,7 @@ pub(super) fn send(
                 Err(WriteFailure::Uncertain)
             }
             _ => {
-                if let Some(draft) = receipt["isDraft"].as_bool() {
-                    super::review_data::set_draft(draft);
-                }
+                super::review_data::keep(&receipt);
                 Ok(receipt)
             }
         }

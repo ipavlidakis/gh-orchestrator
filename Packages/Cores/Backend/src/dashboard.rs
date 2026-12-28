@@ -1,7 +1,6 @@
-use gh_models::checks::{CheckStatus, CheckWorkflow, short_context};
 use gh_models::dashboard::{
-    BackendFailure, CheckDetails, CheckEntry, CheckVerdict, DashboardReference, DashboardRow,
-    DashboardSnapshot, DashboardWarning, Mergeability, PullRequestAddress, QuotaBucket,
+    BackendFailure, CheckTally, CheckVerdict, DashboardReference, DashboardRow, DashboardSnapshot,
+    DashboardWarning, Mergeability, PullRequestAddress, PullRequestLabel, QuotaBucket,
     ReviewVerdict,
 };
 use gh_settings::Repository;
@@ -43,6 +42,23 @@ pub struct Row {
     review: Review,
     mergeability: Merge,
     checks: Verdict,
+    tally: Option<Tally>,
+    #[serde(default)]
+    comments: u32,
+    #[serde(default)]
+    labels: Vec<Label>,
+}
+
+#[derive(Deserialize)]
+struct Tally {
+    passed: u32,
+    total: u32,
+}
+
+#[derive(Deserialize)]
+struct Label {
+    name: String,
+    color: u32,
 }
 
 impl Row {
@@ -62,6 +78,19 @@ impl Row {
             review: self.review.into(),
             mergeability: self.mergeability.into(),
             verdict: self.checks.into(),
+            tally: self.tally.map(|tally| CheckTally {
+                passed: tally.passed,
+                total: tally.total,
+            }),
+            comments: self.comments,
+            labels: self
+                .labels
+                .into_iter()
+                .map(|label| PullRequestLabel {
+                    name: label.name,
+                    color: label.color,
+                })
+                .collect(),
             reference,
         })
     }
@@ -292,103 +321,6 @@ pub fn tag(value: &Value) -> &str {
         .map_or("", String::as_str)
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Details {
-    workflow_runs: Vec<Run>,
-    external_checks: Vec<External>,
-    #[serde(default)]
-    is_complete: bool,
-}
-
-#[derive(Deserialize)]
-struct Run {
-    #[serde(flatten)]
-    entry: Entry,
-    jobs: Vec<Job>,
-}
-
-#[derive(Deserialize)]
-struct Job {
-    #[serde(flatten)]
-    entry: Entry,
-    #[serde(default)]
-    steps: Vec<Entry>,
-}
-
-#[derive(Deserialize)]
-struct External {
-    #[serde(flatten)]
-    entry: Entry,
-    summary: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Entry {
-    name: String,
-    status: String,
-    conclusion: Option<String>,
-    #[serde(rename = "detailsURL")]
-    details_url: Option<String>,
-    started_at: Option<f64>,
-    completed_at: Option<f64>,
-}
-
-impl Entry {
-    fn status(&self) -> CheckStatus {
-        CheckStatus::from_github(&self.status, self.conclusion.as_deref())
-    }
-
-    fn portable(self, context: Option<&str>, fallback_url: Option<&str>) -> CheckEntry {
-        CheckEntry {
-            status: self.status(),
-            name: self.name,
-            started_at_ms: self.started_at.map(milliseconds),
-            finished_at_ms: self.completed_at.map(milliseconds),
-            context: context.and_then(short_context),
-            url: self.details_url.or_else(|| fallback_url.map(str::to_owned)),
-        }
-    }
-}
-
-impl Details {
-    pub fn portable(self) -> CheckDetails {
-        let workflows = self
-            .workflow_runs
-            .into_iter()
-            .map(|run| {
-                let run_entry = run.entry.portable(None, None);
-                let jobs = run
-                    .jobs
-                    .into_iter()
-                    .map(|job| {
-                        let failed_step = job.steps.iter().find(|step| step.status().is_failure());
-                        let context =
-                            failed_step.map(|step| format!("Failed step · {}", step.name));
-                        job.entry
-                            .portable(context.as_deref(), run_entry.url.as_deref())
-                    })
-                    .collect();
-                CheckWorkflow {
-                    run: run_entry,
-                    jobs,
-                }
-            })
-            .collect();
-        let entries = self
-            .external_checks
-            .into_iter()
-            .map(|check| check.entry.portable(check.summary.as_deref(), None))
-            .collect();
-        CheckDetails {
-            workflows,
-            entries,
-            is_complete: self.is_complete,
-        }
-    }
-}
-
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Diagnostic {
@@ -418,7 +350,8 @@ mod tests {
         let native_row = json!({
             "address": address, "title": "Synthetic pull request", "isDraft": false,
             "createdAt": 3.25, "url": "https://github.com/example/repo/pull/42",
-            "checks": "successful", "review": "approved", "mergeability": "mergeable"
+            "checks": "successful", "tally": {"passed": 16, "total": 18}, "comments": 4,
+            "labels": [{"name": "bug", "color": 14109258}], "review": "approved", "mergeability": "mergeable"
         });
         let handles = serde_json::from_value::<Vec<Reference>>(json!([
             {"address": address, "handle": "00010203-0405-0607-0809-0A0B0C0D0E0F"}
@@ -438,34 +371,9 @@ mod tests {
         );
         assert_eq!(rows[0].created_at_ms, Some(978_307_203_250));
         assert_eq!(rows[0].verdict, CheckVerdict::Passed);
+        let tally = rows[0].tally.unwrap();
+        assert_eq!((tally.passed, tally.total, rows[0].comments), (16, 18, 4));
+        assert_eq!(rows[0].labels[0].name, "bug");
         assert_eq!(warnings[0].address.as_ref(), Some(&rows[0].address));
-    }
-
-    #[test]
-    fn failed_job_keeps_the_attempt_and_fragment_from_the_native_reply() {
-        let target = "https://github.com/example/repo/actions/runs/918/attempts/2#step:4:21";
-        let details = serde_json::from_value::<Details>(json!({
-            "workflowRuns": [{
-                "name": "Build and test", "status": "completed", "conclusion": "failure",
-                "detailsURL": "https://github.com/example/repo/actions/runs/918",
-                "jobs": [{
-                    "name": "macOS", "status": "completed", "conclusion": "failure",
-                    "startedAt": 1.0, "completedAt": 26.0, "detailsURL": target,
-                    "steps": [{"name": "Run tests", "status": "completed", "conclusion": "failure"}]
-                }]
-            }],
-            "externalChecks": []
-        }))
-        .unwrap()
-        .portable();
-        assert!(!details.is_complete);
-        let entry = &details.workflows[0].jobs[0];
-        assert_eq!(entry.url.as_deref(), Some(target));
-        assert_eq!(entry.status, CheckStatus::Failed);
-        assert_eq!(entry.context.as_deref(), Some("Failed step · Run tests"));
-        assert_eq!(
-            entry.finished_at_ms.unwrap() - entry.started_at_ms.unwrap(),
-            25_000
-        );
     }
 }

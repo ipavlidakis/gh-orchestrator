@@ -6,7 +6,7 @@ mod settings;
 mod viewer;
 
 pub use dashboard::{
-    cancel, checks, reconfigure_notifications, record_notification_settings, refresh, stop, watch,
+    cancel, reconfigure_notifications, record_notification_settings, refresh, stop, watch,
 };
 pub use github_cli::reconnect;
 pub use session::start;

@@ -12,13 +12,17 @@ use crate::viewer::{
     ViewerLifecycleStatus, ViewerReadError, decode_lifecycle,
 };
 
-/// A change to the stage or open state of a pull request.
+/// A change to the stage, open, archived or locked state of a pull request.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LifecycleAction {
     ReadyForReview,
     ConvertToDraft,
     Close,
     Reopen,
+    Archive,
+    Unarchive,
+    Lock,
+    Unlock,
 }
 
 impl LifecycleAction {
@@ -29,23 +33,32 @@ impl LifecycleAction {
             Self::ConvertToDraft => status.state == Open && status.is_draft,
             Self::Close => status.state == Closed,
             Self::Reopen => status.state == Open,
+            Self::Archive => status.is_archived == Some(true),
+            Self::Unarchive => status.is_archived == Some(false),
+            Self::Lock => status.locked == Some(true),
+            Self::Unlock => status.locked == Some(false),
         }
     }
 
     fn permitted(self, status: &ViewerLifecycleStatus) -> bool {
-        use ViewerLifecycleState::{Closed, Open};
+        use ViewerLifecycleState::{Closed, Merged, Open};
+        let repository = status.repository.as_ref();
+        let can_write = repository.is_some_and(|repository| repository.can_write());
+        // GitHub lets the triage role archive, and only writers lock a conversation.
+        let can_triage = repository.is_some_and(|repository| repository.can_triage());
+        if self == Self::Unarchive {
+            return status.is_archived == Some(true) && can_triage;
+        }
         status.is_archived == Some(false)
             && match self {
                 Self::ReadyForReview | Self::ConvertToDraft => {
-                    status.state == Open
-                        && (status.viewer_did_author == Some(true)
-                            || status
-                                .repository
-                                .as_ref()
-                                .is_some_and(|repository| repository.can_write()))
+                    status.state == Open && (status.viewer_did_author == Some(true) || can_write)
                 }
                 Self::Close => status.state == Open && status.viewer_can_close == Some(true),
                 Self::Reopen => status.state == Closed && status.viewer_can_reopen == Some(true),
+                Self::Archive => status.state != Merged && can_triage,
+                Self::Lock | Self::Unlock => status.locked.is_some() && can_write,
+                Self::Unarchive => false,
             }
     }
 
@@ -61,6 +74,27 @@ impl LifecycleAction {
             ),
             Self::Close => ("closePullRequest", "ClosePullRequestInput"),
             Self::Reopen => ("reopenPullRequest", "ReopenPullRequestInput"),
+            Self::Archive => ("archivePullRequest", "ArchivePullRequestInput"),
+            Self::Unarchive => ("unarchivePullRequest", "UnarchivePullRequestInput"),
+            Self::Lock => ("lockLockable", "LockLockableInput"),
+            Self::Unlock => ("unlockLockable", "UnlockLockableInput"),
+        }
+    }
+
+    /// The input's node ID field and the payload selection around the status fields.
+    fn shape(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            Self::Lock => (
+                "lockableId",
+                "pullRequest: lockedRecord { ... on PullRequest",
+                " }",
+            ),
+            Self::Unlock => (
+                "lockableId",
+                "pullRequest: unlockedRecord { ... on PullRequest",
+                " }",
+            ),
+            _ => ("pullRequestId", "pullRequest", ""),
         }
     }
 }
@@ -349,12 +383,13 @@ impl LifecycleReadback {
 
 fn mutation_request(endpoints: &ViewerEndpoints, change: &Change) -> ViewerWritePost {
     let (operation, input) = change.action.mutation();
+    let (node, payload, close) = change.action.shape();
     let query = format!(
         "mutation PRLifecycle($input: {input}!) {{\n  \
-         action: {operation}(input: $input) {{ pullRequest {{ {LIFECYCLE_FIELDS} }} }}\n}}"
+         action: {operation}(input: $input) {{ {payload} {{ {LIFECYCLE_FIELDS} }}{close} }}\n}}"
     );
     let mut body = graphql_body(&query);
-    body.push_str("\"input\":{\"pullRequestId\":");
+    body.push_str(&format!("\"input\":{{\"{node}\":"));
     append_json_string(&mut body, &change.node_id);
     body.push_str("}}}");
     ViewerWritePost {

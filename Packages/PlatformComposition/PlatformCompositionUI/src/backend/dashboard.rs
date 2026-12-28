@@ -5,7 +5,7 @@ use crate::{dispatch, notifications};
 use gh_backend::{Message, Scope, ScopeId, category_tag, dashboard as wire};
 use gpui::App;
 use platform_composition_core::{
-    dashboard::{BackendFailure, DashboardReference, DashboardScope, DashboardSnapshot, RequestId},
+    dashboard::{BackendFailure, DashboardScope, DashboardSnapshot, RequestId},
     frontend::{BackendStatus, Event},
     settings::Settings,
 };
@@ -358,37 +358,6 @@ pub fn refresh(
                 },
                 cx,
             );
-        },
-        cx,
-    );
-}
-
-pub fn checks(
-    composition: &crate::Composition,
-    id: RequestId,
-    scope: DashboardScope,
-    reference: DashboardReference,
-    limit: u8,
-    cx: &mut App,
-) {
-    let request = json!({ "dashboardChecks": { "reference": Uuid::from_bytes(reference.0), "limit": limit } });
-    read(
-        composition,
-        id,
-        scope,
-        request,
-        move |composition, reply, cx| {
-            let result = reply.and_then(|reply| {
-                serde_json::from_value::<wire::Details>(
-                    reply
-                        .pointer("/read/_0/dashboard/_0/checks/_0")
-                        .cloned()
-                        .unwrap_or(Value::Null),
-                )
-                .map(wire::Details::portable)
-                .map_err(|_| malformed())
-            });
-            dispatch(composition, Event::ChecksFinished { id, result }, cx);
         },
         cx,
     );

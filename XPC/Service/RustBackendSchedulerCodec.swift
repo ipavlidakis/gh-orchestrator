@@ -12,7 +12,7 @@ enum RustBackendSchedulerCodec {
         let config = change.configuration
         let repositories = config.category == .observed ? config.repositories : []
         let subscriptions = config.notificationSubscriptions
-        guard repositories.count <= 16, subscriptions.count <= 16, change.retiredNotificationScopes.count <= 96 else {
+        guard repositories.count <= 100, subscriptions.count <= 16, change.retiredNotificationScopes.count <= 96 else {
             throw BackendXPCFailure.capacityExceeded
         }
         guard let pageSize = UInt8(exactly: config.pageSize), (1...100).contains(pageSize) else {
@@ -25,7 +25,7 @@ enum RustBackendSchedulerCodec {
         RustBackendDashboardCodec.append(Int64(config.pollInterval), to: &bytes)
         bytes.append(UInt8(repositories.count))
         for repository in repositories {
-            try RustBackendDashboardCodec.append(repository.fullName, to: &bytes)
+            try RustBackendDashboardCodec.append(repository.fullName, to: &bytes, limit: GH_BRIDGE_MAX_SCHEDULER_INPUT)
         }
         bytes.append(UInt8(subscriptions.count))
         for subscription in subscriptions {

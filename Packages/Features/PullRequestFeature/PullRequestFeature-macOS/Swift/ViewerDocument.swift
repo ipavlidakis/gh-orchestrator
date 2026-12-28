@@ -35,7 +35,8 @@ final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMessageHandl
     private var admittedDocumentNavigation = false
     private var active = true
     private var ready = false
-    private var appliedTheme: Bool?
+    private var appliedTheme: [Int]?
+    private var requestedAvatars: Set<String> = []
     private var navigationRevision: UInt64?
     private var payload: [String: Any]?
     var fileHeaders: [String: FileHeader] = [:]
@@ -129,9 +130,12 @@ final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMessageHandl
         self.payload = nil
         if section == 0 {
             let dark = payload["dark"] as? Bool ?? false
-            if appliedTheme != dark {
-                appliedTheme = dark
-                call("window.prConversation.setTheme(colors, dark)", args: ["dark": dark, "colors": Self.colors(dark: dark)])
+            let background = payload["background"] as? Int ?? 0
+            let theme = [dark ? 1 : 0, background]
+            if appliedTheme != theme {
+                appliedTheme = theme
+                contentColor = ViewerColors.rgb(background)
+                call("window.prConversation.setTheme(colors, dark)", args: ["dark": dark, "colors": Self.colors(dark: dark, card: contentColor)])
             }
             conversationComments.removeAll()
             for row in payload["rows"] as? [[String: Any]] ?? [] {
@@ -148,8 +152,23 @@ final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMessageHandl
                 arguments["focus"] = NSNull()
             }
             call("window.prConversation.setRows(rows); if (focus !== null) window.prConversation.focus(focus)", args: arguments)
+            loadAvatars(payload["rows"] as? [[String: Any]] ?? [])
         } else {
             flushFiles(payload)
+        }
+    }
+
+    /// The document cannot reach the network, so the host loads its avatars.
+    private func loadAvatars(_ rows: [[String: Any]]) {
+        for row in rows {
+            guard let address = (row["author"] as? [String: Any])?["avatarUrl"] as? String,
+                  requestedAvatars.insert(address).inserted else { continue }
+            Task { [weak self] in
+                guard let png = await ViewerAvatars.shared.png(at: address), let self, active, ready else { return }
+                call("window.prConversation.setAvatar(address, image)", args: [
+                    "address": address, "image": "data:image/png;base64," + png.base64EncodedString()
+                ])
+            }
         }
     }
 
@@ -318,6 +337,11 @@ final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMessageHandl
             if let raw = value["url"] as? String, let url = Self.safeURL(raw) { emit(["kind": kind, "url": url]) }
         case (0, "replies"), (0, "diff-thread"), (0, "reply"), (0, "resolve"):
             if let id = value["id"] as? String { emit(["kind": kind, "id": id]) }
+        case (0, "task"):
+            if let id = value["id"] as? String, let offset = value["offset"] as? String,
+               let checked = value["checked"] as? String, let body = value["body"] as? String {
+                emit(["kind": kind, "id": id, "offset": offset, "checked": checked, "body": body])
+            }
         case (0, "comment-menu"):
             if let id = value["id"] as? String, let x = (value["x"] as? String).flatMap(Double.init),
                let y = (value["y"] as? String).flatMap(Double.init), x.isFinite, y.isFinite {
@@ -379,11 +403,11 @@ final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMessageHandl
         return raw
     }
 
-    private static func colors(dark: Bool) -> [String: String] {
+    private static func colors(dark: Bool, card: NSColor) -> [String: String] {
         var result: [String: String] = [:]
         NSAppearance(named: dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
             let palette: [String: NSColor] = [
-                "background": .clear, "card": .clear, "rail": .labelColor.withAlphaComponent(0.05),
+                "background": .clear, "card": card, "rail": .labelColor.withAlphaComponent(0.05),
                 "branch": .systemBlue.withAlphaComponent(0.12), "status-neutral": .secondaryLabelColor,
                 "status-success": .systemGreen, "status-danger": .systemRed,
                 "text": .labelColor, "secondary": .secondaryLabelColor, "border": .separatorColor,

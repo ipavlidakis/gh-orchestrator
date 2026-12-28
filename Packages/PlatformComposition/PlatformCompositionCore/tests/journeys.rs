@@ -3,7 +3,6 @@ mod dashboard;
 #[path = "journeys/settings.rs"]
 mod settings;
 
-use platform_composition_core::checks::CheckStatus;
 use platform_composition_core::{dashboard::*, frontend::*, settings::*};
 
 const AUTHORITY: Authority = Authority([41; 16]);
@@ -23,6 +22,9 @@ fn row(repo: &str, number: u64, reference: u8) -> DashboardRow {
         review: ReviewVerdict::Required,
         mergeability: Mergeability::Unknown,
         verdict: CheckVerdict::Failed,
+        tally: None,
+        comments: 0,
+        labels: Vec::new(),
         reference: Some(DashboardReference([reference; 16])),
     }
 }
@@ -52,23 +54,6 @@ fn save(effects: &[Effect]) -> (RequestId, &[u8]) {
             _ => None,
         })
         .expect("save settings")
-}
-
-fn checks(effects: &[Effect], target: u8, limit: u8) -> RequestId {
-    let [
-        Effect::ReadChecks {
-            id,
-            reference,
-            check_limit,
-            ..
-        },
-    ] = effects
-    else {
-        panic!("expected one lazy read, got {effects:?}");
-    };
-    assert_eq!(*check_limit, limit);
-    assert_eq!(*reference, DashboardReference([target; 16]));
-    *id
 }
 
 fn dashboard() -> (Frontend, DashboardScope) {

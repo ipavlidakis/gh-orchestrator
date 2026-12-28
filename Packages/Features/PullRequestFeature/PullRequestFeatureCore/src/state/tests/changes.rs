@@ -134,45 +134,71 @@ fn deleting_a_root_comment_loads_the_replies_that_remain() {
 }
 
 #[test]
-fn lifecycle_offers_only_the_fitting_permitted_change() {
+fn lifecycle_offers_only_the_fitting_permitted_changes() {
+    use LifecycleChange::*;
     let mut state = loaded("");
-    assert_eq!(state.lifecycle_change(), None);
-    let summary = state.summary.as_mut().unwrap();
-    summary.viewer_did_author = Some(true);
+    assert_eq!(state.lifecycle_changes(), []);
+    assert!(state.change_lifecycle(ConvertToDraft).is_none());
+    let base = state.summary.clone().unwrap();
+    let mut offered = |change: fn(&mut Summary)| {
+        let mut summary = base.clone();
+        summary.viewer_can_close = Some(true);
+        summary.viewer_can_reopen = Some(true);
+        summary.repository = Some(ReviewRepository {
+            viewer_permission: Some("WRITE".into()),
+        });
+        change(&mut summary);
+        state.summary = Some(summary);
+        state.lifecycle_changes()
+    };
+    assert_eq!(offered(|_| ()), [ConvertToDraft, Close, Archive, Lock]);
     assert_eq!(
-        state.lifecycle_change(),
-        Some(LifecycleChange::ConvertToDraft)
+        offered(|summary| {
+            summary.is_draft = true;
+            summary.locked = Some(true);
+        }),
+        [ReadyForReview, Close, Archive, Unlock]
     );
-    let cases: [fn(&mut Summary); 4] = [
-        |summary| summary.viewer_can_update = Some(false),
-        |summary| summary.is_archived = Some(true),
-        |summary| summary.state = "MERGED".into(),
-        |summary| summary.viewer_did_author = Some(false),
-    ];
-    for change in cases {
-        let original = state.summary.clone();
-        change(state.summary.as_mut().unwrap());
-        assert_eq!(state.lifecycle_change(), None);
-        assert!(state.change_lifecycle().is_none());
-        state.summary = original;
-    }
-    state.summary.as_mut().unwrap().is_draft = true;
     assert_eq!(
-        state.lifecycle_change(),
-        Some(LifecycleChange::ReadyForReview)
+        offered(|summary| summary.viewer_can_update = Some(false)),
+        [Close, Archive, Lock]
+    );
+    assert_eq!(
+        offered(|summary| summary.state = "CLOSED".into()),
+        [Reopen, Archive, Lock]
+    );
+    assert_eq!(offered(|summary| summary.state = "MERGED".into()), [Lock]);
+    assert_eq!(
+        offered(|summary| summary.is_archived = Some(true)),
+        [Unarchive]
+    );
+    assert_eq!(
+        offered(|summary| {
+            summary.viewer_did_author = Some(true);
+            summary.repository = None;
+        }),
+        [ConvertToDraft, Close]
+    );
+    assert_eq!(
+        offered(|summary| {
+            summary.viewer_can_close = Some(false);
+            summary.repository.as_mut().unwrap().viewer_permission = Some("TRIAGE".into());
+        }),
+        [Archive]
     );
 }
 
 #[test]
 fn lifecycle_changes_after_confirmation_and_never_replays_a_lost_response() {
+    use LifecycleChange::{ConvertToDraft, ReadyForReview};
     let mut state = loaded("/files");
     let summary = state.summary.as_mut().unwrap();
     summary.viewer_did_author = Some(true);
     summary.is_draft = true;
     let id = summary.id.clone();
-    let status = |draft: bool| json!({"id":id,"state":"OPEN","isDraft":draft});
+    let status = |draft: bool| json!({"id":id,"state":"OPEN","isDraft":draft,"isArchived":false,"locked":false});
 
-    let attempt = state.change_lifecycle().unwrap();
+    let attempt = state.change_lifecycle(ReadyForReview).unwrap();
     assert_eq!(
         attempt.operation(),
         (
@@ -181,7 +207,7 @@ fn lifecycle_changes_after_confirmation_and_never_replays_a_lost_response() {
             "lifecycle"
         )
     );
-    assert!(state.change_lifecycle().is_none());
+    assert!(state.change_lifecycle(ReadyForReview).is_none());
     assert!(attempt.outcome(status(true)).is_none());
     assert!(
         attempt
@@ -190,7 +216,7 @@ fn lifecycle_changes_after_confirmation_and_never_replays_a_lost_response() {
     );
 
     state.writes.uncertain(attempt.id);
-    assert!(state.change_lifecycle().is_none());
+    assert!(state.change_lifecycle(ReadyForReview).is_none());
     assert_eq!(state.writes.check().unwrap().id, attempt.id);
     assert_eq!(state.writes.phase(), Some(Phase::Checking));
     assert!(attempt.left_unchanged(&status(true)));
@@ -198,17 +224,129 @@ fn lifecycle_changes_after_confirmation_and_never_replays_a_lost_response() {
     state.writes.unchanged(attempt.id);
     assert!(state.summary.as_ref().unwrap().is_draft && state.writes.failed);
 
-    let attempt = state.change_lifecycle().unwrap();
+    let attempt = state.change_lifecycle(ReadyForReview).unwrap();
     finish(&mut state, &attempt, status(false));
     assert!(!state.summary.as_ref().unwrap().is_draft);
     assert!(!state.writes.failed);
-    assert_eq!(
-        state.lifecycle_change(),
-        Some(LifecycleChange::ConvertToDraft)
-    );
+    assert_eq!(state.lifecycle_changes(), [ConvertToDraft]);
     find(&mut state, &Resource::Summary);
     state.select_section(Section::Conversation);
     find(&mut state, &Resource::Activity);
+}
+
+#[test]
+fn locking_and_archiving_confirm_their_own_flags() {
+    use LifecycleChange::{Archive, Lock, Unarchive, Unlock};
+    let mut state = loaded("");
+    state.summary.as_mut().unwrap().repository = Some(ReviewRepository {
+        viewer_permission: Some("ADMIN".into()),
+    });
+    let status = |state: &str, archived: bool, locked: bool| json!({"id":"PR_viewer_fixture","state":state,"isDraft":false,"isArchived":archived,"locked":locked});
+    let attempt = state.change_lifecycle(Lock).unwrap();
+    assert!(attempt.outcome(status("OPEN", false, false)).is_none());
+    finish(&mut state, &attempt, status("OPEN", false, true));
+    assert_eq!(state.lifecycle_changes().last(), Some(&Unlock));
+    let attempt = state.change_lifecycle(Archive).unwrap();
+    assert!(attempt.left_unchanged(&status("OPEN", false, true)));
+    finish(&mut state, &attempt, status("CLOSED", true, true));
+    assert_eq!(state.lifecycle_changes(), [Unarchive]);
+}
+
+#[test]
+fn a_task_change_needs_edit_permission_and_the_shown_text() {
+    let mut state = loaded("");
+    let body = "Intro\n\n- [ ] one\n- [x] two";
+    let row = |state: &State, id: &str| {
+        let value = document::conversation(state, false, |_| String::new());
+        let rows = value["rows"].as_array().unwrap().clone();
+        rows.into_iter().find(|row| row["id"] == id).unwrap()
+    };
+    state.summary.as_mut().unwrap().body = body.into();
+    assert!(state.set_task("summary", 10, true, body).is_none());
+    assert_eq!(row(&state, "summary")["canEditTasks"], false);
+    state.summary.as_mut().unwrap().viewer_can_update = Some(true);
+    assert_eq!(
+        row(&state, "summary")["tasks"],
+        json!([{"offset":10,"checked":false},{"offset":20,"checked":true}])
+    );
+    assert!(state.set_task("summary", 10, true, "Older text").is_none());
+    assert!(state.set_task("summary", 10, false, body).is_none());
+    let attempt = state.set_task("summary", 10, true, body).unwrap();
+    assert_eq!(
+        attempt.operation(),
+        (
+            "setDescriptionTask",
+            json!({"offset":10,"checked":true,"expectedBody":body}),
+            "description"
+        )
+    );
+    let pending = row(&state, "summary");
+    assert_eq!(pending["isUpdatingTasks"], true);
+    assert_eq!(pending["canEditTasks"], false);
+    assert!(attempt.left_unchanged(&json!({"body":body})));
+    let updated = body.replace("[ ]", "[x]");
+    let value = json!({"id":"PR_viewer_fixture","body":updated,"bodyHTML":"<p>new</p>"});
+    finish(&mut state, &attempt, value);
+    assert_eq!(state.summary.as_ref().unwrap().body, updated);
+    find(&mut state, &Resource::Summary);
+
+    // A comment sends its whole text with the version that the viewer saw.
+    let comment = state
+        .activity
+        .rows
+        .iter_mut()
+        .find(|row| row.id == "issue-1")
+        .unwrap();
+    comment.body = body.into();
+    comment.last_edited_at = Some(7.);
+    assert!(state.set_task("issue-1", 20, false, body).is_none());
+    state
+        .activity
+        .rows
+        .iter_mut()
+        .for_each(|row| row.viewer_can_update = Some(true));
+    let attempt = state.set_task("issue-1", 20, false, body).unwrap();
+    let updated = body.replace("[x]", "[ ]");
+    assert_eq!(
+        attempt.operation(),
+        (
+            "updateComment",
+            json!({"_0":{"id":"issue-1","pullRequestID":"PR_viewer_fixture","kind":"IssueComment"},
+                "body":updated,"expected":{"body":body,"lastEditedAt":7.0}}),
+            "comment"
+        )
+    );
+    state
+        .writes
+        .reject(attempt.id, "GitHub denied this change.".into());
+    assert_eq!(row(&state, "issue-1")["tasks"][1]["checked"], true);
+    let attempt = state.set_task("issue-1", 20, false, body).unwrap();
+    finish(
+        &mut state,
+        &attempt,
+        json!({"id":"issue-1","body":updated,"bodyHTML":null,"lastEditedAt":9.0}),
+    );
+    assert_eq!(row(&state, "issue-1")["tasks"][1]["checked"], false);
+}
+
+#[test]
+fn the_conversation_loads_every_page_and_lists_the_newest_event_first() {
+    let mut state = open("");
+    for _ in 0..3 {
+        next_batch(&mut state);
+    }
+    assert!(state.activity.paging.next.is_none());
+    let value = document::conversation(&state, false, |_| String::new());
+    let ids: Vec<_> = value["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["id"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(
+        ids,
+        ["summary", "issue-99", "review-7", "thread-root", "issue-1"]
+    );
 }
 
 fn add_pending(state: &mut State, body: &str) {

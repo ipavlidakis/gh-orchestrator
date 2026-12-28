@@ -17,7 +17,9 @@ query($searchQuery: String!, $cursor: String) {
         updatedAt
         reviewDecision
         mergeable
-        headRefOid commits(last: 1) { nodes { commit { oid statusCheckRollup { state } } } }
+        totalCommentsCount
+        labels(first: 8) { nodes { name color } }
+        headRefOid commits(last: 1) { nodes { commit { oid statusCheckRollup { state contexts { checkRunCount checkRunCountsByState { state count } statusContextCount statusContextCountsByState { state count } } } } } }
       }
     }
   }

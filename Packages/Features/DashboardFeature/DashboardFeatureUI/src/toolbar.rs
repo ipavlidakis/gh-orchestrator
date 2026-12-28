@@ -9,10 +9,7 @@ impl<H: Host> Dashboard<H> {
         cx: &Context<Self>,
     ) -> Div {
         let host = self.host.clone();
-        let category = match data.settings.category {
-            Category::Authored => "Authored by me",
-            Category::ReviewRequested => "Needs my review",
-        };
+        let category = menus::category_title(data.settings.category);
         let selection = match data.dashboard.category_count() {
             Some(total) if data.settings.focus.is_some() => {
                 let shown = data.dashboard.filtered_rows(data.settings).count();
@@ -66,6 +63,12 @@ impl<H: Host> Dashboard<H> {
                     .child(mark())
                     .child(category)
                     .child(div().flex_1())
+                    .when(
+                        *data.dashboard.status() == DashboardStatus::Loading,
+                        |bar| {
+                            bar.child(spinner("dashboard-refresh", "Refreshing pull requests", p))
+                        },
+                    )
                     .child(self.header_actions(filter_palette, p, focus.is_some(), warning, cx)),
             )
             .when_some(focus, |header, focus| {

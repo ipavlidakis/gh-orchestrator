@@ -85,7 +85,7 @@ macro_rules! stock_enum {
     };
 }
 
-stock_enum!(Category { Authored => "mine", ReviewRequested => "reviewRequested" });
+stock_enum!(Category { Authored => "mine", ReviewRequested => "reviewRequested", AllOpen => "all" });
 stock_enum!(OpenDestination { Browser => "browser", InApp => "inApp" });
 stock_enum!(PullRequestSort {
     Title => "title",
@@ -163,12 +163,7 @@ impl Settings {
             notification_rules: normalize_rules(notification_rules, &repositories),
             repositories,
             category: field(fields, CATEGORY, Category::Authored, |value| {
-                let name = string(value)?;
-                if name == "all" {
-                    Some(Category::ReviewRequested)
-                } else {
-                    Category::parse(name)
-                }
+                Category::parse(string(value)?)
             })?,
             focus: field(fields, FOCUS, None, |value| {
                 Some(Repository::parse(string(value)?).map(|repository| repository.id()))

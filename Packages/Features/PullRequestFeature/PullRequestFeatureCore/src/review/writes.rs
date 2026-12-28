@@ -72,7 +72,10 @@ impl Writes {
             Target::Reply(thread) => self.replies.get(thread).map_or("", String::as_str),
             Target::Line { selection, .. } => self.lines.get(selection).map_or("", String::as_str),
             Target::Review => &self.formal.body,
-            Target::Resolution(_) | Target::Deletion(_) | Target::Lifecycle => "",
+            Target::Resolution(_)
+            | Target::Deletion(_)
+            | Target::Lifecycle(_)
+            | Target::Task(_) => "",
         }
     }
 
@@ -205,6 +208,7 @@ impl Writes {
                     Action::Lifecycle { .. } => {
                         "GitHub has yet to confirm this pull request change."
                     }
+                    Action::Task(_) => "GitHub has yet to confirm this task change.",
                     Action::Review(_) => {
                         "GitHub may have received this review. Your draft is still here."
                     }
@@ -235,11 +239,8 @@ impl Writes {
         let target = attempt.target();
         let (action, closes) = match &attempt.action {
             Action::Delete(_) => ("Couldn’t delete the comment. ", true),
-            Action::Lifecycle {
-                change: LifecycleChange::ReadyForReview,
-                ..
-            } => ("Couldn’t mark this pull request ready for review. ", true),
-            Action::Lifecycle { .. } => ("Couldn’t convert this pull request to a draft. ", true),
+            Action::Lifecycle { change, .. } => (change.failure(), true),
+            Action::Task(_) => ("Couldn’t update the task. ", true),
             _ => ("", false),
         };
         if closes && self.composer.as_ref() == Some(&target) {
@@ -274,7 +275,10 @@ impl Writes {
                 self.lines.remove(selection);
             }
             Target::Review => self.formal = FormalDraft::default(),
-            Target::Resolution(_) | Target::Deletion(_) | Target::Lifecycle => {}
+            Target::Resolution(_)
+            | Target::Deletion(_)
+            | Target::Lifecycle(_)
+            | Target::Task(_) => {}
         }
         if self.composer.as_ref() == Some(&target) {
             self.composer = None;
@@ -284,7 +288,10 @@ impl Writes {
                 (Some("Comment posted.".into()), Some(comment.url.clone()))
             }
             Confirmed::Review(review) => (Some("Review submitted.".into()), review.url.clone()),
-            Confirmed::Resolution(_) | Confirmed::Deleted | Confirmed::Lifecycle(_) => (None, None),
+            Confirmed::Resolution(_)
+            | Confirmed::Deleted
+            | Confirmed::Lifecycle(_)
+            | Confirmed::Task(_) => (None, None),
         };
     }
 }

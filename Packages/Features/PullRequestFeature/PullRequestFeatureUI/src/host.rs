@@ -20,4 +20,6 @@ pub struct NativeHost {
     pub digest: fn(&str) -> Option<String>,
     pub relative_time: fn(f64) -> String,
     pub thread_title: fn(&str) -> String,
+    /// Loads one public profile image and reports it as an `avatar` event.
+    pub load_avatar: fn(u64, &str),
 }

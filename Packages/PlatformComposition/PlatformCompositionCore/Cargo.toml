@@ -9,6 +9,5 @@ gh_models = { path = "../../Cores/Models" }
 gh_presentation = { path = "../../Cores/Presentation" }
 gh_settings = { path = "../../Cores/Settings" }
 dashboard_feature_core = { path = "../../Features/DashboardFeature/DashboardFeatureCore" }
-checks_feature_core = { path = "../../Features/ChecksFeature/ChecksFeatureCore" }
 account_feature_core = { path = "../../Features/AccountFeature/AccountFeatureCore" }
 updater_feature_core = { path = "../../Features/UpdaterFeature/UpdaterFeatureCore" }

@@ -1,4 +1,3 @@
-import AppKit
 import GitHubCore
 import XCTest
 @testable import GHOrchestrator
@@ -179,45 +178,6 @@ final class PRFormalReviewTests: XCTestCase {
         XCTAssertEqual(model.activity.last?.state, "APPROVED")
     }
 
-    func testNativeReviewSheetOpensFromToolbarAndKeepsUnconfirmedSubmissionVisible() async throws {
-        let transport = PRViewerFixtureTransport()
-        let viewer = PRViewerWindowController(address: try address(), service: service(transport), openBrowser: { _ in }, onClose: {})
-        defer { viewer.close() }
-        viewer.present(url: viewer.model.address.url)
-        let window = try XCTUnwrap(viewer.window)
-        let model = viewer.model
-        try await wait { model.canOpenReview && model.loading.isEmpty }
-        try await wait { window.toolbar?.items.first { $0.itemIdentifier.rawValue == "formalReview" }?.view != nil }
-        let reviewButton = try XCTUnwrap(window.toolbar?.items.first { $0.itemIdentifier.rawValue == "formalReview" }?.view)
-        try clickToolbarItem(reviewButton)
-        try await wait { window.attachedSheet?.contentView != nil }
-        let sheet = try XCTUnwrap(window.attachedSheet)
-        let content = try XCTUnwrap(sheet.contentView)
-        try await wait { self.editor(in: content) != nil }
-        let editor = try XCTUnwrap(editor(in: content))
-        sheet.makeFirstResponder(editor)
-        editor.insertText("Reviewed in the native sheet.", replacementRange: editor.selectedRange())
-        try await wait { model.reviewDraft.body == "Reviewed in the native sheet." && model.canSubmitReview }
-        try await captureReviewSheet(sheet)
-        await transport.setReviewResponse(.lost)
-        let submit = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
-            timestamp: 0, windowNumber: sheet.windowNumber, context: nil,
-            characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
-        XCTAssertTrue(sheet.performKeyEquivalent(with: submit))
-        try await wait { model.reviewDraft.uncertain != nil && model.loading.isEmpty }
-        XCTAssertTrue(window.attachedSheet === sheet)
-        XCTAssertFalse(model.canSubmitReview)
-        _ = sheet.performKeyEquivalent(with: submit)
-        let writes = await transport.mutations
-        XCTAssertEqual(writes, ["COMMENT"])
-        try await captureReviewSheet(sheet, named: "review-unconfirmed")
-
-        await transport.showReview()
-        model.checkReviewConfirmation()
-        try await wait { window.attachedSheet == nil && model.loading.isEmpty }
-        XCTAssertEqual(model.activity.last?.body, "Reviewed in the native sheet.")
-    }
-
     private func stageLine(on model: PRViewerModel) async throws -> PRReviewAnnotation {
         model.showsDiffs = true
         let diff = try XCTUnwrap(model.diffs)
@@ -261,44 +221,6 @@ final class PRFormalReviewTests: XCTestCase {
                 throw URLError(.timedOut)
             }
             try await Task.sleep(for: .milliseconds(10))
-        }
-    }
-
-    private func clickToolbarItem(_ view: NSView) throws {
-        let window = try XCTUnwrap(view.window)
-        let point = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
-            NSApp.postEvent(event, atStart: false)
-        }
-    }
-
-    private func editor(in view: NSView) -> NSTextView? {
-        if let editor = view as? NSTextView, editor.isEditable { return editor }
-        return view.subviews.lazy.compactMap { self.editor(in: $0) }.first
-    }
-
-    private func captureReviewSheet(_ sheet: NSWindow, named filename: String = "review-sheet") async throws {
-        guard let directory = ProcessInfo.processInfo.environment["AGENT_REVIEW_SCREENSHOTS"] else { return }
-        let content = try XCTUnwrap(sheet.contentView)
-        for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-            sheet.appearance = NSAppearance(named: appearance)
-            try await Task.sleep(for: .milliseconds(200))
-            let bitmap = try XCTUnwrap(content.bitmapImageRepForCachingDisplay(in: content.bounds))
-            content.cacheDisplay(in: content.bounds, to: bitmap)
-            let image = NSImage(size: content.bounds.size, flipped: false) { rect in
-                NSColor.windowBackgroundColor.setFill()
-                NSBezierPath(rect: rect).fill()
-                bitmap.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-                return true
-            }
-            var data: Data?
-            sheet.effectiveAppearance.performAsCurrentDrawingAppearance { data = image.tiffRepresentation }
-            let composite = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(data)))
-            let path = URL(fileURLWithPath: directory).appendingPathComponent("\(filename)-\(name).png")
-            try XCTUnwrap(composite.representation(using: .png, properties: [:])).write(to: path)
         }
     }
 }

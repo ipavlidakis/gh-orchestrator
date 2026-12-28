@@ -22,7 +22,6 @@ impl Host for DashboardHost {
             settings: frontend.settings(),
             backend: frontend.backend_status(),
             cli_failure: shell.cli_failure,
-            expanded_checks: frontend.expanded_checks(),
             graphql_remaining: shell
                 .diagnostics
                 .iter()
@@ -49,12 +48,11 @@ impl Host for DashboardHost {
             Action::OpenSettings => Event::OpenSettings,
             Action::OpenUpdate => return updater::open_settings(&self.0, cx),
             Action::OpenPullRequest(address) => Event::OpenPullRequest(address),
-            Action::ToggleChecks(address) => Event::ToggleChecks(address),
+            Action::OpenChecks(address) => Event::OpenChecks(address),
             Action::OpenReviewComments(address) => Event::OpenReviewComments {
                 address,
                 thread_url: None,
             },
-            Action::OpenGitHub(url) => Event::OpenGitHub(url),
         };
         dispatch(&self.0, event, cx);
     }

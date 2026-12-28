@@ -66,6 +66,19 @@ pub enum Mergeability {
     Unknown,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CheckTally {
+    pub passed: u32,
+    pub total: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PullRequestLabel {
+    pub name: String,
+    /// 24-bit RGB.
+    pub color: u32,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DashboardRow {
     pub address: PullRequestAddress,
@@ -78,6 +91,10 @@ pub struct DashboardRow {
     pub review: ReviewVerdict,
     pub mergeability: Mergeability,
     pub verdict: CheckVerdict,
+    /// Passed and total checks. Absent when GitHub reports no usable rollup.
+    pub tally: Option<CheckTally>,
+    pub comments: u32,
+    pub labels: Vec<PullRequestLabel>,
     pub reference: Option<DashboardReference>,
 }
 
@@ -241,21 +258,5 @@ pub enum DashboardStatus {
     Idle,
     Loading,
     Fresh { warnings: Vec<DashboardWarning> },
-    Failed(BackendFailure),
-}
-
-pub use crate::checks::{CheckDetails, CheckEntry};
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum CheckState {
-    #[default]
-    Collapsed,
-    Unavailable,
-    Loading,
-    Ready(CheckDetails),
-    Stale {
-        last_good: Option<CheckDetails>,
-        error: BackendFailure,
-    },
     Failed(BackendFailure),
 }

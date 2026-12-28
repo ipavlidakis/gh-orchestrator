@@ -32,7 +32,7 @@ fn legacy_defaults_and_discovered_focus_are_read_without_configured_repositories
         }
     );
     let mut legacy = SettingsDocument::decode(DISCOVERY).unwrap();
-    assert_eq!(legacy.settings().category, Category::ReviewRequested);
+    assert_eq!(legacy.settings().category, Category::AllOpen);
     assert!(legacy.settings().repositories.is_empty());
     assert_eq!(
         legacy.settings().focus.as_deref(),
@@ -52,7 +52,7 @@ fn legacy_defaults_and_discovered_focus_are_read_without_configured_repositories
     assert!(
         str::from_utf8(&encoded)
             .unwrap()
-            .contains(r#""dashboardPullRequestScope":"reviewRequested""#)
+            .contains(r#""dashboardPullRequestScope":"all""#)
     );
     assert_eq!(
         SettingsDocument::decode(&encoded).unwrap().settings(),

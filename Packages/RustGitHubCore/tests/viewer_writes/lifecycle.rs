@@ -88,6 +88,99 @@ fn the_four_lifecycle_routes_match_swift_and_preserve_full_typed_status() {
     assert_eq!(f.posts.len(), 4);
 }
 
+/// Archive and lock use other input fields and payload records than the stage changes.
+#[test]
+fn archive_and_lock_require_their_roles_and_confirm_the_requested_flag() {
+    use LifecycleAction::{Archive, Lock, Unarchive, Unlock};
+    let status = |archived: bool, locked: bool, role: &str| {
+        let role = format!("\"viewerPermission\": \"{role}\"");
+        node(Open, false)
+            .replace(
+                "\"isArchived\": false",
+                &format!("\"isArchived\": {archived}, \"locked\": {locked}"),
+            )
+            .replace("\"viewerPermission\": \"MAINTAIN\"", &role)
+    };
+    let mut f = Fixture::new();
+    for (index, (action, before, after, input, record)) in [
+        (
+            Archive,
+            (false, false),
+            (true, false),
+            "ArchivePullRequestInput",
+            "{ pullRequest {",
+        ),
+        (
+            Unarchive,
+            (true, false),
+            (false, false),
+            "UnarchivePullRequestInput",
+            "{ pullRequest {",
+        ),
+        (
+            Lock,
+            (false, false),
+            (false, true),
+            "LockLockableInput",
+            "pullRequest: lockedRecord { ... on PullRequest {",
+        ),
+        (
+            Unlock,
+            (false, true),
+            (false, false),
+            "UnlockLockableInput",
+            "pullRequest: unlockedRecord { ... on PullRequest {",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let locks = matches!(action, Lock | Unlock);
+        let id = COMMAND + 2 * index as u128;
+        let denied = begin(&mut f, expected(id, action, Open, false))
+            .preflight
+            .unwrap();
+        let reply = f.last_reply(
+            200,
+            &read(&status(
+                before.0,
+                before.1,
+                if locks { "TRIAGE" } else { "READ" },
+            )),
+        );
+        assert!(matches!(
+            submit(&mut f, denied, reply, VIEWER),
+            Err(LifecycleFailure::UnavailableLifecycle)
+        ));
+        let role = if locks { "WRITE" } else { "TRIAGE" };
+        let submission = start(
+            &mut f,
+            expected(id + 1, action, Open, false),
+            &status(before.0, before.1, role),
+        );
+        let body = std::str::from_utf8(&f.posts.last().unwrap().body).unwrap();
+        assert!(body.contains(input) && body.contains(record), "{body}");
+        let field = if locks { "lockableId" } else { "pullRequestId" };
+        assert!(
+            body.ends_with(&format!(r#""input":{{"{field}":"PR_fixture"}}}}}}"#)),
+            "{body}"
+        );
+        let applied = terminal(finish(
+            &mut f,
+            submission,
+            Ok(response(200, &posted(&status(after.0, after.1, role)))),
+            VIEWER,
+        ));
+        let LifecycleOutcome::Confirmed(applied) = applied else {
+            panic!("expected a confirmed lifecycle status")
+        };
+        assert_eq!(
+            (applied.is_archived, applied.locked),
+            (Some(after.0), Some(after.1))
+        );
+    }
+}
+
 #[test]
 fn an_already_applied_state_is_returned_after_only_a_same_node_read() {
     let mut f = Fixture::new();
@@ -480,6 +573,7 @@ fn expected(
             state,
             is_draft,
             is_archived: Some(true),
+            locked: None,
             viewer_did_author: Some(false),
             viewer_can_close: None,
             viewer_can_reopen: None,

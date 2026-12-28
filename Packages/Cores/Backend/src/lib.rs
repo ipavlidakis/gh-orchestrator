@@ -37,6 +37,7 @@ pub fn category_tag(category: Category) -> &'static str {
     match category {
         Category::Authored => "authored",
         Category::ReviewRequested => "reviewRequested",
+        Category::AllOpen => "observed",
     }
 }
 

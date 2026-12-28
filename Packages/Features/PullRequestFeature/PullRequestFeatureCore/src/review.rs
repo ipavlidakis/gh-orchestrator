@@ -141,7 +141,8 @@ pub enum Target {
     Review,
     Resolution(String),
     Deletion(String),
-    Lifecycle,
+    Lifecycle(LifecycleChange),
+    Task(String),
 }
 
 #[derive(Clone, Debug)]
@@ -165,6 +166,7 @@ pub enum Action {
         change: LifecycleChange,
         expected: LifecycleStatus,
     },
+    Task(TaskEdit),
 }
 
 /// One comment the viewer wrote. `thread` is absent for a top-level comment.
@@ -172,33 +174,6 @@ pub enum Action {
 pub struct Deletion {
     pub comment: String,
     pub thread: Option<String>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum LifecycleChange {
-    ReadyForReview,
-    ConvertToDraft,
-}
-
-impl LifecycleChange {
-    pub fn title(self) -> &'static str {
-        match self {
-            Self::ReadyForReview => "Ready for review",
-            Self::ConvertToDraft => "Convert to draft",
-        }
-    }
-
-    pub fn progress(self) -> &'static str {
-        match self {
-            Self::ReadyForReview => "Marking ready…",
-            Self::ConvertToDraft => "Converting…",
-        }
-    }
-
-    fn makes_draft(self) -> bool {
-        self == Self::ConvertToDraft
-    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -245,7 +220,8 @@ impl Attempt {
             Action::Review(_) => Target::Review,
             Action::Resolve { thread, .. } => Target::Resolution(thread.clone()),
             Action::Delete(deletion) => Target::Deletion(deletion.comment.clone()),
-            Action::Lifecycle { .. } => Target::Lifecycle,
+            Action::Lifecycle { change, .. } => Target::Lifecycle(*change),
+            Action::Task(edit) => Target::Task(edit.row().to_owned()),
         }
     }
 
@@ -281,6 +257,20 @@ impl Attempt {
                 json!({"action":change,"expected":expected}),
                 "lifecycle",
             ),
+            Action::Task(edit) => match &edit.comment {
+                None => (
+                    "setDescriptionTask",
+                    json!({"offset":edit.task.offset,"checked":!edit.task.checked,
+                        "expectedBody":edit.body}),
+                    "description",
+                ),
+                Some(comment) => (
+                    "updateComment",
+                    json!({"_0":comment,"body":edit.updated(),
+                        "expected":{"body":edit.body,"lastEditedAt":edit.last_edited_at}}),
+                    "comment",
+                ),
+            },
         }
     }
 
@@ -306,6 +296,10 @@ impl Attempt {
                 "confirmedReview",
             ),
             Action::Lifecycle { .. } => ("lifecycleStatus", json!({}), "lifecycleStatus"),
+            Action::Task(edit) => match &edit.comment {
+                None => ("summary", json!({}), "summary"),
+                Some(comment) => ("comment", json!({"_0":comment}), "comment"),
+            },
             Action::Resolve { .. } | Action::Delete(_) => return None,
         })
     }
@@ -332,8 +326,12 @@ impl Attempt {
             Action::Delete(_) => value.is_null().then_some(Confirmed::Deleted),
             Action::Lifecycle { change, expected } => {
                 let actual: LifecycleStatus = serde_json::from_value(value).ok()?;
-                (actual.id == expected.id && actual.is_draft == change.makes_draft())
+                (actual.id == expected.id && change.applied(&actual))
                     .then_some(Confirmed::Lifecycle(actual))
+            }
+            Action::Task(edit) => {
+                let text: EditedText = serde_json::from_value(value).ok()?;
+                edit.applied(&text.body).then_some(Confirmed::Task(text))
             }
         }
     }
@@ -342,9 +340,8 @@ impl Attempt {
     pub fn left_unchanged(&self, value: &Value) -> bool {
         match &self.action {
             Action::Lifecycle { change, expected } => LifecycleStatus::deserialize(value)
-                .is_ok_and(|actual| {
-                    actual.id == expected.id && actual.is_draft != change.makes_draft()
-                }),
+                .is_ok_and(|actual| actual.id == expected.id && !change.applied(&actual)),
+            Action::Task(edit) => value["body"] == edit.body.as_str(),
             _ => false,
         }
     }
@@ -370,17 +367,32 @@ impl Resolution {
     }
 }
 
+/// The text GitHub stored after a task change.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditedText {
+    pub body: String,
+    #[serde(rename = "bodyHTML")]
+    pub body_html: Option<String>,
+    pub last_edited_at: Option<f64>,
+}
+
 pub enum Confirmed {
     Comment(Comment),
     Review(Activity),
     Resolution(Resolution),
     Deleted,
     Lifecycle(LifecycleStatus),
+    Task(EditedText),
 }
 
 mod context;
+mod lifecycle;
+mod tasks;
 mod writes;
 pub use context::DiffRow;
+pub use lifecycle::LifecycleChange;
+pub use tasks::{Task, TaskEdit, tasks};
 pub use writes::{Phase, Writes};
 
 #[cfg(test)]

@@ -120,7 +120,8 @@ impl State {
                 })
             }
             Action::Delete(deletion) => self.deletable_comment(&deletion.comment).is_some(),
-            Action::Lifecycle { change, .. } => self.lifecycle_change() == Some(*change),
+            Action::Lifecycle { change, .. } => self.lifecycle_changes().contains(change),
+            Action::Task(edit) => self.can_edit_tasks(edit.row()),
         }
     }
 
@@ -289,6 +290,7 @@ impl State {
             (Confirmed::Lifecycle(status), Action::Lifecycle { .. }) => {
                 self.apply_lifecycle(status)
             }
+            (Confirmed::Task(text), Action::Task(edit)) => self.apply_task(edit, text),
             _ => {}
         }
         self.conversation_version += 1;

@@ -31,6 +31,9 @@
 - 2026-12-27: Pending review comments stay local drafts that one `submitReview` sends. The window does not read or change a review that is already pending on GitHub.
 - 2026-12-28: The owner asked to move partial-access warnings into a dashboard toolbar icon. Show the explanation on hover and by keyboard activation. Keep the stale-results warning and Retry in the list for a failed refresh. Place the warning at the leading edge of the trailing controls. Match the category picker to the 28 pt app mark and give it the same native glass treatment as the trailing controls, with a solid fallback.
 
+- 2026-12-28: The owner asked for GitHub's look for dashboard rows and the Conversation page, and for a refresh spinner in the dashboard toolbar. Dashboard rows no longer expand checks. The check tally opens the pull request's checks. All open lists open pull requests in the configured repositories, up to 100 repositories. The pull request window shows participants and ends its sidebar with the permitted ready or draft, close or reopen, archive and lock actions. Task list checkboxes in the description and comments save to GitHub.
+- 2026-12-28: The owner asked to drop or port the tests that drive the retired SwiftUI layout. They are dropped. The render fixture, Rust tests and signed loopback journeys cover the shipping interface. Tests of the shared Swift models, transport and XPC code stay.
+
 ## Starting point before the redesign
 
 1. **One large crate.** `gh_macos_frontend` holds views, wire code, state, native calls and fixtures. Four files have more than 700 lines.
@@ -376,6 +379,14 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - visual evidence: The synthetic light and dark captures show the leading warning, 28 pt category picker, solid fallback and stale Retry. A 440 × 138 pt empty dashboard showed the full IP-denial text on hover at the same size. Tab and Return revealed the warning, and Shift-Tab and Return opened the native category menu. The macOS accessibility tree exposed the complete warning and category selection. Evidence is indexed in `dashboard-toolbar-evidence.md` in AgentArtifacts run `other-a981d64069bdbb33`.
 - visual approval: The owner approved the toolbar layout at `148966122f1f628d2420ba93d6c6d1ee445b908f` in the orchestrator thread.
 - follow-up: The separate toolbar branch targets main after #355 lands. Live VoiceOver, native macOS 15, and native category-menu dismissal by automation remain unverified.
+
+### GitHub parity for dashboard rows and Conversation
+
+- owner: `ipavlidakis`
+- status: `in_progress` until the owner approves the visuals.
+- scope: Add the toolbar refresh spinner, GitHub-style rows, All open, aligned repository headers, participants, sidebar lifecycle actions, the GitHub-style Conversation page and saved task list checkboxes. Drop the SwiftUI layout tests.
+- verification: Formatting, strict all-feature Clippy, architecture check, frontend workspace, Rust GitHub core, Rust bridge and both Swift packages pass. Signed arm64 loopback journeys `dashboard-footer`, `dashboard-partial-access`, `large-reads` and `restore` pass. `restore` selects the category through a fixture command, so it no longer needs native menu automation. In the native render fixture, a checkbox click and a commit SHA copy work.
+- follow-up: Two Swift reference tests in `AppControllerTests` that expect an update check also fail on main `d5d1956`. Reactions are read-only. Rows omit GitHub's task progress, association badge and assignee. Live VoiceOver remains unverified.
 
 ### Dashboard toolbar glass and table-row highlights
 

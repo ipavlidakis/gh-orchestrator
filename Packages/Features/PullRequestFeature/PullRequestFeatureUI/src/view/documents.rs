@@ -34,13 +34,11 @@ impl Viewer {
                     dark,
                 );
                 if self.conversation_sent != Some(stamp) {
-                    (self.host.document)(
-                        window,
-                        self.id,
-                        0,
-                        self.conversation_document,
-                        &document::conversation(&self.state, dark, self.host.relative_time),
-                    );
+                    let mut value =
+                        document::conversation(&self.state, dark, self.host.relative_time);
+                    // Cards cover the timeline rail with the panel's own colour.
+                    value["background"] = (u32::from(background) >> 8).into();
+                    (self.host.document)(window, self.id, 0, self.conversation_document, &value);
                     self.conversation_sent = Some(stamp);
                 }
             }

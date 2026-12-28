@@ -288,3 +288,31 @@ fn body_and_catalog_admission_are_checked_before_page_projection() {
     );
     assert!(catalog.publish(empty).unwrap().rows.is_empty());
 }
+
+#[test]
+fn rows_carry_labels_comments_and_checks_counted_like_github() {
+    let mut catalog = catalog();
+    let mut refresh = start(&mut catalog, ListingCategory::Authored);
+    let rollup = r#","statusCheckRollup":{"state":"FAILURE","contexts":{
+        "checkRunCount":5,"checkRunCountsByState":[{"state":"SUCCESS","count":1},
+            {"state":"SKIPPED","count":1},{"state":"NEUTRAL","count":1},{"state":"FAILURE","count":2}],
+        "statusContextCount":2,"statusContextCountsByState":[{"state":"SUCCESS","count":1},{"state":"PENDING","count":1}]
+    }}"#;
+    let node = row(&format!(
+        r#""url":"https://github.com/fixture/project/pull/1","updatedAt":"2026-10-10T00:00:00Z",
+        "totalCommentsCount":4,"labels":{{"nodes":[{{"name":"bug","color":"d73a4a"}}]}},
+        "commits":{{"nodes":[{{"commit":{}}}]}}"#,
+        commit(rollup)
+    ));
+    catalog
+        .accept_graphql_page(&mut refresh, body(&node, "").as_bytes(), LIMIT)
+        .unwrap();
+    catalog.publish(refresh).unwrap();
+    let row = &catalog.last_good(DashboardCategory::Authored).unwrap().rows[0];
+    let tally = row.tally.unwrap();
+    assert_eq!((tally.passed, tally.total, row.comments), (4, 7, 4));
+    assert_eq!(
+        (row.labels[0].name.as_str(), row.labels[0].color),
+        ("bug", 0xd73a4a)
+    );
+}

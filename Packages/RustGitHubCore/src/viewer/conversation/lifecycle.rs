@@ -10,7 +10,7 @@ use crate::viewer::http::{
 };
 
 pub(super) const OPERATION: &str = "pullRequestLifecycleStatus";
-pub(crate) const FIELDS: &str = "id state isDraft isArchived viewerDidAuthor viewerCanClose viewerCanReopen
+pub(crate) const FIELDS: &str = "id state isDraft isArchived locked viewerDidAuthor viewerCanClose viewerCanReopen
 repository { mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed autoMergeAllowed viewerPermission }
 autoMergeRequest { mergeMethod }";
 
@@ -22,6 +22,7 @@ pub struct ViewerLifecycleStatus {
     pub state: ViewerLifecycleState,
     pub is_draft: bool,
     pub is_archived: Option<bool>,
+    pub locked: Option<bool>,
     pub viewer_did_author: Option<bool>,
     pub viewer_can_close: Option<bool>,
     pub viewer_can_reopen: Option<bool>,
@@ -53,6 +54,7 @@ pub(crate) fn decode(pr: &Value) -> Result<ViewerLifecycleStatus, ViewerReadErro
         })?,
         is_draft: field(pr, "isDraft", Value::as_bool)?,
         is_archived: optional(pr, "isArchived", Value::as_bool)?,
+        locked: optional(pr, "locked", Value::as_bool)?,
         viewer_did_author: optional(pr, "viewerDidAuthor", Value::as_bool)?,
         viewer_can_close: optional(pr, "viewerCanClose", Value::as_bool)?,
         viewer_can_reopen: optional(pr, "viewerCanReopen", Value::as_bool)?,

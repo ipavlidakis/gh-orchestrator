@@ -3,7 +3,6 @@
 
 import argparse
 import ctypes
-from dataclasses import replace
 import hashlib
 from http.client import HTTPConnection
 import json
@@ -18,13 +17,12 @@ import threading
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "script"))
-from rust_backend_fixture_server import FixtureServer, dashboard, dashboard_details
+from rust_backend_fixture_server import FixtureServer, dashboard
 from github_cli import FAKE_GH, Journey
 
 IDENTIFIER = "com.ipavlidakis.GHOrchestrator.FrontendLoopbackFixture"
 APP = "Contents/MacOS/GHOrchestrator"
 HELPER = "Contents/XPCServices/GHOrchestratorXPC.xpc"
-ROUTE = "https://github.com/elsewhere/library/actions/runs/99/attempts/2#step:2:1"
 TEAM = "UBW6JB7T2F"
 FIRST_ROW = "click settings 754 345"
 
@@ -60,8 +58,7 @@ def preflight(bundle, artifact_root, require_signature=True):
 
 def configure_corpus():
     # Keep the parity case's page size through both categories so changing the
-    # category is the only settings edit. Serve a synthetic exact link from
-    # the external check to exercise its route across the native bridge.
+    # category is the only settings edit.
     original = dashboard.select_page
 
     def select(server, gate, mode, size, variables):
@@ -70,12 +67,6 @@ def configure_corpus():
         return original(server, gate, mode, size, variables)
 
     dashboard.select_page = select
-    statuses = json.loads(dashboard_details.STATUSES.response)
-    statuses["statuses"][0]["target_url"] = ROUTE
-    exchange = replace(dashboard_details.STATUSES, response=dashboard_details.json_bytes(statuses))
-    dashboard_details.CASES["external"] = (
-        (dashboard_details.CHECK_RUNS, exchange), (dashboard_details.CONFIRM,),
-    )
 
 
 class Scenario:
@@ -204,7 +195,6 @@ class Scenario:
 
 
 def run(scenario, mode):
-    scenario.request("dashboard-details-fixture/external")
     gh = scenario.path / "gh"
     gh.write_text(FAKE_GH)
     gh.chmod(0o755)
@@ -213,21 +203,11 @@ def run(scenario, mode):
     if not scenario.state()["visible"]:
         scenario.send("status")
     scenario.state(visible=True)
-    before = scenario.state(backend="ready", listing="partial", category="reviewRequested", checks="collapsed")
+    before = scenario.state(backend="ready", listing="partial", category="reviewRequested")
     check(before["rows"][0] == "elsewhere/library#2", "Expected exact review check subject")
     first_refresh = before["dashboardRefreshedAtMs"]
     check(isinstance(first_refresh, int) and abs(time.time() * 1_000 - first_refresh) < 60_000,
           "The initial partial listing needs a refresh time from the signed helper")
-    check(scenario.request("dashboard-details-fixture/trace") == [], "Checks fetched before expansion")
-    scenario.send("checks")
-    scenario.state(checks="ready")
-    scenario.send("open-check")
-    scenario.find("browser target ", predicate=lambda target: target == ROUTE)
-    details = scenario.request("dashboard-details-fixture/trace")
-    check({d["operation"] for d in details} == {
-        "dashboardCheckRuns", "dashboardCommitStatuses", "dashboardConfirmHead",
-    } and all(d["status"] == 200 for d in details), "Unexpected lazy checks traffic")
-
     before_refresh = len(scenario.request("dashboard/trace"))
     scenario.send("refresh")
     deadline = time.monotonic() + 12
@@ -244,10 +224,8 @@ def run(scenario, mode):
 
     scenario.find("loopback state ", scenario.mark(), newer_listing, "report")
 
-    scenario.send("click dashboard 105 27")
-    time.sleep(0.35)
-    scenario.send("click dashboard 76 72")
-    authored = scenario.state(category="authored", listing="fresh", checks="collapsed")
+    scenario.send("authored")
+    authored = scenario.state(category="authored", listing="fresh")
     check(set(authored["rows"]) == {"elsewhere/library#1", "fixture/project#1"}, "Wrong authored dashboard rows")
     traffic = scenario.request("dashboard/trace")
     scenario.send("focus-repo")
@@ -304,6 +282,7 @@ def run(scenario, mode):
     scenario.send("order-out")
     scenario.state(settingsVisible=False, dockVisible=False)
 
+    check(scenario.request("dashboard-details-fixture/trace") == [], "The dashboard must not fetch check details")
     check(scenario.request("viewer/trace") == [], "Viewer fetched before opening")
     scenario.send("open-viewer")
     deadline = time.monotonic() + 12
@@ -315,7 +294,7 @@ def run(scenario, mode):
         missing = ", ".join(sorted({"catalog", "patch"} - successful))
         check(time.monotonic() < deadline, f"Viewer did not fetch successful responses for {missing}")
         time.sleep(0.25)
-    print(f"PASS {mode}: dashboard refresh, checks, viewer read, exact route, scoped reconnect/replacement, hidden polling, and window lifecycle")
+    print(f"PASS {mode}: dashboard refresh, viewer read, scoped reconnect/replacement, hidden polling, and window lifecycle")
 
 
 def open_notifications(scenario, dark):
@@ -500,49 +479,13 @@ def repository_by_name(scenario, dark):
 
 
 def large_reads(scenario, dark):
-    """Load check details and a viewer whose pages are above the ordinary 256 KiB response bound."""
+    """Load a viewer whose pages are above the ordinary 256 KiB response bound."""
     gh = scenario.path / "gh"
     gh.write_text(FAKE_GH)
     gh.chmod(0o755)
     (scenario.path / "mode").write_text("ok")
-    appearance = {"GHO_FRONTEND_FIXTURE_APPEARANCE": "dark" if dark else "light"}
-
-    def capture(name):
-        # The dashboard hides when another app takes the focus.
-        if not scenario.state()["visible"]:
-            scenario.send("status")
-        scenario.state(visible=True)
-        time.sleep(0.6)
-        mark = scenario.mark()
-        scenario.send("capture")
-        scenario.find("frame captured ", mark)
-        time.sleep(0.4)
-        (scenario.path / "dashboard.png").rename(scenario.path / f"{name}.png")
-
-    scenario.request("dashboard-details-fixture/enriched")
-    scenario.request("large-reads/oversized")
-    scenario.launch(gh, appearance)
-    if not scenario.state(backend="ready", listing="partial")["visible"]:
-        scenario.send("status")
-    scenario.state(visible=True)
-    scenario.send("checks")
-    scenario.state(checks="failed")
-    capture("1-checks-too-large")
-    scenario.request("large-reads/large")
-    scenario.send("checks")
-    scenario.state(checks="collapsed")
-    scenario.send("checks")
-    scenario.state(checks="ready")
-    capture("2-checks")
-
-    folder = scenario.path / "viewer"
-    folder.mkdir()
-    viewer = Scenario(folder, scenario.bundle, scenario.server, direct=scenario.direct)
-    try:
-        viewer.launch(gh, {**appearance, "GHO_FRONTEND_FIXTURE_DIRECTORY": str(folder)}, scope="mine")
-        large_viewer_reads(viewer)
-    finally:
-        viewer.close()
+    scenario.launch(gh, {"GHO_FRONTEND_FIXTURE_APPEARANCE": "dark" if dark else "light"}, scope="mine")
+    large_viewer_reads(scenario)
 
 
 def large_viewer_reads(scenario):
@@ -585,7 +528,7 @@ def large_viewer_reads(scenario):
     scenario.send(pull + "/checks")
     state("section=Checks", "checks=3", "errors={}")
     scenario.send(pull)
-    state("section=Conversation", "activity=5", "errors={}")
+    state("section=Conversation", "activity=6", "errors={}")
     capture("3-conversation")
     check(max(loaded("patch")) > 1024 * 1024, "The first patch page must be above the host's 1 MiB result buffer")
     print("PASS large-reads: oversized pages fail with their message, then checks, a two-page diff and the conversation load")

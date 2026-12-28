@@ -50,6 +50,24 @@ pub(super) fn document_action(
                 }
             });
         }
+        "task" => {
+            let (Some(row), Some(offset), Some(checked), Some(body)) = (
+                value["id"].as_str(),
+                value["offset"]
+                    .as_str()
+                    .and_then(|offset| offset.parse().ok()),
+                value["checked"].as_str(),
+                value["body"].as_str(),
+            ) else {
+                return;
+            };
+            begin(composition, id, cx, |state| {
+                let attempt = state.set_task(row, offset, checked == "true", body);
+                // The page shows the requested state until the next rows arrive.
+                state.touch_comments();
+                attempt
+            });
+        }
         "line-comment" => {
             let Ok(selection) = serde_json::from_value::<Selection>(value["selection"].clone())
             else {
@@ -82,8 +100,13 @@ pub(super) fn document_action(
     }
 }
 
-pub(super) fn change_lifecycle(composition: &crate::Composition, id: u64, cx: &mut App) {
-    begin(composition, id, cx, State::change_lifecycle);
+pub(super) fn change_lifecycle(
+    composition: &crate::Composition,
+    id: u64,
+    change: LifecycleChange,
+    cx: &mut App,
+) {
+    begin(composition, id, cx, |state| state.change_lifecycle(change));
 }
 
 /// Starts one write. `start` returns nothing while another write is pending.

@@ -232,6 +232,17 @@ pub(super) fn encode_snapshot(snapshot: &DashboardSnapshot, output: &mut Vec<u8>
             Check::Passing => 3,
             Check::Failing => 4,
         });
+        output.push(u8::from(row.tally.is_some()));
+        if let Some(tally) = row.tally {
+            output.extend(tally.passed.to_be_bytes());
+            output.extend(tally.total.to_be_bytes());
+        }
+        output.extend(row.comments.to_be_bytes());
+        output.push(u8::try_from(row.labels.len()).ok()?);
+        for label in &row.labels {
+            text(output, &label.name)?;
+            output.extend(label.color.to_be_bytes());
+        }
         output.push(u8::from(row.reference.is_some()));
         if let Some(reference) = &row.reference {
             output.extend(reference.id.to_be_bytes());

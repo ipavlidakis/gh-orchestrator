@@ -10,8 +10,7 @@ use account_feature_ui::auth_panel;
 use dashboard_feature_core::DashboardState;
 use gh_design_system::*;
 use gh_models::dashboard::{
-    BackendFailure, CheckState, CheckVerdict, DashboardStatus, Mergeability, PullRequestAddress,
-    ReviewVerdict,
+    BackendFailure, CheckVerdict, DashboardStatus, Mergeability, PullRequestAddress, ReviewVerdict,
 };
 use gh_models::time::relative_age;
 use gh_settings::{Category, Settings, SettingsChange};
@@ -31,7 +30,6 @@ pub struct Data<'a> {
     pub settings: &'a Settings,
     pub backend: &'a BackendStatus,
     pub cli_failure: Option<GitHubCliFailure>,
-    pub expanded_checks: Option<(&'a PullRequestAddress, &'a CheckState)>,
     pub graphql_remaining: Option<u32>,
 }
 
@@ -42,9 +40,8 @@ pub enum Action {
     OpenUpdate,
     Quit,
     OpenPullRequest(PullRequestAddress),
-    ToggleChecks(PullRequestAddress),
+    OpenChecks(PullRequestAddress),
     OpenReviewComments(PullRequestAddress),
-    OpenGitHub(String),
 }
 
 /// Connects dashboard controls to the host without giving the view transport or native handles.
@@ -67,6 +64,9 @@ pub trait Host: Clone + 'static {
     fn menu_port() -> &'static dyn MenuPort;
 }
 
+/// The width of the menu bar panel.
+pub const WIDTH: f32 = 440.;
+
 pub struct Dashboard<H> {
     host: H,
     focus: FocusHandle,
@@ -75,7 +75,6 @@ pub struct Dashboard<H> {
     collapsed: BTreeSet<String>,
     list: ListState,
     item_keys: Vec<String>,
-    open_index: Option<usize>,
     warning_hovered: bool,
     warning_open: bool,
 }
@@ -90,7 +89,6 @@ impl<H: Host> Dashboard<H> {
             collapsed: BTreeSet::new(),
             list: ListState::new(0, ListAlignment::Top, px(100.)),
             item_keys: Vec::new(),
-            open_index: None,
             warning_hovered: false,
             warning_open: false,
         }
@@ -112,47 +110,42 @@ impl<H: Host> Dashboard<H> {
             .dashboard
             .visible_sections_with(data.settings, H::compare_names);
         let empty = sections.is_empty();
-        let failed = matches!(data.dashboard.status(), DashboardStatus::Failed(_));
         let warning = match data.dashboard.status() {
-            DashboardStatus::Loading => Some(("Refreshing pull requests…".into(), p.secondary)),
-            DashboardStatus::Failed(error) => {
-                let text = if data.dashboard.has_snapshot() {
-                    format!("Showing last successful results. {}", H::failure(error))
-                } else {
-                    H::failure(error)
-                };
-                Some((text, p.warning))
-            }
+            DashboardStatus::Failed(error) if data.dashboard.has_snapshot() => Some(format!(
+                "Showing last successful results. {}",
+                H::failure(error)
+            )),
+            DashboardStatus::Failed(error) => Some(H::failure(error)),
             _ => None,
         };
+        let unwatched =
+            data.settings.category == Category::AllOpen && data.settings.repositories.is_empty();
         column()
             .min_h_0()
             .px(px(12.))
             .py(px(12.))
-            .when_some(warning, |body, (message, color)| {
+            .when_some(warning, |body, message| {
                 body.child(
                     column()
                         .w_full()
                         .flex_none()
                         .child(
-                            label(message.clone(), 12.5, color)
+                            label(message.clone(), 12.5, p.warning)
                                 .w_full()
                                 .whitespace_normal()
                                 .id("dashboard-refresh-status")
-                                .role(if failed { Role::Alert } else { Role::Status })
+                                .role(Role::Alert)
                                 .aria_label(message),
                         )
-                        .when(failed, |warning| {
-                            warning.child(row().justify_end().child(control(
-                                "retry-dashboard",
-                                "Retry",
-                                p,
-                                {
-                                    let host = self.host.clone();
-                                    move |cx| host.act(Action::Refresh, cx)
-                                },
-                            )))
-                        }),
+                        .child(row().justify_end().child(control(
+                            "retry-dashboard",
+                            "Retry",
+                            p,
+                            {
+                                let host = self.host.clone();
+                                move |cx| host.act(Action::Refresh, cx)
+                            },
+                        ))),
                 )
             })
             .when_some(
@@ -170,7 +163,9 @@ impl<H: Host> Dashboard<H> {
             )
             .when(empty && data.dashboard.has_snapshot(), |body| {
                 body.child(label(
-                    if data.settings.focus.is_some() {
+                    if unwatched {
+                        "Add repositories in Settings > Notifications to list their open pull requests."
+                    } else if data.settings.focus.is_some() {
                         "No pull requests in this repository."
                     } else {
                         "No pull requests in this category."
@@ -178,6 +173,12 @@ impl<H: Host> Dashboard<H> {
                     12.5,
                     p.secondary,
                 ))
+            })
+            .when(empty && unwatched, |body| {
+                let host = self.host.clone();
+                body.child(row().child(control("add-repositories", "Open Settings", p, move |cx| {
+                    host.act(Action::OpenSettings, cx)
+                })))
             })
             .when_some(self.repository_list(sections, data, p, cx), |body, list| {
                 body.child(list)
@@ -206,7 +207,6 @@ impl<H: Host> Dashboard<H> {
         }
         let mut items = Vec::new();
         let mut keys = Vec::new();
-        let mut open_index = None;
         for section in sections {
             let id = section.repository.id();
             let collapsed = self.collapsed.contains(&id);
@@ -220,12 +220,6 @@ impl<H: Host> Dashboard<H> {
             });
             if !collapsed {
                 for (index, row) in section.rows.into_iter().enumerate() {
-                    if data
-                        .expanded_checks
-                        .is_some_and(|(address, _)| address == &row.address)
-                    {
-                        open_index = Some(items.len());
-                    }
                     keys.push(format!("{id}#{}", row.address.number));
                     items.push(Item::PullRequest {
                         row: row.clone(),
@@ -248,12 +242,6 @@ impl<H: Host> Dashboard<H> {
             }
             self.item_keys = keys;
         }
-        for index in [self.open_index, open_index].into_iter().flatten() {
-            if index < items.len() {
-                self.list.remeasure_items(index..index + 1);
-            }
-        }
-        self.open_index = open_index;
         if items.is_empty() {
             return None;
         }
@@ -294,7 +282,8 @@ impl<H: Host> Dashboard<H> {
                             .aria_label(format!("{name}, {count} pull requests"))
                             .aria_expanded(!collapsed)
                             .justify_start()
-                            .gap_2()
+                            // The chevron starts at the leading edge of the cards below.
+                            .pl_0()
                             .border_color(transparent)
                             .child(icon(
                                 if *collapsed {
@@ -304,25 +293,25 @@ impl<H: Host> Dashboard<H> {
                                 },
                                 p.secondary,
                             ))
-                            .child(label(name.clone(), 12.5, p.foreground).flex_1().truncate())
-                            .child(chip(&count.to_string(), p.secondary)),
+                            .child(
+                                label(name.clone(), 12.5, p.foreground)
+                                    .ml(px(6.))
+                                    .truncate(),
+                            )
+                            .child(chip(&count.to_string(), p.secondary).ml_2()),
                         )
                         .into_any_element()
                 }
-                Item::PullRequest { row, first, last } => host.with_data(|data| {
-                    let checks = data
-                        .expanded_checks
-                        .filter(|(address, _)| *address == &row.address)
-                        .map(|(_, checks)| checks);
-                    div()
-                        .id(format!(
-                            "{}#{}",
-                            row.address.repository.id(),
-                            row.address.number
-                        ))
-                        .child(pull_request(host.clone(), row, checks, *first, *last, p))
-                        .into_any_element()
-                }),
+                Item::PullRequest { row, first, last } => div()
+                    .id(format!(
+                        "{}#{}",
+                        row.address.repository.id(),
+                        row.address.number
+                    ))
+                    // The list measures its height without a width, so wrapped lines need one.
+                    .w(px(WIDTH - 24.))
+                    .child(pull_request(host.clone(), row, *first, *last, p))
+                    .into_any_element(),
             })
             .with_sizing_behavior(ListSizingBehavior::Infer)
             .w_full()

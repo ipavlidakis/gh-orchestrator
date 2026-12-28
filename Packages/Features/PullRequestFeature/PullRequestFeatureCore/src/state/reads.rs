@@ -263,12 +263,11 @@ impl State {
             }
             Resource::Activity => {
                 self.conversation_version += 1;
-                return self.activity.accept(
-                    decode(value).map_err(|_| "Pull request activity could not be read.")?,
-                    first,
-                    PAGE_LIMIT,
-                    |row| row.id.clone(),
-                );
+                let page = decode(value).map_err(|_| "Pull request activity could not be read.")?;
+                let next = self
+                    .activity
+                    .accept(page, first, PAGE_LIMIT, |row| row.id.clone())?;
+                return Ok(next.or_else(|| self.activity.eager_next()));
             }
             Resource::Threads | Resource::FileThreads => {
                 let (threads, replies, version) = if read.resource == Resource::FileThreads {
@@ -300,6 +299,9 @@ impl State {
                         }
                     }
                     *version += 1;
+                    if read.resource == Resource::Threads {
+                        return Ok(threads.eager_next());
+                    }
                 }
                 return Ok(next);
             }

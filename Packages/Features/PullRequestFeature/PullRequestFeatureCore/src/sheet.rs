@@ -48,7 +48,8 @@ pub fn sheet(state: &State) -> Value {
         },
         Target::Resolution(_) => composer("Thread change", ""),
         Target::Deletion(_) => composer("Delete comment", ""),
-        Target::Lifecycle => composer("Pull request status", ""),
+        Target::Lifecycle(_) => composer("Pull request status", ""),
+        Target::Task(_) => composer("Task", ""),
     };
     let formal = *target == Target::Review;
     let stale = revision.is_some_and(|revision| state.review_revision().as_ref() != Some(revision));

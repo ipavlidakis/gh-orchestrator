@@ -30,6 +30,7 @@ extension GitHubClient {
     private func fetchPullRequestSummary(_ address: PullRequestAddress, operation: String) async throws -> PRSummary {
         try await fetchPullRequest(address, after: nil, operation: operation, fields: """
         \(pullRequestSummaryFields)
+        participants(first: 100) { totalCount nodes { login avatarUrl(size: 56) url } }
         commits(first: 1) { totalCount }
         """)
     }

@@ -1,6 +1,10 @@
 use super::buttons::glyph;
 use crate::Palette;
-use gpui::{ElementId, FontWeight, Role, SharedString, div, prelude::*, px};
+use gpui::{
+    Animation, AnimationExt, ElementId, FontWeight, PathBuilder, Role, SharedString, canvas, div,
+    point, prelude::*, px,
+};
+use std::time::Duration;
 
 /// The meaning of a status, paired with a symbol and the caller's visible text.
 #[derive(Clone, Copy)]
@@ -111,5 +115,55 @@ pub fn progress_bar(
                         .rounded_full()
                         .bg(p.accent),
                 ),
+        )
+}
+
+/// Indeterminate progress for work with no known length, such as a refresh or a
+/// pending write. Name the work for accessibility.
+pub fn spinner(
+    id: impl Into<ElementId>,
+    name: impl Into<SharedString>,
+    p: Palette,
+) -> impl IntoElement {
+    const SPOKES: usize = 8;
+    div()
+        .id(id)
+        .role(Role::ProgressIndicator)
+        .aria_label(name)
+        .flex_none()
+        .size(px(16.))
+        .child(
+            div().size_full().with_animation(
+                "spin",
+                // GPUI keeps the first step when the system asks for reduced motion.
+                Animation::new(Duration::from_millis(800))
+                    .repeat()
+                    .with_steps(SPOKES),
+                move |face, phase| {
+                    let lead = (phase * SPOKES as f32).round() as usize;
+                    face.child(
+                        canvas(
+                            |_, _, _| (),
+                            move |bounds, (), window, _| {
+                                let center = bounds.center();
+                                for spoke in 0..SPOKES {
+                                    let (y, x) = (std::f32::consts::TAU * spoke as f32
+                                        / SPOKES as f32)
+                                        .sin_cos();
+                                    let mut path = PathBuilder::stroke(px(1.75));
+                                    path.move_to(center + point(px(3.25 * x), px(3.25 * y)));
+                                    path.line_to(center + point(px(6.75 * x), px(6.75 * y)));
+                                    let age = (lead + SPOKES - spoke) % SPOKES;
+                                    let fade = 1. - 0.8 * age as f32 / (SPOKES - 1) as f32;
+                                    if let Ok(path) = path.build() {
+                                        window.paint_path(path, p.secondary.opacity(fade));
+                                    }
+                                }
+                            },
+                        )
+                        .size_full(),
+                    )
+                },
+            ),
         )
 }

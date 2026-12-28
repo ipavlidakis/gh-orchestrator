@@ -41,6 +41,10 @@ enum RustBackendViewerWriteCodec {
             case .convertToDraft: bytes.append(1)
             case .close: bytes.append(2)
             case .reopen: bytes.append(3)
+            case .archive: bytes.append(4)
+            case .unarchive: bytes.append(5)
+            case .lock: bytes.append(6)
+            case .unlock: bytes.append(7)
             }
             try text(expected.id, to: &bytes)
             switch expected.state {
@@ -301,6 +305,7 @@ enum RustBackendViewerWriteCodec {
         }
         status["isDraft"] = try input.flag()
         status["isArchived"] = try optionalFlag(&input)
+        status["locked"] = try optionalFlag(&input)
         status["viewerDidAuthor"] = try optionalFlag(&input)
         status["viewerCanClose"] = try optionalFlag(&input)
         status["viewerCanReopen"] = try optionalFlag(&input)

@@ -3,17 +3,73 @@
 use super::state::{Read, Resource};
 use pull_request_feature_core::fixture::{base64, file, page};
 use serde_json::{Value, json};
+use std::cell::RefCell;
 
 const VARIABLE: &str = "GHO_FRONTEND_VIEWER_REVIEW_FIXTURE";
 const VIEWER: &str = "fixture-maintainer";
+const SUMMARY: &str = "PR_viewer_fixture";
 
 thread_local! {
-    static DRAFT: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+    static STATUS: RefCell<Value> = const { RefCell::new(Value::Null) };
+    static TEXTS: RefCell<Vec<Value>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Later reads report the draft state that a confirmed write left behind.
-pub(super) fn set_draft(draft: bool) {
-    DRAFT.set(Some(draft));
+/// Later reads report the lifecycle state or text that a confirmed write left behind.
+pub(super) fn keep(receipt: &Value) {
+    if receipt["isDraft"].is_boolean() {
+        STATUS.set(receipt.clone());
+    } else if receipt["bodyHTML"].is_string() {
+        TEXTS.with_borrow_mut(|texts| texts.push(receipt.clone()));
+    }
+}
+
+/// The receipt for one task change. The fixture text before each task is ASCII.
+pub(super) fn edited(fields: &Value) -> Value {
+    let mut body = fields["expectedBody"]
+        .as_str()
+        .or(fields["body"].as_str())
+        .unwrap_or_default()
+        .to_owned();
+    if let Some(offset) = fields["offset"].as_u64() {
+        let mark = if fields["checked"] == true { "x" } else { " " };
+        let offset = usize::try_from(offset).unwrap_or_default();
+        body.replace_range(offset..=offset, mark);
+    }
+    json!({"id":fields["_0"]["id"].as_str().unwrap_or(SUMMARY), "body":body, "bodyHTML":html(&body),
+        "createdAt":819_122_000.0, "lastEditedAt":819_126_000.0,
+        "url":"https://github.com/octo-labs/workbench/pull/42"})
+}
+
+/// Renders the paragraphs and task lists that this fixture uses.
+fn html(body: &str) -> String {
+    let mut out = String::new();
+    for block in body.split("\n\n") {
+        if block.starts_with("- [") {
+            out.push_str("<ul class=\"contains-task-list\">");
+            for line in block.lines() {
+                let checked = if line.starts_with("- [x]") {
+                    " checked"
+                } else {
+                    ""
+                };
+                out.push_str(&format!("<li class=\"task-list-item\"><input type=\"checkbox\" disabled{checked}> {}</li>", &line[6..]));
+            }
+            out.push_str("</ul>");
+        } else {
+            out.push_str(&format!("<p>{block}</p>"));
+        }
+    }
+    out
+}
+
+fn text(row: &mut Value) {
+    TEXTS.with_borrow(|texts| {
+        if let Some(text) = texts.iter().rev().find(|text| text["id"] == row["id"]) {
+            row["body"] = text["body"].clone();
+            row["bodyHTML"] = text["bodyHTML"].clone();
+            row["lastEditedAt"] = text["lastEditedAt"].clone();
+        }
+    });
 }
 
 /// `GHO_FRONTEND_VIEWER_REVIEW_FIXTURE` names a comma-separated set of
@@ -35,7 +91,22 @@ pub(super) fn apply(read: &Read, response: &mut Value) {
             response["viewerCanUpdate"] = (!has("read-only")).into();
             response["repository"] =
                 json!({"viewerPermission":if has("read-only") { "READ" } else { "WRITE" }});
-            response["isDraft"] = DRAFT.get().unwrap_or(has("draft")).into();
+            response["isDraft"] = has("draft").into();
+            response["viewerCanClose"] = (!has("read-only")).into();
+            response["viewerCanReopen"] = (!has("read-only")).into();
+            response["participants"] = json!({"totalCount":3, "nodes":[
+                actor(VIEWER), actor("fixture-contributor"), actor("fixture-reviewer")]});
+            let body = "Keep branch metadata available during reconnect so opening a pull request stays responsive.\n\n- [x] Cache branch display names with the current head\n- [ ] Keep the last snapshot during a failed read\n- [ ] Add a cold start test";
+            response["body"] = body.into();
+            response["bodyHTML"] = html(body).into();
+            STATUS.with_borrow(|status| {
+                for key in ["state", "isDraft", "isArchived", "locked"] {
+                    if !status[key].is_null() {
+                        response[key] = status[key].clone();
+                    }
+                }
+            });
+            text(response);
             response["changedFiles"] = json!(4);
             response["additions"] = json!(124);
             response["deletions"] = json!(78);
@@ -63,8 +134,53 @@ pub(super) fn apply(read: &Read, response: &mut Value) {
                 819_124_000.0,
             );
             own["__typename"] = "IssueComment".into();
+            let checklist =
+                "Checks passed on the release build.\n\n- [x] Unit tests\n- [ ] Offline regression";
+            let mut bot = comment(
+                "issue-bot",
+                checklist,
+                "workbench-checks",
+                "NONE",
+                819_122_000.0,
+            );
+            bot["__typename"] = "IssueComment".into();
+            bot["bodyHTML"] = html(checklist).into();
+            bot["viewerCanUpdate"] = (!has("read-only")).into();
+            bot["author"]["url"] = "https://github.com/apps/workbench-checks".into();
+            bot["reactionGroups"] = json!([{"content":"THUMBS_UP","viewerHasReacted":false,"reactors":{"totalCount":2}}]);
             if let Some(nodes) = response["nodes"].as_array_mut() {
                 nodes.insert(1, own);
+                nodes.insert(0, bot);
+                nodes.insert(
+                    0,
+                    commit("4f2c9d7be1", "Cache branch display names", 819_121_000.0),
+                );
+                nodes.insert(
+                    0,
+                    commit(
+                        "a81e07c35d",
+                        "Store the head revision with each snapshot",
+                        819_120_000.0,
+                    ),
+                );
+            }
+        }
+        Resource::Activity => {
+            if let Some(nodes) = response["nodes"].as_array_mut() {
+                nodes.push(
+                    json!({"id":"reopened","__typename":"ReopenedEvent","body":"",
+                    "createdAt":819_125_700.0,"author":actor("fixture-contributor")}),
+                );
+                nodes.push(commit(
+                    "c03b5518fa",
+                    "Keep the last snapshot after a failed read",
+                    819_125_800.0,
+                ));
+                nodes.push(
+                    json!({"id":"review-approved","__typename":"PullRequestReview","body":"",
+                    "createdAt":819_126_000.0,"state":"APPROVED","author":actor("fixture-reviewer"),
+                    "url":"https://github.com/octo-labs/workbench/pull/42#pullrequestreview-9"}),
+                );
             }
         }
         Resource::FileThreads if read.after.is_none() => {
@@ -116,6 +232,35 @@ pub(super) fn apply(read: &Read, response: &mut Value) {
         }
         _ => {}
     }
+    if read.resource == Resource::Activity
+        && let Some(nodes) = response["nodes"].as_array_mut()
+    {
+        nodes.iter_mut().for_each(text);
+    }
+    add_avatars(response);
+}
+
+fn add_avatars(value: &mut Value) {
+    match value {
+        Value::Array(values) => values.iter_mut().for_each(add_avatars),
+        Value::Object(fields) => {
+            for (key, value) in fields {
+                if key == "author"
+                    && let Some(login) = value["login"].as_str().map(str::to_owned)
+                {
+                    value["avatarUrl"] = actor(&login)["avatarUrl"].clone();
+                }
+                add_avatars(value);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn commit(oid: &str, message: &str, time: f64) -> Value {
+    json!({"id":oid, "__typename":"PullRequestCommit", "body":message, "createdAt":time,
+        "author":actor("fixture-contributor"),
+        "url":format!("https://github.com/octo-labs/workbench/commit/{oid}")})
 }
 
 fn actor(login: &str) -> Value {

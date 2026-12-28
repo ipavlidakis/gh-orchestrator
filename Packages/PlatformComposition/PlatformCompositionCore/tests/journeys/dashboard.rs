@@ -72,11 +72,6 @@ fn category_changes_cancel_pending_work_and_fence_late_results_even_after_return
             .is_empty()
     );
     assert!(state.dispatch(Event::DashboardVisibility(true)).is_empty());
-    let detail = checks(
-        &state.dispatch(Event::ToggleChecks(authored.address.clone())),
-        10,
-        15,
-    );
     let [Effect::RefreshDashboard { id: refresh, .. }] = state.dispatch(Event::Refresh)[..] else {
         panic!("expected one refresh");
     };
@@ -86,23 +81,14 @@ fn category_changes_cancel_pending_work_and_fence_late_results_even_after_return
     let second = feed(&change);
     assert_eq!(second.category, Category::ReviewRequested);
     assert!(matches!(change.as_slice(), [
-        Effect::Cancel(c1), Effect::Cancel(c2), Effect::StopDashboard(old),
+        Effect::Cancel(cancelled), Effect::StopDashboard(old),
         Effect::WatchDashboard { .. }, Effect::SaveSettings { .. },
-    ] if *c1 == detail && *c2 == refresh && *old == first));
+    ] if *cancelled == refresh && *old == first));
     assert!(state.visible_rows().is_empty());
     assert!(!state.has_snapshot());
-    assert!(state.expanded_checks().is_none());
     assert!(
         state
             .dispatch(ready(first, 20, vec![authored.clone()]))
-            .is_empty()
-    );
-    assert!(
-        state
-            .dispatch(Event::ChecksFinished {
-                id: detail,
-                result: Err(BackendFailure::AccessDenied)
-            })
             .is_empty()
     );
     assert!(
@@ -138,138 +124,6 @@ fn category_changes_cancel_pending_work_and_fence_late_results_even_after_return
     assert!(state.visible_rows().is_empty());
     assert!(state.dispatch(ready(third, 0, vec![])).is_empty());
     assert!(state.has_snapshot());
-}
-
-#[test]
-fn check_reads_are_retired_on_new_reference_limits_and_closed_panel() {
-    let (mut state, scope) = dashboard();
-    let before = row("Example/App", 4, 10);
-    assert!(
-        state
-            .dispatch(ready(scope, 0, vec![before.clone()]))
-            .is_empty()
-    );
-    state.dispatch(Event::DashboardVisibility(true));
-    let first = checks(
-        &state.dispatch(Event::ToggleChecks(before.address.clone())),
-        10,
-        15,
-    );
-
-    let after = row("Example/App", 4, 11);
-    let update = state.dispatch(ready(scope, 1, vec![after.clone()]));
-    assert_eq!(update[0], Effect::Cancel(first));
-    let second = checks(&update[1..], 11, 15);
-    let update = state.dispatch(Event::ChangeSettings(SettingsChange::QueryLimit(
-        QueryLimit::CheckContexts,
-        999,
-    )));
-    assert_eq!(update[0], Effect::Cancel(second));
-    let third = checks(&update[1..2], 11, 100);
-    assert!(matches!(update[2], Effect::SaveSettings { .. }));
-    let details = CheckDetails {
-        workflows: Vec::new(),
-        entries: vec![CheckEntry {
-            name: "Build".into(),
-            status: CheckStatus::Failed,
-            started_at_ms: Some(100),
-            finished_at_ms: Some(180),
-            context: Some("Build stopped".into()),
-            url: Some("https://github.com/example/app/actions/runs/99/attempts/2#step:1:4".into()),
-        }],
-        is_complete: true,
-    };
-    for id in [first, second] {
-        assert!(
-            state
-                .dispatch(Event::ChecksFinished {
-                    id,
-                    result: Ok(details.clone())
-                })
-                .is_empty()
-        );
-        assert_eq!(
-            state.expanded_checks(),
-            Some((&after.address, &CheckState::Loading))
-        );
-    }
-    assert!(
-        state
-            .dispatch(Event::ChecksFinished {
-                id: third,
-                result: Ok(details.clone())
-            })
-            .is_empty()
-    );
-    assert_eq!(
-        state.expanded_checks(),
-        Some((&after.address, &CheckState::Ready(details)))
-    );
-
-    state.dispatch(Event::ToggleChecks(after.address.clone()));
-    let open = checks(
-        &state.dispatch(Event::ToggleChecks(after.address.clone())),
-        11,
-        100,
-    );
-    assert_eq!(
-        state.dispatch(Event::DashboardVisibility(false)),
-        [Effect::Cancel(open)]
-    );
-    assert!(
-        state
-            .dispatch(Event::ChecksFinished {
-                id: open,
-                result: Err(BackendFailure::Unavailable)
-            })
-            .is_empty()
-    );
-    assert!(state.expanded_checks().is_none());
-    let reopen = checks(&state.dispatch(Event::DashboardVisibility(true)), 11, 100);
-    assert_ne!(reopen, open);
-}
-
-#[test]
-fn stale_details_keep_the_last_read_and_retired_replies_cannot_replace_it() {
-    let (mut state, scope) = dashboard();
-    let pr = row("Example/App", 7, 10);
-    state.dispatch(ready(scope, 0, vec![pr.clone()]));
-    state.dispatch(Event::DashboardVisibility(true));
-    let first = checks(
-        &state.dispatch(Event::ToggleChecks(pr.address.clone())),
-        10,
-        15,
-    );
-    let partial = CheckDetails {
-        workflows: vec![],
-        entries: vec![],
-        is_complete: false,
-    };
-    state.dispatch(Event::ChecksFinished {
-        id: first,
-        result: Ok(partial.clone()),
-    });
-    state.dispatch(failed(scope, 1, BackendFailure::Unavailable));
-    assert_eq!(
-        state.expanded_checks(),
-        Some((
-            &pr.address,
-            &CheckState::Stale {
-                last_good: Some(partial.clone()),
-                error: BackendFailure::Unavailable,
-            }
-        )),
-    );
-    let pending = checks(&state.dispatch(ready(scope, 2, vec![pr.clone()])), 10, 15);
-    state.dispatch(Event::BackendChanged(BackendStatus::Ready(Authority(
-        [16; 16],
-    ))));
-    state.dispatch(Event::ChecksFinished {
-        id: pending,
-        result: Ok(partial),
-    });
-    assert!(state.expanded_checks().is_none());
-    assert!(state.visible_rows().is_empty());
 }
 
 #[test]

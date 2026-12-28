@@ -26,7 +26,7 @@ use platform_composition_core::frontend::{Effect, Event, Frontend};
 use std::sync::Arc;
 use std::{cell::RefCell, path::PathBuf, rc::Rc};
 
-const DASHBOARD_WIDTH: f32 = 440.;
+const DASHBOARD_WIDTH: f32 = dashboard_feature_ui::WIDTH;
 const DASHBOARD_LIMIT: f32 = 620.;
 
 use dashboard_feature_ui::Dismiss;
@@ -341,12 +341,6 @@ fn dispatch(composition: &crate::Composition, event: Event, cx: &mut App) {
             } => backend::watch(composition, scope, search_limit, polling_seconds, cx),
             Effect::StopDashboard(scope) => backend::stop(composition, scope, cx),
             Effect::RefreshDashboard { id, scope } => backend::refresh(composition, id, scope, cx),
-            Effect::ReadChecks {
-                id,
-                scope,
-                reference,
-                check_limit,
-            } => backend::checks(composition, id, scope, reference, check_limit, cx),
             Effect::Cancel(id) => backend::cancel(composition, id, cx),
             Effect::SaveSettings { id, json, .. } => storage::save(composition, id, json, cx),
             Effect::OpenBrowser(url) => platform::open_url(&url),
