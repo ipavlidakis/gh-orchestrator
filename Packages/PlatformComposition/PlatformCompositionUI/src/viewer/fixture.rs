@@ -230,7 +230,6 @@ pub(crate) fn command(composition: &crate::Composition, line: &str, cx: &mut App
                 });
             }
         }),
-        "viewer-scroll-end" => with_last(&ids, cx, |id, _| native::fixture_scroll_end(id)),
         "viewer-arm-footer-menu" => {
             with_last(&ids, cx, |id, _| native::fixture_arm_footer_menu(id))
         }

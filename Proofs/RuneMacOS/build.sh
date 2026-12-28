@@ -26,7 +26,10 @@ if [[ "$variant" == swiftui ]]; then
     /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier dev.ghorchestrator.toolkit-proof.swiftui' "$app/Contents/Info.plist"
 fi
 cp Fixtures/{Conversation.html,Change.patch,PierreProbe.js,DocumentFocus.js} "$app/Contents/Resources/"
-cp "$repo"/App/Resources/{PRDiff.html,PRDiff.js,PRDiff-LICENSE.txt} "$app/Contents/Resources/"
+# The app no longer has these files. The proof keeps the version that it measured.
+for file in PRDiff.html PRDiff.js PRDiff-LICENSE.txt; do
+    git -C "$repo" show "46dcdf3c7186e424bf8672d819a505c644250960:App/Resources/$file" > "$app/Contents/Resources/$file"
+done
 cp "$repo/App/Resources/Assets.xcassets/MenuBarIcon.imageset/MenuBarIcon.pdf" "$app/Contents/Resources/"
 if [[ -f NOTICES.md ]]; then
     cp NOTICES.md "$app/Contents/Resources/"

@@ -110,10 +110,6 @@ pub(super) fn command(id: u64, line: &str, cx: &mut App) -> bool {
     let name = words.next().unwrap_or("");
     let values: Vec<f64> = words.filter_map(|word| word.parse().ok()).collect();
     match (name, values.as_slice()) {
-        ("web" | "native", _) => update(id, cx, |view| {
-            view.web_diff = name == "web";
-            view.state.files_version += 1;
-        }),
         // Proves that a panic outside the lexers ends the app.
         ("panic", _) => panic!("forced by the fixture"),
         ("redraw", _) => update(id, cx, |_| {}),

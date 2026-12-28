@@ -973,11 +973,6 @@ zune-jpeg 0.5.17 (MIT OR Apache-2.0 OR Zlib)
   Notice 189: registry/LICENSE-MIT
   Notice 190: registry/LICENSE-ZLIB
 
-Renderer and local worker
-  See the PRDiff-LICENSE.txt file in this directory for the renderer and its dependencies.
-  Notice 191: lru_map 0.4.1 MIT notice from the original npm archive README
-  https://registry.npmjs.org/lru_map/-/lru_map-0.4.1.tgz
-
 rune-highlights 0.0.1, procwatch 0.1.0 and rune-unicode 0.1.0 (MIT)
   https://github.com/anomalyco/rune, revision 1b03928e806150bd57155a6361e612a6f43629d9
   Notice 206: LICENSE
@@ -11073,27 +11068,6 @@ freely, subject to the following restrictions:
 2. Altered source versions must be plainly marked as such, and must not be
    misrepresented as being the original software.
 3. This notice may not be removed or altered from any source distribution.
-
----------------- Notice 191 ----------------
-Copyright (c) 2010-2016 Rasmus Andersson <https://rsms.me/>
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
 
 ---------------- Notice 192 ----------------
 Copyright notices for The Rust Standard Library

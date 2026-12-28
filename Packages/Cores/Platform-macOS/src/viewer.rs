@@ -10,7 +10,6 @@ unsafe extern "C" {
         callback: unsafe extern "C" fn(u64, i32, u64, *const c_char),
     );
     fn gh_viewer_retire(view: *mut c_void, id: u64);
-    fn gh_viewer_retire_file_document(id: u64, generation: u64);
     fn gh_viewer_layout(view: *mut c_void, id: u64, section: i32, x: f64, y: f64, w: f64, h: f64);
     fn gh_viewer_document(
         view: *mut c_void,
@@ -54,10 +53,6 @@ unsafe extern "C" fn event(id: u64, section: i32, generation: u64, json: *const 
 
 pub fn retire(window: &impl HasWindowHandle, id: u64) {
     unsafe { gh_viewer_retire(view(window), id) };
-}
-
-pub fn retire_file_document(id: u64, generation: u64) {
-    unsafe { gh_viewer_retire_file_document(id, generation) };
 }
 
 pub fn supports_toolbar_glass(id: u64) -> bool {
@@ -260,14 +255,6 @@ pub fn fixture_click(window: &impl HasWindowHandle, x: f64, y: f64) {
         fn gh_viewer_fixture_click(view: *mut c_void, x: f64, y: f64);
     }
     unsafe { gh_viewer_fixture_click(view(window), x, y) };
-}
-
-#[cfg(feature = "fixture")]
-pub fn fixture_scroll_end(id: u64) {
-    unsafe extern "C" {
-        fn gh_viewer_fixture_scroll_end(id: u64);
-    }
-    unsafe { gh_viewer_fixture_scroll_end(id) };
 }
 
 #[cfg(feature = "fixture")]

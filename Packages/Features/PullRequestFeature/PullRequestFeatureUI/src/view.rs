@@ -49,7 +49,6 @@ pub struct Viewer {
     returning: bool,
     announced_refresh: bool,
     conversation_sent: Option<((u64, u64, bool), serde_json::Value)>,
-    files_sent: Option<FilesSent>,
     pub sidebar: Sidebar,
     sidebar_scroll: ScrollHandle,
     file_sidebar_width: f32,
@@ -67,17 +66,6 @@ pub struct Viewer {
     avatars: std::collections::BTreeMap<String, Option<std::sync::Arc<gpui::Image>>>,
     style: &'static str,
     pub native_diff: Option<gpui::Entity<native_diff::NativeDiff>>,
-    /// Shows the web view until it is removed, to compare both.
-    #[cfg(feature = "render-fixture")]
-    pub web_diff: bool,
-}
-
-#[derive(Clone, Copy)]
-struct FilesSent {
-    stamp: (u64, u64, u64, u64, bool, bool, bool),
-    data_epochs: (u64, u64),
-    files: usize,
-    patches: usize,
 }
 
 impl Viewer {
@@ -101,7 +89,6 @@ impl Viewer {
             returning: false,
             announced_refresh: false,
             conversation_sent: None,
-            files_sent: None,
             sidebar: Sidebar::default(),
             sidebar_scroll: ScrollHandle::new(),
             file_sidebar_width: files::DEFAULT_SIDEBAR_WIDTH,
@@ -118,8 +105,6 @@ impl Viewer {
             avatars: Default::default(),
             style: "unified",
             native_diff: None,
-            #[cfg(feature = "render-fixture")]
-            web_diff: false,
         }
     }
 
@@ -213,19 +198,11 @@ impl Viewer {
         }
     }
 
-    fn shows_web_diff(&self) -> bool {
-        #[cfg(feature = "render-fixture")]
-        return self.web_diff;
-        #[cfg(not(feature = "render-fixture"))]
-        false
-    }
-
     pub fn refresh(&mut self) {
         if self.state.renderer_error.is_some() {
-            // Either page can be the one that stopped, also behind another section.
+            // The page can be the one that stopped behind another section.
             self.conversation_document += 1;
             self.conversation_sent = None;
-            self.state.file_document += 1;
         }
         self.state.refresh_window();
     }
@@ -317,13 +294,9 @@ impl gpui::Render for Viewer {
                         .child(self.file_tree(p, width))
                         .child(self.file_divider(p, width, cx));
                 }
-                if self.shows_web_diff() {
-                    split = split.child(self.doc_panel(p));
-                } else {
-                    (self.host.layout)(window, self.id, -1, Default::default());
-                    let diff = self.native_document(cx);
-                    split = split.child(div().flex_1().min_w_0().min_h_0().child(diff));
-                }
+                (self.host.layout)(window, self.id, -1, Default::default());
+                let diff = self.native_document(cx);
+                split = split.child(div().flex_1().min_w_0().min_h_0().child(diff));
                 body = body.child(split);
             }
         }

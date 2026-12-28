@@ -21,15 +21,6 @@ func ghViewerFixtureClick(_ root: UnsafeMutableRawPointer, _ x: Double, _ y: Dou
     }
 }
 
-@_cdecl("gh_viewer_fixture_scroll_end")
-func ghViewerFixtureScrollEnd(_ id: UInt64) {
-    MainActor.assumeIsolated {
-        guard let mount = ViewerMount.mounts[id], mount.visible == 1,
-              let web = mount.documents[1]?.web else { return }
-        web.evaluateJavaScript("(() => { const viewport = document.getElementById('diffs'); viewport.scrollTop = viewport.scrollHeight; })()")
-    }
-}
-
 @MainActor
 private func fixtureRow(_ element: Any, depth: Int) -> String {
     guard let node = element as? NSAccessibilityProtocol else { return "unknown" }
@@ -47,8 +38,8 @@ private func fixtureDescribe(_ element: Any, depth: Int) {
     for child in node.accessibilityChildren() ?? [] { fixtureDescribe(child, depth: depth + 1) }
 }
 
-/// Drives review controls: `scroll-to <y>`, `menu <comment>`, `delete <comment>`,
-/// `key tab|back-tab|space|return|down`, `accessibility`, `viewed <path>`, `collapse <card>`, `page <script>`, `command-r`, `backstage`, `discard` and `sheet-key submit|tab|escape`.
+/// Drives review controls: `menu <comment>`, `delete <comment>`,
+/// `key tab|back-tab|space|return|down`, `accessibility`, `page <script>`, `command-r`, `backstage`, `discard` and `sheet-key submit|tab|escape`.
 @_cdecl("gh_viewer_fixture_review")
 func ghViewerFixtureReview(_ id: UInt64, _ command: UnsafePointer<CChar>) {
     MainActor.assumeIsolated {
@@ -68,11 +59,7 @@ func ghViewerFixtureReview(_ id: UInt64, _ command: UnsafePointer<CChar>) {
         if mount.visible == -1 { ViewerNativeCards.of(id).fixture(parts[0], value) }
         let document = mount.documents[mount.visible]
         switch parts[0] {
-        case "scroll-to":
-            guard let offset = Double(value) else { return }
-            document?.web?.evaluateJavaScript("document.getElementById('diffs').scrollTop = \(offset)")
         case "discard": (mount.reviewSheet as? ViewerFinishReviewSheet)?.fixtureDiscard()
-        case "menu", "delete": document?.fixtureComment(value)?.fixtureOpen(menu: parts[0] == "menu")
         case "sheet-key":
             guard let sheet = mount.root?.window?.attachedSheet else { return }
             let submits = value == "submit"
@@ -103,8 +90,6 @@ func ghViewerFixtureReview(_ id: UInt64, _ command: UnsafePointer<CChar>) {
             fixtureDescribe(window, depth: 0)
             let focused = window.accessibilityFocusedUIElement.map { fixtureRow($0, depth: 0) } ?? "none"
             try? FileHandle.standardError.write(contentsOf: Data("viewer axfocus \(focused)\n".utf8))
-        case "viewed": document?.fileHeaderViews[value]?.fixturePressViewed()
-        case "collapse": document?.fixtureToggle(value)
         // Leaves only the window's edge on the screen. Captures stay possible while another app is active,
         // also with Stage Manager. A window that is fully covered or off the screen stops drawing.
         case "backstage":
@@ -170,9 +155,6 @@ func ghViewerFixtureReport(_ root: UnsafeMutableRawPointer) {
                 try? FileHandle.standardError.write(contentsOf: Data((line + "\n").utf8))
             }
             guard let document = mount.documents[mount.visible], let web = document.web else { return }
-            for line in document.fixtureAccessibility {
-                try? FileHandle.standardError.write(contentsOf: Data((line + "\n").utf8))
-            }
             let role = web.accessibilityRole()?.rawValue ?? "none"
             let children = web.accessibilityChildren()?.count ?? 0
             let accessibility = "viewer AX WebKit role=\(role) children=\(children)\n"

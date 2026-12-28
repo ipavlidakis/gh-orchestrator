@@ -7,7 +7,7 @@ pub(super) use pull_request_feature_macos::{digest, focus_native, retire};
 #[cfg(feature = "render-fixture")]
 pub(super) use pull_request_feature_macos::{
     fixture_arm_footer_menu, fixture_click, fixture_close, fixture_footer, fixture_report,
-    fixture_review, fixture_scroll_end, fixture_space,
+    fixture_review, fixture_space,
 };
 
 pub(super) fn relative_time(seconds: f64) -> String {
@@ -95,13 +95,8 @@ fn event(composition: &crate::Composition, id: u64, section: i32, generation: u6
                     pull_request_feature_ui::status_card_event(id, kind, choice, cx);
                 }
             }
-            "line-comment" | "remove-inline-annotation" if section == 1 => {
+            "remove-inline-annotation" if section == 1 => {
                 super::review_flow::document_action(composition, id, kind, &value, cx);
-            }
-            "set-viewed" if section == 1 => {
-                if let Some(path) = value["path"].as_str() {
-                    super::viewed::toggle(composition, id, path, cx);
-                }
             }
             "link" | "browser" => {
                 if let Some(url) = value["url"].as_str() {
@@ -136,22 +131,6 @@ fn event(composition: &crate::Composition, id: u64, section: i32, generation: u6
                     .flatten();
                 if let Some(url) = url {
                     route(composition, &url, cx);
-                }
-            }
-            "toggle-file" => {
-                if let Some(path) = value["path"].as_str() {
-                    update(id, cx, |viewer| viewer.state.toggle_file(path));
-                }
-            }
-            "visible-file" if section == 1 => {
-                if let Some(path) = value["path"].as_str() {
-                    window
-                        .update(cx, |viewer, _, cx| {
-                            if viewer.follow_visible_file(path) {
-                                cx.notify();
-                            }
-                        })
-                        .ok();
                 }
             }
             "file-search" if section == -2 => {

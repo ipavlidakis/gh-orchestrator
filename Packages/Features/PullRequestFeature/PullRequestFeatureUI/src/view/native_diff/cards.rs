@@ -291,7 +291,7 @@ impl NativeDiff {
             })
     }
 
-    /// The left edge and the width of a card, as in the web view.
+    /// The left edge and the width of a card.
     pub(super) fn card_columns(&self, index: usize, column: usize) -> (f32, f32) {
         let view = f32::from(self.bounds.size.width);
         let (left, end) = match &self.files[index].body {

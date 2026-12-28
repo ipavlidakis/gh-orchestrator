@@ -13,7 +13,7 @@ pub const LINE_HEIGHT: f32 = 20.;
 pub const SEPARATOR_HEIGHT: f32 = 32.;
 /// The space around a separator and below the last line.
 pub const GAP: f32 = 8.;
-/// The web view does not compare or colour longer lines.
+/// Longer lines have no word comparison and no colours.
 pub const MAX_STYLED_LINE: usize = 1_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

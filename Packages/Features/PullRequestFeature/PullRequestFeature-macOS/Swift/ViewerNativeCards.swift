@@ -1,6 +1,6 @@
 import AppKit
 
-/// Trial: the comment cards of the native diff. GPUI places each host view in its scene.
+/// The comment cards of the native diff. GPUI places each host view in its scene.
 @MainActor
 final class ViewerNativeCards {
     private final class Host: ViewerSurface {

@@ -81,13 +81,6 @@ pub(super) fn document_action(
                 attempt
             });
         }
-        "line-comment" => {
-            let Ok(selection) = serde_json::from_value::<Selection>(value["selection"].clone())
-            else {
-                return;
-            };
-            line_comment(id, selection, cx);
-        }
         "remove-inline-annotation" => {
             if let Some(annotation) = value["id"]
                 .as_str()

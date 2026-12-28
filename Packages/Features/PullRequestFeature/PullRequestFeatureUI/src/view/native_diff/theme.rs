@@ -1,4 +1,4 @@
-//! Colours of the pierre-light and pierre-dark themes (Apache-2.0), as the web view shows them.
+//! Colours of the pierre-light and pierre-dark themes (Apache-2.0).
 use gpui::{Hsla, Rgba, rgb};
 use rune_highlights::Token;
 

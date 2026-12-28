@@ -180,3 +180,18 @@ fn comment_badges_and_delete_follow_the_server_fields() {
     assert_eq!(card.badges, ["Contributor", "Author"]);
     assert!(card.can_delete);
 }
+
+#[test]
+fn a_delayed_summary_allows_line_comments() {
+    let mut state =
+        State::new(Link::parse("https://github.com/octo-labs/workbench/pull/42/files").unwrap());
+    let summary = state
+        .drain()
+        .into_iter()
+        .find(|read| read.resource == Resource::Summary)
+        .unwrap();
+    assert!(!can_comment(&state));
+    let value = response(&summary);
+    state.complete(summary, Ok(value));
+    assert!(can_comment(&state));
+}

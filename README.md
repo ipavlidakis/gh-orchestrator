@@ -55,7 +55,7 @@ Uninstalling preserves your app settings. You stay signed in to GitHub CLI.
 - Switch between Conversation and Files changed in one native macOS window.
 - Read descriptions, reviews and checks; reply to threads and jump from a comment to its code.
 - Browse a folder tree, search file names and filter by extension.
-- Review unified or split code diffs, with line wrapping and collapsible file sections.
+- Review unified or split code diffs, with collapsible file sections.
 - Add comments to a line or range; delete your own comments from either view.
 - Sync viewed files with GitHub and keep the file tree in step as you scroll.
 - Load paginated files in the background when the window opens, with virtualized diff rendering.

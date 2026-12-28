@@ -28,7 +28,7 @@ pub(super) fn language(path: &str) -> Lang {
     Lang::from_name(name).unwrap_or(Lang::PLAIN)
 }
 
-/// The captures that the grammars of the web view name differently. `none` keeps the text colour.
+/// The captures that need another colour of the theme. `none` keeps the text colour.
 fn captures(lang: Lang) -> &'static [(&'static str, &'static str)] {
     match lang.name() {
         "swift" => &[
@@ -177,6 +177,14 @@ mod tests {
                 assert!(Token::from_name(from).is_some());
                 assert!(*to == "none" || Token::from_name(to).is_some());
             }
+        }
+    }
+
+    #[test]
+    fn common_file_names_have_a_lexer() {
+        let names = "swift kt kts js mjs cjs ts tsx jsx json py css html md sh yml yaml rs";
+        for name in names.split(' ') {
+            assert_ne!(language(&format!("a.{name}")), Lang::PLAIN, "{name}");
         }
     }
 

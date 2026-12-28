@@ -26,7 +26,6 @@ pub struct NativeHost {
     pub focus_footer: fn(u64, bool),
     pub focus_native: fn(&Window),
     pub hide_file_footer: fn(u64),
-    pub retire_file_document: fn(u64, u64),
     pub digest: fn(&str) -> Option<String>,
     pub relative_time: fn(f64) -> String,
     pub thread_title: fn(&str) -> String,

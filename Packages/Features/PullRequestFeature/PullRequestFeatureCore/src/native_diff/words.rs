@@ -1,7 +1,7 @@
 use std::ops::Range;
 
 /// The words that differ between two versions of a line, as byte ranges of each version.
-/// The word boundaries match `diffWordsWithSpace` from jsdiff, which the web view uses.
+/// The word boundaries match `diffWordsWithSpace` from jsdiff.
 pub fn changed_words(old: &str, new: &str) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
     let (left, right) = (words(old), words(new));
     let same = |a: &Range<usize>, b: &Range<usize>| old[a.clone()] == new[b.clone()];

@@ -4,12 +4,6 @@ import XCTest
 
 @MainActor
 final class PRDiffTests: XCTestCase {
-    func testBundledRendererIsSafeToEmbedInline() throws {
-        let url = try XCTUnwrap(Bundle.main.url(forResource: "PRDiff", withExtension: "js"))
-        let script = try String(contentsOf: url, encoding: .utf8)
-        XCTAssertNil(script.range(of: "</script", options: .caseInsensitive))
-    }
-
     func testReturningToConversationPausesPatchPagination() async throws {
         let pages = PRDiffPagedFixtureService()
         let viewer = PRViewerModel(address: address, service: PRViewerFixtureService(pagedDiffs: pages))

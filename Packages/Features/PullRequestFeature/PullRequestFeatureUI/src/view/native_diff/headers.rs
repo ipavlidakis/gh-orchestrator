@@ -6,7 +6,7 @@ use gpui::{
     prelude::*, px, rgb,
 };
 
-/// A button without a hover fill, as in the web view. A disabled button keeps the focus.
+/// A button without a hover fill. A disabled button keeps the focus.
 pub(super) fn header_button(
     id: impl Into<ElementId>,
     name: impl Into<SharedString>,

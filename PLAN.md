@@ -25,7 +25,7 @@
 - Repository registration is not required. Notifications remain opt-in per repository; the global PR dashboard works with no configured repositories.
 - Polling interval is configurable, defaults to `60` seconds, and must be clamped to `15...900`.
 - Step links use `job.html_url#step:<stepNumber>:1` and fall back to `job.html_url`.
-- Dependency scope is defined in [AGENTS.md](AGENTS.md#purpose). Preserve the locally bundled @pierre/diffs exception and keep the Rust frontend toolkit within the approved [Rune-first qualification](PLAN-rust-frontend.md#toolkit-proof-and-dependency-exception).
+- Dependency scope is defined in [AGENTS.md](AGENTS.md#purpose). Keep the `rune-highlights` exception for Files changed, and keep the Rust frontend toolkit within the approved [Rune-first qualification](PLAN-rust-frontend.md#toolkit-proof-and-dependency-exception).
 
 ## Architecture Outline
 
@@ -1632,6 +1632,7 @@
 - Keep failures user-visible and actionable, especially around GitHub login, missing OAuth configuration, and API or auth errors.
 
 ## Decision Log
+- 2026-12-28: The owner replaced the bundled @pierre/diffs renderer with a native diff in Files changed. This ends the 2026-10-10 exception for @pierre/diffs. `rune-highlights`, `procwatch` and `rune-unicode` at one pinned revision are approved for the app. [Task](PLAN-gpui-redesign.md#native-diff-in-files-changed)
 - 2026-12-27: The owner decided that the installed GitHub CLI is the only credential source, after confirming that `gh` sign-in works in 0.9.8. The app reads the github.com token at launch without a choice or an opt-in. OAuth sign-in, its client ID and its stored session leave the shipping graph. This supersedes the 2026-04-14 and 2026-04-15 OAuth decisions and the 2026-12-27 decision that made `gh` an optional source. API calls remain direct HTTP. [Task and upgrade behavior](PLAN-rust-frontend.md#github-cli-as-the-only-sign-in)
 - 2026-12-27: The owner approved the GitHub CLI login as an optional credential source beside the OAuth app, because organizations with OAuth App restrictions reject writes made with the app's token. This narrows the 2026-04-14 decision that moved authentication from `gh` to OAuth: OAuth stays, existing sessions stay on OAuth until the user switches, `gh` supplies only the token, and every API call remains direct HTTP. [Credential boundary](PLAN-rust-frontend.md#github-cli-sign-in)
 - 2026-12-16: The owner approved the Rust frontend cutover in the next stable release, retirement of both Swift authenticated backends and selectors, and thin native adapters. Preserve stock settings and Keychain identity and recover by reinstalling signed 0.7.0. Qualify Rune first within the approved dependency exception. Ship macOS 15+ on Apple Silicon and Intel, with a documented Windows/Linux path. The milestone ends after public verification of the exact signed candidate. [Milestone decisions](PLAN-rust-frontend.md#decision-log)

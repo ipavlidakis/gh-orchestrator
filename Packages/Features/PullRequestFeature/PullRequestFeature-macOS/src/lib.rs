@@ -8,7 +8,7 @@ pub use native::{digest, focus_native, install, retire};
 #[cfg(feature = "render-fixture")]
 pub use native::{
     fixture_arm_footer_menu, fixture_click, fixture_close, fixture_footer, fixture_report,
-    fixture_review, fixture_scroll_end, fixture_space,
+    fixture_review, fixture_space,
 };
 
 pub const fn host(relative_time: fn(f64) -> String) -> NativeHost {
@@ -32,7 +32,6 @@ pub const fn host(relative_time: fn(f64) -> String) -> NativeHost {
         focus_footer: native::focus_footer,
         focus_native: native::focus_native,
         hide_file_footer: native::hide_file_footer,
-        retire_file_document: native::retire_file_document,
         digest: native::digest,
         relative_time,
         thread_title: native::thread_title,

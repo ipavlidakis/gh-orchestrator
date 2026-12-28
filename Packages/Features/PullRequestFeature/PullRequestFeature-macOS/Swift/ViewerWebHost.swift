@@ -87,12 +87,7 @@ final class ViewerMount {
             }
             guard let document = self.documents[self.visible], let responder = window.firstResponder as? NSView,
                   responder.isDescendant(of: document.container) else { return event }
-            if event.keyCode == 48, document.advanceFocus(from: responder, backwards: event.modifierFlags.contains(.shift)) {
-                return nil
-            }
-            if [UInt16(36), 49, 76].contains(event.keyCode), !event.modifierFlags.contains(.shift),
-               let button = responder as? NSButton, document.ownsReviewButton(button) {
-                if !event.isARepeat { button.performClick(nil) }
+            if event.keyCode == 48, document.advanceFocus(backwards: event.modifierFlags.contains(.shift)) {
                 return nil
             }
             return event
@@ -224,20 +219,6 @@ func ghViewerInstall(_ root: UnsafeMutableRawPointer, _ id: UInt64, _ callback: 
 @_cdecl("gh_viewer_retire")
 func ghViewerRetire(_ root: UnsafeMutableRawPointer, _ id: UInt64) {
     MainActor.assumeIsolated { ViewerMount.mounts.removeValue(forKey: id)?.retire() }
-}
-
-@_cdecl("gh_viewer_retire_file_document")
-func ghViewerRetireFileDocument(_ id: UInt64, _ generation: UInt64) {
-    MainActor.assumeIsolated {
-        guard let mount = ViewerMount.mounts[id],
-              mount.documents[1]?.generation == generation else { return }
-        guard let document = mount.documents.removeValue(forKey: 1) else { return }
-        if let root = mount.root, let responder = root.window?.firstResponder as? NSView,
-           responder.isDescendant(of: document.container) {
-            root.window?.makeFirstResponder(root)
-        }
-        document.retire()
-    }
 }
 
 @_cdecl("gh_viewer_layout")

@@ -277,12 +277,6 @@ fn can_resolve(thread: &super::wire::Thread) -> bool {
     }
 }
 
-pub struct FileChanges {
-    pub reset: bool,
-    pub file_offset: usize,
-    pub patch_offset: usize,
-}
-
 pub fn can_comment(state: &State) -> bool {
     state.writes.phase().is_none() && state.review_allowed(super::review::Event::Comment)
 }
@@ -295,51 +289,6 @@ pub fn inline_cards(
 ) -> (Vec<Value>, Value) {
     let (anchors, cards) = inline_threads(state, paths, relative_time);
     (anchors, json!(cards))
-}
-
-pub fn files(
-    state: &State,
-    paths: &[String],
-    dark: bool,
-    changes: FileChanges,
-    style: &str,
-    relative_time: impl Fn(f64) -> String,
-) -> Value {
-    let target = state.selected.as_ref().and_then(|selection| {
-        let lines = selection.lines?;
-        Some(json!({
-            "id": "viewer-permalink", "path": selection.path, "line": lines.first,
-            "side": if lines.left { "deletions" } else { "additions" }
-        }))
-    });
-    let (mut threads, cards) = inline_threads(state, paths, relative_time);
-    threads.extend(target.iter().cloned());
-    let collapsed: Vec<_> = state
-        .files
-        .rows
-        .iter()
-        .filter(|file| state.is_collapsed(file))
-        .map(|file| &file.path)
-        .collect();
-    json!({
-        "files": &state.files.rows[changes.file_offset..],
-        "patches": &state.patches[changes.patch_offset..],
-        "paths": paths,
-        "reset": changes.reset,
-        "threads": threads,
-        "threadCards": cards,
-        "canComment": can_comment(state) && state.file_actions_available(),
-        "canSetViewed": state.file_viewed_available(),
-        "viewedStatuses": state.viewed_statuses(),
-        "state": {
-            "collapsed": collapsed,
-            "selectedPath": state.selected.as_ref().map(|selection| &selection.path),
-            "navigationRevision": state.navigation,
-            "threadID": target.as_ref().map(|_| "viewer-permalink"),
-            "focus": state.selected.is_some(),
-        },
-        "options": {"style":style,"dark":dark}
-    })
 }
 
 #[cfg(test)]
