@@ -39,6 +39,8 @@ pub struct Hunk {
     pub skipped: u32,
     /// The top of the first row, below the separator.
     pub top: f32,
+    /// The old number of the first row.
+    old: u32,
 }
 
 #[derive(Debug)]
@@ -73,7 +75,7 @@ impl FileDiff {
                 let (old_range, new_range) = header(line)?;
                 let first = new_range.0 + u32::from(new_range.1 == 0);
                 let skipped = first.saturating_sub(new.max(1));
-                diff.begin_hunk(skipped);
+                diff.begin_hunk(skipped, old_range.0);
                 (old, old_left) = old_range;
                 // An empty side names the line before the hunk.
                 (new, new_left) = (first, new_range.1);
@@ -117,7 +119,7 @@ impl FileDiff {
         Some(diff)
     }
 
-    fn begin_hunk(&mut self, skipped: u32) {
+    fn begin_hunk(&mut self, skipped: u32, old: u32) {
         if skipped > 0 {
             // The first separator touches the file header.
             self.height += SEPARATOR_HEIGHT + GAP * if self.hunks.is_empty() { 1. } else { 2. };
@@ -126,6 +128,7 @@ impl FileDiff {
             rows: self.rows.len()..self.rows.len(),
             skipped,
             top: self.height,
+            old,
         });
     }
 
@@ -142,6 +145,25 @@ impl FileDiff {
             .hunks
             .partition_point(|hunk| hunk.top - SEPARATOR_HEIGHT - GAP < bottom);
         first..end.max(first)
+    }
+
+    /// The bottom of the row with a line number of the old or the new file.
+    pub fn below_line(&self, left: bool, line: u32) -> Option<f32> {
+        self.hunks.iter().find_map(|hunk| {
+            let mut old = hunk.old;
+            let row = self.rows[hunk.rows.clone()].iter().position(|row| {
+                let number = match row.kind {
+                    RowKind::NoNewline => return false,
+                    RowKind::Addition => (!left).then_some(row.number),
+                    RowKind::Deletion | RowKind::Context if left => Some(old),
+                    RowKind::Context => Some(row.number),
+                    RowKind::Deletion => None,
+                };
+                old += u32::from(row.kind != RowKind::Addition);
+                number == Some(line)
+            })?;
+            Some(hunk.top + (row + 1) as f32 * LINE_HEIGHT)
+        })
     }
 
     /// The rows of one hunk that touch a vertical range of the file body.

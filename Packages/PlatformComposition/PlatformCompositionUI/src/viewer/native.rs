@@ -43,6 +43,20 @@ fn event(composition: &crate::Composition, id: u64, section: i32, generation: u6
             update(id, cx, pull_request_feature_ui::Viewer::refresh);
             return;
         }
+        #[cfg(feature = "native-diff-trial")]
+        if let Ok(Some(diff)) = window.update(cx, |viewer, _, _| viewer.native_diff.clone()) {
+            match (kind, value["id"].as_str(), value["y"].as_f64()) {
+                ("card-resized", Some(card), _) => {
+                    diff.update(cx, |diff, cx| diff.card_resized(card, cx));
+                    return;
+                }
+                ("card-scroll", _, Some(y)) => {
+                    diff.update(cx, |diff, cx| diff.scroll_to(diff.scroll() - y, cx));
+                    return;
+                }
+                _ => {}
+            }
+        }
         if section == -3 {
             super::review_flow::sheet_action(composition, id, generation, &value, cx);
             return;

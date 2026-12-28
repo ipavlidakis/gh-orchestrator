@@ -4,6 +4,8 @@ import AppKit
 @MainActor
 enum ViewerColors {
     static let card = dynamic(light: 0xFFFFFF, dark: 0x28282B)
+    /// The space beside a comment card in the diff.
+    static let codeSpace = dynamic(light: 0xFAFAFA, dark: 0x1A1A1A)
     static let inset = dynamic(light: 0xF4F4F6, dark: 0x1E1E20)
     static let border = dynamic(light: 0xDCDBE1, dark: 0x53525A)
     static let control = dynamic(light: 0xF7F7F8, dark: 0x323237)

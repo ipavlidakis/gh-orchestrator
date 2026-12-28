@@ -9,6 +9,8 @@ pub(super) struct Theme {
     pub number: Rgba,
     pub base: Rgba,
     pub separator: Rgba,
+    /// The space beside a comment card.
+    pub slot: Rgba,
     pub addition: Side,
     pub deletion: Side,
     tokens: Vec<Hsla>,
@@ -43,6 +45,7 @@ impl Theme {
             number: pick(0x575757, 0x9d9d9d),
             base: pick(0xffffff, 0x0a0a0a),
             separator: pick(0xf3f3f3, 0x2b2b2b),
+            slot: pick(0xfafafa, 0x1a1a1a),
             addition: side(
                 pick(0x18a46c, 0x07c480),
                 pick(0xe7f4ec, 0x182d22),

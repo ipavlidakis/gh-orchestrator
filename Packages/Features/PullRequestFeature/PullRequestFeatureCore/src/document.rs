@@ -287,6 +287,16 @@ pub fn can_comment(state: &State) -> bool {
     state.writes.phase().is_none() && state.review_allowed(super::review::Event::Comment)
 }
 
+/// The anchors and the contents of the comment cards in the diff.
+pub fn inline_cards(
+    state: &State,
+    paths: &[String],
+    relative_time: impl Fn(f64) -> String,
+) -> (Vec<Value>, Value) {
+    let (anchors, cards) = inline_threads(state, paths, relative_time);
+    (anchors, json!(cards))
+}
+
 pub fn files(
     state: &State,
     paths: &[String],

@@ -6,8 +6,10 @@ publish = false
 
 [features]
 render-fixture = ["gh_platform_macos/fixture"]
+native-diff-trial = ["dep:image", "gh_platform_macos/native-diff-trial", "pull_request_feature_ui/native-diff-trial"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
+image = { version = "0.25", default-features = false, optional = true }
 gh_platform_macos = { path = "../../../Cores/Platform-macOS" }
 pull_request_feature_ui = { path = "../PullRequestFeatureUI" }
 gpui = { git = "https://github.com/zed-industries/gpui", rev = "531fd5df2f7fb9c6f8406f885c5254dfa5755ba9", default-features = false }

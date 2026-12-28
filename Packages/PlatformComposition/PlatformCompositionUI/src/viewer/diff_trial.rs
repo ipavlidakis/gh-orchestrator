@@ -24,6 +24,7 @@ const PAGE: usize = 100;
 struct Data {
     files: Vec<Value>,
     patches: Vec<Vec<u8>>,
+    threads: Vec<Value>,
 }
 
 thread_local! {
@@ -51,6 +52,9 @@ fn load() -> Option<Data> {
     Some(Data {
         files: files.collect(),
         patches: patches.collect(),
+        threads: std::env::var_os("GHO_FRONTEND_DIFF_THREADS")
+            .and_then(|path| serde_json::from_slice(&std::fs::read(path).ok()?).ok())
+            .unwrap_or_default(),
     })
 }
 
@@ -79,7 +83,9 @@ pub(super) fn response(read: &Read, standard: &Value) -> Option<Value> {
                 response["bytes"] = base64(&bytes[read.offset..end]).into();
                 response["nextOffset"] = (end < bytes.len()).then_some(end).into();
             }
-            Resource::FileThreads | Resource::Threads => response = page(Vec::new(), None),
+            Resource::FileThreads | Resource::Threads => {
+                response = page(data.threads.clone(), None);
+            }
             _ => {}
         }
         Some(response)
@@ -142,38 +148,63 @@ pub(super) fn command(id: u64, line: &str, cx: &mut App) -> bool {
                 step(view, Rc::default(), run, Instant::now(), window, cx);
             });
         }
+        // Moves the document by a clock, as a trackpad does, and not once for each frame.
+        ("drive", [speed, seconds]) => {
+            let (speed, seconds, start) = (*speed, *seconds, Instant::now());
+            with_view(id, cx, |view, window, cx| {
+                let run = ("drive-frames", None, seconds);
+                step(view, Rc::default(), run, start, window, cx);
+            });
+            cx.spawn(async move |cx| {
+                let mut from = None;
+                while start.elapsed().as_secs_f64() < seconds {
+                    cx.update(|cx| {
+                        with_view(id, cx, |view, _, cx| {
+                            view.update(cx, |view, cx| {
+                                let from = *from.get_or_insert(view.scroll());
+                                view.scroll_to(from + start.elapsed().as_secs_f64() * speed, cx);
+                            });
+                        });
+                    });
+                    let executor = cx.background_executor();
+                    executor.timer(Duration::from_millis(8)).await;
+                }
+                record("bench", "drive end");
+            })
+            .detach();
+        }
+        // Holds the scroll bar at a point and moves the pointer to another height by a clock.
+        ("hold", [x, from, to, seconds]) => {
+            let (x, from, to, seconds) = (*x, *from, *to, *seconds);
+            let start = Instant::now();
+            pointer(id, (x, from), Press::Down, cx);
+            with_view(id, cx, |view, window, cx| {
+                let run = ("drive-frames", None, seconds);
+                step(view, Rc::default(), run, start, window, cx);
+            });
+            cx.spawn(async move |cx| {
+                loop {
+                    let part = (start.elapsed().as_secs_f64() / seconds).min(1.);
+                    let press = if part < 1. { Press::Move } else { Press::Up };
+                    cx.update(|cx| pointer(id, (x, from + (to - from) * part), press, cx));
+                    if part == 1. {
+                        break;
+                    }
+                    let executor = cx.background_executor();
+                    executor.timer(Duration::from_millis(8)).await;
+                }
+            })
+            .detach();
+        }
         ("more-files", _) => update(id, cx, |view| view.state.next(Resource::Files)),
         // Presses at the first point, moves to each later one, and lets go.
         ("drag", [x, y, rest @ ..]) => {
-            let at = |x: f64, y: f64| gpui::point(gpui::px(x as f32), gpui::px(y as f32));
-            let (start, button) = (at(*x, *y), gpui::MouseButton::Left);
-            let mut events = vec![PlatformInput::MouseDown(gpui::MouseDownEvent {
-                position: start,
-                click_count: 1,
-                ..Default::default()
-            })];
-            let mut last = start;
-            for to in rest.as_chunks::<2>().0 {
-                last = at(to[0], to[1]);
-                events.push(PlatformInput::MouseMove(gpui::MouseMoveEvent {
-                    position: last,
-                    pressed_button: Some(button),
-                    ..Default::default()
-                }));
-            }
-            events.push(PlatformInput::MouseUp(gpui::MouseUpEvent {
-                position: last,
-                click_count: 1,
-                ..Default::default()
-            }));
-            for event in events {
-                let Some(window) = handle(id, cx) else {
-                    return true;
-                };
-                let _ = gpui::AnyWindowHandle::from(window).update(cx, |_, window, cx| {
-                    window.draw(cx).clear(cx);
-                    window.dispatch_event(event, cx);
-                });
+            let mut points = vec![((*x, *y), Press::Down)];
+            let moves = rest.as_chunks::<2>().0.iter();
+            points.extend(moves.map(|to| ((to[0], to[1]), Press::Move)));
+            points.extend(points.last().map(|(point, _)| (*point, Press::Up)));
+            for (point, press) in points {
+                pointer(id, point, press, cx);
                 with_view(id, cx, |view, _, cx| {
                     let scroll = view.read(cx).scroll();
                     record("bench", &format!("drag {scroll:.1}"));
@@ -189,6 +220,41 @@ pub(super) fn command(id: u64, line: &str, cx: &mut App) -> bool {
         _ => return false,
     }
     true
+}
+
+#[derive(Clone, Copy)]
+enum Press {
+    Down,
+    Move,
+    Up,
+}
+
+/// Sends one event of the left mouse button to the GPUI window. The system pointer stays.
+fn pointer(id: u64, (x, y): (f64, f64), press: Press, cx: &mut App) {
+    let position = gpui::point(gpui::px(x as f32), gpui::px(y as f32));
+    let event = match press {
+        Press::Down => PlatformInput::MouseDown(gpui::MouseDownEvent {
+            position,
+            click_count: 1,
+            ..Default::default()
+        }),
+        Press::Move => PlatformInput::MouseMove(gpui::MouseMoveEvent {
+            position,
+            pressed_button: Some(gpui::MouseButton::Left),
+            ..Default::default()
+        }),
+        Press::Up => PlatformInput::MouseUp(gpui::MouseUpEvent {
+            position,
+            click_count: 1,
+            ..Default::default()
+        }),
+    };
+    if let Some(window) = handle(id, cx) {
+        let _ = gpui::AnyWindowHandle::from(window).update(cx, |_, window, cx| {
+            window.draw(cx).clear(cx);
+            window.dispatch_event(event, cx);
+        });
+    }
 }
 
 fn with_view(

@@ -2,6 +2,7 @@
 //! `native-diff-trial` feature changes between this view and the web view.
 //! `PLAN-gpui-redesign.md` records the trial.
 
+mod cards;
 mod headers;
 mod highlight;
 mod line;
@@ -17,7 +18,7 @@ use gpui::{
     Bounds, Context, Entity, FocusHandle, KeyDownEvent, Pixels, Role, ScrollEvent, SharedString,
     Task, Window, div, prelude::*, px,
 };
-use pull_request_feature_core::native_diff::FileDiff;
+use pull_request_feature_core::{document, native_diff::FileDiff};
 use rune_highlights::Lang;
 use std::{collections::BTreeMap, sync::Arc, time::SystemTime};
 use styles::Styles;
@@ -44,6 +45,7 @@ struct File {
     /// The message if GitHub sent no text and no reason.
     empty: SharedString,
     body: Body,
+    slots: Vec<cards::Slot>,
 }
 
 enum Body {
@@ -55,8 +57,8 @@ impl File {
     fn height(&self) -> f64 {
         match &self.body {
             _ if self.collapsed => 0.,
-            Body::Diff(diff) => f64::from(diff.height),
-            Body::Message(_) => MESSAGE,
+            Body::Diff(diff) => f64::from(diff.height) + self.cards_height(),
+            Body::Message(_) => MESSAGE + self.cards_height(),
         }
     }
 }
@@ -80,8 +82,8 @@ pub struct Marks {
 /// The path, the text, and the reason for a missing text.
 type Patch = (SharedString, Option<String>, Option<SharedString>);
 
-/// The version and order of the files, the Viewed permission, and the numbers of files and patches.
-type Stamp = (u64, u64, bool, usize, usize);
+/// The version and order of the files, the Viewed and comment permissions, and the numbers of files and patches.
+type Stamp = (u64, u64, bool, bool, usize, usize);
 
 pub struct NativeDiff {
     viewer: u64,
@@ -100,6 +102,7 @@ pub struct NativeDiff {
     visible_file: Option<SharedString>,
     styles: Styles,
     bar: scroll_bar::ScrollBar,
+    cards: cards::Cards,
     theme: Theme,
     pub marks: Marks,
 }
@@ -140,6 +143,7 @@ impl NativeDiff {
             visible_file: None,
             styles: Styles::default(),
             bar: scroll_bar::ScrollBar::default(),
+            cards: cards::Cards::default(),
             theme: Theme::new(false),
             marks: Marks::default(),
         }
@@ -152,6 +156,7 @@ impl NativeDiff {
             state.files_version,
             order,
             allowed,
+            document::can_comment(state),
             paths.len(),
             state.patches.len(),
         );
@@ -208,9 +213,11 @@ impl NativeDiff {
                 collapsed: state.is_collapsed(file),
                 empty: empty.into(),
                 body: Body::Message(empty.into()),
+                slots: Vec::new(),
             })
         });
         let files = files.collect();
+        self.sync_cards(state, paths, cx);
         self.arrange(|view| view.files = files);
         if self.navigation != state.navigation {
             self.navigation = state.navigation;
@@ -264,9 +271,10 @@ impl NativeDiff {
             .then(|| self.file_at(self.scroll))
             .flatten()
             .map(|index| {
+                let file = &self.files[index];
                 (
-                    self.files[index].path.clone(),
-                    self.scroll - self.tops[index],
+                    file.path.clone(),
+                    file.place(self.scroll - self.tops[index]),
                 )
             });
         change(self);
@@ -282,14 +290,18 @@ impl NativeDiff {
                 }
                 None => Body::Message("Loading the diff…".into()),
             };
+            file.slots = match self.parsed.contains_key(&file.path) {
+                true => self.cards.slots(&file.path, &file.body),
+                false => Vec::new(),
+            };
             self.tops.push(top);
             top += HEADER + file.height() + FILE_GAP;
         }
         self.tops.push(top);
-        if let Some((path, offset)) = anchor
+        if let Some((path, place)) = anchor
             && let Some(index) = self.files.iter().position(|file| file.path == path)
         {
-            self.scroll = self.tops[index] + offset;
+            self.scroll = self.tops[index] + self.files[index].position(&place);
         }
     }
 
@@ -318,6 +330,7 @@ impl NativeDiff {
             self.scroll = scroll;
             self.bar.moved(cx);
             cx.notify();
+            self.cards_move(cx);
         }
         self.report_visible_file(cx);
     }
@@ -405,6 +418,7 @@ impl gpui::Render for NativeDiff {
             .on_scroll(cx.listener(Self::wheel))
             .on_key_down(cx.listener(Self::key))
             .child(paint::Code(cx.entity()))
+            .children(self.cards(window, cx))
             .children(self.headers(window, p))
             .child(self.scroll_bar(cx))
     }

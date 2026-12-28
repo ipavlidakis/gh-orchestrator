@@ -6,6 +6,7 @@ publish = false
 
 [features]
 fixture = []
+native-diff-trial = []
 
 [target.'cfg(target_os = "macos")'.dependencies]
 gh_platform = { path = "../Platform" }

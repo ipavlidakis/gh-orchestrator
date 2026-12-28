@@ -4083,6 +4083,7 @@ version = "0.1.0"
 dependencies = [
  "gh_platform_macos",
  "gpui",
+ "image",
  "pull_request_feature_ui",
 ]
 

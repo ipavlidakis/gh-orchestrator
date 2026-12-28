@@ -46,15 +46,18 @@ func ghViewerFixtureReview(_ id: UInt64, _ command: UnsafePointer<CChar>) {
             ) { NSApp.postEvent(event, atStart: false) }
             return
         }
-        guard let document = mount.documents[mount.visible] else { return }
         let parts = String(cString: command).split(separator: " ", maxSplits: 1).map(String.init)
         let value = parts.count == 2 ? parts[1] : ""
+#if NATIVE_DIFF_TRIAL
+        if mount.visible == -1 { ViewerNativeCards.of(id).fixture(parts[0], value) }
+#endif
+        let document = mount.documents[mount.visible]
         switch parts[0] {
         case "scroll-to":
             guard let offset = Double(value) else { return }
-            document.web?.evaluateJavaScript("document.getElementById('diffs').scrollTop = \(offset)")
+            document?.web?.evaluateJavaScript("document.getElementById('diffs').scrollTop = \(offset)")
         case "discard": (mount.reviewSheet as? ViewerFinishReviewSheet)?.fixtureDiscard()
-        case "menu", "delete": document.fixtureComment(value)?.fixtureOpen(menu: parts[0] == "menu")
+        case "menu", "delete": document?.fixtureComment(value)?.fixtureOpen(menu: parts[0] == "menu")
         case "sheet-key":
             guard let sheet = mount.root?.window?.attachedSheet else { return }
             let submits = value == "submit"
@@ -65,8 +68,8 @@ func ghViewerFixtureReview(_ id: UInt64, _ command: UnsafePointer<CChar>) {
                 characters: characters, charactersIgnoringModifiers: characters, isARepeat: false,
                 keyCode: submits ? 36 : value == "tab" ? 48 : 53
             ) { NSApp.postEvent(event, atStart: false) }
-        case "viewed": document.fileHeaderViews[value]?.fixturePressViewed()
-        case "collapse": document.fixtureToggle(value)
+        case "viewed": document?.fileHeaderViews[value]?.fixturePressViewed()
+        case "collapse": document?.fixtureToggle(value)
         // Leaves only the window's edge on the screen. Captures stay possible while another app is active,
         // also with Stage Manager. A window that is fully covered or off the screen stops drawing.
         case "backstage":
@@ -75,7 +78,7 @@ func ghViewerFixtureReview(_ id: UInt64, _ command: UnsafePointer<CChar>) {
             window.setFrameOrigin(NSPoint(x: screen.visibleFrame.maxX - 12, y: screen.visibleFrame.minY))
             window.orderFrontRegardless()
         case "page":
-            document.web?.evaluateJavaScript(value) { answer, error in
+            document?.web?.evaluateJavaScript(value) { answer, error in
                 let text = "viewer page=\(answer ?? error?.localizedDescription ?? "none")\n"
                 try? FileHandle.standardError.write(contentsOf: Data(text.utf8))
             }
@@ -126,6 +129,11 @@ func ghViewerFixtureReport(_ root: UnsafeMutableRawPointer) {
             if let footer = mount.fileFooter, !footer.isHidden {
                 try? FileHandle.standardError.write(contentsOf: Data((footer.fixtureReport + "\n").utf8))
             }
+#if NATIVE_DIFF_TRIAL
+            for line in ViewerNativeCards.of(mount.id).fixtureAccessibility {
+                try? FileHandle.standardError.write(contentsOf: Data((line + "\n").utf8))
+            }
+#endif
             guard let document = mount.documents[mount.visible], let web = document.web else { return }
             for line in document.fixtureAccessibility {
                 try? FileHandle.standardError.write(contentsOf: Data((line + "\n").utf8))

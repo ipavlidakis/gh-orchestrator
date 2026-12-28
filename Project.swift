@@ -29,8 +29,7 @@ precondition(!frontendLoopbackFixture || (rustBackendFixtureDirectory != nil && 
 // Trial: Files changed can show the native diff. See PLAN-gpui-redesign.md.
 // The lexers catch their own panics, and that needs unwinding.
 let nativeDiffTrial = environment["TUIST_NATIVE_DIFF_TRIAL"] == "1"
-precondition(!nativeDiffTrial || (rustFrontend && rustFrontendDirectory == nil),
-    "The native diff trial builds the frontend archive from this checkout.")
+precondition(!nativeDiffTrial || rustFrontend, "The native diff trial needs the Rust frontend.")
 let frontendArchiveDirectory = rustFrontendDirectory ?? "$(DERIVED_FILE_DIR)/rust-frontend"
 precondition(rustFrontendDirectory == nil || rustFrontend, "The frontend archive is used by the Rust app target.")
 precondition(!frontendRenderFixture || (rustFrontend && rustFrontendDirectory != nil && rustBackendReleaseDirectory == nil),
@@ -318,6 +317,7 @@ let appSwiftFlags = [
     "$(inherited)", proofSwiftFlag, developmentFlags, rustBackendAppFlag, productionFlags, admissionAppFlag,
     rustActionsWritesRollbackFlag, rustBackendRuntimeFlag, rustBackendReleaseFlag,
     frontendFixtureDriver ? " -DFRONTEND_RENDER_FIXTURE" : "",
+    nativeDiffTrial ? " -DNATIVE_DIFF_TRIAL" : "",
     frontendLoopbackFixture ? " -DFRONTEND_LOOPBACK_FIXTURE" : ""
 ].joined()
 

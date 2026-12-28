@@ -16,7 +16,7 @@ const FONT_SIZE: Pixels = px(13.);
 const COLUMN: f32 = 8.036_133;
 const LINE: Pixels = px(LINE_HEIGHT);
 
-fn gutter_width(diff: &FileDiff) -> f32 {
+pub(super) fn gutter_width(diff: &FileDiff) -> f32 {
     let digits = diff.largest_number.max(1).ilog10() + 1;
     (digits + 3) as f32 * COLUMN + 2.
 }
@@ -66,26 +66,17 @@ struct Area<'a> {
 }
 
 impl NativeDiff {
-    /// Calls the action for each file body in the view, with the visible range of that body.
-    fn visible_bodies(&self, height: f64) -> impl Iterator<Item = (usize, f64)> {
-        let first = self.file_at(self.scroll).unwrap_or(self.files.len());
-        (first..self.files.len())
-            .map(|index| (index, self.tops[index] + HEADER - self.scroll))
-            .take_while(move |(_, top)| *top < height)
-            .filter(|(index, _)| !self.files[*index].collapsed)
-    }
-
     /// Starts background work for the lines in and near the view.
     fn request_styles(&mut self, height: f64, cx: &mut Context<Self>) {
         let mut styles = std::mem::take(&mut self.styles);
         styles.begin_frame();
-        for (index, body) in self.visible_bodies(height * 2.) {
+        for (index, _, lines) in self.visible_parts(-height, height * 2.) {
             let file = &self.files[index];
             let Body::Diff(diff) = &file.body else {
                 continue;
             };
             let lang = self.parsed[&file.path].lang;
-            let (top, bottom) = ((-height - body) as f32, (height * 2. - body) as f32);
+            let (top, bottom) = (lines.start, lines.end);
             for hunk in diff.hunks_in(top, bottom) {
                 let rows = diff.rows_in(&diff.hunks[hunk], top, bottom);
                 styles.request((&file.path, lang), diff, hunk, rows, cx);
@@ -101,7 +92,9 @@ impl NativeDiff {
         self.scroll = self.scroll.min(self.height() - height).max(0.);
         self.request_styles(height, cx);
         let (mut lines, mut colors) = (false, false);
-        for (index, body) in self.visible_bodies(height) {
+        self.paint_slots(bounds, window);
+        // The headers cover the code above this position.
+        for (index, body, lines_in) in self.visible_parts(0., height) {
             let file = &self.files[index];
             let origin = point(
                 f32::from(bounds.origin.x + INSET),
@@ -127,9 +120,8 @@ impl NativeDiff {
                         origin,
                         width,
                         left: self.parsed[&file.path].left,
-                        // The header covers the code above this position.
-                        top: (if body < HEADER { HEADER } else { 0. } - body).max(0.) as f32,
-                        bottom: (height - body) as f32,
+                        top: lines_in.start.max((HEADER - body) as f32),
+                        bottom: lines_in.end,
                     };
                     lines = true;
                     colors |= self.paint_file(&area, window, cx);
@@ -158,17 +150,16 @@ impl NativeDiff {
         let (diff, theme) = (area.diff, area.theme);
         let gutter = gutter_width(diff);
         let mut colored = false;
-        let end = area.bottom.min(diff.height);
         let base = rectangle(
             area.origin.x,
             area.origin.y + area.top,
             area.width,
-            (end - area.top).max(0.),
+            (area.bottom - area.top).max(0.),
         );
         window.paint_quad(fill(base, theme.base));
         for index in diff.hunks_in(area.top, area.bottom) {
             let hunk = &diff.hunks[index];
-            if hunk.skipped > 0 {
+            if hunk.skipped > 0 && hunk.top > area.top {
                 let y = area.origin.y + hunk.top - GAP - SEPARATOR_HEIGHT;
                 let bar = rectangle(area.origin.x + 8., y, area.width - 16., SEPARATOR_HEIGHT);
                 window.paint_quad(fill(bar, theme.separator).corner_radii(px(6.)));
@@ -214,12 +205,12 @@ impl NativeDiff {
     fn describe(&self, bounds: Bounds<Pixels>, scale: f64) -> Lines {
         let height = f64::from(bounds.size.height);
         let mut lines = Lines::new();
-        for (index, body) in self.visible_bodies(height) {
+        for (index, body, lines_in) in self.visible_parts(0., height) {
             let file = &self.files[index];
             let Body::Diff(diff) = &file.body else {
                 continue;
             };
-            let (top, bottom) = ((HEADER - body).max(0.) as f32, (height - body) as f32);
+            let (top, bottom) = (lines_in.start.max((HEADER - body) as f32), lines_in.end);
             for hunk in &diff.hunks[diff.hunks_in(top, bottom)] {
                 for row in diff.rows_in(hunk, top, bottom) {
                     let line = diff.rows[row];

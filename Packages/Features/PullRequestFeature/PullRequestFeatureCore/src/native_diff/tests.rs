@@ -93,3 +93,23 @@ fn only_changed_words_are_marked() {
     let (removed, added) = changed_words("", "a b");
     assert!(removed.is_empty() && added.iter().eq([&(0..3)]));
 }
+
+#[test]
+fn a_comment_goes_below_the_line_of_its_side() {
+    let diff = FileDiff::parse("@@ -4,3 +4,3 @@\n a\n-b\n+c\n d\n@@ -20 +20 @@\n-e\n+f").unwrap();
+    let below = |left, line| {
+        let bottom = diff.below_line(left, line)?;
+        let hunk = diff.hunks.iter().rfind(|hunk| hunk.top < bottom)?;
+        Some(hunk.rows.start + ((bottom - hunk.top) / LINE_HEIGHT) as usize - 1)
+    };
+    // The rows are a, b, c, d, e and f.
+    assert_eq!(
+        [4, 5, 6, 20].map(|line| below(true, line)),
+        [Some(0), Some(1), Some(3), Some(4)]
+    );
+    assert_eq!(
+        [4, 5, 6, 20].map(|line| below(false, line)),
+        [Some(0), Some(2), Some(3), Some(5)]
+    );
+    assert_eq!((below(true, 7), below(false, 21)), (None, None));
+}
