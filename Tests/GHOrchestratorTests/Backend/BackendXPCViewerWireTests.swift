@@ -19,7 +19,7 @@ final class BackendXPCViewerWireTests: XCTestCase {
          "isMergeQueueEnabled":false,"viewerCanMergeAsAdmin":true,
          "viewerCanEnableAutoMerge":true,"viewerCanDisableAutoMerge":false,
          "repository":{"mergeCommitAllowed":true,"squashMergeAllowed":true,"rebaseMergeAllowed":false,
-                       "autoMergeAllowed":true,"viewerPermission":"ADMIN"},
+                       "autoMergeAllowed":true,"viewerPermission":"ADMIN","isArchived":true},
          "reviewRequests":{"nodes":[{"id":"R1","requestedReviewer":{"__typename":"Team"}},
                                     {"id":"R2","requestedReviewer":{"id":"U2","login":"reviewer"}}],
                            "pageInfo":{"hasNextPage":false}},
@@ -30,6 +30,7 @@ final class BackendXPCViewerWireTests: XCTestCase {
         XCTAssertTrue(request.accepts(value))
         guard case .summary(let received) = value else { return XCTFail("Expected summary") }
         XCTAssertEqual(received, summary)
+        XCTAssertEqual(received.repository?.isArchived, true)
         XCTAssertEqual(received.reviewRevision?.headRefOid, head)
         XCTAssertEqual(received.reviewRevision?.baseRefOid, base)
         XCTAssertEqual(received.reviewRequests?.nodes.first?.isTeam, true)

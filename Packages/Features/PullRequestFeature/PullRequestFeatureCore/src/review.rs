@@ -351,6 +351,14 @@ impl Attempt {
         }
     }
 
+    /// The confirmed result, if a read taken after a lost response shows it.
+    pub fn observed(&self, value: Value) -> Option<Confirmed> {
+        match &self.action {
+            Action::Metadata(edit) => edit.observed(value).map(Confirmed::Metadata),
+            _ => self.outcome(value),
+        }
+    }
+
     /// Whether a read taken after a lost response shows the write had no effect.
     /// GitHub can still finish a merge after such a read, so a merge stays uncertain.
     pub fn left_unchanged(&self, value: &Value) -> bool {

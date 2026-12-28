@@ -129,7 +129,8 @@ impl MetadataEdit {
         (read, json!({}), read)
     }
 
-    /// Reads the write receipt, or the read that confirms a lost response.
+    /// Reads the write receipt, or the read that confirms a lost response. GitHub can
+    /// replace a requested team with its members, so a team does not need to be there.
     pub(super) fn outcome(&self, value: Value) -> Option<MetadataReceipt> {
         self.receipt(value).filter(|receipt| self.applied(receipt))
     }
@@ -140,7 +141,27 @@ impl MetadataEdit {
             return value["title"] == expected_title.as_str();
         }
         self.receipt(value.clone())
-            .is_some_and(|receipt| !self.applied(&receipt))
+            .is_some_and(|receipt| !self.applied(&receipt) && self.shows_teams(&receipt))
+    }
+
+    /// Whether a read after a lost response shows this change. A missing team proves
+    /// nothing: GitHub can have replaced it, or the write can have failed.
+    pub(super) fn observed(&self, value: Value) -> Option<MetadataReceipt> {
+        self.outcome(value)
+            .filter(|receipt| self.shows_teams(receipt))
+    }
+
+    /// Whether every team that this edit requests is among the review requests.
+    fn shows_teams(&self, receipt: &MetadataReceipt) -> bool {
+        match (&self.edit, receipt) {
+            (
+                Edit::Sidebar(MetadataChange::Reviewers { add_teams, .. }),
+                MetadataReceipt::Reviewers(update),
+            ) => add_teams
+                .iter()
+                .all(|id| requests(&update.review_requests, id)),
+            _ => true,
+        }
     }
 
     fn receipt(&self, value: Value) -> Option<MetadataReceipt> {
@@ -210,17 +231,12 @@ impl MetadataEdit {
             (Edit::Sidebar(change), receipt) => match (change, receipt) {
                 (
                     MetadataChange::Reviewers {
-                        add_users,
-                        add_teams,
-                        remove,
+                        add_users, remove, ..
                     },
                     MetadataReceipt::Reviewers(update),
                 ) => {
                     let page = &update.review_requests;
-                    add_users
-                        .iter()
-                        .chain(add_teams)
-                        .all(|id| requests(page, id))
+                    add_users.iter().all(|id| requests(page, id))
                         && !remove.iter().any(|id| requests(page, id))
                 }
                 (MetadataChange::Assignees { ids, .. }, MetadataReceipt::Values(values)) => {

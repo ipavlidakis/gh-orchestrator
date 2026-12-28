@@ -238,6 +238,8 @@ impl ViewerReads {
     }
 
     /// Admits only the requested Conversation operation on the viewer's pinned lease.
+    /// A repeated first page cancels the pending read of the same connection. The
+    /// caller tells the previous subscriber.
     pub fn subscribe_conversation(
         &mut self,
         selection: ViewerConversationRead<'_>,
@@ -247,7 +249,7 @@ impl ViewerReads {
     ) -> Result<Subscription, ViewerReadError> {
         self.synchronize_conversation(dashboard, reads)?;
         if let ViewerConversationRead::Search { kind, query, after } = selection {
-            self.prepare_search(kind, query, after, reads)?;
+            self.prepare_search(kind, query, after)?;
         }
         let address = self.address();
         let (key, after, request) = match selection {
@@ -419,15 +421,8 @@ impl ViewerReads {
         kind: ViewerSearch,
         query: &str,
         after: Option<&str>,
-        reads: &mut ReadCoordinator<impl Clock, impl Transport>,
     ) -> Result<(), ViewerError> {
         if after.is_none() {
-            if let Some(pending) = self
-                .conversation_reads
-                .take_matching(|pending| pending.key == ReadKey::Search(kind))
-            {
-                let _ = reads.cancel(pending.subscription);
-            }
             let search = search::Search {
                 query: query.to_owned(),
                 next: None,
@@ -451,6 +446,14 @@ impl ViewerReads {
         request: ReadRequest,
         reads: &mut ReadCoordinator<impl Clock, impl Transport>,
     ) -> Result<Subscription, ViewerReadError> {
+        // A repeated first page replaces the pending read. That one started
+        // earlier, so it could show the state before the viewer's last change.
+        if let Some(previous) = self
+            .conversation_reads
+            .take_matching(|pending| after.is_none() && pending.key == key)
+        {
+            let _ = reads.cancel(previous.subscription);
+        }
         if self
             .conversation_reads
             .pending
@@ -677,7 +680,12 @@ impl ViewerPageInfo {
     }
 }
 
-/// One connection in server order, with null nodes skipped as in Swift.
+/// Whether GitHub withheld a node, or returned a type that the query does not name.
+pub(crate) fn is_hidden(node: &Value) -> bool {
+    node.is_null() || node.as_object().is_some_and(BTreeMap::is_empty)
+}
+
+/// One connection in server order, with hidden nodes skipped as in Swift.
 #[derive(Debug, Eq, PartialEq)]
 pub struct ViewerConnection<T> {
     pub nodes: Vec<T>,
@@ -722,7 +730,7 @@ fn connection<T>(
     }
     let nodes = nodes
         .iter()
-        .filter(|node| !node.is_null())
+        .filter(|node| !is_hidden(node))
         .map(decode_node)
         .collect::<Result<_, _>>()?;
     let page_info = field(value, "pageInfo", object)?;

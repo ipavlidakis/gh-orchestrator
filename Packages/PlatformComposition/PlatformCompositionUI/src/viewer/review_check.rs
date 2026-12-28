@@ -45,7 +45,23 @@ pub(super) fn confirm(composition: &crate::Composition, id: u64, cx: &mut App) {
     }) else {
         return;
     };
+    let loading = |resources: &[Resource], cx: &App| {
+        handle(id, cx)
+            .and_then(|window| window.read(cx).ok())
+            .is_none_or(|view| resources.iter().any(|read| view.state.loading(read)))
+    };
     if let Some(request) = attempt.confirmation() {
+        // This read would replace the window's own read of the same values.
+        let shared = match request.0 {
+            "summary" => Some(Resource::Summary),
+            "reviewRequests" => Some(Resource::ReviewRequests),
+            "projectItems" => Some(Resource::ProjectItems),
+            _ => None,
+        };
+        if shared.is_some_and(|resource| loading(&[resource], cx)) {
+            finish(composition, id, &attempt, Finding::Unknown, cx);
+            return;
+        }
         let pending = attempt.clone();
         let completed = Rc::downgrade(composition);
         read(
@@ -58,7 +74,7 @@ pub(super) fn confirm(composition: &crate::Composition, id: u64, cx: &mut App) {
                     if pending.left_unchanged(&value) {
                         Finding::Unchanged
                     } else {
-                        pending.outcome(value).map_or(Finding::Unknown, |outcome| {
+                        pending.observed(value).map_or(Finding::Unknown, |outcome| {
                             Finding::Confirmed(Box::new(outcome))
                         })
                     }
@@ -77,22 +93,15 @@ pub(super) fn confirm(composition: &crate::Composition, id: u64, cx: &mut App) {
         _ => return,
     };
     // A read that started before the write could not confirm it.
-    let loading = handle(id, cx)
-        .and_then(|window| window.read(cx).ok())
-        .is_none_or(|view| {
-            let mut resources = vec![Resource::Threads, Resource::FileThreads];
-            if let Action::Delete(deletion) = &attempt.action {
-                resources.push(Resource::Activity);
-                if let Some(thread) = &deletion.thread {
-                    resources.push(Resource::Replies(thread.clone()));
-                    resources.push(Resource::FileReplies(thread.clone()));
-                }
-            }
-            resources
-                .iter()
-                .any(|resource| view.state.loading(resource))
-        });
-    if loading {
+    let mut resources = vec![Resource::Threads, Resource::FileThreads];
+    if let Action::Delete(deletion) = &attempt.action {
+        resources.push(Resource::Activity);
+        if let Some(thread) = &deletion.thread {
+            resources.push(Resource::Replies(thread.clone()));
+            resources.push(Resource::FileReplies(thread.clone()));
+        }
+    }
+    if loading(&resources, cx) {
         finish(composition, id, &attempt, Finding::Unknown, cx);
         return;
     }

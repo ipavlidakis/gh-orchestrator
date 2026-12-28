@@ -126,8 +126,11 @@ impl State {
         }
     }
 
-    /// Loads the next page, or tries a failed search again.
+    /// Loads the next page, or tries a failed search or team read again.
     pub fn load_choices(&mut self) {
+        if self.needs_team_access() {
+            self.restart(Resource::ReviewRequests);
+        }
         self.request_choices(false);
     }
 
@@ -167,6 +170,18 @@ impl State {
         }
     }
 
+    /// Whether the selected review requests need team access that this window lost.
+    /// Without it the runtime can only add people.
+    pub fn needs_team_access(&self) -> bool {
+        self.picker.as_ref().is_some_and(|picker| {
+            let changes = picker.difference();
+            picker.field == Field::Reviewers
+                && !self.reads_teams()
+                && (!changes.removed.is_empty()
+                    || changes.added.iter().any(|id| picker.is_team(id)))
+        })
+    }
+
     /// Sends the selected changes once. Each project is a separate write.
     pub fn submit_picker(&mut self) -> Option<Attempt> {
         let picker = self.picker.as_ref()?;
@@ -177,6 +192,8 @@ impl State {
         let (ids, expected) = (picker.selected(), picker.saved());
         let change = match picker.field {
             Field::Title => return None,
+            // The picker stays open. It shows why GitHub did not get the change.
+            Field::Reviewers if self.needs_team_access() => return None,
             Field::Reviewers if !self.reads_teams() => {
                 return self.send(Edit::RequestReviewers(difference.added));
             }

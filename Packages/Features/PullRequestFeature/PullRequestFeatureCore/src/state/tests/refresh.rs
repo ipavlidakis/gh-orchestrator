@@ -112,3 +112,26 @@ fn drafts_the_picker_and_a_confirmation_survive() {
     settle(&mut state);
     assert!(state.picker.as_ref().is_some_and(|picker| picker.open));
 }
+
+#[test]
+fn a_second_reload_replaces_the_first_without_an_error() {
+    let mut state = visited(Section::Conversation);
+    state.refresh();
+    let first = state.drain();
+    state.refresh();
+    let second = state.drain();
+    for resource in [
+        Resource::Summary,
+        Resource::ReviewRequests,
+        Resource::ProjectItems,
+    ] {
+        assert!(second.iter().any(|read| read.resource == resource));
+    }
+    for read in first {
+        state.complete(read, Err(BackendFailure::Cancelled));
+    }
+    assert!(state.errors.is_empty(), "{:?}", state.errors);
+    run(second, &mut state);
+    settle(&mut state);
+    assert!(state.errors.is_empty(), "{:?}", state.errors);
+}

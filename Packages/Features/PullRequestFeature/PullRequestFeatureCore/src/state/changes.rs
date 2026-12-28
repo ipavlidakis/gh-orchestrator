@@ -113,7 +113,7 @@ impl State {
             .into_iter()
             .filter(|change| match change {
                 LifecycleChange::Unarchive => archived && triages,
-                _ if archived => false,
+                _ if summary.is_read_only() => false,
                 LifecycleChange::ReadyForReview => stages && summary.is_draft,
                 LifecycleChange::ConvertToDraft => stages && !summary.is_draft,
                 LifecycleChange::Close => open && summary.viewer_can_close == Some(true),

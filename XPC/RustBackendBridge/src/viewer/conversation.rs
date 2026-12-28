@@ -116,12 +116,28 @@ impl<'a> Read<'a> {
         };
         input.0.is_empty().then_some(read)
     }
+
+    /// Whether this first page replaces a pending read of the same connection.
+    fn replaces_pending(&self) -> bool {
+        matches!(
+            self,
+            Self::Summary
+                | Self::Activity(None)
+                | Self::Threads(None)
+                | Self::Replies(_, None)
+                | Self::Search(_, _, None)
+                | Self::ProjectItems
+                | Self::ReviewRequests
+        )
+    }
 }
 
 pub(crate) struct ConversationWork {
     pub(crate) binding: u64,
     generation: DashboardGeneration,
-    search: Option<ViewerSearch>,
+    code: u32,
+    /// The review thread of a replies read.
+    thread: Option<Box<str>>,
 }
 
 impl Bridge {
@@ -163,10 +179,14 @@ impl Bridge {
             );
             return OK;
         }
-        if let Read::Search(kind, _, None) = read
+        let thread: Option<Box<str>> = match read {
+            Read::Replies(id, _) => Some(id.into()),
+            _ => None,
+        };
+        if read.replaces_pending()
             && let Some(previous) = self.pending.iter().find(|work| {
                 work.scope == scope
-                    && matches!(&work.work, PendingWork::Conversation(work) if work.binding == binding && work.search == Some(kind))
+                    && matches!(&work.work, PendingWork::Conversation(work) if work.binding == binding && work.code == command.code && work.thread == thread)
             })
         {
             let completion = self.coordinator.cancel(previous.subscription);
@@ -232,19 +252,19 @@ impl Bridge {
                     .subscribe_comment(&target, dashboard, &endpoints, &mut self.coordinator)
             }
             read => {
-                let thread;
+                let reference;
                 let selection = match read {
                     Read::Summary => ViewerConversationRead::Summary,
                     Read::Activity(after) => ViewerConversationRead::Activity { after },
                     Read::Threads(after) => ViewerConversationRead::Threads { after },
                     Read::Replies(id, after) => {
-                        let Some(reference) = bound.reads.conversation_thread(id) else {
+                        let Some(found) = bound.reads.conversation_thread(id) else {
                             self.emit_terminal(scope, command.token, 10, 0, Arc::from([]));
                             return OK;
                         };
-                        thread = reference;
+                        reference = found;
                         ViewerConversationRead::Replies {
-                            thread: &thread,
+                            thread: &reference,
                             after,
                         }
                     }
@@ -276,7 +296,8 @@ impl Bridge {
                 work: PendingWork::Conversation(ConversationWork {
                     binding,
                     generation,
-                    search: search(command.code),
+                    code: command.code,
+                    thread,
                 }),
             }),
             Err(ViewerReadError::Viewer(

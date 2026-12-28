@@ -115,15 +115,6 @@ fn summary_and_activity_enter_on_demand_and_route_out_of_order() {
         "pullRequestSummary",
         SUMMARY_REQUEST,
     );
-    assert_eq!(
-        f.viewer.subscribe_conversation(
-            ViewerConversationRead::Summary,
-            scope(&f.catalog),
-            &f.endpoints,
-            &mut f.reads
-        ),
-        Err(ViewerReadError::Viewer(ViewerError::UnexpectedReply))
-    );
     subscribe(&mut f, FIRST);
     assert_post(
         &f.wire.0.borrow().sent[1].1,

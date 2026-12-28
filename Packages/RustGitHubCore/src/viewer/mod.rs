@@ -27,7 +27,7 @@ pub use conversation::{
     ViewerReviewer, ViewerSearch, ViewerSummary, ViewerTeam, ViewerThreadReference,
 };
 pub(crate) use conversation::{ViewerConversationSubject, decode_reactions, decode_threads};
-pub(crate) use conversation::{comment_fields, decode_comment};
+pub(crate) use conversation::{comment_fields, decode_comment, is_hidden};
 pub use files::{ChangedFile, FILE_LIMIT, FILE_PAGE_SIZE, FileCatalog, FileCatalogPage};
 pub use http::{
     ViewerEndpoints, ViewerFilesEndpoints, ViewerFilesError, ViewerFilesSubscription,

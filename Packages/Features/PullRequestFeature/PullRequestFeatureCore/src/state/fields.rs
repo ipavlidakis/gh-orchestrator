@@ -113,6 +113,7 @@ impl State {
                 .summary
                 .as_ref()
                 .and_then(|summary| summary.repository.as_ref())
+                .filter(|repository| repository.is_archived != Some(true))
                 .is_some_and(|repository| repository.viewer_permission.as_deref() == Some("TRIAGE"))
     }
 

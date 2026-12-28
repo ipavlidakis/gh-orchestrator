@@ -1,6 +1,7 @@
 //! What each change compares, requires and sends.
 
 mod projects;
+mod reviewers;
 
 use super::{MetadataFailure, MetadataUpdate};
 use crate::dashboard::DashboardAddress;
@@ -8,9 +9,8 @@ use crate::dashboard_details::DetailFields;
 use crate::json::{Value, append_json_string, append_value};
 use crate::reads::ReadRequest;
 use crate::viewer::{
-    REVIEW_REQUEST_FIELDS, ViewerConnection, ViewerEndpoints, ViewerReadError, ViewerReviewRequest,
-    ViewerScope, decode_item, decode_items, decode_metadata, decode_project,
-    decode_requests, field, graphql_data, merge_repository, metadata_fields, object, optional,
+    REVIEW_REQUEST_FIELDS, ViewerEndpoints, ViewerReadError, ViewerScope, decode_item, decode_items, decode_metadata, decode_project,
+    decode_requests, field, graphql_data, is_hidden, merge_repository, metadata_fields, object, optional,
     project_item_fields, pull_request_node, scoped_data, string,
 };
 use crate::viewer_writes::{graphql_body, is_blank};
@@ -21,7 +21,7 @@ const MAX_ASSIGNEES: usize = 10;
 
 macro_rules! permission_fields {
     () => {
-        "id isArchived repository { mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed autoMergeAllowed viewerPermission }\n"
+        "id isArchived repository { mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed autoMergeAllowed viewerPermission isArchived }\n"
     };
 }
 
@@ -198,6 +198,15 @@ impl MetadataChange {
         fields: &impl DetailFields,
     ) -> Result<Result<Plan, MetadataFailure>, ViewerReadError> {
         let current = Metadata::decode(pr, fields)?;
+        // A replacement would drop the value behind a hidden node.
+        let replaced = match self {
+            Self::Assignees { .. } => nodes(pr, "assignees"),
+            Self::Labels { .. } => nodes(pr, "labels"),
+            _ => &[],
+        };
+        if replaced.iter().any(is_hidden) {
+            return Ok(Err(MetadataFailure::Unavailable));
+        }
         if current.has(self) {
             return Ok(Ok(Plan::Applied(update(pr))));
         }
@@ -248,72 +257,6 @@ impl MetadataChange {
         let input = format!("{input},\"{name}\":{}", quoted(&current.id));
         Ok(Ok(Plan::Send {
             body: mutation_body("PRMetadata", mutation, payload, &input),
-            node_id: current.id,
-        }))
-    }
-
-    fn plan_reviewers(
-        &self,
-        pr: &Value,
-        fields: &impl DetailFields,
-    ) -> Result<Result<Plan, MetadataFailure>, ViewerReadError> {
-        let Self::Reviewers {
-            add_users,
-            add_teams,
-            remove,
-        } = self
-        else {
-            unreachable!()
-        };
-        let current = decode_requests(pr, fields)?;
-        let requests = &current.review_requests;
-        if requests.page_info.has_next_page {
-            return Ok(Err(MetadataFailure::Unavailable));
-        }
-        if self.has_requests(requests, true) {
-            return Ok(Ok(Plan::Applied(update(pr))));
-        }
-        if !can_triage(pr)? {
-            return Ok(Err(MetadataFailure::Unavailable));
-        }
-        let requested: BTreeSet<_> = requests.nodes.iter().filter_map(reviewer_id).collect();
-        let missing = |ids: &[String]| -> Vec<String> {
-            let missing = ids.iter().filter(|id| !requested.contains(id.as_str()));
-            missing.cloned().collect()
-        };
-        let (mut users, mut teams) = (missing(add_users), missing(add_teams));
-        let mut bots = Vec::new();
-        let replaces = remove.iter().any(|id| requested.contains(id.as_str()));
-        if replaces {
-            // Removal only exists as a replacement of the whole set, so every
-            // request that stays has to be named again.
-            for (request, node) in requests.nodes.iter().zip(request_nodes(pr)) {
-                let kind = node.get("__typename").and_then(Value::as_str);
-                let Some(id) = reviewer_id(request) else {
-                    return Ok(Err(MetadataFailure::Unavailable));
-                };
-                if remove.iter().any(|removed| removed == id) {
-                    continue;
-                }
-                match kind {
-                    Some("User") => users.push(id.into()),
-                    Some("Team") => teams.push(id.into()),
-                    Some("Bot") => bots.push(id.into()),
-                    _ => return Ok(Err(MetadataFailure::Unavailable)),
-                }
-            }
-        }
-        let input = format!(
-            "\"botIds\":{},\"pullRequestId\":{},\"teamIds\":{},\"union\":{},\"userIds\":{}",
-            list(&bots),
-            quoted(&current.id),
-            list(&teams),
-            !replaces,
-            list(&users),
-        );
-        let payload = format!("pullRequest {{ {REVIEW_REQUEST_FIELDS} }}");
-        Ok(Ok(Plan::Send {
-            body: mutation_body("PRUpdateReviewers", "RequestReviews", &payload, &input),
             node_id: current.id,
         }))
     }
@@ -377,29 +320,6 @@ impl MetadataChange {
         };
         confirmed.then(|| update(pr))
     }
-
-    /// Whether the requests show this change. A team's code review assignment can
-    /// replace the team with members at once, so a clean reply does not need teams.
-    fn has_requests(
-        &self,
-        requests: &ViewerConnection<ViewerReviewRequest>,
-        needs_teams: bool,
-    ) -> bool {
-        let Self::Reviewers {
-            add_users,
-            add_teams,
-            remove,
-        } = self
-        else {
-            return false;
-        };
-        let requested: BTreeSet<_> = requests.nodes.iter().filter_map(reviewer_id).collect();
-        let has = |id: &String| requested.contains(id.as_str());
-        add_users.iter().all(has)
-            && (!needs_teams || add_teams.iter().all(has))
-            && !remove.iter().any(has)
-    }
-
 }
 
 struct Metadata {
@@ -438,7 +358,8 @@ impl Metadata {
 }
 
 fn is_active(pr: &Value) -> bool {
-    pr.get("isArchived").and_then(Value::as_bool) == Some(false)
+    let is_archived = |node: &Value| node.get("isArchived").and_then(Value::as_bool);
+    is_archived(pr) == Some(false) && pr.get("repository").and_then(is_archived) != Some(true)
 }
 
 fn can_triage(pr: &Value) -> Result<bool, ViewerReadError> {
@@ -446,16 +367,9 @@ fn can_triage(pr: &Value) -> Result<bool, ViewerReadError> {
     Ok(is_active(pr) && repository.is_some_and(|repository| repository.can_triage()))
 }
 
-fn reviewer_id(request: &ViewerReviewRequest) -> Option<&str> {
-    let team = request.team.as_ref().map(|team| team.id.as_str());
-    team.or_else(|| Some(request.requested_reviewer.as_ref()?.id.as_str()))
-}
-
-fn request_nodes(pr: &Value) -> impl Iterator<Item = &Value> {
-    let requests = pr.get("reviewRequests").and_then(|value| value.get("nodes"));
-    let nodes = requests.and_then(Value::as_array).unwrap_or_default();
-    let nodes = nodes.iter().filter(|node| !node.is_null());
-    nodes.map(|node| node.get("requestedReviewer").unwrap_or(&Value::Null))
+fn nodes<'a>(pr: &'a Value, name: &str) -> &'a [Value] {
+    let nodes = pr.get(name).and_then(|value| value.get("nodes"));
+    nodes.and_then(Value::as_array).unwrap_or_default()
 }
 
 fn set(ids: &[String]) -> BTreeSet<String> {
