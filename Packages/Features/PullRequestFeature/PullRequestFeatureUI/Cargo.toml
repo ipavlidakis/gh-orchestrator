@@ -6,6 +6,7 @@ publish = false
 
 [features]
 render-fixture = ["pull_request_feature_core/render-fixture"]
+native-diff-trial = ["dep:rune-highlights", "pull_request_feature_core/native-diff-trial"]
 
 [dependencies]
 checks_feature_ui = { path = "../../ChecksFeature/ChecksFeatureUI" }
@@ -15,5 +16,6 @@ gh_presentation = { path = "../../../Cores/Presentation" }
 pull_request_feature_core = { path = "../PullRequestFeatureCore" }
 gh_design_system = { path = "../../../SharedUI/DesignSystemUI" }
 gpui = { git = "https://github.com/zed-industries/gpui", rev = "531fd5df2f7fb9c6f8406f885c5254dfa5755ba9", default-features = false }
+rune-highlights = { git = "https://github.com/anomalyco/rune", rev = "1b03928e806150bd57155a6361e612a6f43629d9", optional = true }
 serde_json = "1"
 uuid = { version = "1", features = ["v4"] }

@@ -77,6 +77,12 @@ pub(crate) fn command(composition: &crate::Composition, line: &str, cx: &mut App
         .values()
         .map(|entry| entry.id)
         .collect();
+    #[cfg(feature = "native-diff-trial")]
+    if let Some(id) = ids.iter().max()
+        && super::diff_trial::command(*id, line, cx)
+    {
+        return true;
+    }
     if let Some(choice) = line.strip_prefix("viewer-diff-menu-result ") {
         if let Some((focused, completion)) = MENU.take() {
             with_last(&ids, cx, |id, cx| {
@@ -335,6 +341,11 @@ pub(super) fn submit(id: u64, read: Read, cx: &mut App) {
     super::review_data::apply(&read, &mut response);
     let refused = super::metadata_fixture::apply(&read, &mut response).err();
     super::merge_fixture::apply(&read, &mut response);
+    #[cfg(feature = "native-diff-trial")]
+    if let Some(response) = super::diff_trial::response(&read, &response) {
+        cx.defer(move |cx| complete(id, read, Ok(response), cx));
+        return;
+    }
     let slow = SLOW_READS.get();
     let fail = read.resource == Resource::Checks && FAIL_CHECKS.replace(false);
     if read.resource == Resource::Checks && read.after.is_none() {

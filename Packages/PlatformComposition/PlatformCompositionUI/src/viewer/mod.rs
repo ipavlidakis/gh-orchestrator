@@ -1,3 +1,5 @@
+#[cfg(all(feature = "render-fixture", feature = "native-diff-trial"))]
+mod diff_trial;
 #[cfg(feature = "render-fixture")]
 pub(super) mod fixture;
 #[cfg(feature = "render-fixture")]
@@ -86,6 +88,8 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
                 review_flow::resolve_thread(&composition, id, thread, cx);
             }
         }),
+        #[cfg(feature = "native-diff-trial")]
+        set_viewed: viewed::command(composition),
         read_actions: Rc::new(move |id, request, cx| {
             if let Some(composition) = actions_state.upgrade() {
                 read_actions(&composition, id, request, cx);
@@ -226,6 +230,8 @@ fn open(composition: &crate::Composition, link: Link, cx: &mut App) {
     );
     let mut options = window_options(Some(&title), 1180., 820., cx);
     options.window_min_size = Some(size(px(860.), px(600.)));
+    #[cfg(all(feature = "render-fixture", feature = "native-diff-trial"))]
+    diff_trial::all_frames(&mut options);
     let windows = cx.global_mut::<Windows>();
     windows.serial += 1;
     let id = windows.serial;

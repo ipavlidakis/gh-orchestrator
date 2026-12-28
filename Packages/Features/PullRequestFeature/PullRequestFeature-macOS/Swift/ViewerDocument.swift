@@ -76,6 +76,15 @@ final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMessageHandl
         configuration.userContentController.addUserScript(WKUserScript(
             source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true
         ))
+#if FRONTEND_RENDER_FIXTURE
+        // Measures the page from its first frame.
+        if section == 1, let path = ProcessInfo.processInfo.environment["GHO_FRONTEND_PAGE_PROBE"],
+           let probe = try? String(contentsOfFile: path, encoding: .utf8) {
+            configuration.userContentController.addUserScript(WKUserScript(
+                source: probe, injectionTime: .atDocumentStart, forMainFrameOnly: true
+            ))
+        }
+#endif
         web = WKWebView(frame: .zero, configuration: configuration)
         web.setValue(false, forKey: "drawsBackground")
         web.underPageBackgroundColor = .clear

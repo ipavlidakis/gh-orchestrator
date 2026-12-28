@@ -11,6 +11,18 @@ use gh_backend::{
 use gpui::App;
 use serde_json::{Value, json};
 
+#[cfg(feature = "native-diff-trial")]
+pub(super) fn command(
+    composition: &crate::Composition,
+) -> pull_request_feature_ui::commands::ResolveThread {
+    let state = std::rc::Rc::downgrade(composition);
+    std::rc::Rc::new(move |id, path, cx| {
+        if let Some(composition) = state.upgrade() {
+            toggle(&composition, id, path, cx);
+        }
+    })
+}
+
 pub(super) fn toggle(composition: &crate::Composition, id: u64, path: &str, cx: &mut App) {
     let Some(request) = handle(id, cx).and_then(|window| {
         window

@@ -211,6 +211,10 @@ impl Viewer {
 
     fn diff_settings(&self, p: Palette, glass: bool) -> Div {
         let id = self.id;
+        #[cfg(feature = "native-diff-trial")]
+        let native = self.shows_native_diff;
+        #[cfg(not(feature = "native-diff-trial"))]
+        let native = false;
         let mut model = Menu {
             title: "Diff settings".into(),
             entries: [
@@ -223,8 +227,8 @@ impl Viewer {
                 MenuEntry::Item(MenuItem {
                     id: id.into(),
                     title: title.into(),
-                    checked,
-                    enabled: true,
+                    checked: checked && !native,
+                    enabled: !native,
                     shortcut: None,
                 })
             })
@@ -237,6 +241,17 @@ impl Viewer {
                 title: "Manage viewed on GitHub".into(),
                 checked: false,
                 enabled: self.state.selected.is_some(),
+                shortcut: None,
+            }),
+        ]);
+        #[cfg(feature = "native-diff-trial")]
+        model.entries.extend([
+            MenuEntry::Separator,
+            MenuEntry::Item(MenuItem {
+                id: "native".into(),
+                title: "Native view (trial, read only)".into(),
+                checked: native,
+                enabled: true,
                 shortcut: None,
             }),
         ]);
@@ -277,6 +292,8 @@ impl Viewer {
                                         }
                                         "split" if view.style != "split" => view.style = "split",
                                         "wrap" => view.wraps = !view.wraps,
+                                        #[cfg(feature = "native-diff-trial")]
+                                        "native" => view.shows_native_diff ^= true,
                                         "viewed" => {
                                             browser = viewed_url;
                                             return;

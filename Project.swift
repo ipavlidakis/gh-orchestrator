@@ -26,6 +26,10 @@ precondition(!frontendLoopbackFixture || (rustBackendFixtureDirectory != nil && 
     && !frontendRenderFixture && !admissionTests && !nativeProbe
     && environment["TUIST_RUST_BACKEND_RUNTIME"] == "1"),
     "The signed loopback profile requires the isolated backend and frontend fixture archives.")
+// Trial: Files changed can show the native diff. See PLAN-gpui-redesign.md.
+let nativeDiffTrial = environment["TUIST_NATIVE_DIFF_TRIAL"] == "1"
+precondition(!nativeDiffTrial || (rustFrontend && rustFrontendDirectory == nil),
+    "The native diff trial builds the frontend archive from this checkout.")
 let frontendArchiveDirectory = rustFrontendDirectory ?? "$(DERIVED_FILE_DIR)/rust-frontend"
 precondition(rustFrontendDirectory == nil || rustFrontend, "The frontend archive is used by the Rust app target.")
 precondition(!frontendRenderFixture || (rustFrontend && rustFrontendDirectory != nil && rustBackendReleaseDirectory == nil),
@@ -345,10 +349,13 @@ let appTarget: Target = .target(
         "XPCTransportProof": "$(GH_XPC_PROOF_SWIFT_FLAG)"
     ] : [:]) { _, reference in reference }),
     sources: .sourceFilesList(globs: appSources),
-    resources: ["App/Resources/**"],
+    resources: nativeDiffTrial
+        ? ["App/Resources/**", "Packages/Features/PullRequestFeature/PullRequestFeatureUI/NativeDiffNotices.txt"]
+        : ["App/Resources/**"],
     scripts: rustFrontend && rustFrontendDirectory == nil ? [
         .pre(
-            script: #""$SRCROOT/script/build_rust_frontend.sh" "$DERIVED_FILE_DIR/rust-frontend" "$CONFIGURATION" $ARCHS"#,
+            script: (nativeDiffTrial ? "GH_FRONTEND_FEATURES=native-diff-trial " : "")
+                + #""$SRCROOT/script/build_rust_frontend.sh" "$DERIVED_FILE_DIR/rust-frontend" "$CONFIGURATION" $ARCHS"#,
             name: "Build Rust frontend",
             basedOnDependencyAnalysis: false
         )

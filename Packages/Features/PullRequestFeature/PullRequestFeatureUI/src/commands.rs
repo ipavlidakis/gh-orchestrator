@@ -37,6 +37,8 @@ pub struct Commands {
     pub compare_names: fn(&str, &str) -> Ordering,
     pub show_menu: ShowMenu,
     pub mount_text_field: MountTextField,
+    #[cfg(feature = "native-diff-trial")]
+    pub set_viewed: ResolveThread,
     pub submit_picker: SubmitPicker,
     pub failure: fn(&BackendFailure) -> String,
     pub native_host: NativeHost,

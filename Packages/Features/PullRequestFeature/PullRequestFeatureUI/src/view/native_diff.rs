@@ -1,0 +1,399 @@
+//! Trial: all file diffs in one native scroll. The diff settings menu of a build with the
+//! `native-diff-trial` feature changes between this view and the web view.
+//! `PLAN-gpui-redesign.md` records the trial.
+
+mod headers;
+mod highlight;
+mod line;
+mod paint;
+mod styles;
+mod theme;
+
+use super::Viewer;
+use crate::{commands::handle, state::State};
+use gpui::{
+    Bounds, Context, Entity, FocusHandle, KeyDownEvent, Pixels, Role, ScrollEvent, SharedString,
+    Task, Window, div, prelude::*, px,
+};
+use pull_request_feature_core::native_diff::FileDiff;
+use rune_highlights::Lang;
+use std::{collections::BTreeMap, sync::Arc, time::SystemTime};
+use styles::Styles;
+use theme::Theme;
+
+const HEADER: f64 = 44.;
+const TOP: f64 = 8.;
+const BOTTOM: f64 = 12.;
+const FILE_GAP: f64 = 12.;
+const MESSAGE: f64 = 36.;
+const INSET: Pixels = px(12.);
+
+struct File {
+    path: SharedString,
+    additions: u32,
+    deletions: u32,
+    viewed: bool,
+    /// A change is on its way to GitHub.
+    pending: bool,
+    collapsed: bool,
+    /// The message if GitHub sent no text and no reason.
+    empty: SharedString,
+    body: Body,
+}
+
+enum Body {
+    Diff(Arc<FileDiff>),
+    Message(SharedString),
+}
+
+impl File {
+    fn height(&self) -> f64 {
+        match &self.body {
+            _ if self.collapsed => 0.,
+            Body::Diff(diff) => f64::from(diff.height),
+            Body::Message(_) => MESSAGE,
+        }
+    }
+}
+
+struct Parsed {
+    /// The value is absent if GitHub sent no text or the text is not a patch.
+    diff: Option<Arc<FileDiff>>,
+    unavailable: Option<SharedString>,
+    lang: Lang,
+    /// The horizontal scroll position in points.
+    left: f32,
+}
+
+/// The first frames that showed code, for the measurements.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Marks {
+    pub line: Option<SystemTime>,
+    pub color: Option<SystemTime>,
+}
+
+/// The path, the text, and the reason for a missing text.
+type Patch = (SharedString, Option<String>, Option<SharedString>);
+
+/// The version and order of the files, the Viewed permission, and the numbers of files and patches.
+type Stamp = (u64, u64, bool, usize, usize);
+
+pub struct NativeDiff {
+    viewer: u64,
+    focus: FocusHandle,
+    files: Vec<File>,
+    /// The top of each file, then the end of the last one.
+    tops: Vec<f64>,
+    parsed: BTreeMap<SharedString, Parsed>,
+    parsing: Vec<Task<()>>,
+    received: ((u64, u64), usize),
+    stamp: Option<Stamp>,
+    allows_viewed: bool,
+    navigation: u64,
+    scroll: f64,
+    bounds: Bounds<Pixels>,
+    visible_file: Option<SharedString>,
+    styles: Styles,
+    theme: Theme,
+    pub marks: Marks,
+}
+
+impl Viewer {
+    /// The native document, or nothing if the web view shows the files.
+    pub(super) fn native_document(&mut self, cx: &mut Context<Self>) -> Option<Entity<NativeDiff>> {
+        if !self.shows_native_diff {
+            return None;
+        }
+        let id = self.id;
+        let view = self
+            .native_diff
+            .get_or_insert_with(|| cx.new(|cx| NativeDiff::new(id, cx)))
+            .clone();
+        view.update(cx, |view, cx| {
+            view.sync(&self.state, &self.sidebar.paths, self.sidebar.epoch(), cx);
+        });
+        Some(view)
+    }
+}
+
+impl NativeDiff {
+    fn new(viewer: u64, cx: &mut Context<Self>) -> Self {
+        Self {
+            viewer,
+            focus: cx.focus_handle().tab_stop(true),
+            files: Vec::new(),
+            tops: vec![TOP],
+            parsed: BTreeMap::new(),
+            parsing: Vec::new(),
+            received: ((0, 0), 0),
+            stamp: None,
+            allows_viewed: false,
+            navigation: 0,
+            scroll: 0.,
+            bounds: Bounds::default(),
+            visible_file: None,
+            styles: Styles::default(),
+            theme: Theme::new(false),
+            marks: Marks::default(),
+        }
+    }
+
+    /// Takes the files and the new patches. A background task reads the patch text.
+    fn sync(&mut self, state: &State, paths: &[String], order: u64, cx: &mut Context<Self>) {
+        let allowed = state.file_viewed_available();
+        let stamp = (
+            state.files_version,
+            order,
+            allowed,
+            paths.len(),
+            state.patches.len(),
+        );
+        if self.stamp == Some(stamp) && self.navigation == state.navigation {
+            return;
+        }
+        self.stamp = Some(stamp);
+        self.allows_viewed = allowed;
+        let epochs = (state.file_data_epoch, state.patch_data_epoch);
+        if self.received.0 != epochs || self.received.1 > state.patches.len() {
+            self.received = (epochs, 0);
+            self.parsing.clear();
+        }
+        if self.received.1 < state.patches.len() {
+            let patches: Vec<_> = state.patches[self.received.1..]
+                .iter()
+                .map(|patch| {
+                    let reason = patch.unavailable.as_ref().map(SharedString::from);
+                    (
+                        SharedString::from(&patch.filename),
+                        patch.patch.clone(),
+                        reason,
+                    )
+                })
+                .collect();
+            self.received.1 = state.patches.len();
+            self.parse(patches, cx);
+        }
+        let rows: BTreeMap<_, _> = state
+            .files
+            .rows
+            .iter()
+            .map(|file| (file.path.as_str(), file))
+            .collect();
+        let statuses = state.viewed_statuses();
+        let files = paths.iter().filter_map(|path| {
+            let file = rows.get(path.as_str())?;
+            let empty = match file.change_type.as_str() {
+                "RENAMED" if file.additions + file.deletions == 0 => "Renamed without changes",
+                _ if file.additions + file.deletions == 0 => "Binary or empty file",
+                _ => "GitHub sent no text diff for this file",
+            };
+            Some(File {
+                path: path.into(),
+                additions: file.additions,
+                deletions: file.deletions,
+                viewed: file.viewer_viewed_state == "VIEWED",
+                pending: statuses
+                    .get(path.as_str())
+                    .is_some_and(|status| status.pending),
+                collapsed: state.is_collapsed(file),
+                empty: empty.into(),
+                body: Body::Message(empty.into()),
+            })
+        });
+        let files = files.collect();
+        self.arrange(|view| view.files = files);
+        if self.navigation != state.navigation {
+            self.navigation = state.navigation;
+            let target = state.selected.as_ref().and_then(|selected| {
+                self.files
+                    .iter()
+                    .position(|file| file.path == selected.path.as_str())
+            });
+            if let Some(index) = target {
+                self.scroll = self.tops[index];
+            }
+        }
+        self.report_visible_file(cx);
+        cx.notify();
+    }
+
+    fn parse(&mut self, patches: Vec<Patch>, cx: &mut Context<Self>) {
+        let work = cx.background_spawn(async move {
+            let read = |(path, patch, unavailable): Patch| {
+                let diff = patch
+                    .and_then(|patch| FileDiff::parse(&patch))
+                    .map(Arc::new);
+                let lang = highlight::language(&path);
+                (
+                    path,
+                    Parsed {
+                        diff,
+                        unavailable,
+                        lang,
+                        left: 0.,
+                    },
+                )
+            };
+            patches.into_iter().map(read).collect::<Vec<_>>()
+        });
+        self.parsing.push(cx.spawn(async move |view, cx| {
+            let parsed = work.await;
+            let _ = view.update(cx, |view, cx| {
+                for (path, _) in &parsed {
+                    view.styles.remove(path);
+                }
+                view.arrange(|view| view.parsed.extend(parsed));
+                cx.notify();
+            });
+        }));
+    }
+
+    /// Changes the files, and keeps the same code at the top of the view.
+    fn arrange(&mut self, change: impl FnOnce(&mut Self)) {
+        let anchor = (self.scroll > 0.)
+            .then(|| self.file_at(self.scroll))
+            .flatten()
+            .map(|index| {
+                (
+                    self.files[index].path.clone(),
+                    self.scroll - self.tops[index],
+                )
+            });
+        change(self);
+        self.tops.clear();
+        let mut top = TOP;
+        for file in &mut self.files {
+            file.body = match self.parsed.get(&file.path) {
+                Some(Parsed {
+                    diff: Some(diff), ..
+                }) => Body::Diff(diff.clone()),
+                Some(parsed) => {
+                    Body::Message(parsed.unavailable.clone().unwrap_or(file.empty.clone()))
+                }
+                None => Body::Message("Loading the diff…".into()),
+            };
+            self.tops.push(top);
+            top += HEADER + file.height() + FILE_GAP;
+        }
+        self.tops.push(top);
+        if let Some((path, offset)) = anchor
+            && let Some(index) = self.files.iter().position(|file| file.path == path)
+        {
+            self.scroll = self.tops[index] + offset;
+        }
+    }
+
+    fn file_at(&self, y: f64) -> Option<usize> {
+        let after = self.tops.partition_point(|top| *top <= y);
+        (!self.files.is_empty()).then(|| after.saturating_sub(1).min(self.files.len() - 1))
+    }
+
+    /// The height of the document.
+    pub fn height(&self) -> f64 {
+        self.tops.last().copied().unwrap_or(TOP) - FILE_GAP + BOTTOM
+    }
+
+    pub fn viewport(&self) -> Bounds<Pixels> {
+        self.bounds
+    }
+
+    pub fn scroll(&self) -> f64 {
+        self.scroll
+    }
+
+    pub fn scroll_to(&mut self, scroll: f64, cx: &mut Context<Self>) {
+        let end = self.height() - f64::from(self.bounds.size.height);
+        let scroll = scroll.min(end).max(0.);
+        if scroll != self.scroll {
+            self.scroll = scroll;
+            cx.notify();
+        }
+        self.report_visible_file(cx);
+    }
+
+    /// Selects the file at the top of the view in the file list.
+    fn report_visible_file(&mut self, cx: &mut Context<Self>) {
+        let visible = self
+            .file_at(self.scroll)
+            .map(|index| self.files[index].path.clone());
+        if visible != self.visible_file
+            && let Some(path) = visible.clone()
+        {
+            self.visible_file = visible;
+            let viewer = self.viewer;
+            cx.defer(move |cx| {
+                let Some(window) = handle(viewer, cx) else {
+                    return;
+                };
+                let _ = window.update(cx, |view, _, cx| {
+                    if view.follow_visible_file(&path) {
+                        cx.notify();
+                    }
+                });
+            });
+        }
+    }
+
+    fn wheel(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let delta = event.delta.pixel_delta(px(20.));
+        if delta.x.abs() > delta.y.abs() {
+            let y = self.scroll + f64::from(event.position.y - self.bounds.origin.y);
+            if let Some(index) = self.file_at(y)
+                && let Some(parsed) = self.parsed.get_mut(&self.files[index].path)
+                && let Some(diff) = &parsed.diff
+            {
+                let end = paint::code_width(diff) - f32::from(self.bounds.size.width);
+                parsed.left = (parsed.left - f32::from(delta.x)).min(end).max(0.);
+                cx.notify();
+            }
+        } else {
+            self.scroll_to(self.scroll - f64::from(delta.y), cx);
+        }
+        cx.stop_propagation();
+    }
+
+    fn key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let key = &event.keystroke;
+        let page = f64::from(self.bounds.size.height) - HEADER;
+        let end = self.height();
+        let target = match (key.key.as_str(), key.modifiers.platform) {
+            ("up", false) => self.scroll - 40.,
+            ("down", false) => self.scroll + 40.,
+            ("space", _) if key.modifiers.shift => self.scroll - page,
+            ("pageup", _) => self.scroll - page,
+            ("space" | "pagedown", _) => self.scroll + page,
+            ("home", _) | ("up", true) => 0.,
+            ("end", _) | ("down", true) => end,
+            _ => return,
+        };
+        self.scroll_to(target, cx);
+        cx.stop_propagation();
+    }
+}
+
+impl gpui::Render for NativeDiff {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (_, solid) = (crate::commands::commands(cx).appearance)();
+        let p = gh_design_system::Palette::for_window(window.appearance(), solid);
+        let dark = matches!(
+            window.appearance(),
+            gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
+        );
+        if self.theme.dark != dark {
+            self.theme = Theme::new(dark);
+        }
+        div()
+            .id("native-diff")
+            .track_focus(&self.focus)
+            .role(Role::ScrollView)
+            .aria_label("Pull request file diffs")
+            .relative()
+            .size_full()
+            .overflow_hidden()
+            .bg(p.content)
+            .on_scroll(cx.listener(Self::wheel))
+            .on_key_down(cx.listener(Self::key))
+            .child(paint::Code(cx.entity()))
+            .children(self.headers(window, p))
+    }
+}

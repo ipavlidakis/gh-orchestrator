@@ -9,6 +9,8 @@ mod menus;
 mod merge;
 mod merge_checks;
 mod metadata;
+#[cfg(feature = "native-diff-trial")]
+pub mod native_diff;
 mod participants;
 mod picker;
 mod reviewers;
@@ -66,6 +68,11 @@ pub struct Viewer {
     avatars: std::collections::BTreeMap<String, Option<std::sync::Arc<gpui::Image>>>,
     style: &'static str,
     wraps: bool,
+    #[cfg(feature = "native-diff-trial")]
+    pub native_diff: Option<gpui::Entity<native_diff::NativeDiff>>,
+    /// Shows the native document instead of the web view.
+    #[cfg(feature = "native-diff-trial")]
+    pub shows_native_diff: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -114,6 +121,10 @@ impl Viewer {
             avatars: Default::default(),
             style: "unified",
             wraps: false,
+            #[cfg(feature = "native-diff-trial")]
+            native_diff: None,
+            #[cfg(feature = "native-diff-trial")]
+            shows_native_diff: true,
         }
     }
 
@@ -304,7 +315,17 @@ impl gpui::Render for Viewer {
                         .child(self.file_tree(p, width))
                         .child(self.file_divider(p, width, cx));
                 }
-                body = body.child(split.child(self.doc_panel(p)));
+                #[cfg(feature = "native-diff-trial")]
+                if let Some(diff) = self.native_document(cx) {
+                    (self.host.layout)(window, self.id, -1, Default::default());
+                    body = body.child(split.child(div().flex_1().min_w_0().min_h_0().child(diff)));
+                } else {
+                    body = body.child(split.child(self.doc_panel(p)));
+                }
+                #[cfg(not(feature = "native-diff-trial"))]
+                {
+                    body = body.child(split.child(self.doc_panel(p)));
+                }
             }
         }
         body.id("viewer-root")
