@@ -8,7 +8,7 @@ use gh_rust_github_core::dashboard_details::{
 use gh_rust_github_core::reads::{Completion, LimitKind, ReadError, ReadScope};
 use gh_rust_github_core::viewer::{
     DiffRevision, ViewerError, ViewerFilesEndpoints, ViewerFilesError, ViewerFilesSubscription,
-    ViewerRead, ViewerReads, ViewerRequest,
+    ViewerRead, ViewerReads, ViewerRequest, ViewerScope,
 };
 use std::sync::Arc;
 
@@ -293,6 +293,8 @@ impl Bridge {
                 (code, command.unix_ms.saturating_add(remaining))
             }
             ViewerFilesError::GraphQl(_) => (15, 0),
+            ViewerFilesError::MissingScope(ViewerScope::Project) => (52, 1),
+            ViewerFilesError::MissingScope(ViewerScope::ReadOrg) => (52, 2),
             _ => (8, 0),
         };
         self.emit_terminal(scope, token, code, value, Arc::from([]));
