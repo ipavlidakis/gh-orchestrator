@@ -104,6 +104,9 @@ pub fn icon_button_with_kind(
     )
 }
 
+/// The width of the leading toggle in a toolbar.
+pub const TOOLBAR_LEADING_TARGET: f32 = 34.;
+
 /// A window toolbar control with a larger symbol and target. A native surface
 /// draws the symbol and receives the outline color when supplied.
 pub fn toolbar_icon_button(
@@ -188,7 +191,7 @@ fn icon_button_surface(
         let fill = p.foreground.opacity(0.);
         let leading = matches!(kind, IconButtonKind::Toggle(_));
         let target = px(if toolbar && leading {
-            34.
+            TOOLBAR_LEADING_TARGET
         } else if toolbar {
             30.
         } else {

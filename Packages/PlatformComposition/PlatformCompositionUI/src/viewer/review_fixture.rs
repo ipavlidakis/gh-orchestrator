@@ -120,6 +120,10 @@ pub(super) fn send(
         };
         match mode.as_str() {
             "denied" => Err(WriteFailure::Rejected { message: "GitHub denied this change.".into(), stale_diff: false }),
+            "refused" => {
+                let refusal = json!({"backend":{"_0":{"viewer":{"_0":{"actionRejected":{"_0":{"refusedMerge":{}}}}}}}});
+                Err(gh_backend::viewer::write_failure(Some(&refusal), attempt.id))
+            }
             "stale" => Err(WriteFailure::Rejected { message: "The base or head commit changed on GitHub.".into(), stale_diff: true }),
             "lost-http" | "lost-xpc" | "unconfirmed" => {
                 fixture.receipts.insert((id, attempt.id), (receipt, mode != "unconfirmed"));

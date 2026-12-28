@@ -26,7 +26,7 @@ impl Viewer {
                 ..options
             })
             .into_iter()
-            .filter_map(|row| row.first.author.as_ref()?.avatar_url.clone())
+            .filter_map(|row| row.first?.author.as_ref()?.avatar_url.clone())
             .filter(|address| !self.avatars.contains_key(address))
             .collect();
         for address in missing {
@@ -219,11 +219,6 @@ impl Viewer {
     fn thread_row(&self, row: &ThreadRow, p: Palette) -> Div {
         let id = self.id;
         let thread = row.thread;
-        let author = row
-            .first
-            .author
-            .as_ref()
-            .map_or("Deleted user", |author| author.login.as_str());
         let (directory, name) = thread
             .path
             .rsplit_once('/')
@@ -232,12 +227,13 @@ impl Viewer {
             Some(line) => format!("{name}:{line}"),
             None => name.to_owned(),
         };
-        let excerpt = row
-            .first
-            .body
-            .lines()
-            .find(|line| !line.trim().is_empty())
-            .map_or_else(String::new, |line| (self.host.thread_title)(line));
+        let excerpt = row.first.map_or_else(
+            || "The comments in this thread are not available.".to_owned(),
+            |comment| {
+                let line = comment.body.lines().find(|line| !line.trim().is_empty());
+                line.map_or_else(String::new, |line| (self.host.thread_title)(line))
+            },
+        );
         let (status, tone) = if thread.is_resolved {
             ("Resolved", StatusTone::Success)
         } else {
@@ -250,13 +246,17 @@ impl Viewer {
             (count, false) => Some(format!("{count} replies")),
             (count, true) => Some(format!("{count}+ replies")),
         };
-        let mut byline = format!(
-            "{author} · {}",
-            (self.host.relative_time)(row.first.created_at)
-        );
-        if let Some(replies) = &replies {
-            byline = format!("{byline} · {replies}");
-        }
+        let author = row.first.and_then(|comment| comment.author.as_ref());
+        let started = row.first.map(|comment| {
+            let name = author.map_or("Deleted user", |author| author.login.as_str());
+            let time = (self.host.relative_time)(comment.created_at);
+            format!("{name} · {time}")
+        });
+        let byline = started
+            .into_iter()
+            .chain(replies)
+            .collect::<Vec<_>>()
+            .join(" · ");
         let outdated = if thread.is_outdated { ", outdated" } else { "" };
         let name =
             format!("Open {place} in Files changed. {status}{outdated}. {byline}. {excerpt}");
@@ -296,7 +296,7 @@ impl Viewer {
         .gap_3()
         .px_3()
         .py_2()
-        .child(self.avatar(row.first.author.as_ref(), p))
+        .child(self.avatar(author, p))
         .child(
             column()
                 .flex_1()

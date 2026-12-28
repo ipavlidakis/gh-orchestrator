@@ -1,7 +1,8 @@
 use super::*;
 use gh_design_system::{
-    ButtonStyle, IconButtonKind, Segment, SegmentSelection, SegmentSize, StatusTone, Toolbar,
-    WindowChrome, button, segmented_control, status_chip, toolbar_icon_button, typography,
+    ButtonStyle, IconButtonKind, Segment, SegmentSelection, SegmentSize, StatusTone,
+    TOOLBAR_LEADING_TARGET, Toolbar, WindowChrome, button, segmented_control, status_chip,
+    toolbar_icon_button, typography,
 };
 use gh_presentation::menu::{Menu, MenuEntry, MenuItem};
 use gpui::{Bounds, Pixels, Rgba};
@@ -12,11 +13,14 @@ impl Viewer {
         let id = self.id;
         let glass = !p.solid && (self.host.supports_toolbar_glass)(id);
         let layout = self.host.layout_toolbar_glass;
-        if !glass {
+        let has_sidebar = !matches!(self.state.section, Section::Comments | Section::Merge);
+        if !glass || !has_sidebar {
             layout(id, true, None, 0);
+        }
+        if !glass {
             layout(id, false, None, 0);
         }
-        let toolbar = Toolbar::row(p).when(compact, |row| row.gap_1()).child(
+        let leading = if has_sidebar {
             toolbar_controls(div().relative())
                 .child(toolbar_icon_button(
                     "viewer-sidebar",
@@ -43,8 +47,14 @@ impl Viewer {
                     group.child(glass_frame(move |bounds, _, _| {
                         layout(id, true, Some(bounds), u8::from(shown));
                     }))
-                }),
-        );
+                })
+        } else {
+            // Keeps the title in place in the sections without a sidebar.
+            div().flex_none().w(px(TOOLBAR_LEADING_TARGET))
+        };
+        let toolbar = Toolbar::row(p)
+            .when(compact, |row| row.gap_1())
+            .child(leading);
         let summary = self.state.summary.as_ref();
         let address = &self.state.link.address;
         let mut title = gh_design_system::column().gap_0().flex_1().min_w_0();

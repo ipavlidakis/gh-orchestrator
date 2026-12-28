@@ -1081,6 +1081,7 @@ final class RustBackendRuntime {
             case GH_BRIDGE_VIEWER_WRITE_UNAVAILABLE_LIFECYCLE: return .failed(.viewer(.actionRejected(.unavailableLifecycle)))
             case GH_BRIDGE_VIEWER_STALE_METADATA: return .failed(.viewer(.actionRejected(.staleMetadata)))
             case GH_BRIDGE_VIEWER_UNAVAILABLE_METADATA: return .failed(.viewer(.actionRejected(.unavailableMetadata)))
+            case GH_BRIDGE_VIEWER_REFUSED_MERGE: return .failed(.viewer(.actionRejected(.refusedMerge)))
             case GH_BRIDGE_VIEWER_MISSING_SCOPE: return Self.missingScope(event.value)
             case GH_BRIDGE_VIEWER_REVIEW_REJECTED:
                 let reasons: [PRReviewRejection] = [.invalidContent, .staleRevision, .closed, .archived, .locked, .ownPullRequest]

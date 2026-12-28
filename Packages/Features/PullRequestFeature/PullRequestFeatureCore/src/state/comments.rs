@@ -35,7 +35,8 @@ pub struct CommentOptions {
 #[derive(Clone, Copy)]
 pub struct ThreadRow<'a> {
     pub thread: &'a Thread,
-    pub first: &'a Comment,
+    /// None when GitHub withheld every comment or a deletion is still reloading the replies.
+    pub first: Option<&'a Comment>,
     pub replies: usize,
     /// GitHub has more replies than this window loaded.
     pub more_replies: bool,
@@ -49,7 +50,7 @@ impl ThreadRow<'_> {
     }
 
     fn author(&self) -> Option<&str> {
-        self.first
+        self.first?
             .author
             .as_ref()
             .map(|author| author.login.as_str())
@@ -66,23 +67,22 @@ impl ThreadRow<'_> {
 
 impl State {
     fn thread_rows(&self) -> impl Iterator<Item = ThreadRow<'_>> {
-        self.threads.rows.iter().filter_map(|thread| {
-            let list = self.replies.get(&thread.id)?;
-            Some(ThreadRow {
+        self.threads.rows.iter().map(|thread| {
+            let list = self.replies.get(&thread.id);
+            let comments = list.map_or(&[][..], |list| &list.rows);
+            ThreadRow {
                 thread,
-                first: list.rows.first()?,
-                replies: list.rows.len() - 1,
-                more_replies: list.paging.next.is_some(),
-                latest: list
-                    .rows
+                first: comments.first(),
+                replies: comments.len().saturating_sub(1),
+                more_replies: list.is_some_and(|list| list.paging.next.is_some()),
+                latest: comments
                     .iter()
                     .map(|comment| comment.created_at)
                     .fold(f64::MIN, f64::max),
-                mine: list
-                    .rows
+                mine: comments
                     .iter()
                     .any(|comment| comment.viewer_did_author == Some(true)),
-            })
+            }
         })
     }
 

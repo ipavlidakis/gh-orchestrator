@@ -97,3 +97,22 @@ fn threads_can_be_resolved_from_comments() {
     let mut state = loaded();
     assert!(state.resolve_thread("open".into()).is_some());
 }
+
+#[test]
+fn a_thread_without_loaded_comments_stays_listed_like_the_tab_count() {
+    let mut state = loaded();
+    state.refresh();
+    let read = find(&mut state, &Resource::Threads);
+    let page = crate::fixture::page(
+        vec![
+            thread("hidden", "a.rs", Some(1), &[]),
+            thread("open", "a.rs", Some(2), &[("sam", false, 5.)]),
+        ],
+        None,
+    );
+    state.complete(read, Ok(page));
+    let rows = state.listed_threads(&CommentOptions::default());
+    assert_eq!(rows.len(), state.threads.rows.len());
+    assert!(rows[0].first.is_none() && rows[0].replies == 0);
+    assert_eq!(state.comment_authors(), ["sam"].into());
+}

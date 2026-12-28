@@ -168,6 +168,8 @@ final class BackendXPCViewerWireTests: XCTestCase {
         XCTAssertEqual(try object(Write.setProjectStatus(projectID: "P", itemID: "I", optionID: "O", expected: nil)),
                        ["setProjectStatus": ["projectID": "P", "itemID": "I", "optionID": "O"]])
         XCTAssertEqual(try object(BackendXPCViewerFailure.scopeMissing(.readOrg)), ["scopeMissing": ["_0": "readOrg"]])
+        XCTAssertEqual(try object(BackendXPCViewerFailure.actionRejected(.refusedMerge)),
+                       ["actionRejected": ["_0": ["refusedMerge": [:]]]])
         let page = PRConnection<PRLabel>(nodes: [], pageInfo: PRPageInfo(hasNextPage: false, endCursor: nil))
         let labels = BackendXPCViewerRead(address: address, operation: .labels(query: "", after: nil))
         XCTAssertTrue(labels.accepts(try roundTrip(.labels(page))))

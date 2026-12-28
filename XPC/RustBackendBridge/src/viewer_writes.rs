@@ -56,6 +56,7 @@ const STALE_LIFECYCLE: u32 = 47;
 const UNAVAILABLE_LIFECYCLE: u32 = 48;
 const STALE_METADATA: u32 = 50;
 const UNAVAILABLE_METADATA: u32 = 51;
+const REFUSED_MERGE: u32 = 53;
 
 #[derive(Default)]
 pub(super) struct Driver {
@@ -245,9 +246,10 @@ impl From<MergeFailure> for Failed {
         match error {
             MergeFailure::Admission(error) => error.into(),
             MergeFailure::Read(error) => Self::Read(error),
-            MergeFailure::ReviewedRevisionChanged
-            | MergeFailure::Unavailable
-            | MergeFailure::UnexpectedCompletion => Self::Code(8),
+            MergeFailure::ReviewedRevisionChanged | MergeFailure::Unavailable => {
+                Self::Code(REFUSED_MERGE)
+            }
+            MergeFailure::UnexpectedCompletion => Self::Code(8),
         }
     }
 }
