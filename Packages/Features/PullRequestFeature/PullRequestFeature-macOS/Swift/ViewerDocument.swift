@@ -216,10 +216,8 @@ final class ViewerDocument: NSObject, WKNavigationDelegate, WKScriptMessageHandl
         let expanded = textPatches.intersection(paths).subtracting(collapsed)
         let nextDiffs = reset ? expanded : preparedDiffs.intersection(paths).union(expanded)
         // Pierre's prepared layout belongs to one item type. Release it before
-        // a catalog placeholder at the same path becomes a text diff, and before
-        // a refresh replaces every item.
-        let transitioned = (reset && !known.isEmpty)
-            || !known.intersection(paths).isDisjoint(with: nextDiffs.symmetricDifference(preparedDiffs))
+        // a catalog placeholder at the same path becomes a text diff.
+        let transitioned = !known.intersection(paths).isDisjoint(with: nextDiffs.symmetricDifference(preparedDiffs))
         preparedDiffs = nextDiffs
         let navigation = state["navigationRevision"] as? UInt64
         let navigate = navigation != navigationRevision

@@ -17,4 +17,12 @@ npm ci --ignore-scripts --prefix script/pr-diff
 npm run build --prefix script/pr-diff
 ```
 
+Check the bundle after a rebuild. The check runs the page in an offscreen web view and needs no app build:
+
+```sh
+swift script/pr-diff/check.swift
+```
+
+Keep one file object for each collapsed header. Pierre 1.5.2 compares a prepared file by identity and throws `rendered a different file than its prepared layout` for an equal new object.
+
 The lockfile pins Pierre and build tooling. The build includes one local highlighting worker, a JavaScript regex engine and a limited language set; other files render as plain text. No CDN or GitHub credentials enter WebKit. Native SwiftUI owns the directory tree, filters, file selection, headers, disclosure, Viewed eye controls, line-comment plus, settings and composer. Loaded patches and file metadata cross the bridge within the existing 3,000-file/16 MiB limits. Pierre virtualizes all filtered files; only visible headers and one hovered-line action have native hosting views. Empty header slots supply geometry without web controls. Parsing runs when an expanded patch is configured, never while scrolling. Bump each item's version when its collapse state changes so Pierre applies the update.

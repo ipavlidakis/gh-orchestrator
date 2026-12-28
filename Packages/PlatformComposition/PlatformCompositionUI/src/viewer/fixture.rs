@@ -16,6 +16,8 @@ thread_local! {
     static MENU: std::cell::RefCell<Option<(Option<FocusHandle>, MenuCompletion)>> =
         const { std::cell::RefCell::new(None) };
     static FAIL_CHECKS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static ALL_VIEWED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static NO_PATCHES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static SLOW_READS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static REVISED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
@@ -231,6 +233,9 @@ pub(crate) fn command(composition: &crate::Composition, line: &str, cx: &mut App
         "viewer-all-extensions" => {
             with_last(&ids, cx, |id, _| native::fixture_footer(id, false, None))
         }
+        // Every file starts viewed, so the diff page shows only collapsed headers.
+        "viewer-all-viewed" => ALL_VIEWED.set(!ALL_VIEWED.get()),
+        "viewer-no-patches" => NO_PATCHES.set(!NO_PATCHES.get()),
         // Keeps later reads in flight long enough to capture their progress.
         "viewer-slow-reads" => SLOW_READS.set(!SLOW_READS.get()),
         "viewer-fail-checks-refresh" => with_last(&ids, cx, |id, cx| {
@@ -384,6 +389,20 @@ pub(super) fn submit(id: u64, read: Read, cx: &mut App) {
         } else {
             response["files"]["nodes"][0]["additions"] = json!(1);
         }
+    }
+    if ALL_VIEWED.get()
+        && let Some(nodes) = response["files"]["nodes"].as_array_mut()
+    {
+        for node in nodes {
+            node["viewerViewedState"] = json!("VIEWED");
+        }
+    }
+    if NO_PATCHES.get() && read.resource == Resource::Patch {
+        // GitHub sends no text patch for a binary or a very large file.
+        let patches = json!([{"filename":"Sources/Branches.swift","sha":"file-1"}]);
+        response["bytes"] = json!(pull_request_feature_core::fixture::base64(
+            patches.to_string().as_bytes()
+        ));
     }
     if REVISED.get() {
         match read.resource {

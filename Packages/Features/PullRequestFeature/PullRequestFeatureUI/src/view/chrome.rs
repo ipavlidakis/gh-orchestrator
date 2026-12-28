@@ -89,10 +89,7 @@ impl Viewer {
         .px_1()
         .gap_1()
         .min_w_0()
-        // The compact toolbar of Files changed has room for the number only.
-        .when(!(compact && self.state.section == Section::Files), |link| {
-            link.child(text(repository).min_w_0().truncate())
-        })
+        .child(text(repository).min_w_0().truncate())
         .child(text(format!("#{number}")).flex_none());
         title = title.child(metadata.child(
             toolbar_controls(div().min_w_0()).child(gh_design_system::tooltip(
@@ -180,7 +177,9 @@ impl Viewer {
             }));
         let mut actions = toolbar_controls(gh_design_system::row().gap_1())
             .child(progress)
-            .child(self.merge_button(p, compact));
+            .when(!files, |actions| {
+                actions.child(self.merge_button(p, compact))
+            });
         if files {
             actions = actions.child(
                 gh_design_system::row()

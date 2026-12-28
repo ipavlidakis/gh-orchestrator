@@ -18,6 +18,9 @@ const pool = new WorkerPoolManager({
   lineDiffType: 'word', maxLineDiffLength: 1_000, tokenizeMaxLineLength: 1_000,
 });
 const files = new Map(), patches = new Map(), items = new Map(), failedPatches = new Set();
+// Pierre compares a prepared file by identity. An equal new object for the same
+// header makes it throw, so each path keeps one object for the life of the page.
+const headerFiles = new Map();
 const threadsByPath = new Map(), threadHeights = new Map();
 let threadVersion = 0, pendingThread;
 let threadResizeAnchor, threadResizeFrame, interactionRevision = 0;
@@ -203,7 +206,8 @@ window.prDiff = {
       }
       const headerOnly = collapsed.has(path) || !patches.has(path) || failedPatches.has(path);
       if (!entry) {
-        entry = { item: { type: 'file', id: path, file: { name: path, contents: '' } } };
+        if (!headerFiles.has(path)) headerFiles.set(path, { name: path, contents: '' });
+        entry = { item: { type: 'file', id: path, file: headerFiles.get(path) } };
         items.set(path, entry);
       }
       if (entry.item.collapsed !== headerOnly || entry.threadVersion !== threadVersion) {
