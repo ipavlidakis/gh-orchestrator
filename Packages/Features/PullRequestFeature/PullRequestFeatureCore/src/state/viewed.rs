@@ -32,9 +32,9 @@ enum ViewedChange {
 #[derive(Serialize)]
 pub struct ViewedStatus<'a> {
     pub pending: bool,
-    retry: bool,
+    pub retry: bool,
     viewed: bool,
-    error: Option<&'a str>,
+    pub error: Option<&'a str>,
 }
 
 #[derive(Debug, PartialEq)]

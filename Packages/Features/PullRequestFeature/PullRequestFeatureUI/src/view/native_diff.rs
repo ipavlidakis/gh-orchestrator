@@ -8,6 +8,7 @@ mod line;
 mod paint;
 mod styles;
 mod theme;
+mod viewed;
 
 use super::Viewer;
 use crate::{commands::handle, state::State};
@@ -35,6 +36,9 @@ struct File {
     viewed: bool,
     /// A change is on its way to GitHub.
     pending: bool,
+    /// GitHub did not confirm a change. The next press asks again.
+    retry: bool,
+    error: Option<SharedString>,
     collapsed: bool,
     /// The message if GitHub sent no text and no reason.
     empty: SharedString,
@@ -182,6 +186,7 @@ impl NativeDiff {
         let statuses = state.viewed_statuses();
         let files = paths.iter().filter_map(|path| {
             let file = rows.get(path.as_str())?;
+            let status = statuses.get(path.as_str());
             let empty = match file.change_type.as_str() {
                 "RENAMED" if file.additions + file.deletions == 0 => "Renamed without changes",
                 _ if file.additions + file.deletions == 0 => "Binary or empty file",
@@ -192,9 +197,11 @@ impl NativeDiff {
                 additions: file.additions,
                 deletions: file.deletions,
                 viewed: file.viewer_viewed_state == "VIEWED",
-                pending: statuses
-                    .get(path.as_str())
-                    .is_some_and(|status| status.pending),
+                pending: status.is_some_and(|status| status.pending),
+                retry: status.is_some_and(|status| status.retry),
+                error: status
+                    .and_then(|status| status.error)
+                    .map(SharedString::from),
                 collapsed: state.is_collapsed(file),
                 empty: empty.into(),
                 body: Body::Message(empty.into()),

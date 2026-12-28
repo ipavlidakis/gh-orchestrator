@@ -1,7 +1,40 @@
-use super::{HEADER, INSET, NativeDiff};
-use crate::commands::{commands, update};
-use gh_design_system::{Palette, icon, label, row, typography};
-use gpui::{FontWeight, Role, Toggled, Window, div, prelude::*, px};
+use super::{HEADER, INSET, NativeDiff, viewed::viewed_button};
+use crate::commands::update;
+use gh_design_system::{Palette, Press, icon, label, row, tooltip, typography};
+use gpui::{
+    AccessibleAction, App, Div, ElementId, FontWeight, Role, SharedString, Stateful, Window, div,
+    prelude::*, px, rgb,
+};
+
+/// A button without a hover fill, as in the web view. A disabled button keeps the focus.
+pub(super) fn header_button(
+    id: impl Into<ElementId>,
+    name: impl Into<SharedString>,
+    enabled: bool,
+    action: impl Fn(&mut App) + Clone + 'static,
+) -> Stateful<Div> {
+    let run = move |cx: &mut App| {
+        if enabled {
+            cx.defer(action.clone());
+        }
+    };
+    let (keyboard, accessibility) = (run.clone(), run.clone());
+    row()
+        .id(id)
+        .focusable()
+        .tab_stop(true)
+        .aria_label(name)
+        .aria_keyshortcuts("Space Enter")
+        .on_click(move |_, _, cx| {
+            cx.stop_propagation();
+            run(cx);
+        })
+        .on_action(move |_: &Press, _, cx| {
+            cx.stop_propagation();
+            keyboard(cx);
+        })
+        .on_a11y_action(AccessibleAction::Click, move |_, _, cx| accessibility(cx))
+}
 
 impl NativeDiff {
     /// The headers of the visible files. The header of the first one stays at the top.
@@ -14,123 +47,96 @@ impl NativeDiff {
         let visible = self.files.iter().enumerate().skip(first);
         visible
             .take_while(|(index, _)| self.tops[*index] < end)
-            .map(|(index, file)| {
-                let top = self.tops[index] - self.scroll;
-                let last = top + file.height();
-                let pinned = top < 0.;
-                let counts = |text: String, count: u32, color| {
-                    let color = if count == 0 { p.secondary } else { color };
-                    label(text, typography::CAPTION, color).font_weight(FontWeight::MEDIUM)
-                };
-                let (viewer, path) = (self.viewer, file.path.clone());
-                let toggle = gh_design_system::row_control(
-                    ("native-diff-file", index),
-                    file.path.clone(),
-                    p,
-                    move |cx| {
-                        update(viewer, cx, |view| view.state.toggle_file(&path));
-                    },
-                )
-                .role(Role::DisclosureTriangle)
-                .aria_expanded(!file.collapsed)
-                .aria_value(format!(
-                    "{} additions, {} deletions",
-                    file.additions, file.deletions
-                ))
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .px(px(8.))
-                .gap(px(4.))
-                .child(
-                    icon(
-                        if file.collapsed {
-                            "chevron.right"
-                        } else {
-                            "chevron.down"
-                        },
-                        p.foreground,
-                    )
-                    .points(12),
-                )
-                .child(
-                    label(file.path.clone(), typography::METADATA, p.foreground)
-                        .min_w_0()
-                        .truncate(),
-                );
-                let check = div()
-                    .size(px(14.))
-                    .rounded(px(3.))
-                    .border_color(p.secondary)
-                    .when(!file.viewed, |check| check.border(px(1.5)))
-                    .when(file.viewed, |check| {
-                        check
-                            .bg(p.accent)
-                            .child(icon("checkmark", p.content).points(12))
-                    });
-                let path = file.path.clone();
-                let enabled = self.allows_viewed && !file.pending;
-                let viewed = gh_design_system::row_control(
-                    ("native-diff-viewed", index),
-                    format!("Viewed, {}", file.path),
-                    p,
-                    move |cx| {
-                        if enabled {
-                            let set_viewed = commands(cx).set_viewed.clone();
-                            set_viewed(viewer, &path, cx);
-                        }
-                    },
-                )
-                .role(Role::CheckBox)
-                .aria_toggled(if file.viewed {
-                    Toggled::True
-                } else {
-                    Toggled::False
-                })
-                .when(!enabled, |control| control.opacity(0.5))
-                .w(px(84.))
-                .h(px(28.))
-                .min_h(px(28.))
-                .mx(px(4.))
-                .px(px(9.))
-                .gap(px(6.))
-                .rounded(px(6.))
-                .border_1()
-                .border_color(p.border)
-                .bg(p.card)
-                .child(check)
-                .child(
-                    label("Viewed", typography::METADATA, p.foreground)
-                        .font_weight(FontWeight::SEMIBOLD),
-                );
-                row()
-                    .absolute()
-                    .left(INSET)
-                    .right(INSET)
-                    .top(px(top.max(0.).min(last.max(top)) as f32))
-                    .h(px(HEADER as f32))
-                    .gap_0()
-                    .bg(p.content)
-                    .when(pinned, |header| header.border_b_1().border_color(p.border))
-                    .child(toggle)
-                    .child(
-                        row()
-                            .gap(px(6.))
-                            .px(px(4.))
-                            .child(counts(
-                                format!("+{}", file.additions),
-                                file.additions,
-                                p.success,
-                            ))
-                            .child(counts(
-                                format!("−{}", file.deletions),
-                                file.deletions,
-                                p.danger,
-                            )),
-                    )
-                    .child(viewed)
-                    .into_any_element()
-            })
+            .map(|(index, _)| self.header(index, p).into_any_element())
             .collect()
+    }
+
+    fn header(&self, index: usize, p: Palette) -> impl IntoElement + use<> {
+        let file = &self.files[index];
+        let dark = self.theme.dark;
+        let top = self.tops[index] - self.scroll;
+        let last = top + file.height();
+        let pick = |light: u32, night: u32| rgb(if dark { night } else { light });
+        let text = pick(0x000000, 0xffffff);
+        let counts = |text: String, count: u32, color| {
+            let color = if count == 0 { p.secondary } else { color };
+            label(text, typography::CAPTION, color).font_weight(FontWeight::MEDIUM)
+        };
+        let (viewer, path) = (self.viewer, file.path.clone());
+        let chevron = if file.collapsed {
+            "chevron.right"
+        } else {
+            "chevron.down"
+        };
+        let toggle = header_button(
+            ("native-diff-file", index),
+            file.path.clone(),
+            true,
+            move |cx| update(viewer, cx, |view| view.state.toggle_file(&path)),
+        )
+        .role(Role::DisclosureTriangle)
+        .aria_expanded(!file.collapsed)
+        .aria_value(format!(
+            "{} additions, {} deletions",
+            file.additions, file.deletions
+        ))
+        .flex_1()
+        .min_w_0()
+        .h(px(38.))
+        .px(px(7.))
+        .gap(px(6.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(p.accent.opacity(0.))
+        .focus_visible(move |style| style.border_color(p.accent))
+        .child(icon(chevron, text.opacity(0.85)).points(13))
+        .child(
+            label(file.path.clone(), typography::METADATA, text.opacity(0.85))
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis_middle(),
+        );
+        row()
+            .absolute()
+            .left(INSET)
+            .right(INSET)
+            .top(px(top.max(0.).min(last.max(top)) as f32))
+            .h(px(HEADER as f32))
+            .gap_0()
+            .bg(p.content)
+            // Clicks between the controls do not reach the code below a header at the top.
+            .occlude()
+            .when(top < 0., |header| {
+                header.border_b_1().border_color(pick(0xdcdbe1, 0x53525a))
+            })
+            .child(tooltip(toggle, file.path.clone(), p))
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .gap(px(6.))
+                    .pl(px(6.))
+                    .pr(px(10.))
+                    .pb(px(2.))
+                    .child(counts(
+                        format!("+{}", file.additions),
+                        file.additions,
+                        pick(0x34c759, 0x30d158),
+                    ))
+                    .child(counts(
+                        format!("−{}", file.deletions),
+                        file.deletions,
+                        pick(0xff383c, 0xff4245),
+                    )),
+            )
+            .child(viewed_button(
+                self.viewer,
+                index,
+                file,
+                self.allows_viewed,
+                dark,
+                p,
+            ))
     }
 }
