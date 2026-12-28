@@ -42,6 +42,7 @@
 - 2026-12-28: The Changes, Threads and Merge status cards left the Conversation sidebar too. The Files changed list heading shows the total added and deleted lines. Merge status says when a blocked or draft pull request has no conflicts. Threads have no replacement, because the timeline and Comments show them.
 - 2026-12-28: The owner confirmed that the Conversation sidebar has the same structure as GitHub's: Activity, Reviewers, Assignees, Labels, Projects, Milestone, Development and participants, with no cards except the project box. Close, reopen, draft and ready for review are in Merge status only. Archive and lock stay below the participants, because no other view has them.
 - 2026-12-28: The owner approved one new dependency for a trial only: `rune-highlights` from https://github.com/anomalyco/rune at revision `1b03928e806150bd57155a6361e612a6f43629d9`, with its helper crates `procwatch` and `rune-unicode`. The trial draws Files changed with GPUI, so that the owner can compare speed and look with the web view. It does not replace the tab. A compile-time switch, off by default, keeps the crate out of normal builds. A shipping use needs a new decision.
+- 2026-12-28: After a test of the trial, the owner decided that the native diff needs side by side, a scroll bar that can be dragged, comments, selection with copy and VoiceOver before it can replace the web view. It does not need line wrap.
 
 ## Starting point before the redesign
 
@@ -649,7 +650,7 @@ The table mirrors the native GitHub dependency links. Claim a row with an owner 
 - status: `in_progress`
 - scope: A read-only, single column view of all file diffs, drawn with the pinned GPUI. It has file headers, line numbers, hunk separators, changed words, syntax colours, the Viewed control and collapse. Comments, line selection, copy, side by side and wrap are not in the trial.
 - switch: `TUIST_NATIVE_DIFF_TRIAL=1 tuist generate --no-open`. It adds the Cargo feature `native-diff-trial` and `NativeDiffNotices.txt`. In that build, Files changed starts with the native view. The diff settings menu has "Native view (trial, read only)", which changes between it and the web view in the open window.
-- risk: The Rust lexers are a translation of a WebAssembly module. A fault in one is a panic. The app aborts on a panic, so a fault would quit the app.
+- risk: The Rust lexers are a translation of a WebAssembly module. A fault in one is a panic. Normal builds abort on a panic. The trial build unwinds, so the fault gives plain text and the app stays open. A panic in other code still quits the app.
 - verification: On macOS 27 arm64 with synthetic data, the workspace tests, the trial tests, strict Clippy with default and with all features, formatting and the architecture check passed. A normal build does not have the new crates in its dependency tree. A production Release build with the switch succeeded with an ad hoc signature and was not opened. Quiet-mode captures compare both views in light and dark, and the quiet check passed. The lexers read 1.4 million source parts, 8 GB, without a panic. Evidence is in AgentArtifacts run `claude-6919572bdd2bc363`.
 - follow-up: The measurements against the web view, VoiceOver and Intel.
 

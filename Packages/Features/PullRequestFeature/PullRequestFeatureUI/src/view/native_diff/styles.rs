@@ -69,7 +69,9 @@ impl Styles {
             }
             let diff = diff.clone();
             let work =
-                cx.background_spawn(async move { highlight::style(&diff, hunk, chunk, lang) });
+                cx.background_spawn(
+                    async move { highlight::style_or_plain(&diff, hunk, chunk, lang) },
+                );
             let ready = key.clone();
             let task = cx.spawn(async move |view, cx| {
                 let rows = Arc::new(work.await);

@@ -27,6 +27,7 @@ precondition(!frontendLoopbackFixture || (rustBackendFixtureDirectory != nil && 
     && environment["TUIST_RUST_BACKEND_RUNTIME"] == "1"),
     "The signed loopback profile requires the isolated backend and frontend fixture archives.")
 // Trial: Files changed can show the native diff. See PLAN-gpui-redesign.md.
+// The lexers catch their own panics, and that needs unwinding.
 let nativeDiffTrial = environment["TUIST_NATIVE_DIFF_TRIAL"] == "1"
 precondition(!nativeDiffTrial || (rustFrontend && rustFrontendDirectory == nil),
     "The native diff trial builds the frontend archive from this checkout.")
@@ -354,7 +355,7 @@ let appTarget: Target = .target(
         : ["App/Resources/**"],
     scripts: rustFrontend && rustFrontendDirectory == nil ? [
         .pre(
-            script: (nativeDiffTrial ? "GH_FRONTEND_FEATURES=native-diff-trial " : "")
+            script: (nativeDiffTrial ? "GH_FRONTEND_FEATURES=native-diff-trial CARGO_PROFILE_RELEASE_PANIC=unwind " : "")
                 + #""$SRCROOT/script/build_rust_frontend.sh" "$DERIVED_FILE_DIR/rust-frontend" "$CONFIGURATION" $ARCHS"#,
             name: "Build Rust frontend",
             basedOnDependencyAnalysis: false

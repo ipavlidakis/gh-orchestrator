@@ -1,7 +1,7 @@
 //! Syntax colours and changed words of a part of a hunk. It runs off the main thread.
 use pull_request_feature_core::native_diff::{FileDiff, MAX_STYLED_LINE, RowKind, changed_words};
 use rune_highlights::{Highlighter, Lang, Token};
-use std::ops::Range;
+use std::{ops::Range, panic::catch_unwind};
 
 /// The rows of a hunk that one background task styles.
 pub(super) const CHUNK: usize = 1_024;
@@ -61,12 +61,23 @@ fn token_map(lang: Lang) -> Vec<u8> {
     map
 }
 
-pub(super) fn style(
+/// Shows plain text if the lexers panic. This needs `panic = "unwind"`, which the trial build sets.
+pub(super) fn style_or_plain(
     diff: &FileDiff,
     hunk: usize,
     chunk: Range<usize>,
     lang: Lang,
 ) -> Vec<RowStyle> {
+    let rows = chunk.len();
+    catch_unwind(|| style(diff, hunk, chunk, lang))
+        .unwrap_or_else(|_| vec![RowStyle::default(); rows])
+}
+
+/// A line with this text makes the fixture panic, to prove that the app stays open.
+#[cfg(any(test, feature = "render-fixture"))]
+const PANIC: &str = "fixture-force-lexer-panic";
+
+fn style(diff: &FileDiff, hunk: usize, chunk: Range<usize>, lang: Lang) -> Vec<RowStyle> {
     let mut styles = vec![RowStyle::default(); chunk.len()];
     let hunk = &diff.hunks[hunk];
     let lead_in = chunk.start.saturating_sub(LEAD_IN).max(hunk.rows.start);
@@ -93,6 +104,8 @@ pub(super) fn style(
                 source.push('\n');
             }
         }
+        #[cfg(any(test, feature = "render-fixture"))]
+        assert!(!source.contains(PANIC), "forced by the fixture");
         let mut line = 0;
         for (range, token) in highlighter.highlight(lang, &source) {
             while lines
@@ -154,6 +167,14 @@ mod tests {
                 assert!(*to == "none" || Token::from_name(to).is_some());
             }
         }
+    }
+
+    #[test]
+    fn a_panic_gives_plain_text() {
+        let patch = format!("@@ -1 +1,2 @@\n let a = 1;\n+// {PANIC}");
+        let diff = FileDiff::parse(&patch).unwrap();
+        let styles = style_or_plain(&diff, 0, 0..2, language("a.rs"));
+        assert_eq!(styles, vec![RowStyle::default(); 2]);
     }
 
     #[test]
