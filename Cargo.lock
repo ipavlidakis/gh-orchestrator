@@ -4006,6 +4006,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "procwatch"
+version = "0.1.0"
+source = "git+https://github.com/anomalyco/rune?rev=1b03928e806150bd57155a6361e612a6f43629d9#1b03928e806150bd57155a6361e612a6f43629d9"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "profiling"
 version = "1.0.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4075,6 +4083,7 @@ version = "0.1.0"
 dependencies = [
  "gh_platform_macos",
  "gpui",
+ "image",
  "pull_request_feature_ui",
 ]
 
@@ -4089,6 +4098,7 @@ dependencies = [
  "gh_presentation",
  "gpui",
  "pull_request_feature_core",
+ "rune-highlights",
  "serde_json",
  "uuid",
 ]
@@ -4465,6 +4475,62 @@ checksum = "4a9cd7b33b8883867a277a43930e18c9ba8a6e0c4950fddc95e4bab50609787a"
 dependencies = [
  "memchr",
 ]
+
+[[package]]
+name = "rune-alloc"
+version = "0.1.0"
+source = "git+https://github.com/anomalyco/rune?rev=1b03928e806150bd57155a6361e612a6f43629d9#1b03928e806150bd57155a6361e612a6f43629d9"
+
+[[package]]
+name = "rune-core"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=1b03928e806150bd57155a6361e612a6f43629d9#1b03928e806150bd57155a6361e612a6f43629d9"
+dependencies = [
+ "js-sys",
+ "libc",
+ "rune-alloc",
+ "rune-motion",
+ "rune-time",
+ "rune-win32",
+ "wasm-bindgen",
+ "web-sys",
+]
+
+[[package]]
+name = "rune-highlights"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=1b03928e806150bd57155a6361e612a6f43629d9#1b03928e806150bd57155a6361e612a6f43629d9"
+dependencies = [
+ "js-sys",
+ "procwatch",
+ "rune-core",
+ "rune-unicode",
+ "wasm-bindgen",
+ "web-sys",
+]
+
+[[package]]
+name = "rune-motion"
+version = "0.1.0"
+source = "git+https://github.com/anomalyco/rune?rev=1b03928e806150bd57155a6361e612a6f43629d9#1b03928e806150bd57155a6361e612a6f43629d9"
+dependencies = [
+ "rune-alloc",
+]
+
+[[package]]
+name = "rune-time"
+version = "0.1.0"
+source = "git+https://github.com/anomalyco/rune?rev=1b03928e806150bd57155a6361e612a6f43629d9#1b03928e806150bd57155a6361e612a6f43629d9"
+
+[[package]]
+name = "rune-unicode"
+version = "0.1.0"
+source = "git+https://github.com/anomalyco/rune?rev=1b03928e806150bd57155a6361e612a6f43629d9#1b03928e806150bd57155a6361e612a6f43629d9"
+
+[[package]]
+name = "rune-win32"
+version = "0.1.0"
+source = "git+https://github.com/anomalyco/rune?rev=1b03928e806150bd57155a6361e612a6f43629d9#1b03928e806150bd57155a6361e612a6f43629d9"
 
 [[package]]
 name = "rustc-demangle"

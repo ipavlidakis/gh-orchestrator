@@ -10,7 +10,6 @@ unsafe extern "C" {
         callback: unsafe extern "C" fn(u64, i32, u64, *const c_char),
     );
     fn gh_viewer_retire(view: *mut c_void, id: u64);
-    fn gh_viewer_retire_file_document(id: u64, generation: u64);
     fn gh_viewer_layout(view: *mut c_void, id: u64, section: i32, x: f64, y: f64, w: f64, h: f64);
     fn gh_viewer_document(
         view: *mut c_void,
@@ -54,10 +53,6 @@ unsafe extern "C" fn event(id: u64, section: i32, generation: u64, json: *const 
 
 pub fn retire(window: &impl HasWindowHandle, id: u64) {
     unsafe { gh_viewer_retire(view(window), id) };
-}
-
-pub fn retire_file_document(id: u64, generation: u64) {
-    unsafe { gh_viewer_retire_file_document(id, generation) };
 }
 
 pub fn supports_toolbar_glass(id: u64) -> bool {
@@ -131,6 +126,67 @@ pub fn review_sheet(id: u64, payload: &str) {
     }
 }
 
+unsafe extern "C" {
+    fn gh_viewer_cards(id: u64, generation: u64, json: *const c_char);
+    fn gh_viewer_card(
+        viewer: u64,
+        id: *const c_char,
+        file_level: bool,
+        width: f64,
+        height: *mut f64,
+    ) -> *mut c_void;
+    fn gh_viewer_draw_card(
+        viewer: u64,
+        id: *const c_char,
+        width: f64,
+        height: f64,
+        columns: isize,
+        rows: isize,
+        data: *mut c_void,
+    ) -> bool;
+    fn gh_viewer_drop_card(viewer: u64, id: *const c_char);
+}
+
+pub fn cards(id: u64, generation: u64, payload: &str) {
+    if let Ok(payload) = CString::new(payload) {
+        unsafe { gh_viewer_cards(id, generation, payload.as_ptr()) };
+    }
+}
+
+/// The view of a comment card, and its height for a width.
+pub fn card(
+    viewer: u64,
+    id: &str,
+    file_level: bool,
+    width: f64,
+) -> Option<(std::ptr::NonNull<c_void>, f64)> {
+    let id = CString::new(id).ok()?;
+    let mut height = 0.;
+    let view = unsafe { gh_viewer_card(viewer, id.as_ptr(), file_level, width, &raw mut height) };
+    Some((std::ptr::NonNull::new(view)?, height))
+}
+
+/// Draws a card into BGRA pixels with premultiplied alpha.
+pub fn draw_card(
+    viewer: u64,
+    id: &str,
+    [width, height]: [f64; 2],
+    [columns, rows]: [u32; 2],
+) -> Option<Vec<u8>> {
+    let id = CString::new(id).ok()?;
+    let mut data = vec![0; columns as usize * rows as usize * 4];
+    let pixels = data.as_mut_ptr().cast();
+    let (columns, rows) = (columns as isize, rows as isize);
+    unsafe { gh_viewer_draw_card(viewer, id.as_ptr(), width, height, columns, rows, pixels) }
+        .then_some(data)
+}
+
+pub fn drop_card(viewer: u64, id: &str) {
+    if let Ok(id) = CString::new(id) {
+        unsafe { gh_viewer_drop_card(viewer, id.as_ptr()) };
+    }
+}
+
 pub fn focus(window: &impl HasWindowHandle, id: u64, section: i32, backwards: bool) -> bool {
     unsafe { gh_viewer_focus(view(window), id, section, backwards) }
 }
@@ -199,14 +255,6 @@ pub fn fixture_click(window: &impl HasWindowHandle, x: f64, y: f64) {
         fn gh_viewer_fixture_click(view: *mut c_void, x: f64, y: f64);
     }
     unsafe { gh_viewer_fixture_click(view(window), x, y) };
-}
-
-#[cfg(feature = "fixture")]
-pub fn fixture_scroll_end(id: u64) {
-    unsafe extern "C" {
-        fn gh_viewer_fixture_scroll_end(id: u64);
-    }
-    unsafe { gh_viewer_fixture_scroll_end(id) };
 }
 
 #[cfg(feature = "fixture")]

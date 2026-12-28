@@ -163,6 +163,7 @@ final class ViewerFinishReviewSheet: NSObject, NSTextViewDelegate, ViewerSheet {
     private func editorBox() -> NSView {
         editor.placeholder = "Leave a comment"
         editor.isRichText = false
+        editor.allowsUndo = true
         editor.isAutomaticQuoteSubstitutionEnabled = false
         editor.isAutomaticDashSubstitutionEnabled = false
         editor.isVerticallyResizable = true

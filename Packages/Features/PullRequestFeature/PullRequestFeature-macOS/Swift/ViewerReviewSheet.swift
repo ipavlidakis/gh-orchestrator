@@ -187,6 +187,7 @@ final class ViewerReviewSheet: NSObject, NSTextViewDelegate, ViewerSheet {
 
     private func editorScroll(_ text: NSTextView, height: CGFloat, label: String) -> NSScrollView {
         text.isRichText = false
+        text.allowsUndo = true
         text.isAutomaticQuoteSubstitutionEnabled = false
         text.isAutomaticDashSubstitutionEnabled = false
         text.isVerticallyResizable = true
@@ -215,48 +216,6 @@ final class ViewerReviewSheet: NSObject, NSTextViewDelegate, ViewerSheet {
     @objc private func submitDraft() { emit(["kind": "submit"]) }
     @objc private func addAnnotation() { emit(["kind": "add-annotation"]) }
     @objc private func checkReceipt() { emit(["kind": "check"]) }
-}
-
-/// The two endpoint coordinates emitted by Pierre. Swift maps the renderer's
-/// side names into the wire values and keeps the selected range on a line click.
-struct ViewerLineSelection {
-    let path: String
-    let start: Int
-    let end: Int
-    let startSide: String
-    let endSide: String
-
-    init?(range: [String: Any]) {
-        guard let path = range["path"] as? String, let first = range["start"] as? Int,
-              let last = range["end"] as? Int, first > 0, last > 0 else { return nil }
-        self.path = path
-        startSide = range["side"] as? String == "deletions" ? "LEFT" : "RIGHT"
-        endSide = (range["endSide"] as? String).map { $0 == "deletions" ? "LEFT" : "RIGHT" } ?? startSide
-        start = startSide == endSide ? min(first, last) : first
-        end = startSide == endSide ? max(first, last) : last
-    }
-
-    init?(hover: [String: Any]) {
-        guard let path = hover["path"] as? String, let line = hover["line"] as? Int, line > 0,
-              let side = hover["side"] as? String, side == "LEFT" || side == "RIGHT" else { return nil }
-        self.path = path
-        start = line
-        end = line
-        startSide = side
-        endSide = side
-    }
-
-    func includes(_ line: Self) -> Bool {
-        guard path == line.path else { return false }
-        if startSide == endSide {
-            return line.startSide == startSide && (start...end).contains(line.start)
-        }
-        return line.startSide == startSide ? line.start >= start : line.start <= end
-    }
-
-    var payload: [String: Any] {
-        ["path": path, "start": start, "end": end, "startSide": startSide, "endSide": endSide]
-    }
 }
 
 @MainActor

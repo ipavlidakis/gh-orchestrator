@@ -5,6 +5,7 @@ use std::{path::PathBuf, sync::Arc};
 gh_platform_macos::export_frontend_entry!(run);
 
 fn run(host: u64, path: PathBuf) {
+    platform_composition_ui::end_on_panic();
     gpui_platform::application().run(move |cx| {
         platform_composition_ui::start(
             cx,

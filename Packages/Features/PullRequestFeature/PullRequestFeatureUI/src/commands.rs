@@ -37,6 +37,9 @@ pub struct Commands {
     pub compare_names: fn(&str, &str) -> Ordering,
     pub show_menu: ShowMenu,
     pub mount_text_field: MountTextField,
+    pub set_viewed: ResolveThread,
+    /// Comments on lines of the patch text that the view shows.
+    pub line_comment: fn(u64, pull_request_feature_core::review::Selection, &str, &mut App),
     pub submit_picker: SubmitPicker,
     pub failure: fn(&BackendFailure) -> String,
     pub native_host: NativeHost,

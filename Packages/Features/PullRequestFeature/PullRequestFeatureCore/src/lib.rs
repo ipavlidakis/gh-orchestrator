@@ -6,6 +6,7 @@ pub mod checks;
 pub mod document;
 #[cfg(any(test, feature = "render-fixture"))]
 pub mod fixture;
+pub mod native_diff;
 pub mod picker;
 pub mod review;
 pub mod reviewers;

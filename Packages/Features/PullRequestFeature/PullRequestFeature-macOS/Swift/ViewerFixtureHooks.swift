@@ -21,17 +21,25 @@ func ghViewerFixtureClick(_ root: UnsafeMutableRawPointer, _ x: Double, _ y: Dou
     }
 }
 
-@_cdecl("gh_viewer_fixture_scroll_end")
-func ghViewerFixtureScrollEnd(_ id: UInt64) {
-    MainActor.assumeIsolated {
-        guard let mount = ViewerMount.mounts[id], mount.visible == 1,
-              let web = mount.documents[1]?.web else { return }
-        web.evaluateJavaScript("(() => { const viewport = document.getElementById('diffs'); viewport.scrollTop = viewport.scrollHeight; })()")
-    }
+@MainActor
+private func fixtureRow(_ element: Any, depth: Int) -> String {
+    guard let node = element as? NSAccessibilityProtocol else { return "unknown" }
+    let value = node.accessibilityValue().map { " value=\($0)" } ?? ""
+    let row = "\(depth) \(node.accessibilityRole()?.rawValue ?? "none") label=\(node.accessibilityLabel() ?? "")"
+        + " title=\(node.accessibilityTitle() ?? "")\(value) help=\(node.accessibilityHelp() ?? "")"
+        + " enabled=\(node.isAccessibilityEnabled()) frame=\(NSStringFromRect(node.accessibilityFrame()))"
+    return row.replacingOccurrences(of: "\n", with: " ")
 }
 
-/// Drives review controls: `scroll-to <y>`, `menu <comment>`, `delete <comment>`,
-/// `viewed <path>`, `collapse <card>`, `page <script>`, `command-r`, `backstage`, `discard` and `sheet-key submit|tab|escape`.
+@MainActor
+private func fixtureDescribe(_ element: Any, depth: Int) {
+    guard depth < 40, let node = element as? NSAccessibilityProtocol else { return }
+    try? FileHandle.standardError.write(contentsOf: Data("viewer ax \(fixtureRow(element, depth: depth))\n".utf8))
+    for child in node.accessibilityChildren() ?? [] { fixtureDescribe(child, depth: depth + 1) }
+}
+
+/// Drives review controls: `menu <comment>`, `delete <comment>`,
+/// `key tab|back-tab|space|return|down`, `accessibility`, `page <script>`, `command-r`, `backstage`, `discard` and `sheet-key submit|tab|escape`.
 @_cdecl("gh_viewer_fixture_review")
 func ghViewerFixtureReview(_ id: UInt64, _ command: UnsafePointer<CChar>) {
     MainActor.assumeIsolated {
@@ -46,15 +54,12 @@ func ghViewerFixtureReview(_ id: UInt64, _ command: UnsafePointer<CChar>) {
             ) { NSApp.postEvent(event, atStart: false) }
             return
         }
-        guard let document = mount.documents[mount.visible] else { return }
         let parts = String(cString: command).split(separator: " ", maxSplits: 1).map(String.init)
         let value = parts.count == 2 ? parts[1] : ""
+        if mount.visible == -1 { ViewerNativeCards.of(id).fixture(parts[0], value) }
+        let document = mount.documents[mount.visible]
         switch parts[0] {
-        case "scroll-to":
-            guard let offset = Double(value) else { return }
-            document.web?.evaluateJavaScript("document.getElementById('diffs').scrollTop = \(offset)")
         case "discard": (mount.reviewSheet as? ViewerFinishReviewSheet)?.fixtureDiscard()
-        case "menu", "delete": document.fixtureComment(value)?.fixtureOpen(menu: parts[0] == "menu")
         case "sheet-key":
             guard let sheet = mount.root?.window?.attachedSheet else { return }
             let submits = value == "submit"
@@ -65,8 +70,26 @@ func ghViewerFixtureReview(_ id: UInt64, _ command: UnsafePointer<CChar>) {
                 characters: characters, charactersIgnoringModifiers: characters, isARepeat: false,
                 keyCode: submits ? 36 : value == "tab" ? 48 : 53
             ) { NSApp.postEvent(event, atStart: false) }
-        case "viewed": document.fileHeaderViews[value]?.fixturePressViewed()
-        case "collapse": document.fixtureToggle(value)
+        // Gives a real key event to the first responder of the window.
+        case "key":
+            guard let window = mount.root?.window,
+                  let key = ["tab": ("\t", 48), "back-tab": ("\u{19}", 48), "space": (" ", 49), "return": ("\r", 36),
+                             "down": ("\u{F701}", 125)][value]
+            else { return }
+            if let event = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: value == "back-tab" ? .shift : [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: key.0, charactersIgnoringModifiers: key.0, isARepeat: false, keyCode: UInt16(key.1)
+            ) {
+                // GPUI runs this command inside an update, and takes no unused key until the update ends.
+                DispatchQueue.main.async { window.sendEvent(event) }
+            }
+        // Prints what assistive technology reads in the window.
+        case "accessibility":
+            guard let window = mount.root?.window else { return }
+            fixtureDescribe(window, depth: 0)
+            let focused = window.accessibilityFocusedUIElement.map { fixtureRow($0, depth: 0) } ?? "none"
+            try? FileHandle.standardError.write(contentsOf: Data("viewer axfocus \(focused)\n".utf8))
         // Leaves only the window's edge on the screen. Captures stay possible while another app is active,
         // also with Stage Manager. A window that is fully covered or off the screen stops drawing.
         case "backstage":
@@ -75,7 +98,7 @@ func ghViewerFixtureReview(_ id: UInt64, _ command: UnsafePointer<CChar>) {
             window.setFrameOrigin(NSPoint(x: screen.visibleFrame.maxX - 12, y: screen.visibleFrame.minY))
             window.orderFrontRegardless()
         case "page":
-            document.web?.evaluateJavaScript(value) { answer, error in
+            document?.web?.evaluateJavaScript(value) { answer, error in
                 let text = "viewer page=\(answer ?? error?.localizedDescription ?? "none")\n"
                 try? FileHandle.standardError.write(contentsOf: Data(text.utf8))
             }
@@ -110,7 +133,9 @@ func ghViewerFixtureReport(_ root: UnsafeMutableRawPointer) {
         let title = window.title
         let content = view.bounds
         let scale = window.backingScaleFactor
-        let responder = window.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
+        let responder = window.firstResponder.map {
+            "\(type(of: $0)):\(($0 as? NSButton)?.accessibilityLabel() ?? "")"
+        } ?? "none"
         let report = "viewer native title=\(title) number=\(window.windowNumber) content=\(Int(content.width))x\(Int(content.height)) scale=\(scale) responder=\(responder)\n"
         try? FileHandle.standardError.write(contentsOf: Data(report.utf8))
         if let mount = ViewerMount.mounts.values.first(where: { $0.root === view }) {
@@ -126,10 +151,10 @@ func ghViewerFixtureReport(_ root: UnsafeMutableRawPointer) {
             if let footer = mount.fileFooter, !footer.isHidden {
                 try? FileHandle.standardError.write(contentsOf: Data((footer.fixtureReport + "\n").utf8))
             }
-            guard let document = mount.documents[mount.visible], let web = document.web else { return }
-            for line in document.fixtureAccessibility {
+            for line in ViewerNativeCards.of(mount.id).fixtureAccessibility {
                 try? FileHandle.standardError.write(contentsOf: Data((line + "\n").utf8))
             }
+            guard let document = mount.documents[mount.visible], let web = document.web else { return }
             let role = web.accessibilityRole()?.rawValue ?? "none"
             let children = web.accessibilityChildren()?.count ?? 0
             let accessibility = "viewer AX WebKit role=\(role) children=\(children)\n"

@@ -81,24 +81,6 @@ pub(super) fn document_action(
                 attempt
             });
         }
-        "line-comment" => {
-            let Ok(selection) = serde_json::from_value::<Selection>(value["selection"].clone())
-            else {
-                return;
-            };
-            super::update(id, cx, |view| {
-                let state = &mut view.state;
-                if let Some(revision) = state.review_revision()
-                    && state.review_allowed(Event::Comment)
-                    && state.line_is_current(&selection, &revision)
-                {
-                    state.writes.open(Target::Line {
-                        selection,
-                        revision,
-                    });
-                }
-            });
-        }
         "remove-inline-annotation" => {
             if let Some(annotation) = value["id"]
                 .as_str()
@@ -111,6 +93,10 @@ pub(super) fn document_action(
         }
         _ => {}
     }
+}
+
+pub(super) fn line_comment(id: u64, selection: Selection, seen: &str, cx: &mut App) {
+    super::update(id, cx, |view| view.state.open_line_comment(selection, seen));
 }
 
 pub(super) fn change_lifecycle(

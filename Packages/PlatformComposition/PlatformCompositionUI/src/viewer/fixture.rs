@@ -77,6 +77,11 @@ pub(crate) fn command(composition: &crate::Composition, line: &str, cx: &mut App
         .values()
         .map(|entry| entry.id)
         .collect();
+    if let Some(id) = ids.iter().max()
+        && super::diff_fixture::command(*id, line, cx)
+    {
+        return true;
+    }
     if let Some(choice) = line.strip_prefix("viewer-diff-menu-result ") {
         if let Some((focused, completion)) = MENU.take() {
             with_last(&ids, cx, |id, cx| {
@@ -191,6 +196,8 @@ pub(crate) fn command(composition: &crate::Composition, line: &str, cx: &mut App
         "viewer-key enter" => Some("enter"),
         "viewer-key escape" => Some("escape"),
         "viewer-key apply" => Some("cmd-enter"),
+        "viewer-key copy" => Some("cmd-c"),
+        "viewer-key select-all" => Some("cmd-a"),
         _ => None,
     };
     if let Some(key) = key
@@ -223,7 +230,6 @@ pub(crate) fn command(composition: &crate::Composition, line: &str, cx: &mut App
                 });
             }
         }),
-        "viewer-scroll-end" => with_last(&ids, cx, |id, _| native::fixture_scroll_end(id)),
         "viewer-arm-footer-menu" => {
             with_last(&ids, cx, |id, _| native::fixture_arm_footer_menu(id))
         }
@@ -335,6 +341,10 @@ pub(super) fn submit(id: u64, read: Read, cx: &mut App) {
     super::review_data::apply(&read, &mut response);
     let refused = super::metadata_fixture::apply(&read, &mut response).err();
     super::merge_fixture::apply(&read, &mut response);
+    if let Some(response) = super::diff_fixture::response(&read, &response) {
+        cx.defer(move |cx| complete(id, read, Ok(response), cx));
+        return;
+    }
     let slow = SLOW_READS.get();
     let fail = read.resource == Resource::Checks && FAIL_CHECKS.replace(false);
     if read.resource == Resource::Checks && read.after.is_none() {

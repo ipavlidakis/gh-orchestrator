@@ -109,6 +109,13 @@ static void quietWindows(void) {
             NSScreen *screen = host.window.screen ?: NSScreen.screens.firstObject;
             return [screen displayLinkWithTarget:target selector:selector];
         });
+    // Lets a capture show the pixels of a display with another scale.
+    const char *scale = getenv("GHO_FRONTEND_FIXTURE_SCALE");
+    if (scale) {
+        const CGFloat factor = atof(scale);
+        replace(window, @selector(backingScaleFactor), ^CGFloat(NSWindow *host) { return factor; });
+        replace(NSScreen.class, @selector(backingScaleFactor), ^CGFloat(NSScreen *host) { return factor; });
+    }
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
     [center addObserverForName:NSWindowWillCloseNotification object:nil queue:nil
         usingBlock:^(NSNotification *note) { releaseQuietKey(note.object); }];

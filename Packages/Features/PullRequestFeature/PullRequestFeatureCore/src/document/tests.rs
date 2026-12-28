@@ -180,3 +180,59 @@ fn comment_badges_and_delete_follow_the_server_fields() {
     assert_eq!(card.badges, ["Contributor", "Author"]);
     assert!(card.can_delete);
 }
+
+#[test]
+fn a_delayed_summary_allows_line_comments() {
+    let mut state =
+        State::new(Link::parse("https://github.com/octo-labs/workbench/pull/42/files").unwrap());
+    let summary = state
+        .drain()
+        .into_iter()
+        .find(|read| read.resource == Resource::Summary)
+        .unwrap();
+    assert!(!can_comment(&state));
+    let value = response(&summary);
+    state.complete(summary, Ok(value));
+    assert!(can_comment(&state));
+}
+
+#[test]
+fn a_line_comment_belongs_to_the_text_that_the_person_saw() {
+    use crate::review::{Selection, Side};
+    let mut state =
+        State::new(Link::parse("https://github.com/octo-labs/workbench/pull/42/files").unwrap());
+    let settle = |state: &mut State, head: &str| {
+        for _ in 0..8 {
+            for read in state.drain() {
+                let mut value = response(&read);
+                if matches!(read.resource, Resource::Summary | Resource::Files) {
+                    value["headRefOid"] = head.into();
+                }
+                state.complete(read, Ok(value));
+            }
+        }
+    };
+    settle(&mut state, "h1");
+    let selection = Selection {
+        path: "Sources/Branches.swift".into(),
+        start: 3,
+        end: 3,
+        start_side: Side::Right,
+        end_side: Side::Right,
+    };
+    state.open_line_comment(selection.clone(), "@@ -1 +1,9 @@ another text");
+    assert!(state.writes.composer.is_none());
+    let seen = state.patches[0].patch.clone().unwrap();
+    state.open_line_comment(selection, &seen);
+    assert!(state.writes.composer.is_some());
+    state.writes.edit_body("A comment".into());
+    assert!(state.can_submit_review_draft());
+
+    // The open sheet belongs to the old head commit.
+    state.refresh_window();
+    settle(&mut state, "h2");
+    assert!(!state.can_submit_review_draft());
+    assert!(state.submit_review_draft().is_none());
+    state.add_review_annotation();
+    assert!(state.writes.formal.annotations.is_empty());
+}

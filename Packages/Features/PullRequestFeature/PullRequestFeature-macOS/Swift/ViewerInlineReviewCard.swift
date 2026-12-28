@@ -18,7 +18,7 @@ struct ViewerInlineReview: Decodable, Equatable {
     let isPending: Bool
 }
 
-/// A native overlay for a mounted Pierre annotation slot. The payload supplies
+/// A comment thread or a pending comment in the diff. The payload supplies
 /// its scope, text, line context and paging state.
 @MainActor
 final class ViewerInlineReviewCard: ViewerSurface {

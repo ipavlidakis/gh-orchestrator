@@ -79,6 +79,21 @@ impl State {
             && contains_lines(patch, endpoint(selection.end_side, selection.end))
     }
 
+    /// Opens the sheet for a comment on lines of the patch that the person saw. A newer patch can
+    /// have other code on the same lines.
+    pub fn open_line_comment(&mut self, selection: Selection, seen: &str) {
+        if let Some(revision) = self.review_revision()
+            && self.review_allowed(Event::Comment)
+            && self.file_patch(&selection.path) == Some(seen)
+            && self.line_is_current(&selection, &revision)
+        {
+            self.writes.open(Target::Line {
+                selection,
+                revision,
+            });
+        }
+    }
+
     fn file_patch(&self, path: &str) -> Option<&str> {
         self.patches
             .iter()

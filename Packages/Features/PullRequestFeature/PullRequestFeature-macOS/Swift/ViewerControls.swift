@@ -4,26 +4,26 @@ import AppKit
 @MainActor
 enum ViewerColors {
     static let card = dynamic(light: 0xFFFFFF, dark: 0x28282B)
+    /// The space beside a comment card in the diff.
+    static let codeSpace = dynamic(light: 0xFAFAFA, dark: 0x1A1A1A)
     static let inset = dynamic(light: 0xF4F4F6, dark: 0x1E1E20)
     static let border = dynamic(light: 0xDCDBE1, dark: 0x53525A)
     static let control = dynamic(light: 0xF7F7F8, dark: 0x323237)
     static let secondary = dynamic(light: 0x5C5C63, dark: 0xB4B3B8)
     static let accent = dynamic(light: 0x0969DA, dark: 0x4C9AFF)
-    static let accentFill = dynamic(light: 0x0969DA, dark: 0x1F6FEB)
-    static let accentTint = dynamic(light: 0x0969DA, dark: 0x4C9AFF, alpha: 0.14)
     static let submit = dynamic(light: 0x1A7F37, dark: 0x238636)
     static let danger = dynamic(light: 0xB4202B, dark: 0xFF7B72)
     static let warning = dynamic(light: 0x8A4A00, dark: 0xF0A050)
     static let added = dynamic(light: 0xDAFBE1, dark: 0x1D3324)
     static let removed = dynamic(light: 0xFFEBE9, dark: 0x3A2022)
 
-    static func rgb(_ value: Int, alpha: CGFloat = 1) -> NSColor {
+    static func rgb(_ value: Int) -> NSColor {
         NSColor(srgbRed: CGFloat(value >> 16 & 0xFF) / 255, green: CGFloat(value >> 8 & 0xFF) / 255,
-                blue: CGFloat(value & 0xFF) / 255, alpha: alpha)
+                blue: CGFloat(value & 0xFF) / 255, alpha: 1)
     }
 
-    private static func dynamic(light: Int, dark: Int, alpha: CGFloat = 1) -> NSColor {
-        let light = rgb(light, alpha: alpha), dark = rgb(dark, alpha: alpha)
+    private static func dynamic(light: Int, dark: Int) -> NSColor {
+        let light = rgb(light), dark = rgb(dark)
         return NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light }
     }
 }
@@ -140,95 +140,4 @@ class ViewerBoxButton: NSButton {
         (text as NSString).draw(at: NSPoint(x: x, y: (bounds.height - size.height) / 2),
                                 withAttributes: [.font: font ?? .systemFont(ofSize: 13), .foregroundColor: color])
     }
-}
-
-/// GitHub's bordered Viewed checkbox. Its size is the same in every state.
-@MainActor
-final class ViewerViewedButton: ViewerBoxButton {
-    static let size = NSSize(width: 84, height: 28)
-    private static let glyph = NSRect(x: 10, y: 7, width: 14, height: 14)
-    private let spinner = NSProgressIndicator()
-    private var pending = false
-    private var needsCheck = false
-
-    init(target: AnyObject, action: Selector) {
-        super.init(frame: NSRect(origin: .zero, size: Self.size))
-        title = "Viewed"
-        font = .systemFont(ofSize: 12, weight: .semibold)
-        isBordered = false
-        self.target = target
-        self.action = action
-        setAccessibilityRole(.checkBox)
-        spinner.style = .spinning
-        spinner.controlSize = .small
-        spinner.isDisplayedWhenStopped = false
-        spinner.frame = Self.glyph.insetBy(dx: -1, dy: -1)
-        spinner.setAccessibilityElement(false)
-        addSubview(spinner)
-    }
-
-    required init?(coder: NSCoder) { nil }
-
-    override var isFlipped: Bool { true }
-    override var intrinsicContentSize: NSSize { Self.size }
-
-    func update(path: String, viewed: Bool, pending: Bool, retry: Bool, error: String?, allowed: Bool) {
-        // A plain push button sends one action; Rust owns the checked state.
-        state = viewed ? .on : .off
-        self.pending = pending
-        needsCheck = retry
-        isEnabled = allowed && !pending
-        if pending { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
-        let label = retry ? "Check viewed status for \(path)" : "Viewed, \(path)"
-        setAccessibilityLabel(label)
-        setAccessibilityValue(NSNumber(value: viewed))
-        setAccessibilityHelp(pending ? "Saving to GitHub" : error)
-        toolTip = error ?? (pending ? "Saving to GitHub…" : viewed ? "Mark as not viewed" : "Mark as viewed")
-        needsDisplay = true
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let checked = state == .on
-        (checked ? ViewerColors.accentTint : ViewerColors.control).setFill()
-        box.fill()
-        (checked ? ViewerColors.accent.withAlphaComponent(0.5) : ViewerColors.border).setStroke()
-        box.stroke()
-        if isHighlighted {
-            NSColor.labelColor.withAlphaComponent(0.1).setFill()
-            box.fill()
-        }
-        if needsCheck {
-            symbol("exclamationmark.triangle.fill", color: ViewerColors.warning)
-        } else if !pending {
-            let glyph = NSBezierPath(roundedRect: Self.glyph.insetBy(dx: 0.75, dy: 0.75), xRadius: 3, yRadius: 3)
-            if checked {
-                ViewerColors.accentFill.setFill()
-                glyph.fill()
-                let tick = NSBezierPath()
-                tick.move(to: NSPoint(x: Self.glyph.minX + 3.5, y: Self.glyph.minY + 7.3))
-                tick.line(to: NSPoint(x: Self.glyph.minX + 6, y: Self.glyph.minY + 9.8))
-                tick.line(to: NSPoint(x: Self.glyph.minX + 10.6, y: Self.glyph.minY + 4.6))
-                tick.lineWidth = 1.7
-                tick.lineCapStyle = .round
-                tick.lineJoinStyle = .round
-                NSColor.white.setStroke()
-                tick.stroke()
-            } else {
-                glyph.lineWidth = 1.5
-                ViewerColors.secondary.setStroke()
-                glyph.stroke()
-            }
-        }
-        let color = checked ? ViewerColors.accent : pending ? ViewerColors.secondary : NSColor.labelColor
-        draw(title, at: Self.glyph.maxX + 6, size: size(title), color: isEnabled || pending ? color : ViewerColors.secondary)
-    }
-
-    private func symbol(_ name: String, color: NSColor) {
-        let configuration = NSImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
-            .applying(.init(paletteColors: [color]))
-        NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(configuration)?
-            .draw(in: Self.glyph, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-    }
-
-    var fixtureSpinner: NSProgressIndicator { spinner }
 }

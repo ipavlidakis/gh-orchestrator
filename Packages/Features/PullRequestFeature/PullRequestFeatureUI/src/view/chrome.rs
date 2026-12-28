@@ -216,7 +216,6 @@ impl Viewer {
             entries: [
                 ("unified", "Unified diff", self.style == "unified"),
                 ("split", "Split diff", self.style == "split"),
-                ("wrap", "Wrap lines", self.wraps),
             ]
             .into_iter()
             .map(|(id, title, checked)| {
@@ -276,7 +275,6 @@ impl Viewer {
                                             view.style = "unified"
                                         }
                                         "split" if view.style != "split" => view.style = "split",
-                                        "wrap" => view.wraps = !view.wraps,
                                         "viewed" => {
                                             browser = viewed_url;
                                             return;
@@ -310,18 +308,13 @@ impl Viewer {
         let layout = self.host.layout;
         let id = self.id;
         let section = self.section_number();
-        let label = if section == 0 {
-            "Pull request summary and activity"
-        } else {
-            "Pull request file diffs"
-        };
         div().flex_1().min_w_0().min_h_0().bg(p.content).child(
             div()
                 .id("viewer-document")
                 .track_focus(&self.document_focus)
                 .tab_stop(true)
                 .role(Role::Group)
-                .aria_label(label)
+                .aria_label("Pull request summary and activity")
                 .size_full()
                 .child(
                     canvas(

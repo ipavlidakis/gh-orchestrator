@@ -3,7 +3,7 @@
 ## Purpose
 - This repo builds `GHOrchestrator`, a Tuist-managed macOS 15+ menu-bar app.
 - Use Swift and Rust, Tuist, SwiftPM, Cargo, Apple frameworks, and direct GitHub HTTP APIs. Keep platform integration thin and use the owning runtime for feature policy.
-- The user-authorized @pierre/diffs renderer may be bundled locally with its required dependencies and build tooling. The [Rust frontend plan](PLAN-rust-frontend.md#toolkit-proof-and-dependency-exception) records the Rune-first proof and the owner's acceptance of pinned GPUI for feature implementation. The plan retains the integrated release and distribution requirements. Other third-party dependencies require owner approval.
+- The owner approved `rune-highlights`, at the revision that `Cargo.toml` pins, with its helper crates `procwatch` and `rune-unicode`, for the syntax colours of Files changed. The [Rust frontend plan](PLAN-rust-frontend.md#toolkit-proof-and-dependency-exception) records the Rune-first proof and the owner's acceptance of pinned GPUI for feature implementation. The plan retains the integrated release and distribution requirements. Other third-party dependencies require owner approval.
 
 ## Architecture Boundaries
 
@@ -18,7 +18,7 @@
 
 ### Swift reference graph
 
-The earlier SwiftUI app and Swift authenticated runtimes are selected explicitly for reference and parity work. `Packages/GitHubCore` and `Packages/GHOrchestratorCore` support those lanes. Keep GitHubCore standalone and use DocC on its public operations. Shared Swift platform services in the production graph follow the active [runtime boundary](PLAN-rust-frontend.md#runtime-and-platform-boundary).
+The earlier SwiftUI app and Swift authenticated runtimes are selected explicitly for reference and parity work. The bundled web diff was removed, so Files changed in the Swift app shows an error. `Packages/GitHubCore` and `Packages/GHOrchestratorCore` support those lanes. Keep GitHubCore standalone and use DocC on its public operations. Shared Swift platform services in the production graph follow the active [runtime boundary](PLAN-rust-frontend.md#runtime-and-platform-boundary).
 
 ## UI Design
 - `DESIGN.md` is the implementation contract for UI: tokens, shared components, popover and Settings layout, icon generation, and how to verify visuals. Read it before adding or changing any view, and keep it aligned with the design canvas and the code. [UI_PATTERNS.md](UI_PATTERNS.md) maps controls to implementation and captured screens.
