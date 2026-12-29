@@ -253,7 +253,8 @@ mod tests {
 
     #[test]
     fn timestamps_keep_signed_seconds_and_normalized_fraction() {
-        for (seconds, nanos) in [(0, 0), (-1, 750_000_000), (1_776_254_400, 123_456_789)] {
+        // Windows `SystemTime` counts in 100 ns steps, so each fraction is a multiple of 100.
+        for (seconds, nanos) in [(0, 0), (-1, 750_000_000), (1_776_254_400, 123_456_700)] {
             let original = instant(seconds, nanos).unwrap();
             let bytes = time_bytes(original).unwrap();
             assert_eq!(Input(&bytes).instant().unwrap(), original);
