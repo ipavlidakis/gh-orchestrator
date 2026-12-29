@@ -1,0 +1,176 @@
+//! Parses GitHub's `bodyHTML` into a typed tree for a native renderer.
+//!
+//! The input is untrusted. Only allowlisted elements and attributes reach the
+//! tree. An unknown element keeps its content and is named in
+//! [`Document::unsupported`], so a view can show the raw Markdown instead.
+
+mod blocks;
+mod dom;
+mod entities;
+mod inline;
+mod tokenizer;
+
+#[cfg(test)]
+mod tests;
+
+use std::collections::BTreeSet;
+
+/// Bodies longer than this are not parsed.
+pub const MAX_BYTES: usize = 4 * 1024 * 1024;
+/// Elements nested deeper than this add their content to the last kept level.
+pub const MAX_DEPTH: usize = 64;
+
+#[derive(Debug, PartialEq)]
+pub struct Document {
+    pub blocks: Vec<Block>,
+    /// Math or a diagram, which only GitHub draws. The tree holds its source.
+    pub needs_github: bool,
+    /// Element names that the tree does not represent.
+    pub unsupported: BTreeSet<String>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct TooLarge;
+
+/// Returns the tree of `html`. Malformed markup gives a best-effort tree.
+pub fn parse(html: &str) -> Result<Document, TooLarge> {
+    if html.len() > MAX_BYTES {
+        return Err(TooLarge);
+    }
+    let mut unsupported = BTreeSet::new();
+    let (nodes, needs_github) = dom::build(html, &mut unsupported);
+    let blocks = blocks::blocks(&nodes, None, &mut unsupported);
+    Ok(Document {
+        blocks,
+        needs_github,
+        unsupported,
+    })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Align {
+    Left,
+    Center,
+    Right,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AlertKind {
+    Note,
+    Tip,
+    Important,
+    Warning,
+    Caution,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Block {
+    Paragraph {
+        align: Option<Align>,
+        content: Vec<Inline>,
+    },
+    Heading {
+        level: u8,
+        align: Option<Align>,
+        content: Vec<Inline>,
+    },
+    Quote(Vec<Block>),
+    Alert {
+        kind: AlertKind,
+        title: Vec<Inline>,
+        content: Vec<Block>,
+    },
+    /// `start` is the first number of an ordered list.
+    List {
+        start: Option<u64>,
+        items: Vec<Vec<Block>>,
+    },
+    /// Preformatted text. Whitespace and line ends are significant.
+    Code {
+        language: Option<String>,
+        content: Vec<Inline>,
+    },
+    /// A permalink excerpt or a suggested change.
+    Snippet(Vec<CodeLine>),
+    Table(Vec<Vec<Cell>>),
+    Details {
+        open: bool,
+        summary: Vec<Inline>,
+        content: Vec<Block>,
+    },
+    Rule,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Cell {
+    pub header: bool,
+    pub align: Option<Align>,
+    pub columns: u16,
+    pub content: Vec<Block>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Change {
+    Context,
+    Added,
+    Removed,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct CodeLine {
+    pub number: Option<u64>,
+    pub change: Change,
+    pub content: Vec<Inline>,
+}
+
+/// The syntax colours that the macOS page draws.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Token {
+    Comment,
+    Keyword,
+    String,
+    Constant,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Style {
+    Strong,
+    Emphasis,
+    Strike,
+    Underline,
+    Code,
+    Keyboard,
+    Subscript,
+    Superscript,
+    Syntax(Token),
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Inline {
+    Text(String),
+    Styled {
+        style: Style,
+        content: Vec<Inline>,
+    },
+    /// `url` is `http`, `https`, `mailto` or a `#fragment` in the same body.
+    Link {
+        url: String,
+        content: Vec<Inline>,
+    },
+    /// The page blocks remote images, so a view shows `alt`.
+    Image {
+        alt: String,
+        url: Option<String>,
+    },
+    /// Video or audio.
+    Media {
+        url: Option<String>,
+    },
+    /// A task list marker, in document order.
+    Checkbox {
+        checked: bool,
+    },
+    /// The target of a `#fragment` link.
+    Anchor(String),
+    Break,
+}
