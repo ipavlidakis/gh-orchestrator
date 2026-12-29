@@ -7,6 +7,8 @@ pub(super) enum Piece<'a> {
         attributes: Vec<(String, String)>,
     },
     End(String),
+    /// A comment, a quoted value or a tag that never ends took the rest.
+    Cut,
 }
 
 /// Elements whose content is not markup.
@@ -27,13 +29,21 @@ pub(super) fn next<'a>(rest: &mut &'a str) -> Option<Piece<'a>> {
             return Some(Piece::Text(&input[..end]));
         };
         if let Some(comment) = after.strip_prefix("!--") {
-            *rest = comment.find("-->").map_or("", |end| &comment[end + 3..]);
-        } else if after.starts_with(['!', '?']) {
-            *rest = skip_past(after, '>');
-        } else if let Some(end) = after.strip_prefix('/') {
-            *rest = skip_past(end, '>');
-            if end.starts_with(|c: char| c.is_ascii_alphabetic()) {
-                return Some(Piece::End(name(end).0));
+            let Some(end) = comment.find("-->") else {
+                *rest = "";
+                return Some(Piece::Cut);
+            };
+            *rest = &comment[end + 3..];
+        } else if after.starts_with(['!', '?', '/']) {
+            let Some(end) = after.find('>') else {
+                *rest = "";
+                return Some(Piece::Cut);
+            };
+            *rest = &after[end + 1..];
+            if let Some(tag) = after.strip_prefix('/')
+                && tag.starts_with(|c: char| c.is_ascii_alphabetic())
+            {
+                return Some(Piece::End(name(tag).0));
             }
         } else if after.starts_with(|c: char| c.is_ascii_alphabetic()) {
             return Some(start(after, rest));
@@ -44,22 +54,23 @@ pub(super) fn next<'a>(rest: &mut &'a str) -> Option<Piece<'a>> {
     }
 }
 
-/// Moves past the content and end tag of a raw text element.
-pub(super) fn skip_raw_text(element: &str, rest: &mut &str) -> bool {
+/// Moves past the content and end tag of a raw text element. Returns whether
+/// the end tag exists, or nothing for other elements.
+pub(super) fn skip_raw_text(element: &str, rest: &mut &str) -> Option<bool> {
     if !RAW_TEXT.contains(&element) {
-        return false;
+        return None;
     }
     let mut search = *rest;
     while let Some(at) = search.find("</") {
         let after = &search[at + 2..];
         if name(after).0 == element {
             *rest = skip_past(after, '>');
-            return true;
+            return Some(true);
         }
         search = after;
     }
     *rest = "";
-    true
+    Some(false)
 }
 
 fn skip_past(input: &str, end: char) -> &str {
@@ -98,8 +109,8 @@ fn start<'a>(input: &'a str, rest: &mut &'a str) -> Piece<'a> {
             let after = after.trim_start_matches(|c: char| c.is_ascii_whitespace());
             if let Some(quote) = after.chars().next().filter(|c| matches!(c, '"' | '\'')) {
                 let Some(end) = after[1..].find(quote) else {
-                    input = "";
-                    break;
+                    *rest = "";
+                    return Piece::Cut;
                 };
                 value = decode(&after[1..end + 1]);
                 input = &after[end + 2..];

@@ -57,6 +57,62 @@ pub(super) fn blocks(
     let mut run = Vec::new();
     walk(nodes, align, &mut out, &mut run, unsupported);
     flush(align, &mut out, &mut run);
+    settle_anchors(out)
+}
+
+/// A paragraph that holds only link targets would draw as a blank line. Its
+/// targets move to the heading before it, or else to the text after it.
+fn settle_anchors(blocks: Vec<Block>) -> Vec<Block> {
+    fn only_anchors(content: &[Inline]) -> bool {
+        content.iter().all(|item| match item {
+            Inline::Anchor(_) => true,
+            Inline::Styled { content, .. } | Inline::Link { content, .. } => only_anchors(content),
+            _ => false,
+        })
+    }
+    fn collect(content: Vec<Inline>, out: &mut Vec<String>) {
+        for item in content {
+            match item {
+                Inline::Anchor(id) => out.push(id),
+                Inline::Styled { content, .. } | Inline::Link { content, .. } => {
+                    collect(content, out);
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut out: Vec<Block> = Vec::with_capacity(blocks.len());
+    let mut waiting = Vec::new();
+    for mut block in blocks {
+        match block {
+            Block::Paragraph { content, .. } if only_anchors(&content) => {
+                let mut found = Vec::new();
+                collect(content, &mut found);
+                match out.last_mut() {
+                    Some(Block::Heading { content, .. }) => {
+                        content.extend(found.into_iter().map(Inline::Anchor));
+                    }
+                    _ => waiting.append(&mut found),
+                }
+                continue;
+            }
+            Block::Anchor(id) => {
+                waiting.push(id);
+                continue;
+            }
+            Block::Paragraph {
+                ref mut content, ..
+            }
+            | Block::Heading {
+                ref mut content, ..
+            } => {
+                content.splice(0..0, waiting.drain(..).map(Inline::Anchor));
+            }
+            _ => out.extend(waiting.drain(..).map(Block::Anchor)),
+        }
+        out.push(block);
+    }
+    out.extend(waiting.into_iter().map(Block::Anchor));
     out
 }
 
@@ -75,6 +131,10 @@ fn walk(
             }
             // A link or a style around blocks cannot stay around them.
             Node::Element(element) if holds_block(element) => {
+                let linked = element.name == "a" && element.attribute("href").is_some();
+                if linked || inline::style(element).is_some() {
+                    unsupported.insert(format!("{} around blocks", element.name));
+                }
                 flush(align, out, run);
                 walk(&element.children, align, out, run, unsupported);
                 flush(align, out, run);
@@ -119,6 +179,10 @@ fn block(
         "details" => details(element, align, out, unsupported),
         "hr" => out.push(Block::Rule),
         "div" => div(element, align, out, unsupported),
+        name @ ("dl" | "dt" | "dd") => {
+            unsupported.insert(name.into());
+            out.append(&mut blocks(children, align, unsupported));
+        }
         // Other groups add their content in place.
         _ => out.append(&mut blocks(children, align, unsupported)),
     }
@@ -168,7 +232,13 @@ fn list(
         let item = match child {
             Node::Element(item) if item.name == "li" => {
                 let mut content = blocks(&item.children, align, unsupported);
-                anchor(item, &mut content);
+                if let Some(id) = item.attribute("id")
+                    && id.starts_with("user-content-")
+                {
+                    // A footnote link ends at a list item.
+                    content.insert(0, Block::Anchor(id.into()));
+                    content = settle_anchors(content);
+                }
                 content
             }
             _ => blocks(std::slice::from_ref(child), align, unsupported),
@@ -178,27 +248,6 @@ fn list(
         }
     }
     out.push(Block::List { start, items });
-}
-
-/// A footnote link ends at a list item.
-fn anchor(item: &Element, content: &mut Vec<Block>) {
-    let Some(id) = item
-        .attribute("id")
-        .filter(|id| id.starts_with("user-content-"))
-    else {
-        return;
-    };
-    let target = Inline::Anchor(id.into());
-    match content.first_mut() {
-        Some(Block::Paragraph { content, .. }) => content.insert(0, target),
-        _ => content.insert(
-            0,
-            Block::Paragraph {
-                align: None,
-                content: vec![target],
-            },
-        ),
-    }
 }
 
 fn code(element: &Element, language: Option<String>, unsupported: &mut Unsupported) -> Block {
@@ -273,6 +322,7 @@ fn div(
         }
     }
     flush(align, &mut content, &mut run);
+    let content = settle_anchors(content);
     out.push(Block::Alert {
         kind,
         title,
@@ -304,6 +354,7 @@ fn details(
         }
     }
     flush(align, &mut content, &mut run);
+    let content = settle_anchors(content);
     out.push(Block::Details {
         open: element.attribute("open").is_some(),
         summary: summary.unwrap_or_default(),
@@ -354,6 +405,9 @@ fn table(element: &Element, out: &mut Vec<Block>, unsupported: &mut Unsupported)
         for child in &row.children {
             match child {
                 Node::Element(cell) if matches!(cell.name.as_str(), "td" | "th") => {
+                    if cell.attribute("rowspan").is_some_and(|rows| rows != "1") {
+                        unsupported.insert("rowspan".into());
+                    }
                     cells.push(Cell {
                         header: cell.name == "th",
                         align: alignment(cell),

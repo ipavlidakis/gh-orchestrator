@@ -19,7 +19,6 @@ const TRANSPARENT: &[&str] = &[
     "mark",
     "abbr",
     "cite",
-    "q",
     "time",
     "relative-time",
     "g-emoji",
@@ -47,29 +46,29 @@ pub(super) fn append(
     {
         out.push(Inline::Anchor(id.into()));
     }
-    let style = match element.name.as_str() {
-        "strong" | "b" => Some(Style::Strong),
-        "em" | "i" | "var" | "dfn" => Some(Style::Emphasis),
-        "del" | "s" | "strike" => Some(Style::Strike),
-        "ins" | "u" => Some(Style::Underline),
-        "code" | "tt" | "samp" => Some(Style::Code),
-        "kbd" => Some(Style::Keyboard),
-        "sub" => Some(Style::Subscript),
-        "sup" => Some(Style::Superscript),
-        "span" => token(element).map(Style::Syntax),
-        _ => None,
-    };
+    let style = style(element);
     match element.name.as_str() {
         "br" => out.push(Inline::Break),
+        "q" => {
+            text("“", space, out);
+            for child in &element.children {
+                append(child, space, out, unsupported);
+            }
+            text("”", space, out);
+        }
         "img" => out.push(Inline::Image {
             alt: element.attribute("alt").unwrap_or_default().into(),
             url: element.attribute("src").and_then(url),
+            emoji: element.has_class("emoji"),
         }),
         "video" | "audio" => out.push(Inline::Media {
             url: element.attribute("src").and_then(url),
         }),
         "input" => {
-            if element.attribute("type") == Some("checkbox") {
+            if element
+                .attribute("type")
+                .is_some_and(|kind| kind.eq_ignore_ascii_case("checkbox"))
+            {
                 out.push(Inline::Checkbox {
                     checked: element.attribute("checked").is_some(),
                 });
@@ -83,9 +82,11 @@ pub(super) fn append(
             for child in &element.children {
                 append(child, space, &mut content, unsupported);
             }
-            let link = (name == "a")
-                .then(|| element.attribute("href").and_then(url))
-                .flatten();
+            let href = element.attribute("href").filter(|_| name == "a");
+            let link = href.and_then(url);
+            if link.is_none() && href.is_some_and(is_relative) {
+                unsupported.insert("(relative link)".into());
+            }
             if let Some(url) = link {
                 out.push(Inline::Link { url, content });
             } else if let Some(style) = style {
@@ -94,6 +95,21 @@ pub(super) fn append(
                 out.append(&mut content);
             }
         }
+    }
+}
+
+pub(super) fn style(element: &Element) -> Option<Style> {
+    match element.name.as_str() {
+        "strong" | "b" => Some(Style::Strong),
+        "em" | "i" | "var" | "dfn" => Some(Style::Emphasis),
+        "del" | "s" | "strike" => Some(Style::Strike),
+        "ins" | "u" => Some(Style::Underline),
+        "code" | "tt" | "samp" => Some(Style::Code),
+        "kbd" => Some(Style::Keyboard),
+        "sub" => Some(Style::Subscript),
+        "sup" => Some(Style::Superscript),
+        "span" => token(element).map(Style::Syntax),
+        _ => None,
     }
 }
 
@@ -130,13 +146,17 @@ fn text(value: &str, space: Space, out: &mut Vec<Inline>) {
     }
 }
 
-/// Returns a link that is safe to open, or nothing.
-pub(super) fn url(raw: &str) -> Option<String> {
-    let value: String = raw
-        .trim_matches(|c: char| c <= ' ')
+/// Drops what a browser ignores in a URL.
+fn clean(raw: &str) -> String {
+    raw.trim_matches(|c: char| c <= ' ')
         .chars()
         .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
-        .collect();
+        .collect()
+}
+
+/// Returns a link that is safe to open, or nothing.
+pub(super) fn url(raw: &str) -> Option<String> {
+    let value = clean(raw);
     if value.chars().any(char::is_control) {
         return None;
     }
@@ -150,11 +170,22 @@ pub(super) fn url(raw: &str) -> Option<String> {
             None => format!("https://github.com{value}"),
         });
     }
-    let (scheme, _) = value.split_once(':')?;
-    ["https", "http", "mailto"]
+    let (scheme, rest) = value.split_once(':')?;
+    let web = ["https", "http"]
         .iter()
-        .any(|allowed| scheme.eq_ignore_ascii_case(allowed))
-        .then_some(value)
+        .any(|allowed| scheme.eq_ignore_ascii_case(allowed));
+    (web && rest.starts_with("//") || scheme.eq_ignore_ascii_case("mailto")).then_some(value)
+}
+
+/// Whether a refused link points into the page that shows it. A refused scheme
+/// is unsafe, and dropping it loses nothing that the macOS page opens.
+fn is_relative(raw: &str) -> bool {
+    let value = clean(raw);
+    let start = value.split(['/', '?', '#']).next().unwrap_or_default();
+    !value.is_empty()
+        && start.split_once(':').is_none_or(|(scheme, _)| {
+            scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http")
+        })
 }
 
 /// Removes the spaces that a browser does not draw. `after_space` carries over

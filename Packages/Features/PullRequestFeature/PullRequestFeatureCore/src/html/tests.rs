@@ -56,6 +56,7 @@ fn block_text(block: &Block) -> String {
             content,
         } => format!("details{open}[{}]({})", line(summary), blocks_text(content)),
         Block::Rule => "rule".into(),
+        Block::Anchor(id) => format!("target({id})"),
     }
 }
 
@@ -66,7 +67,10 @@ fn line(content: &[Inline]) -> String {
             Inline::Text(text) => text.clone(),
             Inline::Styled { style, content } => format!("<{style:?}:{}>", line(content)),
             Inline::Link { url, content } => format!("[{}]({url})", line(content)),
-            Inline::Image { alt, url } => format!("img({alt},{url:?})"),
+            Inline::Image { alt, url, emoji } => {
+                let kind = if *emoji { "emoji" } else { "img" };
+                format!("{kind}({alt},{url:?})")
+            }
             Inline::Media { url } => format!("media({url:?})"),
             Inline::Checkbox { checked } => format!("check({checked})"),
             Inline::Anchor(id) => format!("#{id}"),
@@ -172,7 +176,7 @@ fn links_images_media_and_footnotes() {
 #[test]
 fn a_link_around_blocks_keeps_the_blocks() {
     assert_eq!(
-        show("<a href=\"https://e.test\"><div><p>a</p></div></a>"),
+        lossy("<a href=\"https://e.test\"><div><p>a</p></div></a>").0,
         "p(a)"
     );
 }
@@ -190,8 +194,6 @@ fn unsafe_link_schemes_keep_only_the_text() {
         "file:///etc/passwd",
         "vbscript:x",
         "x-app://y",
-        "relative/path",
-        "/\\evil.test",
         "https\u{0}:x",
     ] {
         let html = format!("<p><a href=\"{url}\">t</a><img src=\"{url}\" alt=\"i\"></p>");
@@ -202,9 +204,10 @@ fn unsafe_link_schemes_keep_only_the_text() {
 #[test]
 fn entities() {
     assert_eq!(
-        show(
+        lossy(
             "<p>&amp;&lt;&gt;&quot;&#39;&#x41;&nbsp;&hellip; &bogus; & &amp &#xD800;&#0;&#999999999;</p>"
-        ),
+        )
+        .0,
         "p(&<>\"'A\u{a0}… &bogus; & &amp \u{fffd}\u{fffd}\u{fffd})"
     );
 }
@@ -237,11 +240,6 @@ fn malformed_input() {
         ("a</p></div>b", "p(ab)"),
         ("<p><b>a</p>c", "p(<Strong:a>)p(c)"),
         ("1 < 2 <> 3", "p(1 < 2 <> 3)"),
-        ("<p>a</p><!-- cut", "p(a)"),
-        ("<p>a<a href=\"https://e.te", "p(a)"),
-        ("<p>a</p", "p(a)"),
-        ("a<script>b", "p(a)"),
-        ("<p =x \"y\" z='1>a</p>", ""),
         ("<li>a</li><td>b</td>", "p(a)p(b)"),
     ] {
         assert_eq!(show(html), expected, "{html:?}");
@@ -265,8 +263,8 @@ fn deep_nesting_is_bounded_and_keeps_text() {
     for tag in ["div", "b", "ul", "blockquote", "details", "table"] {
         let html = format!(
             "{}deep{}<p>after</p>",
-            format!("<{tag}>").repeat(100_000),
-            format!("</{tag}>").repeat(100_000)
+            format!("<{tag}>").repeat(20_000),
+            format!("</{tag}>").repeat(20_000)
         );
         let document = parse(&html).unwrap();
         assert!(document.unsupported.contains("(too deep)"), "{tag}");
@@ -277,7 +275,19 @@ fn deep_nesting_is_bounded_and_keeps_text() {
 
 #[test]
 fn hostile_sizes() {
-    for part in ["<", "<a ", "&", "<!--", "</", "<script>", "a<br>"] {
+    for part in [
+        "<",
+        "<a ",
+        "&",
+        "<!--",
+        "</",
+        "<script>",
+        "a<br>",
+        "<br>",
+        "<i></i>",
+        "<p>a</p>",
+        "<a b c d>",
+    ] {
         parse(&part.repeat(MAX_BYTES / part.len())).unwrap();
     }
     assert_eq!(parse(&"a".repeat(MAX_BYTES + 1)), Err(TooLarge));
@@ -304,5 +314,107 @@ fn a_footnote_keeps_its_target() {
     assert_eq!(
         show("<ol><li id=\"user-content-fn-1\"><p>n</p></li></ol>"),
         "listSome(1)(p(#user-content-fn-1n))"
+    );
+}
+
+/// The tree and the reported losses.
+fn lossy(html: &str) -> (String, Vec<String>) {
+    let document = parse(html).unwrap();
+    let losses = document.unsupported.into_iter().collect();
+    (blocks_text(&document.blocks), losses)
+}
+
+#[test]
+fn an_unclosed_element_is_reported_and_ends_with_its_parent() {
+    for (html, tree, loss) in [
+        (
+            "<p>a<button>b</p><p>visible?</p>",
+            "p(a)p(visible?)",
+            "(unclosed button)",
+        ),
+        ("<div><svg><g></div><p>c</p>", "p(c)", "(unclosed svg)"),
+        ("<p>a<form>b", "p(a)", "(unclosed form)"),
+        ("<p>a</p><script>b", "p(a)", "(unclosed script)"),
+        ("<p>a</p><!-- cut", "p(a)", "(cut off)"),
+        ("<p>a</p", "p(a)", "(cut off)"),
+        ("<p>a<a href=\"https://e.te", "p(a)", "(cut off)"),
+        ("<p =x \"y\" z='1>a</p>", "", "(cut off)"),
+    ] {
+        assert_eq!(lossy(html), (tree.into(), vec![loss.into()]), "{html:?}");
+    }
+    // An end tag inside the removed element does not end it.
+    assert_eq!(show("<div><form><div>x</div></form>y</div>"), "p(y)");
+}
+
+#[test]
+fn every_loss_is_reported() {
+    for (html, loss) in [
+        ("<p><a href=\"docs/a.md\">t</a></p>", "(relative link)"),
+        ("<p><a href=\"?q=1\">t</a></p>", "(relative link)"),
+        ("<p><a href=\"https:a\">t</a></p>", "(relative link)"),
+        ("<a href=\"https://e.test\"><p>t</p></a>", "a around blocks"),
+        ("<b><p>t</p></b>", "b around blocks"),
+        ("<dl><dt>t</dt></dl>", "dl"),
+        (
+            "<table><tr><td rowspan=\"2\">t</td></tr></table>",
+            "rowspan",
+        ),
+        ("<p>&hearts;</p>", "(unknown entity)"),
+        ("<ul><li>a<li>b</li></ul>", "li in li"),
+    ] {
+        assert!(lossy(html).1.contains(&loss.into()), "{html:?}");
+    }
+}
+
+#[test]
+fn text_that_looks_like_a_loss_is_not_reported() {
+    assert_eq!(
+        show("<p>a && b; c&d=1;e& f; &amp;hearts; <a href=\"javascript:x\">j</a></p>"),
+        "p(a && b; c&d=1;e& f; &hearts; j)"
+    );
+    assert_eq!(
+        show(
+            "<ul><li>a<ul><li>b</li></ul></li></ul><table><tr><td rowspan=\"1\">c</td></tr></table>"
+        ),
+        "listNone(p(a)listNone(p(b)))row[td1(p(c))]"
+    );
+}
+
+#[test]
+fn link_targets_add_no_blank_line() {
+    assert_eq!(
+        show(
+            "<div class=\"markdown-heading\"><h2>T</h2><a id=\"user-content-t\" class=\"anchor\" \
+             href=\"#t\"><svg></svg></a></div><p>b</p>"
+        ),
+        "h2(T#user-content-t)p(b)"
+    );
+    assert_eq!(
+        show("<div><a id=\"user-content-a\"></a></div><p>b</p>"),
+        "p(#user-content-ab)"
+    );
+    assert_eq!(
+        show("<ol><li id=\"user-content-fn-2\"><pre>c</pre></li></ol>"),
+        "listSome(1)(target(user-content-fn-2)codeNone(c))"
+    );
+}
+
+#[test]
+fn browser_details() {
+    assert_eq!(
+        show(
+            "<h2 class=\"sr-only\">Footnotes</h2><p>&#128;&#x9F; <q>s</q> \
+             <img class=\"emoji\" alt=\":x:\"><input type=\"CheckBox\"></p>"
+        ),
+        "p(€Ÿ “s” emoji(:x:,None)check(false))"
+    );
+}
+
+#[test]
+fn a_task_checkbox_is_the_first_inline_of_its_item() {
+    let item = "<li class=\"task-list-item\">\n<p> <input type=\"checkbox\"> t</p>\n</li>";
+    assert_eq!(
+        show(&format!("<ul>{item}</ul>")),
+        "listNone(p(check(false) t))"
     );
 }

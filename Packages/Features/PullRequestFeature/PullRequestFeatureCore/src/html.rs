@@ -16,7 +16,7 @@ mod tests;
 use std::collections::BTreeSet;
 
 /// Bodies longer than this are not parsed.
-pub const MAX_BYTES: usize = 4 * 1024 * 1024;
+pub const MAX_BYTES: usize = 1024 * 1024;
 /// Elements nested deeper than this add their content to the last kept level.
 pub const MAX_DEPTH: usize = 64;
 
@@ -25,7 +25,7 @@ pub struct Document {
     pub blocks: Vec<Block>,
     /// Math or a diagram, which only GitHub draws. The tree holds its source.
     pub needs_github: bool,
-    /// Element names that the tree does not represent.
+    /// Element names that the tree does not represent, and other losses.
     pub unsupported: BTreeSet<String>,
 }
 
@@ -33,6 +33,9 @@ pub struct Document {
 pub struct TooLarge;
 
 /// Returns the tree of `html`. Malformed markup gives a best-effort tree.
+///
+/// GitHub writes a task checkbox as the first inline of the first paragraph of
+/// a list item. A view can count them in document order to toggle tasks.
 pub fn parse(html: &str) -> Result<Document, TooLarge> {
     if html.len() > MAX_BYTES {
         return Err(TooLarge);
@@ -99,6 +102,8 @@ pub enum Block {
         content: Vec<Block>,
     },
     Rule,
+    /// The target of a `#fragment` link that has no text to hold it.
+    Anchor(String),
 }
 
 #[derive(Debug, PartialEq)]
@@ -158,15 +163,17 @@ pub enum Inline {
         content: Vec<Inline>,
     },
     /// The page blocks remote images, so a view shows `alt`.
+    /// `emoji` marks a custom emoji, which has the size of the text.
     Image {
         alt: String,
         url: Option<String>,
+        emoji: bool,
     },
     /// Video or audio.
     Media {
         url: Option<String>,
     },
-    /// A task list marker, in document order.
+    /// A task list marker. See [`parse`].
     Checkbox {
         checked: bool,
     },
