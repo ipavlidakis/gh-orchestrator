@@ -44,6 +44,7 @@
 - [PLAN-rust-backend.md](PLAN-rust-backend.md): full Rust backend parity, signed acceptance, and restart rollback.
 - [PLAN-rust-frontend.md](PLAN-rust-frontend.md): milestone 3 work orders, toolkit proof, Swift frontend and backend retirement, and exact signed qualification through public verification.
 - [PLAN-gpui-redesign.md](PLAN-gpui-redesign.md): milestone 4 Rust package structure, native-pattern redesign and [shipping documentation follow-up](PLAN-gpui-redesign.md#shipping-documentation-follow-up).
+- [PLAN-linux-windows.md](PLAN-linux-windows.md): Linux and Windows versions, starting with portable crate tests and a GPUI window proof on hosted runners.
 - Add future independent feature tracks as `PLAN-<feature>.md` files and list them here.
 
 ## Task Board
@@ -1632,6 +1633,7 @@
 - Keep failures user-visible and actionable, especially around GitHub login, missing OAuth configuration, and API or auth errors.
 
 ## Decision Log
+- 2026-12-30: The owner chose to support Linux and Windows, with a shared Rust host that macOS adopts after parity, giving up the separate XPC process. [Decisions](PLAN-linux-windows.md#decision-log)
 - 2026-12-28: The owner replaced the bundled @pierre/diffs renderer with a native diff in Files changed. This ends the 2026-10-10 exception for @pierre/diffs. `rune-highlights`, `procwatch` and `rune-unicode` at one pinned revision are approved for the app. [Task](PLAN-gpui-redesign.md#native-diff-in-files-changed)
 - 2026-12-27: The owner decided that the installed GitHub CLI is the only credential source, after confirming that `gh` sign-in works in 0.9.8. The app reads the github.com token at launch without a choice or an opt-in. OAuth sign-in, its client ID and its stored session leave the shipping graph. This supersedes the 2026-04-14 and 2026-04-15 OAuth decisions and the 2026-12-27 decision that made `gh` an optional source. API calls remain direct HTTP. [Task and upgrade behavior](PLAN-rust-frontend.md#github-cli-as-the-only-sign-in)
 - 2026-12-27: The owner approved the GitHub CLI login as an optional credential source beside the OAuth app, because organizations with OAuth App restrictions reject writes made with the app's token. This narrows the 2026-04-14 decision that moved authentication from `gh` to OAuth: OAuth stays, existing sessions stay on OAuth until the user switches, `gh` supplies only the token, and every API call remains direct HTTP. [Credential boundary](PLAN-rust-frontend.md#github-cli-sign-in)
