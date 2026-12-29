@@ -28,7 +28,8 @@ try {
         if ((Get-Date) -gt $deadline) { throw 'The proof drew no frame in 60 seconds.' }
         Start-Sleep -Milliseconds 200
     }
-    $window = [Proof.User32]::FindWindow($null, $title)
+    # PowerShell passes $null to a string parameter as "", which names a window class.
+    $window = [Proof.User32]::FindWindow([NullString]::Value, $title)
     if ($window -eq [IntPtr]::Zero) { throw 'No window has the proof title.' }
     # Put the window on top without taking focus: HWND_TOPMOST, no move, no size, show.
     [Proof.User32]::SetWindowPos($window, [IntPtr](-1), 0, 0, 0, 0, 0x53) | Out-Null
