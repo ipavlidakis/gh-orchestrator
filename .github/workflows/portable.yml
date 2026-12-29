@@ -50,7 +50,7 @@ jobs:
             libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev pkg-config
       - name: Install pinned Rust toolchains
         run: |
-          rustup toolchain install 1.100.0 --profile minimal
+          rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
           rustup toolchain install 1.91.1 --profile minimal
       # The other root crates are macOS-only and compile to nothing here.
       - name: Test the portable frontend crates
@@ -99,9 +99,11 @@ jobs:
             fonts-dejavu-core libvulkan1 mesa-vulkan-drivers \
             grim imagemagick sway xauth xdotool xvfb
       - name: Install pinned Rust toolchain
-        run: rustup toolchain install 1.100.0 --profile minimal
+        run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
       - name: Test the capture check
-        run: python3 Proofs/PortableWindow/check_window.py --self-test
+        # Windows runners have `python` and may not have `python3`.
+        shell: bash
+        run: python Proofs/PortableWindow/check_window.py --self-test
       - name: Build the window proof
         working-directory: Proofs/PortableWindow
         run: cargo build --locked

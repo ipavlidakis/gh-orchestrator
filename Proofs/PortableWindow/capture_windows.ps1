@@ -5,6 +5,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $title = 'GHOrchestrator portable proof'
+$Binary = (Resolve-Path $Binary).Path
 New-Item -ItemType Directory -Force $Out | Out-Null
 $log = Join-Path $Out 'proof-windows.log'
 $errors = Join-Path $Out 'proof-windows-errors.log'
@@ -22,7 +23,7 @@ Add-Type -Namespace Proof -Name User32 -MemberDefinition @'
 $proof = Start-Process -FilePath $Binary -PassThru -NoNewWindow -RedirectStandardOutput $log -RedirectStandardError $errors
 try {
     $deadline = (Get-Date).AddSeconds(60)
-    while (-not (Select-String -Path $log -Pattern '^window drawn$' -Quiet)) {
+    while (-not ((Test-Path $log) -and (Select-String -Path $log -Pattern '^window drawn$' -Quiet))) {
         if ($proof.HasExited) { throw 'The proof exited before it drew.' }
         if ((Get-Date) -gt $deadline) { throw 'The proof drew no frame in 60 seconds.' }
         Start-Sleep -Milliseconds 200

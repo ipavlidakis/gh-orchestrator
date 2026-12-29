@@ -10,13 +10,13 @@
 - 2026-12-30: The first Linux and Windows version includes a tray and a properly rendered Conversation.
 - 2026-12-30: The owner approved `ureq` with `rustls`, `windows`, `zbus`, `notify-rust` and Octicons as dependencies.
 - 2026-12-30: Analytics is parked.
-- 2026-12-30: Windows signing goes through SignPath Foundation, and "SignPath Foundation" as the publisher is accepted. If approval takes too long, the first Windows release ships unsigned.
+- 2026-12-30: Windows signing goes through SignPath Foundation, and "SignPath Foundation" as the publisher is accepted. If approval takes too long, the first Windows release ships unsigned. SignPath's [terms](https://signpath.org/terms) require the project to be already released in the form to be signed, so the first Windows release is unsigned and the application follows it.
 
 ## Task Board
 
 ### P0: Portable Crates and a GPUI Window on Real Machines
 - status: `in_progress`
-- owner: `ipavlidakis/worker-linux-windows-compile-proof`
+- owner: `ipavlidakis`
 - depends_on: `none`
 - goal: prove on hosted Linux and Windows machines that the portable crates build and pass their tests, and that a window drawn by the pinned GPUI with the shared design system opens and renders.
 - scope:

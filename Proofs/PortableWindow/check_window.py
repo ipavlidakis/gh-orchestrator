@@ -17,8 +17,8 @@ EXPECTED = {
     "primary button": ((0x3B, 0x2F, 0x88), 300),
     "text": ((0x20, 0x20, 0x26), 50),
 }
-# Colour management moves values a little. A blank surface is much farther away.
-TOLERANCE = 12
+# Allows rounding, and keeps the window background (F7F7F8) apart from a card (FFFFFF).
+TOLERANCE = 3
 
 
 def pixels(data):
@@ -112,6 +112,11 @@ def self_test():
         return (x, x, x)
 
     assert problems(png(100, 100, drawn)) == [], problems(png(100, 100, drawn))
+    def without_cards(x, y):
+        return (0xF7, 0xF7, 0xF8) if 20 <= y < 60 else drawn(x, y)
+
+    found = problems(png(100, 100, without_cards))
+    assert [problem.split(":")[0] for problem in found] == ["card"], found
     print("self-test passed")
 
 
