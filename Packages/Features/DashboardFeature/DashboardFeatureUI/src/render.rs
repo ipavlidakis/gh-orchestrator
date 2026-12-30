@@ -42,7 +42,7 @@ impl<H: Host> gpui::Render for Dashboard<H> {
             (content, warning)
         });
         let resize_host = self.host.clone();
-        root(
+        let page = root(
             column()
                 .gap_0()
                 .size_full()
@@ -88,6 +88,7 @@ impl<H: Host> gpui::Render for Dashboard<H> {
         .on_action(cx.listener(|view, _: &Dismiss, _, cx| {
             let host = view.host.clone();
             cx.defer(move |cx| host.dismiss(cx));
-        }))
+        }));
+        H::frame(page.into_any_element(), window)
     }
 }

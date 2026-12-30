@@ -1,7 +1,7 @@
 use crate::shell::{ShellHost, WindowEvent};
 use gh_design_system::Palette;
 use gh_platform::{Platform, WebUrl};
-use gpui::{App, AsyncApp, Window};
+use gpui::{AnyElement, App, AsyncApp, SharedString, Window};
 use std::cell::{OnceCell, RefCell};
 use std::cmp::Ordering;
 
@@ -93,6 +93,17 @@ pub fn set_dock(visible: bool) {
 pub fn appearance() -> (bool, bool) {
     let appearance = with_services(|platform| platform.appearance());
     (appearance.dark, appearance.solid)
+}
+
+/// The root of every window. It adds a title bar where the system draws none.
+/// `quits` says that closing this window ends the app.
+pub fn frame(
+    content: AnyElement,
+    title: impl Into<SharedString>,
+    quits: bool,
+    window: &mut Window,
+) -> AnyElement {
+    shell().frame(content, title.into(), quits, window)
 }
 
 pub fn open_url(url: &str) {

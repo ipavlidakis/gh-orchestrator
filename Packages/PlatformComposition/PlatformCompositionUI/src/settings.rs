@@ -232,7 +232,8 @@ impl gpui::Render for Settings {
             sidebar.view()
         });
         let layout = settings_feature_ui::layout(pane, details, p, sidebar);
-        root(layout, &self.focus, cx)
+        let page = root(layout, &self.focus, cx).into_any_element();
+        platform::frame(page, "GHOrchestrator Settings", false, window)
     }
 }
 

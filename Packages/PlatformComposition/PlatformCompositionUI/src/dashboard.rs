@@ -105,6 +105,10 @@ impl Host for DashboardHost {
         platform::shell().fills_window()
     }
 
+    fn frame(content: gpui::AnyElement, window: &mut Window) -> gpui::AnyElement {
+        platform::frame(content, "GHOrchestrator", true, window)
+    }
+
     fn resize(&self, height: f32, window: &mut Window, cx: &mut App) {
         crate::resize_dashboard(&self.0, height, window, cx);
     }

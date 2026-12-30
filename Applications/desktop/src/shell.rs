@@ -1,16 +1,25 @@
 //! The shell of a system without a tray so far: the dashboard is a normal
 //! window, and closing it ends the app.
 
+use crate::title_bar;
 use gh_design_system::{GpuiMenus, IconSource, MenuPort, octicons::Octicons};
 use gpui::{
-    App, TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds, WindowKind,
-    WindowOptions, px,
+    AnyElement, App, SharedString, TitlebarOptions, Window, WindowBackgroundAppearance,
+    WindowBounds, WindowKind, WindowOptions, px,
 };
 use platform_composition_ui::{ShellHost, WindowEvent};
 
 /// The first height of the dashboard window.
 const HEIGHT: f32 = 620.;
 const APP_ID: &str = "com.ipavlidakis.GHOrchestrator";
+
+fn title(dashboard: bool) -> &'static str {
+    if dashboard {
+        "GHOrchestrator"
+    } else {
+        "GHOrchestrator Settings"
+    }
+}
 
 pub struct NormalWindowShell;
 
@@ -42,16 +51,9 @@ impl ShellHost for NormalWindowShell {
         options.app_id = Some(APP_ID.into());
         options.show = true;
         options.focus = true;
-        // The system draws the title bar and its buttons.
+        // The system draws the title bar and its buttons where it can.
         options.titlebar = Some(TitlebarOptions {
-            title: Some(
-                if dashboard {
-                    "GHOrchestrator"
-                } else {
-                    "GHOrchestrator Settings"
-                }
-                .into(),
-            ),
+            title: Some(title(dashboard).into()),
             ..Default::default()
         });
         options.app_owns_titlebar_drag = false;
@@ -84,6 +86,16 @@ impl ShellHost for NormalWindowShell {
 
     fn fills_window(&self) -> bool {
         true
+    }
+
+    fn frame(
+        &self,
+        content: AnyElement,
+        title: SharedString,
+        quits: bool,
+        window: &mut Window,
+    ) -> AnyElement {
+        title_bar::frame(content, title, quits, window)
     }
 
     fn show_settings(&self, window: &Window) {
