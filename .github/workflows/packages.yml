@@ -10,6 +10,7 @@ on:
       - script/package_manifests.py
       - script/test_packages_linux.sh
       - script/test_packages_windows.ps1
+      - script/start_check_windows.ps1
   workflow_dispatch:
 
 permissions:

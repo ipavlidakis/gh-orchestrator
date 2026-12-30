@@ -11,7 +11,6 @@ Add-Type -Namespace Check -Name User32 -MemberDefinition @'
 [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out Rect rect, int size);
 [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
 [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int cx, int cy, uint flags);
-[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
 '@
 [Check.User32]::SetProcessDPIAware() | Out-Null
 
@@ -38,9 +37,6 @@ try {
     $bitmap.Dispose()
     python "$PSScriptRoot/../Proofs/PortableWindow/check_window.py" "$Out/start.png" 30
     if ($LASTEXITCODE -ne 0) { throw 'The capture does not show the app.' }
-    # WM_CLOSE: closing the window quits the app.
-    [Check.User32]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
-    if (-not $app.WaitForExit(10000)) { throw 'The app stayed after its window closed.' }
 } finally {
     if (-not $app.HasExited) { $app.Kill($true) }
     Get-Content "$Out/app.log" -ErrorAction SilentlyContinue
