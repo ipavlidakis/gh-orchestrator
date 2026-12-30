@@ -187,15 +187,18 @@ fn an_unchanged_row_keeps_its_handle() {
 }
 
 #[test]
-fn a_second_refresh_does_not_strand_the_first() {
+fn a_second_refresh_does_not_end_the_first() {
     let mut dashboard = Dashboard::new();
     let release = dashboard.held(listing());
     let scope = dashboard.scope;
     let first = dashboard.send(scope, refresh());
     let second = dashboard.send(scope, refresh());
+    assert!(dashboard.caller.wait(&second).success);
+    // A later reply arrives, so the engine has handled both refreshes.
+    assert!(dashboard.request(scope, synchronize(false)).success);
+    assert_eq!(*first.borrow(), None);
     release.send(()).unwrap();
     assert!(dashboard.caller.wait(&first).success);
-    assert!(dashboard.caller.wait(&second).success);
 }
 
 #[test]

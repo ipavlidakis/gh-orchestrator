@@ -32,6 +32,8 @@ pub(super) struct Dashboard {
     refreshing: BTreeMap<u64, u64>,
     /// Token and ticket of the check details that the bridge is loading.
     checking: Option<(u64, u64)>,
+    /// The token of the refresh that the bridge is being given.
+    joining: Option<u64>,
 }
 
 impl Dashboard {
@@ -44,6 +46,7 @@ impl Dashboard {
             waiting: BTreeMap::new(),
             refreshing: BTreeMap::new(),
             checking: None,
+            joining: None,
         }
     }
 
@@ -221,7 +224,11 @@ impl Engine {
         self.next_request += 1;
         let token = self.next_request;
         session.dashboard.refreshing.insert(token, ticket);
+        session.dashboard.joining = Some(token);
         let status = self.apply(physical, SCHEDULER, REFRESH, token, &[], &body);
+        if let Some(session) = &mut self.session {
+            session.dashboard.joining = None;
+        }
         if status != 0
             && let Some(session) = &mut self.session
             && session.dashboard.refreshing.remove(&token).is_some()
@@ -236,19 +243,25 @@ impl Engine {
         self.checked(event);
     }
 
-    /// The bridge finished a refresh. It reports only its latest one, so that one ends the earlier
-    /// ones too.
+    /// The bridge tracks one refresh at a time. It answers at once, during `apply`, a refresh that
+    /// joins the one in progress. Every other terminal also ends the earlier refreshes, which the
+    /// bridge no longer tracks.
     fn refreshed(&mut self, token: u64, code: u32) {
         let Some(session) = &mut self.session else {
             return;
         };
-        if !session.dashboard.refreshing.contains_key(&token) {
+        let refreshing = &mut session.dashboard.refreshing;
+        if !refreshing.contains_key(&token) {
             return;
         }
-        let later = session.dashboard.refreshing.split_off(&(token + 1));
-        let finished = std::mem::replace(&mut session.dashboard.refreshing, later);
+        let finished: Vec<u64> = if session.dashboard.joining == Some(token) {
+            refreshing.remove(&token).into_iter().collect()
+        } else {
+            let later = refreshing.split_off(&(token + 1));
+            std::mem::replace(refreshing, later).into_values().collect()
+        };
         let authority = session.authority;
-        for ticket in finished.into_values() {
+        for ticket in finished {
             match code {
                 0 => self.reply(ticket, Ok((Some(authority), acknowledged()))),
                 _ => self.fail(ticket, "cancelled"),
@@ -405,7 +418,16 @@ impl Engine {
         };
         session.dashboard.refreshing.remove(&token);
         let physical = session.scope;
-        self.apply(physical, CANCEL, 0, token, &[], &[]);
+        // The bridge cancels only the refresh that it tracks, and that ends the earlier ones too.
+        if self.apply(physical, CANCEL, 0, token, &[], &[]) == 0
+            && let Some(session) = &mut self.session
+        {
+            let later = session.dashboard.refreshing.split_off(&token);
+            let earlier = std::mem::replace(&mut session.dashboard.refreshing, later);
+            for other in earlier.into_values() {
+                self.fail(other, "cancelled");
+            }
+        }
         self.fail(ticket, "cancelled");
     }
 
