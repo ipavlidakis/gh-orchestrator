@@ -511,7 +511,7 @@ try {
             } elseif ($failure -eq 'threads') {
                 # The wheel scrolls what is under the pointer, so click a blank part first.
                 Invoke-Click $viewer 8 500
-                foreach ($notch in 1..3) {
+                foreach ($notch in 1..10) {
                     # MOUSEEVENTF_WHEEL, one notch down.
                     [Check.User32]::mouse_event(0x800, 0, 0, 4294967176, [UIntPtr]::Zero)
                     Start-Sleep -Milliseconds 200
