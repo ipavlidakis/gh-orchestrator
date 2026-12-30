@@ -124,6 +124,8 @@
   - On macOS arm64: the workspace tests and Clippy on 1.100.0, formatting and the architecture check passed. No runner has built it.
 - slice 3 gaps:
   - Without NFC, composed and decomposed names stay apart: the host lists both workflows where Swift lists one.
+  - The missing NFC also affects job-name equality, not only workflow names.
+  - A number of 20 or more digits in a repository name sorts by value here, but not in Foundation.
   - Display names sort by lowercase and code point, so an accented letter sorts after `z`, unlike Foundation.
   - Insights are not ported, because the Rust UI does not ask for them. So there is no day start or time zone, and no new dependency.
   - `synchronize` on a repositories scope returns `unavailable`. Swift returns an invalidation feed. The Rust UI does not send it.
