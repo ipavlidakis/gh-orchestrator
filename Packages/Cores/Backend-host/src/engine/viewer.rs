@@ -38,9 +38,16 @@ impl Dashboard {
 }
 
 impl Engine {
+    /// The pull request of a viewer scope.
+    fn viewer_address(&self, scope: u64) -> Result<Address, &'static str> {
+        let feed = self.feeds.get(&scope).ok_or("expiredReference")?;
+        feed.viewer.clone().ok_or("invalidMessage")
+    }
+
     pub(super) fn read_viewer(&mut self, ticket: u64, scope: u64, read: &Value) {
-        let Some(address) = self.feeds.get(&scope).and_then(|feed| feed.viewer.clone()) else {
-            return self.fail(ticket, "invalidMessage");
+        let address = match self.viewer_address(scope) {
+            Ok(address) => address,
+            Err(reason) => return self.fail(ticket, reason),
         };
         let (code, rest, expected) = match viewer::request(&address, read) {
             Ok(Request::Read(code, rest, expected)) => (code, rest, expected),
@@ -62,8 +69,9 @@ impl Engine {
 
     /// The details of a check. Its reference came from a checks read of this scope.
     pub(super) fn read_actions(&mut self, ticket: u64, scope: u64, read: &Value) {
-        let Some(address) = self.feeds.get(&scope).and_then(|feed| feed.viewer.clone()) else {
-            return self.fail(ticket, "unavailable");
+        let address = match self.viewer_address(scope) {
+            Ok(address) => address,
+            Err(reason) => return self.fail(ticket, reason),
         };
         let (code, rest) = match viewer::actions::request(&address, read) {
             Ok(request) => request,
@@ -118,7 +126,7 @@ impl Engine {
             return Err(backend_failure("signedOut"));
         };
         let (physical, mut body) = (session.scope, session.dashboard.viewer_generation());
-        body.extend(address.bytes());
+        body.extend(address.bytes().map_err(backend_failure)?);
         self.next_request += 1;
         let binding = self.next_request;
         self.binding = Some((binding, None));
@@ -141,6 +149,22 @@ impl Engine {
         if let Some(session) = &self.session {
             let physical = session.scope;
             self.apply(physical, VIEWER, CLEAR, 0, &[], &binding.to_be_bytes());
+        }
+    }
+
+    /// The bridge retires a viewer of an earlier generation, so each scope binds again on its
+    /// next read. The Swift host clears its bindings the same way.
+    pub(super) fn unbind_viewers(&mut self) {
+        let bound: Vec<_> = self
+            .feeds
+            .iter_mut()
+            .filter_map(|(scope, feed)| Some((*scope, feed.binding.take()?)))
+            .collect();
+        for (scope, binding) in bound {
+            if let Some(session) = &mut self.session {
+                session.dashboard.patches.close(scope);
+            }
+            self.unbind(binding);
         }
     }
 
@@ -187,6 +211,9 @@ impl Engine {
         let actions = matches!(read.reply, Expected::Actions);
         let reply = match event.code {
             0 => match read.reply {
+                Expected::Patch(_) if !self.feeds.contains_key(&read.scope) => {
+                    Err("expiredReference")
+                }
                 Expected::Patch(key) => viewer::patches(&event.bytes)
                     .map(|bytes| session.dashboard.patches.start((read.scope, key), bytes)),
                 expected => match self

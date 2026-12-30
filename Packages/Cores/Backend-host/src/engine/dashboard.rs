@@ -212,7 +212,8 @@ impl Engine {
         let session = self.session.as_ref().ok_or("signedOut")?;
         let dashboard = &session.dashboard;
         let previous = dashboard.configured.as_ref();
-        let (mut generation, mut notifications) = (dashboard.generation, dashboard.notifications);
+        let previous_generation = dashboard.generation;
+        let (mut generation, mut notifications) = (previous_generation, dashboard.notifications);
         // A retry of the same change keeps what was configured first.
         let change = match previous {
             Some(previous) if previous.id == requested.id => previous.clone(),
@@ -234,6 +235,9 @@ impl Engine {
         };
         let body = configure(&change, generation, notifications)?;
         self.query(CONFIGURE, &body)?;
+        if generation != previous_generation {
+            self.unbind_viewers();
+        }
         if let Some(session) = &mut self.session {
             session.dashboard.configured = Some(change);
             session.dashboard.generation = generation;

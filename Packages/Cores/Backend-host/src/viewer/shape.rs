@@ -153,7 +153,8 @@ pub(crate) fn checks(pull_request: &mut Value) -> Result<Map<String, Value>, &'s
         keep(&mut page, "rollupState", Some(&rollup["state"]));
         rows = rollup["contexts"].clone();
         normalize(&mut rows)?;
-        for row in rows["nodes"].as_array_mut().ok_or(INVALID)? {
+        let nodes = rows.get_mut("nodes").and_then(Value::as_array_mut);
+        for row in nodes.ok_or(INVALID)? {
             *row = check(row)?;
         }
     }

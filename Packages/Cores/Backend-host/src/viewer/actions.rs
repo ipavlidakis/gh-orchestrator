@@ -38,7 +38,7 @@ pub(crate) fn request(address: &Address, read: &Value) -> Result<(u32, Vec<u8>),
     }
     bytes.extend(generation["epoch"].as_u64().ok_or(INVALID)?.to_be_bytes());
     bytes.extend(uuid(&reference["id"])?.as_bytes());
-    bytes.extend(address.bytes());
+    bytes.extend(address.bytes()?);
     append(&mut bytes, &reference["head"])?;
     match &reference["base"] {
         Value::Null => bytes.push(0),

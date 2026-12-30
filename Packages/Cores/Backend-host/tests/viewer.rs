@@ -3,89 +3,12 @@
 
 mod support;
 
-use gh_backend::{Backend, Scope, ScopeId, viewer as wire};
-use gh_backend_host::{
-    Config, Endpoint, GitHubCli, Request, Response, SystemClock, Transport, TransportError,
-};
-use gh_models::dashboard::PullRequestAddress;
-use gh_settings::Repository;
+use gh_backend::{Backend, viewer as wire};
+use gh_models::dashboard::Authority;
 use serde_json::{Value, json};
-use std::collections::VecDeque;
-use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex};
+use support::scripted::*;
 use support::*;
 use uuid::Uuid;
-
-#[derive(Default)]
-struct Scripted {
-    /// Status, header lines and body. No answer is a network that is down.
-    answers: Mutex<VecDeque<(u16, String, Vec<u8>)>>,
-    urls: Mutex<Vec<String>>,
-}
-
-impl Scripted {
-    fn answer(&self, body: Value) {
-        self.respond(200, "", body);
-    }
-
-    fn respond(&self, status: u16, headers: &str, body: Value) {
-        let body = serde_json::to_vec(&body).unwrap();
-        let headers = format!("content-type:application/json\n{headers}");
-        self.answers
-            .lock()
-            .unwrap()
-            .push_back((status, headers, body));
-    }
-}
-
-impl Transport for Scripted {
-    fn send(&self, request: &Request, _: &AtomicBool) -> Result<Response, TransportError> {
-        self.urls.lock().unwrap().push(request.url.clone());
-        let answer = self.answers.lock().unwrap().pop_front();
-        let (status, headers, body) = answer.ok_or(TransportError::Failed)?;
-        Ok(Response {
-            status,
-            headers,
-            body,
-        })
-    }
-}
-
-fn pull(number: u64) -> PullRequestAddress {
-    PullRequestAddress {
-        repository: Repository::parse("fixture/project").unwrap(),
-        number,
-    }
-}
-
-fn address() -> PullRequestAddress {
-    pull(1)
-}
-
-fn signed_in(gh: &FakeGh) -> (Caller, Arc<Scripted>, ScopeId, Uuid) {
-    let github = Arc::new(Scripted::default());
-    github.answer(json!({"login": "signed-rust-fixture"}));
-    let mut caller = Caller::from_config(Config {
-        endpoint: Endpoint::GitHub,
-        clock: Arc::new(SystemClock::default()),
-        credentials: Arc::new(GitHubCli {
-            executables: vec![gh.path()],
-            timeout: WAIT,
-        }),
-        transport: github.clone(),
-    });
-    let authority = caller.request("status").authority.unwrap();
-    let scope = caller.host.open(Scope::PullRequest(address())).unwrap();
-    (caller, github, scope, authority)
-}
-
-fn pull_request(fields: Value) -> Value {
-    let mut revision = json!({"id": "pr", "baseRefOid": "base", "headRefOid": "head"});
-    for (name, value) in fields.as_object().unwrap() {
-        revision[name] = value.clone();
-    }
-    json!({"data": {"repository": {"pullRequest": revision}}})
-}
 
 #[test]
 fn a_file_page_and_its_patches_arrive_in_chunks() {
@@ -163,6 +86,15 @@ fn another_address_and_a_closed_scope_are_refused() {
         1,
         "no read for another address"
     );
+    caller.host.close(scope);
+    let command = wire::request(&address(), "files", json!({}));
+    let refused = caller.host.submit(
+        scope,
+        Some(Authority(authority.into_bytes())),
+        command,
+        Box::new(|_, _, _| {}),
+    );
+    assert!(refused.is_none(), "a closed scope");
 }
 
 fn viewer_failure(reason: Value) -> Value {

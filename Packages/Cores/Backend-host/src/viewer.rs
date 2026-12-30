@@ -38,14 +38,15 @@ impl Address {
     }
 
     /// The end of the `BIND_ADDRESS` input.
-    pub(crate) fn bytes(&self) -> Vec<u8> {
+    pub(crate) fn bytes(&self) -> Result<Vec<u8>, &'static str> {
         let mut bytes = Vec::new();
         for text in [&self.owner, &self.repository] {
-            bytes.extend((text.len() as u16).to_be_bytes());
+            let length = u16::try_from(text.len()).map_err(|_| "capacityExceeded")?;
+            bytes.extend(length.to_be_bytes());
             bytes.extend(text.as_bytes());
         }
         bytes.extend(self.number.to_be_bytes());
-        bytes
+        Ok(bytes)
     }
 }
 
@@ -162,16 +163,26 @@ pub(crate) fn reply(
         _ => (None, bytes),
     };
     let mut envelope: Value = serde_json::from_slice(bytes).map_err(|_| "invalidMessage")?;
-    let data = &mut envelope["data"];
+    // Indexing an odd shape mutably panics, so take each part with a pointer.
+    let mut take = |path: &str| {
+        envelope
+            .pointer_mut(path)
+            .map(Value::take)
+            .unwrap_or_default()
+    };
     let (name, mut value) = match expected {
-        Expected::Replies => ("replies", data["node"]["comments"].take()),
+        Expected::Replies => ("replies", take("/data/node/comments")),
         expected => {
-            let mut pull_request = data["repository"]["pullRequest"].take();
+            let mut pull_request = take("/data/repository/pullRequest");
+            let mut part = |name: &str| {
+                let part = pull_request.get_mut(name).map(Value::take);
+                part.unwrap_or_default()
+            };
             match expected {
                 Expected::Files => ("files", pull_request),
                 Expected::Summary => ("summary", pull_request),
-                Expected::Activity => ("activity", pull_request["timelineItems"].take()),
-                Expected::Threads => ("threads", pull_request["reviewThreads"].take()),
+                Expected::Activity => ("activity", part("timelineItems")),
+                Expected::Threads => ("threads", part("reviewThreads")),
                 Expected::Checks => {
                     let mut page = shape::checks(&mut pull_request)?;
                     if let Some(id) = id {
