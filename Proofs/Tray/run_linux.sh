@@ -8,7 +8,7 @@ backend=${1:-}
 binary=${2:?proof binary}
 out=${3:?output directory}
 mkdir -p "$out"
-name=$backend
+variant=$backend
 case $backend in
     x11) form=Placed ;;
     sway) form=Layer ;;
@@ -59,7 +59,7 @@ seen() {
     done
 }
 expect() { seen "$@" || { echo "FAIL $backend: '$2' x${3:-1} not in $1" >&2; exit 1; }; }
-result() { echo "RESULT $name $1=$2" | tee -a "$out/results.txt"; }
+result() { echo "RESULT $variant $1=$2" | tee -a "$out/results.txt"; }
 observe() {
     local name=$1
     shift
