@@ -67,7 +67,7 @@ impl Writes {
 #[derive(Clone, Copy)]
 pub struct NativeHost {
     /// The system has no document renderer. The viewer draws the Conversation and the
-    /// thread comments itself, and shows no inline cards and no file footer.
+    /// thread comments and the footer of the file tree itself, and shows no inline cards.
     pub drawn: bool,
     /// The changes that the viewer offers.
     pub writes: Writes,

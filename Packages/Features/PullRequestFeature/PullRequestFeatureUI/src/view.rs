@@ -63,6 +63,7 @@ pub struct Viewer {
     conversation_view: Option<ShownConversation>,
     pub sidebar: Sidebar,
     sidebar_scroll: ScrollHandle,
+    file_filter: Option<files::FileFilter>,
     file_sidebar_width: f32,
     file_sidebar_drag_offset: Option<f32>,
     inspector_scroll: ScrollHandle,
@@ -106,6 +107,7 @@ impl Viewer {
             conversation_view: None,
             sidebar: Sidebar::default(),
             sidebar_scroll: ScrollHandle::new(),
+            file_filter: None,
             file_sidebar_width: files::DEFAULT_SIDEBAR_WIDTH,
             file_sidebar_drag_offset: None,
             inspector_scroll: ScrollHandle::new(),
@@ -311,6 +313,7 @@ impl gpui::Render for Viewer {
             Section::Files => {
                 let mut split = div().flex().flex_1().min_h_0();
                 if self.show_sidebar {
+                    self.mount_file_filter(window, cx);
                     let width = files::sidebar_width(window, self.file_sidebar_width);
                     split = split
                         .child(self.file_tree(p, width))
