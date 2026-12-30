@@ -172,3 +172,31 @@
   - An off-screen render on macOS showed the field, its focus ring, caret and selection, and equal widths for `i` and `W`.
   - [Runner results at `3ec4a94`](https://github.com/ipavlidakis/gh-orchestrator/actions/runs/52656119559): the window proof passed on X11, Wayland and Windows. X11 and Windows took the injected input and reported `1 threeone three`. The monospace faces were DejaVu Sans Mono and Consolas.
   - Not run: a real input method, a screen reader, injected input on Wayland.
+
+### P3a: GPUI Menu
+- status: `in_progress` (second part of P3a; local branch on top of the text field)
+- owner: `ipavlidakis`
+- depends_on: `P3a: Monospace Family and GPUI Text Field`
+- goal: a menu that GPUI draws implements `MenuPort` for Linux and Windows. macOS keeps its AppKit menu.
+- decisions:
+  - `MenuPort::show_menu` and the viewer's `ShowMenu` take `&mut Window` and `&mut App`, because a drawn menu changes both.
+  - A window draws its menu with `menu_layer`. `focus::root` and the viewer window include it.
+  - `gh_presentation::menu::Menu` has no submenus and no icons, and no current caller sets a shortcut. The menu shows shortcut hints with Ctrl for the Command key.
+  - A menu cannot extend past its window. It moves inside and scrolls. In the small tray window a long menu (repository filter, Sort) covers much of the popover and scrolls, where the macOS menu extends past it.
+- scope:
+  - `GpuiMenus`, `bind_menu_keys` and `menu_layer` in the design system.
+  - The window proof opens a context menu and a control menu, and X11 and Windows drive both with real input.
+- gaps:
+  - GPUI has no disabled state for accessibility. A disabled item adds "unavailable" to its label.
+  - A checked item is a checked menu item. The model cannot tell that an unchecked item can be checked.
+  - While a menu is open, keys with Ctrl, Alt or the platform key do nothing, except Alt-F4.
+- gate (P3c): a Linux or Windows composition must bind the menu keys last and test the menu with the production bindings. A binding for the whole window that comes later takes the key: Escape then goes to the app and the menu stays open.
+- verification:
+  - On macOS: formatting, Clippy with all features, the architecture check and the workspace tests (255 passed, 1 ignored) pass.
+  - `cargo check --all-targets` from macOS passes for the design system and the feature UI crates on Linux and Windows.
+  - Tests cover the keyboard, type-ahead, focus return, one completion for each dismissal, and a long menu at a corner.
+  - An off-screen render on macOS showed both menus inside the window.
+  - macOS render fixture, with the menu replaced by a 3 s event-tracking loop that redraws GPUI: six choose and dismiss rounds through `ShowMenu` and `MenuPort` without a borrow panic.
+  - Not run: the window proof and its injected input on Linux and Windows, a screen reader.
+- before the next macOS release:
+  - A person opens one real macOS menu, chooses an item and dismisses it once. The check above did not use real mouse or keyboard tracking.

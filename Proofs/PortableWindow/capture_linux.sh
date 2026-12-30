@@ -84,6 +84,34 @@ if [[ $backend == x11 ]]; then
     last=$(grep '^field: ' "$log" | tail -n 1)
     [[ $last == 'field: 1 threeone three' ]] || { echo "The field holds: $last" >&2; exit 1; }
     import -window "$window" "png24:$capture"
+
+    # A context menu at the pointer: the keyboard passes the disabled entry and
+    # chooses, then Escape dismisses, and the field has the focus again.
+    xdotool mousemove --window "$window" 400 200 click 3
+    sleep 1
+    xdotool key --delay 80 Down Down Return
+    sleep 1
+    xdotool mousemove --window "$window" 400 200 click 3
+    sleep 1
+    xdotool key Escape
+    sleep 1
+    xdotool type --delay 40 '2'
+    sleep 1
+    # A control menu below its button, which scrolls to its last row.
+    xdotool mousemove --window "$window" 36 133 click 1
+    sleep 1
+    xdotool key --delay 80 Down
+    sleep 1
+    import -window "$window" "png24:$out/window-$backend-menu.png"
+    xdotool key --delay 80 End
+    sleep 1
+    import -window "$window" "png24:$out/window-$backend-menu-end.png"
+    xdotool key Return
+    sleep 1
+    chosen=$(grep '^menu: ' "$log" | tr '\n' ' ')
+    [[ $chosen == 'menu: checked menu: none menu: row-30 ' ]] || { echo "The menus chose: $chosen" >&2; exit 1; }
+    last=$(grep '^field: ' "$log" | tail -n 1)
+    [[ $last == 'field: 12 threeone three' ]] || { echo "The field holds: $last" >&2; exit 1; }
 else
     grim "$capture"
 fi

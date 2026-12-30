@@ -6,6 +6,7 @@ gpui::actions!(gh_native_edit, [Cut, Copy, Paste, SelectAll]);
 pub fn root<T: 'static>(body: Div, focus: &FocusHandle, cx: &Context<T>) -> Stateful<Div> {
     body.id("root")
         .track_focus(focus)
+        .child(crate::menu_layer())
         .on_action(cx.listener(|_, _: &Tab, window, cx| window.focus_next(cx)))
         .on_action(cx.listener(|_, _: &BackTab, window, cx| window.focus_prev(cx)))
 }

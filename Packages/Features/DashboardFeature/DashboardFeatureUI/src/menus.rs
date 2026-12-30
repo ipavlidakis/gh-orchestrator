@@ -60,6 +60,7 @@ impl<H: Host> Dashboard<H> {
                     &model,
                     anchor,
                     window,
+                    cx,
                     Box::new(move |selected| {
                         app.spawn(async move |app| {
                             app.update(move |cx| {
