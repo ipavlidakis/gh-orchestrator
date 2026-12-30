@@ -49,9 +49,11 @@ pub(super) fn answers(state: &State, writes: Writes, viewer: u64) -> Answers {
     let nested = nested
         .chain(replies)
         .map(|row| (&row.id, Some(row.url.clone())));
+    // One pass: `can_delete` for each comment would make each frame quadratic.
+    let deletable = state.deletable_ids();
     let menus = urls
         .chain(nested)
-        .filter(|(id, _)| writes.delete && state.can_delete(id))
+        .filter(|(id, _)| writes.delete && deletable.contains(id.as_str()))
         .map(|(id, url)| {
             let menu = CommentMenu {
                 url,

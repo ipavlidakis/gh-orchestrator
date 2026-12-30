@@ -35,6 +35,29 @@ impl State {
         self.deletable_comment(id).is_some()
     }
 
+    /// Every comment that `can_delete` accepts. A caller that asks about all
+    /// comments uses this, so that it does not scan all of them for each one.
+    pub fn deletable_ids(&self) -> std::collections::HashSet<&str> {
+        let replies = match self.section {
+            Section::Files => &self.file_replies,
+            Section::Conversation | Section::Comments => &self.replies,
+            Section::Checks | Section::Merge => return Default::default(),
+        };
+        let replies = replies.values().flat_map(|list| &list.rows);
+        let activity = (self.section == Section::Conversation).then_some(&self.activity.rows);
+        let replies = replies
+            .filter(|comment| comment.can_delete())
+            .map(|c| &c.id);
+        let activity = activity
+            .into_iter()
+            .flatten()
+            .filter(|row| row.can_delete());
+        replies
+            .chain(activity.map(|row| &row.id))
+            .map(String::as_str)
+            .collect()
+    }
+
     pub fn delete_comment(&mut self, id: &str) -> Option<Attempt> {
         let deletion = self.deletable_comment(id)?;
         let attempt = self.begin_action(Action::Delete(deletion))?;
