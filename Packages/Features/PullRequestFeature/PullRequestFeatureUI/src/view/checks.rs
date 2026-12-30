@@ -18,7 +18,7 @@ impl Viewer {
                 "Loading checks…"
             };
             statuses.push(gh_design_system::status_line(
-                ("viewer-checks-status", statuses.len()),
+                "viewer-checks-loading",
                 text,
                 typography::BODY,
                 p.secondary,
@@ -28,8 +28,8 @@ impl Viewer {
             if checks.paging.loaded {
                 statuses.push(checks_feature_ui::stale(p));
             }
-            statuses.push(gh_design_system::status_line(
-                ("viewer-checks-status", statuses.len()),
+            statuses.push(gh_design_system::alert_line(
+                "viewer-checks-failure",
                 error.clone(),
                 typography::BODY,
                 p.warning,

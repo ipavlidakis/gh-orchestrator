@@ -132,18 +132,24 @@ impl NotificationPane<'_> {
             _ => ("Add this repository by name.", Some("Configure")),
         };
         let name = repo.full_name();
-        setting_row(&name, subtitle, p).when_some(button, |row, title| {
+        let row = setting_row(&name, subtitle, p).when_some(button, |row, title| {
             row.child(
                 controls
                     .button(
                         format!("add-{}", repo.id()),
                         title,
                         p,
-                        bind(action, Action::Load(query)),
+                        bind(action, Action::Load(query.clone())),
                     )
                     .aria_label(format!("{title} {name}"))
                     .flex_none(),
             )
-        })
+        });
+        let id = SharedString::from(format!("status-{}", query.key()));
+        match self.0.catalog(&query.key()) {
+            Some(Load::Failed(_)) => live_alert(id, subtitle.to_owned(), row),
+            Some(_) => live_status(id, subtitle.to_owned(), row),
+            None => row,
+        }
     }
 }

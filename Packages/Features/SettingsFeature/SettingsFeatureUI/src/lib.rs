@@ -32,14 +32,24 @@ pub fn page(
         .pb(px(24.))
         .gap(px(spacing::CONTENT_GAP))
         .when_some(read_error, |page, error| {
-            page.child(label(error.to_owned(), typography::BODY, p.warning))
+            page.child(alert_line(
+                "settings-read-failure",
+                error.to_owned(),
+                typography::BODY,
+                p.warning,
+            ))
         })
         .when_some(
             save_error.filter(|_| read_error.is_none()),
             |page, error| {
                 page.child(
                     row()
-                        .child(label(error.to_owned(), typography::BODY, p.warning))
+                        .child(alert_line(
+                            "settings-save-failure",
+                            error.to_owned(),
+                            typography::BODY,
+                            p.warning,
+                        ))
                         .child(control("retry-save", "Retry save", p, retry_save)),
                 )
             },

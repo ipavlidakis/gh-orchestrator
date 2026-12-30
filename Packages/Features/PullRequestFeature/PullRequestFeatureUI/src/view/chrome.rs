@@ -356,8 +356,8 @@ impl Viewer {
         if self.state.section == Section::Files
             && let Some(error) = self.state.file_viewed_error()
         {
-            let message = gh_design_system::status_line(
-                ("viewer-status", statuses.len()),
+            let message = gh_design_system::alert_line(
+                "viewer-status-viewed",
                 format!(
                     "Couldn’t update Viewed for {}. {}",
                     error.file, error.message
@@ -376,8 +376,9 @@ impl Viewer {
                     continue;
                 }
                 shown.push(error);
-                let message = gh_design_system::status_line(
-                    ("viewer-status", statuses.len()),
+                // Named for the read, so a line keeps its node when another one goes.
+                let message = gh_design_system::alert_line(
+                    gpui::SharedString::from(format!("viewer-status-{resource:?}")),
                     error.clone(),
                     typography::METADATA,
                     p.danger,
@@ -399,7 +400,7 @@ impl Viewer {
             } else if self.state.loading(resource) && !self.state.refreshing() {
                 let text = super::status_header::loading_text(resource);
                 statuses.push(gh_design_system::status_line(
-                    ("viewer-status", statuses.len()),
+                    gpui::SharedString::from(format!("viewer-status-{resource:?}")),
                     text,
                     typography::METADATA,
                     p.secondary,
@@ -408,8 +409,8 @@ impl Viewer {
         }
         statuses.extend(self.try_again(resources, p));
         if let Some(error) = &self.state.renderer_error {
-            statuses.push(gh_design_system::status_line(
-                ("viewer-status", statuses.len()),
+            statuses.push(gh_design_system::alert_line(
+                "viewer-status-renderer",
                 error.clone(),
                 typography::METADATA,
                 p.danger,
@@ -417,19 +418,22 @@ impl Viewer {
         }
         if self.state.writes.composer.is_none() {
             if let Some(message) = &self.state.writes.message {
-                let mut status =
-                    gh_design_system::row()
-                        .gap_2()
-                        .child(gh_design_system::status_line(
-                            ("viewer-status", statuses.len()),
-                            message.clone(),
-                            typography::METADATA,
-                            if self.state.writes.failed {
-                                p.danger
-                            } else {
-                                p.secondary
-                            },
-                        ));
+                let line = if self.state.writes.failed {
+                    gh_design_system::alert_line(
+                        "viewer-status-write",
+                        message.clone(),
+                        typography::METADATA,
+                        p.danger,
+                    )
+                } else {
+                    gh_design_system::status_line(
+                        "viewer-status-write",
+                        message.clone(),
+                        typography::METADATA,
+                        p.secondary,
+                    )
+                };
+                let mut status = gh_design_system::row().gap_2().child(line);
                 if self.state.writes.phase() == Some(crate::review::Phase::Uncertain) {
                     let id = self.id;
                     status = status.child(gh_design_system::control(
@@ -454,7 +458,7 @@ impl Viewer {
                 statuses.push(status);
             } else if self.state.writes.phase() == Some(crate::review::Phase::Sending) {
                 statuses.push(gh_design_system::status_line(
-                    ("viewer-status", statuses.len()),
+                    "viewer-status-write",
                     "Sending to GitHub…",
                     typography::METADATA,
                     p.secondary,
