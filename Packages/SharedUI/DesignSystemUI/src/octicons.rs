@@ -87,15 +87,6 @@ octicons! {
 pub struct Octicons;
 
 impl IconSource for Octicons {
-    /// Octicons are drawn for a grid of 16, so they are sharp and large enough to read at that
-    /// size. A request of 10 is a mark inside a badge or a checkbox, which has less room.
-    fn square(&self, points: u16) -> u16 {
-        match points {
-            10 => 12,
-            _ => points.max(16),
-        }
-    }
-
     fn symbol(&self, name: &str, tint: u32, points: u16, pixels: u16) -> Option<RenderImage> {
         if points == 0 || !(1..=256).contains(&pixels) {
             return None;

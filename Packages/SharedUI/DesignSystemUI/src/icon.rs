@@ -11,12 +11,6 @@ pub trait IconSource: Sync {
     /// Draw on the UI thread, at the logical point size and backing pixel size.
     /// Return `None` if the platform cannot draw the symbol.
     fn symbol(&self, name: &str, tint: u32, points: u16, pixels: u16) -> Option<RenderImage>;
-
-    /// The size of the square that a source draws in, for a symbol that a view asks for at
-    /// `points`.
-    fn square(&self, points: u16) -> u16 {
-        points
-    }
 }
 
 static SOURCE: OnceLock<&'static dyn IconSource> = OnceLock::new();
@@ -37,9 +31,14 @@ pub(crate) fn icon_image(symbol: &'static str, tint: Rgba, scale: f32) -> Option
     sized_icon_image(symbol, tint, scale, ICON_POINTS)
 }
 
-/// The size that a symbol takes when a view asks for it at `points`.
+/// The square that a symbol takes when a view asks for it at `points`, on each system. A
+/// symbol must be as easy to see as the text beside it, so none takes less than 16. A request
+/// of 10 is a mark inside a badge or a checkbox, which has less room.
 pub(crate) fn icon_square(points: u16) -> u16 {
-    SOURCE.get().map_or(points, |source| source.square(points))
+    match points {
+        10 => 12,
+        _ => points.max(16),
+    }
 }
 
 pub(crate) fn sized_icon_image(
@@ -50,7 +49,7 @@ pub(crate) fn sized_icon_image(
 ) -> Option<gpui::Img> {
     let source = SOURCE.get()?;
     let color = u32::from(tint) >> 8;
-    let point_size = source.square(point_size);
+    let point_size = icon_square(point_size);
     let points = f32::from(point_size);
     let pixels = (points * scale).round() as u16;
     let key = (symbol, color, point_size, pixels);
@@ -143,10 +142,10 @@ mod tests {
         assert_eq!(
             *SOURCE.0.lock().unwrap(),
             [
-                (0x123456, 14, 14),
-                (0x123456, 14, 14),
-                (0x123456, 14, 28),
-                (0x654321, 14, 14),
+                (0x123456, 16, 16),
+                (0x123456, 16, 16),
+                (0x123456, 16, 32),
+                (0x654321, 16, 16),
                 (0x123456, 20, 28)
             ]
         );

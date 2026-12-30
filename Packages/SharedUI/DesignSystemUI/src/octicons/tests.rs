@@ -179,7 +179,7 @@ fn each_icon_draws_at_each_scale_in_its_tint() {
 #[test]
 fn an_octicon_fills_its_square_of_16() {
     assert_eq!(
-        [9, 10, 12, 14, 16, 28].map(|points| Octicons.square(points)),
+        [9, 10, 12, 14, 16, 28].map(crate::icon::icon_square),
         [16, 12, 16, 16, 16, 28]
     );
     let widest = |name| {

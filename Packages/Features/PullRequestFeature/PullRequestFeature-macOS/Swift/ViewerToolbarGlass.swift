@@ -84,7 +84,7 @@ private final class ViewerToolbarGlass: NSGlassEffectView {
         outlines = symbols.map { symbol in
             let icon = NSImageView(frame: NSRect(x: 0, y: 0, width: diameter, height: diameter))
             icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-                .withSymbolConfiguration(.init(pointSize: leading ? 14 : 12, weight: .medium))
+                .withSymbolConfiguration(.init(pointSize: leading ? 14 : 13, weight: .medium))
             // Variant 2 of the leading group: the section has no sidebar.
             icon.contentTintColor = leading && variant == 2 ? .disabledControlTextColor : .labelColor
             icon.imageScaling = .scaleNone

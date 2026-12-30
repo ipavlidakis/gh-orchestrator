@@ -38,7 +38,7 @@ Start with the shared tokens in logical points. Use an 8 pt control gap, 14 pt t
 
 ### Icons
 
-Use SF Symbol names through the [shared icon renderer](Packages/SharedUI/DesignSystemUI/src/icon.rs). macOS draws SF Symbols. Linux and Windows draw the [Octicons](Packages/SharedUI/DesignSystemUI/src/octicons.rs) that the same names map to, in a square of 16 so that each glyph is sharp and as easy to see as the text beside it; a mark inside a badge or a checkbox takes 12. Use a symbol for a familiar action and provide its accessible name. The branch mark remains the app identity.
+Use SF Symbol names through the [shared icon renderer](Packages/SharedUI/DesignSystemUI/src/icon.rs). macOS draws SF Symbols. Linux and Windows draw the [Octicons](Packages/SharedUI/DesignSystemUI/src/octicons.rs) that the same names map to. On all three systems a symbol takes a square of at least 16, so that it is as easy to see as the text beside it; a mark inside a badge or a checkbox takes 12. An Octicon fills its grid; an SF Symbol keeps its own shape at the size of the text and shrinks only when it is wider than the square. Use a symbol for a familiar action and provide its accessible name. The branch mark remains the app identity.
 
 ## Rust frontend cutover
 
