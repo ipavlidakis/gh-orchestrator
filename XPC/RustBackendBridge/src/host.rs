@@ -29,6 +29,8 @@ pub trait HostPlatform: Sync {
     /// The key that makes two names the same name.
     fn name_key(&self, value: &str) -> String;
     fn same_job_name(&self, left: &str, right: &str) -> bool;
+    /// `precomposedStringWithCanonicalMapping`, which is NFC.
+    fn canonical_name(&self, value: &str) -> String;
 }
 
 /// How many conversions the bridge asked for that no [`HostPlatform`] method covers. Each failed.
@@ -36,9 +38,8 @@ pub fn platform_calls() -> usize {
     PLATFORM_CALLS.load(Ordering::Relaxed)
 }
 
-/// ponytail: day starts have no conversion yet, and canonical names only for ASCII text, which is
-/// already canonical (GitHub node IDs are ASCII). Status 2 fails the operation, so no date or name
-/// is ever invented.
+/// ponytail: day starts have no conversion yet. Status 2 fails the operation, so no date is ever
+/// invented.
 extern "C" fn convert(
     context: *mut c_void,
     _: u64,
@@ -86,11 +87,7 @@ extern "C" fn convert(
             None => return 1,
         },
         NAME_KEY => Some(platform.name_key(text)),
-        CANONICAL_NAME if text.is_ascii() => Some(text.to_owned()),
-        CANONICAL_NAME => {
-            PLATFORM_CALLS.fetch_add(1, Ordering::Relaxed);
-            return 2;
-        }
+        CANONICAL_NAME => Some(platform.canonical_name(text)),
         order => {
             reply.value = match order {
                 REPOSITORY_ORDER => platform.repository_order(text, other) as i64,
