@@ -560,3 +560,16 @@
 - follow-on notes:
   - The key runs while its window updates, so that window could not be read and counted as one without a draft. The check now runs after the update, and an open window that cannot be read stops the quit.
   - macOS keeps comment drafts in its native sheet. This check does not read them. Its app menu has no Quit item.
+
+### Names of the Comments for a Screen Reader
+- status: `in_progress`
+- owner: `ipavlidakis` (worker)
+- goal: a screen reader on Linux or Windows hears where each comment begins, who wrote it and when.
+- scope:
+  - Each header of the drawn Conversation is an article with its kind, author and time. It stands before its body.
+  - A comment inside another view, as in Files changed, is one article that holds its body, reactions and buttons. The reactions are a group, "Comment reactions".
+- limit: in the Conversation list no node wraps a whole comment. GPUI takes the parent of a node from the nesting of elements, and the list has one row for each top-level block.
+- follow-up, only after a person has tried a real screen reader: option A draws one row for each comment while `window.is_a11y_active()`, so that one article holds it. It is a second layout path that no check covers, and a very long comment is then laid out whole.
+- verification:
+  - On macOS: tests of the accessibility tree for the names, their order and the article of a comment.
+  - Not run: VoiceOver, Orca and Narrator.

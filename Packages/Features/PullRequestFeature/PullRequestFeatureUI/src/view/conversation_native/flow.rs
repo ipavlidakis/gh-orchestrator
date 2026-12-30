@@ -1,9 +1,13 @@
 //! The two ways to lay out the rows: a list that scrolls and lays out only what
 //! is near, or all rows at their full height inside another view that scrolls.
 
-use super::{ConversationView, render::Painter, rows::draw};
+use super::{
+    ConversationView,
+    render::Painter,
+    rows::{controls::article, draw},
+};
 use gh_design_system::{Palette, column};
-use gpui::{AnyElement, Context, div, prelude::*, px, relative};
+use gpui::{AnyElement, Context, Role, div, prelude::*, px, relative};
 
 fn row(
     view: &ConversationView,
@@ -71,10 +75,21 @@ pub(super) fn rows(
     dark: bool,
     cx: &mut Context<ConversationView>,
 ) -> AnyElement {
-    let count = view.bodies.iter().map(super::rows::count).sum();
+    // One article holds a whole comment, with its reactions and buttons.
+    let comments = (0..view.bodies.len()).map(|card| {
+        let by = &view.authors[card];
+        let rows = view.rows(card).map(|index| row(view, index, p, dark, cx));
+        column()
+            .id(("conversation-comment", card))
+            .role(Role::Article)
+            .aria_label(article("Comment", &by.name, &by.note))
+            .w_full()
+            .gap_0()
+            .children(rows.collect::<Vec<_>>())
+    });
     column()
         .w_full()
         .gap_0()
-        .children((0..count).map(|index| row(view, index, p, dark, cx)))
+        .children(comments.collect::<Vec<_>>())
         .into_any_element()
 }

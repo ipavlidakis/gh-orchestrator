@@ -3,9 +3,9 @@
 //! first and last rows of a card draw its header and its edges. A line at the
 //! side joins the rows of the timeline.
 
-mod controls;
+pub(super) mod controls;
 
-use self::controls::{button, chevron, named};
+use self::controls::{article, button, chevron, named};
 use super::{
     super::pictures::face,
     ConversationView, menu,
@@ -14,7 +14,7 @@ use super::{
     slots,
 };
 use gh_design_system::{icon, radius, row, typography};
-use gpui::{AnyElement, Div, FontWeight, div, prelude::*, px, white};
+use gpui::{AnyElement, Div, FontWeight, Role, div, prelude::*, px, white};
 use std::ops::Range;
 
 /// The step of a row below another.
@@ -101,7 +101,17 @@ fn line(painter: &mut Painter<'_, '_>, parts: &Parts) -> AnyElement {
     let copy = parts
         .copy
         .map(|text| button(painter, text, "Copy commit SHA", "doc.on.doc"));
+    let author = &painter.view.authors[painter.card];
+    let kind = if parts.row.kind == RowKind::Commit {
+        "Commit"
+    } else {
+        "Event"
+    };
+    let name = article(kind, &author.name, &author.note);
     let content = row()
+        .id(("conversation-line", painter.card))
+        .role(Role::Article)
+        .aria_label(name)
         .w_full()
         .min_w_0()
         .gap_2()
@@ -244,7 +254,16 @@ fn card(painter: &mut Painter<'_, '_>, parts: &Parts, block: usize) -> AnyElemen
             .external
             .map(|text| button(painter, text, "Open on GitHub", "link.external"));
         let picture = marked(painter, 24., parts.row.verdict);
+        let by = &painter.view.authors[painter.card];
+        let kind = if kind == RowKind::Reply {
+            "Reply"
+        } else {
+            "Comment"
+        };
         row()
+            .id(("conversation-comment", painter.card))
+            .role(Role::Article)
+            .aria_label(article(kind, &by.name, &by.note))
             .w_full()
             .min_w_0()
             .gap_2()
@@ -345,10 +364,16 @@ fn plain(painter: &mut Painter<'_, '_>, block: usize) -> AnyElement {
     let (p, body) = (painter.p, painter.body);
     let (first, last) = (block == 0, block + 1 >= count(body));
     let round = px(radius::CONTROL);
+    // In the list only the description is drawn here. Inside another view a
+    // whole comment has its name already.
+    let listed = !painter.view.flow;
     let header = first.then(|| {
         let picture = picture(painter, 24.);
         let author = &painter.view.authors[painter.card];
+        let name = article("Description", &author.name, &author.note);
         bar(painter)
+            .id(("conversation-description", painter.card))
+            .when(listed, |view| view.role(Role::Article).aria_label(name))
             .py_2()
             .border_b_1()
             .border_color(p.border)
