@@ -37,7 +37,7 @@ pub struct LinuxPlatform {
 impl LinuxPlatform {
     pub fn new() -> Self {
         let autostart = config_home()
-            .zip(env::current_exe().ok())
+            .zip(env::current_exe().ok().map(autostart::launcher))
             .map(|(config, program)| autostart::Autostart::new(&config, program));
         Self {
             autostart,
