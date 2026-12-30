@@ -148,6 +148,7 @@ impl Viewer {
 
 impl NativeDiff {
     fn new(viewer: u64, cx: &mut Context<Self>) -> Self {
+        columns::measure(cx);
         Self {
             viewer,
             focus: cx.focus_handle().tab_stop(true),

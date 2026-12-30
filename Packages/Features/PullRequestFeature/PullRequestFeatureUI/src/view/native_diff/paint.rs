@@ -1,7 +1,7 @@
 //! Draws the visible lines.
 use super::{
     Body, HEADER, INSET, NativeDiff, Theme,
-    columns::{ADVANCE, Columns},
+    columns::{Columns, advance},
     highlight::RowStyle,
     line::Display,
     styles::part_start,
@@ -18,7 +18,7 @@ use pull_request_feature_core::native_diff::{
 };
 use std::{ops::Range, time::SystemTime};
 
-const FONT_SIZE: Pixels = px(13.);
+pub(super) const FONT_SIZE: Pixels = px(13.);
 const LINE: Pixels = px(LINE_HEIGHT);
 
 pub(super) fn shape(
@@ -306,7 +306,7 @@ fn paint_block(area: &Area, cells: &[Cell], at: Point<f32>, window: &mut Window,
     for (index, number) in cells.iter().map(|cell| cell.number).enumerate() {
         let Some(number) = number else { continue };
         let text = number.to_string();
-        let x = at.x + gutter - 2. - (text.len() + 1) as f32 * ADVANCE;
+        let x = at.x + gutter - 2. - (text.len() + 1) as f32 * advance();
         let runs = [(text.len(), color.into())];
         let line = shape(text, &runs, &font(family::monospace()), window);
         let y = at.y + index as f32 * LINE_HEIGHT;
@@ -357,7 +357,7 @@ fn paint_code(
         theme.text
     };
     runs.push((display.text.len() - end, plain));
-    let x = f32::from(code.origin.x) + ADVANCE - area.left + display.column as f32 * ADVANCE;
+    let x = f32::from(code.origin.x) + advance() - area.left + display.column as f32 * advance();
     let words = style.map_or(&[][..], |style| &style.words);
     let word = if row.kind == RowKind::Deletion {
         theme.deletion.word
@@ -378,7 +378,7 @@ fn paint_code(
     if let Some((range, more)) = selected {
         let from = f32::from(line.x_for_index(range.start));
         // A short part after the text shows that the line break is in the selection.
-        let end = if more { ADVANCE / 2. } else { 0. };
+        let end = if more { advance() / 2. } else { 0. };
         let to = f32::from(line.x_for_index(range.end)) + end;
         let quad = rectangle(x + from, y, to - from, LINE_HEIGHT);
         window.paint_quad(fill(quad, area.text_color));

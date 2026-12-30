@@ -1,7 +1,7 @@
 //! Selects and copies the text of one file, in one column.
 use super::{
     Body, NativeDiff,
-    columns::{ADVANCE, Columns},
+    columns::{Columns, advance},
     line::Display,
     paint::shape,
     pointer::Hit,
@@ -95,7 +95,7 @@ impl NativeDiff {
         let columns = self.columns(diff, layout);
         let left = self.parsed[&file.path].left;
         let display = Display::new(diff.line(diff.rows[row]), visible(&columns, left));
-        let x = hit.x - columns.gutter - ADVANCE + left - display.column as f32 * ADVANCE;
+        let x = hit.x - columns.gutter - advance() + left - display.column as f32 * advance();
         let runs = [(display.text.len(), self.theme.text)];
         let line = shape(
             display.text.clone(),
@@ -177,8 +177,8 @@ impl NativeDiff {
 
 /// The text columns that a file column shows.
 pub(super) fn visible(columns: &Columns, left: f32) -> Range<usize> {
-    let first = (left / ADVANCE) as usize;
-    first..first + ((columns.width - columns.gutter) / ADVANCE) as usize + 2
+    let first = (left / advance()) as usize;
+    first..first + ((columns.width - columns.gutter) / advance()) as usize + 2
 }
 
 #[cfg(test)]

@@ -1,9 +1,31 @@
 //! The columns of a file: one, or the old file beside the new one.
 use super::{INSET, NativeDiff};
+use gh_design_system::family;
+use gpui::{App, font};
 use pull_request_feature_core::native_diff::{FileDiff, Layout};
+use std::sync::OnceLock;
 
 /// The advance of one SF Mono character at the font size.
-pub(super) const ADVANCE: f32 = 8.036_133;
+const SF_MONO_ADVANCE: f32 = 8.036_133;
+/// The advance of the monospace face of this system, if it is not SF Mono.
+static MEASURED: OnceLock<f32> = OnceLock::new();
+
+/// The advance of one code character. macOS keeps the pinned value of SF Mono.
+pub(super) fn advance() -> f32 {
+    MEASURED.get().copied().unwrap_or(SF_MONO_ADVANCE)
+}
+
+/// Measures the face that draws the code, once, before the first layout.
+pub(super) fn measure(cx: &App) {
+    if cfg!(target_os = "macos") {
+        return;
+    }
+    let text = cx.text_system();
+    let face = text.resolve_font(&font(family::monospace()));
+    if let Ok(size) = text.advance(face, super::paint::FONT_SIZE, 'm') {
+        let _ = MEASURED.set(size.width.into());
+    }
+}
 /// The space between the old and the new file.
 const SPACE: f32 = 16.;
 
@@ -26,7 +48,7 @@ impl Columns {
         Self {
             count,
             width,
-            gutter: (digits + 3) as f32 * ADVANCE + 2.,
+            gutter: (digits + 3) as f32 * advance() + 2.,
         }
     }
 
@@ -44,7 +66,7 @@ impl Columns {
 
     /// The horizontal scroll position that shows the end of the widest line.
     pub fn end(&self, diff: &FileDiff) -> f32 {
-        (self.gutter + (diff.columns + 2) as f32 * ADVANCE - self.width).max(0.)
+        (self.gutter + (diff.columns + 2) as f32 * advance() - self.width).max(0.)
     }
 }
 
