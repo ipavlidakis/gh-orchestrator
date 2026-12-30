@@ -73,7 +73,10 @@ impl Dashboard {
         assert!(dashboard.request(ScopeId::ROOT, configure).success);
         dashboard.server.arrived();
         let mut listed = dashboard.request(scope, synchronize(false));
-        while rows(&listed.value) == 0 {
+        for _ in 0..5 {
+            if rows(&listed.value) != 0 {
+                break;
+            }
             listed = dashboard.request(scope, synchronize(true));
         }
         assert_eq!(rows(&listed.value), 8);

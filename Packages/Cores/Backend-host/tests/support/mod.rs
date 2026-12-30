@@ -7,7 +7,7 @@ use gh_backend_host::{Config, Endpoint, GitHubCli, HostBackend, SystemClock, Ure
 use gh_models::dashboard::Authority;
 use serde_json::{Value, json};
 use std::cell::RefCell;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -230,6 +230,14 @@ fn serve(
             break;
         }
         head.push_str(&line.to_ascii_lowercase());
+    }
+    // A close with unread data resets the connection, and the client loses the answer.
+    let length = head
+        .lines()
+        .find_map(|line| line.strip_prefix("content-length:"))
+        .map_or(0, |length| length.trim().parse().unwrap());
+    if reader.read_exact(&mut vec![0; length]).is_err() {
+        return;
     }
     let answer = {
         let mut answers = answers.lock().unwrap();

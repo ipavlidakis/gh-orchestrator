@@ -5,11 +5,13 @@ mod support;
 use gh_backend::{Backend, Scope, ScopeId};
 use gh_backend_host::{Config, Endpoint, GitHubCli, UreqTransport};
 use gh_settings::Category;
+use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, mpsc};
 
 use serde_json::{Value, json};
 use support::*;
+use uuid::Uuid;
 
 #[test]
 fn replies_equal_the_swift_host() {
@@ -47,29 +49,94 @@ fn replies_equal_the_swift_host() {
     let mut without = Caller::with(server.port, gh.directory.join("absent"), second, second);
     replies.insert("missing".into(), wire(without.request("connectGitHubCLI")));
 
-    assert_eq!(replies.len(), golden.len());
+    let mut golden = Golden::new(Value::Object(golden), None);
     for (name, reply) in replies {
-        let (mut reply, mut expected) = (reply, golden[&name].clone());
-        normalized(&mut reply);
-        normalized(&mut expected);
+        golden.compare(&name, reply);
+    }
+    golden.all_compared(&[]);
+}
+
+/// The golden replies of one capture, compared with the host's.
+///
+/// The permitted differences are the instants of the capture, the name of the engine capability
+/// (`rustIntegratedFixture` in the signed fixture, `rustGitHub` in production) and random UUIDs.
+/// Each side numbers those by first appearance, so a UUID must repeat where Swift's repeats.
+struct Golden {
+    replies: Value,
+    compared: BTreeSet<String>,
+    ours: Vec<Uuid>,
+    theirs: Vec<Uuid>,
+    /// The dashboard scope of the configure command, which is the `configuration` of a generation.
+    configured: Option<Uuid>,
+}
+
+impl Golden {
+    fn new(replies: Value, configured: Option<Uuid>) -> Self {
+        Self {
+            replies,
+            compared: BTreeSet::new(),
+            ours: Vec::new(),
+            theirs: Vec::new(),
+            configured,
+        }
+    }
+
+    fn compare(&mut self, name: &str, mut reply: Value) {
+        let mut expected = self.replies[name].clone();
+        assert!(!expected.is_null(), "{name}");
+        normalized(&mut reply, &mut self.ours, self.configured);
+        normalized(&mut expected, &mut self.theirs, self.configured);
         assert_eq!(reply, expected, "{name}");
+        self.compared.insert(name.to_owned());
+    }
+
+    fn check(&mut self, name: &str, outcome: Outcome) {
+        self.compare(name, wire(outcome));
+    }
+
+    /// `inputs` are the golden keys that the test sends and does not compare.
+    fn all_compared(&self, inputs: &[&str]) {
+        let keys = self.replies.as_object().unwrap().keys();
+        let unused: Vec<_> = keys
+            .filter(|key| !self.compared.contains(*key) && !inputs.contains(&key.as_str()))
+            .collect();
+        assert!(unused.is_empty(), "{unused:?}");
     }
 }
 
-/// The permitted differences: UUIDs, instants of the capture and the name of the engine
-/// capability, which is `rustIntegratedFixture` in the signed fixture and `rustGitHub` in production.
-fn normalized(value: &mut Value) {
+fn normalized(value: &mut Value, seen: &mut Vec<Uuid>, configured: Option<Uuid>) {
     match value {
         Value::String(text) if text == "rustIntegratedFixture" => *text = "rustGitHub".into(),
-        Value::String(text) if uuid::Uuid::parse_str(text).is_ok() => *text = "<uuid>".into(),
-        Value::Array(values) => values.iter_mut().for_each(normalized),
+        Value::String(text) => {
+            let Ok(id) = Uuid::parse_str(text) else {
+                return;
+            };
+            *text = if Some(id) == configured {
+                "<configured>".into()
+            } else if id.as_u128() >> 64 == 0 {
+                // The bridge counts its reference IDs from one.
+                id.to_string()
+            } else {
+                let number = seen.iter().position(|other| *other == id);
+                let number = number.unwrap_or_else(|| {
+                    seen.push(id);
+                    seen.len() - 1
+                });
+                format!("<uuid {number}>")
+            };
+        }
+        Value::Array(values) => {
+            for value in values {
+                normalized(value, seen, configured);
+            }
+        }
         Value::Object(object) => {
             for (name, value) in object {
                 if matches!(name.as_str(), "dashboardRefreshedAt" | "retryAt") {
                     assert!(value.as_f64().is_some(), "{name}");
                     *value = json!("<time>");
                 } else {
-                    normalized(value);
+                    normalized(value, seen, configured);
                 }
             }
         }
@@ -77,18 +144,18 @@ fn normalized(value: &mut Value) {
     }
 }
 
-fn check(golden: &Value, name: &str, outcome: Outcome) {
-    let (mut reply, mut expected) = (wire(outcome), golden[name].clone());
-    assert!(!expected.is_null(), "{name}");
-    normalized(&mut reply);
-    normalized(&mut expected);
-    assert_eq!(reply, expected, "{name}");
+fn configured_scope(golden: &Value) -> Option<Uuid> {
+    let scope = golden["configure"]["dashboardScope"].as_str()?;
+    Uuid::parse_str(scope).ok()
 }
 
 #[test]
 fn dashboard_replies_equal_the_swift_host() {
-    let golden: Value =
+    let replies: Value =
         serde_json::from_str(include_str!("fixtures/dashboard_replies.json")).unwrap();
+    let configured = configured_scope(&replies);
+    assert!(configured.is_some());
+    let mut golden = Golden::new(replies, configured);
     let (server, gh) = (Server::new(), FakeGh::new());
     let clock = Arc::new(Clocked::default());
     let mut caller = Caller::from_config(Config {
@@ -121,61 +188,49 @@ fn dashboard_replies_equal_the_swift_host() {
         quota(4998, 3600),
         corpus("review-checks"),
     ));
-    let configure = json!({"configure": {"_0": golden["configure"]}});
-    check(
-        &golden,
-        "configured",
-        request!(ScopeId::ROOT, authority, configure),
-    );
+    let configure = json!({"configure": {"_0": golden.replies["configure"]}});
+    golden.check("configured", request!(ScopeId::ROOT, authority, configure));
     let mut listed = request!(scope, authority, synchronize(false));
-    while listed.value["feed"]["_0"]["snapshot"]["dashboard"]["_0"]["loading"].is_object() {
+    for _ in 0..5 {
+        if !listed.value["feed"]["_0"]["snapshot"]["dashboard"]["_0"]["loading"].is_object() {
+            break;
+        }
         listed = request!(scope, authority, synchronize(true));
     }
-    check(&golden, "listed", listed);
+    golden.check("listed", listed);
 
     let (_, quiet) = caller.send(scope, authority, synchronize(true));
-    check(
-        &golden,
+    golden.check(
         "synchronizeBusy",
         request!(scope, authority, synchronize(false)),
     );
     clock.ahead_ms.fetch_add(8_000, Ordering::SeqCst);
     // The engine sleeps in real time, so another request wakes it.
-    check(
-        &golden,
+    golden.check(
         "synchronizeOnRoot",
         request!(ScopeId::ROOT, authority, synchronize(false)),
     );
-    check(&golden, "quiet", caller.wait(&quiet));
+    golden.check("quiet", caller.wait(&quiet));
 
-    check(
-        &golden,
+    golden.check(
         "synchronizeStaleAuthority",
         request!(scope, other, synchronize(false)),
     );
     let status = json!({"status": {}});
-    check(
-        &golden,
-        "statusOnScope",
-        request!(scope, authority, status.clone()),
-    );
-    check(
-        &golden,
+    golden.check("statusOnScope", request!(scope, authority, status.clone()));
+    golden.check(
         "statusStaleAuthority",
         request!(ScopeId::ROOT, other, status),
     );
-    check(
-        &golden,
+    golden.check(
         "refreshOtherCategory",
         request!(scope, authority, refresh("authored")),
     );
-    check(
-        &golden,
+    golden.check(
         "refreshWithoutAuthority",
         request!(scope, None, refresh("reviewRequested")),
     );
-    check(
-        &golden,
+    golden.check(
         "refreshOnRoot",
         request!(ScopeId::ROOT, authority, refresh("reviewRequested")),
     );
@@ -198,39 +253,36 @@ fn dashboard_replies_equal_the_swift_host() {
         server.answer(Answer::Gated(released, Box::new(answer)));
         let (_, waiting) = caller.send(scope, authority, synchronize(true));
         let (_, done) = caller.send(scope, authority, refresh("reviewRequested"));
-        check(&golden, loading, caller.wait(&waiting));
+        golden.check(loading, caller.wait(&waiting));
         let (_, next) = caller.send(scope, authority, synchronize(true));
         release.send(()).unwrap();
         let done = caller.wait(&done);
         if let Some(refreshed) = refreshed {
-            check(&golden, refreshed, done);
+            golden.check(refreshed, done);
         }
-        check(&golden, settled, caller.wait(&next));
+        golden.check(settled, caller.wait(&next));
     }
 
     let (ticket, cancelled) = caller.send(scope, authority, synchronize(true));
     caller.host.cancel(ticket);
-    check(&golden, "cancelled", caller.wait(&cancelled));
+    golden.check("cancelled", caller.wait(&cancelled));
 
     let (_, retired) = caller.send(scope, authority, synchronize(true));
     gh.mode("logged-out");
-    check(
-        &golden,
-        "reconnectFailed",
-        caller.request("connectGitHubCLI"),
-    );
-    check(&golden, "retiredByReconnect", caller.wait(&retired));
-    check(
-        &golden,
+    golden.check("reconnectFailed", caller.request("connectGitHubCLI"));
+    golden.check("retiredByReconnect", caller.wait(&retired));
+    golden.check(
         "afterFailedReconnect",
         request!(ScopeId::ROOT, None, synchronize(false)),
     );
+    golden.all_compared(&["configure"]);
 }
 
 /// The scenarios of `script/rust_backend_dashboard_details_fixture.py`, which gave the replies.
 #[test]
 fn check_details_equal_the_swift_host() {
-    let golden: Value = serde_json::from_str(include_str!("fixtures/checks_replies.json")).unwrap();
+    let replies = serde_json::from_str(include_str!("fixtures/checks_replies.json")).unwrap();
+    let mut golden = Golden::new(replies, None);
     let (server, gh) = (Server::new(), FakeGh::new());
     let mut caller = Caller::new(&server, &gh);
     server.answer(Answer::Json(200, account("signed-rust-fixture")));
@@ -258,7 +310,10 @@ fn check_details_equal_the_swift_host() {
     assert!(request!(ScopeId::ROOT, authority, configure).success);
     let synchronize = |wait: bool| json!({"synchronize": {"wait": wait}});
     let mut listed = request!(scope, authority, synchronize(false));
-    while listed.value["feed"]["_0"]["snapshot"]["dashboard"]["_0"]["loading"].is_object() {
+    for _ in 0..5 {
+        if !listed.value["feed"]["_0"]["snapshot"]["dashboard"]["_0"]["loading"].is_object() {
+            break;
+        }
         listed = request!(scope, authority, synchronize(true));
     }
     let references = listed.value["feed"]["dashboardReferences"].clone();
@@ -320,23 +375,18 @@ fn check_details_equal_the_swift_host() {
             "changedHead" => server.answer(Answer::Json(200, bytes(&changed))),
             _ => {}
         }
-        check(&golden, name, request!(scope, authority, checks(&handle)));
+        golden.check(name, request!(scope, authority, checks(&handle)));
     }
 
     let unknown = json!("00000000-0000-4000-8000-000000000000");
-    check(
-        &golden,
+    golden.check(
         "unknownHandle",
         request!(scope, authority, checks(&unknown)),
     );
-    check(
-        &golden,
+    golden.check(
         "onRoot",
         request!(ScopeId::ROOT, authority, checks(&handle)),
     );
-    check(
-        &golden,
-        "withoutAuthority",
-        request!(scope, None, checks(&handle)),
-    );
+    golden.check("withoutAuthority", request!(scope, None, checks(&handle)));
+    golden.all_compared(&[]);
 }
