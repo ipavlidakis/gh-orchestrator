@@ -409,6 +409,21 @@
   - On macOS: workspace tests, Clippy, architecture check. Tests: which changes ask, one send for two Returns, a question whose change went away, no change while one is uncertain.
   - Unproven until the Portable run: the close capture on Linux and Windows against the fixture server.
 
+### P4k: Merge and Auto-merge of the Drawn Viewer (milestone M1, part B)
+- status: `in_progress`
+- owner: `ipavlidakis` (worker)
+- depends_on: `P4j`, `P4i`
+- goal: a person on Linux or Windows merges a pull request, or turns auto-merge on or off.
+- scope:
+  - The host switch `Writes::merge` offers what the Merge status section of macOS offers.
+  - The confirmation is the sheet with the question card. Return and Escape on it say no, and the submit key does nothing.
+  - The merge names the head commit that the question showed. A changed head holds it.
+  - A merge without an answer is checked, and never sent again.
+  - The empty radio circle of the design system takes the secondary text colour.
+- verification:
+  - On macOS: workspace tests, Clippy, architecture check. Tests: no key merges without going to the button, one merge for two Returns, a moved head, a check after a lost answer.
+  - Unproven until the Portable run: the merge captures on Linux and Windows against the fixture server.
+
 ### P3a S5: Octicons Icon Source
 - status: `done` (ready for review)
 - owner: `ipavlidakis`

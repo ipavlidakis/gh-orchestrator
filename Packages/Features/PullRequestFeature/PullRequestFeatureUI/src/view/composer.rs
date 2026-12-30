@@ -39,10 +39,10 @@ impl Viewer {
                 target,
                 Some(
                     Target::Comment
-                    | Target::Reply(_)
-                    | Target::Line { .. }
-                    | Target::Review
-                    | Target::Merge(_)
+                        | Target::Reply(_)
+                        | Target::Line { .. }
+                        | Target::Review
+                        | Target::Merge(_)
                 )
             );
         let Some(target) = target.filter(|_| shown) else {
