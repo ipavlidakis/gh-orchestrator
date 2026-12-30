@@ -41,6 +41,11 @@ def patches():
     return [{"filename": path, "sha": "0" * 40, "patch": patch(change, lines)} for path, change, lines in FILES]
 
 
+def counts(change, lines):
+    """The additions and deletions of a file, as `patch` writes it."""
+    return (len(lines), 0) if change == "ADDED" else (1, 1)
+
+
 def actor(login):
     return {"login": login, "avatarUrl": None, "url": f"https://github.com/{login}"}
 
@@ -58,7 +63,8 @@ def summary(title="Cache the branch lookups"):
     html = f"<p>Cache the branch lookups.</p><ul><li>One entry for each branch</li><li>No read after removal</li></ul><p>{LONG}</p>"
     return {"title": title, "body": body, "bodyHTML": html, "state": "OPEN",
             "isDraft": False, "createdAt": AT, "author": actor("fixture-author"),
-            "headRefName": "branch-cache", "baseRefName": "main", "additions": 17, "deletions": 1,
+            "headRefName": "branch-cache", "baseRefName": "main", "additions": sum(counts(change, lines)[0] for _, change, lines in FILES),
+            "deletions": sum(counts(change, lines)[1] for _, change, lines in FILES),
             "changedFiles": len(FILES), "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED",
             "commits": {"totalCount": 1},
             "labels": {"nodes": [{"id": "label", "name": "performance", "color": "1d76db"}], "pageInfo": PAGE}}
@@ -127,8 +133,8 @@ def reply(query, long=False):
     elif "statusCheckRollup" in query:
         pull["commits"] = checks()
     elif "files(" in query:
-        nodes = [{"path": path, "additions": len(lines) if change == "ADDED" else 1,
-                  "deletions": 0 if change == "ADDED" else 1, "changeType": change,
+        nodes = [{"path": path, "additions": counts(change, lines)[0],
+                  "deletions": counts(change, lines)[1], "changeType": change,
                   "viewerViewedState": "UNVIEWED"} for path, change, lines in FILES]
         pull.update(changedFiles=len(FILES), files={"nodes": nodes, "pageInfo": PAGE})
     return {"data": {"repository": {"pullRequest": pull}}}
