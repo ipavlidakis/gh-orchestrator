@@ -6,7 +6,7 @@ use gh_backend::{
 use gpui::App;
 use platform_composition_core::dashboard::{Authority, BackendFailure, PullRequestAddress};
 use pull_request_feature_ui::host::NativeHost;
-use serde_json::Value;
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 /// Each viewer keeps its own
@@ -106,6 +106,12 @@ fn read_viewer_payload(
             },
         )
         .is_some()
+}
+/// The command of one change of a viewer.
+pub(crate) fn write_command(address: Value, tag: &str, fields: Value, command: Uuid) -> Value {
+    json!({"write":{"_0":{"viewer":{"_0":{
+        "address":address, "operation":{tag:fields}
+    }}},"command":command}})
 }
 /// Submits one signed v2 mutation on the same viewer binding that issued its targets.
 #[allow(clippy::too_many_arguments)]

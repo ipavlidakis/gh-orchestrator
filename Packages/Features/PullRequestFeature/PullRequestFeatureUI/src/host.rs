@@ -53,9 +53,13 @@ impl Writes {
             "addComment" | "reply" | "updateComment" | "deleteComment" | "addLineComment"
             | "addFileComment" | "submitReview" | "updateText" | "setDescriptionTask"
             | "setReaction" => self.comment,
+            "requestReviewers" | "updateReviewers" | "setAssignees" | "setLabels"
+            | "setMilestone" | "addProjectItem" | "removeProjectItem" | "setProjectStatus" => {
+                self.metadata
+            }
             "updateLifecycle" => self.lifecycle,
             "merge" => self.merge,
-            _ => self.metadata,
+            _ => false,
         }
     }
 }

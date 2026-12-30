@@ -425,12 +425,16 @@ impl Confirmed {
 }
 
 mod context;
+#[cfg(feature = "render-fixture")]
+mod every_write;
 mod lifecycle;
 mod merge;
 mod metadata;
 mod tasks;
 mod writes;
 pub use context::DiffRow;
+#[cfg(feature = "render-fixture")]
+pub use every_write::one_of_each_write;
 pub use lifecycle::LifecycleChange;
 pub use merge::{MergeAction, MergeMethod, MergeRequest, MergeUpdate};
 pub use metadata::{Edit, Field, MetadataEdit, MetadataReceipt};

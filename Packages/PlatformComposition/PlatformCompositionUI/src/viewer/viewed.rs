@@ -71,12 +71,12 @@ fn write(
     let Some(view) = handle(id, cx).and_then(|window| window.read(cx).ok()) else {
         return;
     };
-    let request = json!({"write":{"_0":{"viewer":{"_0":{
-        "address": wire::address(&view.state.link.address),
-        "operation": {"setFileViewed": {
-            "path": attempt.path, "viewed": attempt.desired, "expected": attempt.revision
-        }}
-    }}},"command":attempt.id}});
+    let request = backend::write_command(
+        wire::address(&view.state.link.address),
+        "setFileViewed",
+        json!({"path": attempt.path, "viewed": attempt.desired, "expected": attempt.revision}),
+        attempt.id,
+    );
     match entry.transport {
         Transport::Scoped(scope) => {
             let pending = attempt.clone();

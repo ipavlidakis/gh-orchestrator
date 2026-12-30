@@ -1,8 +1,9 @@
 use super::*;
 use crate::{CompositionState, backend::Backend};
 use gh_backend::{Completion, Ticket};
-use pull_request_feature_ui::host::drawn_host;
-use std::{cell::Cell, io, path::Path, rc::Rc, sync::Arc};
+use pull_request_feature_core::review::{Attempt, one_of_each_write};
+use pull_request_feature_ui::host::{Writes, drawn_host};
+use std::{cell::Cell, collections::BTreeSet, io, path::Path, rc::Rc, sync::Arc};
 
 /// Counts what reaches the service.
 struct Service(Rc<Cell<usize>>);
@@ -40,6 +41,54 @@ impl gh_platform::Storage for NoFiles {
     }
 }
 
+/// Every change in the group that switches it. The last three have no control yet.
+const GROUPS: [(&str, &[&str]); 6] = [
+    ("viewed", &["setFileViewed"]),
+    ("resolve", &["setResolved"]),
+    (
+        "comment",
+        &[
+            "reply",
+            "addLineComment",
+            "submitReview",
+            "deleteComment",
+            "updateComment",
+            "updateText",
+            "setDescriptionTask",
+            "addComment",
+            "addFileComment",
+            "setReaction",
+        ],
+    ),
+    (
+        "metadata",
+        &[
+            "requestReviewers",
+            "updateReviewers",
+            "setAssignees",
+            "setLabels",
+            "setMilestone",
+            "addProjectItem",
+            "removeProjectItem",
+            "setProjectStatus",
+        ],
+    ),
+    ("lifecycle", &["updateLifecycle"]),
+    ("merge", &["merge"]),
+];
+
+fn only(group: &str, on: bool) -> Writes {
+    let flag = |name| (name == group) == on;
+    Writes {
+        viewed: flag("viewed"),
+        resolve: flag("resolve"),
+        comment: flag("comment"),
+        metadata: flag("metadata"),
+        lifecycle: flag("lifecycle"),
+        merge: flag("merge"),
+    }
+}
+
 #[test]
 fn a_viewer_sends_only_the_writes_of_its_host() {
     let sent = Rc::new(Cell::new(0));
@@ -52,27 +101,53 @@ fn a_viewer_sends_only_the_writes_of_its_host() {
             storage,
         ))
     });
-    let write = |operation: &str, host| {
-        write_viewer(
+    let write = |tag: &str, fields: Value, writes| {
+        let before = sent.get();
+        let accepted = write_viewer(
             &composition,
             &ViewerScope(ScopeId(1)),
             Authority([0; 16]),
-            serde_json::json!({"write":{"_0":{"viewer":{"_0":{"operation":{operation:{}}}}}}}),
+            write_command(Value::Null, tag, fields, Uuid::nil()),
             Uuid::nil(),
             "acknowledged",
             |_, _, _| {},
-            host,
-        )
+            NativeHost {
+                writes,
+                ..drawn_host()
+            },
+        );
+        assert_eq!(sent.get() - before, usize::from(accepted), "{tag}");
+        accepted
     };
-    assert!(!write("addComment", drawn_host()));
-    assert!(!write("merge", drawn_host()));
-    assert_eq!(sent.get(), 0);
-    assert!(write("setResolved", drawn_host()));
-    assert_eq!(sent.get(), 1);
-    let writes = NativeHost {
-        writes: pull_request_feature_ui::host::Writes::ALL,
-        ..drawn_host()
-    };
-    assert!(write("addComment", writes));
-    assert_eq!(sent.get(), 2);
+    // What the core encodes, then the changes that are built outside of its actions.
+    let mut changes: Vec<(&str, Value)> = one_of_each_write()
+        .into_iter()
+        .map(|action| {
+            let attempt = Attempt {
+                id: Uuid::nil(),
+                action,
+            };
+            let (tag, fields, _) = attempt.operation();
+            (tag, fields)
+        })
+        .collect();
+    let others = [
+        "setFileViewed",
+        "addComment",
+        "addFileComment",
+        "setReaction",
+    ];
+    changes.extend(others.map(|tag| (tag, Value::Null)));
+    let listed: BTreeSet<&str> = GROUPS.iter().flat_map(|(_, tags)| *tags).copied().collect();
+    let encoded: BTreeSet<&str> = changes.iter().map(|(tag, _)| *tag).collect();
+    assert_eq!(encoded, listed);
+
+    for (tag, fields) in changes {
+        let group = GROUPS.iter().find(|(_, tags)| tags.contains(&tag));
+        let (group, _) = group.expect(tag);
+        assert!(write(tag, fields.clone(), Writes::ALL), "{tag}");
+        assert!(write(tag, fields.clone(), only(group, true)), "{tag}");
+        assert!(!write(tag, fields, only(group, false)), "{tag}");
+    }
+    assert!(!write("unknownChange", Value::Null, Writes::ALL));
 }
