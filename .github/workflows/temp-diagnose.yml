@@ -1,0 +1,53 @@
+name: Temporary start diagnosis
+
+# TEMPORARY, removed before the merge. One job per variant, with the package of an
+# earlier run, so that a round takes a few minutes.
+on:
+  pull_request:
+    paths: ['.github/workflows/temp-diagnose.yml', 'script/temp_diagnose_start.sh']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [openbox, trace, vkcube, gl]
+    container: ubuntu:22.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Install the packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            libwayland-client0 libxcb1 libxkbcommon0 libxkbcommon-x11-0 libvulkan1 \
+            mesa-vulkan-drivers fonts-dejavu-core libegl1 libgl1-mesa-dri libegl-mesa0 \
+            ca-certificates git python3 xvfb xauth xdotool imagemagick openbox vulkan-tools xtrace procps
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: source
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: package-linux
+          path: dist
+          run-id: 52690643943
+          github-token: ${{ github.token }}
+      - name: Start one variant
+        shell: bash
+        run: |
+          mkdir app && tar -xzf dist/*.tar.gz -C app
+          timeout -k 5 60 xvfb-run -a -s '-screen 0 1024x768x24' \
+            source/script/temp_diagnose_start.sh "$(echo "$PWD"/app/*/GHOrchestrator)" diag ${{ matrix.variant }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: diag-${{ matrix.variant }}
+          path: diag
