@@ -108,6 +108,16 @@ const MUTED: Face = Face {
     muted: true,
     ..Face::PLAIN
 };
+/// A link in the colour of the text around it.
+const QUIET: Face = Face {
+    quiet: true,
+    ..MUTED
+};
+/// A time: a secondary link with a line below it.
+const TIME: Face = Face {
+    underline: true,
+    ..QUIET
+};
 /// A name: bold, and a link that looks as text.
 const NAME: Face = Face {
     bold: true,
@@ -164,7 +174,7 @@ impl Builder {
             parts.chevron = Some(chevron);
         }
         if row.kind == RowKind::Thread {
-            parts.path = Some(self.part("", &[(&row.path, MUTED)], Some((row.path.len(), thread))));
+            parts.path = Some(self.part("", &[(&row.path, QUIET)], Some((row.path.len(), thread))));
             parts.state = Some(self.word(&row.state, MUTED, None));
             if row.count > 0 {
                 let replies = if row.count == 1 { "reply" } else { "replies" };
@@ -174,7 +184,12 @@ impl Builder {
             self.within = vec![CARD];
         }
         let link = |url: &Option<String>| url.clone().map(|url| (source.author.len(), url));
-        parts.name = Some(self.part("\n\n", &[(&source.author, NAME)], link(&row.author_url)));
+        // The page puts a line below a name in a thread, not on a card.
+        let name = Face {
+            underline: row.kind != RowKind::Card && row.author_url.is_some(),
+            ..NAME
+        };
+        parts.name = Some(self.part("\n\n", &[(&source.author, name)], link(&row.author_url)));
         if !row.verb.is_empty() {
             parts.verb = Some(self.word(&row.verb, MUTED, None));
         }
@@ -182,7 +197,8 @@ impl Builder {
             RowKind::Card => row.url.clone(),
             _ => Some(format!("{THREAD}{}", row.thread)),
         };
-        parts.time = Some(self.word(&source.note, MUTED, time_url));
+        let face = if time_url.is_some() { TIME } else { MUTED };
+        parts.time = Some(self.word(&source.note, face, time_url));
         if row.kind == RowKind::Card && row.count > 0 {
             let noun = if row.count == 1 {
                 "conversation"
@@ -203,13 +219,9 @@ impl Builder {
         let time = format!(" {}", source.note);
         if row.kind == RowKind::Commit {
             let message = source.markdown.as_str();
-            let quiet = Face {
-                quiet: true,
-                ..MUTED
-            };
             let link = row.url.clone().map(|url| (message.len(), url));
             let time = format!(" · {}", source.note);
-            parts.line = Some(self.part("\n\n", &[(message, quiet), (&time, MUTED)], link));
+            parts.line = Some(self.part("\n\n", &[(message, QUIET), (&time, MUTED)], link));
             let sha: String = source.id.chars().take(7).collect();
             let code = Face {
                 code: true,

@@ -253,12 +253,25 @@ fn card(painter: &mut Painter<'_, '_>, parts: &Parts, block: usize) -> AnyElemen
     let bottom = last && (!threaded || !open || parts.row.last);
     let round = px(radius::CONTROL);
     let header = first.then(|| {
-        let toggle = chevron(painter, parts);
+        let mut toggle = chevron(painter, parts);
+        // As on the page, an open card shows its chevron under the pointer.
+        let focused = painter
+            .view
+            .keyboard
+            .is_some_and(|(c, t, _)| c == painter.card && Some(t) == parts.chevron);
+        if kind == RowKind::Card && open && !focused {
+            toggle = toggle.map(|chevron| {
+                chevron
+                    .opacity(0.)
+                    .group_hover("card-header", |style| style.opacity(1.))
+            });
+        }
         match kind {
             RowKind::Card => {
                 let picture = marked(painter, 24., parts.row.verdict);
                 Some(
                     bar(painter)
+                        .group("card-header")
                         .children(picture)
                         .children(word(painter, parts.name))
                         .children(bot(painter))
