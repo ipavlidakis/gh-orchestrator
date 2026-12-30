@@ -40,7 +40,7 @@ jobs:
           - runner: macos-15-intel
             arch: x86_64
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       MACOSX_DEPLOYMENT_TARGET: '15.0'
     steps:
