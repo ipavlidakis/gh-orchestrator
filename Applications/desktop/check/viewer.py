@@ -6,6 +6,7 @@ import zlib
 AT = "2026-10-10T08:00:00Z"
 HEAD = "a" * 40
 DONE = set()  # what the mutations of this server changed
+POSTED, REPLIED = [], []  # the comments that the app sent
 PAGE = {"hasNextPage": False, "endCursor": None}
 URL = "https://github.com/fixture/project/pull/1"
 LONG = ("This comment is deliberately long, so that the capture shows whether a paragraph wraps inside "
@@ -150,7 +151,8 @@ def activity():
         "author": {"name": "Fixture Author", "avatarUrl": None, "user": None}}}
     pushed = {"__typename": "HeadRefForcePushedEvent", "id": "pushed", "createdAt": AT,
               "actor": actor("fixture-author"), "beforeCommit": {"oid": "1" * 40}, "afterCommit": {"oid": HEAD}}
-    return {"nodes": [commit, pushed, comment(1, "reviewer", LONG, __typename="IssueComment"), review], "pageInfo": PAGE}
+    return {"nodes": [commit, pushed, comment(1, "reviewer", LONG, __typename="IssueComment"), review, *POSTED],
+            "pageInfo": PAGE}
 
 
 def threads():
@@ -167,7 +169,7 @@ def threads():
     return {"pageInfo": PAGE, "nodes": [{
         "id": "thread", "path": FILES[0][0], "line": 2, "diffSide": "RIGHT", "isResolved": "resolved" in DONE,
         "viewerCanResolve": "resolved" not in DONE, "viewerCanUnresolve": "resolved" in DONE,
-        "isOutdated": False, "comments": {"nodes": [first, reply], "pageInfo": PAGE}}]}
+        "isOutdated": False, "viewerCanReply": True, "comments": {"nodes": [first, reply, *REPLIED], "pageInfo": PAGE}}]}
 
 
 def checks():
@@ -205,7 +207,13 @@ def revision():
 
 
 def mutation(name, variables):
-    """The answer to a Resolve or a Viewed mutation of the app."""
+    """The answer to a mutation of the app."""
+    if name == "PRComment":
+        POSTED.append(comment(5, "fixture", variables["body"], __typename="IssueComment"))
+        return {"data": {"addComment": {"commentEdge": {"node": POSTED[-1]}}}}
+    if name == "PRReply":
+        REPLIED.append(comment(6, "fixture", variables["body"]))
+        return {"data": {"addPullRequestReviewThreadReply": {"comment": REPLIED[-1]}}}
     if name == "PRResolve":
         DONE.add("resolved")
         thread = {"id": variables["id"], "isResolved": True, "viewerCanResolve": False, "viewerCanUnresolve": True}

@@ -1,19 +1,114 @@
 //! Asks before a comment that was not sent goes away with its window or with the app.
-//! Only the drawn viewer needs it: its drafts live only as long as the window.
+//! Only the drawn viewer needs it: its drafts live only as long as the window. The
+//! question is drawn here, because the prompt of GPUI on Linux takes no keys.
 
-use crate::Viewer;
-use gpui::{AnyWindowHandle, App, PromptButton, PromptLevel, Window, WindowHandle};
+use super::composer::{SHEET, SheetCancel, dialog, step};
+use super::*;
+use gh_design_system::{ButtonStyle, Press, button, column, typography};
+use gpui::{AnyWindowHandle, WindowHandle};
+
+pub(super) struct Question {
+    /// The answer yes quits the app, and does not only close the window.
+    quit: bool,
+    focus: FocusHandle,
+    previous: Option<FocusHandle>,
+}
+
+impl Viewer {
+    fn ask_to_discard(&mut self, quit: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let previous = match self.question.take() {
+            Some(question) => question.previous,
+            None => window.focused(cx),
+        };
+        let focus = cx.focus_handle();
+        let target = focus.clone();
+        window.defer(cx, move |window, cx| window.focus(&target, cx));
+        self.question = Some(Question {
+            quit,
+            focus,
+            previous,
+        });
+        cx.notify();
+    }
+
+    fn keep_editing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(focus) = self.question.take().and_then(|question| question.previous) {
+            window.focus(&focus, cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn question_overlay(
+        &self,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
+        let question = self.question.as_ref()?;
+        let (quit, focus) = (question.quit, question.focus.clone());
+        let title = if quit {
+            "Quit and discard your comment draft?"
+        } else {
+            "Discard your comment draft?"
+        };
+        let detail = "The comment that you wrote was not sent.";
+        let viewer = cx.entity().downgrade();
+        let keep = move |window: &mut Window, cx: &mut App| {
+            viewer
+                .update(cx, |viewer, cx| viewer.keep_editing(window, cx))
+                .ok();
+        };
+        let actions = gh_design_system::row()
+            .justify_end()
+            .gap_2()
+            .child(button(
+                "viewer-discard-keep",
+                "Keep editing",
+                ButtonStyle::Regular,
+                true,
+                p,
+                keep.clone(),
+            ))
+            .child(button(
+                "viewer-discard",
+                if quit { "Quit" } else { "Discard" },
+                ButtonStyle::Primary,
+                true,
+                p,
+                move |window, cx| {
+                    if quit {
+                        cx.quit();
+                    } else {
+                        window.remove_window();
+                    }
+                },
+            ));
+        let card = column()
+            .id("viewer-discard-card")
+            .role(Role::AlertDialog)
+            .aria_label(format!("{title} {detail}"))
+            .key_context(SHEET)
+            .track_focus(&focus)
+            // Escape and Return on the card keep the draft.
+            .on_action({
+                let keep = keep.clone();
+                move |_: &SheetCancel, window, cx| keep(window, cx)
+            })
+            .on_action(move |_: &Press, window, cx| keep(window, cx))
+            .capture_action({
+                let focus = focus.clone();
+                move |_: &Tab, window, cx| step(&focus, false, window, cx)
+            })
+            .capture_action(move |_: &BackTab, window, cx| step(&focus, true, window, cx))
+            .child(div().text_size(px(typography::PAGE_TITLE)).child(title))
+            .child(div().text_color(p.secondary).child(detail))
+            .child(actions);
+        Some(dialog("viewer-discard-question", card, 420., p))
+    }
+}
 
 /// The close button and keys of the system.
 pub fn guard_window(window: &mut Window, cx: &mut App) {
-    let handle = window.window_handle();
-    window.on_window_should_close(cx, move |window, cx| {
-        if !unsent(window, cx) {
-            return true;
-        }
-        ask_to_discard(handle, window, cx);
-        false
-    });
+    window.on_window_should_close(cx, |window, cx| !holds_back(window, cx));
 }
 
 /// Closes a window of the app, after a yes if it holds a draft.
@@ -21,9 +116,7 @@ pub fn close_window(handle: AnyWindowHandle, cx: &mut App) {
     cx.defer(move |cx| {
         handle
             .update(cx, |_, window, cx| {
-                if unsent(window, cx) {
-                    ask_to_discard(handle, window, cx);
-                } else {
+                if !holds_back(window, cx) {
                     window.remove_window();
                 }
             })
@@ -45,60 +138,23 @@ pub fn quit_unless_drafting(windows: Vec<WindowHandle<Viewer>>, cx: &mut App) ->
     };
     cx.defer(move |cx| {
         holder
-            .update(cx, |_, window, cx| {
+            .update(cx, |viewer, window, cx| {
                 window.activate_window();
-                ask(
-                    window,
-                    "Quit and discard your comment draft?",
-                    "Quit",
-                    cx,
-                    |cx| cx.quit(),
-                );
+                viewer.ask_to_discard(true, window, cx);
             })
             .ok();
     });
     false
 }
 
-fn unsent(window: &Window, cx: &App) -> bool {
-    window
-        .root::<Viewer>()
-        .flatten()
-        .is_some_and(|viewer| viewer.read(cx).state.writes.unsent())
-}
-
-fn ask_to_discard(handle: AnyWindowHandle, window: &mut Window, cx: &mut App) {
-    let close = move |cx: &mut App| {
-        handle
-            .update(cx, |_, window, _| window.remove_window())
-            .ok();
+/// Asks, if the window holds a draft. True means that it must stay open.
+fn holds_back(window: &mut Window, cx: &mut App) -> bool {
+    let viewer = window.root::<Viewer>().flatten();
+    let Some(viewer) = viewer.filter(|viewer| viewer.read(cx).state.writes.unsent()) else {
+        return false;
     };
-    ask(window, "Discard your comment draft?", "Discard", cx, close);
-}
-
-fn ask(
-    window: &mut Window,
-    question: &str,
-    confirm: &'static str,
-    cx: &mut App,
-    then: impl FnOnce(&mut App) + 'static,
-) {
-    let answer = window.prompt(
-        PromptLevel::Warning,
-        question,
-        Some("The comment that you wrote was not sent."),
-        &[
-            PromptButton::ok(confirm),
-            PromptButton::cancel("Keep editing"),
-        ],
-        cx,
-    );
-    cx.spawn(async move |cx| {
-        if answer.await == Ok(0) {
-            cx.update(then);
-        }
-    })
-    .detach();
+    viewer.update(cx, |viewer, cx| viewer.ask_to_discard(false, window, cx));
+    true
 }
 
 #[cfg(test)]

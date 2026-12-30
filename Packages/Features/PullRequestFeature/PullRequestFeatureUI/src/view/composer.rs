@@ -194,35 +194,44 @@ impl Viewer {
                 let focus = sheet.focus.clone();
                 move |_: &BackTab, window, cx| step(&focus, true, window, cx)
             })
-            .w(px(560.))
-            .max_w_full()
-            .gap_3()
-            .p_4()
-            .bg(p.content)
-            .border_1()
-            .border_color(p.border)
-            .rounded(px(radius::SETTINGS_CARD))
-            .shadow_lg()
             .child(div().text_size(px(typography::PAGE_TITLE)).child(title))
             .children(text("context").map(|context| div().text_color(p.secondary).child(context)))
             .child(div().h(px(220.)).child(sheet.field.clone()))
             .children(message)
             .child(actions);
-        Some(
-            div()
-                .id("viewer-sheet")
-                .absolute()
-                .inset_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .p_4()
-                .bg(rgba(0x0000_0066))
-                // Nothing under the sheet takes the pointer.
-                .occlude()
-                .child(card),
-        )
+        Some(dialog("viewer-sheet", card, 560., p))
     }
+}
+
+/// A card over a scrim that covers the viewer.
+pub(super) fn dialog(
+    id: &'static str,
+    card: Stateful<Div>,
+    width: f32,
+    p: Palette,
+) -> Stateful<Div> {
+    let card = card
+        .w(px(width))
+        .max_w_full()
+        .gap_3()
+        .p_4()
+        .bg(p.content)
+        .border_1()
+        .border_color(p.border)
+        .rounded(px(radius::SETTINGS_CARD))
+        .shadow_lg();
+    div()
+        .id(id)
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .p_4()
+        .bg(rgba(0x0000_0066))
+        // Nothing under the card takes the pointer.
+        .occlude()
+        .child(card)
 }
 
 fn sheet_action(id: u64, generation: u64, value: Value, cx: &mut App) {
@@ -232,7 +241,7 @@ fn sheet_action(id: u64, generation: u64, value: Value, cx: &mut App) {
 }
 
 /// Tab stays in the sheet: it passes over the stops of the page.
-fn step(focus: &FocusHandle, backwards: bool, window: &mut Window, cx: &mut App) {
+pub(super) fn step(focus: &FocusHandle, backwards: bool, window: &mut Window, cx: &mut App) {
     cx.stop_propagation();
     // ponytail: walks the whole tab order of the window. A focus trap in GPUI would
     // replace it.

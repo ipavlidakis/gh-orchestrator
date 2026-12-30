@@ -350,6 +350,42 @@ for failure in writes uncertain; do
             failures+=("$failure: not one $name")
     done
 done
+# A new comment and a reply, once with answers, and a comment with none. The row under
+# the Conversation opens the sheet, and each change is sent one time.
+for failure in writes uncertain; do
+    serve "$failure"
+    if open_viewer "-comment-$failure"; then
+        sleep 3
+        click 70 800
+        front "$viewer" && say 'Thanks, this reads well.'
+        shot "comment-$failure-sheet"
+        if [[ $failure == writes ]]; then
+            # Closing the window asks first. Escape keeps the draft, then closes the sheet.
+            press ctrl+w
+            shot comment-discard
+            press Escape
+            press Escape
+            click 70 800
+            shot comment-kept
+        fi
+        press ctrl+Return
+        sleep 4
+        shot "comment-$failure-sent"
+        if [[ $failure == writes ]]; then
+            click 551 25
+            # "Comment posted." stands above the list and moves it down.
+            click 843 242
+            front "$viewer" && say 'Yes, it does.'
+            shot reply-sheet
+            press ctrl+Return
+            sleep 4
+            shot reply-sent
+        fi
+    fi
+    close_viewer
+done
+[[ $(grep -c '^mutation: PRComment ' "$out/server-$backend-$scheme.log") == 2 ]] || failures+=("comments: not one for each run")
+[[ $(grep -c '^mutation: PRReply ' "$out/server-$backend-$scheme.log") == 1 ]] || failures+=("not one reply")
 if (( ${#failures[@]} )); then
     printf 'The viewer check failed: %s\n' "${failures[@]}" >&2
     exit 1

@@ -1,15 +1,22 @@
 //! The question before a draft is lost, on a drawn viewer window.
 
 use super::*;
+use crate::view::composer::{SHEET, SheetCancel};
 use crate::{
     commands::Commands, host::drawn_host, state::State, view::native_diff::tests::test_commands,
 };
+use gh_design_system::{Press, Tab};
 use gh_presentation::Link;
-use gpui::{TestAppContext, VisualTestContext};
+use gpui::{KeyBinding, TestAppContext, VisualTestContext};
 
 /// A viewer window as Linux and Windows open it, with `draft` as the unsent comment.
 fn open(draft: &str, cx: &mut TestAppContext) -> WindowHandle<Viewer> {
     cx.update(|cx| {
+        cx.bind_keys([
+            KeyBinding::new("tab", Tab, None),
+            KeyBinding::new("enter", Press, None),
+            KeyBinding::new("escape", SheetCancel, Some(SHEET)),
+        ]);
         cx.set_global(Commands {
             native_host: drawn_host(),
             ..test_commands()
@@ -34,18 +41,35 @@ fn still_open(window: WindowHandle<Viewer>, cx: &mut TestAppContext) -> bool {
     window.update(cx, |_, _, _| ()).is_ok()
 }
 
+fn asks(window: WindowHandle<Viewer>, cx: &mut TestAppContext) -> bool {
+    cx.run_until_parked();
+    window
+        .update(cx, |viewer, _, _| viewer.question.is_some())
+        .unwrap()
+}
+
+fn keys(window: WindowHandle<Viewer>, keys: &str, cx: &mut TestAppContext) {
+    cx.simulate_keystrokes(window.into(), keys);
+    cx.run_until_parked();
+}
+
 #[gpui::test]
 fn closing_a_window_with_a_draft_asks_first(cx: &mut TestAppContext) {
     let window = open("Keep me", cx);
     let mut visual = VisualTestContext::from_window(window.into(), cx);
-    assert!(!visual.simulate_close());
-    cx.simulate_prompt_answer("Keep editing");
-    assert!(still_open(window, cx));
-
+    // Escape and Return keep the draft.
+    for key in ["escape", "enter"] {
+        assert!(!visual.simulate_close());
+        assert!(asks(window, cx));
+        keys(window, key, cx);
+        assert!(!asks(window, cx), "{key}");
+    }
+    // Tab goes to "Keep editing", then to "Discard".
     cx.update(|cx| close_window(window.into(), cx));
-    cx.run_until_parked();
-    assert!(cx.has_pending_prompt());
-    cx.simulate_prompt_answer("Discard");
+    assert!(asks(window, cx));
+    keys(window, "tab", cx);
+    keys(window, "tab", cx);
+    cx.simulate_keystrokes(window.into(), "enter");
     assert!(!still_open(window, cx));
 }
 
@@ -53,9 +77,8 @@ fn closing_a_window_with_a_draft_asks_first(cx: &mut TestAppContext) {
 fn quitting_with_a_draft_asks_first(cx: &mut TestAppContext) {
     let window = open("Keep me", cx);
     assert!(!cx.update(|cx| quit_unless_drafting(vec![window], cx)));
-    cx.run_until_parked();
-    assert!(cx.has_pending_prompt());
-    cx.simulate_prompt_answer("Keep editing");
+    assert!(asks(window, cx));
+    keys(window, "escape", cx);
     assert!(still_open(window, cx));
 }
 
@@ -64,5 +87,4 @@ fn a_window_without_a_draft_closes_at_once(cx: &mut TestAppContext) {
     let window = open("  ", cx);
     cx.update(|cx| close_window(window.into(), cx));
     assert!(!still_open(window, cx));
-    assert!(!cx.has_pending_prompt());
 }

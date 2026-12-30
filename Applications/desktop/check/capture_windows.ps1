@@ -461,7 +461,7 @@ try {
     $settings = New-Item -ItemType Directory -Force "$env:APPDATA/GHOrchestrator"
     $env:GHO_FIXTURE_GH = "$PSScriptRoot\gh.cmd"
     $theme = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
-    foreach ($case in @(@('light', ''), @('dark', ''), @('light', 'offline'), @('light', 'missing'), @('light', 'scope'), @('light', 'long'), @('light', 'merge'), @('dark', 'merge'), @('light', 'pictures'), @('dark', 'pictures'), @('light', 'writes'), @('light', 'uncertain'))) {
+    foreach ($case in @(@('light', ''), @('dark', ''), @('light', 'offline'), @('light', 'missing'), @('light', 'scope'), @('light', 'long'), @('light', 'merge'), @('dark', 'merge'), @('light', 'pictures'), @('dark', 'pictures'), @('light', 'writes'), @('light', 'uncertain'), @('light', 'comment'), @('dark', 'comment'), @('light', 'silent'))) {
         $scheme, $failure = $case
         $name = "$scheme$failure"
         Write-Host "viewer: $name"
@@ -469,7 +469,9 @@ try {
             Set-ItemProperty $theme AppsUseLightTheme ([int]($scheme -eq 'light'))
             Set-Content "$settings/settings.json" '{"pullRequestOpenDestination":"inApp"}'
             $server.Kill($true)
-            $server = Start-Server $failure
+            # How the server answers the changes of the comment cases.
+            $mode = @{ comment = 'writes'; silent = 'uncertain' }[$failure]
+            $server = Start-Server $(if ($mode) { $mode } else { $failure })
             $app = Start-Process $Binary -PassThru -RedirectStandardError "$Out/app-viewer-$name.log"
             Start-Sleep -Seconds 10
             $window = Get-Shown
@@ -505,6 +507,42 @@ try {
                 }
             } elseif ($failure -eq 'pictures') {
                 Save-Window $viewer "$Out/viewer-pictures-windows-$scheme.png"
+            } elseif ($failure -in 'comment', 'silent') {
+                # The row under the Conversation opens the sheet.
+                Invoke-Click $viewer 70 668
+                Start-Sleep -Seconds 2
+                Send-Keys $viewer 'Thanks, this reads well.'
+                Save-Window $viewer "$Out/viewer-$failure-sheet-windows-$scheme.png"
+                if ($failure -eq 'comment') {
+                    # Closing the window asks first. Escape keeps the draft, then closes the sheet.
+                    Send-Keys $viewer '^w'
+                    Save-Window $viewer "$Out/viewer-comment-discard-windows-$scheme.png"
+                    Send-Keys $viewer '{ESC}'
+                    Send-Keys $viewer '{ESC}'
+                    Invoke-Click $viewer 70 668
+                    Start-Sleep -Seconds 2
+                    Save-Window $viewer "$Out/viewer-comment-kept-windows-$scheme.png"
+                }
+                Send-Keys $viewer '^{ENTER}'
+                Start-Sleep -Seconds 4
+                Save-Window $viewer "$Out/viewer-$failure-sent-windows-$scheme.png"
+                if ($failure -eq 'comment') {
+                    Invoke-Click $viewer 480 25
+                    Start-Sleep -Seconds 3
+                    Invoke-Click $viewer 767 242
+                    Start-Sleep -Seconds 2
+                    Send-Keys $viewer 'Yes, it does.'
+                    Save-Window $viewer "$Out/viewer-reply-sheet-windows-$scheme.png"
+                    Send-Keys $viewer '^{ENTER}'
+                    Start-Sleep -Seconds 4
+                    Save-Window $viewer "$Out/viewer-reply-sent-windows-$scheme.png"
+                }
+                $log = "$Out/server$mode.log"
+                $expected = if ($failure -eq 'comment') { 'PRComment', 'PRReply' } else { , 'PRComment' }
+                foreach ($mutation in $expected) {
+                    $sent = @(Select-String -Path $log -Pattern "^mutation: $mutation $mode$")
+                    if ($sent.Count -ne 1) { throw "$($sent.Count) of $mutation." }
+                }
             } elseif ($failure) {
                 Save-Window $viewer "$Out/viewer-$failure-windows.png"
                 if ($failure -eq 'long') {

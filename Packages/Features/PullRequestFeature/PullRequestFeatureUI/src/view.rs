@@ -80,6 +80,7 @@ pub struct Viewer {
     /// The comments of the threads that the viewer draws itself.
     thread_bodies: thread_bodies::ThreadBodies,
     sheet: Option<composer::Sheet>,
+    question: Option<close::Question>,
     comments_scroll: ScrollHandle,
     /// The requested pictures of accounts.
     avatars: pictures::Pictures,
@@ -127,6 +128,7 @@ impl Viewer {
             comment_options: Default::default(),
             thread_bodies: Default::default(),
             sheet: None,
+            question: None,
             comments_scroll: ScrollHandle::new(),
             avatars: Default::default(),
             shots: std::rc::Rc::new(pictures::Shots::new(id, host.load_image)),
@@ -342,6 +344,7 @@ impl gpui::Render for Viewer {
         let page = body
             .relative()
             .children(self.sheet_overlay(p))
+            .children(self.question_overlay(p, cx))
             .id("viewer-root")
             .track_focus(&self.focus)
             .on_mouse_move(cx.listener(Self::drag_file_divider))
