@@ -40,7 +40,7 @@ impl Pointer {
 impl ConversationView {
     /// The nearest position to a point, and the first byte of the character
     /// under it. The text under the point wins.
-    fn caret(&self, at: Point<Pixels>) -> Option<(Pos, usize)> {
+    pub(super) fn caret(&self, at: Point<Pixels>) -> Option<(Pos, usize)> {
         let registry = self.registry.borrow();
         let distance = |placed: &super::text::Placed| {
             let b = placed.layout.bounds().intersect(&placed.mask);
@@ -77,7 +77,7 @@ impl ConversationView {
     }
 
     /// The word under a double click, which ends after its whole cluster.
-    fn word_at(&self, pos: Pos, under: usize) -> Range<usize> {
+    pub(super) fn word_at(&self, pos: Pos, under: usize) -> Range<usize> {
         let text = &self.bodies[pos.card].texts[pos.text].text;
         let bytes = word(text, under);
         let registry = self.registry.borrow();
@@ -92,7 +92,7 @@ impl ConversationView {
     }
 
     /// The link whose characters are under a point.
-    fn link_at(&self, at: Point<Pixels>) -> Option<(usize, usize, usize)> {
+    pub(super) fn link_at(&self, at: Point<Pixels>) -> Option<(usize, usize, usize)> {
         let registry = self.registry.borrow();
         registry.iter().find_map(|(&(card, text), placed)| {
             if !placed.layout.bounds().contains(&at) || !placed.mask.contains(&at) {

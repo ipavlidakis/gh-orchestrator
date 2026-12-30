@@ -44,6 +44,7 @@ pub(crate) fn test_commands() -> Commands {
         draw_card: |_, _, _, _| None,
         drop_card: |_, _| {},
         copy_rich: None,
+        text_services: None,
         frame: |content, _, _| content,
         load_avatar: |_, _| {},
         load_image: |_, _| {},

@@ -90,6 +90,17 @@ impl Writes {
     }
 }
 
+/// Look Up, Share and Speech of a system. A place is in points from the top left corner
+/// of the window.
+#[derive(Clone, Copy)]
+pub struct TextServices {
+    pub look_up: fn(&Window, &str, [f32; 2]),
+    pub share: fn(&Window, &str, [f32; 2]),
+    pub speak: fn(&str),
+    pub stop_speaking: fn(),
+    pub speaking: fn() -> bool,
+}
+
 #[derive(Clone, Copy)]
 pub struct NativeHost {
     /// The system has no native controls for the viewer. It draws its sheets, its
@@ -134,6 +145,8 @@ pub struct NativeHost {
     /// Puts plain text and its HTML on the clipboard. Without it, a copy is
     /// plain text.
     pub copy_rich: Option<fn(&str, &str)>,
+    /// What the system can do with selected text, beside copying it.
+    pub text_services: Option<TextServices>,
     /// Puts the window of a system that draws no title bar around the viewer.
     pub frame: fn(AnyElement, SharedString, &mut Window) -> AnyElement,
 }
@@ -184,6 +197,7 @@ pub const fn drawn_host() -> NativeHost {
         load_avatar: |_, _| {},
         load_image: |_, _| {},
         copy_rich: None,
+        text_services: None,
         frame: |content, _, _| content,
     }
 }
