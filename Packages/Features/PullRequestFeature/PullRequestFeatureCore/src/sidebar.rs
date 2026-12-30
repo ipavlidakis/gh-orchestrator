@@ -38,9 +38,9 @@ struct Directory<'a> {
 
 #[derive(Serialize)]
 pub struct Controls<'a> {
-    query: &'a str,
-    available: &'a BTreeSet<String>,
-    selected: &'a BTreeSet<String>,
+    pub query: &'a str,
+    pub available: &'a BTreeSet<String>,
+    pub selected: &'a BTreeSet<String>,
 }
 
 impl Sidebar {

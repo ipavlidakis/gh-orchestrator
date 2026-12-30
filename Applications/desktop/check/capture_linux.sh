@@ -290,6 +290,18 @@ if open_viewer ''; then
         sleep 6
         shot "$section"
     done
+    # The footer of the file tree, in the 820 points high window: the extension
+    # menu, one extension chosen, then all of them again.
+    front "$viewer" && xdotool mousemove --window "$viewer" 24 796 click 1 || failures+=("open the file filters")
+    sleep 2
+    shot files-filter-menu
+    press Down Down Return
+    sleep 2
+    shot files-filtered
+    front "$viewer" && xdotool mousemove --window "$viewer" 24 796 click 1 || failures+=("open the file filters again")
+    sleep 2
+    press Down Return
+    sleep 2
     # A changed setting binds the viewer again. The category is on the dashboard.
     front "$dashboard" && xdotool mousemove --window "$dashboard" 190 60 click 1 || failures+=("change a setting")
     sleep 3

@@ -1,7 +1,10 @@
+use super::menus::{MenuButton, item};
 use super::*;
 use gh_design_system::{
-    Sidebar as SidebarSurface, icon, label, row_control, sidebar_row, typography,
+    Sidebar as SidebarSurface, TextFieldHandle, TextFieldKind, TextFieldModel, icon, label,
+    row_control, sidebar_row, typography,
 };
+use gh_presentation::menu::MenuEntry;
 use gpui::{MouseDownEvent, MouseMoveEvent, Pixels};
 
 pub(super) const DEFAULT_SIDEBAR_WIDTH: f32 = 260.;
@@ -12,6 +15,13 @@ const MIN_DIFF_WIDTH: f32 = 520.;
 
 pub(super) fn sidebar_width(window: &Window, requested: f32) -> f32 {
     constrained_width(window.viewport_size().width, requested)
+}
+
+/// The drawn text field that filters the tree. macOS has a native footer.
+pub(super) struct FileFilter {
+    pub(super) field: Box<dyn TextFieldHandle>,
+    /// The query that the field holds.
+    query: String,
 }
 
 fn constrained_width(viewport: Pixels, requested: f32) -> f32 {
@@ -64,6 +74,90 @@ impl Viewer {
             self.file_sidebar_width = width;
             cx.notify();
         }
+    }
+
+    /// Mounts the field once, and empties it when a link cleared the query.
+    pub(super) fn mount_file_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.host.drawn {
+            return;
+        }
+        let query = self.sidebar.controls().query;
+        if let Some(filter) = &mut self.file_filter {
+            if filter.query != query {
+                filter.query = query.to_owned();
+                filter.field.set_value(query);
+            }
+            return;
+        }
+        let model = TextFieldModel {
+            kind: TextFieldKind::Search,
+            label: "Filter files by name or path".into(),
+            placeholder: "Filter files…".into(),
+            value: query.to_owned(),
+        };
+        let id = self.id;
+        let edited = Box::new(move |query: String, cx: &mut App| {
+            update(id, cx, |view| {
+                if let Some(filter) = &mut view.file_filter {
+                    filter.query.clone_from(&query);
+                }
+                view.sidebar.search(query);
+            });
+        });
+        let query = model.value.clone();
+        let mount = commands(cx).mount_text_field;
+        self.file_filter =
+            mount(&model, edited, window, cx).map(|field| FileFilter { field, query });
+    }
+
+    /// The extension menu and the search field, below the tree.
+    fn file_filter_footer(&self, p: Palette) -> Option<Div> {
+        let filter = self.file_filter.as_ref()?;
+        filter.field.set_background(p.sidebar);
+        let controls = self.sidebar.controls();
+        let mut entries = vec![
+            MenuEntry::Section("File extensions".into()),
+            item("all", "All extensions", controls.selected.is_empty()),
+        ];
+        entries.extend(controls.available.iter().map(|extension| {
+            let title = if extension.is_empty() {
+                "No extension".to_owned()
+            } else {
+                format!(".{extension}")
+            };
+            let checked = controls.selected.contains(extension);
+            item(format!("extension:{extension}"), title, checked)
+        }));
+        let button = MenuButton {
+            id: "viewer-file-filters",
+            title: "File filters",
+            symbol: if controls.selected.is_empty() {
+                "line.3.horizontal.decrease"
+            } else {
+                "line.3.horizontal.decrease.circle.fill"
+            },
+            enabled: !controls.available.is_empty(),
+            entries,
+        };
+        Some(
+            gh_design_system::row()
+                .h(px(48.))
+                .px(px(10.))
+                .gap_2()
+                .flex_none()
+                .border_t_1()
+                .border_color(p.border)
+                .child(self.menu_button(button, p, |view, choice| {
+                    view.sidebar.filter(choice.strip_prefix("extension:"));
+                }))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .h(px(28.))
+                        .child(filter.field.view()),
+                ),
+        )
     }
 
     pub(super) fn file_tree(&mut self, p: Palette, width: f32) -> impl IntoElement {
@@ -176,6 +270,7 @@ impl Viewer {
                         .size_full(),
                     )
             }))
+            .children(self.file_filter_footer(p))
     }
 
     fn tree_rows<'a>(
@@ -267,7 +362,9 @@ impl Viewer {
                     })
                     .pl(inset)
                     .gap_1()
-                    .child(icon("doc", p.secondary))
+                    // The Octicon of a drawn viewer fills more of its box than the
+                    // symbol of macOS does.
+                    .child(icon("doc", p.secondary).points(if self.host.drawn { 12 } else { 14 }))
                     .child(
                         label(name, typography::BODY, p.foreground)
                             .flex_1()

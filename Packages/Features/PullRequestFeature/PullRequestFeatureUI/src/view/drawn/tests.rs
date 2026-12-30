@@ -5,6 +5,7 @@ use crate::{
     host::drawn_host,
     view::native_diff::tests::{answer, test_commands},
 };
+use gh_design_system::{GpuiControls, TextFieldPort};
 use gh_presentation::{Link, Section};
 use gpui::{TestAppContext, px, size};
 
@@ -436,4 +437,62 @@ fn each_picture_of_the_drawn_views_is_asked_once(cx: &mut TestAppContext) {
         viewer.set_avatar("author".into(), vec![1]);
         assert!(viewer.avatars.borrow()["author"].is_some());
     });
+}
+
+#[gpui::test]
+fn the_drawn_tree_filters_by_text_and_by_extension(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gh_design_system::bind_text_field_keys(cx);
+        cx.set_global(Commands {
+            native_host: drawn_host(),
+            // As the app does: the field reports after the platform event.
+            mount_text_field: |model, edited, window, cx| {
+                let (edited, app) = (std::rc::Rc::new(edited), cx.to_async());
+                let edited = Box::new(move |value: String| {
+                    let edited = edited.clone();
+                    app.update(|cx| edited(value, cx));
+                });
+                GpuiControls.mount_text_field(model, edited, window, cx)
+            },
+            handle: |_, cx| cx.windows()[0].downcast(),
+            ..test_commands()
+        });
+    });
+    let link = Link::parse("https://github.com/octo-labs/workbench/pull/42").unwrap();
+    let mut state = State::new(link);
+    answer(&mut state, "h1", None);
+    state.select_section(Section::Files);
+    answer(&mut state, "h1", None);
+    let (viewer, cx) = cx.add_window_view(|_, cx| {
+        let [focus, document, footer] = [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()];
+        Viewer::new(1, state, focus, document, footer, drawn_host())
+    });
+    cx.simulate_resize(size(px(1180.), px(820.)));
+    cx.simulate_accessibility_activation();
+    cx.run_until_parked();
+    let tree = cx.update(|window, _| window.debug_a11y_tree_json().unwrap_or_default());
+    assert!(tree.contains("File filters") && tree.contains("Filter files by name or path"));
+    let shown = |cx: &mut gpui::VisualTestContext| {
+        cx.run_until_parked();
+        viewer.read_with(cx, |viewer, _| viewer.sidebar.paths.len())
+    };
+    let all = shown(cx);
+    assert!(all > 0);
+    let field = viewer.read_with(cx, |viewer, _| {
+        viewer
+            .file_filter
+            .as_ref()
+            .map(|filter| filter.field.focus_handle())
+    });
+    cx.update(|window, cx| window.focus(&field.expect("the footer has a field"), cx));
+    cx.run_until_parked();
+    cx.simulate_input("no such file");
+    assert_eq!(shown(cx), 0, "typing filters the tree");
+    // A link that clears the query also empties the field.
+    viewer.update(cx, |viewer, cx| {
+        viewer.sidebar.search(String::new());
+        viewer.sidebar.filter(Some("nothing"));
+        cx.notify();
+    });
+    assert_eq!(shown(cx), all);
 }
