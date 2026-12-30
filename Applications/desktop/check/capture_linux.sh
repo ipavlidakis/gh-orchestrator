@@ -98,8 +98,8 @@ if [[ $backend == wayland ]]; then
     done
     ! kill -0 "$app_pid" 2>/dev/null || { echo 'The app stayed after its window closed.' >&2; exit 1; }
 else
-    # A click on the first row opens its pull request.
-    xdotool mousemove --window "$window" 200 131 click 1
+    # A click on the first title opens its pull request. The link is only as wide as its text.
+    xdotool mousemove --window "$window" 80 131 click 1
     sleep 3
     grep -qx 'opened https://github.com/.*/pull/1' "$GHO_OPENED" || { echo 'The click opened no pull request.' >&2; exit 1; }
     kill "$app_pid"
