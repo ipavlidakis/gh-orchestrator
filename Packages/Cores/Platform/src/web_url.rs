@@ -31,7 +31,13 @@ fn argument(macos: bool, text: &str) -> Option<String> {
     } else if macos {
         is_authority(authority).then(|| text.to_owned())
     } else {
-        is_plain_authority(authority).then(|| format!("{scheme}://{authority}{}", encode(tail)))
+        is_plain_authority(authority).then(|| {
+            format!(
+                "{}://{authority}{}",
+                scheme.to_ascii_lowercase(),
+                encode(tail)
+            )
+        })
     }
 }
 
@@ -176,7 +182,7 @@ mod tests {
         for (text, safe) in [
             (
                 "HTTPS://GitHub.com:8/a-b_c.d~e?f=1&g=%2F#[h]",
-                "HTTPS://GitHub.com:8/a-b_c.d~e?f=1&g=%2F#[h]",
+                "https://GitHub.com:8/a-b_c.d~e?f=1&g=%2F#[h]",
             ),
             ("https://[::ffff:1.2.3.4]:8", "https://[::ffff:1.2.3.4]:8"),
             (

@@ -85,7 +85,7 @@
     - S7: the application passes its real version. The updater stand-in shows 0.1.0.
     - Each file in `src/absent/` gets one line that says what the user gets instead.
 - P1b slice S4 (shared rules), ready for review:
-  - `gh_platform::WebUrl` is the only input of `Platform::open_url`: `http` or `https`, a host, no user information. macOS gets the text unchanged and keeps its own check. Linux and Windows get only RFC 3986 characters and a plain ASCII or IPv6 host, so that an address cannot add browser switches. `mailto` is refused, as before.
+  - `gh_platform::WebUrl` is the only input of `Platform::open_url`: `http` or `https`, a host, no user information. macOS gets the text unchanged and keeps its own check. Linux and Windows get only RFC 3986 characters and a plain ASCII or IPv6 host, so that an address cannot add browser switches. An address with a non-ASCII host opens on macOS only; its punycode form opens everywhere. `mailto` is refused, as before.
   - `keys::bind` is the one place for the keys of the app, with Command on macOS and Control elsewhere and the menu keys last. The fields that GPUI draws get their keys only outside macOS.
   - The app chooses the Linux monospace face at start.
 - follow-on for the app work (P4):
