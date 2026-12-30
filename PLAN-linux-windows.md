@@ -125,7 +125,7 @@
 - depends_on: `P0`
 - goal: prove how a tray icon opens the dashboard window on Linux and Windows before the real feature.
 - scope:
-  - [Tray proof](Proofs/Tray/README.md), outside the app, with runner checks in the portable workflow.
+  - Tray proof, outside the app, with runner checks in the portable workflow. Removed after the app had both trays.
 - verification:
   - [Runner results at `d5936b6`](https://github.com/ipavlidakis/gh-orchestrator/actions/runs/52674316109): every job passed. A fake tray watcher and posted tray messages stand in for clicks.
   - X11 with Openbox, Sway with a normal window, and Windows: the window takes the focus, gets Escape and closes when another window takes the focus. The click that follows at once does not reopen it.
@@ -189,9 +189,9 @@
 - slice 4 scope: the dashboard on Linux with the tray. The app runs with `QuitMode::Explicit`, opens at start only without a panel and without `--background` (which the autostart entry now passes), and puts the dashboard away when it loses the focus. Checks: [`tray_linux.sh`](Applications/desktop/check/tray_linux.sh) on Openbox and Sway, and a record of Escape on Mutter.
 - slice 4 notes:
   - No pull request viewer opens for users on Linux or Windows yet, so a composition test uses Settings as the other window. The fixture build opens one, and `tray_linux.sh` checks on X11 that it stays when the dashboard hides.
-- slice 5 scope: the tray icon on Windows ([`tray.rs`](Packages/Cores/Platform-windows/src/tray.rs), `raw-window-handle` approved by the owner). One dashboard window opens hidden; the icon, a second launch and the composition show, place and hide it through messages to the hidden window of the instance. Autostart passes `--background`. [`capture_windows.ps1`](Applications/desktop/check/capture_windows.ps1) checks the cases of the Windows proof on the app. The proof goes when these pass. On Windows a start without `--background` also shows the dashboard, as Windows 11 puts a new icon in the overflow area.
+- slice 5 scope: the tray icon on Windows ([`tray.rs`](Packages/Cores/Platform-windows/src/tray.rs), `raw-window-handle` approved by the owner). One dashboard window opens hidden; the icon, a second launch and the composition show, place and hide it through messages to the hidden window of the instance. Autostart passes `--background`. [`capture_windows.ps1`](Applications/desktop/check/capture_windows.ps1) checks the cases of the Windows proof on the app. These passed, so the proof is gone. On Windows a start without `--background` also shows the dashboard, as Windows 11 puts a new icon in the overflow area.
   - for a person, without a runner result: a taskbar at another edge, an auto-hidden taskbar, the icon in the overflow area, two monitors with mixed scale, a double click on the icon, a screen reader.
-- slice 6 scope: the Linux half of the [tray proof](Proofs/Tray/README.md) and its runner job are removed. The Windows half stays until slice 5, as nothing else checks the Windows icon. `tray_linux.sh` takes over its Linux cases: a panel that restarts or comes late, a watcher without a panel and, on X11 only, a click on the empty desktop and a window that was open before the dashboard. The position under the click and the override-redirect popup are not built.
+- slice 6 scope: the Linux half of the tray proof and its runner job are removed. The Windows half went with slice 5. `tray_linux.sh` takes over its Linux cases: a panel that restarts or comes late, a watcher without a panel and, on X11 only, a click on the empty desktop and a window that was open before the dashboard. The position under the click and the override-redirect popup are not built.
 
 ### P2: Shared Rust Backend Host
 - status: `in_progress`
