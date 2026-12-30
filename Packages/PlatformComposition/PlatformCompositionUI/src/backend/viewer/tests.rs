@@ -42,17 +42,17 @@ impl gh_platform::Storage for NoFiles {
 }
 
 /// Every change in the group that switches it. The last three have no control yet.
-const GROUPS: [(&str, &[&str]); 8] = [
+const GROUPS: [(&str, &[&str]); 9] = [
     ("viewed", &["setFileViewed"]),
     ("resolve", &["setResolved"]),
     ("react", &["setReaction"]),
+    ("delete", &["deleteComment"]),
     ("discuss", &["reply", "addComment"]),
     (
         "comment",
         &[
             "addLineComment",
             "submitReview",
-            "deleteComment",
             "updateComment",
             "updateText",
             "setDescriptionTask",
@@ -82,6 +82,7 @@ fn only(group: &str, on: bool) -> Writes {
         viewed: flag("viewed"),
         resolve: flag("resolve"),
         react: flag("react"),
+        delete: flag("delete"),
         discuss: flag("discuss"),
         comment: flag("comment"),
         metadata: flag("metadata"),

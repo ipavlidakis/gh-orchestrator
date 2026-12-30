@@ -62,6 +62,7 @@ impl Key {
 
 /// Who a card is by, for its header.
 pub(super) struct Author {
+    pub id: String,
     pub name: String,
     pub note: String,
     pub bot: bool,
@@ -71,6 +72,7 @@ pub(super) struct Author {
 impl Author {
     pub fn of(source: &Source) -> Self {
         Self {
+            id: source.id.clone(),
             name: source.author.clone(),
             note: source.note.clone(),
             bot: source.bot,

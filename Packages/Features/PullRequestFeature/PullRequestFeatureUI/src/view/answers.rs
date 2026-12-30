@@ -1,9 +1,11 @@
 //! What the person may do with the comments and threads of the drawn Conversation.
 
-use super::conversation_native::{Answers, Reactions, ThreadActions};
+use super::conversation_native::{Answers, CommentMenu, Reactions, ThreadActions};
 use super::*;
 use crate::review::{Content, Target};
+use crate::{host::Writes, state::State};
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 impl Viewer {
     /// Gives the drawn Conversation what the person may do now.
@@ -11,55 +13,73 @@ impl Viewer {
         let Some((_, view)) = &self.conversation_view else {
             return;
         };
-        let answers = self.answers();
+        let answers = answers(&self.state, self.host.writes, self.id);
         view.update(cx, |view, cx| view.set_answers(answers, cx));
     }
+}
 
-    fn answers(&self) -> Answers {
-        let (state, writes) = (&self.state, self.host.writes);
-        let idle = state.writes.phase().is_none() && !state.ended;
-        let reactions = |groups: Option<&Value>, can: Option<bool>| Reactions {
-            groups: shown(groups),
-            can_react: writes.react && can == Some(true),
+/// What the person may do with the loaded comments and threads.
+pub(super) fn answers(state: &State, writes: Writes, viewer: u64) -> Answers {
+    let idle = state.writes.phase().is_none() && !state.ended;
+    let reactions = |groups: Option<&Value>, can: Option<bool>| Reactions {
+        groups: shown(groups),
+        can_react: writes.react && can == Some(true),
+    };
+    let cards = state.activity.rows.iter().map(|row| {
+        let reactions = reactions(row.reaction_groups.as_ref(), row.viewer_can_react);
+        (row.id.clone(), reactions)
+    });
+    let threads = || state.threads.rows.iter().chain(&state.file_threads.rows);
+    let listed = || state.replies.values().chain(state.file_replies.values());
+    let nested = threads().flat_map(|thread| &thread.comments.nodes);
+    let replies = listed().flat_map(|list| &list.rows);
+    let comments = nested.chain(replies).map(|row| {
+        let reactions = reactions(row.reaction_groups.as_ref(), row.viewer_can_react);
+        (row.id.clone(), reactions)
+    });
+    // A later entry wins: a loaded reply is newer than the one with its thread.
+    let comments: BTreeMap<_, _> = cards.chain(comments).collect();
+    let urls = state
+        .activity
+        .rows
+        .iter()
+        .map(|row| (&row.id, row.url.clone()));
+    let nested = threads().flat_map(|thread| &thread.comments.nodes);
+    let replies = listed().flat_map(|list| &list.rows);
+    let nested = nested
+        .chain(replies)
+        .map(|row| (&row.id, Some(row.url.clone())));
+    let menus = urls
+        .chain(nested)
+        .filter(|(id, _)| writes.delete && state.can_delete(id))
+        .map(|(id, url)| {
+            let menu = CommentMenu {
+                url,
+                deleting: state.is_deleting(id),
+            };
+            (id.clone(), menu)
+        })
+        .collect();
+    let threads = threads().map(|thread| {
+        let allowed = |change: Option<bool>| change == Some(true);
+        let resolve = match thread.is_resolved {
+            true => allowed(thread.viewer_can_unresolve).then_some("Unresolve conversation"),
+            false => allowed(thread.viewer_can_resolve).then_some("Resolve conversation"),
         };
-        let cards = state.activity.rows.iter().map(|row| {
-            let reactions = reactions(row.reaction_groups.as_ref(), row.viewer_can_react);
-            (row.id.clone(), reactions)
-        });
-        let replies = state
-            .replies
-            .values()
-            .flat_map(|list| &list.rows)
-            .map(|row| {
-                let reactions = reactions(row.reaction_groups.as_ref(), row.viewer_can_react);
-                (row.id.clone(), reactions)
-            });
-        let nested = state.threads.rows.iter();
-        let nested = nested.flat_map(|thread| &thread.comments.nodes).map(|row| {
-            let reactions = reactions(row.reaction_groups.as_ref(), row.viewer_can_react);
-            (row.id.clone(), reactions)
-        });
-        let threads = state.threads.rows.iter().map(|thread| {
-            let allowed = |change: Option<bool>| change == Some(true);
-            let resolve = match thread.is_resolved {
-                true => allowed(thread.viewer_can_unresolve).then_some("Unresolve conversation"),
-                false => allowed(thread.viewer_can_resolve).then_some("Resolve conversation"),
-            };
-            let pending = state.writes.pending_target();
-            let actions = ThreadActions {
-                reply: writes.discuss && allowed(thread.viewer_can_reply),
-                resolve: resolve.filter(|_| writes.resolve),
-                resolving: pending == Some(Target::Resolution(thread.id.clone())),
-            };
-            (thread.id.clone(), actions)
-        });
-        Answers {
-            viewer: self.id,
-            idle,
-            // A later entry wins: a loaded reply is newer than the one with its thread.
-            comments: cards.chain(nested).chain(replies).collect(),
-            threads: threads.collect(),
-        }
+        let pending = state.writes.pending_target();
+        let actions = ThreadActions {
+            reply: writes.discuss && allowed(thread.viewer_can_reply),
+            resolve: resolve.filter(|_| writes.resolve),
+            resolving: pending == Some(Target::Resolution(thread.id.clone())),
+        };
+        (thread.id.clone(), actions)
+    });
+    Answers {
+        viewer,
+        idle,
+        comments,
+        menus,
+        threads: threads.collect(),
     }
 }
 

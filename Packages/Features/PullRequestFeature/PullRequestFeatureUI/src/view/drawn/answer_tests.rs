@@ -25,6 +25,9 @@ fn the_drawn_conversation_offers_the_answers_github_allows(cx: &mut TestAppConte
     thread.viewer_can_resolve = Some(true);
     let comment = &mut state.activity.rows[0];
     comment.viewer_can_react = Some(true);
+    comment.viewer_did_author = Some(true);
+    comment.viewer_can_delete = Some(true);
+    comment.kind = "IssueComment".into();
     comment.reaction_groups = Some(serde_json::json!([
         {"content": "THUMBS_UP", "reactors": {"totalCount": 2}, "viewerHasReacted": true},
         {"content": "EYES", "reactors": {"totalCount": 0}, "viewerHasReacted": false},
@@ -48,6 +51,7 @@ fn the_drawn_conversation_offers_the_answers_github_allows(cx: &mut TestAppConte
         "Resolve conversation",
         "Remove Thumbs up reaction, 2",
         "Add reaction",
+        "Comment actions",
     ] {
         assert!(shown.contains(name), "no {name}: {shown}");
     }
@@ -58,10 +62,17 @@ fn the_drawn_conversation_offers_the_answers_github_allows(cx: &mut TestAppConte
         thread.viewer_can_reply = Some(false);
         thread.viewer_can_resolve = Some(false);
         viewer.state.activity.rows[0].viewer_can_react = Some(false);
+        viewer.state.activity.rows[0].viewer_can_delete = Some(false);
         cx.notify();
     });
     let shown = tree(cx);
-    for name in ["Reply to ", "Resolve conversation", "Add reaction"] {
+    let taken = [
+        "Reply to ",
+        "Resolve conversation",
+        "Add reaction",
+        "Comment actions",
+    ];
+    for name in taken {
         assert!(!shown.contains(name), "{name} without the right: {shown}");
     }
 }

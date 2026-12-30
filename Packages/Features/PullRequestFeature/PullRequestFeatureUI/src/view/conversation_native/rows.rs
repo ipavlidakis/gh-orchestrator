@@ -8,7 +8,7 @@ mod controls;
 use self::controls::{button, chevron, named};
 use super::{
     super::pictures::face,
-    ConversationView,
+    ConversationView, menu,
     model::{Body, RowKind, Shows, Verdict, row::Parts},
     render::Painter,
     slots,
@@ -218,6 +218,7 @@ fn card(painter: &mut Painter<'_, '_>, parts: &Parts, block: usize) -> AnyElemen
                         .children(word(painter, parts.time))
                         .child(div().flex_1())
                         .children(word(painter, parts.count))
+                        .children(menu::button(painter, &parts.id))
                         .children(toggle),
                 )
             }
@@ -257,6 +258,7 @@ fn card(painter: &mut Painter<'_, '_>, parts: &Parts, block: usize) -> AnyElemen
             .children(word(painter, parts.time))
             .child(div().flex_1())
             .children(external)
+            .children(menu::button(painter, &parts.id))
     });
     let content = body
         .nodes
@@ -334,6 +336,12 @@ fn needs_github(painter: &Painter<'_, '_>) -> Div {
 
 /// The description, and the comments of a thread in the Comments section.
 fn plain(painter: &mut Painter<'_, '_>, block: usize) -> AnyElement {
+    // A thread card of Files changed draws its comments here, each with its own actions.
+    let id = painter.view.authors[painter.card].id.clone();
+    let menu = (block == 0).then(|| menu::button(painter, &id)).flatten();
+    let under = (block + 1 >= count(painter.body))
+        .then(|| slots::under_comment(painter, &id))
+        .flatten();
     let (p, body) = (painter.p, painter.body);
     let (first, last) = (block == 0, block + 1 >= count(body));
     let round = px(radius::CONTROL);
@@ -354,6 +362,8 @@ fn plain(painter: &mut Painter<'_, '_>, block: usize) -> AnyElement {
             )
             .children(bot(painter))
             .child(author.note.clone())
+            .child(div().flex_1())
+            .children(menu)
     });
     let content = body.nodes.get(block).map(|node| painter.node(node));
     let notice = (last && body.needs_github).then(|| needs_github(painter));
@@ -372,6 +382,7 @@ fn plain(painter: &mut Painter<'_, '_>, block: usize) -> AnyElement {
             }))
             .children(content)
             .children(notice)
+            .children(under)
             .into_any_element();
     }
     div()
@@ -392,7 +403,8 @@ fn plain(painter: &mut Painter<'_, '_>, block: usize) -> AnyElement {
                         .pb_4()
                         .when(first, |view| view.pt_4())
                         .children(content)
-                        .children(notice),
+                        .children(notice)
+                        .children(under),
                 ),
         )
         .into_any_element()

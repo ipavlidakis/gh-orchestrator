@@ -6,6 +6,7 @@ mod blocks;
 mod flow;
 mod flow_images;
 mod head;
+mod menu;
 mod model;
 mod pointer;
 mod render;
@@ -22,7 +23,7 @@ mod tests;
 
 pub use head::Head;
 pub use model::{Row, RowKind, Source, Verdict};
-pub use slots::{Answers, Reactions, ThreadActions};
+pub use slots::{Answers, CommentMenu, Reactions, ThreadActions};
 
 use super::pictures::{Pictures, Shots};
 use crate::commands::ShowMenu;

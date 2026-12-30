@@ -4,6 +4,7 @@ mod drawn;
 
 use super::{Body, File, HEADER, INSET, MESSAGE, NativeDiff};
 use crate::commands::commands;
+use crate::view::answers::answers;
 use gpui::{
     Bounds, Context, Focusable, NativeView, Pixels, RenderImage, SharedString, Task, Window, div,
     fill, img, point, prelude::*, px, size,
@@ -191,6 +192,8 @@ impl NativeDiff {
         let (anchors, contents) = document::inline_cards(state, paths, host.relative_time);
         if host.drawn {
             self.cards.drawn.sync(state, &contents, cx);
+            let answers = answers(state, self.writes, self.viewer);
+            self.cards.drawn.bodies.answer(&answers, cx);
         } else {
             (host.cards)(self.viewer, state.file_document, &contents);
         }

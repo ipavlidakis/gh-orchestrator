@@ -19,6 +19,8 @@ pub struct Answers {
     /// No other change waits for GitHub.
     pub idle: bool,
     pub comments: BTreeMap<String, Reactions>,
+    /// The comments that the person can delete.
+    pub menus: BTreeMap<String, CommentMenu>,
     pub threads: BTreeMap<String, ThreadActions>,
 }
 
@@ -27,6 +29,12 @@ pub struct Reactions {
     /// The content, how many reacted, and whether the person is one of them.
     pub groups: Vec<(&'static str, u64, bool)>,
     pub can_react: bool,
+}
+
+#[derive(Clone, Default, PartialEq)]
+pub struct CommentMenu {
+    pub url: Option<String>,
+    pub deleting: bool,
 }
 
 #[derive(Clone, Default, PartialEq)]
@@ -50,7 +58,7 @@ impl ConversationView {
 }
 
 /// Tab moves between the buttons of a slot. The view moves only between the links.
-fn tabbed(child: impl IntoElement) -> gpui::Div {
+pub(super) fn tabbed(child: impl IntoElement) -> gpui::Div {
     div()
         .on_action(|_: &Tab, window: &mut Window, cx: &mut App| {
             window.focus_next(cx);
