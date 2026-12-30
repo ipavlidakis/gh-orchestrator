@@ -4,7 +4,7 @@
 
 mod support;
 
-use gh_backend::{ScopeId, viewer as wire};
+use gh_backend::{Backend, Scope, ScopeId, viewer as wire};
 use serde_json::{Value, json};
 use support::scripted::*;
 use support::*;
@@ -33,6 +33,7 @@ fn failure(name: &str) -> Value {
 fn the_log_of_a_job_loads_and_bounds_itself() {
     let gh = FakeGh::new();
     let (mut caller, github, scope, authority) = signed_in(&gh);
+    let history = caller.host.open(Scope::Diagnostics).unwrap();
     let mut send = |scope: ScopeId, command: Value| {
         let (_, slot) = caller.send(scope, Some(authority), command);
         caller.wait(&slot)
@@ -105,6 +106,14 @@ fn the_log_of_a_job_loads_and_bounds_itself() {
         send(scope, wire::request(&address(), "checks", json!({}))).value
             != json!({"backend": {"_0": {"signedOut": {}}}})
     );
+
+    // The history holds the API leg only. The address of the download is a storage secret.
+    let records = send(history, json!({"synchronize": {"wait": false}})).value;
+    let records = records.to_string();
+    assert!(records.contains("api.github.com/repos/fixture/project/actions/jobs/49/logs"));
+    for secret in ["results-receiver", "example.com", "sig="] {
+        assert!(!records.contains(secret), "{secret}: {records}");
+    }
 
     let mut unknown = selection.clone();
     unknown["id"] = json!("00000000-0000-0000-0000-000000000000");
