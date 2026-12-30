@@ -47,8 +47,13 @@ pub fn install_services(services: Box<dyn Platform>) {
     SERVICES.with(|slot| assert!(slot.set(services).is_ok(), "platform already installed"));
 }
 
-pub fn install(composition: &crate::Composition, cx: &App) {
+/// Keeps the app for calls that come from outside of GPUI.
+pub fn keep(cx: &App) {
     APP.set(Some(cx.to_async()));
+}
+
+pub fn install(composition: &crate::Composition, cx: &App) {
+    keep(cx);
     let composition = std::rc::Rc::downgrade(composition);
     shell().install(Box::new(move |event| {
         let Some(composition) = composition.upgrade() else {
@@ -76,6 +81,14 @@ pub fn install(composition: &crate::Composition, cx: &App) {
 pub fn update(callback: impl FnOnce(&mut App)) {
     if let Some(app) = APP.with(|app| app.borrow().clone()) {
         app.update(callback);
+    }
+}
+
+/// As `update`, after the work that runs now. For a call that can come while
+/// GPUI borrows the app, such as from a draw or an input handler.
+pub fn later(callback: impl FnOnce(&mut App) + 'static) {
+    if let Some(app) = APP.with(|app| app.borrow().clone()) {
+        app.spawn(async move |cx| cx.update(callback)).detach();
     }
 }
 

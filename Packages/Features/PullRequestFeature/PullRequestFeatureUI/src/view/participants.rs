@@ -86,6 +86,11 @@ impl Viewer {
             .insert(address, Some(Arc::new(image)));
     }
 
+    /// Whether a picture has arrived, for the test of a loader.
+    pub fn shows_picture(&self, address: &str) -> bool {
+        matches!(self.avatars.borrow().get(address), Some(Some(_)))
+    }
+
     /// A round profile image, or the initial until the image arrives.
     pub(super) fn avatar(
         &self,

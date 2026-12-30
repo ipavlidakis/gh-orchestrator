@@ -343,7 +343,7 @@ fn mount_search(
     };
     let edited = move |value: String| {
         let view = view.clone();
-        platform::update(move |cx| {
+        platform::later(move |cx| {
             view.update(cx, |settings, cx| settings.search_repositories(&value, cx))
                 .ok();
         });

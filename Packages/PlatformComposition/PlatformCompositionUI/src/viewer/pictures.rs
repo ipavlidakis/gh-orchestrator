@@ -1,8 +1,8 @@
 //! Loads the profile pictures of the drawn viewer and hands them to its windows.
 
-use super::super::update;
 use gh_backend::public_pictures::PictureCache;
 use gpui::{App, Global};
+use pull_request_feature_ui::commands::update;
 
 #[derive(Default)]
 struct Pictures(PictureCache);
@@ -13,7 +13,7 @@ impl Global for Pictures {}
 pub(super) fn load(id: u64, address: &str) {
     let address = address.to_owned();
     // The viewer asks while it draws itself, so the answer waits.
-    crate::platform::update(
+    crate::platform::later(
         move |cx| match cx.default_global::<Pictures>().0.want(id, &address) {
             Some(png) => deliver(id, address, png, cx),
             None => start(cx),
@@ -54,3 +54,6 @@ fn finish(address: String, png: Option<Vec<u8>>, cx: &mut App) {
     }
     start(cx);
 }
+
+#[cfg(test)]
+mod tests;
