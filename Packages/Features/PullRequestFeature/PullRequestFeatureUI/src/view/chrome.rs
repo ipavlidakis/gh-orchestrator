@@ -406,6 +406,7 @@ impl Viewer {
                 ));
             }
         }
+        statuses.extend(self.try_again(resources, p));
         if let Some(error) = &self.state.renderer_error {
             statuses.push(gh_design_system::status_line(
                 ("viewer-status", statuses.len()),
