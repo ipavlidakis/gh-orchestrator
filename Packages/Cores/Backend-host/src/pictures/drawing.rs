@@ -16,6 +16,16 @@ fn fonts() -> Arc<usvg::fontdb::Database> {
     let load = || {
         let mut fonts = usvg::fontdb::Database::new();
         fonts.load_system_fonts();
+        // `sans-serif` stands for Arial, also on a system that does not have it,
+        // and then no text is drawn.
+        let installed = |name: &&str| {
+            let mut families = fonts.faces().flat_map(|face| &face.families);
+            families.any(|(family, _)| family == name)
+        };
+        let sans = ["Arial", "DejaVu Sans", "Liberation Sans", "Noto Sans"];
+        if let Some(sans) = sans.into_iter().find(installed) {
+            fonts.set_sans_serif_family(sans);
+        }
         Arc::new(fonts)
     };
     FONTS.get_or_init(load).clone()
