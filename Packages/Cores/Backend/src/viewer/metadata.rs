@@ -383,109 +383,57 @@ impl MissingScope {
         Self::deserialize(failure.pointer("/scopeMissing/_0")?).ok()
     }
 
+    /// The command for the scope that a change needs.
     pub fn command(self) -> &'static str {
         match self {
-            // Only macOS changes projects. The other viewers read them.
-            Self::Project if cfg!(target_os = "macos") => "gh auth refresh -s project",
-            Self::Project => "gh auth refresh -s read:project",
+            Self::Project => "gh auth refresh -s project",
             Self::ReadOrg => "gh auth refresh -s read:org",
         }
     }
 
+    /// What to show for a change that failed.
     pub fn message(self) -> &'static str {
+        self.text(cfg!(target_os = "macos"), false)
+    }
+
+    /// What to show for a read that failed. Only macOS changes projects, so the
+    /// other viewers need only the scope that reads them.
+    pub fn read_message(self) -> &'static str {
+        let mac = cfg!(target_os = "macos");
+        self.text(mac, !mac)
+    }
+
+    fn text(self, mac: bool, read_only: bool) -> &'static str {
         macro_rules! message {
-            ($missing:literal, $command:literal, $terminal:literal) => {
-                concat!(
-                    "GitHub CLI cannot ",
-                    $missing,
-                    " yet. Run ",
-                    $command,
-                    " in ",
-                    $terminal,
-                    ", then reconnect GitHub CLI in Settings → GitHub."
-                )
+            ($missing:literal, $command:literal) => {
+                if mac {
+                    concat!(
+                        "GitHub CLI cannot ",
+                        $missing,
+                        " yet. Run ",
+                        $command,
+                        " in Terminal, then reconnect GitHub CLI in Settings → GitHub."
+                    )
+                } else {
+                    concat!(
+                        "GitHub CLI cannot ",
+                        $missing,
+                        " yet. Run ",
+                        $command,
+                        " in a terminal, then reconnect GitHub CLI in Settings → GitHub."
+                    )
+                }
             };
         }
-        let mac = cfg!(target_os = "macos");
         match self {
-            Self::Project if mac => {
-                message!("use projects", "gh auth refresh -s project", "Terminal")
+            Self::Project if read_only => {
+                message!("use projects", "gh auth refresh -s read:project")
             }
-            Self::Project => {
-                message!(
-                    "use projects",
-                    "gh auth refresh -s read:project",
-                    "a terminal"
-                )
-            }
-            Self::ReadOrg if mac => {
-                message!("read teams", "gh auth refresh -s read:org", "Terminal")
-            }
-            Self::ReadOrg => {
-                message!("read teams", "gh auth refresh -s read:org", "a terminal")
-            }
+            Self::Project => message!("use projects", "gh auth refresh -s project"),
+            Self::ReadOrg => message!("read teams", "gh auth refresh -s read:org"),
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn metadata_replies_decode_from_the_signed_wire() {
-        let metadata: Metadata = serde_json::from_value(json!({
-            "id":"PR_1",
-            "assignees":{"nodes":[{"id":"U1","login":"octo"}],"pageInfo":{"hasNextPage":false}},
-            "labels":{"nodes":[{"id":"L1","name":"bug","color":"d73a4a"}],"pageInfo":{"hasNextPage":false}},
-            "milestone":{"id":"M1","number":4,"title":"Next","url":"https://example.test/4",
-                "dueOn":819_126_000.0,"progressPercentage":92.5}
-        }))
-        .unwrap();
-        assert_eq!(metadata.labels.nodes[0].rgb(), Some(0xd73a4a));
-        assert_eq!(metadata.milestone.unwrap().progress_percentage, 92.5);
-
-        let update: ProjectUpdate = serde_json::from_value(json!({
-            "projectID":"P1",
-            "item":{"id":"I1","isArchived":false,"fieldValueByName":{"optionId":"done"},
-                "project":{"id":"P1","title":"Roadmap","url":"https://example.test/p","closed":false,
-                    "viewerCanUpdate":true,"field":{"id":"F1","options":[
-                        {"id":"done","name":"Done","color":"GREEN","description":""}]}}}
-        }))
-        .unwrap();
-        let item = update.item.unwrap();
-        assert_eq!(item.status_option(), Some("done"));
-        assert!(item.can_set_status());
-        let removed: ProjectUpdate = serde_json::from_value(json!({"projectID":"P1"})).unwrap();
-        assert_eq!(removed.item, None);
-    }
-
-    #[test]
-    fn the_message_of_a_scope_names_its_command() {
-        for scope in [MissingScope::Project, MissingScope::ReadOrg] {
-            assert!(
-                scope
-                    .message()
-                    .contains(&format!("Run {} in ", scope.command()))
-            );
-        }
-    }
-
-    #[test]
-    fn a_missing_scope_is_distinct_from_other_failures() {
-        let details = |failure: Value| json!({"backend":{"_0":{"viewer":{"_0":failure}}}});
-        let project = details(json!({"scopeMissing":{"_0":"project"}}));
-        assert_eq!(
-            MissingScope::from_details(Some(&project)),
-            Some(MissingScope::Project)
-        );
-        let teams = details(json!({"scopeMissing":{"_0":"readOrg"}}));
-        assert_eq!(
-            MissingScope::from_details(Some(&teams)),
-            Some(MissingScope::ReadOrg)
-        );
-        let denied = details(json!({"gitHub":{"_0":{"graphQLRejected":{}}}}));
-        assert_eq!(MissingScope::from_details(Some(&denied)), None);
-        assert_eq!(MissingScope::from_details(None), None);
-    }
-}
+mod tests;
