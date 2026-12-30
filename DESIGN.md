@@ -67,7 +67,7 @@ The [platform adapter](Packages/Cores/Platform-macOS/FrontendPlatform.m) uses th
 
 - General contains startup, dashboard and pull request preferences. Use sentence case for section titles and group related controls.
 - GitHub uses the same [account panel](Packages/Features/AccountFeature/AccountFeatureUI) as the dashboard. Show the login and Reconnect when connected, or the GitHub CLI failure, remedy and Try Again. The installed `gh` account is the sign-in source.
-- Notifications combines repository search and per-repository rules. Keep job and workflow choices editable and resample permission when the user returns from System Settings.
+- Notifications combines repository search and per-repository rules. Keep job and workflow choices editable and resample permission when the user returns from System Settings. Linux and Windows draw the same rule editor. In place of the permission they show a Notifications group only when something stops the notices: toasts off (with a button to Windows Settings), no notification service, or more than 16 watched repositories.
 - Diagnostics owns query limits, request history and a redacted report. It must remain usable without a GitHub login.
 
 Use `form_group`, `form_row`, `setting_row` and the shared checkbox, toggle, segmented picker and stepper. Keep native editable/search fields in their existing host.

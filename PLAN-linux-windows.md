@@ -498,3 +498,14 @@
   - Windows without a package registers its name in `HKCU\Software\Classes\AppUserModelId\com.ipavlidakis.GHOrchestrator`. The Scoop uninstaller removes it.
   - A reconnect of `gh` made the portable host refuse `configure`, because the bridge keeps the last epochs. A later session now starts at higher epochs.
   - For a person, without a runner result: a toast on real Windows from the `.zip` shows with the name GHOrchestrator and a click opens the pull request; a notification on a real Linux desktop (GNOME, KDE) shows `<` as written and a click opens the page.
+
+### P4h: Notifications Card on Linux and Windows
+- status: `in_progress`
+- owner: `ipavlidakis` (worker)
+- depends_on: `P4g`
+- goal: the Notifications pane edits the saved rules as on macOS.
+- scope: the drawn pane shows the macOS rule editor with its workflow and job filters. In place of "Permission", it says what stops the notices: on Windows that toasts are off, with a button to `ms-settings:notifications`; on Linux that no notification service answers on the bus. It also says when more than 16 repositories are watched, because the runtime then takes no rule.
+- follow-on notes:
+  - The system is asked when the pane is selected and when the window becomes active.
+  - Windows can give no answer before the first toast of the app. The card then says nothing.
+  - For a person: on real Windows, turn the notifications of GHOrchestrator off and see the card and its button.

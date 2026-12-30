@@ -6,7 +6,7 @@ use gh_backend::settings::CHECK_PREFIX;
 pub use gh_backend::settings::{Catalog, Query, Workflow};
 use gh_settings::{NotificationRule, NotificationTrigger, Repository, Settings, SettingsChange};
 pub use notice::{Notice, escape_markup};
-pub use schedule::{Configuration, Schedule};
+pub use schedule::{Configuration, Schedule, too_many_rules};
 use std::collections::BTreeMap;
 
 pub enum Load {

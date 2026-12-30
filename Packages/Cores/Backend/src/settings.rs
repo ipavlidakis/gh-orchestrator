@@ -20,6 +20,9 @@ pub struct Workflow {
 /// Starts the key of every repository check. Repository names cannot contain it.
 pub const CHECK_PREFIX: char = '?';
 
+/// The most watched repositories that the runtime takes notification rules for.
+pub const MAXIMUM_RULES: usize = 16;
+
 #[derive(Clone, Debug)]
 pub enum Query {
     Repositories,

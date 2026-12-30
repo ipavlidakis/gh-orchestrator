@@ -1,6 +1,7 @@
 //! `RustBackendSchedulerCodec`, the host-to-bridge direction.
 
 use crate::platform::canonical;
+use gh_backend::settings::MAXIMUM_RULES;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
@@ -195,7 +196,7 @@ pub(crate) fn configure(
 ) -> Result<Vec<u8>, &'static str> {
     let rules = &change.subscriptions;
     Some(rules.as_slice())
-        .filter(|rules| rules.len() <= 16)
+        .filter(|rules| rules.len() <= MAXIMUM_RULES)
         .and_then(|rules| encode(change, rules, dashboard, notifications).ok())
         .map_or_else(|| encode(change, &[], dashboard, notifications), Ok)
 }

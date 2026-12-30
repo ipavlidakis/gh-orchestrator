@@ -1,28 +1,8 @@
-//! The repository list, which is the whole pane where nothing can notify yet.
+//! The repository list of the pane.
 
 use super::*;
 
 impl NotificationPane<'_> {
-    /// The pane of a system that cannot notify yet: the repository list, which
-    /// the dashboard reads, with a search field that the caller owns.
-    pub fn render_repositories(
-        &self,
-        settings: &Settings,
-        search: AnyElement,
-        controls: &Controls,
-        p: Palette,
-        action: impl Fn(Action, &mut App) + Clone + 'static,
-    ) -> Div {
-        gh_design_system::column()
-            .gap(px(20.))
-            .child(self.repositories(settings, Some(search), controls, p, action))
-            .child(label(
-                "Notifications are not available on this system yet. Saved notification settings are kept.",
-                typography::BODY,
-                p.secondary,
-            ))
-    }
-
     pub(crate) fn repositories(
         &self,
         settings: &Settings,

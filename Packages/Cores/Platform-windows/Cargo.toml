@@ -8,6 +8,7 @@ publish = false
 gh_platform = { path = "../Platform" }
 raw-window-handle = "0.6.2"
 windows = { version = "0.62.2", features = [
+    "UI_Notifications",
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
     "Win32_Security",

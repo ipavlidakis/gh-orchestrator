@@ -2,6 +2,7 @@
 mod notification_fixture;
 mod notification_host;
 pub(crate) mod notifications;
+mod obstacle;
 #[cfg(feature = "render-fixture")]
 pub use notification_fixture::fixture_repository_search;
 #[cfg(target_os = "macos")]
@@ -17,6 +18,7 @@ use gh_design_system::{
     GpuiControls, ListItem, ListSelection, TextFieldHandle, TextFieldKind, TextFieldModel,
     TextFieldPort, focus_first, root,
 };
+use gh_platform::NotificationObstacle;
 use gpui::{App, Context, Entity, FocusHandle, Window, prelude::*};
 use notifications_feature_ui::{NotificationFocus, NotificationPane};
 use platform_composition_core::{frontend::Event, settings::SettingsChange};
@@ -35,6 +37,8 @@ pub struct Settings {
     removal_ticket: Option<u64>,
     support_export_pending: bool,
     support_export_failed: bool,
+    /// Why the system shows no notice, where the app asks it.
+    obstacle: Option<NotificationObstacle>,
     /// The repository search of a system without a native toolbar.
     search: Option<Box<dyn TextFieldHandle>>,
     /// The login item as the system reports it. `None` where it is not read.
@@ -69,6 +73,13 @@ impl Settings {
         let search = (!platform::shell().native_features())
             .then(|| mount_search(window, cx))
             .flatten();
+        // The person can come back from the settings of the system.
+        cx.observe_window_activation(window, |view: &mut Self, window, cx| {
+            if window.is_window_active() {
+                view.ask_obstacle(cx);
+            }
+        })
+        .detach();
         let mut settings = Self {
             composition,
             navigation: Navigation::default(),
@@ -81,6 +92,7 @@ impl Settings {
             removal_ticket: None,
             support_export_pending: false,
             support_export_failed: false,
+            obstacle: None,
             search,
             login: None,
             login_error: None,
@@ -267,9 +279,14 @@ impl gpui::Render for Settings {
                 let content = NotificationPane(&self.notifications, &self.repository_list);
                 let controls = self.notification_focus.render(window, cx);
                 details.child(match &self.search {
-                    Some(search) => {
-                        content.render_repositories(settings, search.view(), &controls, p, action)
-                    }
+                    Some(search) => content.render_drawn(
+                        settings,
+                        search.view(),
+                        self.obstacle,
+                        &controls,
+                        p,
+                        action,
+                    ),
                     None => content.render(
                         settings,
                         &shell.notification_permission,

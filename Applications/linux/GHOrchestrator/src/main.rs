@@ -41,6 +41,9 @@ fn main() {
                     config_home,
                     launches,
                     reads_markup: gh_platform_linux::notifications_read_markup,
+                    notification_obstacle: gh_platform_linux::notification_obstacle,
+                    // A service of the session has no settings of one app to open.
+                    notification_settings: || {},
                     tray: Some(TrayStart {
                         events,
                         background,
