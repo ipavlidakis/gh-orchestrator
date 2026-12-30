@@ -243,6 +243,14 @@ def mutation(name, variables):
     return {"data": {"action": {"pullRequest": revision()}}}
 
 
+def label_choices():
+    """The labels of the repository, for the picker of the sidebar."""
+    labels = [("label", "performance", "1d76db"), ("bug", "bug", "d73a4a"), ("docs", "documentation", "0075ca")]
+    nodes = [{"id": identifier, "name": name, "color": color, "description": None}
+             for identifier, name, color in labels]
+    return {"data": {"repository": {"labels": {"nodes": nodes, "pageInfo": PAGE}}}}
+
+
 def reply(query, mode=None):
     """The answer to one `PRViewer` query of the app."""
     pull = revision()
@@ -251,6 +259,8 @@ def reply(query, mode=None):
         pull.update(summary(LONG_TITLE) if mode == "long" else summary())
         if mode == "pictures":
             pull["bodyHTML"] = PICTURES
+        if mode == "picker":
+            pull["viewerCanLabel"] = True
     elif "timelineItems" in query:
         pull["timelineItems"] = activity(mode)
     elif "projectItems" in query:

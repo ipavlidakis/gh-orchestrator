@@ -4,7 +4,7 @@ use crate::picker::{Choice, Mark};
 use crate::review::{Field, Phase};
 use gh_design_system::{
     ButtonStyle, IconButtonKind, TextFieldHandle, TextFieldKind, TextFieldModel, button, icon,
-    icon_button_with_kind, label, spinner, toggled, typography,
+    icon_button_with_kind, label, toggled, typography,
 };
 use gpui::{AnyElement, anchored, deferred};
 use std::time::Duration;
@@ -80,7 +80,7 @@ impl Viewer {
         )
     }
 
-    /// A spinner while GitHub has the change to this field or project item.
+    /// The mark of a change to this field or project item that is on its way.
     pub(super) fn edit_progress(
         &self,
         field: Field,
@@ -88,14 +88,12 @@ impl Viewer {
         p: Palette,
     ) -> Option<AnyElement> {
         let phase = self.state.edit_phase(field, item)?;
-        (phase != Phase::Uncertain).then(|| {
-            spinner(
-                "viewer-edit-progress",
-                format!("Saving {}", field.title().to_lowercase()),
-                p,
-            )
-            .into_any_element()
-        })
+        Some(super::write_progress(
+            "viewer-edit-progress",
+            format!("Saving {}", field.title().to_lowercase()),
+            phase == Phase::Uncertain,
+            p,
+        ))
     }
 
     pub(super) fn picker_popover(

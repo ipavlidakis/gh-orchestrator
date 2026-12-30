@@ -134,7 +134,7 @@ pub const fn drawn_host() -> NativeHost {
             discuss: true,
             comment: false,
             tasks: true,
-            metadata: false,
+            metadata: true,
             lifecycle: false,
             merge: false,
             title: true,

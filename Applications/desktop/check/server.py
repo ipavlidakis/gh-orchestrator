@@ -116,6 +116,8 @@ class Handler(BaseHTTPRequestHandler):
                     self.close_connection = True
                     return
                 value = viewer.mutation(name, request["variables"])
+            elif query.startswith("query PRLabels("):
+                value = viewer.label_choices()
             elif query.startswith("query PRViewer("):
                 if FAILURE == "offline":
                     # No answer at all, as on a network that is down.

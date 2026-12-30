@@ -1,5 +1,6 @@
 //! The viewer on a system without a document renderer.
 mod faults;
+mod pickers;
 mod refresh;
 mod timeline;
 
@@ -99,7 +100,7 @@ fn a_reviewer_row_goes_to_its_review(cx: &mut TestAppContext) {
 }
 
 /// The changes that need a sheet or another native piece.
-const LATER: [&str; 3] = ["Edit ", "Review…", "New comment on GitHub"];
+const LATER: [&str; 2] = ["Review…", "New comment on GitHub"];
 /// The changes of one press, and the comments that have a drawn sheet.
 const NOW: [&str; 4] = ["Resolve", "Mark as ", "Reply to ", "Add a comment…"];
 
