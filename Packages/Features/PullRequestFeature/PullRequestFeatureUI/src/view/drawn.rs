@@ -2,10 +2,10 @@
 //! the timeline, and the comments of each thread.
 
 use super::*;
-use crate::commands::{commands, open_link};
+use crate::commands::{commands, open_link, set_task};
 use crate::wire::Actor;
-use conversation_native::{BROWSER, ConversationView, Head, Source};
-use gpui::{AnyElement, Entity};
+use conversation_native::{BROWSER, ConversationView, Head, Source, TASK};
+use gpui::{AnyElement, Entity, KeyDownEvent};
 use pull_request_feature_core::document::{status, subtitle};
 use status_header::status_card_event;
 use std::rc::Rc;
@@ -25,6 +25,32 @@ impl Viewer {
             .into_any_element()
     }
 
+    /// The keys that scroll the Conversation also work before it has the focus,
+    /// as on macOS. The Conversation takes them itself when it has it.
+    pub(super) fn scroll_keys(
+        &mut self,
+        event: &KeyDownEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let modifiers = event.keystroke.modifiers;
+        let dialog = self.sheet.is_some() || self.question.is_some();
+        if dialog
+            || self.state.section != Section::Conversation
+            || modifiers.control
+            || modifiers.alt
+            || modifiers.platform
+        {
+            return;
+        }
+        if let Some((_, view)) = &self.conversation_view {
+            let key = event.keystroke.key.as_str();
+            if view.update(cx, |view, cx| view.scroll_key(key, cx)) {
+                cx.stop_propagation();
+            }
+        }
+    }
+
     fn drawn_conversation(&mut self, cx: &mut Context<Self>) -> Entity<ConversationView> {
         // Reads that leave the version can still change the header.
         let shown = (self.state.conversation_version, self.head());
@@ -42,7 +68,12 @@ impl Viewer {
         let menu = commands(cx).show_menu;
         let id = self.id;
         let open = Rc::new(move |url: &str, cx: &mut App| {
-            if let Some(section) = url.strip_prefix("section:") {
+            if let Some(task) = url.strip_prefix(TASK) {
+                let task = task.to_owned();
+                cx.defer(move |cx| set_task(id, &task, cx));
+            } else if url == "rename:" {
+                cx.defer(move |cx| rename::open(id, cx));
+            } else if let Some(section) = url.strip_prefix("section:") {
                 status_card_event(id, "status-section", section, cx);
             } else if let Some(title) = url.strip_prefix("action:") {
                 status_card_event(id, "status-action", title, cx);
@@ -87,6 +118,9 @@ impl Viewer {
         Some(Head {
             title: summary.title.clone(),
             number: self.state.link.address.number,
+            rename: self.host.writes.title
+                && !self.state.ended
+                && self.state.can_edit(crate::review::Field::Title),
             line: subtitle(&self.state, summary, self.host.relative_time),
             base: branch(&summary.base_ref_name),
             head: branch(&summary.head_ref_name),
@@ -126,11 +160,21 @@ impl Viewer {
                 avatar: author.and_then(|author| author.avatar_url.clone()),
                 html: summary.body_html.clone().unwrap_or_default(),
                 markdown: summary.body.clone(),
+                tasks: self.edits_tasks("summary"),
+                pending: self.state.pending_task("summary"),
                 ..Default::default()
             }
         });
-        let rows = page::timeline(&self.state, self.host.relative_time);
+        let mut rows = page::timeline(&self.state, self.host.relative_time);
+        for row in &mut rows {
+            row.tasks = self.edits_tasks(&row.id);
+            row.pending = self.state.pending_task(&row.id);
+        }
         head.into_iter().chain(summary).chain(rows).collect()
+    }
+
+    fn edits_tasks(&self, row: &str) -> bool {
+        self.host.writes.tasks && !self.state.ended && self.state.can_edit_tasks(row)
     }
 }
 

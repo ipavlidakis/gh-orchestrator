@@ -12,6 +12,7 @@ fn head() -> Source {
     Source {
         id: "head".into(),
         head: Some(Head {
+            rename: false,
             title: "Cache the lookups".into(),
             number: 42,
             line: Subtitle {

@@ -8,7 +8,7 @@ use crate::state::{Resource, State};
 use crate::view::{conversation_native::Source, thread_bodies::ThreadBodies, update};
 use gh_design_system::{
     ButtonStyle, Palette, StatusTone, button_with_accessible_name, column, icon, label, radius,
-    row, spinner, status_chip, typography,
+    row, status_chip, typography,
 };
 use gpui::{
     AnyElement, App, Context, Div, Entity, FontWeight, SharedString, Window, canvas, div,
@@ -32,6 +32,7 @@ struct Actions {
     resolve: Option<&'static str>,
     idle: bool,
     resolving: bool,
+    unconfirmed: bool,
 }
 
 impl Actions {
@@ -47,6 +48,7 @@ impl Actions {
             resolve,
             idle: state.writes.phase().is_none(),
             resolving: state.writes.pending_target() == Some(Target::Resolution(id.to_owned())),
+            unconfirmed: state.writes.phase() == Some(crate::review::Phase::Uncertain),
         })
     }
 }
@@ -275,7 +277,12 @@ impl NativeDiff {
                     button("resolve", title, Rc::new(run))
                 }))
                 .when(actions.resolving, |row| {
-                    row.child(spinner(key("progress"), "Updating the thread", p))
+                    row.child(crate::view::write_progress(
+                        key("progress"),
+                        "Updating the thread",
+                        actions.unconfirmed,
+                        p,
+                    ))
                 }),
         )
     }

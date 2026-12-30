@@ -15,6 +15,7 @@ mod rows;
 pub mod samples;
 mod select;
 mod slots;
+mod tasks;
 mod text;
 mod update;
 
@@ -24,6 +25,7 @@ mod tests;
 pub use head::Head;
 pub use model::{Row, RowKind, Source, Verdict};
 pub use slots::{Answers, CommentMenu, Reactions, ThreadActions};
+pub(super) use tasks::TASK;
 
 use super::pictures::{Pictures, Shots};
 use crate::commands::ShowMenu;
@@ -44,7 +46,8 @@ pub type OpenLink = Rc<dyn Fn(&str, &mut App)>;
 
 /// The distance that an arrow key scrolls.
 const LINE_STEP: f32 = 40.;
-/// In place of a link number: the Tab position is the summary of a `details`.
+/// In place of a link number: the Tab position is the summary of a `details`,
+/// or the box of a task.
 const SUMMARY: usize = usize::MAX;
 /// An address that opens in the browser, also when the app can show it.
 pub(super) const BROWSER: &str = "browser:";
@@ -256,7 +259,9 @@ impl ConversationView {
         for (card, body) in self.bodies.iter().enumerate() {
             for (index, text) in body.texts.iter().enumerate() {
                 if self.shown(card, &text.within) {
-                    if body.summaries.contains_key(&index) {
+                    if body.summaries.contains_key(&index)
+                        || body.editable && body.tasks.contains_key(&index)
+                    {
                         out.push((card, index, SUMMARY));
                     }
                     out.extend((0..text.links.len()).map(|link| (card, index, link)));
@@ -317,6 +322,8 @@ impl ConversationView {
         if link == SUMMARY {
             if let Some(&details) = self.bodies[card].summaries.get(&text) {
                 self.toggle(card, details, cx);
+            } else {
+                self.press_task(card, text, cx);
             }
         } else if let Some(url) = self.url((card, text, link)) {
             self.follow(card, &url, cx);
@@ -339,9 +346,18 @@ impl ConversationView {
         match key {
             "up" => self.scroll_by(-LINE_STEP, cx),
             "down" => self.scroll_by(LINE_STEP, cx),
+            "space" if modifiers.shift => self.page(-1., cx),
+            _ if self.scroll_key(key, cx) => {}
+            _ => return,
+        }
+        cx.stop_propagation();
+    }
+
+    /// Page Up, Page Down, Home and End. True means that `key` is one of them.
+    pub(super) fn scroll_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+        match key {
             "pageup" => self.page(-1., cx),
             "pagedown" => self.page(1., cx),
-            "space" if modifiers.shift => self.page(-1., cx),
             "home" => {
                 self.list.scroll_to(ListOffset::default());
                 cx.notify();
@@ -353,9 +369,9 @@ impl ConversationView {
                 });
                 cx.notify();
             }
-            _ => return,
+            _ => return false,
         }
-        cx.stop_propagation();
+        true
     }
 
     /// The menu of a right click, which copies the selection.

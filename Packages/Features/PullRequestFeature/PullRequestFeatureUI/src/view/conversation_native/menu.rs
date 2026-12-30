@@ -2,7 +2,7 @@
 
 use super::render::Painter;
 use crate::commands::update;
-use gh_design_system::{icon_button, spinner};
+use gh_design_system::icon_button;
 use gh_presentation::menu::{Menu, MenuEntry, MenuItem};
 use gpui::{AnyElement, App, Bounds, Pixels, SharedString, Window, canvas, div, prelude::*};
 use std::{cell::Cell, rc::Rc};
@@ -13,7 +13,13 @@ pub(super) fn button(painter: &mut Painter<'_, '_>, comment: &str) -> Option<Any
     let (p, viewer) = (painter.p, answers.viewer);
     let key = |part: &str| SharedString::from(format!("viewer-comment-{part}:{comment}"));
     if menu.deleting {
-        return Some(spinner(key("deleting"), "Deleting comment…", p).into_any_element());
+        let name = "Deleting comment…";
+        return Some(crate::view::write_progress(
+            key("deleting"),
+            name,
+            menu.unconfirmed,
+            p,
+        ));
     }
     let (show, url, comment) = (painter.view.menu, menu.url.clone(), comment.to_owned());
     // The menu opens at the button, which only the last frame knows.

@@ -20,6 +20,7 @@ pub mod native_diff;
 mod participants;
 mod picker;
 mod pictures;
+mod rename;
 mod reviewers;
 mod status_header;
 mod thread_bodies;
@@ -30,6 +31,7 @@ pub use picker::{
 
 pub use close::{close_window, guard_window, quit_unless_drafting};
 pub use composer::{SHEET, SheetCancel};
+pub use rename::{RENAME, RenameSubmit};
 pub use status_header::status_card_event;
 
 gpui::actions!(gh_viewer, [RefreshPullRequest]);
@@ -84,6 +86,7 @@ pub struct Viewer {
     merge: merge::MergeView,
     pub comment_options: CommentOptions,
     sheet: Option<composer::Sheet>,
+    rename: Option<rename::Rename>,
     question: Option<close::Question>,
     delete_question: Option<delete::DeleteQuestion>,
     comments_scroll: ScrollHandle,
@@ -135,6 +138,7 @@ impl Viewer {
             merge: Default::default(),
             comment_options: Default::default(),
             sheet: None,
+            rename: None,
             question: None,
             delete_question: None,
             comments_scroll: ScrollHandle::new(),
@@ -289,6 +293,7 @@ impl gpui::Render for Viewer {
         (self.host.review_sheet)(self.id, &crate::sheet::sheet(&self.state));
         self.sync_sheet(window, cx);
         self.sync_delete_question(window, cx);
+        self.sync_rename(window, cx);
         let mut body = gh_design_system::column()
             .size_full()
             .gap_0()
@@ -365,9 +370,11 @@ impl gpui::Render for Viewer {
             .relative()
             .children(self.sheet_overlay(p))
             .children(self.delete_overlay(p, cx))
+            .children(self.rename_overlay(p))
             .children(self.question_overlay(p, cx))
             .id("viewer-root")
             .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::scroll_keys))
             .font_family(gh_design_system::family::sans())
             .on_mouse_move(cx.listener(Self::drag_file_divider))
             .on_mouse_up(
@@ -397,6 +404,26 @@ impl gpui::Render for Viewer {
             .into_any_element();
         (self.host.frame)(page, self.state.window_title().into(), window)
     }
+}
+
+/// The mark of a change that is on its way. It stands still while GitHub has yet
+/// to confirm the change, so that the window does not draw all the time.
+fn write_progress(
+    id: impl Into<gpui::ElementId>,
+    name: impl Into<gpui::SharedString>,
+    unconfirmed: bool,
+    p: Palette,
+) -> gpui::AnyElement {
+    if !unconfirmed {
+        return gh_design_system::spinner(id, name, p).into_any_element();
+    }
+    div()
+        .id(id)
+        .role(Role::Image)
+        .aria_label("GitHub has yet to confirm this change")
+        .flex_none()
+        .child(gh_design_system::icon("clock", p.secondary))
+        .into_any_element()
 }
 
 fn focus_conversation(id: u64, target: &str, cx: &mut App) {

@@ -42,12 +42,16 @@ pub struct Commands {
     pub react: React,
     /// Deletes a comment, after the person said yes.
     pub delete_comment: ResolveThread,
+    /// Changes the title: the window, the new title and the title that was shown.
+    pub rename: React,
     pub read_actions: ReadActions,
     pub appearance: fn() -> (bool, bool),
     pub compare_names: fn(&str, &str) -> Ordering,
     pub show_menu: ShowMenu,
     pub mount_text_field: MountTextField,
     pub set_viewed: ResolveThread,
+    /// Changes a task box: the viewer, then `number:checked:comment`.
+    pub set_task: ResolveThread,
     /// Comments on lines of the patch text that the view shows.
     pub line_comment: fn(u64, pull_request_feature_core::review::Selection, &str, &mut App),
     pub submit_picker: SubmitPicker,
@@ -98,6 +102,11 @@ pub fn react(id: u64, comment: &str, content: &str, cx: &mut App) {
 pub fn resolve_thread(id: u64, thread: &str, cx: &mut App) {
     let resolve_thread = commands(cx).resolve_thread.clone();
     resolve_thread(id, thread, cx);
+}
+
+pub fn set_task(id: u64, task: &str, cx: &mut App) {
+    let set_task = commands(cx).set_task.clone();
+    set_task(id, task, cx);
 }
 
 pub fn open_link(url: &str, cx: &mut App) {
