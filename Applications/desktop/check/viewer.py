@@ -144,11 +144,16 @@ def summary(title="Cache the branch lookups"):
             "labels": {"nodes": [{"id": "label", "name": "performance", "color": "1d76db"}], "pageInfo": PAGE}}
 
 
-def activity():
+def activity(mode=None):
     review = comment(2, "reviewer", "Looks right. One question below.", __typename="PullRequestReview", state="COMMENTED")
     commit = {"__typename": "PullRequestCommit", "commit": {
         "oid": HEAD, "messageHeadline": "Cache the branch lookups", "committedDate": AT, "url": URL,
         "author": {"name": "Fixture Author", "avatarUrl": None, "user": None}}}
+    if mode == "threads":
+        # Blocks of each kind, to see the space between them.
+        review["bodyHTML"] = ("<h2>Review notes</h2><table><tbody><tr><td>Cache</td><td>one entry</td></tr></tbody></table>"
+                              "<p>Looks right. One question below.</p>"
+                              "<details open><summary>Checked</summary><p>Moved and removed branches.</p></details>")
     pushed = {"__typename": "HeadRefForcePushedEvent", "id": "pushed", "createdAt": AT,
               "actor": actor("fixture-author"), "beforeCommit": {"oid": "1" * 40}, "afterCommit": {"oid": HEAD}}
     return {"nodes": [commit, pushed, comment(1, "reviewer", LONG, __typename="IssueComment"), review, *POSTED],
@@ -245,7 +250,7 @@ def reply(query, mode=None):
         if mode == "pictures":
             pull["bodyHTML"] = PICTURES
     elif "timelineItems" in query:
-        pull["timelineItems"] = activity()
+        pull["timelineItems"] = activity(mode)
     elif "projectItems" in query:
         pull["projectItems"] = projects()
     elif "reviewRequests" in query:

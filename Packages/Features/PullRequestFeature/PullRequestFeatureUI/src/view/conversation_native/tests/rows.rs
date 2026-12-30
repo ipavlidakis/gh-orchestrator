@@ -40,3 +40,20 @@ fn a_closed_row_hides_all_that_is_below_it(cx: &mut TestAppContext) {
         assert_eq!(view.list.item_count(), view.rows(0).len());
     });
 }
+
+#[gpui::test]
+fn the_blocks_of_a_card_have_space_between_them(cx: &mut TestAppContext) {
+    let mut card = source("review", RowKind::Card, None, true);
+    card.html = "<p>a</p><p>b</p>".into();
+    let (view, cx) = cx
+        .add_window_view(move |_, cx| ConversationView::new(&[card], Rc::new(|_, _| {}), menu, cx));
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        let registry = view.registry.borrow();
+        let [a, b] = [0, 1].map(|block| {
+            let text = view.bodies[0].starts[block];
+            registry[&(0, text)].layout.bounds()
+        });
+        assert_eq!(b.top() - a.bottom(), gpui::px(16.));
+    });
+}

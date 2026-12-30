@@ -332,7 +332,7 @@ for failure in offline missing scope long merge pictures threads; do
             sleep 3
         fi
         if [[ $failure == threads ]]; then
-            front "$viewer" && xdotool mousemove --window "$viewer" 400 500 click --repeat 6 5 ||
+            front "$viewer" && xdotool mousemove --window "$viewer" 400 500 click --repeat 9 5 ||
                 failures+=("scroll to the threads")
             sleep 2
         fi

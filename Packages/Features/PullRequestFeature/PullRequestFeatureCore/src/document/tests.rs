@@ -319,3 +319,34 @@ fn each_unusual_row_of_the_page_reads() {
     let old = rows.iter().find(|row| row.id == "old").unwrap();
     assert_eq!(old.file_path, "a.rs");
 }
+
+#[test]
+fn a_thread_stays_below_its_review_when_other_rows_share_its_time() {
+    let link = Link::parse("https://github.com/octo-labs/workbench/pull/42").unwrap();
+    let mut state = State::new(link);
+    let url = "https://github.com/octo-labs/workbench/pull/42#x";
+    for (id, kind) in [
+        ("older", "IssueComment"),
+        ("review", "PullRequestReview"),
+        ("newer", "IssueComment"),
+    ] {
+        let row = json!({"id":id,"__typename":kind,"body":"","createdAt":1.0,"url":url});
+        state
+            .activity
+            .rows
+            .push(serde_json::from_value(row).unwrap());
+    }
+    state.threads.rows.push(
+        serde_json::from_value(json!({"id":"thread","path":"a.rs","line":1,
+            "isResolved":false,"isOutdated":false,
+            "comments":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}}}))
+        .unwrap(),
+    );
+    let comment = json!({"id":"root","body":"","url":url,"createdAt":1.0,
+        "pullRequestReview":{"id":"review"}});
+    state.replies.entry("thread".into()).or_default().rows =
+        vec![serde_json::from_value(comment).unwrap()];
+    let (rows, _) = crate::document::page_rows(&state, |_| "now".into());
+    let ids: Vec<_> = rows.iter().map(|row| row.id.as_str()).collect();
+    assert_eq!(ids, ["newer", "review", "root", "older"]);
+}
