@@ -18,6 +18,7 @@ members = [
     "Packages/Cores/Backend",
     "Packages/Cores/Backend-host",
     "Packages/Cores/Backend-macOS",
+    "Packages/Cores/Pictures",
     "Packages/Cores/Platform",
     "Packages/Cores/Platform-macOS",
     "Packages/Cores/Platform-linux",
