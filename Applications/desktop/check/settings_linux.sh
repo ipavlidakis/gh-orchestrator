@@ -122,10 +122,9 @@ open_settings() {
         window=$(timeout 30 xdotool search --sync --name '^GHOrchestrator$' | head -n 1)
         xdotool windowfocus "$window" mousemove --window "$window" 402 29 click 1
     else
-        read -r x y width _ < <(window_bounds GHOrchestrator)
-        swaymsg "seat - cursor set $((x + width - 38)) $((y + 29))" > /dev/null
-        swaymsg 'seat - cursor press button1' > /dev/null
-        swaymsg 'seat - cursor release button1' > /dev/null
+        # The headless compositor has no pointer. The focus is on the category
+        # menu, and More is the third Tab stop after it.
+        press Tab Tab Tab Return
     fi
     sleep 2
     press s Return
@@ -134,6 +133,11 @@ open_settings() {
         xdotool windowfocus "$window"
     fi
     sleep 3
+    if [[ $backend == wayland && -z $(window_bounds 'GHOrchestrator Settings') ]]; then
+        grim "$out/no-settings-$backend.png"
+        echo 'Settings did not open.' >&2
+        exit 1
+    fi
 }
 
 stop_app() {
