@@ -5,7 +5,10 @@ use super::super::*;
 use crate::{
     commands::Commands,
     host::drawn_host,
-    view::native_diff::tests::{answer, test_commands},
+    view::{
+        conversation_native::RowKind,
+        native_diff::tests::{answer, test_commands},
+    },
 };
 use gh_design_system::{GpuiControls, TextFieldPort};
 use gh_presentation::{Link, Section};
@@ -47,8 +50,16 @@ fn every_section_draws_without_the_native_services(cx: &mut TestAppContext) {
             .into_iter()
             .map(|source| source.id)
             .collect();
-        // The description, then the newest first.
-        assert_eq!(ids, ["head", "summary", "issue-99", "review-7", "issue-1"]);
+        // The description, then the newest first. A thread stays below its review.
+        let expected = [
+            "head",
+            "summary",
+            "issue-99",
+            "review-7",
+            "thread-root",
+            "issue-1",
+        ];
+        assert_eq!(ids, expected);
         assert!(viewer.conversation_view.is_some());
         assert!(viewer.conversation_sent.is_none(), "no document was sent");
     });
@@ -360,28 +371,20 @@ fn the_timeline_draws_its_events_and_follows_the_filter(cx: &mut TestAppContext)
     });
     viewer.update(cx, |viewer, _| {
         let sources = viewer.sources();
-        let [pushed, commit] = [&sources[2], &sources[3]];
-        assert!(
-            pushed
-                .markdown
-                .starts_with("pusher force-pushed the head branch from aaaaaaa to bbbbbbb · "),
-            "{}",
-            pushed.markdown
+        let find = |id| sources.iter().find(|source| source.id == id).unwrap();
+        let [pushed, commit] = [find("pushed"), find("0123456789abcdef")];
+        assert_eq!(pushed.author, "pusher");
+        let row = pushed.row.as_ref().unwrap();
+        assert_eq!(row.kind, RowKind::Event);
+        assert_eq!(
+            row.verb,
+            "force-pushed the head branch from aaaaaaa to bbbbbbb"
         );
-        assert!(commit.markdown.starts_with("Cache the lookups · "));
-        assert!(
-            commit.markdown.ends_with(" · 0123456"),
-            "{}",
-            commit.markdown
-        );
-        for source in [pushed, commit] {
-            let event = source.event.as_ref().unwrap();
-            let [(range, url)] = &event.links[..] else {
-                panic!("one link: {}", source.markdown);
-            };
-            assert!(url.starts_with("https://github.com/"));
-            assert!(["pusher", "Cache the lookups"].contains(&&source.markdown[range.clone()]));
-        }
+        assert_eq!(row.author_url.as_deref(), Some("https://github.com/pusher"));
+        assert_eq!(commit.markdown, "Cache the lookups");
+        let row = commit.row.as_ref().unwrap();
+        assert_eq!(row.kind, RowKind::Commit);
+        assert!(row.url.as_ref().unwrap().ends_with("/commit/0123456"));
 
         viewer
             .state
