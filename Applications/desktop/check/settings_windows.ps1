@@ -5,6 +5,10 @@ param(
     [Parameter(Mandatory)][string] $Out
 )
 $ErrorActionPreference = 'Stop'
+# It writes the Run key of the current user, so only a runner may run it.
+if ($env:GITHUB_ACTIONS -ne 'true') {
+    throw 'This script changes the login settings of the user. Run it only in GitHub Actions.'
+}
 $Binary = (Resolve-Path $Binary).Path
 New-Item -ItemType Directory -Force $Out | Out-Null
 
