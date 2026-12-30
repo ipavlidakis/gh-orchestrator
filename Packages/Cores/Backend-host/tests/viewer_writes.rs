@@ -202,10 +202,10 @@ fn only_an_answer_that_github_gave_about_the_write_is_a_rejection() {
         assert_eq!(answer(200, json!({"errors": errors})), rejected, "{name}");
         let mut both = (write.accepted)();
         both["errors"] = errors.clone();
-        // The core's rule: a named error on the whole mutation rejects it, also with data.
+        // An answer with data does not say that nothing happened.
         assert_eq!(
             answer(200, both.clone()),
-            rejected,
+            "uncertain",
             "{name}: data and errors"
         );
         for partial in [
@@ -317,6 +317,40 @@ fn a_write_that_was_not_sent_ends_with_no_mutation() {
             drop(release);
             assert_eq!(run.total(), 0, "{} {how:?}", write.name);
         }
+    }
+}
+
+#[test]
+fn an_uncertain_edit_succeeds_only_if_the_readback_holds_the_new_text() {
+    let gh = FakeGh::new();
+    let edit = WRITES
+        .iter()
+        .find(|write| write.name == "updateComment")
+        .unwrap();
+    let failed = || Answer::Json(502, b"{}".to_vec());
+    let holds = |body: &str| {
+        let mut node = comment(body);
+        node["__typename"] = "IssueComment".into();
+        Answer::Json(
+            200,
+            json!({"data": {"node": node}}).to_string().into_bytes(),
+        )
+    };
+    let rejected = Answer::Json(401, br#"{"message":"Bad credentials"}"#.to_vec());
+    for (readback, saved) in [
+        (holds(DRAFT), true),
+        (holds("someone else"), false),
+        (rejected, false),
+    ] {
+        let mut run = Run::new(&gh, WAIT);
+        let (scope, _) = ready(&mut run, edit);
+        run.server.answer(failed());
+        run.server.answer(readback);
+        let id = Uuid::new_v4();
+        let outcome = run.send(scope, command((edit.operation)(), id));
+        assert_eq!(outcome.success, saved, "{outcome:?}");
+        assert!(saved || outcome.value == uncertain(id), "{outcome:?}");
+        assert_eq!(run.total(), 1);
     }
 }
 

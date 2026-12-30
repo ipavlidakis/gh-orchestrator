@@ -170,9 +170,11 @@ pub enum End {
     Account,
     Rejected,
     Close,
+    /// A new dashboard configuration starts a new generation.
+    Configure,
 }
 
-pub const ENDS: [End; 3] = [End::Account, End::Rejected, End::Close];
+pub const ENDS: [End; 4] = [End::Account, End::Rejected, End::Close, End::Configure];
 
 pub fn end(run: &mut Run, scope: ScopeId, how: End) {
     match how {
@@ -191,6 +193,17 @@ pub fn end(run: &mut Run, scope: ScopeId, how: End) {
             assert_eq!(read.value, json!({"backend": {"_0": {"signedOut": {}}}}));
         }
         End::Close => run.caller.host.close(scope),
+        End::Configure => {
+            let configure = json!({"configure": {"_0": {
+                "id": Uuid::new_v4(), "dashboardScope": Uuid::new_v4(),
+                "notificationScope": Uuid::new_v4(), "retiredNotificationScopes": [],
+                "configuration": {"category": "reviewRequested",
+                    "repositories": [{"owner": "Fixture", "name": "project"}],
+                    "notifications": [], "pageSize": 8, "interval": 60}
+            }}});
+            let configured = run.send(ScopeId::ROOT, configure);
+            assert!(configured.success, "{configured:?}");
+        }
     }
 }
 
