@@ -384,7 +384,11 @@ fn check_details_equal_the_swift_host() {
             _ => {}
         }
         golden.check(name, request!(scope, authority, checks(&handle)));
-        server.assert_all_used();
+        // The first 400 ends the read, which can abort the other request before it arrives.
+        // This is the last case that queues answers.
+        if name != "unmatched" {
+            server.assert_all_used();
+        }
     }
 
     let unknown = json!("00000000-0000-4000-8000-000000000000");

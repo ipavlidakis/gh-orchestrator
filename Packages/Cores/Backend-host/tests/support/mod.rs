@@ -204,7 +204,13 @@ impl Server {
 
     /// A queued answer that nothing asked for would let a golden case pass by accident.
     pub fn assert_all_used(&self) {
-        assert!(self.answers.lock().unwrap().is_empty(), "unused answers");
+        let answers = self.answers.lock().unwrap();
+        let at = |answer: &Answer| match answer {
+            Answer::At(text, _) => *text,
+            _ => "next",
+        };
+        let unused: Vec<_> = answers.iter().map(at).collect();
+        assert!(unused.is_empty(), "unused answers: {unused:?}");
     }
 
     pub fn hold(&self) -> Sender<Vec<u8>> {
