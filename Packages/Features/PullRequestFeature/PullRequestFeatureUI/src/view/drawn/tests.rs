@@ -91,6 +91,12 @@ fn drawn_names(host: crate::host::NativeHost, cx: &mut TestAppContext) -> String
     names
 }
 
+#[gpui::test]
+fn a_reviewer_row_goes_to_its_review(cx: &mut TestAppContext) {
+    let names = drawn_names(crate::host::drawn_host(), cx);
+    assert!(names.contains("Go to "), "{names}");
+}
+
 /// The changes that need a sheet or another native piece.
 const LATER: [&str; 3] = ["Edit ", "Review…", "New comment on GitHub"];
 /// The changes of one press, and the comments that have a drawn sheet.
