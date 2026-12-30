@@ -5,7 +5,7 @@ description: Prepare or verify a GHOrchestrator Developer ID DMG, GitHub Release
 
 # Release
 
-Read the [shared workflow](../common.md) and [DMG delivery](references/delivery.md).
+Read the [shared workflow](../common.md) [DMG delivery](references/delivery.md) and, for Linux and Windows, [the portable files](references/portable.md).
 
 1. Establish the exact source SHA, version, build number, destination, and authorized release state. Check local signing and notarization setup without exposing credentials.
 2. Verify the affected tests at that revision. Build with the repository's packaging script and keep the signed DMG and its checksum together.
