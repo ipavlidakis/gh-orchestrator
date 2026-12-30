@@ -18,6 +18,14 @@ const LIFECYCLE_STATUS: u32 = 10;
 const ACTIVITY: u32 = 6;
 const THREADS: u32 = 7;
 const REPLIES: u32 = 8;
+const REVIEWERS: u32 = 9;
+const FILE_VIEWED: u32 = 11;
+const COMMENT: u32 = 12;
+const LABELS: u32 = 14;
+const MILESTONES: u32 = 15;
+const REPOSITORY_PROJECTS: u32 = 16;
+const OWNER_PROJECTS: u32 = 17;
+const TEAMS: u32 = 18;
 const PROJECT_ITEMS: u32 = 19;
 const REVIEW_REQUESTS: u32 = 20;
 
@@ -70,6 +78,13 @@ pub(crate) enum Expected {
     Checks,
     ProjectItems,
     ReviewRequests,
+    /// A page of candidates: the reply's name and where the connection is.
+    Search {
+        name: &'static str,
+        connection: &'static str,
+    },
+    Comment,
+    FileViewed,
     /// The address of the pull request.
     Actions(Value),
     JobLog,
@@ -135,6 +150,35 @@ pub(crate) fn request(address: &Address, read: &Value) -> Result<Request, &'stat
             Vec::new(),
             Expected::ReviewRequests,
         )),
+        "reviewers" => search(fields, REVIEWERS, "reviewers", "assignableUsers"),
+        "labels" => search(fields, LABELS, "labels", "labels"),
+        "milestones" => search(fields, MILESTONES, "milestones", "milestones"),
+        "teams" => search(fields, TEAMS, "teams", "owner/teams"),
+        "projects" => match fields["source"].as_str() {
+            Some("repository") => search(fields, REPOSITORY_PROJECTS, "projects", "projectsV2"),
+            Some("owner") => search(fields, OWNER_PROJECTS, "projects", "owner/projectsV2"),
+            _ => Err("invalidMessage"),
+        },
+        "comment" => {
+            let target = &fields["_0"];
+            let mut bytes = vec![match target["kind"].as_str() {
+                Some("IssueComment") => 0,
+                Some("PullRequestReviewComment") => 1,
+                _ => return Err("invalidMessage"),
+            }];
+            append(&mut bytes, &target["id"])?;
+            append(&mut bytes, &target["pullRequestID"])?;
+            Ok(Request::Read(COMMENT, bytes, Expected::Comment))
+        }
+        "fileViewed" => {
+            let mut bytes = Vec::new();
+            append(&mut bytes, &fields["path"])?;
+            bytes.extend(cursor(fields)?);
+            for field in ["id", "baseRefOid", "headRefOid"] {
+                append(&mut bytes, &fields["expected"][field])?;
+            }
+            Ok(Request::Read(FILE_VIEWED, bytes, Expected::FileViewed))
+        }
         "patchPage" => {
             let page = &fields["_0"];
             let number = page["number"].as_u64().filter(|n| (1..=30).contains(n));
@@ -159,9 +203,22 @@ pub(crate) fn request(address: &Address, read: &Value) -> Result<Request, &'stat
             let review = name == "confirmReview";
             Ok(Request::Read(code, rest, Expected::Confirm { review }))
         }
-        // ponytail: the Actions reads join with their codecs.
         _ => Err("unavailable"),
     }
+}
+
+/// The search text, then the cursor.
+fn search(
+    fields: &Value,
+    code: u32,
+    name: &'static str,
+    connection: &'static str,
+) -> Result<Request, &'static str> {
+    let mut bytes = Vec::new();
+    append(&mut bytes, &fields["query"])?;
+    bytes.extend(cursor(fields)?);
+    let expected = Expected::Search { name, connection };
+    Ok(Request::Read(code, bytes, expected))
 }
 
 /// The cursor flag and text.
@@ -211,6 +268,13 @@ pub(crate) fn reply(
         (Expected::Checks, _) => return Err("invalidMessage"),
         _ => (None, bytes),
     };
+    // The one reply that is not JSON.
+    if matches!(expected, Expected::FileViewed) {
+        return match bytes {
+            [viewed @ (0 | 1)] => Ok(read_reply("fileViewed", (*viewed == 1).into())),
+            _ => Err("invalidMessage"),
+        };
+    }
     let mut envelope: Value = serde_json::from_slice(bytes).map_err(|_| "invalidMessage")?;
     // Indexing an odd shape mutably panics, so take each part with a pointer.
     let mut take = |path: &str| {
@@ -221,6 +285,16 @@ pub(crate) fn reply(
     };
     let (name, mut value) = match expected {
         Expected::Replies => ("replies", take("/data/node/comments")),
+        Expected::Comment => ("comment", take("/data/node")),
+        Expected::Search { name, connection } => {
+            let mut page = take(&format!("/data/repository/{connection}"));
+            // A repository that a user owns has no owner teams or projects.
+            if page.is_null() && connection.starts_with("owner/") {
+                page = json!({"nodes": [],
+                    "pageInfo": {"hasNextPage": false, "endCursor": null}});
+            }
+            (*name, page)
+        }
         expected => {
             let mut pull_request = take("/data/repository/pullRequest");
             let mut part = |name: &str| {
@@ -246,6 +320,9 @@ pub(crate) fn reply(
                     return Ok(read_reply("checks", page.into()));
                 }
                 Expected::Replies
+                | Expected::Comment
+                | Expected::FileViewed
+                | Expected::Search { .. }
                 | Expected::Patch(_)
                 | Expected::Actions(_)
                 | Expected::JobLog

@@ -245,6 +245,8 @@
   - A change carries the values that the user saw, where the operation has them. A changed baseline is `staleMetadata` with no mutation.
   - A value that GitHub already has is success with no mutation.
   - Verification: four more rows in `tests/viewer_writes.rs`, `tests/viewer_metadata.rs` for the exact mutation input and the reply types, and a unit test of the bridge input. On macOS arm64: workspace tests, Clippy, formatting and the architecture check passed. No runner has built it.
+- viewer lookups: the reads `reviewers`, `labels`, `milestones`, `projects` and `teams` for the pickers, and `comment` and `fileViewed` for the check after an uncertain write. A repository that a user owns answers an empty page of teams and of owner projects. `fileViewed` needs the diff of that file first.
+  - Verification: `tests/viewer_lookups.rs`. On macOS arm64: workspace tests, Clippy, formatting and the architecture check passed. No runner has built it.
   - Gate for the slice that adds the buttons: after an uncertain write, the UI runs `confirmComment` or reloads before it offers a new send. `alreadySubmitted` does not protect after a configuration change or a reconnect.
   - Note for notifications: `scheduler_name` turns a failed canonical name into an empty name, so non-ASCII names need the owner's answer about `icu_normalizer` first.
   - A refused delete answers `invalidResponse`, as on macOS.
