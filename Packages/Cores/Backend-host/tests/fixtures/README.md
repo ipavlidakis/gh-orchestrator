@@ -32,5 +32,8 @@ The test normalizes UUIDs, the refresh and retry instants and the engine capabil
 - GitHub data: the scenarios of the
   [dashboard details fixture](../../../../../script/rust_backend_dashboard_details_fixture.py).
   `unmatched` is a request that the scenario does not serve, so the fixture answers 400.
-- The expected values in [`platform.rs`](../../src/platform.rs) tests are the output of
-  `URL(string:)`, `URLComponents` and `ISO8601DateFormatter` on macOS 27.
+## Foundation text conversions
+
+`foundation_text.json` holds hostile URL and date strings, each with the output of `URL(string:)`,
+`URLComponents` or `ISO8601DateFormatter` on macOS 27. The slice 2b review printed them.
+The expected values in the other [`platform.rs`](../../src/platform.rs) tests have the same source.

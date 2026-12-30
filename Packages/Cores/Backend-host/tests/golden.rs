@@ -24,11 +24,13 @@ fn replies_equal_the_swift_host() {
 
     server.answer(signed_in());
     replies.insert("ready".into(), wire(caller.request("status")));
+    server.assert_all_used();
     server.answer(signed_in());
     replies.insert(
         "authorized".into(),
         wire(caller.request("connectGitHubCLI")),
     );
+    server.assert_all_used();
     for (name, mode) in [
         ("loggedOut", "logged-out"),
         ("outdated", "outdated"),
@@ -41,6 +43,7 @@ fn replies_equal_the_swift_host() {
     for (name, status) in [("rejected", 401), ("unverified", 403)] {
         server.answer(Answer::Json(status, Vec::new()));
         replies.insert(name.into(), wire(caller.request("connectGitHubCLI")));
+        server.assert_all_used();
     }
     gh.mode("hang");
     let second = std::time::Duration::from_secs(1);
@@ -201,6 +204,7 @@ fn dashboard_replies_equal_the_swift_host() {
         listed = request!(scope, authority, synchronize(true));
     }
     golden.check("listed", listed);
+    server.assert_all_used();
 
     let (_, quiet) = caller.send(scope, authority, synchronize(true));
     golden.check(
@@ -264,6 +268,7 @@ fn dashboard_replies_equal_the_swift_host() {
             golden.check(refreshed, done);
         }
         golden.check(settled, caller.wait(&next));
+        server.assert_all_used();
     }
 
     let (ticket, cancelled) = caller.send(scope, authority, synchronize(true));
@@ -379,6 +384,7 @@ fn check_details_equal_the_swift_host() {
             _ => {}
         }
         golden.check(name, request!(scope, authority, checks(&handle)));
+        server.assert_all_used();
     }
 
     let unknown = json!("00000000-0000-4000-8000-000000000000");

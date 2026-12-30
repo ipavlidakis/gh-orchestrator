@@ -183,13 +183,25 @@ pub(crate) fn parse(text: &str) -> Option<f64> {
     }
     let (year, month, day) = (number(0..4)?, number(5..7)?, number(8..10)?);
     let (hour, minute, second) = (number(11..13)?, number(14..16)?, number(17..19)?);
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || minute > 59 {
+    // Foundation counts the years before 1583 in the Julian calendar.
+    if year < 1583
+        || !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || hour > 24
+        || minute > 59
+    {
+        return None;
+    }
+    // `ISO8601DateFormatter` rolls a day past the end of the month, and hour 24, into the next.
+    if second > 59 {
         return None;
     }
     let mut rest = text.get(19..)?;
     let mut fraction = 0.;
     if let Some(after) = rest.strip_prefix('.') {
-        let end = after.find(|c: char| !c.is_ascii_digit())?;
+        let end = after
+            .find(|c: char| !c.is_ascii_digit())
+            .filter(|&end| end > 0)?;
         fraction = format!("0.{}", &after[..end]).parse().ok()?;
         rest = &after[end..];
     }
@@ -198,6 +210,10 @@ pub(crate) fn parse(text: &str) -> Option<f64> {
         [sign @ (b'+' | b'-'), ..] if rest.len() == 6 && rest.as_bytes()[3] == b':' => {
             let hours: i64 = rest.get(1..3)?.parse().ok()?;
             let minutes: i64 = rest.get(4..6)?.parse().ok()?;
+            // Past these, `ISO8601DateFormatter` does not subtract what is written.
+            if hours > 23 || minutes > 59 {
+                return None;
+            }
             (hours * 3_600 + minutes * 60) * if *sign == b'+' { 1 } else { -1 }
         }
         _ => return None,

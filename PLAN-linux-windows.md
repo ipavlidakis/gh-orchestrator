@@ -102,6 +102,8 @@
   - Check detail golden replies from the signed loopback app equal the host's replies.
 - slice 2b gaps:
   - A URL with a host name outside ASCII is refused, because the host has no punycode. Foundation accepts it. The check is returned without its link.
+  - `url_parts` reports no host for a URL with user info, an address, punycode or other characters than a plain name. Foundation reports one. The bridge then matches no external job.
+  - Dates match `ISO8601DateFormatter` for seconds, day and hour ranges. The host is stricter than Foundation for inputs such as a lowercase `z`, text after `Z`, offsets without a colon or past 23:59, years before 1583, and fields of one digit. GitHub sends none of these.
   - The conversions are tested on a list of inputs, not on all inputs.
   - No golden reply for a cancelled check read, two concurrent reads, `changedSession` or `missingHead`. Host tests cover the first two.
 - slice 2a gaps:
@@ -110,8 +112,13 @@
     - the bridge's conversion of names from GitHub and of the viewer identity (`RustBackendSettingsCodec.swift`);
     - the settings name key (same file).
   - The smallest correct option is `icu_normalizer` as a direct dependency. `idna` already compiles it in. The owner must approve it.
-  - Settings also needs localized name sorting (`localizedStandardCompare` and `localizedCaseInsensitiveCompare`). The review of slice 2b recommends how to replace it.
+  - Plan for the settings slice, in place of the Foundation name comparisons:
+    - Repository order uses a small natural-order comparison in std, checked against a golden list from Foundation.
+    - Job-name equality uses lowercase plus NFC with `icu_normalizer`, after the owner approves it.
+    - Display names use the same key and then code-point order.
+    - No `icu_collator`.
 - for the wiring slice:
+  - Gate before any link opens on Linux or Windows: `url()` accepts `javascript:`, `data:`, `file:` and scheme-less URLs, as Foundation does. One shared Rust rule (`http` or `https`, a host, no user info) must stand in front of every `open_url`.
   - The UI must not apply a reply of the old account to a new scope. Such a reply can arrive just after the host counts the session change.
   - A `status` with no session expires every open scope. The UI must open its scopes again after it.
   - The UI also synchronizes a diagnostics scope. The host returns `unavailable`.

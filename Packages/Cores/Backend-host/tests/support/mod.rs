@@ -202,6 +202,11 @@ impl Server {
         self.answers.lock().unwrap().push(answer);
     }
 
+    /// A queued answer that nothing asked for would let a golden case pass by accident.
+    pub fn assert_all_used(&self) {
+        assert!(self.answers.lock().unwrap().is_empty(), "unused answers");
+    }
+
     pub fn hold(&self) -> Sender<Vec<u8>> {
         let (release, held) = mpsc::channel();
         self.answer(Answer::Hold(held));

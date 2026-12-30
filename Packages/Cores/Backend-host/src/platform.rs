@@ -9,13 +9,19 @@ pub(crate) struct Foundation;
 impl HostPlatform for Foundation {
     /// `ISO8601DateFormatter`, which keeps milliseconds.
     fn instant(&self, value: &str) -> Option<(i64, u32)> {
-        let seconds = parse_instant(value)?.floor() as i64;
+        // Nines after the point would round a sum with the fraction up to the next second.
         let fraction = value.get(19..).and_then(|rest| rest.strip_prefix('.'));
         let digits = fraction.map_or("", |rest| {
             let end = rest.find(|c: char| !c.is_ascii_digit());
             &rest[..end.unwrap_or(rest.len())]
         });
         let millis: u32 = format!("{digits:0<3}")[..3].parse().ok()?;
+        let whole = match fraction {
+            Some(rest) => format!("{}{}", &value[..19], &rest[digits.len()..]),
+            None => value.to_owned(),
+        };
+        parse_instant(value)?;
+        let seconds = parse_instant(&whole)? as i64;
         Some((seconds, millis * 1_000_000))
     }
 
@@ -40,14 +46,32 @@ impl HostPlatform for Foundation {
         if let Some(scheme) = url.scheme {
             parts["scheme"] = scheme.into();
         }
-        if let Some(host) = url.host {
-            parts["host"] = decoded(&host).into();
+        // The bridge trusts a `github.com` host. It gets none where parsers can disagree about it.
+        if let Some(host) = url.host.map(|host| decoded(&host))
+            && url.user.is_none()
+            && plain_name(&host)
+        {
+            parts["host"] = host.into();
         }
         if let Some(port) = port {
             parts["port"] = port.into();
         }
         Some(parts.to_string())
     }
+}
+
+/// An ASCII host name that every parser reads as written: not an address and not punycode.
+fn plain_name(host: &str) -> bool {
+    let labels = host.strip_suffix('.').unwrap_or(host);
+    host.bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b"-._".contains(&b))
+        && !labels
+            .rsplit('.')
+            .next()
+            .is_some_and(|last| last.starts_with(|c: char| c.is_ascii_digit()))
+        && !labels
+            .split('.')
+            .any(|label| label.to_ascii_lowercase().starts_with("xn--"))
 }
 
 /// `URL(string:)?.absoluteString`.
@@ -121,7 +145,13 @@ impl<'a> Url<'a> {
         if let Some(authority) = authority {
             let mut address = authority;
             if let Some((name, after)) = authority.rsplit_once('@') {
-                user = Some(encoded(name, ":"));
+                // The user and the password are two components, and neither holds a `:`.
+                let (name, password) = split(name, ':');
+                let mut both = encoded(name, "");
+                if let Some(password) = password {
+                    both = both + ":" + &encoded(password, "");
+                }
+                user = Some(both);
                 address = after;
             }
             let (name, after) = match address.strip_prefix('[') {
@@ -260,6 +290,7 @@ mod tests {
                 "https://user:pw@a.com:8080/p;x=1",
             ),
             ("https://@a.com/", "https://@a.com/"),
+            ("https://a:b:c@h/", "https://a:b%3Ac@h/"),
             ("https://a.com:/", "https://a.com:/"),
             ("https://a.com:99999/", "https://a.com:99999/"),
             ("https://[::1]:80/a", "https://[::1]:80/a"),
@@ -305,6 +336,37 @@ mod tests {
         assert_eq!(parts("https://a.com:99999/"), None);
     }
 
+    /// Hostile inputs with what Foundation makes of them on macOS 27. The host may refuse more.
+    #[test]
+    fn nothing_is_accepted_that_foundation_reads_otherwise() {
+        let golden: Value =
+            serde_json::from_str(include_str!("../tests/fixtures/foundation_text.json")).unwrap();
+        let cases = |name: &str| golden[name].as_array().unwrap().clone();
+        let mut accepted = 0;
+        for case in cases("urls") {
+            let input = case[0].as_str().unwrap();
+            if let Some(ours) = url(input) {
+                assert_eq!(case[1]["url"], ours.as_str(), "{input:?}");
+                accepted += 1;
+            }
+            if let Some(ours) = Foundation.url_parts(input) {
+                let ours: Value = serde_json::from_str(&ours).unwrap();
+                let mut theirs = case[1]["parts"].clone();
+                if ours.get("host").is_none() {
+                    theirs.as_object_mut().unwrap().remove("host");
+                }
+                assert_eq!(ours, theirs, "{input:?}");
+            }
+        }
+        assert!(accepted > 80, "{accepted}");
+        for case in cases("dates") {
+            let input = case[0].as_str().unwrap();
+            if let Some((seconds, nanos)) = Foundation.instant(input) {
+                assert_eq!(case[1], json!([seconds, nanos / 1_000_000]), "{input:?}");
+            }
+        }
+    }
+
     #[test]
     fn instants_keep_milliseconds() {
         let instant = |text| Foundation.instant(text);
@@ -318,5 +380,19 @@ mod tests {
             Some((1_767_323_045, 123_000_000))
         );
         assert_eq!(instant("2026-01-02t03:04:05z"), None);
+        // Printed by `ISO8601DateFormatter` on macOS 27.
+        for (text, seconds) in [
+            ("2026-01-02T03:04:59Z", Some(1_767_323_099)),
+            ("2026-01-02T03:04:60Z", None),
+            ("2026-01-02T03:04:99Z", None),
+            ("2026-02-29T00:00:00Z", Some(1_772_323_200)),
+            ("2024-02-30T00:00:00Z", Some(1_709_251_200)),
+            ("2026-04-31T00:00:00Z", Some(1_777_593_600)),
+            ("2026-01-32T00:00:00Z", None),
+            ("2026-01-02T24:00:01Z", Some(1_767_398_401)),
+            ("2026-01-02T25:00:00Z", None),
+        ] {
+            assert_eq!(instant(text).map(|instant| instant.0), seconds, "{text}");
+        }
     }
 }
