@@ -82,7 +82,6 @@ pub struct Viewer {
     merge: merge::MergeView,
     pub comment_options: CommentOptions,
     /// The comments of the threads that the viewer draws itself.
-    thread_bodies: thread_bodies::ThreadBodies,
     sheet: Option<composer::Sheet>,
     question: Option<close::Question>,
     comments_scroll: ScrollHandle,
@@ -132,7 +131,6 @@ impl Viewer {
             checks_scroll: ScrollHandle::new(),
             merge: Default::default(),
             comment_options: Default::default(),
-            thread_bodies: Default::default(),
             sheet: None,
             question: None,
             comments_scroll: ScrollHandle::new(),
@@ -329,9 +327,6 @@ impl gpui::Render for Viewer {
                     self.merge_panel(p, cx).into_any_element()
                 } else {
                     self.request_comment_avatars();
-                    if self.host.drawn {
-                        self.sync_thread_bodies(cx);
-                    }
                     self.comments_panel(p).into_any_element()
                 };
                 body = body.child(div().flex().flex_1().min_h_0().child(panel));

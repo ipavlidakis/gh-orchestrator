@@ -76,6 +76,9 @@ pub struct ConversationView {
     answers: Answers,
     /// The comment whose reactions are open to pick from.
     picker: Option<String>,
+    /// The comment whose add button takes `picker_focus`.
+    picked_from: Option<String>,
+    picker_focus: FocusHandle,
 }
 
 impl ConversationView {
@@ -101,6 +104,8 @@ impl ConversationView {
             measured: 0,
             answers: Default::default(),
             picker: None,
+            picked_from: None,
+            picker_focus: cx.focus_handle().tab_stop(true),
         };
         let rows = view.bodies.iter().map(rows::count).sum();
         view.list.splice(0..0, rows);

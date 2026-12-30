@@ -59,3 +59,24 @@ fn no_change_without_permission_or_for_an_unknown_reaction() {
     state.activity.rows[0].viewer_can_react = Some(false);
     assert!(state.react(&id, "HEART").is_none());
 }
+
+#[test]
+fn a_reply_read_on_its_way_cannot_bring_the_old_counts_back() {
+    let mut state = loaded();
+    // A comment that came with its thread, without a list of replies.
+    let id = "thread-only".to_owned();
+    state.replies.clear();
+    let comment = &mut state.threads.rows[0].comments.nodes[0];
+    comment.id = id.clone();
+    comment.viewer_can_react = Some(true);
+    comment.reaction_groups = Some(json!([]));
+    let read = Resource::Replies(state.threads.rows[0].id.clone());
+    state.enqueue(read.clone(), None, None, 0);
+    assert!(state.loading(&read));
+
+    let attempt = state.react(&id, "HEART").unwrap();
+    let outcome = attempt.outcome(answer(&attempt, &id, true)).unwrap();
+    state.apply_review_receipt(&attempt, outcome);
+
+    assert!(!state.active.contains_key(&read));
+}

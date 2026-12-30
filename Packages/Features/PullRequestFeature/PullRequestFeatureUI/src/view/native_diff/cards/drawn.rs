@@ -241,7 +241,7 @@ impl NativeDiff {
             button_with_accessible_name(
                 key(part),
                 title,
-                format!("{title} {place}"),
+                format!("{} {place}", title.trim_end_matches('…')),
                 ButtonStyle::Regular,
                 idle,
                 p,
@@ -261,7 +261,7 @@ impl NativeDiff {
                             update(viewer, cx, |view| view.state.writes.open(reply))
                         });
                     };
-                    row.child(button("reply", "Reply", Rc::new(run)))
+                    row.child(button("reply", "Reply…", Rc::new(run)))
                 })
                 .children(resolve.map(|title| {
                     let run = move |cx: &mut App| {

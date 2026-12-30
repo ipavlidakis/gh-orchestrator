@@ -34,6 +34,11 @@ impl Viewer {
                 let reactions = reactions(row.reaction_groups.as_ref(), row.viewer_can_react);
                 (row.id.clone(), reactions)
             });
+        let nested = state.threads.rows.iter();
+        let nested = nested.flat_map(|thread| &thread.comments.nodes).map(|row| {
+            let reactions = reactions(row.reaction_groups.as_ref(), row.viewer_can_react);
+            (row.id.clone(), reactions)
+        });
         let threads = state.threads.rows.iter().map(|thread| {
             let allowed = |change: Option<bool>| change == Some(true);
             let resolve = match thread.is_resolved {
@@ -51,7 +56,8 @@ impl Viewer {
         Answers {
             viewer: self.id,
             idle,
-            comments: cards.chain(replies).collect(),
+            // A later entry wins: a loaded reply is newer than the one with its thread.
+            comments: cards.chain(nested).chain(replies).collect(),
             threads: threads.collect(),
         }
     }

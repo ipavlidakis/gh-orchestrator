@@ -4,7 +4,10 @@
 use super::{ConversationView, render::Painter};
 use crate::commands::{react, resolve_thread, update};
 use crate::review::{Content, Target};
-use gh_design_system::{BackTab, ButtonStyle, Tab, button_with_accessible_name, row, spinner};
+use crate::view::{PICKER, PickerCancel};
+use gh_design_system::{
+    BackTab, ButtonStyle, Pill, Tab, button_with_accessible_name, icon, pill_button, row, spinner,
+};
 use gpui::{AnyElement, App, Context, SharedString, Window, div, prelude::*};
 use std::collections::BTreeMap;
 
@@ -71,6 +74,9 @@ pub(super) fn under_comment(painter: &mut Painter<'_, '_>, comment: &str) -> Opt
     let (p, viewer, id) = (painter.p, answers.viewer, comment.to_owned());
     let enabled = reactions.can_react && answers.idle;
     let open = painter.view.picker.as_deref() == Some(comment);
+    let focus = (painter.view.picked_from.as_deref() == Some(comment))
+        .then(|| painter.view.picker_focus.clone());
+    let button_focus = painter.view.picker_focus.clone();
     let view = painter.cx.weak_entity();
     let reaction = |content: &'static str, count: Option<u64>, mine: bool| {
         let (_, picture, name) = Content::ALL.into_iter().find(|one| one.0 == content)?;
@@ -86,18 +92,17 @@ pub(super) fn under_comment(painter: &mut Painter<'_, '_>, comment: &str) -> Opt
         let part = if count.is_some() { "group" } else { "pick" };
         let key = SharedString::from(format!("viewer-reaction-{part}:{content}:{id}"));
         let (id, view) = (id.clone(), view.clone());
-        let style = match mine {
-            true => ButtonStyle::Primary,
-            false => ButtonStyle::Regular,
-        };
         let send = move |_: &mut Window, cx: &mut App| {
             view.update(cx, |view, cx| view.close_picker(cx)).ok();
             let id = id.clone();
             cx.defer(move |cx| react(viewer, &id, content, cx));
         };
-        Some(tabbed(button_with_accessible_name(
-            key, title, spoken, style, enabled, p, send,
-        )))
+        let pill = Pill {
+            on: mine,
+            enabled,
+            focus: None,
+        };
+        Some(tabbed(pill_button(key, spoken, title, pill, p, send)))
     };
     let mine = |content: &str| {
         let group = reactions.groups.iter().find(|group| group.0 == content);
@@ -114,12 +119,16 @@ pub(super) fn under_comment(painter: &mut Painter<'_, '_>, comment: &str) -> Opt
         let toggle = move |_: &mut Window, cx: &mut App| {
             view.update(cx, |view, cx| view.toggle_picker(&id, cx)).ok();
         };
-        line = line.child(tabbed(button_with_accessible_name(
-            SharedString::from(format!("viewer-reaction-add:{comment}")),
-            "☺",
-            "Add reaction",
-            ButtonStyle::Regular,
+        let pill = Pill {
+            on: open,
             enabled,
+            focus: focus.as_ref(),
+        };
+        line = line.child(tabbed(pill_button(
+            SharedString::from(format!("viewer-reaction-add:{comment}")),
+            "Add reaction",
+            icon("face.smiling", p.secondary),
+            pill,
             p,
             toggle,
         )));
@@ -128,7 +137,19 @@ pub(super) fn under_comment(painter: &mut Painter<'_, '_>, comment: &str) -> Opt
             line = line.children(picks.filter_map(|(c, ..)| reaction(c, None, mine(c))));
         }
     }
-    Some(line.into_any_element())
+    if !open {
+        return Some(line.into_any_element());
+    }
+    let view = view.clone();
+    let cancel = move |_: &PickerCancel, window: &mut Window, cx: &mut App| {
+        view.update(cx, |view, cx| view.close_picker(cx)).ok();
+        window.focus(&button_focus, cx);
+    };
+    Some(
+        line.key_context(PICKER)
+            .on_action(cancel)
+            .into_any_element(),
+    )
 }
 
 /// The footer of a thread, after "Load more replies": Reply and Resolve.
@@ -185,6 +206,7 @@ impl ConversationView {
     fn toggle_picker(&mut self, comment: &str, cx: &mut Context<Self>) {
         let same = self.picker.as_deref() == Some(comment);
         self.picker = (!same).then(|| comment.to_owned());
+        self.picked_from = Some(comment.to_owned());
         let count = self.list.item_count();
         self.list.remeasure_items(0..count);
         cx.notify();

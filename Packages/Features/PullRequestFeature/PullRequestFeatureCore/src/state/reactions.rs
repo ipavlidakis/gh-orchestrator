@@ -14,8 +14,11 @@ impl State {
             ));
         }
         let lists = self.replies.values().chain(self.file_replies.values());
+        // A thread without a list of replies has only the comments that came with it.
+        let threads = self.threads.rows.iter().chain(&self.file_threads.rows);
         lists
             .flat_map(|list| &list.rows)
+            .chain(threads.flat_map(|thread| &thread.comments.nodes))
             .find(|row| row.id == subject)
             .map(|row| {
                 (
@@ -50,6 +53,7 @@ impl State {
         self.retire_review_thread_reads();
         self.active.remove(&Resource::Activity);
         self.activity.fail();
+        self.retire_reply_reads(&reactions.id);
         let (groups, can) = (reactions.reaction_groups, reactions.viewer_can_react);
         for row in &mut self.activity.rows {
             if row.id == reactions.id {
@@ -66,6 +70,35 @@ impl State {
             .flat_map(|list| &mut list.rows);
         for row in nested.chain(listed).filter(|row| row.id == reactions.id) {
             (row.reaction_groups, row.viewer_can_react) = (Some(groups.clone()), Some(can));
+        }
+    }
+
+    /// Cancels the reads of replies of the threads that have this comment.
+    fn retire_reply_reads(&mut self, comment: &str) {
+        for (threads, replies, resource) in [
+            (
+                &self.threads,
+                &mut self.replies,
+                Resource::Replies as fn(String) -> Resource,
+            ),
+            (
+                &self.file_threads,
+                &mut self.file_replies,
+                Resource::FileReplies,
+            ),
+        ] {
+            for thread in &threads.rows {
+                let listed = replies.get(&thread.id).map(|list| &list.rows);
+                let mut shown = thread.comments.nodes.iter();
+                if shown.any(|row| row.id == comment)
+                    || listed.is_some_and(|rows| rows.iter().any(|row| row.id == comment))
+                {
+                    self.active.remove(&resource(thread.id.clone()));
+                    if let Some(list) = replies.get_mut(&thread.id) {
+                        list.fail();
+                    }
+                }
+            }
         }
     }
 }
