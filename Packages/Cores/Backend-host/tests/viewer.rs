@@ -344,3 +344,65 @@ fn the_details_of_a_listed_check_load() {
     assert_eq!(shown["viewerCanRetry"], false);
     assert_eq!(shown["jobSummary"]["name"], "Integration tests", "{shown}");
 }
+
+#[test]
+fn review_requests_and_project_items_load() {
+    let gh = FakeGh::new();
+    let (mut caller, github, scope, authority) = signed_in(&gh);
+    let mut read = |name: &str| {
+        let command = wire::request(&address(), name, json!({}));
+        let (_, slot) = caller.send(scope, Some(authority), command);
+        caller.wait(&slot)
+    };
+    let page = json!({"hasNextPage": false, "endCursor": null});
+
+    github.answer(pull_request(
+        json!({"reviewRequests": {"pageInfo": page, "nodes": [
+        {"id": "r1", "asCodeOwner": true, "requestedReviewer":
+            {"__typename": "Team", "id": "t", "teamName": "Core", "slug": "core",
+             "teamAvatarUrl": "https://github.com/t.png", "url": "https://github.com/t"}},
+        {"id": "r2", "asCodeOwner": false, "requestedReviewer":
+            {"__typename": "User", "id": "u", "login": "ada", "name": null}},
+        null]}}),
+    ));
+    let reply = read("reviewRequests");
+    assert!(reply.success, "{reply:?}");
+    let value = reply.value["read"]["_0"]["viewer"]["_0"]["reviewRequests"]["_0"].clone();
+    let requests: wire::metadata::ReviewRequests = serde_json::from_value(value).unwrap();
+    assert_eq!(requests.review_requests.nodes.len(), 2);
+    let team = requests.review_requests.nodes[0]
+        .requested_reviewer
+        .as_ref();
+    let team = team.unwrap();
+    assert_eq!(team.name.as_deref(), Some("Core"));
+    assert_eq!(team.avatar_url.as_deref(), Some("https://github.com/t.png"));
+
+    let item = json!({"id": "i", "isArchived": false, "fieldValueByName": {"optionId": "o"},
+        "project": {"id": "p", "title": "Roadmap", "url": "https://github.com/p",
+            "closed": false, "viewerCanUpdate": true, "field": null}});
+    github.answer(pull_request(
+        json!({"projectItems": {"nodes": [item, null], "pageInfo": page}}),
+    ));
+    let reply = read("projectItems");
+    assert!(reply.success, "{reply:?}");
+    let value = reply.value["read"]["_0"]["viewer"]["_0"]["projectItems"]["_0"].clone();
+    let items: wire::Page<wire::metadata::ProjectItem> = serde_json::from_value(value).unwrap();
+    assert_eq!(items.nodes.len(), 1);
+    assert_eq!(items.nodes[0].project.title, "Roadmap");
+
+    // A token without the scope of a read says which one.
+    for (name, scope_name) in [("projectItems", "project"), ("reviewRequests", "readOrg")] {
+        let needed = if scope_name == "project" {
+            "['read:project']"
+        } else {
+            "['read:org']"
+        };
+        github.answer(json!({"errors": [{"type": "INSUFFICIENT_SCOPES",
+            "message": format!("requires one of the following scopes: {needed}.")}]}));
+        assert_eq!(
+            read(name).value,
+            viewer_failure(json!({"scopeMissing": {"_0": scope_name}})),
+            "{name}"
+        );
+    }
+}

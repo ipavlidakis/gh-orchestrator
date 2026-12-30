@@ -16,6 +16,8 @@ const SUMMARY: u32 = 5;
 const ACTIVITY: u32 = 6;
 const THREADS: u32 = 7;
 const REPLIES: u32 = 8;
+const PROJECT_ITEMS: u32 = 19;
+const REVIEW_REQUESTS: u32 = 20;
 
 /// `GH_BRIDGE_MAX_DASHBOARD_INPUT`.
 const INPUT_LIMIT: usize = 8 * 1024;
@@ -63,6 +65,8 @@ pub(crate) enum Expected {
     Threads,
     Replies,
     Checks,
+    ProjectItems,
+    ReviewRequests,
     Actions,
 }
 
@@ -96,6 +100,16 @@ pub(crate) fn request(address: &Address, read: &Value) -> Result<Request, &'stat
             bytes.extend(cursor(fields)?);
             Ok(Request::Read(REPLIES, bytes, Expected::Replies))
         }
+        "projectItems" => Ok(Request::Read(
+            PROJECT_ITEMS,
+            Vec::new(),
+            Expected::ProjectItems,
+        )),
+        "reviewRequests" => Ok(Request::Read(
+            REVIEW_REQUESTS,
+            Vec::new(),
+            Expected::ReviewRequests,
+        )),
         "patchPage" => {
             let page = &fields["_0"];
             let number = page["number"].as_u64().filter(|n| (1..=30).contains(n));
@@ -183,6 +197,8 @@ pub(crate) fn reply(
                 Expected::Summary => ("summary", pull_request),
                 Expected::Activity => ("activity", part("timelineItems")),
                 Expected::Threads => ("threads", part("reviewThreads")),
+                Expected::ProjectItems => ("projectItems", part("projectItems")),
+                Expected::ReviewRequests => ("reviewRequests", pull_request),
                 Expected::Checks => {
                     let mut page = shape::checks(&mut pull_request)?;
                     if let Some(id) = id {
@@ -204,6 +220,9 @@ pub(crate) fn reply(
     }
     if matches!(expected, Expected::Activity) {
         shape::activity(&mut value)?;
+    }
+    if matches!(expected, Expected::ReviewRequests) {
+        shape::review_requests(&mut value)?;
     }
     shape::normalize(&mut value)?;
     Ok(read_reply(name, value))
