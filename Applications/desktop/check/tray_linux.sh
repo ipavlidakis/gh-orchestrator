@@ -307,7 +307,8 @@ if [[ $backend == x11 ]]; then
     sleep 1
     xdotool mousemove 1000 740 click 1
     expect 0 'a click on the empty desktop'
-    start before xterm -title before -geometry 30x10+0+0
+    # Without a shell, which would give the window another title.
+    start before xterm -title before -geometry 30x10+0+0 -e sleep 600
     other=$last
     before_window=$(timeout 30 xdotool search --sync --onlyvisible --name '^before$' | head -n 1)
     click_later
