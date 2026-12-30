@@ -70,6 +70,12 @@ pub(crate) enum Expected {
     /// The address of the pull request.
     Actions(Value),
     JobLog,
+    /// A retry, or the check whether an uncertain one happened.
+    Write {
+        command: Uuid,
+        dashboard: bool,
+        confirm: bool,
+    },
 }
 
 pub(crate) enum Request {
@@ -214,7 +220,8 @@ pub(crate) fn reply(
                 Expected::Replies
                 | Expected::Patch(_)
                 | Expected::Actions(_)
-                | Expected::JobLog => {
+                | Expected::JobLog
+                | Expected::Write { .. } => {
                     return Err("invalidMessage");
                 }
             }

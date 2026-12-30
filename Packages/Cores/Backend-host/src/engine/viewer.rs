@@ -1,7 +1,7 @@
 //! The reads of one pull request scope. The host binds the scope on its first read; the bridge
 //! owns the GitHub rules. Only GitHub mode can bind by address.
 
-use super::actions::{self, actions_failure};
+use super::actions::{self, actions_failure, write_reply};
 use super::{CANCEL, Dashboard, Engine, HostEvent, backend_failure, dashboard::bridge_failure};
 use crate::Endpoint;
 use crate::viewer::{self, Address, Expected, PatchKey, Request, shape::Issuer};
@@ -20,6 +20,12 @@ pub(super) struct Viewing {
     pub(super) ticket: u64,
     scope: u64,
     reply: Expected,
+}
+
+impl Viewing {
+    fn writes(&self) -> bool {
+        matches!(self.reply, Expected::Write { .. })
+    }
 }
 
 impl Dashboard {
@@ -169,10 +175,20 @@ impl Engine {
         let Some(token) = token.map(|(token, _)| *token) else {
             return;
         };
-        session.dashboard.viewing.remove(&token);
         let physical = session.scope;
+        // Only the bridge knows whether a retry was already sent, so it answers for a write.
+        let write = session.dashboard.viewing[&token].writes();
+        if !write {
+            session.dashboard.viewing.remove(&token);
+        }
         self.apply(physical, CANCEL, 0, token, &[], &[]);
-        self.fail(ticket, "cancelled");
+        let left = self
+            .session
+            .as_mut()
+            .map(|session| &mut session.dashboard.viewing);
+        if !write || left.is_some_and(|viewing| viewing.remove(&token).is_some()) {
+            self.fail(ticket, "cancelled");
+        }
     }
 
     pub(super) fn viewer_terminal(&mut self, event: &HostEvent) {
@@ -189,6 +205,15 @@ impl Engine {
             return;
         };
         let authority = session.authority;
+        if let Expected::Write {
+            command,
+            dashboard,
+            confirm,
+        } = read.reply
+        {
+            let reply = write_reply(event, command, dashboard, confirm);
+            return self.reply(read.ticket, reply.map(|reply| (Some(authority), reply)));
+        }
         let actions = matches!(read.reply, Expected::Actions(_) | Expected::JobLog);
         let reply = match event.code {
             0 => match read.reply {

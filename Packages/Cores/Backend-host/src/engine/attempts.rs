@@ -1,5 +1,6 @@
 //! The worker threads and the HTTP attempts that the bridge starts.
 
+use super::actions::WRITE_HTTP;
 use super::{Engine, HTTP, Input, LARGE_START, MAX_WORKERS, PATCH_START};
 use crate::Endpoint;
 use crate::credentials::Token;
@@ -46,6 +47,11 @@ impl Engine {
             report.result = Some(work());
         });
         true
+    }
+
+    /// Only this thread starts workers, so a free slot stays free until it uses it.
+    pub(super) fn has_worker(&self) -> bool {
+        self.workers.load(Ordering::Acquire) < MAX_WORKERS
     }
 
     pub(super) fn start_attempt(&mut self, scope: HostScope, event: HostEvent) {
@@ -148,9 +154,11 @@ impl Engine {
                 self.fail(ticket, "signedOut");
             }
         }
-        if self.apply(scope, HTTP, code, attempt, &headers, &body) != 0 {
+        // The top bit marks the direct requests of an Actions write.
+        let tag = if attempt >> 63 == 0 { HTTP } else { WRITE_HTTP };
+        if self.apply(scope, tag, code, attempt, &headers, &body) != 0 {
             // The bridge refused this response, for example an informational status.
-            self.apply(scope, HTTP, 0, attempt, &[], &[]);
+            self.apply(scope, tag, 0, attempt, &[], &[]);
         }
         if rejected {
             self.end_session();

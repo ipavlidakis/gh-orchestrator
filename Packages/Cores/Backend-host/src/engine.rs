@@ -44,6 +44,7 @@ const TERMINAL: u32 = 3;
 const LARGE_START: u32 = 11;
 const PATCH_START: u32 = 12;
 const LOG_START: u32 = 4;
+const WRITE_START: u32 = 9;
 const SIGNED_OUT: u32 = 3;
 const CANCELLED: u32 = 1;
 const INTEGRATED: u64 = 7;
@@ -374,9 +375,10 @@ impl Engine {
         match event.tag {
             START | LARGE_START | PATCH_START => self.start_attempt(scope, event),
             LOG_START => self.start_log(scope, event),
+            WRITE_START => self.start_write(scope, event),
             ABORT => self.abort(event.token),
             TERMINAL => self.terminal(&event),
-            // Writes start only for commands that this host does not submit yet.
+            // Viewer writes start only for commands that this host does not submit yet.
             _ => {}
         }
     }
