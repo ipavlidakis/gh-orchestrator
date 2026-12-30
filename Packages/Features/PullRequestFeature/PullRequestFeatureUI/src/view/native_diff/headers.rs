@@ -117,7 +117,8 @@ impl NativeDiff {
                     )),
             )
             .children(
-                (!self.read_only)
+                self.writes
+                    .viewed
                     .then(|| viewed_button(self.viewer, index, file, self.allows_viewed, dark, p)),
             )
     }

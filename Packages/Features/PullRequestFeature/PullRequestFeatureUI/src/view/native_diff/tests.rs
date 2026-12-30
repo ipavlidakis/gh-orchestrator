@@ -19,7 +19,7 @@ const NEXT: &str = "Tests/BranchCache/Fixtures/BranchCacheTests.swift";
 pub(crate) fn test_commands() -> Commands {
     let native_host = NativeHost {
         drawn: false,
-        read_only: false,
+        writes: crate::host::Writes::ALL,
         supports_toolbar_glass: |_| false,
         layout_toolbar_glass: |_, _, _, _| {},
         draw_toolbar_outline: |_, _, _, _| {},
@@ -47,7 +47,7 @@ pub(crate) fn test_commands() -> Commands {
         drive: Rc::new(|_, _| {}),
         open_browser: Rc::new(|_, _| {}),
         open_review: |_, _| {},
-        resume_review: |_, _| {},
+        resume_review: Rc::new(|_, _| {}),
         change_lifecycle: Rc::new(|_, _, _| {}),
         resolve_thread: Rc::new(|_, _, _| {}),
         read_actions: Rc::new(|_, _, _| {}),

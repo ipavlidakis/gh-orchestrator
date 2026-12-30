@@ -78,6 +78,7 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
     let lifecycle_state = Rc::downgrade(composition);
     let picker_state = Rc::downgrade(composition);
     let resolve_state = Rc::downgrade(composition);
+    let resume_state = Rc::downgrade(composition);
     let close_state = Rc::downgrade(composition);
     cx.set_global(Commands {
         handle,
@@ -92,7 +93,11 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
             }
         }),
         open_review: review_flow::open_review,
-        resume_review: review_flow::resume,
+        resume_review: Rc::new(move |id, cx| {
+            if let Some(composition) = resume_state.upgrade() {
+                review_flow::resume(&composition, id, cx);
+            }
+        }),
         change_lifecycle: Rc::new(move |id, change, cx| {
             if let Some(composition) = lifecycle_state.upgrade() {
                 review_flow::change_lifecycle(&composition, id, change, cx);

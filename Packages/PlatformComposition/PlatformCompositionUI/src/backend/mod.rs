@@ -11,6 +11,7 @@ pub use dashboard::{
 pub use github_cli::reconnect;
 pub use session::start;
 pub use settings::notification_catalog;
+pub(crate) use viewer::write_command;
 pub use viewer::{
     ViewerScope, close_viewer, open_viewer, read_viewer, read_viewer_actions, write_viewer,
 };

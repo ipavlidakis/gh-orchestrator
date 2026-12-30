@@ -6,7 +6,7 @@ use gh_backend::{
 use gpui::App;
 use platform_composition_core::dashboard::{Authority, BackendFailure, PullRequestAddress};
 use pull_request_feature_ui::host::NativeHost;
-use serde_json::Value;
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 /// Each viewer keeps its own
@@ -107,6 +107,12 @@ fn read_viewer_payload(
         )
         .is_some()
 }
+/// The command of one change of a viewer.
+pub(crate) fn write_command(address: Value, tag: &str, fields: Value, command: Uuid) -> Value {
+    json!({"write":{"_0":{"viewer":{"_0":{
+        "address":address, "operation":{tag:fields}
+    }}},"command":command}})
+}
 /// Submits one signed v2 mutation on the same viewer binding that issued its targets.
 #[allow(clippy::too_many_arguments)]
 pub fn write_viewer(
@@ -119,8 +125,13 @@ pub fn write_viewer(
     completion: impl Fn(Result<Value, WriteFailure>, Option<ViewedEvent>, &mut App) + 'static,
     host: NativeHost,
 ) -> bool {
-    // The views offer no write to a read-only host. This refuses one anyway.
-    if host.read_only {
+    // The views offer no write that the host has no control for. This refuses one anyway.
+    let allowed = command
+        .pointer("/write/_0/viewer/_0/operation")
+        .and_then(Value::as_object)
+        .and_then(|operation| operation.keys().next())
+        .is_some_and(|operation| host.writes.allows(operation));
+    if !allowed {
         return false;
     }
     composition

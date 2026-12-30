@@ -9,6 +9,7 @@ use std::{cmp::Ordering, rc::Rc};
 pub type Drive = Rc<dyn Fn(u64, &mut App)>;
 pub type ChangeLifecycle = Rc<dyn Fn(u64, LifecycleChange, &mut App)>;
 pub type ResolveThread = Rc<dyn Fn(u64, &str, &mut App)>;
+pub type ResumeReview = Rc<dyn Fn(u64, &mut App)>;
 pub type OpenBrowser = Rc<dyn Fn(&str, &App)>;
 pub type ReadActions = Rc<dyn Fn(u64, Request, &mut App)>;
 
@@ -29,7 +30,7 @@ pub struct Commands {
     pub drive: Drive,
     pub open_browser: OpenBrowser,
     pub open_review: fn(u64, &mut App),
-    pub resume_review: fn(u64, &mut App),
+    pub resume_review: ResumeReview,
     pub change_lifecycle: ChangeLifecycle,
     pub resolve_thread: ResolveThread,
     pub read_actions: ReadActions,

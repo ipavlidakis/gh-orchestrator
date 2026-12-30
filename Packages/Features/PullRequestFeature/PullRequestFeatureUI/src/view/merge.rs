@@ -234,7 +234,7 @@ impl Viewer {
         style: ButtonStyle,
         p: Palette,
     ) -> Option<Div> {
-        if self.host.read_only || !self.state.lifecycle_changes().contains(&change) {
+        if !self.host.writes.lifecycle || !self.state.lifecycle_changes().contains(&change) {
             return None;
         }
         let id = self.id;
@@ -320,7 +320,7 @@ impl Viewer {
                     move |_, cx| open_browser(&url, cx),
                 ))));
         }
-        if self.host.read_only {
+        if !self.host.writes.merge {
             return explained.then_some(content);
         }
         let methods = self.state.merge_methods();
@@ -403,7 +403,7 @@ impl Viewer {
         method: MergeMethod,
         p: Palette,
     ) -> Option<impl IntoElement + use<>> {
-        if self.host.read_only {
+        if !self.host.writes.merge {
             return None;
         }
         let request = self.state.merge_request(action, method, false)?;

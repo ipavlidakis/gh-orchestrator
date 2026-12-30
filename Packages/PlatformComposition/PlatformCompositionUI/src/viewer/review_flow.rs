@@ -2,7 +2,7 @@ use super::{Transport, Windows, drive, handle, review::*, review_check, state::S
 use crate::backend;
 use gpui::App;
 use platform_composition_core::frontend;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 pub(super) fn open_review(id: u64, cx: &mut App) {
     super::update(id, cx, |view| {
@@ -141,7 +141,16 @@ pub(super) fn begin(
     }
 }
 
-pub(super) fn resume(id: u64, cx: &mut App) {
+/// "Check on GitHub…" after a lost answer.
+pub(super) fn resume(composition: &crate::Composition, id: u64, cx: &mut App) {
+    // A system without a sheet has nothing to show: the check starts at once.
+    if pull_request_feature_ui::commands::commands(cx)
+        .native_host
+        .drawn
+    {
+        review_check::confirm(composition, id, cx);
+        return;
+    }
     super::update(id, cx, |view| {
         if let Some(target) = view.state.writes.pending_target() {
             view.state.writes.open(target);
@@ -229,9 +238,8 @@ fn send(composition: &crate::Composition, id: u64, attempt: Attempt, cx: &mut Ap
     let request = handle(id, cx)
         .and_then(|window| window.read(cx).ok())
         .map(|view| {
-            json!({"write":{"_0":{"viewer":{"_0":{
-            "address":wire::address(&view.state.link.address), "operation":{tag:fields}
-        }}},"command":attempt.id}})
+            let address = wire::address(&view.state.link.address);
+            backend::write_command(address, tag, fields, attempt.id)
         });
     let Some(request) = request else {
         return;

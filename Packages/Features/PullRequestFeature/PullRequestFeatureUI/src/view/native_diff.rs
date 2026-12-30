@@ -111,7 +111,8 @@ pub struct NativeDiff {
     split: bool,
     allows_viewed: bool,
     allows_comments: bool,
-    read_only: bool,
+    /// The changes of the host.
+    writes: crate::host::Writes,
     navigation: Option<u64>,
     /// A file or a line of a link that is not in the view yet.
     target: Option<FileFocus>,
@@ -139,7 +140,7 @@ impl Viewer {
             .clone();
         view.update(cx, |view, cx| {
             view.set_split(self.style == "split");
-            view.read_only = self.host.read_only;
+            view.writes = self.host.writes;
             view.sync(&self.state, &self.sidebar.paths, self.sidebar.epoch(), cx);
         });
         view
@@ -164,7 +165,7 @@ impl NativeDiff {
             split: false,
             allows_viewed: false,
             allows_comments: false,
-            read_only: false,
+            writes: crate::host::Writes::ALL,
             navigation: None,
             target: None,
             scroll: 0.,
@@ -183,7 +184,7 @@ impl NativeDiff {
 
     /// Takes the files and the new patches. A background task reads the patch text.
     fn sync(&mut self, state: &State, paths: &[String], order: u64, cx: &mut Context<Self>) {
-        let can_comment = document::can_comment(state) && !self.read_only;
+        let can_comment = document::can_comment(state) && self.writes.comment;
         let allowed = [
             state.file_viewed_available(),
             can_comment,

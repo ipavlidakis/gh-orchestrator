@@ -129,7 +129,7 @@ impl Viewer {
         use LifecycleChange::{Archive, Lock, Unarchive, Unlock};
         let mut changes = self.state.lifecycle_changes();
         changes.retain(|change| matches!(change, Archive | Unarchive | Lock | Unlock));
-        if changes.is_empty() || self.host.read_only {
+        if changes.is_empty() || !self.host.writes.lifecycle {
             return None;
         }
         let writes = &self.state.writes;

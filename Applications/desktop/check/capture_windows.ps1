@@ -373,7 +373,7 @@ try {
     $settings = New-Item -ItemType Directory -Force "$env:APPDATA/GHOrchestrator"
     $env:GHO_FIXTURE_GH = "$PSScriptRoot\gh.cmd"
     $theme = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
-    foreach ($case in @(@('light', ''), @('dark', ''), @('light', 'offline'), @('light', 'missing'), @('light', 'scope'), @('light', 'long'), @('light', 'merge'), @('dark', 'merge'))) {
+    foreach ($case in @(@('light', ''), @('dark', ''), @('light', 'offline'), @('light', 'missing'), @('light', 'scope'), @('light', 'long'), @('light', 'merge'), @('dark', 'merge'), @('light', 'writes'), @('light', 'uncertain'))) {
         $scheme, $failure = $case
         $name = "$scheme$failure"
         try {
@@ -396,6 +396,24 @@ try {
                 Send-Keys $viewer '{TAB}{TAB}{TAB}{ENTER}'
                 Start-Sleep -Seconds 3
                 Save-Window $viewer "$Out/viewer-merge-windows-$scheme.png"
+            } elseif ($failure -in 'writes', 'uncertain') {
+                # The Comments section, then Resolve.
+                Invoke-Click $viewer 480 25
+                Start-Sleep -Seconds 3
+                Invoke-Click $viewer 835 206
+                Start-Sleep -Seconds 3
+                Save-Window $viewer "$Out/viewer-$failure-resolve-windows.png"
+                # The Files changed section, then Viewed on the first file.
+                Invoke-Click $viewer 661 25
+                Start-Sleep -Seconds 8
+                # The status line of a change without an answer moves the files down.
+                Invoke-Click $viewer 950 $(if ($failure -eq 'uncertain') { 113 } else { 77 })
+                Start-Sleep -Seconds 3
+                Save-Window $viewer "$Out/viewer-$failure-viewed-windows.png"
+                foreach ($mutation in 'PRResolve', 'PRFileViewed') {
+                    $sent = @(Select-String -Path "$Out/server$failure.log" -Pattern "^mutation: $mutation $failure$")
+                    if ($sent.Count -ne 1) { throw "$($sent.Count) of $mutation." }
+                }
             } elseif ($failure) {
                 Save-Window $viewer "$Out/viewer-$failure-windows.png"
                 if ($failure -eq 'long') {
