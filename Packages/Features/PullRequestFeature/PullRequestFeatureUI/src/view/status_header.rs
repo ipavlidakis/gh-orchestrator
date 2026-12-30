@@ -70,3 +70,18 @@ pub fn status_card_event(id: u64, kind: &str, value: &str, cx: &mut App) {
         _ => {}
     }
 }
+
+pub(super) fn loading_text(resource: &Resource) -> &'static str {
+    match resource {
+        Resource::Summary => "Loading pull request…",
+        Resource::Activity => "Loading activity…",
+        Resource::Threads | Resource::FileThreads => "Loading threads…",
+        Resource::Checks => "Loading checks…",
+        Resource::ReviewRequests => "Loading reviewers…",
+        Resource::Choices(..) => "Loading choices…",
+        Resource::ProjectItems => "Loading projects…",
+        Resource::Files => "Loading changed files…",
+        Resource::Patch => "Loading diff…",
+        Resource::Replies(_) | Resource::FileReplies(_) => "Loading replies…",
+    }
+}
