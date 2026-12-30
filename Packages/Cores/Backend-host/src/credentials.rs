@@ -55,7 +55,7 @@ impl GitHubCli {
         let mut executables = install_locations();
         #[cfg(not(target_os = "macos"))]
         if let Some(path) = std::env::var_os("PATH") {
-            executables.extend(path_locations(&path));
+            executables.extend(gh_platform::path_locations(&path, PROGRAM));
         }
         Self {
             executables,
@@ -94,17 +94,9 @@ fn install_locations() -> Vec<PathBuf> {
     .collect()
 }
 
-/// `gh` in each absolute entry of `PATH`. A relative or empty entry would depend on the
-/// folder that the app started in.
+/// The full name keeps a `gh.cmd` or `gh.bat` out on Windows.
 #[cfg(any(not(target_os = "macos"), test))]
-fn path_locations(path: &std::ffi::OsStr) -> Vec<PathBuf> {
-    // The full name keeps a `gh.cmd` or `gh.bat` out on Windows.
-    let name = if cfg!(windows) { "gh.exe" } else { "gh" };
-    std::env::split_paths(path)
-        .filter(|entry| entry.is_absolute())
-        .map(|entry| entry.join(name))
-        .collect()
-}
+const PROGRAM: &str = if cfg!(windows) { "gh.exe" } else { "gh" };
 
 fn is_executable(path: &Path) -> bool {
     let Ok(metadata) = path.metadata() else {
@@ -272,19 +264,40 @@ impl Credentials for GitHubCli {
 mod tests {
     use super::*;
 
+    /// A `gh` that the test builds, in a `PATH` folder that only the test uses.
     #[test]
-    fn path_gives_only_absolute_entries() {
-        let first = std::env::temp_dir().join("one");
-        let second = std::env::temp_dir().join("two");
-        let path = std::env::join_paths([
-            first.as_path(),
-            Path::new(""),
-            Path::new("relative/bin"),
-            Path::new("."),
-            second.as_path(),
-        ])
+    fn a_gh_from_path_is_found_and_gives_its_token() {
+        let folder = std::env::temp_dir().join(format!("gho-gh-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let source = folder.join("gh.rs");
+        std::fs::write(
+            &source,
+            r#"fn main() {
+                let arguments: Vec<_> = std::env::args().skip(1).collect();
+                assert_eq!(arguments, ["auth", "token", "--hostname", "github.com"]);
+                assert!(std::env::var_os("GH_TOKEN").is_none());
+                println!("synthetic-token-123");
+            }"#,
+        )
         .unwrap();
-        let name = if cfg!(windows) { "gh.exe" } else { "gh" };
-        assert_eq!(path_locations(&path), [first.join(name), second.join(name)]);
+        let built = Command::new("rustc")
+            .arg("-o")
+            .arg(folder.join(PROGRAM))
+            .arg(&source)
+            .status()
+            .unwrap();
+        assert!(built.success());
+        let path = std::env::join_paths([&folder]).unwrap();
+        let gh = GitHubCli {
+            executables: gh_platform::path_locations(&path, PROGRAM),
+            // A first run can wait for a virus scanner.
+            timeout: Duration::from_secs(60),
+        };
+        let token = gh.token(&AtomicBool::new(false));
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(
+            token.map(|token| token.authorization()),
+            Ok("Bearer synthetic-token-123".to_string())
+        );
     }
 }

@@ -105,6 +105,9 @@
   - No icon and no version resource on Windows. They need `embed-resource` as a direct dependency, which the owner has to approve.
   - On Windows the app check replaces the opener, so `ShellExecuteW` does not run there.
   - Settings cannot change panes (S8). No tray (P3c).
+  - The tray slice must open a new dashboard window when the stored handle is dead.
+  - Before a release, a person signs in with a real `gh` in a production build on each system.
+  - No check shows the Windows start-failure message, because it waits for a person.
   - No title bar on a Wayland desktop without server decorations, such as GNOME: no close button and no way to move the window. S7b draws one. It is a gate before any Linux release.
 
 ### P2: Shared Rust Backend Host

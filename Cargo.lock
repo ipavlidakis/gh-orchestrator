@@ -1935,6 +1935,7 @@ version = "0.1.0"
 dependencies = [
  "gh_backend",
  "gh_models",
+ "gh_platform",
  "gh_rust_backend_bridge",
  "gh_settings",
  "serde_json",

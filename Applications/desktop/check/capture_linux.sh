@@ -122,4 +122,7 @@ else
     kill "$app_pid"
 fi
 wait "$app_pid" 2>/dev/null || true
+requests() { grep -c '^request:' "$out/server-$backend-$scheme.log" || true; }
+before=$(requests)
 run "$here/no-such-gh" missing-gh
+[[ $(requests) == "$before" ]] || { echo 'The app sent a request without gh.' >&2; exit 1; }
