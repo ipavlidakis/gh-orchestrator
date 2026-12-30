@@ -18,22 +18,44 @@ fn typed_reads_accept_other_valid_number_spellings() {
 #[test]
 fn rejects_invalid_structure_tokens_and_ambiguous_decoded_keys() {
     for input in [
-        "true false", "[-01]", "[-]", "[1.]", "[1e+]", "[+1]", "[false,]", r#"{"a":1,}"#,
-        r#""\uD800""#, r#""\uDC00""#, r#""\x01""#, "\"line\nbreak\"",
+        "true false",
+        "[-01]",
+        "[-]",
+        "[1.]",
+        "[1e+]",
+        "[+1]",
+        "[false,]",
+        r#"{"a":1,}"#,
+        r#""\uD800""#,
+        r#""\uDC00""#,
+        r#""\x01""#,
+        "\"line\nbreak\"",
     ] {
-        assert_eq!(parse(input.as_bytes(), input.len()).err().unwrap().kind, ErrorKind::Syntax);
+        assert_eq!(
+            parse(input.as_bytes(), input.len()).err().unwrap().kind,
+            ErrorKind::Syntax
+        );
     }
     let input = br#"{"id":1,"\u0069d":2}"#;
-    assert_eq!(parse(input, input.len()).err().unwrap().kind, ErrorKind::DuplicateKey);
+    assert_eq!(
+        parse(input, input.len()).err().unwrap().kind,
+        ErrorKind::DuplicateKey
+    );
 }
 
 #[test]
 fn enforces_byte_depth_and_utf8_bounds() {
     let input = format!("{}0{}", "[".repeat(64), "]".repeat(64));
     assert!(parse(input.as_bytes(), input.len()).is_ok());
-    assert_eq!(parse(input.as_bytes(), input.len() - 1).err().unwrap().kind, ErrorKind::Size);
+    assert_eq!(
+        parse(input.as_bytes(), input.len() - 1).err().unwrap().kind,
+        ErrorKind::Size
+    );
     let deep = format!("[{input}]");
-    assert_eq!(parse(deep.as_bytes(), deep.len()).err().unwrap().kind, ErrorKind::Depth);
+    assert_eq!(
+        parse(deep.as_bytes(), deep.len()).err().unwrap().kind,
+        ErrorKind::Depth
+    );
     let error = parse(&[b'"', 255, b'"'], 3).err().unwrap();
     assert_eq!(error.kind, ErrorKind::Utf8);
     assert_eq!(error.offset, 1);

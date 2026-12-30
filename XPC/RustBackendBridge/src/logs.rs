@@ -6,9 +6,7 @@ use gh_rust_github_core::dashboard_details::attempts::logs::{
     BoundedLogFailure, JobLogError, JobLogHttpRequest, JobLogPreview, JobLogProgress, JobLogRead,
     JobLogRequest, JobLogResponse, JobLogSelection, JobLogTruncation,
 };
-use gh_rust_github_core::dashboard_details::attempts::{
-    ActionsReadError, ActionsScopes,
-};
+use gh_rust_github_core::dashboard_details::attempts::{ActionsReadError, ActionsScopes};
 use gh_rust_github_core::reads::Origin;
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -126,7 +124,9 @@ impl Bridge {
                 catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
                 generation,
             },
-            current_scope: self.coordinator.scope(gh_rust_github_core::reads::Partition::Authenticated),
+            current_scope: self
+                .coordinator
+                .scope(gh_rust_github_core::reads::Partition::Authenticated),
         };
         let authorities = ActionsScopes {
             dashboard: DashboardScope {
@@ -170,7 +170,9 @@ impl Bridge {
                 catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
                 generation: work.generation,
             },
-            current_scope: self.coordinator.scope(gh_rust_github_core::reads::Partition::Authenticated),
+            current_scope: self
+                .coordinator
+                .scope(gh_rust_github_core::reads::Partition::Authenticated),
         };
         let authorities = ActionsScopes {
             dashboard: DashboardScope {
@@ -252,7 +254,9 @@ impl Bridge {
                 catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
                 generation: work.generation,
             },
-            current_scope: self.coordinator.scope(gh_rust_github_core::reads::Partition::Authenticated),
+            current_scope: self
+                .coordinator
+                .scope(gh_rust_github_core::reads::Partition::Authenticated),
         };
         let authorities = ActionsScopes {
             dashboard: DashboardScope {

@@ -16,15 +16,16 @@ use gh_rust_github_core::viewer_writes::{
     CommentEditDispatch, CommentEditFailure, CommentEditNext, CommentEditOutcome,
     CommentEditPreflight, CommentEditReadback, CommentEditSubmission, ConversationAction,
     ConversationCommand, ConversationFailure, ConversationOutcome, ConversationSubmission,
-    ConversationUpdate, DeleteCommentPreflight, DiffCommentLocation, FileViewedGraphQlCode, FileViewedGraphQlFailure, FileViewedGraphQlReason,
-    FileViewedOutcome, FileViewedPreflight, FileViewedPreflightError, FileViewedSubmission, LifecycleDispatch,
-    LifecycleFailure, LifecycleNext, LifecycleOutcome, LifecyclePreflight, LifecycleReadback,
-    LifecycleSubmission, MergeDispatch, MergeFailure, MergeNext, MergeOutcome, MergePreflight,
-    MergeReadback, MergeSubmission, ReviewersDispatch, ReviewersFailure, ReviewersOutcome,
-    MetadataDispatch, MetadataFailure, MetadataNext, MetadataOutcome, MetadataPreflight,
-    MetadataReadback, MetadataSubmission, ReviewersPreflight, ReviewersSubmission, TextDispatch, TextFailure, TextOutcome, TextPreflight,
-    TextSubmission, ViewerWriteAdmissionError, ViewerWritePost, ViewerWriteRejection,
-    ViewerWriteScope, ViewerWrites,
+    ConversationUpdate, DeleteCommentPreflight, DiffCommentLocation, FileViewedGraphQlCode,
+    FileViewedGraphQlFailure, FileViewedGraphQlReason, FileViewedOutcome, FileViewedPreflight,
+    FileViewedPreflightError, FileViewedSubmission, LifecycleDispatch, LifecycleFailure,
+    LifecycleNext, LifecycleOutcome, LifecyclePreflight, LifecycleReadback, LifecycleSubmission,
+    MergeDispatch, MergeFailure, MergeNext, MergeOutcome, MergePreflight, MergeReadback,
+    MergeSubmission, MetadataDispatch, MetadataFailure, MetadataNext, MetadataOutcome,
+    MetadataPreflight, MetadataReadback, MetadataSubmission, ReviewersDispatch, ReviewersFailure,
+    ReviewersOutcome, ReviewersPreflight, ReviewersSubmission, TextDispatch, TextFailure,
+    TextOutcome, TextPreflight, TextSubmission, ViewerWriteAdmissionError, ViewerWritePost,
+    ViewerWriteRejection, ViewerWriteScope, ViewerWrites,
 };
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
@@ -1037,7 +1038,10 @@ impl Bridge {
                     FileViewedOutcome::Rejected(error) => {
                         let failure = match error {
                             ViewerWriteRejection::FileViewedGraphQl(reason) => {
-                                Failed::FileViewedPostGraphQl(reason, super::http::request_id(headers))
+                                Failed::FileViewedPostGraphQl(
+                                    reason,
+                                    super::http::request_id(headers),
+                                )
                             }
                             error => Failed::Rejected(error),
                         };
@@ -1317,12 +1321,19 @@ impl Bridge {
             }
             Failed::FileViewedPreflightGraphQl(reason) => {
                 return self.emit_terminal(
-                    owner.scope, owner.token, 15, viewed_graph_ql_value(reason, false), Arc::from([]),
+                    owner.scope,
+                    owner.token,
+                    15,
+                    viewed_graph_ql_value(reason, false),
+                    Arc::from([]),
                 );
             }
             Failed::FileViewedPostGraphQl(reason, request_id) => {
                 return self.emit_terminal(
-                    owner.scope, owner.token, 15, viewed_graph_ql_value(reason, true),
+                    owner.scope,
+                    owner.token,
+                    15,
+                    viewed_graph_ql_value(reason, true),
                     request_id.unwrap_or_else(|| Arc::from([])),
                 );
             }

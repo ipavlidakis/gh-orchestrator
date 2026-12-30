@@ -55,7 +55,11 @@ impl MetadataChange {
                 (
                     "DeleteProjectV2Item",
                     "deletedItemId".into(),
-                    format!("\"itemId\":{},\"projectId\":{}", quoted(item), quoted(project)),
+                    format!(
+                        "\"itemId\":{},\"projectId\":{}",
+                        quoted(item),
+                        quoted(project)
+                    ),
                 )
             }
             Self::ProjectStatus {
@@ -67,9 +71,11 @@ impl MetadataChange {
                 let Some(current) = current.filter(|item| item.status_option == *expected) else {
                     return Ok(Err(MetadataFailure::Stale));
                 };
-                let status = current.project.status.as_ref().filter(|_| {
-                    current.project.viewer_can_update && !current.is_archived
-                });
+                let status = current
+                    .project
+                    .status
+                    .as_ref()
+                    .filter(|_| current.project.viewer_can_update && !current.is_archived);
                 let Some(status) = status else {
                     return Ok(Err(MetadataFailure::Unavailable));
                 };

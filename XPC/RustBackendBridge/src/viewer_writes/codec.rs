@@ -10,9 +10,8 @@ use gh_rust_github_core::viewer_writes::{
     CommentConfirmation, CommentEditCommand, DeleteCommentCommand, DiffCommentCommand,
     DiffCommentLocation, DiffLineSelection, DiffSide, FileViewedCommand, LifecycleAction,
     LifecycleCommand, MergeAction, MergeCommand, MergeUpdate, MetadataChange, MetadataCommand,
-    MetadataUpdate, ReactionUpdate, ReviewAnnotation,
-    ReviewCommand, ReviewEvent, ReviewRequest, ReviewersCommand, ReviewersUpdate, TextChange,
-    TextCommand, TextUpdate, ThreadResolutionUpdate,
+    MetadataUpdate, ReactionUpdate, ReviewAnnotation, ReviewCommand, ReviewEvent, ReviewRequest,
+    ReviewersCommand, ReviewersUpdate, TextChange, TextCommand, TextUpdate, ThreadResolutionUpdate,
 };
 use std::time::SystemTime;
 
@@ -333,9 +332,7 @@ fn texts<T: FromIterator<String>>(input: &mut Input<'_>) -> Option<T> {
     if count > input.0.len() / 4 {
         return None;
     }
-    (0..count)
-        .map(|_| text(input).map(str::to_owned))
-        .collect()
+    (0..count).map(|_| text(input).map(str::to_owned)).collect()
 }
 
 fn optional_text(input: &mut Input<'_>) -> Option<Option<String>> {

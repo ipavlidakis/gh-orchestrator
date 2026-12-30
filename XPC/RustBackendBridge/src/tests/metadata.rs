@@ -2,7 +2,8 @@
 
 use super::*;
 
-const NO_SCOPE: &str = r#"{"errors":[{"type":"INSUFFICIENT_SCOPES","message":"Synthetic token has no such scope."}]}"#;
+const NO_SCOPE: &str =
+    r#"{"errors":[{"type":"INSUFFICIENT_SCOPES","message":"Synthetic token has no such scope."}]}"#;
 const ITEMS: &str = r#"{"data":{"repository":{"pullRequest":{"id":"PR","projectItems":{"nodes":[],"pageInfo":{"hasNextPage":false}}}},"node":{"id":"P1","title":"Roadmap","url":"https://github.com/p","closed":false,"viewerCanUpdate":true}}}"#;
 
 fn node(label: &str) -> String {
@@ -12,7 +13,10 @@ fn node(label: &str) -> String {
 }
 
 fn current(label: &str) -> String {
-    format!(r#"{{"data":{{"repository":{{"pullRequest":{}}}}}}}"#, node(label))
+    format!(
+        r#"{{"data":{{"repository":{{"pullRequest":{}}}}}}}"#,
+        node(label)
+    )
 }
 
 pub(super) fn text(output: &mut Vec<u8>, value: &str) {
@@ -46,7 +50,10 @@ impl Reads {
         bytes.extend([0; 24]);
         bytes.extend(u128::from(token).to_be_bytes());
         bytes.extend(change);
-        assert_eq!(self.send(viewer_writes::SUBMIT, token, operation, &bytes), OK);
+        assert_eq!(
+            self.send(viewer_writes::SUBMIT, token, operation, &bytes),
+            OK
+        );
         self.0.next().unwrap().0
     }
 
@@ -55,7 +62,10 @@ impl Reads {
         self.reply(preflight, reply.as_bytes());
         let (post, bytes) = self.0.next().unwrap();
         assert_eq!((post.tag, post.code), (10, 3));
-        assert_eq!(self.send(viewer_writes::POST_STARTED, post.token, 0, &[]), OK);
+        assert_eq!(
+            self.send(viewer_writes::POST_STARTED, post.token, 0, &[]),
+            OK
+        );
         (post, String::from_utf8(bytes).unwrap())
     }
 
@@ -81,11 +91,20 @@ fn a_missing_scope_fails_only_its_own_operation() {
     assert_eq!(reads.failure(4), (52, 1));
     let preflight = reads.write(5, &add_project());
     let (post, _) = reads.post(&preflight, ITEMS);
-    assert_eq!(reads.send(viewer_writes::COMPLETE, post.token, 200, NO_SCOPE.as_bytes()), OK);
+    assert_eq!(
+        reads.send(
+            viewer_writes::COMPLETE,
+            post.token,
+            200,
+            NO_SCOPE.as_bytes()
+        ),
+        OK
+    );
     assert_eq!(reads.failure(5), (52, 1));
 
     // An empty query and no cursor.
-    let page = r#"{"data":{"repository":{"labels":{"nodes":[],"pageInfo":{"hasNextPage":false}}}}}"#;
+    let page =
+        r#"{"data":{"repository":{"labels":{"nodes":[],"pageInfo":{"hasNextPage":false}}}}}"#;
     let labels = reads.start_viewer(6, 14, &[0, 0, 0]);
     reads.reply(&labels, page.as_bytes());
     assert_eq!(reads.terminal(6, 0), page.as_bytes());
@@ -97,8 +116,14 @@ fn a_label_change_confirms_from_its_payload_or_one_readback() {
     let preflight = reads.write(2, &labels());
     let (post, body) = reads.post(&preflight, &current("L1"));
     assert!(body.ends_with(r#""input":{"labelIds":["L2"],"pullRequestId":"PR"}}}"#));
-    let reply = format!(r#"{{"data":{{"action":{{"pullRequest":{}}}}}}}"#, node("L2"));
-    assert_eq!(reads.send(viewer_writes::COMPLETE, post.token, 200, reply.as_bytes()), OK);
+    let reply = format!(
+        r#"{{"data":{{"action":{{"pullRequest":{}}}}}}}"#,
+        node("L2")
+    );
+    assert_eq!(
+        reads.send(viewer_writes::COMPLETE, post.token, 200, reply.as_bytes()),
+        OK
+    );
     let confirmed = String::from_utf8(reads.terminal(2, 0)).unwrap();
     assert!(confirmed.contains(r#""id":"L2""#));
 

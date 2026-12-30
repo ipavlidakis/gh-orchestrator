@@ -96,7 +96,10 @@ impl Submission {
         };
         (input.0.is_empty()
             && command != 0
-            && (github || (address.owner == "fixture" && address.repository == "project" && address.number == 1)))
+            && (github
+                || (address.owner == "fixture"
+                    && address.repository == "project"
+                    && address.number == 1)))
             .then_some(Self {
                 generation,
                 command,
@@ -721,7 +724,9 @@ impl Bridge {
             self.forget_actions_writes(|old| old == generation);
             return OK;
         }
-        let Some(submission) = Submission::decode(scope, command.code, bytes, self.origin.scheme() == "https") else {
+        let Some(submission) =
+            Submission::decode(scope, command.code, bytes, self.origin.scheme() == "https")
+        else {
             return INVALID;
         };
         if command.token == 0 {
@@ -735,7 +740,9 @@ impl Bridge {
                 catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
                 generation,
             },
-            current_scope: self.coordinator.scope(gh_rust_github_core::reads::Partition::Authenticated),
+            current_scope: self
+                .coordinator
+                .scope(gh_rust_github_core::reads::Partition::Authenticated),
         };
         let authority = scopes(
             crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
@@ -772,7 +779,9 @@ impl Bridge {
                 catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
                 generation,
             },
-            current_scope: self.coordinator.scope(gh_rust_github_core::reads::Partition::Authenticated),
+            current_scope: self
+                .coordinator
+                .scope(gh_rust_github_core::reads::Partition::Authenticated),
         };
         let authority = scopes(
             crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
@@ -807,7 +816,9 @@ impl Bridge {
                 catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
                 generation,
             },
-            current_scope: self.coordinator.scope(gh_rust_github_core::reads::Partition::Authenticated),
+            current_scope: self
+                .coordinator
+                .scope(gh_rust_github_core::reads::Partition::Authenticated),
         };
         let authority = scopes(
             crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
@@ -851,7 +862,9 @@ impl Bridge {
                 catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
                 generation,
             },
-            current_scope: self.coordinator.scope(gh_rust_github_core::reads::Partition::Authenticated),
+            current_scope: self
+                .coordinator
+                .scope(gh_rust_github_core::reads::Partition::Authenticated),
         };
         let authority = scopes(
             crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
@@ -893,10 +906,15 @@ impl Bridge {
                             viewers: &self.viewers,
                             physical: scope,
                             dashboard: DashboardScope {
-                                catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
+                                catalog: crate::active_catalog(
+                                    &self.dashboard,
+                                    self.scheduler.as_ref(),
+                                ),
                                 generation,
                             },
-                            current_scope: self.coordinator.scope(gh_rust_github_core::reads::Partition::Authenticated),
+                            current_scope: self
+                                .coordinator
+                                .scope(gh_rust_github_core::reads::Partition::Authenticated),
                         };
                         let authority = scopes(
                             crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),

@@ -5,7 +5,9 @@ use crate::dashboard::DashboardAddress;
 use crate::dashboard_details::DetailFields;
 use crate::json::{Value, append_json_string};
 use crate::reads::ReadRequest;
-use crate::viewer::http::{field, graphql_data, object, optional, repository_node, scoped_data, string};
+use crate::viewer::http::{
+    field, graphql_data, object, optional, repository_node, scoped_data, string,
+};
 use crate::viewer::{ViewerEndpoints, ViewerReadError, ViewerScope};
 
 const REVIEWERS: &str =
@@ -123,7 +125,11 @@ pub(super) fn decode(
         })
         .map(ViewerConversationResult::Reviewers),
         ViewerSearch::Labels => graphql_data(bytes, |data| {
-            connection(field(repository_node(data)?, "labels", object)?, 50, metadata::label)
+            connection(
+                field(repository_node(data)?, "labels", object)?,
+                50,
+                metadata::label,
+            )
         })
         .map(ViewerConversationResult::Labels),
         ViewerSearch::Milestones => graphql_data(bytes, |data| {
@@ -132,7 +138,11 @@ pub(super) fn decode(
         })
         .map(ViewerConversationResult::Milestones),
         ViewerSearch::RepositoryProjects => scoped_data(bytes, projects, |data| {
-            connection(field(repository_node(data)?, "projectsV2", object)?, 50, project)
+            connection(
+                field(repository_node(data)?, "projectsV2", object)?,
+                50,
+                project,
+            )
         })
         .map(ViewerConversationResult::Projects),
         ViewerSearch::OwnerProjects => {
@@ -159,10 +169,7 @@ fn owned<T>(
     }
 }
 
-fn team(
-    value: &Value,
-    fields: &impl DetailFields,
-) -> Result<ViewerTeam, ViewerReadError> {
+fn team(value: &Value, fields: &impl DetailFields) -> Result<ViewerTeam, ViewerReadError> {
     Ok(ViewerTeam {
         id: field(value, "id", string)?,
         name: field(value, "name", string)?,

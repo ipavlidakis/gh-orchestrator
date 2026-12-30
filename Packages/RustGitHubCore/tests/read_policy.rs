@@ -59,10 +59,20 @@ impl Harness {
         let time = Rc::new(Cell::new(Duration::ZERO));
         let traffic = Rc::new(RefCell::new(Traffic::default()));
         let mut core = ReadCoordinator::new(
-            FakeClock(Rc::clone(&time)), FakeTransport(Rc::clone(&traffic)), policy,
+            FakeClock(Rc::clone(&time)),
+            FakeTransport(Rc::clone(&traffic)),
+            policy,
         );
-        assert!(core.install_credentials(credentials(1, 1)).unwrap().is_empty());
-        Self { core, time, traffic }
+        assert!(
+            core.install_credentials(credentials(1, 1))
+                .unwrap()
+                .is_empty()
+        );
+        Self {
+            core,
+            time,
+            traffic,
+        }
     }
 
     fn scope(&self, partition: Partition) -> ReadScope {
@@ -101,11 +111,20 @@ impl Harness {
 }
 
 fn credentials(session: u128, lease: u128) -> CredentialScope {
-    CredentialScope { session: SessionIdentity(session), lease: LeaseId(lease) }
+    CredentialScope {
+        session: SessionIdentity(session),
+        lease: LeaseId(lease),
+    }
 }
 
 fn request(path: &str, kind: ReadKind, body: Option<Vec<u8>>) -> ReadRequest {
-    ReadRequest::new(Origin::new("https", "api.github.test", None), path, "fixture", kind, body)
+    ReadRequest::new(
+        Origin::new("https", "api.github.test", None),
+        path,
+        "fixture",
+        kind,
+        body,
+    )
 }
 
 fn rest(path: &str) -> ReadRequest {
@@ -113,11 +132,20 @@ fn rest(path: &str) -> ReadRequest {
 }
 
 fn graphql() -> ReadRequest {
-    request("/graphql", ReadKind::GraphQl, Some(b"{viewer{login}}".to_vec()))
+    request(
+        "/graphql",
+        ReadKind::GraphQl,
+        Some(b"{viewer{login}}".to_vec()),
+    )
 }
 
 fn response(status: u16, body: &[u8]) -> Response {
-    Response { status, body: body.to_vec(), cache: CacheHeaders::default(), rate_limit: None }
+    Response {
+        status,
+        body: body.to_vec(),
+        cache: CacheHeaders::default(),
+        rate_limit: None,
+    }
 }
 
 fn tagged(body: &[u8], etag: &str) -> Response {
@@ -144,7 +172,10 @@ fn expect_one(
 ) {
     assert_eq!(completions.len(), 1);
     assert_eq!(completions[0].subscription, subscription);
-    assert_eq!(completions[0].result.as_deref().map_err(Clone::clone), result);
+    assert_eq!(
+        completions[0].result.as_deref().map_err(Clone::clone),
+        result
+    );
 }
 
 #[test]
@@ -164,9 +195,17 @@ fn equivalent_reads_share_wire_work_and_only_the_last_cancellation_stops_it() {
     let sent = fixture.sent(0);
     assert_eq!(sent.scope.lease(), Some(LeaseId(1)));
     assert_eq!(sent.request.headers().len(), 1);
-    expect_one(&[fixture.core.cancel(owner).unwrap()], owner, Err(ReadError::Cancelled));
+    expect_one(
+        &[fixture.core.cancel(owner).unwrap()],
+        owner,
+        Err(ReadError::Cancelled),
+    );
     assert!(fixture.traffic.borrow().cancels.is_empty());
-    expect_one(&fixture.reply(0, tagged(b"peer reply", "v1")), peer, Ok(b"peer reply"));
+    expect_one(
+        &fixture.reply(0, tagged(b"peer reply", "v1")),
+        peer,
+        Ok(b"peer reply"),
+    );
     assert!(fixture.core.cancel(peer).is_none());
 
     let first = fixture.auth(rest("/user"));
@@ -177,7 +216,11 @@ fn equivalent_reads_share_wire_work_and_only_the_last_cancellation_stops_it() {
     assert_eq!(fixture.traffic.borrow().cancels, [fixture.sent(1).attempt]);
     let replacement = fixture.auth(rest("/user"));
     assert!(fixture.reply(1, tagged(b"late", "late")).is_empty());
-    expect_one(&fixture.reply(2, tagged(b"replacement", "v2")), replacement, Ok(b"replacement"));
+    expect_one(
+        &fixture.reply(2, tagged(b"replacement", "v2")),
+        replacement,
+        Ok(b"replacement"),
+    );
 }
 
 #[test]
@@ -223,15 +266,25 @@ fn revalidation_reuses_body_and_updates_the_validator_and_lifetime() {
 
     fixture.now(9);
     let middle = fixture.auth(rest("/user"));
-    assert_eq!(fixture.sent(1).validator, Some(Validator::LastModified("fixture date".to_owned())));
+    assert_eq!(
+        fixture.sent(1).validator,
+        Some(Validator::LastModified("fixture date".to_owned()))
+    );
     let mut not_modified = response(304, b"ignored body");
     not_modified.cache.etag = Some("new etag".to_owned());
     expect_one(&fixture.reply(1, not_modified), middle, Ok(b"same bytes"));
 
     fixture.now(18);
     let warm = fixture.auth(rest("/user"));
-    assert_eq!(fixture.sent(2).validator, Some(Validator::Etag("new etag".to_owned())));
-    expect_one(&fixture.reply(2, response(304, b"")), warm, Ok(b"same bytes"));
+    assert_eq!(
+        fixture.sent(2).validator,
+        Some(Validator::Etag("new etag".to_owned()))
+    );
+    expect_one(
+        &fixture.reply(2, response(304, b"")),
+        warm,
+        Ok(b"same bytes"),
+    );
 
     fixture.now(28);
     let expired = fixture.auth(rest("/user"));
@@ -270,14 +323,21 @@ fn retention_respects_count_bytes_and_recent_usage() {
     fixture.seed("/c", b"CC", "c");
     let b = fixture.auth(rest("/b"));
     assert_eq!(fixture.sent(4).validator, None);
-    expect_one(&fixture.reply(4, response(304, b"")), b, Err(ReadError::UnmatchedNotModified));
+    expect_one(
+        &fixture.reply(4, response(304, b"")),
+        b,
+        Err(ReadError::UnmatchedNotModified),
+    );
     fixture.seed("/d", b"DDDD", "d");
     fixture.auth(rest("/a"));
     fixture.auth(rest("/c"));
     fixture.auth(rest("/d"));
     assert_eq!(fixture.sent(6).validator, None);
     assert_eq!(fixture.sent(7).validator, None);
-    assert_eq!(fixture.sent(8).validator, Some(Validator::Etag("d".to_owned())));
+    assert_eq!(
+        fixture.sent(8).validator,
+        Some(Validator::Etag("d".to_owned()))
+    );
 }
 
 #[test]
@@ -320,7 +380,11 @@ fn uncacheable_replies_and_access_losses_do_not_leave_an_old_validator() {
         let changing = fixture.auth(rest("/user"));
         let mut reply = response(status, body);
         reply.cache = cache;
-        let result = if status == 200 { Ok(body) } else { Err(ReadError::HttpStatus(status)) };
+        let result = if status == 200 {
+            Ok(body)
+        } else {
+            Err(ReadError::HttpStatus(status))
+        };
         expect_one(&fixture.reply(1, reply), changing, result);
         let checking = fixture.auth(rest("/user"));
         assert_eq!(fixture.sent(2).validator, None);
@@ -360,12 +424,22 @@ fn reconnect_retires_old_leases_but_reuses_validators_and_replacement_drops_them
     expect_one(&retired, old, Err(ReadError::Cancelled));
     assert_eq!(retired[0].scope, old_scope);
     assert!(!fixture.core.is_current(old_scope));
-    assert_eq!(fixture.core.subscribe(old_scope, rest("/user")), Err(ReadError::Cancelled));
+    assert_eq!(
+        fixture.core.subscribe(old_scope, rest("/user")),
+        Err(ReadError::Cancelled)
+    );
     let resumed = fixture.auth(rest("/user"));
     assert_eq!(fixture.sent(3).scope.lease(), Some(LeaseId(2)));
-    assert_eq!(fixture.sent(3).validator, Some(Validator::Etag("old".to_owned())));
+    assert_eq!(
+        fixture.sent(3).validator,
+        Some(Validator::Etag("old".to_owned()))
+    );
     assert!(fixture.reply(2, tagged(b"stale", "stale")).is_empty());
-    expect_one(&fixture.reply(3, response(304, b"")), resumed, Ok(b"old account"));
+    expect_one(
+        &fixture.reply(3, response(304, b"")),
+        resumed,
+        Ok(b"old account"),
+    );
 
     let held = fixture.auth(rest("/user"));
     expect_one(
@@ -373,18 +447,38 @@ fn reconnect_retires_old_leases_but_reuses_validators_and_replacement_drops_them
         held,
         Err(ReadError::Cancelled),
     );
-    assert!(fixture.core.retire_credentials(SessionIdentity(1)).is_empty());
+    assert!(
+        fixture
+            .core
+            .retire_credentials(SessionIdentity(1))
+            .is_empty()
+    );
     let next = fixture.auth(rest("/user"));
     assert_eq!(fixture.sent(5).validator, None);
     assert!(fixture.reply(4, response(304, b"")).is_empty());
-    expect_one(&fixture.reply(5, tagged(b"new account", "new")), next, Ok(b"new account"));
-    expect_one(&fixture.reply(1, tagged(b"public", "public")), public, Ok(b"public"));
+    expect_one(
+        &fixture.reply(5, tagged(b"new account", "new")),
+        next,
+        Ok(b"new account"),
+    );
+    expect_one(
+        &fixture.reply(1, tagged(b"public", "public")),
+        public,
+        Ok(b"public"),
+    );
 
     fixture.core.retire_credentials(SessionIdentity(2));
     assert_eq!(fixture.core.scope(Partition::Authenticated), None);
     let still_public = fixture.subscribe(Partition::Anonymous, rest("/user"));
-    assert_eq!(fixture.sent(6).validator, Some(Validator::Etag("public".to_owned())));
-    expect_one(&fixture.reply(6, response(304, b"")), still_public, Ok(b"public"));
+    assert_eq!(
+        fixture.sent(6).validator,
+        Some(Validator::Etag("public".to_owned()))
+    );
+    expect_one(
+        &fixture.reply(6, response(304, b"")),
+        still_public,
+        Ok(b"public"),
+    );
 }
 
 #[test]
@@ -402,11 +496,20 @@ fn detach_fences_old_scope_through_the_gap_and_preserves_same_account_revalidati
     assert_eq!(retired.len(), 2);
     expect_one(&retired[..1], gap_reply, Err(ReadError::Cancelled));
     expect_one(&retired[1..], late_reply, Err(ReadError::Cancelled));
-    assert_eq!(fixture.traffic.borrow().cancels, [fixture.sent(1).attempt, fixture.sent(2).attempt]);
+    assert_eq!(
+        fixture.traffic.borrow().cancels,
+        [fixture.sent(1).attempt, fixture.sent(2).attempt]
+    );
     assert_eq!(fixture.core.scope(Partition::Authenticated), None);
     assert!(!fixture.core.is_current(old_scope));
-    assert_eq!(fixture.core.subscribe(old_scope, rest("/user")), Err(ReadError::Cancelled));
-    assert!(matches!(fixture.core.install_credentials(old), Err(InstallationError::DetachedLease)));
+    assert_eq!(
+        fixture.core.subscribe(old_scope, rest("/user")),
+        Err(ReadError::Cancelled)
+    );
+    assert!(matches!(
+        fixture.core.install_credentials(old),
+        Err(InstallationError::DetachedLease)
+    ));
     assert!(fixture.reply(1, response(304, b"")).is_empty());
     assert!(fixture.core.reject_credentials(old).is_empty());
     assert_eq!(fixture.sends(), 4);
@@ -415,17 +518,28 @@ fn detach_fences_old_scope_through_the_gap_and_preserves_same_account_revalidati
     fixture.core.install_credentials(current).unwrap();
     let fresh = fixture.auth(rest("/user"));
     assert_eq!(fixture.sent(4).scope.lease(), Some(current.lease));
-    assert_eq!(fixture.sent(4).validator, Some(Validator::Etag("stable".to_owned())));
+    assert_eq!(
+        fixture.sent(4).validator,
+        Some(Validator::Etag("stable".to_owned()))
+    );
     assert!(fixture.core.detach_credentials(old).is_empty());
     assert!(fixture.core.reject_credentials(old).is_empty());
     assert!(fixture.reply(2, response(401, b"old peer")).is_empty());
     expect_one(&fixture.reply(4, response(304, b"")), fresh, Ok(b"account"));
-    expect_one(&fixture.reply(3, response(200, b"public")), anonymous, Ok(b"public"));
+    expect_one(
+        &fixture.reply(3, response(200, b"public")),
+        anonymous,
+        Ok(b"public"),
+    );
 
     // A read invalidation changes its generation, while physical detach still applies.
     fixture.core.invalidate_partition(Partition::Authenticated);
     let held = fixture.auth(rest("/user"));
-    expect_one(&fixture.core.detach_credentials(current), held, Err(ReadError::Cancelled));
+    expect_one(
+        &fixture.core.detach_credentials(current),
+        held,
+        Err(ReadError::Cancelled),
+    );
 }
 
 #[test]
@@ -439,7 +553,10 @@ fn detach_preserves_throttle_eligibility_and_sign_out_retires_detached_account_s
     expect_one(&fixture.reply(1, limit), read, Err(expected.clone()));
     fixture.core.detach_credentials(credentials(1, 1));
     fixture.now(58);
-    assert_eq!(fixture.core.subscribe(old_scope, rest("/user")), Err(ReadError::Cancelled));
+    assert_eq!(
+        fixture.core.subscribe(old_scope, rest("/user")),
+        Err(ReadError::Cancelled)
+    );
     fixture.core.install_credentials(credentials(1, 2)).unwrap();
     let current = fixture.scope(Partition::Authenticated);
     fixture.now(59);
@@ -447,7 +564,10 @@ fn detach_preserves_throttle_eligibility_and_sign_out_retires_detached_account_s
     assert_eq!(fixture.sends(), 2);
     fixture.now(60);
     let read = fixture.auth(rest("/user"));
-    assert_eq!(fixture.sent(2).validator, Some(Validator::Etag("stable".to_owned())));
+    assert_eq!(
+        fixture.sent(2).validator,
+        Some(Validator::Etag("stable".to_owned()))
+    );
     expect_one(&fixture.reply(2, response(304, b"")), read, Ok(b"account"));
 
     fixture.auth(rest("/throttle"));
@@ -477,8 +597,16 @@ fn rejection_of_current_installation_retires_account_and_requires_new_identity()
         Err(ReadError::HttpStatus(401)),
     );
     assert!(fixture.core.reject_credentials(old).is_empty());
-    assert!(fixture.core.is_current(fixture.scope(Partition::Authenticated)));
-    expect_one(&fixture.core.reject_credentials(active), held, Err(ReadError::Cancelled));
+    assert!(
+        fixture
+            .core
+            .is_current(fixture.scope(Partition::Authenticated))
+    );
+    expect_one(
+        &fixture.core.reject_credentials(active),
+        held,
+        Err(ReadError::Cancelled),
+    );
     assert_eq!(fixture.core.scope(Partition::Authenticated), None);
     assert!(matches!(
         fixture.core.install_credentials(credentials(1, 3)),
@@ -488,7 +616,11 @@ fn rejection_of_current_installation_retires_account_and_requires_new_identity()
     let read = fixture.auth(rest("/user"));
     assert_eq!(fixture.sent(3).validator, None);
     assert!(fixture.reply(2, response(304, b"")).is_empty());
-    expect_one(&fixture.reply(3, response(200, b"replacement")), read, Ok(b"replacement"));
+    expect_one(
+        &fixture.reply(3, response(200, b"replacement")),
+        read,
+        Ok(b"replacement"),
+    );
 }
 
 #[test]
@@ -507,18 +639,38 @@ fn selective_invalidation_blocks_stale_304_without_retiring_other_reads() {
 
     let fresh = fixture.auth(rest("/user"));
     assert_eq!(fixture.sent(4).validator, None);
-    expect_one(&fixture.reply(4, tagged(b"fresh", "fresh")), fresh, Ok(b"fresh"));
+    expect_one(
+        &fixture.reply(4, tagged(b"fresh", "fresh")),
+        fresh,
+        Ok(b"fresh"),
+    );
     assert!(fixture.reply(2, response(304, b"")).is_empty());
-    expect_one(&fixture.reply(3, response(304, b"")), preserved, Ok(b"other"));
+    expect_one(
+        &fixture.reply(3, response(304, b"")),
+        preserved,
+        Ok(b"other"),
+    );
     fixture.auth(rest("/user"));
-    assert_eq!(fixture.sent(5).validator, Some(Validator::Etag("fresh".to_owned())));
+    assert_eq!(
+        fixture.sent(5).validator,
+        Some(Validator::Etag("fresh".to_owned()))
+    );
 
     fixture.core.invalidate_partition(Partition::Authenticated);
     assert!(!fixture.core.is_current(scope));
     let new_flight = fixture.auth(rest("/user"));
-    assert!(fixture.core.invalidate_authenticated(scope, |_| true).is_empty());
+    assert!(
+        fixture
+            .core
+            .invalidate_authenticated(scope, |_| true)
+            .is_empty()
+    );
     assert_eq!(fixture.sent(6).validator, None);
-    expect_one(&fixture.reply(6, tagged(b"new", "new")), new_flight, Ok(b"new"));
+    expect_one(
+        &fixture.reply(6, tagged(b"new", "new")),
+        new_flight,
+        Ok(b"new"),
+    );
 }
 
 #[test]
@@ -553,11 +705,16 @@ fn secondary_throttle_spans_read_kinds_and_survives_reconnect_only() {
     let limit = throttled(200, LimitKind::Secondary, 60);
     let expected = ReadError::RateLimited(limit.rate_limit.clone().unwrap());
     expect_one(&fixture.reply(0, limit), subscriber, Err(expected.clone()));
-    assert_eq!(fixture.core.subscribe(auth, rest("/user")), Err(expected.clone()));
+    assert_eq!(
+        fixture.core.subscribe(auth, rest("/user")),
+        Err(expected.clone())
+    );
     fixture.core.invalidate_partition(Partition::Authenticated);
     fixture.core.install_credentials(credentials(1, 2)).unwrap();
     assert_eq!(
-        fixture.core.subscribe(fixture.scope(Partition::Authenticated), rest("/user")),
+        fixture
+            .core
+            .subscribe(fixture.scope(Partition::Authenticated), rest("/user")),
         Err(expected),
     );
     assert_eq!(fixture.sends(), 1);
@@ -572,7 +729,11 @@ fn short_throttle_retries_once_and_ignores_duplicate_attempt_completions() {
     let mut fixture = Harness::new(ReadPolicy::STANDARD);
     fixture.seed("/user", b"prior", "v1");
     let owner = fixture.auth(rest("/user"));
-    assert!(fixture.reply(1, throttled(429, LimitKind::Secondary, 2)).is_empty());
+    assert!(
+        fixture
+            .reply(1, throttled(429, LimitKind::Secondary, 2))
+            .is_empty()
+    );
     assert_eq!(fixture.core.next_retry_at(), Some(Duration::from_secs(2)));
     fixture.now(1);
     assert!(fixture.core.wake_retries().is_empty());
@@ -582,7 +743,10 @@ fn short_throttle_retries_once_and_ignores_duplicate_attempt_completions() {
     fixture.now(2);
     assert!(fixture.core.wake_retries().is_empty());
     assert_eq!(fixture.core.next_retry_at(), None);
-    assert_eq!(fixture.sent(2).validator, Some(Validator::Etag("v1".to_owned())));
+    assert_eq!(
+        fixture.sent(2).validator,
+        Some(Validator::Etag("v1".to_owned()))
+    );
     assert_ne!(fixture.sent(1).attempt, fixture.sent(2).attempt);
     assert!(fixture.reply(1, tagged(b"duplicate", "stale")).is_empty());
     let limit = throttled(429, LimitKind::Secondary, 3);
@@ -597,11 +761,19 @@ fn short_throttle_retries_once_and_ignores_duplicate_attempt_completions() {
 fn already_eligible_throttle_dispatches_its_retry_without_a_timer() {
     let mut fixture = Harness::new(ReadPolicy::STANDARD);
     let subscriber = fixture.auth(graphql());
-    assert!(fixture.reply(0, throttled(200, LimitKind::Primary, 0)).is_empty());
+    assert!(
+        fixture
+            .reply(0, throttled(200, LimitKind::Primary, 0))
+            .is_empty()
+    );
     assert_eq!(fixture.sends(), 2);
     assert_eq!(fixture.core.next_retry_at(), None);
     assert_ne!(fixture.sent(0).attempt, fixture.sent(1).attempt);
-    expect_one(&fixture.reply(1, response(200, b"recovered")), subscriber, Ok(b"recovered"));
+    expect_one(
+        &fixture.reply(1, response(200, b"recovered")),
+        subscriber,
+        Ok(b"recovered"),
+    );
 }
 
 #[test]
@@ -609,7 +781,11 @@ fn cancellation_and_replacement_prevent_pending_retry_sends() {
     let mut fixture = Harness::new(ReadPolicy::STANDARD);
     let subscriber = fixture.auth(rest("/user"));
     fixture.reply(0, throttled(429, LimitKind::Primary, 1));
-    expect_one(&[fixture.core.cancel(subscriber).unwrap()], subscriber, Err(ReadError::Cancelled));
+    expect_one(
+        &[fixture.core.cancel(subscriber).unwrap()],
+        subscriber,
+        Err(ReadError::Cancelled),
+    );
     assert_eq!(fixture.core.next_retry_at(), None);
     fixture.now(1);
     fixture.core.wake_retries();
@@ -625,7 +801,11 @@ fn cancellation_and_replacement_prevent_pending_retry_sends() {
     fixture.now(2);
     assert!(fixture.core.wake_retries().is_empty());
     assert_eq!(fixture.sends(), 2);
-    assert!(fixture.reply(1, throttled(429, LimitKind::Secondary, 60)).is_empty());
+    assert!(
+        fixture
+            .reply(1, throttled(429, LimitKind::Secondary, 60))
+            .is_empty()
+    );
     fixture.auth(graphql());
     assert_eq!(fixture.sends(), 3);
 }
@@ -635,7 +815,11 @@ fn extended_throttle_can_defer_an_already_scheduled_retry() {
     let mut fixture = Harness::new(ReadPolicy::STANDARD);
     let rest = fixture.auth(rest("/user"));
     let graph = fixture.auth(graphql());
-    assert!(fixture.reply(0, throttled(429, LimitKind::Primary, 1)).is_empty());
+    assert!(
+        fixture
+            .reply(0, throttled(429, LimitKind::Primary, 1))
+            .is_empty()
+    );
     let secondary = throttled(403, LimitKind::Secondary, 60);
     let expected = ReadError::RateLimited(secondary.rate_limit.clone().unwrap());
     expect_one(&fixture.reply(1, secondary), graph, Err(expected.clone()));

@@ -14,9 +14,10 @@ use gh_rust_github_core::{
         ViewerError, ViewerReads,
     },
     viewer_writes::{
-        FileViewedAdmission, FileViewedCommand, FileViewedGraphQlCode, FileViewedGraphQlFailure, FileViewedGraphQlReason, FileViewedOutcome, FileViewedPost,
-        FileViewedPreflight, FileViewedPreflightError, FileViewedRejection, FileViewedScope,
-        FileViewedSubmission, FileViewedWrites,
+        FileViewedAdmission, FileViewedCommand, FileViewedGraphQlCode, FileViewedGraphQlFailure,
+        FileViewedGraphQlReason, FileViewedOutcome, FileViewedPost, FileViewedPreflight,
+        FileViewedPreflightError, FileViewedRejection, FileViewedScope, FileViewedSubmission,
+        FileViewedWrites,
     },
 };
 use std::cell::RefCell;
@@ -163,14 +164,20 @@ fn changed_node_base_head_or_path_and_denied_preflight_send_no_post() {
     let held = f.last_reply(200, &partial);
     assert_eq!(
         f.submit(preflight, held, VIEWER).err(),
-        Some(FileViewedPreflightError::GraphQlRejected(graph_ql(FileViewedGraphQlReason::AccessDenied, FileViewedGraphQlCode::Forbidden)))
+        Some(FileViewedPreflightError::GraphQlRejected(graph_ql(
+            FileViewedGraphQlReason::AccessDenied,
+            FileViewedGraphQlCode::Forbidden
+        )))
     );
     let preflight = f.begin(command(COMMAND + 8, true)).preflight.unwrap();
     let missing = r#"{"data":{"repository":null},"errors":[{"message":"Fixture target missing","extensions":{"code":"NOT_FOUND"},"path":["repository"]}]}"#;
     let held = f.last_reply(200, missing);
     assert_eq!(
         f.submit(preflight, held, VIEWER).err(),
-        Some(FileViewedPreflightError::GraphQlRejected(graph_ql(FileViewedGraphQlReason::TargetUnavailable, FileViewedGraphQlCode::NotFound)))
+        Some(FileViewedPreflightError::GraphQlRejected(graph_ql(
+            FileViewedGraphQlReason::TargetUnavailable,
+            FileViewedGraphQlCode::NotFound
+        )))
     );
     assert!(f.posts.is_empty());
 }
@@ -239,11 +246,41 @@ fn mutation_preserves_definite_denials_and_marks_ambiguous_evidence_uncertain() 
         assert_eq!(f.write(id, response(status, body)), expected);
     }
     for (index, (kind, reason)) in [
-        ("FORBIDDEN", graph_ql(FileViewedGraphQlReason::AccessDenied, FileViewedGraphQlCode::Forbidden)),
-        ("UNAUTHORIZED", graph_ql(FileViewedGraphQlReason::AccessDenied, FileViewedGraphQlCode::Unauthorized)),
-        ("INSUFFICIENT_SCOPES", graph_ql(FileViewedGraphQlReason::AccessDenied, FileViewedGraphQlCode::InsufficientScopes)),
-        ("NOT_FOUND", graph_ql(FileViewedGraphQlReason::TargetUnavailable, FileViewedGraphQlCode::NotFound)),
-        ("UNPROCESSABLE", graph_ql(FileViewedGraphQlReason::Rejected, FileViewedGraphQlCode::Unprocessable)),
+        (
+            "FORBIDDEN",
+            graph_ql(
+                FileViewedGraphQlReason::AccessDenied,
+                FileViewedGraphQlCode::Forbidden,
+            ),
+        ),
+        (
+            "UNAUTHORIZED",
+            graph_ql(
+                FileViewedGraphQlReason::AccessDenied,
+                FileViewedGraphQlCode::Unauthorized,
+            ),
+        ),
+        (
+            "INSUFFICIENT_SCOPES",
+            graph_ql(
+                FileViewedGraphQlReason::AccessDenied,
+                FileViewedGraphQlCode::InsufficientScopes,
+            ),
+        ),
+        (
+            "NOT_FOUND",
+            graph_ql(
+                FileViewedGraphQlReason::TargetUnavailable,
+                FileViewedGraphQlCode::NotFound,
+            ),
+        ),
+        (
+            "UNPROCESSABLE",
+            graph_ql(
+                FileViewedGraphQlReason::Rejected,
+                FileViewedGraphQlCode::Unprocessable,
+            ),
+        ),
     ]
     .into_iter()
     .enumerate()
@@ -282,7 +319,10 @@ fn viewed_denials_keep_the_reason_and_the_original_code() {
         r#""ip_allow_list_failure":false"#,
         r#""ip_allow_list_failure":true"#,
     );
-    let reworded = RESTRICTED.replace("has enabled OAuth App access restrictions", "limits OAuth App access");
+    let reworded = RESTRICTED.replace(
+        "has enabled OAuth App access restrictions",
+        "limits OAuth App access",
+    );
     let malformed = RESTRICTED
         .replace("has enabled OAuth App access restrictions", "denied this")
         .replace(r#""saml_failure":false"#, r#""saml_failure":"true""#);
@@ -293,10 +333,18 @@ fn viewed_denials_keep_the_reason_and_the_original_code() {
     let mut f = Fixture::new();
     for (index, (body, reason, code)) in [
         (RESTRICTED.to_owned(), OAuthAppRestricted, Some(Forbidden)),
-        (RESTRICTED.replace("FORBIDDEN", "UNAUTHORIZED"), OAuthAppRestricted, Some(Unauthorized)),
+        (
+            RESTRICTED.replace("FORBIDDEN", "UNAUTHORIZED"),
+            OAuthAppRestricted,
+            Some(Unauthorized),
+        ),
         (saml, SamlRequired, Some(Forbidden)),
         (ip, IpNotAllowed, Some(Forbidden)),
-        (reworded.replace("FORBIDDEN", "INSUFFICIENT_SCOPES"), AccessDenied, Some(InsufficientScopes)),
+        (
+            reworded.replace("FORBIDDEN", "INSUFFICIENT_SCOPES"),
+            AccessDenied,
+            Some(InsufficientScopes),
+        ),
         (malformed, AccessDenied, Some(Forbidden)),
         (mixed_reasons, AccessDenied, Some(Forbidden)),
         (mixed_codes, OAuthAppRestricted, None),

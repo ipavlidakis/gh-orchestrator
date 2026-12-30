@@ -68,8 +68,8 @@ impl ListingPager {
             ListingCategory::Observed(repositories) => {
                 let mut qualifiers = Vec::with_capacity(repositories.len());
                 for repository in repositories {
-                    let (owner, name) = repository_parts(repository)
-                        .ok_or(ListingError::InvalidRepository)?;
+                    let (owner, name) =
+                        repository_parts(repository).ok_or(ListingError::InvalidRepository)?;
                     qualifiers.push(format!("repo:{owner}/{name}"));
                 }
                 qualifiers.join(" ")

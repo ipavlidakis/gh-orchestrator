@@ -9,9 +9,10 @@ use crate::dashboard_details::DetailFields;
 use crate::json::{Value, append_json_string, append_value};
 use crate::reads::ReadRequest;
 use crate::viewer::{
-    REVIEW_REQUEST_FIELDS, ViewerEndpoints, ViewerReadError, ViewerScope, decode_item, decode_items, decode_metadata, decode_project,
-    decode_requests, field, graphql_data, is_hidden, merge_repository, metadata_fields, object, optional,
-    project_item_fields, pull_request_node, scoped_data, string,
+    REVIEW_REQUEST_FIELDS, ViewerEndpoints, ViewerReadError, ViewerScope, decode_item,
+    decode_items, decode_metadata, decode_project, decode_requests, field, graphql_data, is_hidden,
+    merge_repository, metadata_fields, object, optional, project_item_fields, pull_request_node,
+    scoped_data, string,
 };
 use crate::viewer_writes::{graphql_body, is_blank};
 use std::collections::BTreeSet;
@@ -132,14 +133,19 @@ impl MetadataChange {
     ) -> ReadRequest {
         if let Some(project) = self.project() {
             let operation = "pullRequestProjectPreflight";
-            return endpoints.graphql_with_cursor(operation, projects::PROJECT_READ, None, |body| {
-                body.push_str("\"name\":");
-                append_json_string(body, &address.repository);
-                body.push_str(&format!(",\"number\":{},\"owner\":", address.number));
-                append_json_string(body, &address.owner);
-                body.push_str(",\"project\":");
-                append_json_string(body, project);
-            });
+            return endpoints.graphql_with_cursor(
+                operation,
+                projects::PROJECT_READ,
+                None,
+                |body| {
+                    body.push_str("\"name\":");
+                    append_json_string(body, &address.repository);
+                    body.push_str(&format!(",\"number\":{},\"owner\":", address.number));
+                    append_json_string(body, &address.owner);
+                    body.push_str(",\"project\":");
+                    append_json_string(body, project);
+                },
+            );
         }
         let (operation, fields) = if matches!(self, Self::Reviewers { .. }) {
             (
@@ -269,8 +275,9 @@ impl MetadataChange {
         fields: &impl DetailFields,
     ) -> Option<MetadataUpdate> {
         match self {
-            Self::RemoveProject { item, .. } => (action.get("deletedItemId")?.as_str()? == item)
-                .then(|| self.project_update(None)),
+            Self::RemoveProject { item, .. } => {
+                (action.get("deletedItemId")?.as_str()? == item).then(|| self.project_update(None))
+            }
             Self::AddProject { .. } | Self::ProjectStatus { .. } => {
                 let node = action.get("item")?;
                 let item = decode_item(node, fields).ok()?;

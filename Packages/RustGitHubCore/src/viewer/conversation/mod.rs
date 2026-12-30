@@ -21,10 +21,8 @@ pub(crate) use metadata::{
 pub use metadata::{
     ViewerLabel, ViewerLinkedIssue, ViewerMetadata, ViewerMilestone, ViewerReviewRequests,
 };
+pub use projects::{ViewerProject, ViewerProjectItem, ViewerProjectOption, ViewerProjectStatus};
 pub(crate) use projects::{decode_item, decode_items, decode_project, project_item_fields};
-pub use projects::{
-    ViewerProject, ViewerProjectItem, ViewerProjectOption, ViewerProjectStatus,
-};
 pub(crate) use reaction::decode_reactions;
 pub use reaction::{ViewerReaction, ViewerReactionContent};
 pub use search::ViewerSearch;
@@ -40,7 +38,9 @@ pub(crate) use threads::decode_threads;
 pub use threads::{ViewerReviewComment, ViewerReviewThread, ViewerThreadReference};
 
 use super::http::{field, object, optional, pull_request, pull_request_node, scoped_data, string};
-use super::{DiffRevision, ViewerEndpoints, ViewerError, ViewerReadError, ViewerReads, ViewerScope};
+use super::{
+    DiffRevision, ViewerEndpoints, ViewerError, ViewerReadError, ViewerReads, ViewerScope,
+};
 use crate::dashboard_details::{DashboardScope, DetailFields};
 use crate::json::Value;
 use crate::reads::{

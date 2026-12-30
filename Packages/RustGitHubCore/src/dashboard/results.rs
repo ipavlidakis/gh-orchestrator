@@ -255,8 +255,8 @@ impl DashboardRefresh {
             let index = usize::try_from(warning.index).ok();
             match warning.kind {
                 AccessKind::DeniedRow => {
-                    let Some(index) =
-                        index.filter(|&index| matches!(page.nodes.get(index), Some(SearchNode::Null)))
+                    let Some(index) = index
+                        .filter(|&index| matches!(page.nodes.get(index), Some(SearchNode::Null)))
                     else {
                         return Err(PageError::DeniedRow);
                     };
@@ -286,7 +286,11 @@ impl DashboardRefresh {
                         .get(key)
                         .cloned()
                         .unwrap_or_else(|| (owner.into(), name.into()));
-                    Some(DashboardAddress { owner, repository, number })
+                    Some(DashboardAddress {
+                        owner,
+                        repository,
+                        number,
+                    })
                 }
                 _ => None,
             };
@@ -317,7 +321,8 @@ impl DashboardRefresh {
             })?;
             if selection.include {
                 let address = address.clone().ok_or(PageError::Repository)?;
-                let (title, url, is_draft, updated_at) = metadata.ok_or(PageError::RequiredFields)?;
+                let (title, url, is_draft, updated_at) =
+                    metadata.ok_or(PageError::RequiredFields)?;
                 staged.rows.push(DashboardRow {
                     address,
                     title: title.into(),
@@ -344,16 +349,18 @@ impl DashboardRefresh {
             addresses.push(address);
         }
 
-        staged.warnings.extend(page.access.iter().map(|warning| AccessWarning {
-            page: self.page_index,
-            index: warning.index,
-            kind: warning.kind,
-            address: usize::try_from(warning.index)
-                .ok()
-                .and_then(|index| addresses.get(index))
-                .cloned()
-                .flatten(),
-            message: warning.message.into(),
+        staged.warnings.extend(page.access.iter().map(|warning| {
+            AccessWarning {
+                page: self.page_index,
+                index: warning.index,
+                kind: warning.kind,
+                address: usize::try_from(warning.index)
+                    .ok()
+                    .and_then(|index| addresses.get(index))
+                    .cloned()
+                    .flatten(),
+                message: warning.message.into(),
+            }
         }));
         Ok(())
     }

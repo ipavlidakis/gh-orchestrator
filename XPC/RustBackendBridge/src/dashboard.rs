@@ -1,10 +1,12 @@
-use super::{Bridge, Command, FULL, INVALID, MAX_BODY, MAX_PENDING, OK, Pending, PendingWork, Scope, STALE};
+use super::{
+    Bridge, Command, FULL, INVALID, MAX_BODY, MAX_PENDING, OK, Pending, PendingWork, STALE, Scope,
+};
 use gh_rust_github_core::dashboard::{
     AccessKind, CatalogError, Check, DashboardAddress, DashboardCategory, DashboardGeneration,
     DashboardReference, DashboardRefresh, DashboardSnapshot, ListingCategory, Mergeable, Review,
 };
-use gh_rust_github_core::reads::{Completion, Partition, ReadScope, SessionIdentity};
 use gh_rust_github_core::dashboard_details::attempts::ViewerActionsOrigin;
+use gh_rust_github_core::reads::{Completion, Partition, ReadScope, SessionIdentity};
 use std::sync::Arc;
 
 pub(super) struct Work {
@@ -18,23 +20,41 @@ impl Bridge {
         if self.wire.borrow().scope != Some(scope) || command.token == 0 {
             return STALE;
         }
-        if self.pending.iter().any(|work| matches!(work.work, PendingWork::Dashboard(_))) {
+        if self
+            .pending
+            .iter()
+            .any(|work| matches!(work.work, PendingWork::Dashboard(_)))
+        {
             return FULL;
         }
-        if self.details.as_ref().is_some_and(|details| details.owns_token(command.token)) {
+        if self
+            .details
+            .as_ref()
+            .is_some_and(|details| details.owns_token(command.token))
+        {
             return FULL;
         }
         let mut input = Input(bytes);
-        let Some(generation) = input.generation(scope.credential().session) else { return INVALID };
-        let Some(category) = input.category() else { return INVALID };
-        let Some(size @ 1..=100) = input.byte() else { return INVALID };
-        let Some(count @ 0..=16) = input.byte() else { return INVALID };
+        let Some(generation) = input.generation(scope.credential().session) else {
+            return INVALID;
+        };
+        let Some(category) = input.category() else {
+            return INVALID;
+        };
+        let Some(size @ 1..=100) = input.byte() else {
+            return INVALID;
+        };
+        let Some(count @ 0..=16) = input.byte() else {
+            return INVALID;
+        };
         if count != 0 && category != DashboardCategory::Observed {
             return INVALID;
         }
         let mut repositories = Vec::with_capacity(count as usize);
         for _ in 0..count {
-            let Some(name) = input.text().filter(|name| name.len() <= 200) else { return INVALID };
+            let Some(name) = input.text().filter(|name| name.len() <= 200) else {
+                return INVALID;
+            };
             repositories.push(name);
         }
         if !input.0.is_empty() {
@@ -45,23 +65,41 @@ impl Bridge {
             DashboardCategory::ReviewRequested => ListingCategory::ReviewRequested,
             DashboardCategory::Observed => ListingCategory::Observed(&repositories),
         };
-        let Some(read_scope) = self.coordinator.scope(Partition::Authenticated) else { return STALE };
+        let Some(read_scope) = self.coordinator.scope(Partition::Authenticated) else {
+            return STALE;
+        };
         if self.dashboard.install(generation).is_err() {
             return STALE;
         }
         let origin = self.origin.clone();
-        let Ok(refresh) = self.dashboard.begin(generation, category, origin, "/graphql", i64::from(size)) else {
+        let Ok(refresh) =
+            self.dashboard
+                .begin(generation, category, origin, "/graphql", i64::from(size))
+        else {
             return INVALID;
         };
         self.state.entered += 1;
-        self.next_dashboard(scope, command.token, Work { scope: read_scope, refresh }, command);
+        self.next_dashboard(
+            scope,
+            command.token,
+            Work {
+                scope: read_scope,
+                refresh,
+            },
+            command,
+        );
         OK
     }
 
     fn next_dashboard(&mut self, scope: Scope, token: u64, work: Work, command: &Command) {
         if let Some(request) = work.refresh.request() {
             match self.coordinator.subscribe(work.scope, request) {
-                Ok(subscription) => self.pending.push(Pending { subscription, scope, token, work: PendingWork::Dashboard(work) }),
+                Ok(subscription) => self.pending.push(Pending {
+                    subscription,
+                    scope,
+                    token,
+                    work: PendingWork::Dashboard(work),
+                }),
                 Err(error) => self.terminal(scope, token, Err(error), command, false),
             }
         } else {
@@ -94,7 +132,11 @@ impl Bridge {
         if completion.scope != work.scope || !self.coordinator.is_current(work.scope) {
             return self.emit_terminal(scope, token, 1, 0, Arc::from([]));
         }
-        if self.dashboard.accept_graphql_page(&mut work.refresh, &bytes, MAX_BODY).is_err() {
+        if self
+            .dashboard
+            .accept_graphql_page(&mut work.refresh, &bytes, MAX_BODY)
+            .is_err()
+        {
             return self.emit_terminal(scope, token, 8, 0, Arc::from([]));
         }
         self.next_dashboard(scope, token, work, command);
@@ -105,18 +147,28 @@ impl Bridge {
         if self.wire.borrow().scope != Some(scope) || command.token == 0 {
             return STALE;
         }
-        if self.pending.len() >= MAX_PENDING || self.pending.iter().any(|p| p.token == command.token)
-            || self.details.as_ref().is_some_and(|details| details.owns_token(command.token))
+        if self.pending.len() >= MAX_PENDING
+            || self.pending.iter().any(|p| p.token == command.token)
+            || self
+                .details
+                .as_ref()
+                .is_some_and(|details| details.owns_token(command.token))
         {
             return FULL;
         }
         let mut input = Input(bytes);
-        let Some(current) = input.generation(scope.credential().session) else { return INVALID };
-        let Some(reference) = input.reference() else { return INVALID };
+        let Some(current) = input.generation(scope.credential().session) else {
+            return INVALID;
+        };
+        let Some(reference) = input.reference() else {
+            return INVALID;
+        };
         if !input.0.is_empty() {
             return INVALID;
         }
-        let code = match crate::active_catalog(&self.dashboard, self.scheduler.as_ref()).resolve(current, &reference) {
+        let code = match crate::active_catalog(&self.dashboard, self.scheduler.as_ref())
+            .resolve(current, &reference)
+        {
             Ok(_) => 0,
             Err(CatalogError::ExpiredReference) => 10,
             Err(_) => 9,
@@ -180,7 +232,14 @@ impl<'a> Input<'a> {
             number: i64::from_be_bytes(self.read()?),
         };
         let head = self.text()?.into();
-        Some(DashboardReference { incarnation, generation, category, id, address, head })
+        Some(DashboardReference {
+            incarnation,
+            generation,
+            category,
+            id,
+            address,
+            head,
+        })
     }
 
     pub(super) fn viewer_reference(&mut self) -> Option<ViewerActionsOrigin> {
@@ -199,7 +258,14 @@ impl<'a> Input<'a> {
             1 => Some(self.text()?.into()),
             _ => return None,
         };
-        Some(ViewerActionsOrigin { incarnation, generation, id, address, head, base })
+        Some(ViewerActionsOrigin {
+            incarnation,
+            generation,
+            id,
+            address,
+            head,
+            base,
+        })
     }
 }
 

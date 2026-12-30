@@ -1,6 +1,7 @@
 use gh_rust_github_core::dashboard::{
     AccessKind, CatalogError, Check, DashboardAddress, DashboardCatalog, DashboardGeneration,
-    DashboardSnapshot, GraphQlListingError, ListingCategory, ListingError, Mergeable, PageError, Review,
+    DashboardSnapshot, GraphQlListingError, ListingCategory, ListingError, Mergeable, PageError,
+    Review,
 };
 use gh_rust_github_core::json::{Value, parse};
 use gh_rust_github_core::reads::{Origin, SessionIdentity};
@@ -16,7 +17,11 @@ const GENERATION: DashboardGeneration = DashboardGeneration {
 fn main() {
     let mut args = std::env::args().skip(1);
     let category = args.next().expect("listing category");
-    let page_size = args.next().expect("page size").parse().expect("integer page size");
+    let page_size = args
+        .next()
+        .expect("page size")
+        .parse()
+        .expect("integer page size");
     let repositories: Vec<_> = args.collect();
     let addresses: Vec<_> = repositories.iter().map(String::as_str).collect();
     let category = match category.as_str() {
@@ -28,12 +33,17 @@ fn main() {
     let origin = Origin::new("https", "fixture.invalid", None);
     let mut catalog = DashboardCatalog::new(1);
     catalog.install(GENERATION).unwrap();
-    let mut refresh = catalog.begin(GENERATION, category, origin, "/graphql", page_size).unwrap();
+    let mut refresh = catalog
+        .begin(GENERATION, category, origin, "/graphql", page_size)
+        .unwrap();
     let mut input = io::stdin().lock().lines();
     let fixture = input.next().expect("fixture expectation").unwrap();
     let fixture = parse(fixture.as_bytes(), BODY_LIMIT).unwrap();
     let expected = fixture.get("result").expect("expected result");
-    let retire = fixture.get("retireAccount").and_then(Value::as_bool).unwrap_or(false);
+    let retire = fixture
+        .get("retireAccount")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
 
     while let Some(request) = refresh.request() {
         let body = String::from_utf8(request.body.unwrap()).unwrap();
@@ -42,7 +52,8 @@ fn main() {
         if retire {
             catalog.retire_account(GENERATION.account);
         }
-        if let Err(error) = catalog.accept_graphql_page(&mut refresh, reply.as_bytes(), BODY_LIMIT) {
+        if let Err(error) = catalog.accept_graphql_page(&mut refresh, reply.as_bytes(), BODY_LIMIT)
+        {
             assert_error(error, expected, retire);
             assert!(refresh.request().is_none());
             assert!(input.next().is_none(), "unused fixture reply after error");
@@ -54,14 +65,20 @@ fn main() {
     assert!(input.next().is_none(), "unused fixture reply");
     let snapshot = catalog.publish(refresh).unwrap();
     assert_snapshot(snapshot, expected);
-    let references: Vec<_> = snapshot.rows.iter().filter_map(|row| row.reference.clone()).collect();
+    let references: Vec<_> = snapshot
+        .rows
+        .iter()
+        .filter_map(|row| row.reference.clone())
+        .collect();
     for reference in references {
         assert_eq!(catalog.resolve(GENERATION, &reference), Ok(&reference));
     }
 }
 
 fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
-    value.get(key).map(|field| field.as_str().expect("fixture string"))
+    value
+        .get(key)
+        .map(|field| field.as_str().expect("fixture string"))
 }
 
 fn address(value: &DashboardAddress) -> String {
@@ -73,15 +90,23 @@ fn assert_snapshot(snapshot: &DashboardSnapshot, expected: &Value) {
     let rows = expected.get("rows").unwrap().as_array().unwrap();
     assert_eq!(snapshot.rows.len(), rows.len(), "row count");
     for (row, expected) in snapshot.rows.iter().zip(rows) {
-        assert_eq!(Some(address(&row.address).as_str()), text(expected, "address"));
+        assert_eq!(
+            Some(address(&row.address).as_str()),
+            text(expected, "address")
+        );
         assert_eq!(Some(row.title.as_str()), text(expected, "title"));
         assert_eq!(row.author.as_deref(), text(expected, "author"));
         assert_eq!(Some(row.url.as_str()), text(expected, "url"));
-        assert_eq!(Some(row.is_draft), expected.get("isDraft").and_then(Value::as_bool));
+        assert_eq!(
+            Some(row.is_draft),
+            expected.get("isDraft").and_then(Value::as_bool)
+        );
         assert_eq!(row.created_at.as_deref(), text(expected, "createdAt"));
         assert_eq!(Some(row.updated_at.as_str()), text(expected, "updatedAt"));
         assert_eq!(
-            row.reference.as_ref().map(|reference| reference.head.as_str()),
+            row.reference
+                .as_ref()
+                .map(|reference| reference.head.as_str()),
             text(expected, "head"),
         );
         let review = match row.review {
@@ -109,10 +134,19 @@ fn assert_snapshot(snapshot: &DashboardSnapshot, expected: &Value) {
     let warnings = expected.get("warnings").unwrap().as_array().unwrap();
     assert_eq!(snapshot.warnings.len(), warnings.len(), "warning count");
     for (warning, expected) in snapshot.warnings.iter().zip(warnings) {
-        assert_eq!(Some(warning.page as i64), expected.get("page").and_then(Value::as_i64));
-        assert_eq!(Some(warning.index), expected.get("index").and_then(Value::as_i64));
+        assert_eq!(
+            Some(warning.page as i64),
+            expected.get("page").and_then(Value::as_i64)
+        );
+        assert_eq!(
+            Some(warning.index),
+            expected.get("index").and_then(Value::as_i64)
+        );
         assert_eq!(Some(warning.message.as_str()), text(expected, "message"));
-        assert_eq!(warning.address.as_ref().map(address).as_deref(), text(expected, "address"));
+        assert_eq!(
+            warning.address.as_ref().map(address).as_deref(),
+            text(expected, "address")
+        );
         let field = match warning.kind {
             AccessKind::DeniedRow => None,
             AccessKind::Head => Some("headOID"),
@@ -126,7 +160,9 @@ fn assert_error(error: GraphQlListingError, expected: &Value, retiring: bool) {
     assert_eq!(text(expected, "kind"), Some("error"));
     let expected = expected.get("error").unwrap();
     let (code, message) = match error {
-        GraphQlListingError::Catalog(CatalogError::StaleGeneration) if retiring => ("cancelled", None),
+        GraphQlListingError::Catalog(CatalogError::StaleGeneration) if retiring => {
+            ("cancelled", None)
+        }
         GraphQlListingError::Rejected(messages) => {
             let expected_messages = expected.get("messages").unwrap().as_array().unwrap();
             assert_eq!(messages.len(), expected_messages.len());
@@ -137,7 +173,9 @@ fn assert_error(error: GraphQlListingError, expected: &Value, retiring: bool) {
         }
         GraphQlListingError::SearchCap(count) => (
             "searchCap",
-            Some(format!("This category exceeds GitHub's 1,000-result search limit ({count} matches).")),
+            Some(format!(
+                "This category exceeds GitHub's 1,000-result search limit ({count} matches)."
+            )),
         ),
         GraphQlListingError::Page(PageError::Paging(ListingError::InvalidCursor)) => (
             "invalidResponse",

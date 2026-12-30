@@ -7,14 +7,21 @@ use std::time::Duration;
 
 /// Classifies a response that the caller has already checked against its read's own limit.
 pub(super) fn response(
-    status: u16, request: ReadKind, headers: &[u8], body: &[u8], now: u64, wall: u64,
+    status: u16,
+    request: ReadKind,
+    headers: &[u8],
+    body: &[u8],
+    now: u64,
+    wall: u64,
 ) -> Option<Response> {
     let mut fields = BTreeMap::new();
     for field in std::str::from_utf8(headers).ok()?.lines() {
         let (name, value) = field.split_once(':')?;
         if fields.len() == 64
             || name.is_empty()
-            || !name.bytes().all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-'))
+            || !name
+                .bytes()
+                .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-'))
             || value.bytes().any(|byte| byte < b' ' || byte == 127)
             || fields.insert(name, value.trim()).is_some()
         {
@@ -72,7 +79,9 @@ pub(super) fn request_id(headers: &[u8]) -> Option<Arc<[u8]>> {
         .find_map(|field| field.strip_prefix("x-github-request-id:"))?
         .trim();
     ((1..=64).contains(&id.len())
-        && id.bytes().all(|byte| byte.is_ascii_hexdigit() || byte == b':'))
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() || byte == b':'))
     .then(|| Arc::from(id.as_bytes()))
 }
 
@@ -86,7 +95,8 @@ fn retry_delay(value: &str, wall: u64) -> Option<u64> {
     let month = fields.next()?;
     let year = fields.next()?;
     let time = fields.next()?;
-    if fields.next()? != "GMT" || fields.next().is_some()
+    if fields.next()? != "GMT"
+        || fields.next().is_some()
         || !["Mon,", "Tue,", "Wed,", "Thu,", "Fri,", "Sat,", "Sun,"].contains(&weekday)
     {
         return None;
@@ -99,8 +109,11 @@ fn retry_delay(value: &str, wall: u64) -> Option<u64> {
     };
     let year = number(year, 4)?;
     let day = number(day, 2)?;
-    let month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-        .iter().position(|name| *name == month)?;
+    let month = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ]
+    .iter()
+    .position(|name| *name == month)?;
     let mut clock = time.split(':');
     let hours = number(clock.next()?, 2)?;
     let minutes = number(clock.next()?, 2)?;
@@ -122,7 +135,8 @@ fn retry_delay(value: &str, wall: u64) -> Option<u64> {
     if ordinal < before_year(1970) {
         return Some(0);
     }
-    let epoch_seconds = (ordinal - before_year(1970)) * 86_400 + hours * 3600 + minutes * 60 + seconds;
+    let epoch_seconds =
+        (ordinal - before_year(1970)) * 86_400 + hours * 3600 + minutes * 60 + seconds;
     Some((epoch_seconds * 1000).saturating_sub(wall))
 }
 
@@ -132,8 +146,16 @@ fn http_limit(status: u16, body: &[u8], exhausted: bool, has_retry: bool) -> Opt
     if let Some(kind) = message_limit(&text) {
         return Some(kind);
     }
-    if status == 403 && ["permission", "resource not accessible", "forbidden", "allow list", "allowlist"]
-        .iter().any(|marker| text.contains(marker))
+    if status == 403
+        && [
+            "permission",
+            "resource not accessible",
+            "forbidden",
+            "allow list",
+            "allowlist",
+        ]
+        .iter()
+        .any(|marker| text.contains(marker))
     {
         return None;
     }
@@ -175,7 +197,10 @@ fn api_error_text(body: &[u8]) -> String {
             optional_message(json.get("message"))?,
             optional_message(json.get("error_description"))?,
             Some(errors.as_str()),
-        ].into_iter().flatten() {
+        ]
+        .into_iter()
+        .flatten()
+        {
             let value = value.trim().to_lowercase();
             if !value.is_empty() && !messages.contains(&value) {
                 messages.push(value);

@@ -5,16 +5,16 @@ mod dashboard_details;
 pub mod host;
 mod http;
 mod logs;
-mod settings;
 mod scheduler;
 mod scheduler_codec;
 mod scheduler_fixture;
+mod settings;
 mod viewer;
 mod viewer_writes;
 
-use gh_rust_github_core::reads::*;
 use gh_rust_github_core::dashboard::DashboardCatalog;
 use gh_rust_github_core::denial::Denial;
+use gh_rust_github_core::reads::*;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::collections::VecDeque;
@@ -160,15 +160,28 @@ struct Wire {
 struct WireTransport(Rc<RefCell<Wire>>);
 
 impl Transport for WireTransport {
-    fn send(&mut self, id: AttemptId, scope: ReadScope, request: &ReadRequest, validator: Option<&Validator>) {
+    fn send(
+        &mut self,
+        id: AttemptId,
+        scope: ReadScope,
+        request: &ReadRequest,
+        validator: Option<&Validator>,
+    ) {
         let mut wire = self.0.borrow_mut();
         let physical = wire.scope.expect("installed scope");
         assert!(scope.lease() == Some(physical.credential().lease));
-        let capacity = if wire.settings { settings::MAX_ATTEMPTS }
-            else if wire.dashboard_details || wire.actions_writes { dashboard_details::MAX_ATTEMPTS }
-            else { 8 };
+        let capacity = if wire.settings {
+            settings::MAX_ATTEMPTS
+        } else if wire.dashboard_details || wire.actions_writes {
+            dashboard_details::MAX_ATTEMPTS
+        } else {
+            8
+        };
         assert!(wire.attempts.len() < capacity);
-        wire.token = wire.token.checked_add(1).expect("attempt identity exhausted");
+        wire.token = wire
+            .token
+            .checked_add(1)
+            .expect("attempt identity exhausted");
         let token = wire.token;
         let mut payload = request.target.as_bytes().to_vec();
         let code = match (request.kind, validator) {
@@ -195,19 +208,39 @@ impl Transport for WireTransport {
             Some(MAX_PATCH_BODY) => (PATCH_START, MAX_PATCH_BODY),
             Some(limit) => panic!("the host has no {limit} byte response limit"),
         };
-        wire.attempts.push(WireAttempt { id, token, scope: physical, kind: request.kind, maximum_body });
-        wire.events.push_back(Outgoing(Event {
-            scope: physical, token, tag, code, value: request.target.len() as u64, count: payload.len() as u32,
-        }, payload.into()));
+        wire.attempts.push(WireAttempt {
+            id,
+            token,
+            scope: physical,
+            kind: request.kind,
+            maximum_body,
+        });
+        wire.events.push_back(Outgoing(
+            Event {
+                scope: physical,
+                token,
+                tag,
+                code,
+                value: request.target.len() as u64,
+                count: payload.len() as u32,
+            },
+            payload.into(),
+        ));
     }
 
     fn cancel(&mut self, id: AttemptId) {
         let mut wire = self.0.borrow_mut();
         if let Some(index) = wire.attempts.iter().position(|attempt| attempt.id == id) {
             let attempt = wire.attempts.swap_remove(index);
-            wire.events.push_back(Outgoing(Event {
-                scope: attempt.scope, token: attempt.token, tag: 2, ..Event::default()
-            }, Arc::from([])));
+            wire.events.push_back(Outgoing(
+                Event {
+                    scope: attempt.scope,
+                    token: attempt.token,
+                    tag: 2,
+                    ..Event::default()
+                },
+                Arc::from([]),
+            ));
         }
     }
 }
@@ -283,9 +316,19 @@ impl Bridge {
     fn new(runtime: Id) -> Self {
         let timeline = Timeline(Rc::new(Cell::new(0)));
         let wire = Rc::new(RefCell::new(Wire::default()));
-        let coordinator = ReadCoordinator::new(timeline.clone(), WireTransport(wire.clone()), ReadPolicy::STANDARD);
+        let coordinator = ReadCoordinator::new(
+            timeline.clone(),
+            WireTransport(wire.clone()),
+            ReadPolicy::STANDARD,
+        );
         Self {
-            runtime, origin: Origin::new("https", "api.github.com", None), mode: None, timeline, coordinator, wire, pending: Vec::new(),
+            runtime,
+            origin: Origin::new("https", "api.github.com", None),
+            mode: None,
+            timeline,
+            coordinator,
+            wire,
+            pending: Vec::new(),
             dashboard: DashboardCatalog::new(runtime.number()),
             viewers: BTreeMap::new(),
             viewer_fresh_reads: false,
@@ -295,25 +338,51 @@ impl Bridge {
             actions: None,
             actions_writes: None,
             logs: None,
-            details: None, scheduler: None,
-            state: State::default(), closed: false, poisoned: false,
+            details: None,
+            scheduler: None,
+            state: State::default(),
+            closed: false,
+            poisoned: false,
         }
     }
 
-    fn apply(&mut self, command: &Command, headers: &[u8], body: &[u8], callbacks: Option<settings::Callbacks>) -> u32 {
+    fn apply(
+        &mut self,
+        command: &Command,
+        headers: &[u8],
+        body: &[u8],
+        callbacks: Option<settings::Callbacks>,
+    ) -> u32 {
         if command.scope.runtime != self.runtime || self.closed {
             return STALE;
         }
-        if matches!(self.mode, Some(Mode::Settings | Mode::DashboardActions | Mode::ViewerActions | Mode::ViewerConversation | Mode::Scheduler | Mode::Integrated)) && callbacks.is_none() {
+        if matches!(
+            self.mode,
+            Some(
+                Mode::Settings
+                    | Mode::DashboardActions
+                    | Mode::ViewerActions
+                    | Mode::ViewerConversation
+                    | Mode::Scheduler
+                    | Mode::Integrated
+            )
+        ) && callbacks.is_none()
+        {
             return INVALID;
         }
         if match command.tag {
-            HTTP_COMPLETE | logs::COMPLETE | actions_writes::COMPLETE | viewer_writes::COMPLETE => false,
+            HTTP_COMPLETE | logs::COMPLETE | actions_writes::COMPLETE | viewer_writes::COMPLETE => {
+                false
+            }
             viewer_writes::SUBMIT => !headers.is_empty(),
             logs::SUBMIT => !headers.is_empty() || body.len() > MAX_DASHBOARD_INPUT,
-            11 | 12 | 14 | actions::SUBMIT | actions_writes::SUBMIT | dashboard_details::SUBMIT => !headers.is_empty() || body.len() > MAX_DASHBOARD_INPUT,
+            11 | 12 | 14 | actions::SUBMIT | actions_writes::SUBMIT | dashboard_details::SUBMIT => {
+                !headers.is_empty() || body.len() > MAX_DASHBOARD_INPUT
+            }
             13 => !headers.is_empty() || body.len() > settings::MAX_INPUT,
-            scheduler_codec::COMMAND => !headers.is_empty() || body.len() > scheduler_codec::MAX_INPUT,
+            scheduler_codec::COMMAND => {
+                !headers.is_empty() || body.len() > scheduler_codec::MAX_INPUT
+            }
             _ => !headers.is_empty() || !body.is_empty(),
         } {
             return INVALID;
@@ -336,12 +405,15 @@ impl Bridge {
         let current = self.wire.borrow().scope;
         let completions = match command.tag {
             1 => {
-                let Ok(port) = u16::try_from(command.code) else { return INVALID };
+                let Ok(port) = u16::try_from(command.code) else {
+                    return INVALID;
+                };
                 let enable_actions_writes = command.token & actions_writes::INSTALL_FLAG != 0;
                 let enable_logs = command.token & logs::INSTALL_FLAG != 0;
                 let enable_details = command.token & dashboard_details::INSTALL_FLAG != 0;
                 let enable_viewer_writes = command.token & viewer_writes::INSTALL_FLAG != 0;
-                let enable_viewer_fresh_reads = command.token & viewer::FRESH_READS_INSTALL_FLAG != 0;
+                let enable_viewer_fresh_reads =
+                    command.token & viewer::FRESH_READS_INSTALL_FLAG != 0;
                 let github_api = command.token & GITHUB_API_INSTALL_FLAG != 0;
                 let mode = match command.token
                     & !(logs::INSTALL_FLAG
@@ -387,29 +459,44 @@ impl Bridge {
                     || self.mode.is_some() && self.logs.is_some() != enable_logs
                     || self.mode.is_some() && self.details.is_some() != enable_details
                     || self.mode.is_some() && self.viewer_fresh_reads != enable_viewer_fresh_reads
-                    || (enable_logs || enable_actions_writes) && !matches!(mode, Mode::DashboardActions | Mode::ViewerActions | Mode::Integrated)
+                    || (enable_logs || enable_actions_writes)
+                        && !matches!(
+                            mode,
+                            Mode::DashboardActions | Mode::ViewerActions | Mode::Integrated
+                        )
                     || enable_details && !matches!(mode, Mode::DashboardActions | Mode::Integrated)
                     || self.mode.is_some() && self.viewer_writes.is_some() != enable_viewer_writes
                     || enable_viewer_writes && !enable_viewer_fresh_reads
-                    || enable_viewer_fresh_reads && !matches!(mode, Mode::ViewerConversation | Mode::Integrated)
+                    || enable_viewer_fresh_reads
+                        && !matches!(mode, Mode::ViewerConversation | Mode::Integrated)
                 {
                     return INVALID;
                 }
                 if let Some(previous) = current.filter(|previous| *previous != scope) {
                     if let Some(runtime) = &mut self.scheduler {
-                        runtime.driver.detach(previous.credential(), &mut self.coordinator);
+                        runtime
+                            .driver
+                            .detach(previous.credential(), &mut self.coordinator);
                     }
                 }
-                let Ok(completions) = self.coordinator.install_credentials(scope.credential()) else { return STALE };
+                let Ok(completions) = self.coordinator.install_credentials(scope.credential())
+                else {
+                    return STALE;
+                };
                 if current != Some(scope) {
                     self.cancel_actions_writes(|physical, _| physical != scope);
                     self.cancel_viewer_writes(|physical, _| physical != scope);
-                    self.forget_viewer_writes(|generation| generation.account != scope.credential().session);
-                    self.forget_actions_writes(|generation| generation.account != scope.credential().session);
+                    self.forget_viewer_writes(|generation| {
+                        generation.account != scope.credential().session
+                    });
+                    self.forget_actions_writes(|generation| {
+                        generation.account != scope.credential().session
+                    });
                     self.retire_logs();
                     self.viewers.clear();
                 }
-                if let Some(previous) = current.filter(|previous| previous.account != scope.account) {
+                if let Some(previous) = current.filter(|previous| previous.account != scope.account)
+                {
                     self.dashboard.retire_account(previous.credential().session);
                 }
                 self.origin = origin.clone();
@@ -422,7 +509,11 @@ impl Bridge {
                     self.settings = Some(settings::Runtime::new(origin.clone()));
                     self.wire.borrow_mut().settings = true;
                 }
-                if matches!(mode, Mode::DashboardActions | Mode::ViewerActions | Mode::Integrated) && self.actions.is_none() {
+                if matches!(
+                    mode,
+                    Mode::DashboardActions | Mode::ViewerActions | Mode::Integrated
+                ) && self.actions.is_none()
+                {
                     self.actions = Some(actions::Runtime::new(origin.clone()));
                 }
                 if enable_actions_writes && self.actions_writes.is_none() {
@@ -434,15 +525,21 @@ impl Bridge {
                 }
                 if enable_details && self.details.is_none() {
                     let maximum_job_pages = if mode == Mode::Integrated { 4 } else { 1 };
-                    self.details = Some(dashboard_details::Runtime::new(origin.clone(), maximum_job_pages));
+                    self.details = Some(dashboard_details::Runtime::new(
+                        origin.clone(),
+                        maximum_job_pages,
+                    ));
                     self.wire.borrow_mut().dashboard_details = true;
                 }
                 self.wire.borrow_mut().scope = Some(scope);
                 if matches!(mode, Mode::Scheduler | Mode::Integrated) {
-                    let runtime = self.scheduler.get_or_insert_with(|| scheduler_fixture::Runtime::new(
-                        self.runtime, self.timeline.clone(), origin,
-                    ));
-                    if !runtime.driver.install(scope.credential(), &mut self.coordinator) {
+                    let runtime = self.scheduler.get_or_insert_with(|| {
+                        scheduler_fixture::Runtime::new(self.runtime, self.timeline.clone(), origin)
+                    });
+                    if !runtime
+                        .driver
+                        .install(scope.credential(), &mut self.coordinator)
+                    {
                         return STALE;
                     }
                 }
@@ -452,14 +549,22 @@ impl Bridge {
                 self.cancel_actions_writes(|physical, _| physical == scope);
                 self.cancel_viewer_writes(|physical, _| physical == scope);
                 if command.tag == 3 {
-                    self.forget_viewer_writes(|generation| generation.account == scope.credential().session);
-                    self.forget_actions_writes(|generation| generation.account == scope.credential().session);
+                    self.forget_viewer_writes(|generation| {
+                        generation.account == scope.credential().session
+                    });
+                    self.forget_actions_writes(|generation| {
+                        generation.account == scope.credential().session
+                    });
                 }
                 if let Some(runtime) = &mut self.scheduler {
                     if command.tag == 2 {
-                        runtime.driver.detach(scope.credential(), &mut self.coordinator);
+                        runtime
+                            .driver
+                            .detach(scope.credential(), &mut self.coordinator);
                     } else {
-                        runtime.driver.retire(scope.credential().session, &mut self.coordinator);
+                        runtime
+                            .driver
+                            .retire(scope.credential().session, &mut self.coordinator);
                     }
                 }
                 self.retire_logs();
@@ -476,52 +581,143 @@ impl Bridge {
             4 => {
                 self.cancel_actions_writes(|physical, _| physical.account == scope.account);
                 self.cancel_viewer_writes(|physical, _| physical.account == scope.account);
-                self.forget_viewer_writes(|generation| generation.account == scope.credential().session);
-                self.forget_actions_writes(|generation| generation.account == scope.credential().session);
+                self.forget_viewer_writes(|generation| {
+                    generation.account == scope.credential().session
+                });
+                self.forget_actions_writes(|generation| {
+                    generation.account == scope.credential().session
+                });
                 if let Some(runtime) = &mut self.scheduler {
-                    runtime.driver.retire(scope.credential().session, &mut self.coordinator);
+                    runtime
+                        .driver
+                        .retire(scope.credential().session, &mut self.coordinator);
                 }
-                self.viewers.retain(|_, viewer| viewer.scope.account != scope.account);
+                self.viewers
+                    .retain(|_, viewer| viewer.scope.account != scope.account);
                 if current.is_some_and(|active| active.account == scope.account) {
                     self.retire_logs();
                     self.wire.borrow_mut().scope = None;
                 }
                 self.dashboard.retire_account(scope.credential().session);
-                self.coordinator.retire_credentials(scope.credential().session)
+                self.coordinator
+                    .retire_credentials(scope.credential().session)
             }
             scheduler_codec::COMMAND if self.scheduler.is_some() => {
-                return self.scheduler_command(command, body, callbacks.expect("Scheduler platform"));
+                return self.scheduler_command(
+                    command,
+                    body,
+                    callbacks.expect("Scheduler platform"),
+                );
             }
-            5 if matches!(self.mode, Some(Mode::User | Mode::Integrated)) => return self.submit(command),
-            11 if matches!(self.mode, Some(Mode::Dashboard | Mode::DashboardActions | Mode::ViewerActions | Mode::ViewerConversation)) => return self.submit_dashboard(command, body),
-            12 if matches!(self.mode, Some(Mode::Dashboard | Mode::DashboardActions | Mode::Integrated)) => return self.resolve_dashboard(command, body),
-            13 if self.settings.is_some() => return self.submit_settings(command, body, callbacks.unwrap()),
-            14 if matches!(self.mode, Some(Mode::Dashboard | Mode::ViewerActions | Mode::ViewerConversation | Mode::Integrated)) => return self.submit_viewer(command, body, callbacks),
+            5 if matches!(self.mode, Some(Mode::User | Mode::Integrated)) => {
+                return self.submit(command);
+            }
+            11 if matches!(
+                self.mode,
+                Some(
+                    Mode::Dashboard
+                        | Mode::DashboardActions
+                        | Mode::ViewerActions
+                        | Mode::ViewerConversation
+                )
+            ) =>
+            {
+                return self.submit_dashboard(command, body);
+            }
+            12 if matches!(
+                self.mode,
+                Some(Mode::Dashboard | Mode::DashboardActions | Mode::Integrated)
+            ) =>
+            {
+                return self.resolve_dashboard(command, body);
+            }
+            13 if self.settings.is_some() => {
+                return self.submit_settings(command, body, callbacks.unwrap());
+            }
+            14 if matches!(
+                self.mode,
+                Some(
+                    Mode::Dashboard
+                        | Mode::ViewerActions
+                        | Mode::ViewerConversation
+                        | Mode::Integrated
+                )
+            ) =>
+            {
+                return self.submit_viewer(command, body, callbacks);
+            }
             actions::SUBMIT if self.actions.is_some() => return self.submit_actions(command, body),
-            viewer_writes::SUBMIT if self.viewer_writes.is_some() => return self.submit_viewer_write(command, body, callbacks.unwrap()),
-            viewer_writes::COMPLETE if self.viewer_writes.is_some() => return self.complete_viewer_write(command, headers, body, callbacks.unwrap()),
-            actions_writes::SUBMIT if self.actions_writes.is_some() => return self.submit_actions_write(command, body, callbacks.unwrap()),
-            actions_writes::COMPLETE if self.actions_writes.is_some() => return self.complete_actions_write(command, headers, body, callbacks.unwrap()),
+            viewer_writes::SUBMIT if self.viewer_writes.is_some() => {
+                return self.submit_viewer_write(command, body, callbacks.unwrap());
+            }
+            viewer_writes::COMPLETE if self.viewer_writes.is_some() => {
+                return self.complete_viewer_write(command, headers, body, callbacks.unwrap());
+            }
+            actions_writes::SUBMIT if self.actions_writes.is_some() => {
+                return self.submit_actions_write(command, body, callbacks.unwrap());
+            }
+            actions_writes::COMPLETE if self.actions_writes.is_some() => {
+                return self.complete_actions_write(command, headers, body, callbacks.unwrap());
+            }
             logs::SUBMIT if self.logs.is_some() => return self.submit_log(command, body),
-            logs::COMPLETE if self.logs.is_some() => return self.complete_log(command, headers, body),
-            dashboard_details::SUBMIT if self.details.is_some() => return self.submit_dashboard_detail(command, body),
-            6 if self.actions_writes.as_ref().is_some_and(|writes| writes.owns(command.token, scope)) => {
+            logs::COMPLETE if self.logs.is_some() => {
+                return self.complete_log(command, headers, body);
+            }
+            dashboard_details::SUBMIT if self.details.is_some() => {
+                return self.submit_dashboard_detail(command, body);
+            }
+            6 if self
+                .actions_writes
+                .as_ref()
+                .is_some_and(|writes| writes.owns(command.token, scope)) =>
+            {
                 self.cancel_actions_write(command.token, scope);
                 return OK;
             }
-            6 if self.actions.as_ref().is_some_and(|actions| actions.owns(scope, command.token)) => return self.cancel_actions(),
-            6 if self.logs.as_ref().is_some_and(|logs| logs.owns(scope, command.token)) => return self.cancel_log(),
-            6 if self.details.as_ref().is_some_and(|details| details.owns(scope, command.token)) => {
+            6 if self
+                .actions
+                .as_ref()
+                .is_some_and(|actions| actions.owns(scope, command.token)) =>
+            {
+                return self.cancel_actions();
+            }
+            6 if self
+                .logs
+                .as_ref()
+                .is_some_and(|logs| logs.owns(scope, command.token)) =>
+            {
+                return self.cancel_log();
+            }
+            6 if self
+                .details
+                .as_ref()
+                .is_some_and(|details| details.owns(scope, command.token)) =>
+            {
                 return self.cancel_dashboard_detail(command);
             }
             6 => {
-                if self.scheduler.is_some() && self.cancel_scheduler_manual(command) == OK { return OK; }
-                if self.settings.is_some() && self.cancel_settings(command) == OK { return OK; }
-                if self.cancel_viewer_writes(|physical, token| physical == scope && token == command.token) { return OK; }
-                let Some(pending) = self.pending.iter().find(|p| p.scope == scope && p.token == command.token) else {
+                if self.scheduler.is_some() && self.cancel_scheduler_manual(command) == OK {
+                    return OK;
+                }
+                if self.settings.is_some() && self.cancel_settings(command) == OK {
+                    return OK;
+                }
+                if self.cancel_viewer_writes(|physical, token| {
+                    physical == scope && token == command.token
+                }) {
+                    return OK;
+                }
+                let Some(pending) = self
+                    .pending
+                    .iter()
+                    .find(|p| p.scope == scope && p.token == command.token)
+                else {
                     return STALE;
                 };
-                self.coordinator.cancel(pending.subscription).into_iter().collect()
+                self.coordinator
+                    .cancel(pending.subscription)
+                    .into_iter()
+                    .collect()
             }
             HTTP_COMPLETE => return self.complete(command, headers, body, callbacks),
             8 if current == Some(scope) => {
@@ -535,7 +731,9 @@ impl Bridge {
             8 => return STALE,
             9 => {
                 if let (Some(runtime), Some(active)) = (&mut self.scheduler, current) {
-                    runtime.driver.retire(active.credential().session, &mut self.coordinator);
+                    runtime
+                        .driver
+                        .retire(active.credential().session, &mut self.coordinator);
                 }
                 self.cancel_actions_writes(|_, _| true);
                 self.cancel_viewer_writes(|_, _| true);
@@ -543,7 +741,9 @@ impl Bridge {
                 self.closed = true;
                 self.viewers.clear();
                 self.wire.borrow_mut().scope = None;
-                current.map_or_else(Vec::new, |active| self.coordinator.detach_credentials(active.credential()))
+                current.map_or_else(Vec::new, |active| {
+                    self.coordinator.detach_credentials(active.credential())
+                })
             }
             10 => panic!("signed fixture panic control"),
             _ => return INVALID,
@@ -558,26 +758,52 @@ impl Bridge {
         if self.wire.borrow().scope != Some(scope) || command.token == 0 {
             return STALE;
         }
-        if self.pending.len() >= MAX_PENDING || self.pending.iter().any(|p| p.token == command.token) {
+        if self.pending.len() >= MAX_PENDING
+            || self.pending.iter().any(|p| p.token == command.token)
+        {
             return FULL;
         }
-        let read_scope = self.coordinator.scope(Partition::Authenticated).expect("active lease");
+        let read_scope = self
+            .coordinator
+            .scope(Partition::Authenticated)
+            .expect("active lease");
         let request = ReadRequest::new(
-            self.origin.clone(), "/user", "signedFixtureUser", ReadKind::Rest, None,
+            self.origin.clone(),
+            "/user",
+            "signedFixtureUser",
+            ReadKind::Rest,
+            None,
         );
         self.state.entered += 1;
         match self.coordinator.subscribe(read_scope, request) {
-            Ok(subscription) => self.pending.push(Pending { subscription, scope, token: command.token, work: PendingWork::User }),
+            Ok(subscription) => self.pending.push(Pending {
+                subscription,
+                scope,
+                token: command.token,
+                work: PendingWork::User,
+            }),
             Err(error) => self.terminal(scope, command.token, Err(error), command, false),
         }
         OK
     }
 
-    fn complete(&mut self, command: &Command, headers: &[u8], body: &[u8], callbacks: Option<settings::Callbacks>) -> u32 {
+    fn complete(
+        &mut self,
+        command: &Command,
+        headers: &[u8],
+        body: &[u8],
+        callbacks: Option<settings::Callbacks>,
+    ) -> u32 {
         let scope = command.scope;
-        let Some(index) = self.wire.borrow().attempts.iter()
+        let Some(index) = self
+            .wire
+            .borrow()
+            .attempts
+            .iter()
             .position(|attempt| attempt.scope == scope && attempt.token == command.token)
-        else { return STALE };
+        else {
+            return STALE;
+        };
         if self.wire.borrow().scope != Some(scope) {
             return STALE;
         }
@@ -591,26 +817,42 @@ impl Bridge {
         let response = match command.code {
             0 | 1 if headers.is_empty() && body.is_empty() => Err(TransportFailure),
             200..=599 => {
-                let Some(response) = http::response(command.code as u16, kind, headers, body, self.timeline.0.get(), command.unix_ms)
-                else { return INVALID };
+                let Some(response) = http::response(
+                    command.code as u16,
+                    kind,
+                    headers,
+                    body,
+                    self.timeline.0.get(),
+                    command.unix_ms,
+                ) else {
+                    return INVALID;
+                };
                 Ok(response)
             }
             _ => return INVALID,
         };
-        self.denial = (command.code == 403).then(|| http::denial(headers, body)).flatten();
+        self.denial = (command.code == 403)
+            .then(|| http::denial(headers, body))
+            .flatten();
         let attempt = self.wire.borrow_mut().attempts.swap_remove(index);
         let completions = self.coordinator.complete(attempt.id, response);
         if command.code == 401 {
             if let Some(runtime) = &mut self.scheduler {
-                runtime.driver.retire(scope.credential().session, &mut self.coordinator);
+                runtime
+                    .driver
+                    .retire(scope.credential().session, &mut self.coordinator);
             }
         }
         self.finish(completions, command, command.code == 1, callbacks);
         if command.code == 401 {
             self.cancel_actions_writes(|physical, _| physical == scope);
             self.cancel_viewer_writes(|physical, _| physical == scope);
-            self.forget_viewer_writes(|generation| generation.account == scope.credential().session);
-            self.forget_actions_writes(|generation| generation.account == scope.credential().session);
+            self.forget_viewer_writes(|generation| {
+                generation.account == scope.credential().session
+            });
+            self.forget_actions_writes(|generation| {
+                generation.account == scope.credential().session
+            });
             self.retire_logs();
             self.wire.borrow_mut().scope = None;
             self.viewers.clear();
@@ -622,43 +864,123 @@ impl Bridge {
         OK
     }
 
-    fn finish(&mut self, completions: Vec<Completion>, command: &Command, overflow: bool, callbacks: Option<settings::Callbacks>) {
+    fn finish(
+        &mut self,
+        completions: Vec<Completion>,
+        command: &Command,
+        overflow: bool,
+        callbacks: Option<settings::Callbacks>,
+    ) {
         for completion in completions {
             if self.viewer_writes.is_some() {
-                self.finish_viewer_write_read(&completion, command, overflow, callbacks.expect("viewer writes platform"));
+                self.finish_viewer_write_read(
+                    &completion,
+                    command,
+                    overflow,
+                    callbacks.expect("viewer writes platform"),
+                );
             }
             if self.actions_writes.is_some() {
-                self.finish_actions_write_read(&completion, command, callbacks.expect("Actions platform"));
+                self.finish_actions_write_read(
+                    &completion,
+                    command,
+                    callbacks.expect("Actions platform"),
+                );
             }
             if let Some(runtime) = &mut self.scheduler {
-                runtime.complete(&completion, callbacks.expect("Scheduler platform"), command.unix_ms, &mut self.coordinator);
+                runtime.complete(
+                    &completion,
+                    callbacks.expect("Scheduler platform"),
+                    command.unix_ms,
+                    &mut self.coordinator,
+                );
             }
             if self.settings.is_some() {
-                self.finish_settings(&completion, command, overflow, callbacks.expect("Settings platform"));
+                self.finish_settings(
+                    &completion,
+                    command,
+                    overflow,
+                    callbacks.expect("Settings platform"),
+                );
             }
             if self.actions.is_some() {
-                self.finish_actions(&completion, command, overflow, callbacks.expect("Actions platform"));
+                self.finish_actions(
+                    &completion,
+                    command,
+                    overflow,
+                    callbacks.expect("Actions platform"),
+                );
             }
             if self.details.is_some() {
-                self.finish_dashboard_detail(&completion, command, overflow, callbacks.expect("Dashboard details platform"));
+                self.finish_dashboard_detail(
+                    &completion,
+                    command,
+                    overflow,
+                    callbacks.expect("Dashboard details platform"),
+                );
             }
-            if let Some(index) = self.pending.iter().position(|pending| pending.subscription == completion.subscription) {
+            if let Some(index) = self
+                .pending
+                .iter()
+                .position(|pending| pending.subscription == completion.subscription)
+            {
                 let pending = self.pending.swap_remove(index);
                 match pending.work {
-                    PendingWork::Dashboard(work) => self.finish_dashboard(pending.scope, pending.token, work, completion, command, overflow),
-                    PendingWork::Viewer(work) => self.finish_viewer(pending.scope, pending.token, work, completion, command, overflow),
-                    PendingWork::Checks(work) => self.finish_checks(pending.scope, pending.token, work, completion, command, overflow,
-                                                               callbacks.expect("Checks platform")),
-                    PendingWork::Conversation(work) => self.finish_conversation(pending.scope, pending.token, work, completion, command,
-                                                               overflow, callbacks.expect("Conversation platform")),
-                    PendingWork::User => self.terminal(pending.scope, pending.token, completion.result, command, overflow),
+                    PendingWork::Dashboard(work) => self.finish_dashboard(
+                        pending.scope,
+                        pending.token,
+                        work,
+                        completion,
+                        command,
+                        overflow,
+                    ),
+                    PendingWork::Viewer(work) => self.finish_viewer(
+                        pending.scope,
+                        pending.token,
+                        work,
+                        completion,
+                        command,
+                        overflow,
+                    ),
+                    PendingWork::Checks(work) => self.finish_checks(
+                        pending.scope,
+                        pending.token,
+                        work,
+                        completion,
+                        command,
+                        overflow,
+                        callbacks.expect("Checks platform"),
+                    ),
+                    PendingWork::Conversation(work) => self.finish_conversation(
+                        pending.scope,
+                        pending.token,
+                        work,
+                        completion,
+                        command,
+                        overflow,
+                        callbacks.expect("Conversation platform"),
+                    ),
+                    PendingWork::User => self.terminal(
+                        pending.scope,
+                        pending.token,
+                        completion.result,
+                        command,
+                        overflow,
+                    ),
                 }
             }
         }
         self.finish_scheduler_manual();
     }
 
-    fn terminal(&mut self, scope: Scope, token: u64, result: Result<Arc<[u8]>, ReadError>, command: &Command, overflow: bool) {
+    fn terminal(
+        &mut self,
+        scope: Scope,
+        token: u64,
+        result: Result<Arc<[u8]>, ReadError>,
+        command: &Command,
+        overflow: bool,
+    ) {
         let (code, value, bytes) = match result {
             Ok(bytes) => (0, 0, bytes),
             Err(error) => {
@@ -673,8 +995,20 @@ impl Bridge {
                         let code = match limit.kind {
                             LimitKind::Secondary => 6,
                             LimitKind::Primary if self.mode == Some(Mode::Dashboard) => 11,
-                            LimitKind::Primary if matches!(self.mode, Some(Mode::Settings | Mode::DashboardActions | Mode::ViewerActions | Mode::Integrated))
-                                && (limit.status == 200 || limit.resource.as_deref() == Some("graphql")) => 11,
+                            LimitKind::Primary
+                                if matches!(
+                                    self.mode,
+                                    Some(
+                                        Mode::Settings
+                                            | Mode::DashboardActions
+                                            | Mode::ViewerActions
+                                            | Mode::Integrated
+                                    )
+                                ) && (limit.status == 200
+                                    || limit.resource.as_deref() == Some("graphql")) =>
+                            {
+                                11
+                            }
                             LimitKind::Primary => 5,
                         };
                         (code, command.unix_ms.saturating_add(remaining))
@@ -689,16 +1023,26 @@ impl Bridge {
 
     fn emit_terminal(&mut self, scope: Scope, token: u64, code: u32, value: u64, bytes: Arc<[u8]>) {
         self.state.terminal += 1;
-        self.wire.borrow_mut().events.push_back(Outgoing(Event {
-            scope, token, tag: 3, code, value, count: bytes.len() as u32,
-        }, bytes));
+        self.wire.borrow_mut().events.push_back(Outgoing(
+            Event {
+                scope,
+                token,
+                tag: 3,
+                code,
+                value,
+                count: bytes.len() as u32,
+            },
+            bytes,
+        ));
     }
 }
 
 // Buffer validity and exclusive handle ownership are the C caller's contract.
 // Catch unwinds before returning and refuse any further work on a poisoned handle.
 unsafe fn fenced(handle: *mut Bridge, operation: impl FnOnce(&mut Bridge) -> u32) -> u32 {
-    let Some(bridge) = (unsafe { handle.as_mut() }) else { return INVALID };
+    let Some(bridge) = (unsafe { handle.as_mut() }) else {
+        return INVALID;
+    };
     if bridge.poisoned {
         return FATAL;
     }
@@ -716,9 +1060,16 @@ unsafe fn fenced(handle: *mut Bridge, operation: impl FnOnce(&mut Bridge) -> u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn gh_bridge_create(version: u32, command_size: u32, event_size: u32, runtime: Id) -> *mut Bridge {
-    if version != 2 || command_size as usize != size_of::<Command>()
-        || event_size as usize != size_of::<Event>() || runtime.number() == 0
+pub extern "C" fn gh_bridge_create(
+    version: u32,
+    command_size: u32,
+    event_size: u32,
+    runtime: Id,
+) -> *mut Bridge {
+    if version != 2
+        || command_size as usize != size_of::<Command>()
+        || event_size as usize != size_of::<Event>()
+        || runtime.number() == 0
     {
         return std::ptr::null_mut();
     }
@@ -732,48 +1083,79 @@ pub unsafe extern "C" fn gh_bridge_apply(handle: *mut Bridge, command: *const Co
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn gh_bridge_apply_with_settings(
-    handle: *mut Bridge, command: *const Command, convert: Option<settings::Conversion>, context: *mut std::ffi::c_void,
+    handle: *mut Bridge,
+    command: *const Command,
+    convert: Option<settings::Conversion>,
+    context: *mut std::ffi::c_void,
 ) -> u32 {
     let callbacks = convert.map(|convert| settings::Callbacks { convert, context });
     unsafe { apply_command(handle, command, callbacks) }
 }
 
-unsafe fn apply_command(handle: *mut Bridge, command: *const Command, callbacks: Option<settings::Callbacks>) -> u32 {
+unsafe fn apply_command(
+    handle: *mut Bridge,
+    command: *const Command,
+    callbacks: Option<settings::Callbacks>,
+) -> u32 {
     if !command.is_aligned() {
         return INVALID;
     }
-    unsafe { fenced(handle, |bridge| {
-        let Some(command) = command.as_ref() else { return INVALID };
-        let Some(headers) = command.headers.view(MAX_HEADERS) else { return INVALID };
-        // `complete` applies the exact limit of the attempt that this response answers.
-        let maximum_body = if command.tag == HTTP_COMPLETE { MAX_PATCH_BODY } else { MAX_BODY };
-        let Some(body) = command.body.view(maximum_body) else { return INVALID };
-        bridge.apply(command, headers, body, callbacks)
-    }) }
+    unsafe {
+        fenced(handle, |bridge| {
+            let Some(command) = command.as_ref() else {
+                return INVALID;
+            };
+            let Some(headers) = command.headers.view(MAX_HEADERS) else {
+                return INVALID;
+            };
+            // `complete` applies the exact limit of the attempt that this response answers.
+            let maximum_body = if command.tag == HTTP_COMPLETE {
+                MAX_PATCH_BODY
+            } else {
+                MAX_BODY
+            };
+            let Some(body) = command.body.view(maximum_body) else {
+                return INVALID;
+            };
+            bridge.apply(command, headers, body, callbacks)
+        })
+    }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn gh_bridge_next(handle: *mut Bridge, event: *mut Event, out: *mut u8, capacity: u32) -> u32 {
+pub unsafe extern "C" fn gh_bridge_next(
+    handle: *mut Bridge,
+    event: *mut Event,
+    out: *mut u8,
+    capacity: u32,
+) -> u32 {
     if event.is_null() || !event.is_aligned() || (out.is_null() && capacity != 0) {
         return INVALID;
     }
-    unsafe { fenced(handle, |bridge| {
-        let mut wire = bridge.wire.borrow_mut();
-        let Some(head) = wire.events.front() else { return EMPTY };
-        if capacity < head.0.count {
-            (*event).count = head.0.count;
-            return SMALL;
-        }
-        let Outgoing(value, bytes) = wire.events.pop_front().unwrap();
-        if !bytes.is_empty() {
-            std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len());
-        }
-        if matches!(value.tag, 1 | LARGE_START | PATCH_START | logs::START | actions_writes::START) {
-            bridge.state.attempts += 1;
-        }
-        event.write(value);
-        OK
-    }) }
+    unsafe {
+        fenced(handle, |bridge| {
+            let mut wire = bridge.wire.borrow_mut();
+            let Some(head) = wire.events.front() else {
+                return EMPTY;
+            };
+            if capacity < head.0.count {
+                (*event).count = head.0.count;
+                return SMALL;
+            }
+            let Outgoing(value, bytes) = wire.events.pop_front().unwrap();
+            if !bytes.is_empty() {
+                std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len());
+            }
+            if matches!(
+                value.tag,
+                1 | LARGE_START | PATCH_START | logs::START | actions_writes::START
+            ) {
+                bridge.state.attempts += 1;
+            }
+            event.write(value);
+            OK
+        })
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -781,22 +1163,38 @@ pub unsafe extern "C" fn gh_bridge_state(handle: *mut Bridge, state: *mut State)
     if state.is_null() || !state.is_aligned() {
         return INVALID;
     }
-    unsafe { fenced(handle, |bridge| {
-        let scheduler_wake = bridge.scheduler.as_ref()
-            .filter(|_| bridge.mode == Some(Mode::Integrated))
-            .and_then(|runtime| runtime.driver.next_wake());
-        let wake_ms = bridge.coordinator.next_retry_at().into_iter().chain(scheduler_wake).min()
-            .and_then(|time| u64::try_from(time.as_millis()).ok()).unwrap_or(0);
-        state.write(State {
-            entered: bridge.state.entered, attempts: bridge.state.attempts, terminal: bridge.state.terminal, wake_ms,
-        });
-        OK
-    }) }
+    unsafe {
+        fenced(handle, |bridge| {
+            let scheduler_wake = bridge
+                .scheduler
+                .as_ref()
+                .filter(|_| bridge.mode == Some(Mode::Integrated))
+                .and_then(|runtime| runtime.driver.next_wake());
+            let wake_ms = bridge
+                .coordinator
+                .next_retry_at()
+                .into_iter()
+                .chain(scheduler_wake)
+                .min()
+                .and_then(|time| u64::try_from(time.as_millis()).ok())
+                .unwrap_or(0);
+            state.write(State {
+                entered: bridge.state.entered,
+                attempts: bridge.state.attempts,
+                terminal: bridge.state.terminal,
+                wake_ms,
+            });
+            OK
+        })
+    }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn gh_bridge_destroy(handle: *mut Bridge) {
-    if !handle.is_null() && let Err(payload) = catch_unwind(AssertUnwindSafe(|| unsafe { drop(Box::from_raw(handle)) })) {
+    if !handle.is_null()
+        && let Err(payload) =
+            catch_unwind(AssertUnwindSafe(|| unsafe { drop(Box::from_raw(handle)) }))
+    {
         std::mem::forget(payload);
     }
 }
