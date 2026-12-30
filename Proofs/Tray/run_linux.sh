@@ -90,7 +90,8 @@ if [[ $backend == sway ]]; then
     SWAYSOCK=$(echo "$XDG_RUNTIME_DIR"/sway-ipc.*.sock)
     export SWAYSOCK
     # A headless seat has no keyboard. This keeps a virtual one for the whole run.
-    start keyboard wtype -s 600000
+    # The key makes wtype send a keymap: without one, the pinned GPUI panics.
+    start keyboard wtype -k Shift_L -s 600000
 fi
 sleep 2
 
@@ -222,43 +223,45 @@ if (( $(count "$app_log" '^closed reason=escape$') == 0 )); then
     expect "$app_log" '^closed reason=toggle$'
 fi
 
-case $backend in
-    x11 | sway)
-        # 6. Another app takes the focus, then the click that follows at once.
-        open_window
-        start other "$binary" other-window
-        other=$last
-        observe closes-for-new-window "$app_log" '^closed reason=deactivated$' 1 10
-        if (( $(count "$app_log" '^closed reason=deactivated$') )); then
-            activate 900 10
-            observe guard-ignores-the-next-click "$app_log" '^toggle ignored after deactivation$' 1 2
-        else
-            activate 900 10
-        fi
-        sleep 1
-        # 7. A click on the empty desktop, with the other app already open.
-        before=$(count "$app_log" '^closed reason=deactivated$')
-        opens=$(count "$app_log" '^opened')
-        open_window
-        capture open-over-other-window
-        click_desktop
-        observe closes-for-desktop-click "$app_log" '^closed reason=deactivated$' $((before + 1)) 3
-        if (( $(count "$app_log" '^closed reason=deactivated$') == before )); then
-            # A click on the other window.
-            case $backend in
-                x11) xdotool mousemove 100 300 click 1 ;;
-                sway)
-                    swaymsg seat seat0 cursor set 100 300 > /dev/null
-                    swaymsg seat seat0 cursor press button1 > /dev/null
-                    swaymsg seat seat0 cursor release button1 > /dev/null
-                    ;;
-            esac
-            observe closes-for-click-on-window "$app_log" '^closed reason=deactivated$' $((before + 1)) 3
-            (( $(count "$app_log" '^closed reason=deactivated$') > before )) || activate 900 10
-        fi
-        stop "$other"
-        ;;
-esac
+deactivations() { count "$app_log" '^closed reason=deactivated$'; }
+# after_focus_change <name> <seconds>: did the change close the window? If not, close it.
+after_focus_change() {
+    observe "$1" "$app_log" '^closed reason=deactivated$' $((before + 1)) "$2"
+    (( $(deactivations) > before )) || activate 900 10
+}
+if [[ $backend != mutter ]]; then
+    # 6. A click on the empty desktop.
+    opens=$(count "$app_log" '^opened')
+    open_window
+    before=$(deactivations)
+    click_desktop
+    after_focus_change closes-for-desktop-click 3
+    # 7. Another app takes the focus, then the click that follows at once.
+    opens=$(count "$app_log" '^opened')
+    open_window
+    before=$(deactivations)
+    start other "$binary" other-window
+    other=$last
+    other_log=$log
+    observe closes-for-new-window "$app_log" '^closed reason=deactivated$' $((before + 1)) 10
+    activate 900 10
+    if (( $(deactivations) > before )); then
+        observe guard-ignores-the-next-click "$app_log" '^toggle ignored after deactivation$' 1 2
+    fi
+    sleep 1
+    # 8. A click on a window that was open before the dashboard.
+    opens=$(count "$app_log" '^opened')
+    open_window
+    before=$(deactivations)
+    capture open-over-other-window
+    case $backend in
+        x11) xdotool mousemove 100 300 click 1 ;;
+        sway) click_desktop ;; # Sway tiles the other window over the whole desktop.
+    esac
+    after_focus_change closes-for-click-on-window 3
+    kill -0 "$other" || { echo 'FAIL: the other window exited.' >&2; cat "$other_log" >&2; exit 1; }
+    stop "$other"
+fi
 
 if [[ $backend == x11 ]]; then
     opens=$(count "$app_log" '^opened')
@@ -269,7 +272,7 @@ if [[ $backend == x11 ]]; then
     sleep 1
 fi
 
-# 8. X11 only: an override-redirect window can be placed. Does it get the keyboard?
+# 9. X11 only: an override-redirect window can be placed. Does it get the keyboard?
 if [[ $backend == x11 ]]; then
     stop "$app"
     GHO_TRAY_X11_POPUP=1 start popup "$binary"
@@ -290,7 +293,7 @@ if [[ $backend == x11 ]]; then
     sleep 1
 fi
 
-# 9. A second launch exits, and the first one shows its window.
+# 10. A second launch exits, and the first one shows its window.
 shown=$(($(count "$app_log" '^opened') + $(count "$app_log" '^shown$')))
 timeout 20 "$binary" > "$out/second.log" 2>&1
 expect "$out/second.log" '^another instance is running$'
