@@ -1,4 +1,4 @@
-use crate::{Palette, live_alert, live_status, radius, typography};
+use crate::{Palette, live_alert, live_status, quiet_status, radius, typography};
 use gpui::{Div, ElementId, FontWeight, Rgba, SharedString, div, prelude::*, px, rgb};
 
 pub fn row() -> Div {
@@ -24,7 +24,7 @@ pub fn status_line(
     color: Rgba,
 ) -> Div {
     let text = text.into();
-    live_status(id, text.clone(), label(text, size, color))
+    div().child(live_status(id, text.clone(), label(text, size, color)))
 }
 
 /// A line that reports a failure.
@@ -35,7 +35,24 @@ pub fn alert_line(
     color: Rgba,
 ) -> Div {
     let text = text.into();
-    live_alert(id, text.clone(), label(text, size, color))
+    div().child(live_alert(id, text.clone(), label(text, size, color)))
+}
+
+/// A line that reports progress. It is read out only where nothing is on the screen yet.
+pub fn progress_line(
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    over_data: bool,
+    size: f32,
+    color: Rgba,
+) -> Div {
+    let text = text.into();
+    let line = label(text.clone(), size, color);
+    div().child(if over_data {
+        quiet_status(id, text, line)
+    } else {
+        live_status(id, text, line)
+    })
 }
 
 pub fn card(p: Palette) -> Div {

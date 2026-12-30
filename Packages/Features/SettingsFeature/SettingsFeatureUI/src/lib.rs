@@ -32,11 +32,10 @@ pub fn page(
         .pb(px(24.))
         .gap(px(spacing::CONTENT_GAP))
         .when_some(read_error, |page, error| {
-            page.child(alert_line(
+            page.child(live_alert(
                 "settings-read-failure",
                 error.to_owned(),
-                typography::BODY,
-                p.warning,
+                label(error.to_owned(), typography::BODY, p.warning),
             ))
         })
         .when_some(
@@ -44,11 +43,10 @@ pub fn page(
             |page, error| {
                 page.child(
                     row()
-                        .child(alert_line(
+                        .child(live_alert(
                             "settings-save-failure",
                             error.to_owned(),
-                            typography::BODY,
-                            p.warning,
+                            label(error.to_owned(), typography::BODY, p.warning),
                         ))
                         .child(control("retry-save", "Retry save", p, retry_save)),
                 )

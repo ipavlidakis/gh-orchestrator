@@ -5,7 +5,7 @@ mod repositories;
 pub use focus::{Controls, NotificationFocus};
 use gh_design_system::{
     ListSelection, Palette, checkbox, confirming_list, group, label, live_alert, live_status,
-    setting_row, status_line, toggle_switch, toggled, typography,
+    setting_row, toggle_switch, toggled, typography,
 };
 use gh_settings::{NotificationRule, NotificationTrigger, Repository, Settings};
 use gpui::{AnyElement, App, Div, Entity, Role, SharedString, div, prelude::*, px};
@@ -256,11 +256,10 @@ impl NotificationPane<'_> {
     ) -> Option<Div> {
         let text = match self.0.catalog(&query.key()) {
             Some(Load::Queued(_) | Load::Submitted(_)) => {
-                return Some(status_line(
+                return Some(live_status(
                     SharedString::from(format!("status-{}", query.key())),
                     "Loading…",
-                    typography::COMPACT_METADATA,
-                    p.secondary,
+                    label("Loading…", typography::COMPACT_METADATA, p.secondary),
                 ));
             }
             Some(Load::Failed(message)) => Some(message.as_str()),
@@ -281,11 +280,14 @@ impl NotificationPane<'_> {
             None => "Load",
             _ => {
                 return text.map(|message| {
-                    status_line(
+                    live_status(
                         SharedString::from(format!("status-{}", query.key())),
                         message.to_owned(),
-                        typography::COMPACT_METADATA,
-                        p.secondary,
+                        label(
+                            message.to_owned(),
+                            typography::COMPACT_METADATA,
+                            p.secondary,
+                        ),
                     )
                 });
             }

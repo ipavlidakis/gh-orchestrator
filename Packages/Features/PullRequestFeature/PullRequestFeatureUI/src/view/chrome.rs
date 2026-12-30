@@ -399,9 +399,10 @@ impl Viewer {
             // The toolbar shows a refresh, so this row must not push the content down.
             } else if self.state.loading(resource) && !self.state.refreshing() {
                 let text = super::status_header::loading_text(resource);
-                statuses.push(gh_design_system::status_line(
+                statuses.push(gh_design_system::progress_line(
                     gpui::SharedString::from(format!("viewer-status-{resource:?}")),
                     text,
+                    self.state.has_data(resource),
                     typography::METADATA,
                     p.secondary,
                 ));

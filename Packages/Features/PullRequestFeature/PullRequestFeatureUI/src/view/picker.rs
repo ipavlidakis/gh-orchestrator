@@ -164,12 +164,13 @@ impl Viewer {
             .child(div().h(px(24.)).child(search.view()))
             .child(list)
             .children(status.map(|(text, tint)| {
-                let line = if tint == p.danger {
-                    gh_design_system::alert_line
+                let live = if tint == p.danger {
+                    gh_design_system::live_alert
                 } else {
-                    gh_design_system::status_line
+                    gh_design_system::live_status
                 };
-                line("viewer-picker-status", text, typography::METADATA, tint).px_1()
+                let line = label(text.clone(), typography::METADATA, tint).px_1();
+                live("viewer-picker-status", text, line)
             }));
         let footer = gh_design_system::row()
             .gap_2()

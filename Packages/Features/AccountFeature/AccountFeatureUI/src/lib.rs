@@ -3,9 +3,7 @@
 mod github_cli;
 
 use account_feature_core::{BackendStatus, GitHubCliFailure};
-use gh_design_system::{
-    Palette, alert_line, column, control, label, live_alert, row, status_line, typography,
-};
+use gh_design_system::{Palette, column, control, label, live_alert, live_status, row, typography};
 use gh_models::dashboard::BackendFailure;
 use gpui::{App, Div, FontWeight, prelude::*};
 
@@ -20,33 +18,29 @@ pub fn auth_panel(
     let section = column();
     let retry = |title| row().child(control("retry-login", title, p, reconnect));
     Some(match status {
-        BackendStatus::Starting => section.child(status_line(
+        BackendStatus::Starting => section.child(live_status(
             "account-status",
             "Connecting to the GitHub service…",
-            12.5,
-            p.secondary,
+            label("Connecting to the GitHub service…", 12.5, p.secondary),
         )),
         BackendStatus::SignedOut => section
-            .child(alert_line(
+            .child(live_alert(
                 "account-status",
                 github_cli::message(cli_failure),
-                12.5,
-                p.warning,
+                label(github_cli::message(cli_failure), 12.5, p.warning),
             ))
             .child(retry("Try again")),
         BackendStatus::Ready(_) => return None,
-        BackendStatus::Reconnecting(_) => section.child(status_line(
+        BackendStatus::Reconnecting(_) => section.child(live_status(
             "account-status",
             "Reconnecting to the GitHub service…",
-            12.5,
-            p.warning,
+            label("Reconnecting to the GitHub service…", 12.5, p.warning),
         )),
         BackendStatus::Failed(error) => section
-            .child(alert_line(
+            .child(live_alert(
                 "account-status",
                 failure(error),
-                12.5,
-                p.warning,
+                label(failure(error), 12.5, p.warning),
             ))
             .child(retry("Reconnect")),
     })
