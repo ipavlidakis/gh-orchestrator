@@ -65,7 +65,8 @@ fn a_reply_read_on_its_way_cannot_bring_the_old_counts_back() {
     let mut state = loaded();
     // A comment that came with its thread, without a list of replies.
     let id = "thread-only".to_owned();
-    state.replies.clear();
+    let thread = state.threads.rows[0].id.clone();
+    state.replies.entry(thread).or_default().rows.clear();
     let comment = &mut state.threads.rows[0].comments.nodes[0];
     comment.id = id.clone();
     comment.viewer_can_react = Some(true);
@@ -73,10 +74,33 @@ fn a_reply_read_on_its_way_cannot_bring_the_old_counts_back() {
     let read = Resource::Replies(state.threads.rows[0].id.clone());
     state.enqueue(read.clone(), None, None, 0);
     assert!(state.loading(&read));
+    let ticket = state.active[&read];
 
     let attempt = state.react(&id, "HEART").unwrap();
     let outcome = attempt.outcome(answer(&attempt, &id, true)).unwrap();
     state.apply_review_receipt(&attempt, outcome);
 
-    assert!(!state.active.contains_key(&read));
+    // The reply list is read again, with a new ticket.
+    assert_ne!(state.active[&read], ticket);
+}
+
+#[test]
+fn a_refresh_that_a_reaction_interrupts_starts_again() {
+    let mut state = loaded();
+    let id = state.activity.rows[0].id.clone();
+    state.refresh_window();
+    state.drain();
+    assert!(state.loading(&Resource::Activity) && state.loading(&Resource::Threads));
+
+    let attempt = state.react(&id, "HEART").unwrap();
+    let outcome = attempt.outcome(answer(&attempt, &id, false)).unwrap();
+    state.apply_review_receipt(&attempt, outcome);
+
+    let again: Vec<_> = state
+        .drain()
+        .into_iter()
+        .map(|read| read.resource)
+        .collect();
+    assert!(again.contains(&Resource::Activity), "{}", again.len());
+    assert!(again.contains(&Resource::Threads), "{}", again.len());
 }

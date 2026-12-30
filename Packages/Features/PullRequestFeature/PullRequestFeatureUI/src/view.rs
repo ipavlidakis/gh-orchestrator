@@ -82,7 +82,6 @@ pub struct Viewer {
     checks_scroll: ScrollHandle,
     merge: merge::MergeView,
     pub comment_options: CommentOptions,
-    /// The comments of the threads that the viewer draws itself.
     sheet: Option<composer::Sheet>,
     question: Option<close::Question>,
     comments_scroll: ScrollHandle,
