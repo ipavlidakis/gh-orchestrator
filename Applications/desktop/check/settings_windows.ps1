@@ -65,7 +65,7 @@ function Capture([string] $Name) {
     $bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
     $graphics.Dispose()
     $bitmap.Dispose()
-    python "$PSScriptRoot/../../../Proofs/PortableWindow/check_window.py" $path
+    python "$PSScriptRoot/painted.py" $path
     if ($LASTEXITCODE -ne 0) { throw "The capture does not show the window ($Name)." }
 }
 
