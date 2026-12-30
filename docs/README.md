@@ -25,7 +25,7 @@ Edit `index.html` (including its embedded CSS) or `install.js`, preview at deskt
 ## Media
 
 The gallery shows fictional pull requests and repositories, each with a light and
-a dark image. The `mac-*` images come from [the captures](../Design/GPUIRedesign/README.md).
+a dark image. The `mac-*` images are whole windows of the macOS app with fixture data.
 The `windows-*` and `linux-*` images come from the captures of the Portable
 workflow; the Linux ones are cropped to the window. When you replace an image,
 keep the `width` and `height` in `index.html` equal to its pixels. The older

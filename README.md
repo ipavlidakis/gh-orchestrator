@@ -4,7 +4,7 @@ Your GitHub pull requests in the macOS menu bar, or in the system tray on Window
 
 [Website](https://ipavlidakis.github.io/gh-orchestrator/) · [Latest release](https://github.com/ipavlidakis/gh-orchestrator/releases/latest)
 
-![Files changed of a pull request with a file tree, a code diff and a review comment](Design/GPUIRedesign/viewer-files.png)
+![Files changed of a pull request with a file tree, a code diff and a review comment](docs/assets/mac-viewer-files.webp)
 
 ## What it does
 
