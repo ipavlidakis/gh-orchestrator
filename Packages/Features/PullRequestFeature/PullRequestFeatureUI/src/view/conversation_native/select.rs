@@ -110,6 +110,11 @@ pub(super) fn snap(
     mut at: usize,
     position: impl Fn(usize) -> Option<(f32, f32)>,
 ) -> usize {
+    // GPUI reports one position for much of a right-to-left run, so a cluster
+    // cannot be told from a run there.
+    if text.chars().any(right_to_left) {
+        return at.min(text.len());
+    }
     while let Some(character) = text.get(at..).and_then(|rest| rest.chars().next()) {
         let next = at + character.len_utf8();
         if position(at).is_none() || position(at) != position(next) {
@@ -118,4 +123,9 @@ pub(super) fn snap(
         at = next;
     }
     at.min(text.len())
+}
+
+/// Hebrew, Arabic and the other scripts that run right to left.
+fn right_to_left(character: char) -> bool {
+    matches!(u32::from(character), 0x0590..=0x08ff | 0xfb1d..=0xfdff | 0xfe70..=0xfeff)
 }

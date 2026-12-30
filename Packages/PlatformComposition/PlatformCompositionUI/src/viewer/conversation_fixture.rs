@@ -142,6 +142,13 @@ fn run(view: &Entity<ConversationView>, fields: &[&str], window: &mut Window, cx
                 "enter" => "enter",
                 "cmd-a" => "cmd-a",
                 "cmd-c" => "cmd-c",
+                "up" => "up",
+                "down" => "down",
+                "pageup" => "pageup",
+                "pagedown" => "pagedown",
+                "home" => "home",
+                "end" => "end",
+                "space" => "space",
                 _ => return,
             };
             if let Ok(key) = gpui::Keystroke::parse(key) {
@@ -152,6 +159,21 @@ fn run(view: &Entity<ConversationView>, fields: &[&str], window: &mut Window, cx
         ["scroll", distance] => {
             if let Ok(distance) = distance.parse() {
                 view.update(cx, |view, cx| view.scroll_by(distance, cx));
+            }
+        }
+        // Turns the wheel sideways over a point.
+        ["wheel", x, y, distance] => {
+            if let (Ok(x), Ok(y), Ok(distance)) =
+                (x.parse::<f32>(), y.parse::<f32>(), distance.parse::<f32>())
+            {
+                window.dispatch_event(
+                    gpui::PlatformInput::Scroll(gpui::ScrollEvent {
+                        position: gpui::point(px(x), px(y)),
+                        delta: gpui::ScrollDelta::Pixels(gpui::point(px(distance), px(0.))),
+                        ..Default::default()
+                    }),
+                    cx,
+                );
             }
         }
         ["resize", width, height] => {

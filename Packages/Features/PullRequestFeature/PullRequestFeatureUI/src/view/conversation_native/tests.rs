@@ -349,6 +349,8 @@ fn a_caret_never_lands_inside_a_shaped_cluster() {
     assert_eq!(nearer(text, 0, 4., position), 0);
     assert_eq!(snap(text, 4, position), end);
     assert_eq!(snap(text, 0, position), 0);
+    // GPUI reports one position for a right-to-left run.
+    assert_eq!(snap("שלום", 2, |_| Some((0., 0.))), 2);
 }
 
 fn source(id: &str, html: &str) -> Source {

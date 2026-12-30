@@ -37,6 +37,12 @@ func ghViewerFixtureDrag(_ root: UnsafeMutableRawPointer, _ x1: Double, _ y1: Do
             ) { NSApp.postEvent(event, atStart: false) }
         }
         post(.mouseMoved, x1, y1, 0)
+        // No clicks means a click of the right button.
+        if clicks == 0 {
+            post(.rightMouseDown, x1, y1, 1)
+            post(.rightMouseUp, x1, y1, 1)
+            return
+        }
         for count in 1..<max(1, Int(clicks)) {
             post(.leftMouseDown, x1, y1, count)
             post(.leftMouseUp, x1, y1, count)
