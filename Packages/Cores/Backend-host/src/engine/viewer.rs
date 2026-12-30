@@ -69,7 +69,7 @@ impl Engine {
         };
         // The bridge confirms a write through its write commands.
         let tag = match expected {
-            Expected::ConfirmComment => viewer_writes::WRITE,
+            Expected::Confirm { .. } => viewer_writes::WRITE,
             _ => VIEWER,
         };
         self.load_bound(ticket, scope, (tag, code), binding, &rest, expected);
@@ -265,12 +265,8 @@ impl Engine {
             let reply = write_reply(event, command, dashboard, confirm);
             return self.reply(read.ticket, reply.map(|reply| (Some(authority), reply)));
         }
-        if let Expected::ViewerWrite {
-            command,
-            acknowledged,
-        } = read.reply
-        {
-            let reply = viewer_writes::outcome(event, command, acknowledged);
+        if let Expected::ViewerWrite { command, reply } = read.reply {
+            let reply = viewer_writes::outcome(event, command, reply);
             return self.reply(read.ticket, reply.map(|reply| (Some(authority), reply)));
         }
         let actions = matches!(read.reply, Expected::Actions(_) | Expected::JobLog);
@@ -282,7 +278,7 @@ impl Engine {
                     viewer::actions::reply(&event.bytes, id, &address)
                 }
                 Expected::JobLog => viewer::actions::log_reply(&event.bytes),
-                Expected::ConfirmComment => viewer::writes::confirmed(&event.bytes),
+                Expected::Confirm { review } => viewer::writes::confirmed(review, &event.bytes),
                 Expected::Patch(_) if !self.feeds.contains_key(&read.scope) => {
                     Err("expiredReference")
                 }

@@ -80,9 +80,12 @@ pub(crate) enum Expected {
     /// A write of this scope. Without a value, its reply only acknowledges.
     ViewerWrite {
         command: Uuid,
-        acknowledged: bool,
+        reply: writes::Reply,
     },
-    ConfirmComment,
+    /// The check for what an uncertain write created.
+    Confirm {
+        review: bool,
+    },
 }
 
 pub(crate) enum Request {
@@ -144,9 +147,10 @@ pub(crate) fn request(address: &Address, read: &Value) -> Result<Request, &'stat
                 _ => Err("invalidMessage"),
             }
         }
-        "confirmComment" => {
-            let (code, rest) = writes::confirmation(fields)?;
-            Ok(Request::Read(code, rest, Expected::ConfirmComment))
+        "confirmComment" | "confirmLineComment" | "confirmFileComment" | "confirmReview" => {
+            let (code, rest) = writes::confirmation(name, fields)?;
+            let review = name == "confirmReview";
+            Ok(Request::Read(code, rest, Expected::Confirm { review }))
         }
         // ponytail: the Actions reads join with their codecs.
         _ => Err("unavailable"),
@@ -239,7 +243,7 @@ pub(crate) fn reply(
                 | Expected::JobLog
                 | Expected::Write { .. }
                 | Expected::ViewerWrite { .. }
-                | Expected::ConfirmComment => {
+                | Expected::Confirm { .. } => {
                     return Err("invalidMessage");
                 }
             }
