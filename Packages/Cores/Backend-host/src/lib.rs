@@ -6,8 +6,10 @@
 //! session. Blocking `gh` and HTTP work runs on short-lived threads.
 
 mod credentials;
+mod dashboard;
 mod engine;
 mod host;
+mod platform;
 mod transport;
 
 pub use credentials::{CliFailure, Credentials, GitHubCli, Token};

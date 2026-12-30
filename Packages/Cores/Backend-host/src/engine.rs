@@ -1,8 +1,8 @@
 //! The engine thread. It owns the bridge and the session, so their state needs no locks.
 
+use crate::Config;
 use crate::credentials::{CliFailure, Token};
 use crate::transport::{Response, TransportError};
-use crate::{Config, Endpoint};
 use gh_rust_backend_bridge::host::{HostBridge, HostCommand, HostEvent, HostScope};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -13,6 +13,10 @@ use std::time::Duration;
 use uuid::Uuid;
 
 mod attempts;
+mod dashboard;
+mod session;
+
+use dashboard::{Dashboard, Feed, Query};
 
 /// `GH_BRIDGE_MAX_PENDING`. It also bounds the worker threads, abandoned ones included.
 const MAX_WORKERS: usize = 16;
@@ -20,10 +24,12 @@ const MAX_WORKERS: usize = 16;
 // `BackendBridge.h`.
 const INSTALL: u32 = 1;
 const RETIRE: u32 = 4;
+const CANCEL: u32 = 6;
 const SUBMIT: u32 = 5;
 const HTTP: u32 = 7;
 const WAKE: u32 = 8;
 const CLOSE: u32 = 9;
+const SCHEDULER: u32 = 19;
 const START: u32 = 1;
 const ABORT: u32 = 2;
 const TERMINAL: u32 = 3;
@@ -51,9 +57,20 @@ const ENGINE_CAPABILITIES: [&str; 8] = [
 pub(crate) type Reply = Result<(Option<Uuid>, Value), Value>;
 
 pub(crate) enum Input {
+    /// A scope, and how many session changes its caller had seen.
+    Open {
+        scope: u64,
+        epoch: u64,
+        /// The category of a dashboard scope.
+        category: Option<&'static str>,
+    },
+    Close(u64),
     Submit {
         ticket: u64,
-        root: bool,
+        /// Zero is the root.
+        scope: u64,
+        /// How many session changes the caller had seen.
+        epoch: u64,
         authority: Option<Uuid>,
         command: Value,
     },
@@ -77,10 +94,6 @@ pub(crate) fn backend_failure(name: &str) -> Value {
     json!({"backend": {"_0": {name: {}}}})
 }
 
-fn cli_failure(name: &str) -> Value {
-    json!({"gitHubCLI": {"_0": name}})
-}
-
 /// Why a request changes the session.
 #[derive(Clone, Copy)]
 enum Kind {
@@ -95,6 +108,7 @@ struct Session {
     login: String,
     authority: Uuid,
     scope: HostScope,
+    dashboard: Dashboard,
 }
 
 /// A token whose account GitHub has not confirmed yet.
@@ -110,6 +124,12 @@ struct Engine {
     config: Config,
     bridge: HostBridge,
     runtime: u128,
+    /// How many session changes the caller has been told about.
+    epoch: u64,
+    /// Scopes opened in the current session.
+    feeds: BTreeMap<u64, Feed>,
+    /// The scheduler command in flight.
+    query: Query,
     session: Option<Session>,
     check: Option<Check>,
     /// Session changes that still wait for `gh`, with their cancel flags.
@@ -146,8 +166,11 @@ pub(crate) fn start(
         let runtime = Uuid::new_v4().as_u128();
         Engine {
             config,
-            bridge: HostBridge::new(runtime),
+            bridge: HostBridge::new(runtime, &crate::platform::Foundation),
             runtime,
+            epoch: 0,
+            feeds: BTreeMap::new(),
+            query: None,
             session: None,
             check: None,
             reading: BTreeMap::new(),
@@ -166,7 +189,7 @@ pub(crate) fn start(
 impl Engine {
     fn run(mut self, input: Receiver<Input>) {
         loop {
-            let wake_ms = self.bridge.wake_ms();
+            let wake_ms = self.next_wake();
             let received = if wake_ms == 0 {
                 input.recv().map_err(|_| RecvTimeoutError::Disconnected)
             } else {
@@ -176,12 +199,32 @@ impl Engine {
                 input.recv_timeout(Duration::from_millis(wait))
             };
             match received {
+                Ok(Input::Open {
+                    scope,
+                    epoch,
+                    category,
+                }) => {
+                    if epoch == self.epoch {
+                        self.feeds.insert(scope, Feed::new(category));
+                    }
+                }
+                Ok(Input::Close(scope)) => {
+                    self.feeds.remove(&scope);
+                }
                 Ok(Input::Submit {
                     ticket,
-                    root,
+                    scope,
+                    epoch,
                     authority,
                     command,
-                }) => self.submit(ticket, root, authority, &command),
+                }) => {
+                    // The scope is from a session that this engine has already left.
+                    if scope != 0 && epoch != self.epoch {
+                        self.reply(ticket, Err(backend_failure("staleGeneration")));
+                    } else {
+                        self.submit(ticket, scope, authority, &command);
+                    }
+                }
                 Ok(Input::Cancel(ticket)) => self.cancel(ticket),
                 Ok(Input::Token(ticket, token)) => self.token(ticket, token),
                 Ok(Input::Http {
@@ -190,12 +233,14 @@ impl Engine {
                     result,
                 }) => self.http(account, attempt, result),
                 Err(RecvTimeoutError::Timeout) => {
-                    if let Some(scope) = self.scope() {
+                    let due = self.bridge.wake_ms() != 0;
+                    if let Some(scope) = self.scope().filter(|_| due) {
                         self.apply(scope, WAKE, 0, 0, &[], &[]);
                     }
                 }
                 Ok(Input::Shutdown) | Err(RecvTimeoutError::Disconnected) => break,
             }
+            self.flush();
         }
         // Every worker drops its token at its next check. A request that is blocked in `ureq`
         // keeps it until the transport timeout.
@@ -221,7 +266,12 @@ impl Engine {
         }
     }
 
-    fn submit(&mut self, ticket: u64, root: bool, authority: Option<Uuid>, command: &Value) {
+    fn fail(&self, ticket: u64, reason: &str) {
+        self.reply(ticket, Err(backend_failure(reason)));
+    }
+
+    fn submit(&mut self, ticket: u64, scope: u64, authority: Option<Uuid>, command: &Value) {
+        let root = scope == 0;
         let empty = |name| {
             command.get(name).is_some_and(|value| value == &json!({}))
                 && command.as_object().is_some_and(|object| object.len() == 1)
@@ -234,9 +284,7 @@ impl Engine {
         } else if self.check.is_some() {
             self.reply(ticket, Err(backend_failure("unavailable")));
         } else if !empty("status") {
-            // ponytail: this slice has the session commands only. Dashboard, viewer and
-            // settings commands join with their codecs.
-            self.reply(ticket, Err(backend_failure("unavailable")));
+            self.dashboard_command(ticket, scope, authority, command);
         } else if root && self.session.is_none() {
             self.read_token(ticket, Kind::Status(authority));
         } else {
@@ -245,90 +293,6 @@ impl Engine {
                 false => Err(backend_failure("invalidMessage")),
             });
             self.reply(ticket, reply);
-        }
-    }
-
-    fn ready(&self, expected: Option<Uuid>) -> Reply {
-        let Some(session) = &self.session else {
-            return Err(backend_failure("signedOut"));
-        };
-        if expected.is_some_and(|expected| expected != session.authority) {
-            return Err(backend_failure("staleGeneration"));
-        }
-        let ready = json!({"ready": {"version": 2, "capabilities": ENGINE_CAPABILITIES, "account": session.login}});
-        Ok((Some(session.authority), ready))
-    }
-
-    fn read_token(&mut self, ticket: u64, kind: Kind) {
-        let cancel = Arc::new(AtomicBool::new(false));
-        let (credentials, flag) = (self.config.credentials.clone(), cancel.clone());
-        let panicked = Input::Token(ticket, Err(CliFailure::Unusable));
-        if self.spawn(panicked, move || {
-            Input::Token(ticket, credentials.token(&flag))
-        }) {
-            self.reading.insert(ticket, (kind, cancel));
-        } else {
-            self.reply(ticket, Err(backend_failure("capacityExceeded")));
-        }
-    }
-
-    /// `gh` answered. This change now owns the session and retires every other request.
-    fn token(&mut self, ticket: u64, token: Result<Token, CliFailure>) {
-        let Some((kind, _)) = self.reading.remove(&ticket) else {
-            return;
-        };
-        for (other, (_, cancel)) in std::mem::take(&mut self.reading) {
-            cancel.store(true, Ordering::Release);
-            self.reply(other, Err(backend_failure("staleGeneration")));
-        }
-        if let Some(check) = self.check.take() {
-            self.retire(check.scope);
-            self.reply(check.ticket, Err(backend_failure("staleGeneration")));
-        }
-        if self.output.send(Output::SessionChanging).is_err() {
-            return;
-        }
-        // The old account ends before GitHub sees the new token.
-        if let Some(session) = self.session.take() {
-            self.retire(session.scope);
-        }
-        let token = match token {
-            Ok(token) => token,
-            Err(failure) => return self.reply(ticket, Err(token_failure(failure))),
-        };
-        let scope = HostScope {
-            runtime: self.runtime,
-            account: Uuid::new_v4().as_u128(),
-            lease: Uuid::new_v4().as_u128(),
-        };
-        let (mode, port) = match self.config.endpoint {
-            Endpoint::GitHub => (INTEGRATED | CAPABILITIES | GITHUB_API, 0),
-            Endpoint::Loopback(port) => (INTEGRATED | CAPABILITIES, u32::from(port)),
-        };
-        self.next_request += 1;
-        let request = self.next_request;
-        self.check = Some(Check {
-            ticket,
-            kind,
-            token,
-            scope,
-            request,
-        });
-        if self.apply(scope, INSTALL, port, mode, &[], &[]) != 0
-            || self.apply(scope, SUBMIT, 0, request, &[], &[]) != 0
-        {
-            self.fail_check(cli_failure("unverified"));
-        }
-    }
-
-    fn retire(&mut self, scope: HostScope) {
-        self.apply(scope, RETIRE, 0, 0, &[], &[]);
-    }
-
-    fn fail_check(&mut self, failure: Value) {
-        if let Some(check) = self.check.take() {
-            self.retire(check.scope);
-            self.reply(check.ticket, Err(failure));
         }
     }
 
@@ -342,6 +306,8 @@ impl Engine {
             .is_some_and(|check| check.ticket == ticket)
         {
             self.fail_check(backend_failure("cancelled"));
+        } else {
+            self.cancel_dashboard(ticket);
         }
     }
 
@@ -382,50 +348,18 @@ impl Engine {
         }
     }
 
-    /// The end of the account check.
+    /// The end of the account check, a scheduler query or a dashboard read.
     fn terminal(&mut self, event: &HostEvent) {
-        if self
-            .check
-            .as_ref()
-            .is_none_or(|check| check.request != event.token)
+        if let Some((token, answer)) = &mut self.query
+            && *token == event.token
         {
+            *answer = Some(match event.code {
+                0 => Ok(event.bytes.clone()),
+                code => Err(code),
+            });
             return;
         }
-        let login = serde_json::from_slice::<Value>(&event.bytes)
-            .ok()
-            .and_then(|account| account.get("login")?.as_str().map(str::to_owned))
-            .filter(|login| event.code == 0 && !login.is_empty());
-        let Some(login) = login else {
-            return self.fail_check(match event.code {
-                SIGNED_OUT => cli_failure("rejected"),
-                CANCELLED => backend_failure("cancelled"),
-                _ => cli_failure("unverified"),
-            });
-        };
-        let Some(check) = self.check.take() else {
-            return;
-        };
-        self.session = Some(Session {
-            token: check.token,
-            login: login.clone(),
-            authority: Uuid::new_v4(),
-            scope: check.scope,
-        });
-        let reply = match check.kind {
-            Kind::Connect => Ok((None, json!({"authorized": {"account": login}}))),
-            Kind::Status(expected) => self.ready(expected),
-        };
-        self.reply(check.ticket, reply);
+        self.dashboard_terminal(event);
+        self.account_checked(event);
     }
-}
-
-fn token_failure(failure: CliFailure) -> Value {
-    cli_failure(match failure {
-        CliFailure::Missing => "missing",
-        CliFailure::LoggedOut => "loggedOut",
-        CliFailure::Outdated => "outdated",
-        CliFailure::TimedOut => "timedOut",
-        CliFailure::Unusable => "unusable",
-        CliFailure::Cancelled => return backend_failure("cancelled"),
-    })
 }
