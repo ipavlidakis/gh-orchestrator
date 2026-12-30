@@ -35,3 +35,22 @@
   - Cross-checking `gpui_platform` from macOS stops in native build scripts (fontconfig, freetype, Wayland, `llvm-rc`), so only the runners check its Linux and Windows backends.
   - Windows `SystemTime` counts in 100 ns steps. One bridge codec test used a finer input and now uses a value that every OS can hold.
   - The Windows capture uses the window rectangle, which includes a thin strip of the runner's desktop around the window.
+
+### P3b: Conversation HTML Parser
+- status: `done` (parser only)
+- owner: `ipavlidakis`
+- depends_on: `P0`
+- goal: turn GitHub's `bodyHTML` into a typed tree that a GPUI view can draw, without a webview or a new dependency.
+- scope:
+  - [Parser](Packages/Features/PullRequestFeature/PullRequestFeatureCore/src/html.rs) in `pull_request_feature_core`. It is not wired into the app.
+  - The view that draws the tree is not part of this entry.
+- verification:
+  - On macOS the root workspace tests (215 passed, 1 ignored), with 134 in `pull_request_feature_core`, formatting, Clippy and the architecture check passed before the rebase onto `a18479e`.
+  - 585 public descriptions, comments, reviews and review comments from this repository, `rust-lang/rust` and `vercel/next.js` parsed with no reported loss. Their text and code blocks matched an independent extraction. The bodies are not stored in the repository.
+  - Unproven: the text comparison ignores whitespace and does not check structure. Nothing is drawn. The bodies held no math, diagrams, footnotes or video, which only synthetic input covers.
+- notes:
+  - A view shows the raw Markdown when `unsupported` is not empty, and says that math and diagrams are on GitHub when `needs_github` is set.
+  - A view gives `Block::Anchor` no height. A list item can then look empty.
+  - A list nested deeper than the parser's limit can also report `li in li`.
+  - A link with an empty `href` is plain text.
+  - Open risk: GPUI must draw selectable rich text with inline links at acceptable quality. This decides whether the native view works.
