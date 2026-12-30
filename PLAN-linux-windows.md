@@ -274,14 +274,31 @@
 - goal: the `Platform` and `Storage` ports work on Linux and Windows. No app uses the adapters yet.
 - scope:
   - [`gh_platform_linux`](Packages/Cores/Platform-linux): settings below `XDG_CONFIG_HOME` or `~/.config` with mode 0600, `xdg-open`, and an XDG autostart entry.
-  - [`gh_platform_windows`](Packages/Cores/Platform-windows): settings below `%APPDATA%`, `ShellExecuteW`, the current user's `Run` key and name collation.
+  - [`gh_platform_windows`](Packages/Cores/Platform-windows): settings below `%APPDATA%`, `ShellExecuteW`, the current user's `Run` key.
   - Portable workflow steps that build and test each crate on its own system.
   - The tray and single instance are not part of this entry.
 - follow-on notes:
   - Both adapters open `gh_platform::WebUrl::argument()` (slice S4). The rule is only there.
   - `login_enabled` reads the real state. The `Platform` port has no read, so the app does not call it yet.
-  - Linux name order is case-insensitive and numeric-aware, by code point, not by locale. ICU is not approved.
+  - Name order is `gh_platform::compare_repository_names` on both systems and in `gh_backend_host`: digits by value, then code points, not the locale. ICU is not approved.
   - Linux `appearance().dark` is always false. No view reads it.
   - A real desktop has not opened a URL or started the app at login.
   - Autostart uses `current_exe()`. In an AppImage that is a temporary mount path, so packaging (P5) must use `$APPIMAGE` if we ship one.
-  - `compare_names` here and the repository order in `gh_backend_host` do the same job. Share one function when both are on `main`.
+
+### P4c: Settings Window on Linux and Windows
+- status: `in_progress`
+- owner: `ipavlidakis` (worker, slice S8)
+- depends_on: `P4a`, `P4b`
+- goal: every working Settings pane can be used on Linux and Windows. macOS keeps its native sidebar and search field.
+- scope:
+  - A sidebar that GPUI draws, with Tab, Up and Down, roles and names.
+  - General without the Dock row. Start at login shows the state that the system reports.
+  - GitHub and Diagnostics as on macOS.
+  - Notifications shows the repository list with a drawn search field, then says that notifications are not available. The updater says the same.
+- follow-on notes:
+  - There is no editor for workflow filters, job filters or rules. Saved rules are kept, and the host gets none, because it refuses a subscription.
+  - The drawn field steps by `char`. Grapheme boundaries need a dependency that the owner has not approved.
+  - A screen reader has not read the window.
+  - The test of the drawn view runs on Linux and Windows only. A macOS test cannot link the view, because the app has the Swift symbols.
+- verification:
+  - macOS render fixture, `0d80d1e` against this change, light and dark: the captures of General, GitHub, Notifications and Diagnostics are byte-identical (820x620). The captures do not include the native sidebar.

@@ -76,6 +76,12 @@ pub trait ShellHost {
         None
     }
 
+    /// The system delivers notifications, has a Dock and an in-app pull request
+    /// window, and draws the sidebar and the search field of Settings itself.
+    fn native_features(&self) -> bool {
+        false
+    }
+
     /// Only a system with a glass material implements these.
     fn has_glass(&self) -> bool {
         false

@@ -7,7 +7,6 @@ publish = false
 [target.'cfg(windows)'.dependencies]
 gh_platform = { path = "../Platform" }
 windows = { version = "0.62.2", features = [
-    "Win32_Globalization",
     "Win32_System_Registry",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
