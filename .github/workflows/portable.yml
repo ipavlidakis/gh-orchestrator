@@ -163,11 +163,16 @@ jobs:
           if-no-files-found: warn
 
   app:
-    name: app (${{ matrix.runner }})
+    # The captures on Linux take about 6 minutes for each colour scheme, so light and dark run on
+    # runners of their own. What does not depend on the scheme runs with light.
+    name: app (${{ matrix.runner }}${{ matrix.scheme == 'dark' && ', dark' || '' }})
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-latest, windows-latest]
+        include:
+          - { runner: ubuntu-latest, scheme: light }
+          - { runner: ubuntu-latest, scheme: dark }
+          - { runner: windows-latest }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
@@ -187,6 +192,7 @@ jobs:
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.100.0 --profile minimal
       - name: Write the third-party notices
+        if: matrix.scheme != 'dark'
         shell: bash
         env:
           RUSTUP_TOOLCHAIN: 1.100.0
@@ -196,12 +202,14 @@ jobs:
           mkdir -p "$RUNNER_TEMP/notices"
           $python script/portable_notices.py "$system" "$RUNNER_TEMP/notices/ThirdPartyNotices.txt"
       - name: Upload the third-party notices
+        if: matrix.scheme != 'dark'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: notices-${{ matrix.runner }}
           path: ${{ runner.temp }}/notices
           if-no-files-found: error
       - name: Build the app without the fixture
+        if: matrix.scheme != 'dark'
         shell: bash
         run: |
           system=linux
@@ -213,18 +221,17 @@ jobs:
         run: |
           system=$([[ $RUNNER_OS == Windows ]] && echo windows || echo linux)
           cargo +1.100.0 build --locked -p "gh_${system}_app" --features "gh_${system}_app/loopback-fixture"
-          cargo +1.100.0 test --locked -p gh_desktop_app --features loopback-fixture
+          [[ '${{ matrix.scheme }}' == dark ]] ||
+            cargo +1.100.0 test --locked -p gh_desktop_app --features loopback-fixture
       - name: Run, capture and check the app
         if: runner.os == 'Linux'
-        timeout-minutes: 12
+        timeout-minutes: 13
         run: |
           for backend in x11 wayland; do
-            for scheme in light dark; do
-              Applications/desktop/check/capture_linux.sh "$backend" target/debug/GHOrchestrator "$RUNNER_TEMP/app" "$scheme"
-            done
+            Applications/desktop/check/capture_linux.sh "$backend" target/debug/GHOrchestrator "$RUNNER_TEMP/app" ${{ matrix.scheme }}
           done
       - name: Drive the dashboard with a tray
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        if: ${{ !cancelled() && runner.os == 'Linux' && matrix.scheme == 'light' }}
         timeout-minutes: 6
         run: |
           for backend in x11 wayland; do
@@ -232,13 +239,13 @@ jobs:
           done
       - name: Run, capture and check the app
         if: runner.os == 'Windows'
-        timeout-minutes: 14
+        timeout-minutes: 19
         shell: pwsh
         run: |
           ./Applications/desktop/check/capture_windows.ps1 `
             -Binary target/debug/GHOrchestrator.exe -Out "$env:RUNNER_TEMP/app"
       - name: Use Settings, restart and check what stayed
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        if: ${{ !cancelled() && runner.os == 'Linux' && matrix.scheme == 'light' }}
         timeout-minutes: 6
         run: |
           Applications/desktop/check/settings_linux.sh target/debug/GHOrchestrator "$RUNNER_TEMP/app"
@@ -253,7 +260,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: app-${{ matrix.runner }}
+          name: app-${{ matrix.runner }}${{ matrix.scheme == 'dark' && '-dark' || '' }}
           path: ${{ runner.temp }}/app
           if-no-files-found: warn
 
