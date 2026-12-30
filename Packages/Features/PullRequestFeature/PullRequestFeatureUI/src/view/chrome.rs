@@ -52,7 +52,7 @@ impl Viewer {
             // Keeps the title in place in the sections without a sidebar.
             div().flex_none().w(px(TOOLBAR_LEADING_TARGET))
         };
-        let toolbar = Toolbar::row(p)
+        let toolbar = Toolbar::row(p, !self.host.drawn)
             .when(compact, |row| row.gap_1())
             .child(leading);
         let summary = self.state.summary.as_ref();
@@ -368,8 +368,14 @@ impl Viewer {
             .max_w_full();
             statuses.push(message);
         }
+        // Reads that fail for one cause give one line.
+        let mut shown = Vec::new();
         for resource in resources {
             if let Some(error) = self.state.errors.get(resource) {
+                if *resource != Resource::Patch && shown.contains(&error) {
+                    continue;
+                }
+                shown.push(error);
                 let message = gh_design_system::status_line(
                     ("viewer-status", statuses.len()),
                     error.clone(),
@@ -391,18 +397,7 @@ impl Viewer {
                 }
             // The toolbar shows a refresh, so this row must not push the content down.
             } else if self.state.loading(resource) && !self.state.refreshing() {
-                let text = match resource {
-                    Resource::Summary => "Loading pull request…",
-                    Resource::Activity => "Loading activity…",
-                    Resource::Threads | Resource::FileThreads => "Loading threads…",
-                    Resource::Checks => "Loading checks…",
-                    Resource::ReviewRequests => "Loading reviewers…",
-                    Resource::Choices(..) => "Loading choices…",
-                    Resource::ProjectItems => "Loading projects…",
-                    Resource::Files => "Loading changed files…",
-                    Resource::Patch => "Loading diff…",
-                    Resource::Replies(_) | Resource::FileReplies(_) => "Loading replies…",
-                };
+                let text = super::status_header::loading_text(resource);
                 statuses.push(gh_design_system::status_line(
                     ("viewer-status", statuses.len()),
                     text,
@@ -411,6 +406,7 @@ impl Viewer {
                 ));
             }
         }
+        statuses.extend(self.try_again(resources, p));
         if let Some(error) = &self.state.renderer_error {
             statuses.push(gh_design_system::status_line(
                 ("viewer-status", statuses.len()),

@@ -22,6 +22,16 @@ impl Viewer {
         if reviewers.is_empty() {
             group = group.child(label("No reviewers", typography::METADATA, p.secondary));
         }
+        // The picker shows this failure, and a read-only viewer has no picker.
+        let failed = self.state.errors.get(&Resource::ReviewRequests);
+        if let Some(error) = failed.filter(|_| self.host.read_only) {
+            group = group.child(gh_design_system::status_line(
+                "viewer-reviewers-status",
+                error.clone(),
+                typography::METADATA,
+                p.secondary,
+            ));
+        }
         group = group.child(
             row_list().children(
                 reviewers

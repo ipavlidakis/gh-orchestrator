@@ -1,14 +1,15 @@
 use crate::clock::now_ms;
 use platform_composition_core::dashboard::{BackendFailure, QuotaBucket};
+use pull_request_feature_core::REFRESH_KEY;
 
 /// The same text for the pull request window, which refreshes with Command-R.
 pub fn viewer_failure(error: &BackendFailure) -> String {
     match error {
         BackendFailure::Unavailable => {
-            "GitHub service unavailable. Press Command-R to retry.".into()
+            format!("GitHub service unavailable. Press {REFRESH_KEY} to retry.")
         }
         BackendFailure::StaleReference => {
-            "The pull request changed. Press Command-R to reload it.".into()
+            format!("The pull request changed. Press {REFRESH_KEY} to reload it.")
         }
         _ => failure(error),
     }

@@ -295,11 +295,14 @@
   - Conversation has no timeline events, status card or review threads. Threads are readable in Comments, as Markdown text.
   - Files changed has no inline threads, and the file list has no search or extension filter.
   - No avatars. A link to a line of a diff opens the browser.
+  - Thread comments and their excerpts in Comments are raw Markdown. They must draw with the Markdown view of the Conversation, also code blocks and suggestions. This is part of the inline threads slice. macOS shows no raw text: its excerpt is plain text and its thread cards are rendered.
   - No screen reader or real Linux or Windows window test.
 - follow-on notes: call the S7b title bar wrapper at the end of `Viewer::render`, through a `Commands` hook, when that branch is in the base. The measured code advance is only used on Linux and Windows; macOS keeps the SF Mono value.
 - required in PR B: a runner must be able to open the drawn viewer window on Linux and Windows. Smallest way: a fixture switch in the desktop app, as #378 has, that opens one viewer with synthetic data.
 - accessibility: the error and progress lines of the viewer have the status role and their text as the name. A new failure is not a live announcement. The pinned GPUI has no live property and does not export the `accesskit` type that sets one; a direct `accesskit` dependency needs owner approval. A real VoiceOver run is for a person.
 - check in PR B, with that window: the portable host sends times in seconds from 2001, as `relative_time` expects; and long comment text wraps in the thread comments.
+- coverage: a green run on a Mac does not prove the desktop app crates. `cargo check` for Linux and Windows fails there in `aws-lc-sys`, which needs a C cross toolchain; only the runners build `gh_desktop_app`, `gh_linux_app` and `gh_windows_app`. The libraries below them are checked for both targets after a merge.
+- Wayland gap: no viewer result on Wayland. The viewer steps go into `mutter.py` when the title bar change is on main, because keys reach the app on Mutter and not on Sway. "In App" needs this result before it is enabled for users.
 
 ### P3a: GPUI Menu
 - status: `in_progress` (second part of P3a; local branch on top of the text field)

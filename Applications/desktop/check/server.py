@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """A loopback GitHub for the app check: one account and one synthetic dashboard page.
 
-Usage: server.py <port file>. Prints one line for each request.
+Usage: server.py <port file> [offline|missing|scope]. Prints one line for each request.
+The second argument says how the reads of a pull request fail.
 """
 
 import json
@@ -10,8 +11,11 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import viewer
+
 CORPUS = Path(__file__).parents[3] / "Packages/GitHubCore/Tests/GitHubCoreTests/Fixtures/DashboardParity/responses.json"
 PAGE = json.loads(CORPUS.read_text(encoding="utf-8"))["global-authored"]
+FAILURE = sys.argv[2] if len(sys.argv) > 2 else None
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -34,7 +38,9 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authorized():
             return
         path = self.path.split("?")[0]
-        if path == "/user/repos":
+        if path.endswith("/pulls/1/files"):
+            self.reply(viewer.patches())
+        elif path == "/user/repos":
             self.reply([{"full_name": "fixture/project"}, {"full_name": "fixture/tools"}])
         elif path.startswith("/repos/"):
             self.reply({"full_name": path.removeprefix("/repos/")})
@@ -42,11 +48,24 @@ class Handler(BaseHTTPRequestHandler):
             self.reply({"login": "fixture"})
 
     def do_POST(self):
-        self.rfile.read(int(self.headers.get("content-length", 0)))
+        body = self.rfile.read(int(self.headers.get("content-length", 0)))
+        query = json.loads(body).get("query", "")
         if self.authorized():
             quota = {"resource": "graphql", "limit": 5000, "used": 2, "remaining": 4998,
                      "reset": int(time.time()) + 3600}
-            self.reply(PAGE, [(f"x-ratelimit-{name}", str(value)) for name, value in quota.items()])
+            value = PAGE
+            if query.startswith("query PRViewer("):
+                if FAILURE == "offline":
+                    # No answer at all, as on a network that is down.
+                    self.close_connection = True
+                    return
+                if FAILURE == "missing":
+                    self.send_error(404)
+                    return
+                value = viewer.reply(query, FAILURE == "long")
+                if FAILURE == "scope":
+                    value = viewer.missing_scope(query) or value
+            self.reply(value, [(f"x-ratelimit-{name}", str(value)) for name, value in quota.items()])
 
     def log_message(self, _format, *_args):
         print(f"request: {self.command} {self.path}", flush=True)

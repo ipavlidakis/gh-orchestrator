@@ -78,7 +78,8 @@ impl Sidebar {
 pub struct Toolbar;
 
 impl Toolbar {
-    pub fn row(palette: Palette) -> Stateful<Div> {
+    /// `window_buttons` leaves their space, on a system that draws them in the row.
+    pub fn row(palette: Palette, window_buttons: bool) -> Stateful<Div> {
         WindowChrome::row()
             .id("pull-request-toolbar")
             .role(Role::Toolbar)
@@ -88,6 +89,9 @@ impl Toolbar {
             .border_b_1()
             .border_color(palette.separator)
             .bg(palette.toolbar)
-            .child(WindowChrome::traffic_light_lane())
+            .map(|row| match window_buttons {
+                true => row.child(WindowChrome::traffic_light_lane()),
+                false => row.pl(px(spacing::TOOLBAR_INSET)),
+            })
     }
 }

@@ -70,3 +70,36 @@ pub fn status_card_event(id: u64, kind: &str, value: &str, cx: &mut App) {
         _ => {}
     }
 }
+
+pub(super) fn loading_text(resource: &Resource) -> &'static str {
+    match resource {
+        Resource::Summary => "Loading pull request…",
+        Resource::Activity => "Loading activity…",
+        Resource::Threads | Resource::FileThreads => "Loading threads…",
+        Resource::Checks => "Loading checks…",
+        Resource::ReviewRequests => "Loading reviewers…",
+        Resource::Choices(..) => "Loading choices…",
+        Resource::ProjectItems => "Loading projects…",
+        Resource::Files => "Loading changed files…",
+        Resource::Patch => "Loading diff…",
+        Resource::Replies(_) | Resource::FileReplies(_) => "Loading replies…",
+    }
+}
+
+impl Viewer {
+    /// Repeats the reads as the refresh key does. The patch of a file has its own retry.
+    pub(super) fn try_again(&self, resources: &[Resource], p: Palette) -> Option<Div> {
+        let failed = resources.iter().any(|resource| {
+            *resource != Resource::Patch && self.state.errors.contains_key(resource)
+        });
+        let id = self.id;
+        failed.then(|| {
+            div().child(gh_design_system::control(
+                "viewer-try-again",
+                "Try again",
+                p,
+                move |cx| update(id, cx, Viewer::refresh),
+            ))
+        })
+    }
+}

@@ -47,8 +47,10 @@ impl Viewer {
         if self.state.activity_filter.is_some() && !self.show_sidebar {
             controls.push(activity::clear_filter("viewer-controls-all", id, p));
         }
+        // Before the first page there is nothing to add to. "Try again" repeats it.
         if self.state.activity.paging.next.is_some()
-            || self.state.errors.contains_key(&Resource::Activity)
+            || self.state.activity.paging.loaded
+                && self.state.errors.contains_key(&Resource::Activity)
         {
             controls.push(gh_design_system::control(
                 "viewer-more-activity",
@@ -58,7 +60,8 @@ impl Viewer {
             ));
         }
         if self.state.threads.paging.next.is_some()
-            || self.state.errors.contains_key(&Resource::Threads)
+            || self.state.threads.paging.loaded
+                && self.state.errors.contains_key(&Resource::Threads)
         {
             controls.push(gh_design_system::control(
                 "viewer-more-threads",

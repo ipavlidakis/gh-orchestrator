@@ -9,7 +9,7 @@ pub(crate) fn read_failure(failure: &Value) -> BackendFailure {
     if let Some(scope) = super::metadata::MissingScope::from_viewer(failure) {
         return BackendFailure::Request {
             status: None,
-            message: scope.message().into(),
+            message: scope.read_message().into(),
         };
     }
     let github = &failure["gitHub"]["_0"];

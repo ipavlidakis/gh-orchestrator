@@ -131,6 +131,12 @@ fn a_failed_read_is_a_named_status(cx: &mut TestAppContext) {
     state
         .errors
         .insert(Resource::Summary, "GitHub did not answer.".into());
+    state
+        .errors
+        .insert(Resource::Activity, "GitHub did not answer.".into());
+    state
+        .errors
+        .insert(Resource::Threads, "The rate limit is reached.".into());
     let (_, cx) = cx.add_window_view(|_, cx| {
         let [focus, document, footer] = [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()];
         Viewer::new(1, state, focus, document, footer, drawn_host())
@@ -138,5 +144,60 @@ fn a_failed_read_is_a_named_status(cx: &mut TestAppContext) {
     cx.simulate_accessibility_activation();
     cx.run_until_parked();
     let tree = cx.update(|window, _| window.debug_a11y_tree_json().unwrap());
-    assert!(tree.contains("GitHub did not answer."));
+    assert_eq!(tree.matches("GitHub did not answer.").count(), 1);
+    assert_eq!(tree.matches("The rate limit is reached.").count(), 1);
+    assert!(tree.contains("Try again"));
+}
+
+#[gpui::test]
+fn a_reviewer_read_without_its_scope_says_so(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Commands {
+            native_host: drawn_host(),
+            ..test_commands()
+        })
+    });
+    let link = Link::parse("https://github.com/octo-labs/workbench/pull/42").unwrap();
+    let mut state = State::new(link);
+    answer(&mut state, "h1", None);
+    state.errors.insert(
+        Resource::ReviewRequests,
+        "GitHub CLI cannot read teams.".into(),
+    );
+    let (_, cx) = cx.add_window_view(|_, cx| {
+        let [focus, document, footer] = [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()];
+        Viewer::new(1, state, focus, document, footer, drawn_host())
+    });
+    cx.simulate_resize(size(px(1180.), px(820.)));
+    cx.simulate_accessibility_activation();
+    cx.run_until_parked();
+    let tree = cx.update(|window, _| window.debug_a11y_tree_json().unwrap());
+    assert!(tree.contains("GitHub CLI cannot read teams."));
+}
+
+#[gpui::test]
+fn a_failed_first_read_offers_only_to_try_again(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Commands {
+            native_host: drawn_host(),
+            ..test_commands()
+        })
+    });
+    let link = Link::parse("https://github.com/octo-labs/workbench/pull/42").unwrap();
+    let mut state = State::new(link);
+    for resource in [Resource::Activity, Resource::Threads] {
+        state
+            .errors
+            .insert(resource, "Could not reach GitHub.".into());
+    }
+    let (_, cx) = cx.add_window_view(|_, cx| {
+        let [focus, document, footer] = [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()];
+        Viewer::new(1, state, focus, document, footer, drawn_host())
+    });
+    cx.simulate_resize(size(px(1180.), px(820.)));
+    cx.simulate_accessibility_activation();
+    cx.run_until_parked();
+    let tree = cx.update(|window, _| window.debug_a11y_tree_json().unwrap());
+    assert!(tree.contains("Try again"));
+    assert!(!tree.contains("Load activity") && !tree.contains("Load threads"));
 }

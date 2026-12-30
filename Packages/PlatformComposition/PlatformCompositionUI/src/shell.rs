@@ -44,6 +44,11 @@ pub trait ShellHost {
     fn version(&self) -> &str {
         ""
     }
+    /// Whether a person can read a pull request in a window of the app. A system
+    /// that says no opens the browser, whatever the settings say.
+    fn in_app_viewer(&self) -> bool {
+        true
+    }
     /// Whether the dashboard takes the size of its window.
     fn fills_window(&self) -> bool {
         false

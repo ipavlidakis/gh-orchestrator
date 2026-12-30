@@ -183,8 +183,7 @@ pub(super) fn route(composition: &crate::Composition, url: &str, cx: &mut App) {
         open(composition, link, cx);
         return;
     }
-    // ponytail: the backend host has no pull request reads yet. Remove this when it does.
-    if !cfg!(target_os = "macos") {
+    if !crate::platform::shell().in_app_viewer() {
         open_browser(composition, url, cx);
         return;
     }

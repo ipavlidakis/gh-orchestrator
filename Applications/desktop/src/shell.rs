@@ -91,6 +91,12 @@ impl ShellHost for NormalWindowShell {
     /// A normal window keeps the size that the person or the system gives it.
     fn resize_dashboard(&self, _: &mut Window, _: f32) {}
 
+    // ponytail: the viewer lacks the timeline, status card and inline threads, so
+    // only the fixture build opens it. Remove this when they are there.
+    fn in_app_viewer(&self) -> bool {
+        cfg!(feature = "loopback-fixture")
+    }
+
     fn fills_window(&self) -> bool {
         true
     }

@@ -19,7 +19,8 @@ pub use fixture::load;
 #[cfg(feature = "loopback-fixture")]
 mod fixture {
     use gh_backend_host::{
-        CliFailure, Config, Credentials, Endpoint, GitHubCli, SystemClock, Token, UreqTransport,
+        CliFailure, Config, Credentials, Endpoint, GitHubCli, Request, Response, SystemClock,
+        Token, Transport, TransportError, UreqTransport,
     };
     use std::{env, path::PathBuf, sync::Arc, sync::atomic::AtomicBool, time::Duration};
 
@@ -34,6 +35,41 @@ mod fixture {
         }
     }
 
+    /// Sends what is for GitHub to the loopback server, and nothing else. The
+    /// inner transport follows no redirect, so no answer leaves the loopback.
+    struct Loopback {
+        port: u16,
+        inner: UreqTransport,
+    }
+
+    impl Transport for Loopback {
+        fn send(&self, request: &Request, cancel: &AtomicBool) -> Result<Response, TransportError> {
+            let Some(url) = loopback_url(self.port, &request.url) else {
+                eprintln!("the fixture refused a request to {}", host(&request.url));
+                return Err(TransportError::Failed);
+            };
+            let request = Request {
+                url,
+                headers: request.headers.clone(),
+                body: request.body.clone(),
+                limit: request.limit,
+            };
+            self.inner.send(&request, cancel)
+        }
+    }
+
+    fn loopback_url(port: u16, url: &str) -> Option<String> {
+        let path = url.strip_prefix("https://api.github.com/")?;
+        Some(format!("http://127.0.0.1:{port}/{path}"))
+    }
+
+    /// The host of a URL only: the rest can hold a secret.
+    fn host(url: &str) -> &str {
+        let rest = url.split_once("://").map_or("", |(_, rest)| rest);
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+        authority.rsplit('@').next().unwrap_or_default()
+    }
+
     /// `GHO_FIXTURE_PORT` is the port of the loopback server and `GHO_FIXTURE_GH`
     /// the fake `gh`. A path that does not exist stands for a missing `gh`.
     pub fn load() -> Config {
@@ -43,13 +79,41 @@ mod fixture {
             .expect("GHO_FIXTURE_PORT is a port");
         let gh = PathBuf::from(env::var_os("GHO_FIXTURE_GH").expect("GHO_FIXTURE_GH is set"));
         Config {
-            endpoint: Endpoint::Loopback(port),
+            // The bridge binds a pull request by address for GitHub only.
+            endpoint: Endpoint::GitHub,
             clock: Arc::new(SystemClock::default()),
             credentials: Arc::new(FakeGh(GitHubCli {
                 executables: vec![gh],
                 timeout: Duration::from_secs(10),
             })),
-            transport: Arc::new(UreqTransport::default()),
+            transport: Arc::new(Loopback {
+                port,
+                inner: UreqTransport::default(),
+            }),
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::{host, loopback_url};
+
+        #[test]
+        fn only_the_api_of_github_goes_to_the_loopback() {
+            assert_eq!(
+                loopback_url(81, "https://api.github.com/graphql").as_deref(),
+                Some("http://127.0.0.1:81/graphql")
+            );
+            for url in [
+                "https://github.com/graphql",
+                "http://api.github.com/graphql",
+                "https://api.github.com.example/graphql",
+                "https://api.github.com@example.com/graphql",
+                "https://user@api.github.com/graphql",
+                "https://api.github.com",
+            ] {
+                assert_eq!(loopback_url(81, url), None, "{url}");
+            }
+            assert_eq!(host("https://user:secret@example.com/a?b"), "example.com");
         }
     }
 }
