@@ -3,6 +3,10 @@ name: Portable release
 # Adds the Linux and Windows files to the release that the macOS release script
 # made. It creates no release and no tag, and it changes no release state.
 on:
+  # TEMPORARY, removed before the merge: a new workflow cannot be dispatched
+  # until it is on the default branch. A pull request run is always a dry run.
+  pull_request:
+    paths: ['.github/workflows/portable-release.yml']
   workflow_dispatch:
     inputs:
       tag:
