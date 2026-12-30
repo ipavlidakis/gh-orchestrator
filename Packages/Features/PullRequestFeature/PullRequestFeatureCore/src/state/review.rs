@@ -206,7 +206,9 @@ impl State {
             resolved: !self.write_thread(&id)?.is_resolved,
             thread: id,
         };
-        self.begin_action(action)
+        let attempt = self.begin_action(action)?;
+        self.touch_comments();
+        Some(attempt)
     }
 
     pub fn add_review_annotation(&mut self) {
