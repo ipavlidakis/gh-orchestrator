@@ -425,8 +425,8 @@ fn a_task_checkbox_is_the_first_inline_of_its_item() {
 fn the_first_line_of_a_body_has_no_marks() {
     for (html, line) in [
         (
-            "<p dir=\"auto\"><strong>[Should Fix] <code>Answered</code> call</strong></p><p>More</p>",
-            Some("[Should Fix] Answered call"),
+            "<p dir=\"auto\"><strong>Keep the <code>store</code> call</strong></p><p>More</p>",
+            Some("Keep the store call"),
         ),
         (
             "<h2>A <a href=\"https://example.com\">link</a><br>second</h2>",

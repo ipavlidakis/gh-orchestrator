@@ -11,7 +11,6 @@ use gh_design_system::{
 };
 use gh_presentation::menu::MenuEntry;
 use gpui::{FontWeight, SharedString};
-use pull_request_feature_core::html;
 
 const AVATAR: f32 = 28.;
 
@@ -205,8 +204,8 @@ impl Viewer {
             || "The comments in this thread are not available.".to_owned(),
             |comment| {
                 // GitHub's HTML has the text without the Markdown marks.
-                // ponytail: parsed at each render; keep it in the state if a long list is slow.
-                let html = comment.body_html.as_deref().and_then(html::first_line);
+                let html = comment.body_html.as_deref();
+                let html = html.and_then(|html| self.excerpts.line(&comment.id, html));
                 html.unwrap_or_else(|| {
                     let line = comment.body.lines().find(|line| !line.trim().is_empty());
                     line.map_or_else(String::new, |line| (self.host.thread_title)(line))
