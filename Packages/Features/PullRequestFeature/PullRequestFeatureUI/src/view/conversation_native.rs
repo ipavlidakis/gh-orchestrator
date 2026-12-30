@@ -2,6 +2,7 @@
 //! copy and links. The shipping Conversation does not use it yet.
 
 mod blocks;
+mod flow;
 mod model;
 mod pointer;
 mod render;
@@ -23,10 +24,10 @@ use gh_presentation::menu::{Menu, MenuEntry, MenuItem};
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, DispatchPhase, FocusHandle, KeyDownEvent,
     ListAlignment, ListOffset, ListState, MouseButton, MouseDownEvent, MouseMoveEvent, Window,
-    canvas, div, list, prelude::*, px, size,
+    canvas, div, prelude::*, px, size,
 };
 use model::Body;
-use render::{Marks, Painter};
+use render::Marks;
 use select::{Pos, Selection};
 use std::{collections::HashSet, rc::Rc};
 use text::Registry;
@@ -55,6 +56,8 @@ pub struct ConversationView {
     toggled: HashSet<(usize, usize)>,
     /// The card, text and byte that the list is scrolling to.
     reveal: Option<(usize, usize, usize)>,
+    /// The view is as high as its comments, inside another view that scrolls.
+    flow: bool,
 }
 
 impl ConversationView {
@@ -73,10 +76,17 @@ impl ConversationView {
             keyboard: None,
             toggled: HashSet::new(),
             reveal: None,
+            flow: false,
         };
         let rows = view.bodies.iter().map(rows::count).sum();
         view.list.splice(0..0, rows);
         view
+    }
+
+    /// For a thread: all comments are laid out, and the view does not scroll.
+    pub fn flowing(mut self) -> Self {
+        self.flow = true;
+        self
     }
 
     pub fn focus_handle(&self) -> &FocusHandle {
@@ -267,7 +277,7 @@ impl ConversationView {
     fn key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let key = event.keystroke.key.as_str();
         let modifiers = event.keystroke.modifiers;
-        if modifiers.control || modifiers.alt || modifiers.platform {
+        if self.flow || modifiers.control || modifiers.alt || modifiers.platform {
             return;
         }
         match key {
@@ -357,31 +367,14 @@ impl gpui::Render for ConversationView {
         );
         // Each frame registers the texts that it draws.
         self.registry.borrow_mut().clear();
-        let view = cx.entity();
-        let cards = list(self.list.clone(), move |index, _, cx| {
-            view.update(cx, |view, cx| {
-                let Some((card, block)) = view.at_row(index) else {
-                    return div().into_any_element();
-                };
-                let painter = Painter {
-                    view,
-                    card,
-                    body: &view.bodies[card],
-                    p,
-                    dark,
-                    color: p.foreground,
-                    depth: 0,
-                    cx,
-                };
-                rows::draw(painter, block)
-            })
-        })
-        .size_full()
-        .pt_3();
+        let cards = if self.flow {
+            flow::rows(self, p, dark, cx)
+        } else {
+            flow::list(self, p, dark, cx)
+        };
         div()
             .id("conversation-native")
-            .size_full()
-            .bg(p.content)
+            .when(!self.flow, |view| view.size_full().bg(p.content))
             .text_color(p.foreground)
             .font_family(render::SANS)
             .cursor(if self.pointer.over_link {

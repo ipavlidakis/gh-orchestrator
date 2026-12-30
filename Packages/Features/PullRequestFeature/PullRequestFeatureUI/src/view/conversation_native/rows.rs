@@ -60,6 +60,17 @@ pub(super) fn draw(mut painter: Painter<'_, '_>, block: usize) -> AnyElement {
             .child("Math and diagrams can be viewed on GitHub.")
     });
     let round = px(radius::CONTROL);
+    if painter.view.flow {
+        // The card around the thread has the edges, so a comment has none.
+        return div()
+            .w_full()
+            .px_3()
+            .pt_2()
+            .children(header.map(|header| header.px_0().pt_0().border_b_0()))
+            .children(content)
+            .children(notice)
+            .into_any_element();
+    }
     div()
         .px_4()
         .when(last, |view| view.pb_3())

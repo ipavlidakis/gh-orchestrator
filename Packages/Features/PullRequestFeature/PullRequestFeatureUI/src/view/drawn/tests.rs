@@ -201,3 +201,46 @@ fn a_failed_first_read_offers_only_to_try_again(cx: &mut TestAppContext) {
     assert!(tree.contains("Try again"));
     assert!(!tree.contains("Load activity") && !tree.contains("Load threads"));
 }
+
+#[gpui::test]
+fn a_thread_is_drawn_at_its_line_and_in_comments(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Commands {
+            native_host: drawn_host(),
+            ..test_commands()
+        })
+    });
+    let link = Link::parse("https://github.com/octo-labs/workbench/pull/42/files").unwrap();
+    let mut state = State::new(link);
+    let patch = (
+        "Sources/Branches.swift",
+        "@@ -1,3 +1,3 @@\n a\n b\n c".into(),
+    );
+    answer(&mut state, "h1", Some(&[patch]));
+    let (viewer, cx) = cx.add_window_view(|_, cx| {
+        let [focus, document, footer] = [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()];
+        Viewer::new(1, state, focus, document, footer, drawn_host())
+    });
+    cx.simulate_resize(size(px(1180.), px(1000.)));
+    cx.simulate_accessibility_activation();
+    cx.run_until_parked();
+    let tree = cx.update(|window, _| window.debug_a11y_tree_json().unwrap());
+    assert!(tree.contains("Comment on new line 2"), "{tree}");
+    assert!(
+        tree.contains("branch name in the cached snapshot"),
+        "{tree}"
+    );
+    assert!(tree.contains("Load more replies"), "{tree}");
+
+    viewer.update(cx, |viewer, cx| {
+        viewer.state.select_section(Section::Comments);
+        answer(&mut viewer.state, "h1", None);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let tree = cx.update(|window, _| window.debug_a11y_tree_json().unwrap());
+    assert!(
+        tree.contains("branch name in the cached snapshot"),
+        "{tree}"
+    );
+}
