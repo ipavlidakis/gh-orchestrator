@@ -258,6 +258,7 @@ fn open_dashboard(composition: &crate::Composition, cx: &mut App) {
             composition.borrow_mut().opening_dashboard = false;
             if let Ok(handle) = window {
                 composition.borrow_mut().dashboard = Some(handle);
+                platform::shell().dashboard_opened(cx);
                 if shown {
                     dispatch(&composition, Event::DashboardVisibility(true), cx);
                 }

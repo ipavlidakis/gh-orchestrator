@@ -5,11 +5,20 @@ use crate::{title_bar, tray::Tray};
 use gh_backend::public_releases::ReleaseSource;
 use gh_design_system::{GpuiMenus, IconSource, MenuPort, octicons::Octicons};
 use gpui::{
-    AnyElement, AnyWindowHandle, App, SharedString, TitlebarOptions, Window,
+    AnyElement, AnyWindowHandle, App, Pixels, SharedString, Size, TitlebarOptions, Window,
     WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, px,
 };
 use platform_composition_ui::{AppWindow, ShellHost, WindowEvent};
-use std::{rc::Rc, sync::Arc, time::Instant};
+use std::{cell::Cell, rc::Rc, sync::Arc, time::Instant};
+
+/// A system where the app hides its dashboard and places it at the tray icon.
+/// The composition calls these while it updates the window, so they must not
+/// enter the window system before that update is over.
+pub trait TrayWindow {
+    /// Shows the window with this size, next to the icon, with the keyboard.
+    fn show(&self, window: &Window, size: Size<Pixels>);
+    fn hide(&self, window: &Window);
+}
 
 /// The first height of the dashboard window.
 const HEIGHT: f32 = 620.;
@@ -68,6 +77,15 @@ pub struct DesktopShell {
     pub waits_for_tray: bool,
     /// Where the update notice reads the latest release.
     pub releases: Option<Arc<dyn ReleaseSource>>,
+    /// `--background`: a tray is expected, so no window shows without one.
+    pub background: bool,
+    pub window: Option<Box<dyn TrayWindow>>,
+    /// Show the first dashboard of `window` at once, as after a click.
+    pub show_at_start: Cell<bool>,
+    dashboard: Cell<Option<AnyWindowHandle>>,
+    /// Whether the dashboard of `window` shows. GPUI cannot say.
+    shown: Cell<bool>,
+    size: Cell<Size<Pixels>>,
 }
 
 impl ShellHost for DesktopShell {
@@ -88,6 +106,7 @@ impl ShellHost for DesktopShell {
 
     fn watch(&self, window: &Window, kind: &AppWindow, cx: &mut App) {
         if *kind == AppWindow::Dashboard {
+            self.dashboard.set(Some(window.window_handle()));
             // Only for the runner check: a key before the first frame does nothing.
             // The first callback runs before that frame, the second one after it.
             if cfg!(feature = "loopback-fixture") {
@@ -109,7 +128,9 @@ impl ShellHost for DesktopShell {
     }
 
     fn dashboard_lost_focus(&self, cx: &mut App) {
-        if self.tray.present() {
+        // A dashboard that the app hid also reports that it lost the focus.
+        let hidden = self.window.is_some() && !self.shown.get();
+        if self.tray.present() && !hidden {
             eprintln!("the dashboard lost the focus");
             self.tray.hid_for_focus(Instant::now());
             dismiss(self.tray.clone(), cx);
@@ -117,7 +138,17 @@ impl ShellHost for DesktopShell {
     }
 
     fn opens_dashboard_at_start(&self) -> bool {
-        !self.waits_for_tray
+        // A window that can hide opens hidden, and the first click shows it.
+        self.window.is_some() || !self.waits_for_tray
+    }
+
+    fn dashboard_opened(&self, cx: &mut App) {
+        if self.show_at_start.take() {
+            // As `dismiss` does: the event enters the app again.
+            let tray = self.tray.clone();
+            cx.spawn(async move |_| tray.send(WindowEvent::ShowDashboard))
+                .detach();
+        }
     }
 
     fn window_options(&self, options: &mut WindowOptions, kind: &AppWindow) {
@@ -140,15 +171,42 @@ impl ShellHost for DesktopShell {
                 // Stay centred with the height of a full list.
                 bounds.origin.y -= (px(HEIGHT) - bounds.size.height) / 2.;
                 bounds.size.height = px(HEIGHT);
+                self.size.set(bounds.size);
             }
+        }
+        if dashboard && self.window.is_some() {
+            // Without an icon and without `--background`, a normal window is the way in.
+            let popup = self.tray.present() || self.background;
+            if popup {
+                options.kind = WindowKind::PopUp;
+                options.show = false;
+                options.focus = false;
+                options.titlebar = Some(TitlebarOptions {
+                    title: Some(title(kind)),
+                    appears_transparent: true,
+                    ..Default::default()
+                });
+            }
+            self.shown.set(!popup);
         }
     }
 
-    fn visible(&self, _: &Window) -> bool {
-        true
+    fn visible(&self, window: &Window) -> bool {
+        let hides = self.window.is_some() && self.dashboard.get() == Some(window.window_handle());
+        !hides || self.shown.get()
     }
 
     fn show_dashboard(&self, window: &Window, show: bool, _: f32, _: bool) -> bool {
+        if let Some(native) = &self.window {
+            // Before the call, so that the focus loss of a hide counts as ours.
+            self.shown.set(show);
+            if show {
+                native.show(window, self.size.get());
+            } else {
+                native.hide(window);
+            }
+            return show;
+        }
         if show {
             window.activate_window();
         }

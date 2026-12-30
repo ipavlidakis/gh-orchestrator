@@ -39,7 +39,12 @@ fn main() {
                     storage: Arc::new(FileStorage),
                     config_home,
                     launches,
-                    tray: Some(TrayStart { events, background }),
+                    tray: Some(TrayStart {
+                        events,
+                        background,
+                        present: false,
+                        window: None,
+                    }),
                 },
             );
         });

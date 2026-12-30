@@ -14,6 +14,8 @@ use std::{
 pub enum TrayEvent {
     /// Whether a panel now shows the icon.
     Present(bool),
+    /// A button went down on the icon, on a system that tells.
+    Press,
     /// A click on the icon.
     Click,
 }
@@ -52,6 +54,7 @@ pub struct Tray {
     present: Cell<bool>,
     reported: Cell<bool>,
     hidden_by_focus: Cell<Option<Instant>>,
+    pressed: Cell<Option<Instant>>,
     events: OnceCell<Box<dyn Fn(WindowEvent)>>,
 }
 
@@ -75,7 +78,9 @@ impl Tray {
                     self.send(WindowEvent::ShowDashboard);
                 }
             }
-            TrayEvent::Click => self.click(now),
+            TrayEvent::Press => self.pressed.set(Some(now)),
+            // The focus goes when the button goes down, however long the press is.
+            TrayEvent::Click => self.click(self.pressed.take().unwrap_or(now)),
         }
     }
 
@@ -129,6 +134,25 @@ mod tests {
         assert_eq!(*clicks.borrow(), 1);
         tray.click(start + REOPEN_GUARD);
         assert_eq!(*clicks.borrow(), 2);
+    }
+
+    #[test]
+    fn a_long_press_that_took_the_focus_does_not_open_the_dashboard_again() {
+        let tray = Tray::default();
+        let clicks = Rc::new(RefCell::new(0));
+        let counted = clicks.clone();
+        tray.connect(Box::new(move |_| *counted.borrow_mut() += 1));
+        let start = Instant::now();
+
+        // The press can arrive before or after the focus loss.
+        for (press, loss) in [(0, 5), (5, 0)] {
+            tray.take(TrayEvent::Press, true, start + Duration::from_millis(press));
+            tray.hid_for_focus(start + Duration::from_millis(loss));
+            tray.take(TrayEvent::Click, true, start + Duration::from_secs(1));
+        }
+        assert_eq!(*clicks.borrow(), 0);
+        tray.take(TrayEvent::Click, true, start + Duration::from_secs(2));
+        assert_eq!(*clicks.borrow(), 1);
     }
 
     #[test]

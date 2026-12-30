@@ -1,4 +1,5 @@
-//! The platform ports on Windows. `native` and `instance` have all of the unsafe code.
+//! The platform ports on Windows. `native`, `instance` and `tray`
+//! have all of the unsafe code.
 
 #![cfg(windows)]
 
@@ -6,10 +7,12 @@ mod autostart;
 mod instance;
 mod native;
 mod storage;
+mod tray;
 
 pub use instance::claim_instance;
 pub use native::show_start_failure;
 pub use storage::{FileStorage, config_home};
+pub use tray::{TrayEvent, hide_dashboard, remove_icon, show_dashboard, show_icon};
 
 use gh_platform::{Appearance, Platform, WebUrl};
 use std::{cmp::Ordering, env, io};
@@ -38,6 +41,15 @@ impl WindowsPlatform {
     /// The same change as `set_login_enabled`, with its result.
     pub fn set_login(&self, enabled: bool) -> io::Result<()> {
         self.autostart()?.set(enabled)
+    }
+
+    /// Brings an entry of an older version up to date. Call it once at start.
+    pub fn upgrade_login_entry(&self) {
+        if let Some(autostart) = &self.autostart
+            && let Err(error) = autostart.upgrade()
+        {
+            eprintln!("the login entry stays as it was: {error}");
+        }
     }
 
     fn autostart(&self) -> io::Result<&autostart::Autostart> {

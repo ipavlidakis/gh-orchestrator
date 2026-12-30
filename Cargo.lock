@@ -2041,6 +2041,7 @@ name = "gh_platform_windows"
 version = "0.1.0"
 dependencies = [
  "gh_platform",
+ "raw-window-handle",
  "windows 0.62.2",
 ]
 
