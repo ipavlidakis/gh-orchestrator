@@ -5,12 +5,15 @@
 
 The owner does these steps in order:
 
-1. Make the draft release with `script/release_dmg.sh`. Keep the commit that it
-   built from: the release does not record it.
+1. Make the draft release with `script/release_dmg.sh` from a detached checkout
+   of the commit (`git switch --detach <commit>`), so that the draft names that
+   commit. On a branch the draft names the branch, and the workflow refuses it
+   until its target is set to the commit.
 2. Run **Portable release** with `tag`, `sha` and `dry_run` on. Download the
    `release-files` artifact and look at it.
 3. Run it again with `dry_run` off. It refuses a release without
-   `GHOrchestrator-<tag>.dmg` and never replaces a file.
+   `GHOrchestrator-<tag>.dmg`, or a `sha` that is not the commit of the tag or of
+   the draft, and never replaces a file.
 4. Look at the assets, then publish.
 
 If the workflow fails, the draft holds the macOS files only and can be published.

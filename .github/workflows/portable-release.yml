@@ -44,12 +44,17 @@ jobs:
           [[ $SHA =~ ^[0-9a-f]{40}$ ]] || { echo 'The commit is not a full SHA.' >&2; exit 1; }
       - name: Test the refusal
         run: python3 script/test_release_gate.py
-      - name: Check that the release has its disk image
+      - name: Check the release, its disk image and its commit
         if: github.event_name == 'workflow_dispatch' && !inputs.dry_run
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases" | python3 script/release_gate.py "$TAG"
+          tag_commit=''
+          # A draft has no tag yet. This lists nothing then, without an error.
+          ref=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq ".[] | select(.ref == \"refs/tags/$TAG\") | .ref")
+          [[ -z $ref ]] || tag_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$TAG" --jq .sha)
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases" |
+            python3 script/release_gate.py "$TAG" "$SHA" "$tag_commit"
 
   linux:
     needs: gate
