@@ -222,9 +222,9 @@ impl MenuView {
         if self.typed_at.is_none_or(|at| at.elapsed() > TYPING) {
             self.typed.clear();
         }
+        // This runs before the focused row, which would take the release of
+        // Space as a click.
         cx.stop_propagation();
-        // A focused row would take the release of Space as a click.
-        window.prevent_default();
         if letters == " " && self.typed.is_empty() {
             self.confirm(window, cx);
             return;
