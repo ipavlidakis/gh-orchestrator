@@ -173,7 +173,7 @@ pub fn start_with(
     }
     platform::install(composition, cx);
     viewer::install(composition, cx);
-    notifications::install(composition);
+    notifications::install(composition, cx);
     platform::set_dock(composition.borrow().frontend.dock_visible());
     updater::start(
         composition

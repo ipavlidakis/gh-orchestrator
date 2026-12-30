@@ -31,6 +31,8 @@ use uuid::Uuid;
 pub enum Scope {
     Dashboard(Category),
     Diagnostics,
+    /// The notices of the configured rules. Where the app's own host delivers them.
+    Notifications,
     Repositories,
     PullRequest(PullRequestAddress),
 }
@@ -40,6 +42,7 @@ impl Scope {
         match self {
             Self::Dashboard(category) => json!({"dashboard": {"_0": category_tag(*category)}}),
             Self::Diagnostics => json!({"diagnostics": {}}),
+            Self::Notifications => json!({"notifications": {}}),
             Self::Repositories => json!({"repositories": {}}),
             Self::PullRequest(address) => json!({"pullRequest": {"_0": viewer::address(address)}}),
         }

@@ -18,6 +18,8 @@
     "script": [
       "# An update runs this too, and must keep \"Start at login\". An entry of another install stays.",
       "if ($cmd -eq 'uninstall') {",
+      "    # The name of the app for notifications. The next notification of any install writes it again.",
+      "    Remove-Item 'HKCU:\\Software\\Classes\\AppUserModelId\\com.ipavlidakis.GHOrchestrator' -Recurse -ErrorAction SilentlyContinue",
       "    $key = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion'",
       "    $value = (Get-ItemProperty \"$key\\Run\" -ErrorAction SilentlyContinue).GHOrchestrator",
       "    if ($value -and $value.StartsWith(\"`\"$(Split-Path $dir)\\\", [StringComparison]::OrdinalIgnoreCase)) {",

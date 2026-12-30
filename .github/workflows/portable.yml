@@ -249,6 +249,18 @@ jobs:
         timeout-minutes: 6
         run: |
           Applications/desktop/check/settings_linux.sh target/debug/GHOrchestrator "$RUNNER_TEMP/app"
+      - name: Show a notification of a rule and click it
+        if: ${{ !cancelled() && runner.os == 'Linux' && matrix.scheme == 'light' }}
+        timeout-minutes: 6
+        run: |
+          Applications/desktop/check/notify_linux.sh target/debug/GHOrchestrator "$RUNNER_TEMP/app"
+      - name: Show a notification of a rule
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 4
+        shell: pwsh
+        run: |
+          ./Applications/desktop/check/notify_windows.ps1 `
+            -Binary target/debug/GHOrchestrator.exe -Out "$env:RUNNER_TEMP/app"
       - name: Use Settings, restart and check what stayed
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         timeout-minutes: 6

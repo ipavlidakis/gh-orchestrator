@@ -358,7 +358,7 @@ pub fn notification_session_changed(
     }
     let changed = previous.authority() != current.authority();
     if changed {
-        native_notifications::activate(None);
+        native_notifications::activate(composition, None);
     }
     let handle = composition.borrow().settings;
     if let Some(handle) = handle {

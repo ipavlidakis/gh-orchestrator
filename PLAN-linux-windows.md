@@ -476,7 +476,7 @@
   - GitHub and Diagnostics as on macOS.
   - Notifications shows the repository list with a drawn search field, then says that notifications are not available. The updater says the same.
 - follow-on notes:
-  - There is no editor for workflow filters, job filters or rules. Saved rules are kept, and the host gets none, because it refuses a subscription.
+  - There is no editor for workflow filters, job filters or rules. Saved rules are kept. Since `P4g` the host gets them and the app shows their notices.
   - The drawn field steps by grapheme cluster since slice A1.
   - Request history is the newest 100 requests of the session, in memory. As the Swift host, it holds host and path (with repository and login names), no query, header, body or variable, and the saved report keeps only categories. The account check and cancelled requests are not listed, and a reconnect or account change clears it.
   - The Settings flow is not checked on Sway. Keys from `wtype` did not reach the app there, also with a keyboard that stays and a focused window, and the headless compositor has no pointer. The cause is not known. Sway only checks that the app starts (`capture_linux.sh`). The Wayland Settings flow is left to the Mutter check of #382, where keys and pointer arrive.
@@ -484,3 +484,17 @@
   - The test of the drawn view runs on Linux and Windows only. A macOS test cannot link the view, because the app has the Swift symbols.
 - verification:
   - macOS render fixture, `0d80d1e` against this change, light and dark: the captures of General, GitHub, Notifications and Diagnostics are byte-identical (820x620). The captures do not include the native sidebar.
+
+### P4g: Notifications of the Saved Rules on Linux and Windows
+- status: `in_progress`
+- owner: `ipavlidakis` (worker)
+- depends_on: `P2`, `P4c`
+- goal: the saved rules show system notifications, as on macOS. The card that edits them is the next entry.
+- scope: the host sends the subscriptions and delivers the events of the bridge; `gh_desktop_app` shows them through GPUI and opens the page on a click.
+- follow-on notes:
+  - The rules are read every polling interval. The first complete read of a rule tells nothing. The baseline is in memory, so a restart tells nothing of the time in which the app did not run.
+  - Linux: the clock of the host does not count a suspend, so the first read after a resume can be one interval late.
+  - A click works only while the app runs. The last 100 notices can be opened.
+  - Windows without a package registers its name in `HKCU\Software\Classes\AppUserModelId\com.ipavlidakis.GHOrchestrator`. The Scoop uninstaller removes it.
+  - A reconnect of `gh` made the portable host refuse `configure`, because the bridge keeps the last epochs. A later session now starts at higher epochs.
+  - For a person, without a runner result: a toast on real Windows from the `.zip` shows with the name GHOrchestrator and a click opens the pull request; a notification on a real Linux desktop (GNOME, KDE) shows `<` as written and a click opens the page.

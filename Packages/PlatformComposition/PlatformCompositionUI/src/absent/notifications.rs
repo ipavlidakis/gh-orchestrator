@@ -1,10 +1,9 @@
-//! Notifications are macOS-only for now.
+//! The app's own host evaluates the rules and GPUI shows the notices. The card of Settings
+//! has no permission, menu or search field of the system.
 
+pub use crate::backend::delivery::{activate, install};
 pub use notifications_feature_core::{Configuration, Schedule};
-use uuid::Uuid;
 
-pub fn install(_: &crate::Composition) {}
-pub fn activate(_: Option<Uuid>) {}
 pub fn permission(_: bool) {}
 pub fn system_settings() {}
 pub fn repository_menu(_: &str) {}

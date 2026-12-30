@@ -1,4 +1,6 @@
 mod dashboard;
+#[cfg(not(target_os = "macos"))]
+pub(crate) mod delivery;
 mod diagnostics;
 mod github_cli;
 mod session;

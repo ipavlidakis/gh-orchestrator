@@ -3518,6 +3518,7 @@ version = "0.1.0"
 dependencies = [
  "gh_backend",
  "gh_settings",
+ "serde_json",
  "uuid",
 ]
 

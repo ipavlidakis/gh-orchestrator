@@ -131,7 +131,7 @@ impl Engine {
             login: login.clone(),
             authority: Uuid::new_v4(),
             scope: check.scope,
-            dashboard: Dashboard::new(),
+            dashboard: Dashboard::new(self.epoch),
             history: Arc::default(),
         });
         let reply = match check.kind {

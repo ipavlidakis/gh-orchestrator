@@ -71,6 +71,84 @@ pub(crate) fn decode(
     ))
 }
 
+/// The bridge cursor of one delivery: incarnation, account, configuration, epoch and revision.
+const CURSOR: usize = 64;
+const TRIGGERS: [&str; 6] = [
+    "approval",
+    "changesRequested",
+    "pullRequestCreated",
+    "newUnresolvedReviewComment",
+    "workflowRunCompleted",
+    "workflowJobCompleted",
+];
+
+/// The cursor to ask after next, and the notices of one delivery. A batch holds only some of
+/// them, so the cursor is that of the last one and not of the newest.
+pub(crate) fn notices(bytes: &[u8]) -> Result<(Vec<u8>, Vec<Value>), &'static str> {
+    let mut input = Input(bytes);
+    let mut after = input.bytes(CURSOR)?;
+    let mut notices = Vec::new();
+    match input.byte()? {
+        0 => after = input.bytes(CURSOR)?,
+        1 => {
+            for _ in 0..input.byte()? {
+                after = input.bytes(CURSOR)?;
+                notices.push(notice(&mut input, &after[CURSOR - 8..])?);
+            }
+        }
+        _ => return Err(INVALID),
+    }
+    if !input.0.is_empty() {
+        return Err(INVALID);
+    }
+    Ok((after.to_vec(), notices))
+}
+
+fn notice(input: &mut Input<'_>, revision: &[u8]) -> Result<Value, &'static str> {
+    let revision = u64::from_be_bytes(revision.try_into().map_err(|_| INVALID)?);
+    input.u64()?; // When it was seen.
+    let code = usize::from(input.byte()?);
+    let mut notice = Map::new();
+    notice.insert("revision".into(), revision.into());
+    notice.insert(
+        "trigger".into(),
+        (*TRIGGERS.get(code).ok_or(INVALID)?).into(),
+    );
+    notice.insert("repository".into(), input.text()?.into());
+    notice.insert("number".into(), (input.u64()? as i64).into());
+    notice.insert("title".into(), input.text()?.into());
+    input.text()?; // The pull request, which the target is part of or replaces.
+    notice.insert("url".into(), input.text()?.into());
+    insert(&mut notice, "author", input.optional()?.map(Value::from));
+    if code == 3 {
+        notice.insert("commentAuthor".into(), input.text()?.into());
+        let count = u32::from_be_bytes(input.take()?);
+        let count = usize::try_from(count).map_err(|_| INVALID)?;
+        let body = std::str::from_utf8(input.bytes(count)?).map_err(|_| INVALID)?;
+        notice.insert("commentBody".into(), body.into());
+        input.text()?; // The file.
+    } else if code >= 4 {
+        input.u64()?; // The run.
+        input.u64()?; // The attempt.
+        input.text()?; // The workflow.
+        insert(
+            &mut notice,
+            "conclusion",
+            input.optional()?.map(Value::from),
+        );
+        if code == 5 {
+            input.u64()?; // The job.
+            notice.insert("job".into(), input.text()?.into());
+            insert(
+                &mut notice,
+                "jobConclusion",
+                input.optional()?.map(Value::from),
+            );
+        }
+    }
+    Ok(notice.into())
+}
+
 fn listing(
     input: &mut Input<'_>,
     context: &Context<'_>,
