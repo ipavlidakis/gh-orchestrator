@@ -378,6 +378,7 @@
   - Reply and Resolve or Unresolve at the end of a thread; reactions below a comment, with a picker of eight. GitHub's `viewerCan…` fields decide what is offered.
   - The host switch `Writes::react` offers reactions.
 - follow-on (second PR): the "…" menu with "Copy link" and "Delete" after a question, reactions on the cards of Files changed, and a reaction no longer loses a read on its way. Reactions on the description remain: its read lacks `viewerCanReact` and `reactionGroups`.
+- known limit: on Linux the heart, and some faces, draw as black text glyphs. GPUI takes no emoji face by name, so this is accepted for version 1.
 - verification:
   - On macOS: workspace tests, Clippy, architecture check. A test names the controls with and without the rights.
   - Unproven: a Linux or Windows window.
