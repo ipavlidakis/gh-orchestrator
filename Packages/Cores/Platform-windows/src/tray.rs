@@ -240,6 +240,10 @@ fn add(tray: &Tray) {
         }
         added
     };
+    if added {
+        // The runner check counts these lines.
+        eprintln!("added the tray icon");
+    }
     if tray.added.replace(added) != added {
         (tray.report)(TrayEvent::Present(added));
     }

@@ -22,6 +22,11 @@ Add-Type -Namespace Check -Name User32 -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
 [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
 [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern uint RegisterWindowMessage(string name);
+[DllImport("user32.dll")] public static extern IntPtr GetWindowDpiAwarenessContext(IntPtr window);
+[DllImport("user32.dll")] public static extern bool AreDpiAwarenessContextsEqual(IntPtr a, IntPtr b);
 '@
 [Check.User32]::SetProcessDPIAware() | Out-Null
 
@@ -78,6 +83,70 @@ function Invoke-Click($window, $x, $y) {
     [Check.User32]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
 }
 
+# The hidden window of the app, which owns the tray icon.
+function Get-TrayWindow {
+    [Check.User32]::FindWindow('com.ipavlidakis.GHOrchestrator', [NullString]::Value)
+}
+
+# What Windows posts for the icon: the position in wParam, and in lParam the icon
+# with a click (0x400) or a key selection (0x401).
+function Send-Icon($kind = 0x400) {
+    $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $anchor = [IntPtr]((($screen.Bottom - 20) -shl 16) -bor ($screen.Right - 40))
+    [Check.User32]::PostMessage((Get-TrayWindow), 0x8001, $anchor, [IntPtr](0x10000 -bor $kind)) | Out-Null
+}
+
+function Get-Dashboard {
+    # PowerShell passes $null to a string parameter as "", which names a window class.
+    $window = [Check.User32]::FindWindow([NullString]::Value, 'GHOrchestrator')
+    if ($window -eq [IntPtr]::Zero) { throw 'The app has no dashboard.' }
+    $window
+}
+
+function Wait-Visible($window, [bool] $visible, $what) {
+    $deadline = (Get-Date).AddSeconds(20)
+    while ([Check.User32]::IsWindowVisible($window) -ne $visible) {
+        if ((Get-Date) -gt $deadline) { throw "$what`: the dashboard is visible: $(-not $visible)." }
+        Start-Sleep -Milliseconds 20
+    }
+}
+
+# Clicks the icon, and returns the dashboard that shows then.
+function Open-Dashboard {
+    $window = Get-Dashboard
+    if ([Check.User32]::IsWindowVisible($window)) { throw 'The dashboard shows without a click.' }
+    Send-Icon
+    Wait-Visible $window $true 'A click'
+    Start-Sleep -Seconds 1
+    $window
+}
+
+# The window lies in the work area, with the size of the dashboard.
+function Assert-Placed($window) {
+    Start-Sleep -Milliseconds 500
+    $rect = New-Object Check.User32+Rect
+    [Check.User32]::GetWindowRect($window, [ref] $rect) | Out-Null
+    $work = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    if ($rect.Left -lt $work.Left -or $rect.Top -lt $work.Top -or
+        $rect.Right -gt $work.Right -or $rect.Bottom -gt $work.Bottom) {
+        throw "The dashboard is outside the work area: $($rect.Left),$($rect.Top),$($rect.Right),$($rect.Bottom)."
+    }
+    # The runner's display is at 100 percent.
+    $size = "$($rect.Right - $rect.Left)x$($rect.Bottom - $rect.Top)"
+    $expected = "440x$([Math]::Min(620, $work.Height))"
+    if ($size -ne $expected) { throw "The dashboard is $size, not $expected." }
+}
+
+function Count-Lines($path, $pattern) { @(Select-String -Path $path -Pattern $pattern).Count }
+
+function Wait-Lines($path, $pattern, $times, $what) {
+    $deadline = (Get-Date).AddSeconds(30)
+    while ((Count-Lines $path $pattern) -lt $times) {
+        if ((Get-Date) -gt $deadline) { throw "$what`: '$pattern' x$times is not in the log." }
+        Start-Sleep -Milliseconds 20
+    }
+}
+
 # The second argument of the server says how the reads of a pull request fail.
 function Start-Server($failure) {
     Remove-Item "$Out/port" -ErrorAction SilentlyContinue
@@ -106,9 +175,7 @@ try {
         $app = Start-Process $Binary -PassThru -RedirectStandardError "$Out/app-$name.log"
         Start-Sleep -Seconds 15
         if ($app.HasExited) { throw "The app ended early ($name)." }
-        # PowerShell passes $null to a string parameter as "", which names a window class.
-        $window = [Check.User32]::FindWindow([NullString]::Value, 'GHOrchestrator')
-        if ($window -eq [IntPtr]::Zero) { throw 'The app has no window.' }
+        $window = Open-Dashboard
         Save-Window $window "$Out/$name-windows.png"
         # The window without `gh` holds one short message.
         $limit = if ($name -eq 'missing-gh') { 30 } else { 50 }
@@ -142,9 +209,8 @@ try {
                 throw 'The first app did not hear of the second launch.'
             }
         }
-        # WM_CLOSE: closing the window quits the app.
-        [Check.User32]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
-        if (-not $app.WaitForExit(10000)) { throw 'The app stayed after its window closed.' }
+        $app.Kill($true)
+        $app.WaitForExit()
         if ($name -eq 'missing-gh' -and (Get-RequestCount) -ne $requests) {
             throw 'The app sent a request without gh.'
         }
@@ -187,7 +253,89 @@ try {
         throw 'The app listed nothing.'
     }
 
-    # Else each viewer case below is a second launch, which ends at once.
+    # Else each case below is a second launch, which ends at once.
+    $app.Kill($true)
+    $app.WaitForExit()
+
+    # The tray icon and its dashboard.
+    $log = "$Out/tray.log"
+    $app = Start-Process $Binary -PassThru -RedirectStandardError $log
+    Wait-Lines $log '^added the tray icon$' 1 'The start'
+    Start-Sleep -Seconds 5
+    $window = Get-Dashboard
+    if ([Check.User32]::IsWindowVisible($window)) { throw 'A window showed at the start.' }
+    # -4 is DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2.
+    $context = [Check.User32]::GetWindowDpiAwarenessContext($window)
+    if (-not [Check.User32]::AreDpiAwarenessContextsEqual($context, [IntPtr](-4))) {
+        throw 'The dashboard is not per-monitor-v2.'
+    }
+    $window = Open-Dashboard
+    Assert-Placed $window
+    Save-Screen "$Out/tray-open-windows.png"
+    Send-Icon
+    Wait-Visible $window $false 'A click on an open dashboard'
+    $null = Open-Dashboard
+    Send-Keys $window '{ESC}'
+    Wait-Visible $window $false 'Escape'
+    $null = Open-Dashboard
+
+    # Another app takes the focus. The click that follows at once does nothing.
+    $other = Start-Process notepad -PassThru
+    Wait-Visible $window $false 'Another app took the focus'
+    Send-Icon
+    Wait-Lines $log '^ignored a click right after a focus loss$' 1 'The click after the focus loss'
+    $other.Kill()
+    Start-Sleep -Seconds 1
+    $null = Open-Dashboard
+
+    # WM_CLOSE puts the dashboard away, and the app stays.
+    [Check.User32]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+    Wait-Visible $window $false 'Close'
+    if ($app.HasExited) { throw 'Close ended the app.' }
+
+    # Enter on the icon sends two key selections: the second one must not close.
+    Start-Sleep -Seconds 1
+    Send-Icon 0x401
+    Send-Icon 0x401
+    Wait-Visible $window $true 'Enter on the icon'
+    Start-Sleep -Seconds 1
+    if (-not [Check.User32]::IsWindowVisible($window)) { throw 'Enter opened and closed the dashboard.' }
+    Send-Icon
+    Wait-Visible $window $false 'A click after Enter'
+
+    # A second launch shows the dashboard at the icon.
+    $second = Start-Process $Binary -PassThru -RedirectStandardError "$Out/tray-second.log"
+    $null = $second.Handle
+    if (-not $second.WaitForExit(20000)) { $second.Kill($true); throw 'The second launch did not end.' }
+    Wait-Visible $window $true 'A second launch'
+    Assert-Placed $window
+    Send-Icon
+    Wait-Visible $window $false 'A click after a second launch'
+
+    # Explorer sends TaskbarCreated to every top-level window when it restarts.
+    $added = Count-Lines $log '^added the tray icon$'
+    $created = [Check.User32]::RegisterWindowMessage('TaskbarCreated')
+    [Check.User32]::PostMessage((Get-TrayWindow), $created, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+    Start-Sleep -Seconds 2
+    if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { throw 'The runner has no Explorer.' }
+    Stop-Process -Name explorer -Force
+    Start-Sleep -Seconds 3
+    if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer }
+    # Windows refuses to add an icon that is already there, so only a new
+    # taskbar can give the second line.
+    Wait-Lines $log '^added the tray icon$' ($added + 1) 'The restart of Explorer'
+    Start-Sleep -Seconds 3
+    $null = Open-Dashboard
+    Assert-Placed $window
+    $app.Kill($true)
+    $app.WaitForExit()
+
+    # A start at login shows the icon only.
+    $log = "$Out/tray-background.log"
+    $app = Start-Process $Binary -ArgumentList '--background' -PassThru -RedirectStandardError $log
+    Wait-Lines $log '^added the tray icon$' 1 'A start in the background'
+    Start-Sleep -Seconds 5
+    $null = Open-Dashboard
     $app.Kill($true)
     $app.WaitForExit()
 
@@ -207,8 +355,7 @@ try {
             $server = Start-Server $failure
             $app = Start-Process $Binary -PassThru -RedirectStandardError "$Out/app-viewer-$name.log"
             Start-Sleep -Seconds 10
-            $window = [Check.User32]::FindWindow([NullString]::Value, 'GHOrchestrator')
-            if ($window -eq [IntPtr]::Zero) { throw 'The app has no window.' }
+            $window = Open-Dashboard
             Invoke-Click $window 80 131
             Start-Sleep -Seconds 5
             $viewer = [Check.User32]::FindWindow([NullString]::Value, 'elsewhere/library #1')
@@ -239,11 +386,11 @@ try {
                     Save-Window $viewer "$Out/viewer-$section-windows-$scheme.png"
                 }
                 # A changed setting binds the viewer again. The category is on the dashboard.
-                [Check.User32]::SetWindowPos($window, [IntPtr](-1), 0, 0, 0, 0, 0x43) | Out-Null
+                # The viewer took the focus, so the dashboard is away.
+                $null = Open-Dashboard
                 Invoke-Click $window 190 60
                 Start-Sleep -Seconds 3
                 Save-Window $window "$Out/viewer-setting-changed-windows-$scheme.png"
-                [Check.User32]::SetWindowPos($window, [IntPtr](-2), 0, 0, 0, 0, 0x43) | Out-Null
                 Send-Keys $viewer '^r'
                 Start-Sleep -Seconds 6
                 Save-Window $viewer "$Out/viewer-refreshed-windows-$scheme.png"

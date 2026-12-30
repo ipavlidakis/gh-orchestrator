@@ -226,7 +226,7 @@ jobs:
           done
       - name: Run, capture and check the app
         if: runner.os == 'Windows'
-        timeout-minutes: 10
+        timeout-minutes: 14
         shell: pwsh
         run: |
           ./Applications/desktop/check/capture_windows.ps1 `
