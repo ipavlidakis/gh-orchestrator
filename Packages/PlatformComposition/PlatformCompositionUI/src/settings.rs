@@ -4,14 +4,16 @@ mod notification_host;
 pub(crate) mod notifications;
 #[cfg(feature = "render-fixture")]
 pub use notification_fixture::fixture_repository_search;
+#[cfg(target_os = "macos")]
+pub use notification_host::notification_event;
+pub use notification_host::notification_session_changed;
 #[cfg(feature = "render-fixture")]
 pub use notification_host::{fixture_catalog_failure, fixture_scroll, fixture_select};
-pub use notification_host::{notification_event, notification_session_changed};
 
+use crate::shell::SettingsSidebar;
 use crate::{Composition, backend, dispatch, failure::failure, platform, updater};
 use account_feature_ui::settings_account;
 use gh_design_system::{ListItem, ListSelection, focus_first, root};
-use gh_design_system_macos::MountedSettingsSidebar;
 use gpui::{App, Context, Entity, FocusHandle, Window, prelude::*};
 use notifications_feature_ui::{NotificationFocus, NotificationPane};
 use platform_composition_core::{frontend::Event, settings::SettingsChange};
@@ -22,7 +24,7 @@ pub struct Settings {
     composition: Composition,
     navigation: Navigation,
     focus: FocusHandle,
-    sidebar: Option<MountedSettingsSidebar>,
+    sidebar: Option<Box<dyn SettingsSidebar>>,
     notifications: notifications::Pane,
     repository_list: Entity<ListSelection>,
     notification_focus: NotificationFocus,
@@ -58,7 +60,7 @@ impl Settings {
             composition,
             navigation: Navigation::default(),
             focus: cx.focus_handle(),
-            sidebar: MountedSettingsSidebar::new(window, cx),
+            sidebar: platform::shell().settings_sidebar(window, cx),
             repository_list,
             notifications: notifications::Pane::default(),
             notification_focus: NotificationFocus::default(),

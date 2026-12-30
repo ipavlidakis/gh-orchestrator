@@ -74,7 +74,11 @@
   - Not run: VoiceOver.
 - follow-on for P1b:
   - On Linux and Windows `native_view` returns `None`. The field that GPUI draws must prove that the picker's Up, Down, Return, Command-Return and Escape arrive through GPUI key dispatch.
-  - The architecture check fails when a crate outside the platform folders is gated to macOS and is not in `MACOS_ONLY`.
+  - The architecture check fails when a crate outside the platform folders is gated to macOS.
+- P1b slice S1 (shell port), ready for review:
+  - `platform_composition_ui` compiles on Linux and Windows. It reaches the window system through `ShellHost`; `shell_macos` is the macOS host. The pull request window, notifications and the updater stay macOS-only, with stand-ins in `src/absent/`.
+  - Verification: `cargo check` and Clippy for both targets, workspace tests (255 passed, 1 ignored), workspace Clippy, the architecture check and the render-fixture build pass. Render fixture, light, before and after: the dashboard and Settings (General, GitHub, Notifications, Diagnostics) frames are byte-identical.
+  - Follow-on: without a native sidebar, Settings on Linux and Windows cannot change panes. The `render-fixture` feature builds on macOS only.
 - follow-on for the app work (P4):
   - The first `-linux` or `-windows` crate must also be built and tested on its own OS in the portable workflow. The architecture check leaves platform crates out of the portable list, so nothing enforces this.
 

@@ -32,8 +32,6 @@ MAX_LINES = 500
 PLATFORMS = ("macOS", "linux", "windows")
 PORTABLE_WORKFLOW = ".github/workflows/portable.yml"
 MACOS_GATE = '#![cfg(target_os = "macos")]'
-# Workspace crates outside the platform folders that are still macOS-only.
-MACOS_ONLY = {"platform_composition_ui"}
 COMPOSITION_UI = "Packages/PlatformComposition/PlatformCompositionUI"
 FORBID = "#![forbid(unsafe_code)]"
 REPOSITORY_LINK = re.compile(r"https://github\.com/ipavlidakis/gh-orchestrator/(?:blob|tree|raw)/main/([^\s\"'#?)]+)")
@@ -81,9 +79,9 @@ def check(graph, members, files):
                 if NATIVE_CODE.search(code):
                     errors.append(f"{name}: rule 3: {path} declares native or unsafe code")
         # A gated crate compiles to nothing on Linux and Windows, so the workflow list proves nothing for it.
-        if platform is None and name not in MACOS_ONLY:
+        if platform is None:
             errors += [
-                f"{name}: {root} is gated to macOS, but the crate is not in a platform folder or MACOS_ONLY"
+                f"{name}: {root} is gated to macOS, but the crate is not in a platform folder"
                 for root in roots
                 if re.search(rf"(?m)^{re.escape(MACOS_GATE)}", sources.get(root, ""))
             ]
@@ -136,7 +134,7 @@ def untested(members, workflow):
     return [
         f"{name}: {PORTABLE_WORKFLOW} does not test this portable crate"
         for name, (directory, _) in sorted(members.items())
-        if platform_of(directory) is None and name not in MACOS_ONLY and name not in listed
+        if platform_of(directory) is None and name not in listed
     ]
 
 
@@ -193,9 +191,6 @@ def selftest():
     expect("is gated to macOS", lambda g, m, s: s[core_root].update({f"{core_root}/src/lib.rs": gated}))
     graph, members, sources = tree()
     sources["Packages/Cores/Platform-macOS"]["Packages/Cores/Platform-macOS/src/lib.rs"] = gated
-    members["platform_composition_ui"] = members.pop("composition")
-    graph["platform_composition_ui"] = graph.pop("composition")
-    sources[COMPOSITION_UI][f"{COMPOSITION_UI}/src/lib.rs"] = gated
     assert not any("is gated" in error for error in check(graph, members, sources.get))
     expect(
         "composition_core: rule 4: depends on the macOS crate dashboard_macos",

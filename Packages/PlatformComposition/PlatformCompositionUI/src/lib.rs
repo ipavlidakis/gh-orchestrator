@@ -1,4 +1,3 @@
-#![cfg(target_os = "macos")]
 #![forbid(unsafe_code)]
 
 mod backend;
@@ -9,13 +8,33 @@ mod dashboard;
 mod failure;
 #[cfg(feature = "render-fixture")]
 mod fixture;
-mod notifications;
 mod platform;
 mod settings;
+mod shell;
 mod storage;
+
+#[cfg(target_os = "macos")]
+mod notifications;
+#[cfg(target_os = "macos")]
+mod shell_macos;
+#[cfg(target_os = "macos")]
 mod updater;
+#[cfg(target_os = "macos")]
 mod viewer;
+
+// Stand-ins for what only macOS has for now.
+#[cfg(not(target_os = "macos"))]
+#[path = "absent/notifications.rs"]
+mod notifications;
+#[cfg(not(target_os = "macos"))]
+#[path = "absent/updater.rs"]
+mod updater;
+#[cfg(not(target_os = "macos"))]
+#[path = "absent/viewer.rs"]
+mod viewer;
+
 use gh_backend::dashboard as wire;
+pub use shell::{SettingsSidebar, ShellHost, WindowEvent};
 
 use gh_design_system::{BackTab, Press, Tab, WindowChrome};
 use gpui::{
@@ -74,8 +93,21 @@ pub fn end_on_panic() {
     }));
 }
 
-pub fn start(cx: &mut App, adapters: Adapters, path: PathBuf, _synthetic: bool) {
-    gh_design_system::set_icon_source(&platform::Symbols);
+/// Starts the app with the shell of macOS.
+#[cfg(target_os = "macos")]
+pub fn start(cx: &mut App, adapters: Adapters, path: PathBuf, synthetic: bool) {
+    start_with(cx, adapters, &shell_macos::MacShell, path, synthetic);
+}
+
+pub fn start_with(
+    cx: &mut App,
+    adapters: Adapters,
+    shell: &'static dyn ShellHost,
+    path: PathBuf,
+    _synthetic: bool,
+) {
+    platform::install_shell(shell);
+    gh_design_system::set_icon_source(shell.icons());
     let (document, settings_read_error) = storage::load(adapters.storage.as_ref(), &path);
     let composition = &Rc::new_cyclic(|weak| {
         RefCell::new(CompositionState {
@@ -111,8 +143,10 @@ pub fn start(cx: &mut App, adapters: Adapters, path: PathBuf, _synthetic: bool) 
         KeyBinding::new("cmd-r", RefreshPullRequest, None),
     ]);
     platform::install_services(adapters.platform);
-    gh_design_system_macos::install_menus(
-        [gpui::Menu::new("View").items([gpui::MenuItem::action("Refresh", RefreshPullRequest)])],
+    shell.install_menus(
+        vec![
+            gpui::Menu::new("View").items([gpui::MenuItem::action("Refresh", RefreshPullRequest)]),
+        ],
         cx,
     );
     #[cfg(feature = "render-fixture")]
