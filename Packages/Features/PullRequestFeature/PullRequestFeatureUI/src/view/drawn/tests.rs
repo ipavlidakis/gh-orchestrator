@@ -391,3 +391,49 @@ fn the_timeline_draws_its_events_and_follows_the_filter(cx: &mut TestAppContext)
         assert_eq!(ids, ["head", "summary", "0123456789abcdef"]);
     });
 }
+
+thread_local! {
+    static ASKED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+#[gpui::test]
+fn each_picture_of_the_drawn_views_is_asked_once(cx: &mut TestAppContext) {
+    let host = crate::host::NativeHost {
+        load_avatar: |_, address| ASKED.with_borrow_mut(|asked| asked.push(address.into())),
+        ..drawn_host()
+    };
+    cx.update(|cx| {
+        cx.set_global(Commands {
+            native_host: host,
+            ..test_commands()
+        })
+    });
+    let link = Link::parse("https://github.com/octo-labs/workbench/pull/42").unwrap();
+    let mut state = State::new(link);
+    answer(&mut state, "h1", None);
+    let actor = |name: &str| {
+        serde_json::from_value(serde_json::json!({"login":name,"url":null,"avatarUrl":name}))
+            .unwrap()
+    };
+    state.summary.as_mut().unwrap().author = Some(actor("author"));
+    for row in &mut state.activity.rows {
+        row.author = Some(actor("writer"));
+    }
+    let (viewer, cx) = cx.add_window_view(|_, cx| {
+        let [focus, document, footer] = [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()];
+        Viewer::new(1, state, focus, document, footer, host)
+    });
+    cx.run_until_parked();
+    viewer.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    let asked = ASKED.take();
+    for name in ["author", "writer"] {
+        assert_eq!(asked.iter().filter(|a| *a == name).count(), 1, "{asked:?}");
+    }
+    viewer.update(cx, |viewer, _| {
+        let sources = viewer.sources();
+        assert_eq!(sources[1].avatar.as_deref(), Some("author"));
+        viewer.set_avatar("author".into(), vec![1]);
+        assert!(viewer.avatars.borrow()["author"].is_some());
+    });
+}

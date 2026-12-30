@@ -10,6 +10,7 @@ mod dashboard;
 mod engine;
 mod history;
 mod host;
+mod pictures;
 mod platform;
 mod releases;
 mod settings;
@@ -18,6 +19,7 @@ mod viewer;
 
 pub use credentials::{CliFailure, Credentials, GitHubCli, Token};
 pub use host::{Delivery, HostBackend};
+pub use pictures::PublicPictures;
 pub use releases::PublicReleases;
 pub use transport::{Request, Response, Transport, TransportError, UreqTransport};
 

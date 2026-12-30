@@ -17,7 +17,7 @@ pub use shell::TrayWindow;
 pub use signal::Signal;
 pub use tray::{TrayEvent, TrayEvents};
 
-use gh_backend_host::PublicReleases;
+use gh_backend_host::{PublicPictures, PublicReleases};
 use gh_platform::{Platform, Storage};
 use gpui::{App, KeyBinding};
 use platform_composition_ui::{Adapters, WindowEvent, end_on_panic, start_with};
@@ -67,6 +67,7 @@ pub fn start(cx: &mut App, system: System) {
     // The first report of the adapter decides.
     shell.waits_for_tray = system.tray.is_some();
     shell.releases = Some(Arc::new(releases));
+    shell.pictures = Some(Arc::new(PublicPictures::new(config::releases())));
     let start = system.tray.map(|mut start| {
         shell.tray.set_present(start.present);
         shell.background = start.background;

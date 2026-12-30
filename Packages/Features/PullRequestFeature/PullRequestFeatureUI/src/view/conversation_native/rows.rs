@@ -2,9 +2,9 @@
 //! the blocks near the view are laid out, also inside a very long comment. The
 //! first and last rows of a card draw its header and its edges.
 
-use super::{ConversationView, model::Body, render::Painter};
+use super::{super::pictures::face, ConversationView, model::Body, render::Painter};
 use gh_design_system::{icon, radius, row, typography};
-use gpui::{AnyElement, FontWeight, div, prelude::*, px};
+use gpui::{AnyElement, Div, FontWeight, div, prelude::*, px};
 use std::ops::Range;
 
 /// The number of rows of a card. An empty body keeps one for its header.
@@ -60,6 +60,7 @@ pub(super) fn draw(mut painter: Painter<'_, '_>, block: usize) -> AnyElement {
                     .justify_center()
                     .child(icon(symbol, p.secondary)),
             )
+            .children(picture(&painter, 16.))
             .child(div().flex_1().min_w_0().child(painter.text(0, None, false)))
             .into_any_element();
     }
@@ -67,6 +68,7 @@ pub(super) fn draw(mut painter: Painter<'_, '_>, block: usize) -> AnyElement {
     let round = px(radius::CONTROL);
     let header = first.then(|| {
         let author = &painter.view.authors[painter.card];
+        let face = picture(&painter, 20.);
         row()
             .w_full()
             .min_w_0()
@@ -80,6 +82,7 @@ pub(super) fn draw(mut painter: Painter<'_, '_>, block: usize) -> AnyElement {
             .bg(p.foreground.opacity(0.04))
             .text_size(px(typography::TOOLBAR_TITLE))
             .text_color(p.secondary)
+            .children(face)
             .child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
@@ -145,4 +148,19 @@ pub(super) fn draw(mut painter: Painter<'_, '_>, block: usize) -> AnyElement {
                 ),
         )
         .into_any_element()
+}
+
+/// The picture of the author of a card or a line, if it names one.
+fn picture(painter: &Painter<'_, '_>, size: f32) -> Option<Div> {
+    let author = &painter.view.authors[painter.card];
+    let view = painter.view;
+    (!author.name.is_empty()).then(|| {
+        face(
+            &view.pictures,
+            &author.name,
+            author.avatar.as_ref(),
+            size,
+            painter.p,
+        )
+    })
 }

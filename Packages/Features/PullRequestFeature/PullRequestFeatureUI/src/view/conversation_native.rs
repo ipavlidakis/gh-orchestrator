@@ -20,6 +20,7 @@ mod tests;
 pub use head::Head;
 pub use model::{Event, Source};
 
+use super::pictures::Pictures;
 use crate::commands::ShowMenu;
 use gh_design_system::{BackTab, Copy, Palette, Press, SelectAll, Tab};
 use gh_presentation::menu::{Menu, MenuEntry, MenuItem};
@@ -43,6 +44,8 @@ const SUMMARY: usize = usize::MAX;
 
 pub struct ConversationView {
     authors: Vec<update::Author>,
+    /// The pictures that the viewer has loaded.
+    pictures: Pictures,
     keys: Vec<update::Key>,
     bodies: Vec<Body>,
     list: ListState,
@@ -79,6 +82,7 @@ impl ConversationView {
             toggled: HashSet::new(),
             reveal: None,
             flow: false,
+            pictures: Default::default(),
         };
         let rows = view.bodies.iter().map(rows::count).sum();
         view.list.splice(0..0, rows);
@@ -88,6 +92,11 @@ impl ConversationView {
     /// For a thread: all comments are laid out, and the view does not scroll.
     pub fn flowing(mut self) -> Self {
         self.flow = true;
+        self
+    }
+
+    pub(super) fn with_pictures(mut self, pictures: Pictures) -> Self {
+        self.pictures = pictures;
         self
     }
 

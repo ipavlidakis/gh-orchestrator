@@ -14,6 +14,7 @@ mod metadata;
 pub mod native_diff;
 mod participants;
 mod picker;
+mod pictures;
 mod reviewers;
 mod status_header;
 mod thread_bodies;
@@ -75,8 +76,8 @@ pub struct Viewer {
     /// The comments of the threads that the viewer draws itself.
     thread_bodies: thread_bodies::ThreadBodies,
     comments_scroll: ScrollHandle,
-    /// Requested participant avatars. The value is absent until the image arrives.
-    avatars: std::collections::BTreeMap<String, Option<std::sync::Arc<gpui::Image>>>,
+    /// The requested pictures of accounts.
+    avatars: pictures::Pictures,
     style: &'static str,
     pub native_diff: Option<gpui::Entity<native_diff::NativeDiff>>,
 }

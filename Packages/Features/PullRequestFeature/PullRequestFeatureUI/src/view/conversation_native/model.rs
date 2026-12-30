@@ -15,6 +15,7 @@ pub struct Source {
     /// Stands after the author, in the secondary colour.
     pub note: String,
     pub bot: bool,
+    pub avatar: Option<String>, // The address of the picture of the author.
     pub html: String,
     /// Shown when the parser cannot keep all of `html`.
     pub markdown: String,
@@ -41,8 +42,7 @@ pub(super) struct Face {
     pub placeholder: bool,
     pub token: Option<Token>,
     pub change: Option<Change>,
-    /// In the secondary colour.
-    pub muted: bool,
+    pub muted: bool, // In the secondary colour.
     /// In the foreground colour, on a line that is secondary.
     pub strong: bool,
     pub quiet: bool, // A link that looks as the text around it.

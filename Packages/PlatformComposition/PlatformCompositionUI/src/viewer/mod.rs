@@ -9,6 +9,9 @@ mod metadata_fixture;
 // A system without the macOS services draws the viewer itself.
 #[cfg_attr(not(target_os = "macos"), path = "drawn.rs")]
 mod native;
+// A test of any system can draw a viewer with the loader of pictures.
+#[cfg(any(test, not(target_os = "macos")))]
+mod pictures;
 mod reads;
 // Only the review sheet of macOS starts these writes. The drawn viewer is read-only.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -128,7 +131,8 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
                 anchor,
                 window,
                 cx,
-                Box::new(move |choice| platform::update(|cx| completion(choice, cx))),
+                // A drawn menu calls this while it closes.
+                Box::new(move |choice| platform::later(|cx| completion(choice, cx))),
             );
         },
         mount_text_field: native::mount_text_field,

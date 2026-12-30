@@ -133,6 +133,8 @@ pub struct NativeDiff {
 
 impl Viewer {
     pub(super) fn native_document(&mut self, cx: &mut Context<Self>) -> Entity<NativeDiff> {
+        self.request_drawn_avatars();
+        let pictures = self.avatars.clone();
         let id = self.id;
         let view = self
             .native_diff
@@ -141,6 +143,7 @@ impl Viewer {
         view.update(cx, |view, cx| {
             view.set_split(self.style == "split");
             view.writes = self.host.writes;
+            view.set_pictures(pictures);
             view.sync(&self.state, &self.sidebar.paths, self.sidebar.epoch(), cx);
         });
         view

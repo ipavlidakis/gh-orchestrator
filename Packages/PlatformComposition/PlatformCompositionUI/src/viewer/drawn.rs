@@ -10,6 +10,7 @@ pub(super) fn host() -> NativeHost {
         frame: |content, title, window| {
             crate::platform::frame(content, &AppWindow::Viewer(title), window)
         },
+        load_avatar: super::pictures::load,
         ..drawn_host()
     }
 }
@@ -23,7 +24,8 @@ pub(super) fn mount_text_field(
     let edited = std::rc::Rc::new(edited);
     let edited = Box::new(move |value: String| {
         let edited = edited.clone();
-        crate::platform::update(move |cx| edited(value, cx));
+        // GPUI calls this from its input handler.
+        crate::platform::later(move |cx| edited(value, cx));
     });
     GpuiControls.mount_text_field(model, edited, window, cx)
 }
