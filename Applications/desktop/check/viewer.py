@@ -167,8 +167,12 @@ def threads(mode=None):
     # A thread stands below the review.
     under = {"pullRequestReview": {"id": "comment-2"}}
     first = comment(3, "reviewer", question, bodyHTML=html, **under)
+    # A reaction of the person and one of others only, then the button for more.
+    groups = [{"content": content, "viewerHasReacted": mine, "reactors": {"totalCount": count}}
+              for content, mine, count in [("THUMBS_UP", True, 2), ("EYES", False, 1)]]
     reply = comment(4, "fixture-author", "Yes, `store` replaces it.",
-                    bodyHTML="<p>Yes, <code>store</code> replaces it.</p>")
+                    bodyHTML="<p>Yes, <code>store</code> replaces it.</p>",
+                    viewerCanReact=True, reactionGroups=groups)
     done = {"id": "done", "path": FILES[0][0], "line": 9, "diffSide": "RIGHT", "isResolved": True,
             "viewerCanResolve": False, "viewerCanUnresolve": True, "isOutdated": False,
             "comments": {"nodes": [comment(7, "reviewer", "This lookup can be a constant.", **under)],
