@@ -140,7 +140,7 @@ pub const fn drawn_host() -> NativeHost {
             tasks: true,
             review: true,
             metadata: true,
-            lifecycle: false,
+            lifecycle: true,
             merge: false,
             title: true,
         },

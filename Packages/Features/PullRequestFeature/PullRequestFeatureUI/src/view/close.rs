@@ -2,9 +2,9 @@
 //! Only the drawn viewer needs it: its drafts live only as long as the window. The
 //! question is drawn here, because the prompt of GPUI on Linux takes no keys.
 
-use super::composer::{SHEET, SheetCancel, dialog, step};
+use super::question::Card;
 use super::*;
-use gh_design_system::{ButtonStyle, Press, button, column, typography};
+use gh_design_system::{ButtonStyle, button, column, typography};
 use gpui::{AnyWindowHandle, ClipboardItem, WindowHandle};
 
 pub(super) struct Question {
@@ -69,6 +69,7 @@ impl Viewer {
         let target = focus.clone();
         window.defer(cx, move |window, cx| window.focus(&target, cx));
         // One question at a time.
+        self.delete_question = None;
         if let Some(sheet) = &mut self.sheet {
             sheet.discarding = false;
         }
@@ -134,62 +135,40 @@ impl Viewer {
                 .update(cx, |viewer, cx| viewer.keep_editing(window, cx))
                 .ok();
         };
-        let actions = gh_design_system::row()
-            .justify_end()
-            .gap_2()
-            .child(button(
-                "viewer-discard-copy",
-                "Copy text",
-                ButtonStyle::Regular,
-                true,
-                p,
-                move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(copied.clone())),
-            ))
-            .child(div().flex_1())
-            .child(button(
-                "viewer-discard-keep",
-                "Keep editing",
-                ButtonStyle::Regular,
-                true,
-                p,
-                keep.clone(),
-            ))
-            .child(button(
-                "viewer-discard",
-                if quit { "Quit" } else { "Discard" },
-                ButtonStyle::Primary,
-                true,
-                p,
-                move |window, cx| {
-                    if quit {
-                        cx.quit();
-                    } else {
-                        window.remove_window();
-                    }
-                },
-            ));
-        let card = column()
-            .id("viewer-discard-card")
-            .role(Role::AlertDialog)
-            .aria_label(format!("{title} {detail}"))
-            .key_context(SHEET)
-            .track_focus(&focus)
-            // Escape and Return on the card keep the draft.
-            .on_action({
-                let keep = keep.clone();
-                move |_: &SheetCancel, window, cx| keep(window, cx)
-            })
-            .on_action(move |_: &Press, window, cx| keep(window, cx))
-            .capture_action({
-                let focus = focus.clone();
-                move |_: &Tab, window, cx| step(&focus, false, window, cx)
-            })
-            .capture_action(move |_: &BackTab, window, cx| step(&focus, true, window, cx))
-            .child(div().text_size(px(typography::PAGE_TITLE)).child(title))
-            .child(div().text_color(p.secondary).child(detail))
-            .child(texts)
-            .child(actions);
-        Some(dialog("viewer-discard-question", card, 420., p))
+        let copy = button(
+            "viewer-discard-copy",
+            "Copy text",
+            ButtonStyle::Regular,
+            true,
+            p,
+            move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(copied.clone())),
+        );
+        let yes = button(
+            "viewer-discard",
+            if quit { "Quit" } else { "Discard" },
+            ButtonStyle::Primary,
+            true,
+            p,
+            move |window, cx| {
+                if quit {
+                    cx.quit();
+                } else {
+                    window.remove_window();
+                }
+            },
+        );
+        let card = Card {
+            ids: ["viewer-discard-question", "viewer-discard-card"],
+            title: &title,
+            detail: &detail,
+            focus: &focus,
+            cancel: ["viewer-discard-keep", "Keep editing"],
+            no: keep,
+            body: Some(texts.into_any_element()),
+            aside: Some(copy.into_any_element()),
+            yes: yes.into_any_element(),
+        };
+        Some(card.show(p))
     }
 }
 

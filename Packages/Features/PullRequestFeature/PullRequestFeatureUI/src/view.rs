@@ -20,6 +20,7 @@ pub mod native_diff;
 mod participants;
 mod picker;
 mod pictures;
+mod question;
 mod rename;
 mod reviewers;
 mod status_header;

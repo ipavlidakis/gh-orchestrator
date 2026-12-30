@@ -1,7 +1,8 @@
 //! The parts of the sheet that finishes a review.
 
 use super::*;
-use gh_design_system::{Press, Radio, radio_group};
+use crate::view::question::Card;
+use gh_design_system::{Radio, radio_group};
 use gpui::AnyElement;
 
 /// The choices "Comment", "Approve" and "Request changes".
@@ -127,48 +128,25 @@ impl Viewer {
         let title = "Discard this review?";
         let detail = "Your review comment will be deleted. Nothing has been sent to GitHub, \
                       and you can\u{2019}t undo this.";
-        let actions = gh_design_system::row()
-            .justify_end()
-            .gap_2()
-            .child(button(
-                "viewer-review-keep",
-                "Cancel",
-                ButtonStyle::Regular,
-                true,
-                p,
-                keep.clone(),
-            ))
-            .child(button(
-                "viewer-review-drop",
-                "Discard review",
-                ButtonStyle::Primary,
-                true,
-                p,
-                move |_, cx| sheet_action(id, generation, json!({"kind": "discard"}), cx),
-            ));
-        let card = column()
-            .id("viewer-review-discard-card")
-            .role(Role::AlertDialog)
-            .aria_label(format!("{title} {detail}"))
-            .key_context(SHEET)
-            .track_focus(&sheet.focus)
-            // Escape and Return on the card keep the review.
-            .on_action({
-                let keep = keep.clone();
-                move |_: &SheetCancel, window, cx| keep(window, cx)
-            })
-            .on_action(move |_: &Press, window, cx| keep(window, cx))
-            .capture_action({
-                let focus = sheet.focus.clone();
-                move |_: &Tab, window, cx| step(&focus, false, window, cx)
-            })
-            .capture_action({
-                let focus = sheet.focus.clone();
-                move |_: &BackTab, window, cx| step(&focus, true, window, cx)
-            })
-            .child(div().text_size(px(typography::PAGE_TITLE)).child(title))
-            .child(div().text_color(p.secondary).child(detail))
-            .child(actions);
-        dialog("viewer-review-discard", card, 420., p)
+        let yes = button(
+            "viewer-review-drop",
+            "Discard review",
+            ButtonStyle::Primary,
+            true,
+            p,
+            move |_, cx| sheet_action(id, generation, json!({"kind": "discard"}), cx),
+        );
+        Card {
+            ids: ["viewer-review-discard", "viewer-review-discard-card"],
+            title,
+            detail,
+            focus: &sheet.focus,
+            cancel: ["viewer-review-keep", "Cancel"],
+            no: keep,
+            body: None,
+            aside: None,
+            yes: yes.into_any_element(),
+        }
+        .show(p)
     }
 }

@@ -395,6 +395,19 @@
   - On macOS: workspace tests, Clippy, architecture check. Tests: one submit for two keys, a changed head, failures, discard, own pull request.
   - Unproven: a Linux or Windows window, and a submit to the fixture server.
 
+### P4j: Lifecycle Changes of the Drawn Viewer (milestone M1, part A)
+- status: `in_progress`
+- owner: `ipavlidakis` (worker)
+- depends_on: `P4e`
+- goal: a person on Linux or Windows marks a pull request ready or draft, closes, reopens, locks, unlocks, archives and unarchives it.
+- scope:
+  - The host switch `Writes::lifecycle` offers the changes. Core decides which ones are permitted and which ones ask first.
+  - The questions of the drawn viewer (delete, discard review, discard draft, close, archive) share one card, `view/question.rs`. Return and Escape on it say no.
+  - Merge and auto-merge are part B.
+- verification:
+  - On macOS: workspace tests, Clippy, architecture check. Tests: which changes ask, one send for two Returns, a question whose change went away, no change while one is uncertain.
+  - Unproven until the Portable run: the close capture on Linux and Windows against the fixture server.
+
 ### P3a S5: Octicons Icon Source
 - status: `done` (ready for review)
 - owner: `ipavlidakis`

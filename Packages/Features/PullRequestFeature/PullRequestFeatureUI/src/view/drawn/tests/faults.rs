@@ -1,6 +1,7 @@
 //! Keys and marks of the drawn viewer.
 
 use super::super::super::*;
+use crate::view::delete::Asked;
 use crate::{
     commands::Commands,
     host::drawn_host,
@@ -53,7 +54,7 @@ fn end_and_home_scroll_before_the_conversation_has_the_focus(cx: &mut TestAppCon
 fn the_keys_do_not_scroll_behind_a_question(cx: &mut TestAppContext) {
     let (viewer, cx) = open(cx);
     viewer.update(cx, |viewer, cx| {
-        viewer.ask_to_delete("comment".into());
+        viewer.ask(Asked::Delete("comment".into()));
         cx.notify();
     });
     cx.run_until_parked();

@@ -262,8 +262,9 @@ fn a_thread_is_drawn_at_its_line_and_in_comments(cx: &mut TestAppContext) {
     );
 }
 
-const MERGE_WRITES: [&str; 5] = [
-    "Squash and merge",
+const MERGE_WRITES: [&str; 1] = ["Squash and merge"];
+/// The changes of the stage and of open or closed, which the drawn viewer makes.
+const LIFECYCLE_WRITES: [&str; 4] = [
     "Ready for review",
     "Convert to draft",
     "Close pull request",
@@ -327,11 +328,15 @@ fn merge_cards(host: crate::host::NativeHost, cx: &mut TestAppContext) -> Vec<St
 }
 
 #[gpui::test]
-fn each_state_of_the_drawn_merge_card_offers_no_write(cx: &mut TestAppContext) {
-    for tree in merge_cards(drawn_host(), cx) {
+fn each_state_of_the_drawn_merge_card_offers_no_merge(cx: &mut TestAppContext) {
+    let trees = merge_cards(drawn_host(), cx);
+    for tree in &trees {
         for write in MERGE_WRITES {
             assert!(!tree.contains(write), "{write}: {tree}");
         }
+    }
+    for write in LIFECYCLE_WRITES {
+        assert!(trees.iter().any(|tree| tree.contains(write)), "{write}");
     }
 }
 
@@ -343,7 +348,7 @@ fn a_merge_card_that_writes_offers_them(cx: &mut TestAppContext) {
         ..drawn_host()
     };
     let trees = merge_cards(host, cx).concat();
-    for write in MERGE_WRITES {
+    for write in MERGE_WRITES.into_iter().chain(LIFECYCLE_WRITES) {
         assert!(trees.contains(write), "{write}");
     }
 }
