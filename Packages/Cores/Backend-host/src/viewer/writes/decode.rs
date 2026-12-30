@@ -2,6 +2,7 @@
 
 use super::{INVALID, METHODS, REACTIONS, STATES};
 use crate::dashboard::date;
+use crate::viewer::shape;
 use serde_json::{Map, Value, json};
 
 struct Input<'a>(&'a [u8]);
@@ -233,4 +234,57 @@ pub(super) fn merge(bytes: &[u8]) -> Result<Value, &'static str> {
     }
     row.insert("autoMergeRequest".into(), input.auto_merge()?.into());
     input.end(row)
+}
+
+/// The review requests after a request for reviewers.
+pub(super) fn reviewers(bytes: &[u8]) -> Result<Value, &'static str> {
+    let mut input = Input(bytes);
+    let mut row = Map::new();
+    row.insert("id".into(), input.text()?.into());
+    let mut page = Map::new();
+    page.insert("hasNextPage".into(), input.flag()?.into());
+    input.optional_text(&mut page, "endCursor")?;
+    let count = u32::from_be_bytes(input.take()?);
+    let nodes = (0..count).map(|_| {
+        let mut request = Map::new();
+        request.insert("id".into(), input.text()?.into());
+        match input.take()? {
+            [0] => {}
+            [1] => {
+                request.insert("requestedReviewer".into(), json!({"__typename": "Team"}));
+            }
+            [2] => {
+                let mut reviewer = Map::new();
+                for name in ["id", "login"] {
+                    reviewer.insert(name.into(), input.text()?.into());
+                }
+                for name in ["name", "avatarUrl", "url"] {
+                    input.optional_text(&mut reviewer, name)?;
+                }
+                request.insert("requestedReviewer".into(), reviewer.into());
+            }
+            _ => return Err(INVALID),
+        }
+        Ok(Value::from(request))
+    });
+    // A count with no rows behind it fails on the first missing row.
+    let nodes: Vec<Value> = nodes.collect::<Result<_, &'static str>>()?;
+    row.insert(
+        "reviewRequests".into(),
+        json!({"nodes": nodes, "pageInfo": page}),
+    );
+    input.end(row)
+}
+
+/// GitHub's JSON of a metadata change, in the shape of the reads.
+pub(super) fn json(requests: bool, bytes: &[u8]) -> Result<Value, &'static str> {
+    let mut value: Value = serde_json::from_slice(bytes).map_err(|_| INVALID)?;
+    if !value.is_object() {
+        return Err(INVALID);
+    }
+    if requests {
+        shape::review_requests(&mut value)?;
+    }
+    shape::normalize(&mut value)?;
+    Ok(value)
 }

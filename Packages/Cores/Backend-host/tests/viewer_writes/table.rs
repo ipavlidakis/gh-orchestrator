@@ -25,7 +25,7 @@ pub struct Write {
     pub status: u16,
 }
 
-pub const WRITES: [Write; 14] = [
+pub const WRITES: [Write; 18] = [
     Write {
         name: "addComment",
         loaded: summary,
@@ -202,6 +202,66 @@ pub const WRITES: [Write; 14] = [
         reply: "merge",
         status: 200,
     },
+    Write {
+        name: "requestReviewers",
+        loaded: summary,
+        preflight: || vec![summary_fields("", true)],
+        operation: || json!({"requestReviewers": {"userIDs": ["U1"]}}),
+        accepted: || {
+            json!({"data": {"requestReviews": {"pullRequest":
+                {"id": "pr", "reviewRequests": requested()}}}})
+        },
+        reply: "reviewers",
+        status: 200,
+    },
+    Write {
+        name: "updateReviewers",
+        loaded: summary,
+        preflight: || vec![summary_fields("", true)],
+        operation: || {
+            json!({"updateReviewers": {"addUserIDs": ["U1"], "addTeamIDs": [],
+                "removeIDs": []}})
+        },
+        accepted: || {
+            json!({"data": {"action": {"pullRequest":
+                {"id": "pr", "reviewRequests": requested()}}}})
+        },
+        reply: "reviewers",
+        status: 200,
+    },
+    Write {
+        name: "setLabels",
+        loaded: summary,
+        preflight: || vec![summary_fields("", true)],
+        operation: || json!({"setLabels": {"ids": ["L"], "expected": []}}),
+        accepted: || {
+            let done = json!({"hasNextPage": false, "endCursor": null});
+            let label = json!({"id": "L", "name": "bug", "color": "fff"});
+            json!({"data": {"action": {"pullRequest": {"id": "pr", "milestone": null,
+                "assignees": {"nodes": [], "pageInfo": done},
+                "labels": {"nodes": [label], "pageInfo": done}}}}})
+        },
+        reply: "metadata",
+        status: 200,
+    },
+    Write {
+        name: "removeProjectItem",
+        loaded: summary,
+        preflight: || {
+            let project = json!({"id": "P1", "title": "Roadmap", "url": "https://github.com/p",
+                "closed": false, "viewerCanUpdate": true, "field": {"id": "F1", "options": []}});
+            let item = json!({"id": "I1", "isArchived": false, "fieldValueByName": {},
+                "project": project});
+            vec![pull_request(
+                json!({"id": "pr", "projectItems": {"nodes": [item],
+                "pageInfo": {"hasNextPage": false, "endCursor": null}}}),
+            )]
+        },
+        operation: || json!({"removeProjectItem": {"projectID": "P1", "itemID": "I1"}}),
+        accepted: || json!({"data": {"action": {"deletedItemId": "I1"}}}),
+        reply: "projectItem",
+        status: 200,
+    },
 ];
 
 /// The loaded diff of one changed file.
@@ -251,7 +311,9 @@ pub fn summary_fields(body: &str, editable: bool) -> Value {
         "additions": 1, "deletions": 0, "mergeable": "MERGEABLE", "commits": {"totalCount": 1},
         "labels": {"nodes": [], "pageInfo": page}, "viewerCanUpdate": editable,
         "bodyHTML": "<p></p>", "headRefOid": "head", "mergeStateStatus": "CLEAN",
-        "isMergeQueueEnabled": false, "viewerCanMergeAsAdmin": false,
+        "isMergeQueueEnabled": false, "viewerCanMergeAsAdmin": false, "isArchived": false,
+        "viewerCanLabel": true, "viewerCanAssign": true, "milestone": null,
+        "assignees": {"nodes": [], "pageInfo": page}, "reviewRequests": {"nodes": [], "pageInfo": page},
         "repository": {"mergeCommitAllowed": true, "squashMergeAllowed": true,
             "rebaseMergeAllowed": true, "autoMergeAllowed": true, "viewerPermission": "WRITE"}}))
 }
@@ -309,4 +371,10 @@ fn changed(state: &str) -> Value {
 pub fn merge(head: &str, bypass: bool) -> Value {
     json!({"merge": {"_0": {"action": {"merge": {}}, "method": "SQUASH",
         "expectedHeadOID": head, "expectedBaseRefName": "b", "bypassRules": bypass}}})
+}
+
+fn requested() -> Value {
+    let reviewer = json!({"__typename": "User", "id": "U1", "login": "dev"});
+    json!({"nodes": [{"id": "R1", "requestedReviewer": reviewer}],
+        "pageInfo": {"hasNextPage": false, "endCursor": null}})
 }

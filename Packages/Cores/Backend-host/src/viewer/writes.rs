@@ -2,8 +2,10 @@
 //! `RustBackendViewerWriteCodec`. No text of the user goes into an error.
 
 mod decode;
+mod input;
 
 use decode::{activity, comment};
+use input::Output;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -14,6 +16,7 @@ const LIFECYCLE: u32 = 2;
 const MERGE: u32 = 3;
 const TEXT: u32 = 4;
 const TASK: u32 = 5;
+const REVIEWERS: u32 = 6;
 const RESOLVE: u32 = 8;
 const REACT: u32 = 9;
 const DELETE: u32 = 7;
@@ -26,6 +29,7 @@ const CONFIRM_LINE: u32 = 15;
 const CONFIRM_REVIEW: u32 = 16;
 const FILE_COMMENT: u32 = 17;
 const CONFIRM_FILE_COMMENT: u32 = 18;
+const METADATA: u32 = 19;
 /// `PRReviewEvent`, in the bridge's order.
 const EVENTS: [&str; 3] = ["COMMENT", "APPROVE", "REQUEST_CHANGES"];
 /// `FileViewedReason` and `FileViewedCode`, in the bridge's order.
@@ -98,6 +102,10 @@ pub(crate) enum Reply {
     Reaction,
     Lifecycle,
     Merge,
+    /// The review requests as the bridge's binary row.
+    Reviewers,
+    /// A metadata change answers with GitHub's JSON, under this name.
+    Json(&'static str),
 }
 
 /// The bridge command of one write, the end of its input, and its reply.
@@ -217,8 +225,49 @@ pub(crate) fn operation(operation: &Value) -> Result<(u32, Vec<u8>, Reply), &'st
             input.flag(&merge["bypassRules"])?;
             MERGE
         }
-        // ponytail: the other writes join with their slices.
-        _ => return Err("unavailable"),
+        "requestReviewers" => {
+            input.texts(&fields["userIDs"])?;
+            REVIEWERS
+        }
+        "updateReviewers" => {
+            input.0.push(0);
+            for name in ["addUserIDs", "addTeamIDs", "removeIDs"] {
+                input.texts(&fields[name])?;
+            }
+            METADATA
+        }
+        "setAssignees" | "setLabels" => {
+            input.0.push(if name == "setAssignees" { 1 } else { 2 });
+            input.texts(&fields["ids"])?;
+            input.texts(&fields["expected"])?;
+            METADATA
+        }
+        "setMilestone" => {
+            input.0.push(3);
+            input.optional(&fields["id"])?;
+            input.optional(&fields["expected"])?;
+            METADATA
+        }
+        "addProjectItem" => {
+            input.0.push(4);
+            input.text(&fields["projectID"])?;
+            METADATA
+        }
+        "removeProjectItem" => {
+            input.0.push(5);
+            input.text(&fields["projectID"])?;
+            input.text(&fields["itemID"])?;
+            METADATA
+        }
+        "setProjectStatus" => {
+            input.0.push(6);
+            input.text(&fields["projectID"])?;
+            input.text(&fields["itemID"])?;
+            input.optional(&fields["optionID"])?;
+            input.optional(&fields["expected"])?;
+            METADATA
+        }
+        _ => return Err(INVALID),
     };
     let reply = match code {
         DELETE | FILE_VIEWED => Reply::Acknowledged,
@@ -228,6 +277,12 @@ pub(crate) fn operation(operation: &Value) -> Result<(u32, Vec<u8>, Reply), &'st
         REACT => Reply::Reaction,
         LIFECYCLE => Reply::Lifecycle,
         MERGE => Reply::Merge,
+        REVIEWERS => Reply::Reviewers,
+        METADATA => Reply::Json(match name.as_str() {
+            "updateReviewers" => "reviewers",
+            "setAssignees" | "setLabels" | "setMilestone" => "metadata",
+            _ => "projectItem",
+        }),
         REVIEW => Reply::Review,
         _ => Reply::Comment,
     };
@@ -273,82 +328,6 @@ pub(crate) fn confirmation(name: &str, fields: &Value) -> Result<(u32, Vec<u8>),
     Ok((code, input.bounded()?))
 }
 
-#[derive(Default)]
-struct Output(Vec<u8>);
-
-impl Output {
-    fn text(&mut self, value: &Value) -> Result<(), &'static str> {
-        let text = value.as_str().ok_or(INVALID)?;
-        let length = u32::try_from(text.len()).map_err(|_| "capacityExceeded")?;
-        self.0.extend(length.to_be_bytes());
-        self.0.extend(text.as_bytes());
-        Ok(())
-    }
-
-    /// The place of a name in the bridge's order, as one byte.
-    fn position(&mut self, names: &[&str], value: &Value) -> Result<(), &'static str> {
-        let index = names.iter().position(|name| value == name);
-        self.0.push(index.ok_or(INVALID)? as u8);
-        Ok(())
-    }
-
-    fn flag(&mut self, value: &Value) -> Result<(), &'static str> {
-        self.0.push(u8::from(value.as_bool().ok_or(INVALID)?));
-        Ok(())
-    }
-
-    fn count(&mut self, count: usize) -> Result<(), &'static str> {
-        let count = u32::try_from(count).map_err(|_| "capacityExceeded")?;
-        self.0.extend(count.to_be_bytes());
-        Ok(())
-    }
-
-    fn selection(&mut self, selection: &Value) -> Result<(), &'static str> {
-        self.text(&selection["path"])?;
-        for name in ["start", "end"] {
-            self.0
-                .extend(selection[name].as_i64().ok_or(INVALID)?.to_be_bytes());
-        }
-        for name in ["startSide", "endSide"] {
-            self.0.push(match selection[name].as_str() {
-                Some("LEFT") => 0,
-                Some("RIGHT") => 1,
-                _ => return Err(INVALID),
-            });
-        }
-        Ok(())
-    }
-
-    fn revision(&mut self, revision: &Value) -> Result<(), &'static str> {
-        for name in ["id", "baseRefOid", "headRefOid"] {
-            self.text(&revision[name])?;
-        }
-        Ok(())
-    }
-
-    /// A Foundation date, as Unix seconds and nanoseconds.
-    fn date(&mut self, value: &Value) -> Result<(), &'static str> {
-        let time = value.as_f64().ok_or(INVALID)? + REFERENCE;
-        let mut seconds = time.floor();
-        let mut nanos = ((time - seconds) * 1e9).round();
-        if nanos >= 1e9 {
-            (seconds, nanos) = (seconds + 1., 0.);
-        }
-        if !(i64::MIN as f64..i64::MAX as f64).contains(&seconds) {
-            return Err(INVALID);
-        }
-        self.0.extend((seconds as i64).to_be_bytes());
-        self.0.extend((nanos as u32).to_be_bytes());
-        Ok(())
-    }
-
-    fn bounded(self) -> Result<Vec<u8>, &'static str> {
-        (self.0.len() <= INPUT_LIMIT)
-            .then_some(self.0)
-            .ok_or("capacityExceeded")
-    }
-}
-
 /// The success of one write.
 pub(crate) fn written(reply: Reply, bytes: &[u8]) -> Result<Value, &'static str> {
     let (name, value) = match reply {
@@ -368,6 +347,8 @@ pub(crate) fn written(reply: Reply, bytes: &[u8]) -> Result<Value, &'static str>
         Reply::Reaction => ("reaction", Some(decode::reaction(bytes)?)),
         Reply::Lifecycle => ("lifecycle", Some(decode::lifecycle(bytes)?)),
         Reply::Merge => ("merge", Some(decode::merge(bytes)?)),
+        Reply::Reviewers => ("reviewers", Some(decode::reviewers(bytes)?)),
+        Reply::Json(name) => (name, Some(decode::json(name == "reviewers", bytes)?)),
     };
     let reply = match value {
         Some(value) => json!({name: {"_0": value}}),
@@ -407,6 +388,8 @@ pub(crate) fn failure(code: u32, value: u64, payload: &[u8], command: Uuid) -> O
         46 => rejected("emptyComment"),
         47 => rejected("staleLifecycle"),
         48 => rejected("unavailableLifecycle"),
+        50 => rejected("staleMetadata"),
+        51 => rejected("unavailableMetadata"),
         53 => rejected("refusedMerge"),
         49 => {
             let reason = usize::try_from(value).ok()?;
@@ -442,33 +425,4 @@ fn viewed(value: u64, payload: &[u8]) -> Value {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_review_keeps_the_order_of_the_bridge_input() {
-        let selection = json!({"path": "p", "start": 3, "end": 2,
-            "startSide": "LEFT", "endSide": "RIGHT"});
-        let review = json!({"revision": {"id": "i", "baseRefOid": "b", "headRefOid": "h"},
-            "event": "REQUEST_CHANGES", "body": "s",
-            "annotations": [{"selection": selection, "body": "a"}]});
-        let (code, bytes, _) = operation(&json!({"submitReview": {"_0": review}})).unwrap();
-        let text = |text: &str| [&[0, 0, 0, 1], text.as_bytes()].concat();
-        let expected = [
-            text("i"),
-            text("b"),
-            text("h"),
-            vec![2],
-            text("s"),
-            vec![0, 0, 0, 1],
-            text("p"),
-            3i64.to_be_bytes().to_vec(),
-            2i64.to_be_bytes().to_vec(),
-            vec![0, 1],
-            text("a"),
-        ]
-        .concat();
-        // The mutation ID of 16 bytes comes first.
-        assert_eq!((code, &bytes[16..]), (REVIEW, &expected[..]));
-    }
-}
+mod tests;
