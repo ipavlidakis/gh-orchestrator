@@ -446,3 +446,6 @@ fn open_browser(_composition: &crate::Composition, url: &str, _cx: &App) {
     }
     platform::open_url(url);
 }
+
+#[cfg(test)]
+mod quit_tests;
