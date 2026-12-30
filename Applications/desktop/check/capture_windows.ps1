@@ -36,6 +36,7 @@ function Get-RequestCount {
 }
 
 function Save-Window($window, $path) {
+    Write-Host "capture: $(Split-Path $path -Leaf)"
     # On top, without focus: HWND_TOPMOST, no move, no size, show.
     [Check.User32]::SetWindowPos($window, [IntPtr](-1), 0, 0, 0, 0, 0x53) | Out-Null
     Start-Sleep -Seconds 2
@@ -409,6 +410,7 @@ try {
     foreach ($case in @(@('light', ''), @('dark', ''), @('light', 'offline'), @('light', 'missing'), @('light', 'scope'), @('light', 'long'), @('light', 'merge'), @('dark', 'merge'), @('light', 'writes'), @('light', 'uncertain'))) {
         $scheme, $failure = $case
         $name = "$scheme$failure"
+        Write-Host "viewer: $name"
         try {
             Set-ItemProperty $theme AppsUseLightTheme ([int]($scheme -eq 'light'))
             Set-Content "$settings/settings.json" '{"pullRequestOpenDestination":"inApp"}'

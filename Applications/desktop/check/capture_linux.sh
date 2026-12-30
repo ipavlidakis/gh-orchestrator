@@ -208,6 +208,7 @@ say() { xdotool type --delay 100 "$1"; sleep 0.5; }
 editor_shot() {
     import -window "$window" "png24:$out/editor-$1-$backend-$scheme.png"
 }
+echo "viewer $backend $scheme: editor page"
 rm -f "$out/submitted-$backend-$scheme"
 GHO_EDITOR_PAGE=1 GHO_EDITOR_OUT="$out/submitted-$backend-$scheme" \
     "$binary" > "$out/app-$backend-editor-$scheme.log" 2>&1 &
@@ -244,6 +245,7 @@ failures=()
 
 # The whole screen, so that a capture shows also a step that went wrong.
 shot() {
+    echo "viewer $backend $scheme: $1"
     import -window root "png24:$out/viewer-$1-$backend-$scheme.png" || failures+=("capture $1")
 }
 
@@ -261,6 +263,7 @@ press() {
 # Starts the app and opens the first pull request of the list.
 open_viewer() {
     viewer=''
+    echo "viewer $backend $scheme: open$1"
     GHO_FIXTURE_GH="$here/gh" "$binary" > "$out/app-$backend-viewer$1-$scheme.log" 2>&1 &
     app_pid=$!
     sleep 10
