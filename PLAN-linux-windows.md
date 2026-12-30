@@ -211,3 +211,22 @@
   - Not run: the window proof and its injected input on Linux and Windows, a screen reader.
 - before the next macOS release:
   - A person opens one real macOS menu, chooses an item and dismisses it once. The check above did not use real mouse or keyboard tracking.
+
+### P4a: Platform Services for Linux and Windows
+- status: `in_progress`
+- owner: `ipavlidakis` (worker, slice S6)
+- depends_on: `P1a`
+- goal: the `Platform` and `Storage` ports work on Linux and Windows. No app uses the adapters yet.
+- scope:
+  - [`gh_platform_linux`](Packages/Cores/Platform-linux): settings below `XDG_CONFIG_HOME` or `~/.config` with mode 0600, `xdg-open`, and an XDG autostart entry.
+  - [`gh_platform_windows`](Packages/Cores/Platform-windows): settings below `%APPDATA%`, `ShellExecuteW`, the current user's `Run` key and name collation.
+  - Portable workflow steps that build and test each crate on its own system.
+  - The tray and single instance are not part of this entry.
+- follow-on notes:
+  - Until the shared URL rule (slice S4) merges, each adapter opens only `http` or `https` URLs with a host, no user information and only RFC 3986 characters. S4 changes `open_url` to take `gh_platform::WebUrl`; the adapters must then pass its RFC 3986 form, never the raw text.
+  - `login_enabled` reads the real state. The `Platform` port has no read, so the app does not call it yet.
+  - Linux name order is case-insensitive and numeric-aware, by code point, not by locale. ICU is not approved.
+  - Linux `appearance().dark` is always false. No view reads it.
+  - A real desktop has not opened a URL or started the app at login.
+  - Autostart uses `current_exe()`. In an AppImage that is a temporary mount path, so packaging (P5) must use `$APPIMAGE` if we ship one.
+  - `compare_names` here and the repository order in `gh_backend_host` do the same job. Share one function when both are on `main`.

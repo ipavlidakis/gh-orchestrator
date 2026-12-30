@@ -1768,12 +1768,27 @@ name = "gh_platform"
 version = "0.1.0"
 
 [[package]]
+name = "gh_platform_linux"
+version = "0.1.0"
+dependencies = [
+ "gh_platform",
+]
+
+[[package]]
 name = "gh_platform_macos"
 version = "0.1.0"
 dependencies = [
  "gh_platform",
  "raw-window-handle",
  "uuid",
+]
+
+[[package]]
+name = "gh_platform_windows"
+version = "0.1.0"
+dependencies = [
+ "gh_platform",
+ "windows 0.62.2",
 ]
 
 [[package]]
