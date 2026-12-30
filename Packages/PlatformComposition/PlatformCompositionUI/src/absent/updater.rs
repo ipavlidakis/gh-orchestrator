@@ -1,8 +1,8 @@
 //! The updater is macOS-only for now. Settings says so.
 
 use crate::{dispatch, platform};
-use gh_design_system::{Palette, group, label, typography};
-use gpui::{App, Global, ParentElement, Styled};
+use gh_design_system::{Palette, form_group, form_row};
+use gpui::{App, Global};
 use platform_composition_core::{frontend::Event, updater::Updater};
 
 pub struct Updates {
@@ -38,12 +38,15 @@ pub fn open_settings(composition: &crate::Composition, cx: &mut App) {
 }
 
 pub fn settings_panel(_: &Updates, _: bool, p: Palette, _: &crate::Composition) -> gpui::Div {
-    group("Updates", p).child(
-        label(
-            "Updates are not available on this system yet. New versions are on GitHub.",
-            typography::BODY,
-            p.secondary,
-        )
-        .p_3(),
+    form_group(
+        "Updates",
+        [form_row(
+            "Updates are not available on this system yet",
+            Some("New versions are on GitHub.".into()),
+            gpui::div(),
+            p,
+        )],
+        None,
+        p,
     )
 }
