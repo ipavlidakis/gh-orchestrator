@@ -238,7 +238,8 @@ impl NativeDiff {
         self.arrange(|view| view.files = files);
         if self.navigation != Some(state.navigation) {
             self.navigation = Some(state.navigation);
-            self.target = state.selected.clone();
+            // The file that a list selects on its own is no place to go to.
+            self.target = state.selected.clone().filter(|_| state.navigation > 0);
         }
         self.reveal();
         self.report_visible_file(cx);
