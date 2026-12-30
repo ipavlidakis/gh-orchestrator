@@ -19,6 +19,9 @@ impl IconSource for Symbols {
         if points == 0 || !(1..=256).contains(&pixels) {
             return None;
         }
+        if name.starts_with(gh_design_system::octicons::ALWAYS) {
+            return gh_design_system::octicons::Octicons.symbol(name, tint, points, pixels);
+        }
         let name = CString::new(name).ok()?;
         let side = usize::from(pixels);
         let mut buffer = vec![0; side * side * 4];

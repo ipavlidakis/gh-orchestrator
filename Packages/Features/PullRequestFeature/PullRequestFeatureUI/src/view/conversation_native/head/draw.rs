@@ -9,13 +9,13 @@ use gpui::{
 };
 use serde_json::Value;
 
-/// The pill of a state: its colour and symbol.
+/// The pill of a state: its colour and symbol, the one of the page of macOS.
 fn state(name: &str) -> (Rgba, &'static str) {
     match name {
-        "MERGED" => (rgb(0x8250df), "arrow.triangle.merge"),
-        "CLOSED" => (rgb(0xcf222e), "xmark.circle"),
-        "DRAFT" => (rgb(0x59636e), "arrow.triangle.pull"),
-        _ => (rgb(0x1f883d), "arrow.triangle.pull"),
+        "MERGED" => (rgb(0x8250df), "octicon:arrow.triangle.merge"),
+        "CLOSED" => (rgb(0xcf222e), "octicon:xmark.circle"),
+        "DRAFT" => (rgb(0x59636e), "octicon:arrow.triangle.pull"),
+        _ => (rgb(0x1f883d), "octicon:arrow.triangle.pull"),
     }
 }
 
@@ -86,7 +86,7 @@ fn subtitle(painter: &mut Painter<'_, '_>, parts: &Parts) -> Div {
         .bg(color)
         .text_color(white())
         .font_weight(gpui::FontWeight::MEDIUM)
-        .child(icon(mark, white().into()).points(16))
+        .child(icon(mark, white().into()))
         .child(parts.head.line.label());
     painter.color = p.secondary;
     let words =
@@ -135,7 +135,7 @@ fn copy_button(painter: &mut Painter<'_, '_>, text: usize) -> Stateful<Div> {
         painter,
         "conversation-copy",
         text,
-        "square.on.square",
+        "octicon:square.on.square",
         label,
     )
 }
