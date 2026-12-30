@@ -74,6 +74,9 @@ function Open-Settings {
     $script:app = Start-Process $Binary -PassThru -RedirectStandardError "$Out/app-settings-$((Get-Date).Ticks).log"
     Start-Sleep -Seconds 15
     if ($script:app.HasExited) { throw 'The app ended early.' }
+    # The app opens no window. A second launch shows its dashboard at the icon.
+    Start-Process $Binary -Wait
+    Start-Sleep -Seconds 2
     $dashboard = Find-Window 'GHOrchestrator'
     $point = New-Object Check.User32+Point
     $point.X = 402
@@ -94,7 +97,7 @@ function Assert-Saved {
     python "$PSScriptRoot/saved.py" "$env:APPDATA/GHOrchestrator/settings.json"
     if ($LASTEXITCODE -ne 0) { throw 'The settings file does not hold the changes.' }
     $command = (Get-ItemProperty $run -Name GHOrchestrator).GHOrchestrator
-    if ($command -ne "`"$Binary`"") { throw "The Run value is $command." }
+    if ($command -ne "`"$Binary`" --background") { throw "The Run value is $command." }
 }
 
 $server = Start-Process python -PassThru -NoNewWindow -ArgumentList "$PSScriptRoot/server.py", "$Out/port-settings" `
