@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=GHOrchestrator
+Comment=Your GitHub pull requests
+Exec=GHOrchestrator
+Icon=com.ipavlidakis.GHOrchestrator
+Terminal=false
+Categories=Development;
+StartupWMClass=com.ipavlidakis.GHOrchestrator
