@@ -71,7 +71,7 @@ pub(crate) fn reply(feature: &str, bytes: &[u8]) -> Result<Value, &'static str> 
     Ok(json!({"read": {"_0": {"settings": {"_0": {feature: {"_0": value}}}}}}))
 }
 
-struct Input<'a>(&'a [u8]);
+pub(crate) struct Input<'a>(pub(crate) &'a [u8]);
 
 impl<'a> Input<'a> {
     fn bytes(&mut self, count: usize) -> Result<&'a [u8], &'static str> {
@@ -80,11 +80,11 @@ impl<'a> Input<'a> {
         Ok(taken)
     }
 
-    fn take<const N: usize>(&mut self) -> Result<[u8; N], &'static str> {
+    pub(crate) fn take<const N: usize>(&mut self) -> Result<[u8; N], &'static str> {
         self.bytes(N)?.try_into().map_err(|_| INVALID)
     }
 
-    fn text(&mut self) -> Result<&'a str, &'static str> {
+    pub(crate) fn text(&mut self) -> Result<&'a str, &'static str> {
         let count = u16::from_be_bytes(self.take()?);
         std::str::from_utf8(self.bytes(count.into())?).map_err(|_| INVALID)
     }

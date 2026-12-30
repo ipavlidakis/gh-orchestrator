@@ -24,7 +24,7 @@ pub(super) type Query = Option<(u64, Option<Result<std::sync::Arc<[u8]>, u32>>)>
 pub(super) struct Dashboard {
     configured: Option<Configuration>,
     /// A configuration ID and an epoch, as `BackendXPCGeneration` has them.
-    generation: (Uuid, u64),
+    pub(super) generation: (Uuid, u64),
     notifications: (Uuid, u64),
     /// `synchronize` requests that wait for a change: scope and deadline, by ticket.
     waiting: BTreeMap<u64, (u64, u64)>,
@@ -36,6 +36,9 @@ pub(super) struct Dashboard {
     joining: Option<u64>,
     /// Ticket and feature of each settings read that the bridge is loading, by bridge token.
     pub(super) reading: BTreeMap<u64, (u64, &'static str)>,
+    /// Viewer reads that the bridge is loading, by bridge token.
+    pub(super) viewing: BTreeMap<u64, super::viewer::Viewing>,
+    pub(super) patches: crate::viewer::Transfers,
 }
 
 impl Dashboard {
@@ -50,6 +53,8 @@ impl Dashboard {
             checking: None,
             joining: None,
             reading: BTreeMap::new(),
+            viewing: BTreeMap::new(),
+            patches: Default::default(),
         }
     }
 
@@ -61,6 +66,11 @@ impl Dashboard {
         waiting
             .into_keys()
             .chain(reading.into_values().map(|(ticket, _)| ticket))
+            .chain(
+                std::mem::take(&mut self.viewing)
+                    .into_values()
+                    .map(|read| read.ticket),
+            )
             .chain(refreshing.into_values())
             .chain(self.checking.take().map(|(_, ticket)| ticket))
             .collect()
@@ -72,6 +82,9 @@ impl Dashboard {
 pub(super) struct Feed {
     /// Settings reads are bound to this kind of scope.
     pub(super) repositories: bool,
+    /// Only a pull request scope has one, and then its bridge binding.
+    pub(super) viewer: Option<crate::viewer::Address>,
+    pub(super) binding: Option<u64>,
     /// Only a dashboard scope has one.
     category: Option<&'static str>,
     /// Epoch and revision of the last delivery.
@@ -92,7 +105,9 @@ impl Feed {
     }
 
     pub(super) fn forget(&mut self) {
+        let (viewer, binding) = (self.viewer.take(), self.binding);
         *self = Self::new(self.category, self.repositories);
+        (self.viewer, self.binding) = (viewer, binding);
     }
 
     /// The reference and checks rollup of the delivered row that has `handle`.
@@ -176,6 +191,12 @@ impl Engine {
             "read" if payload["_0"].get("settings").is_some() => {
                 self.read_settings(ticket, scope, &payload["_0"]["settings"]["_0"]);
             }
+            "read" if payload["_0"].get("viewer").is_some() => {
+                self.read_viewer(ticket, scope, &payload["_0"]["viewer"]["_0"]);
+            }
+            "read" if payload["_0"].get("actionsFeature").is_some() => {
+                self.read_actions(ticket, scope, &payload["_0"]["actionsFeature"]["_0"]);
+            }
             "synchronize" => match payload["wait"].as_bool() {
                 Some(wait) if scope != 0 => self.synchronize(ticket, scope, wait),
                 _ => self.fail(ticket, "invalidMessage"),
@@ -191,7 +212,8 @@ impl Engine {
         let session = self.session.as_ref().ok_or("signedOut")?;
         let dashboard = &session.dashboard;
         let previous = dashboard.configured.as_ref();
-        let (mut generation, mut notifications) = (dashboard.generation, dashboard.notifications);
+        let previous_generation = dashboard.generation;
+        let (mut generation, mut notifications) = (previous_generation, dashboard.notifications);
         // A retry of the same change keeps what was configured first.
         let change = match previous {
             Some(previous) if previous.id == requested.id => previous.clone(),
@@ -213,6 +235,9 @@ impl Engine {
         };
         let body = configure(&change, generation, notifications)?;
         self.query(CONFIGURE, &body)?;
+        if generation != previous_generation {
+            self.unbind_viewers();
+        }
         if let Some(session) = &mut self.session {
             session.dashboard.configured = Some(change);
             session.dashboard.generation = generation;
