@@ -166,17 +166,19 @@ fn card(painter: &mut Painter<'_, '_>, parts: &Parts, status: &Status, p: Palett
         .child(icon(symbol(value["symbol"].as_str().unwrap_or_default()), tint).points(20));
     let title = div()
         .text_size(px(15.))
+        .line_height(px(20.))
         .child(painter.text(status.title, Some(2), false));
     painter.color = p.secondary;
     let reason = div()
         .text_size(px(typography::TOOLBAR_TITLE))
+        .line_height(px(18.))
         .child(painter.text(status.reason, None, false));
     painter.color = p.foreground;
     let top = row().w_full().gap_3().px_4().py_3().child(badge).child(
         column()
             .flex_1()
             .min_w_0()
-            .gap_1()
+            .gap_0()
             .child(title)
             .child(reason),
     );
@@ -198,8 +200,14 @@ fn card(painter: &mut Painter<'_, '_>, parts: &Parts, status: &Status, p: Palett
         .bg(p.card)
         .child(measure(painter))
         .child(top)
-        // Each tile draws its own top and left edge. The card hides the outer ones.
-        .child(div().flex().flex_wrap().ml(px(-1.)).children(tiles))
+        // Each tile draws its own top and left edge. The card hides the outer
+        // ones. It does not clip to its corners, so the band rounds its own.
+        .child(
+            div()
+                .rounded_b(px(11.))
+                .bg(p.rail)
+                .child(div().flex().flex_wrap().ml(px(-1.)).children(tiles)),
+        )
 }
 
 fn tile(painter: &mut Painter<'_, '_>, parts: &Tile, value: &Value, p: Palette) -> Stateful<Div> {
@@ -228,7 +236,6 @@ fn tile(painter: &mut Painter<'_, '_>, parts: &Tile, value: &Value, p: Palette) 
         .border_t_1()
         .border_l_1()
         .border_color(p.border)
-        .bg(p.rail)
         .text_size(px(typography::METADATA))
         .child(
             row()

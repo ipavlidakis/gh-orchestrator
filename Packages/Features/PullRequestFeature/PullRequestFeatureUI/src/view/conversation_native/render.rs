@@ -280,9 +280,11 @@ impl Painter<'_, '_> {
                 column()
                     .w_full()
                     .min_w_0()
-                    .gap_2()
+                    // Each paragraph keeps its margin of 16, also the last.
+                    .gap_4()
                     .px_4()
-                    .py_2()
+                    .pt_2()
+                    .pb_6()
                     .border_l(px(3.))
                     .border_color(tint)
                     .children(children)

@@ -70,6 +70,8 @@ impl Painter<'_, '_> {
                     .flex()
                     .items_center()
                     .justify_center()
+                    // The viewer cannot change it, so it is dim, as on the page.
+                    .opacity(0.5)
                     .when(checked, |view| {
                         view.bg(p.link)
                             .text_color(p.card)
