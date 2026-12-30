@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """The part of a panel that a tray icon talks to: a StatusNotifierWatcher with a host.
 
-It prints "item <bus name>" for each item that registers.
+It prints "item <bus name>" for each item that registers. `--no-host` says that
+no panel shows the icons.
 """
+
+import sys
 
 import gi
 
@@ -24,7 +27,7 @@ bus.register_object(
     "/StatusNotifierWatcher",
     Gio.DBusNodeInfo.new_for_xml(WATCHER).interfaces[0],
     call,
-    lambda *_: GLib.Variant("b", True),
+    lambda *_: GLib.Variant("b", "--no-host" not in sys.argv),
     None,
 )
 Gio.bus_own_name_on_connection(bus, "org.kde.StatusNotifierWatcher", 0, None, None)

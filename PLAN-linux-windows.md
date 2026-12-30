@@ -188,7 +188,8 @@
 - slice 3 scope: the StatusNotifierItem in [`Platform-linux`](Packages/Cores/Platform-linux/src/tray.rs). The app does not use it yet. Its icon pixels come from the app icon through [`generate.py`](Packages/Cores/Platform-linux/icons/generate.py). A test with a fake watcher runs on a private session bus.
 - slice 4 scope: the dashboard on Linux with the tray. The app runs with `QuitMode::Explicit`, opens at start only without a panel and without `--background` (which the autostart entry now passes), and puts the dashboard away when it loses the focus. Checks: [`tray_linux.sh`](Applications/desktop/check/tray_linux.sh) on Openbox and Sway, and a record of Escape on Mutter.
 - slice 4 notes:
-  - No pull request viewer opens on Linux or Windows yet, so a composition test uses Settings as the other window.
+  - No pull request viewer opens for users on Linux or Windows yet, so a composition test uses Settings as the other window. The fixture build opens one, and `tray_linux.sh` checks on X11 that it stays when the dashboard hides.
+- slice 6 scope: the Linux half of the [tray proof](Proofs/Tray/README.md) and its runner job are removed. The Windows half stays until slice 5, as nothing else checks the Windows icon. `tray_linux.sh` takes over its Linux cases: a panel that restarts or comes late, a watcher without a panel and, on X11 only, a click on the empty desktop and a window that was open before the dashboard. The position under the click and the override-redirect popup are not built.
 
 ### P2: Shared Rust Backend Host
 - status: `in_progress`
