@@ -211,21 +211,14 @@ pub fn general(
     );
     let destination = form_row(
         "Open pull requests",
-        Some(if system.mac {
-            "Choose where dashboard pull requests open.".into()
-        } else {
-            "Pull requests open in the browser. The in-app view is not available on this system yet."
-                        .into()
-        }),
+        Some("Choose where dashboard pull requests open.".into()),
         segmented_control(
             "open-destination",
             "Open pull requests",
             &segments,
             SegmentSelection {
-                index: usize::from(
-                    system.mac && settings.open_destination == OpenDestination::InApp,
-                ),
-                enabled: system.mac,
+                index: usize::from(settings.open_destination == OpenDestination::InApp),
+                enabled: true,
             },
             SegmentSize::Regular,
             p,
