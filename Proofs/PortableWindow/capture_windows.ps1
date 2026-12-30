@@ -43,7 +43,9 @@ try {
 
     # Real input: click the field, type, delete a word, copy and paste, then
     # double-click the first word and replace it.
-    function Click([int] $x, [int] $y, [int] $times) {
+    function Click([int] $x, [int] $y, [int] $times, [switch] $right) {
+        # MOUSEEVENTF_LEFTDOWN and UP, or RIGHTDOWN and UP
+        $down, $up = if ($right) { 8, 16 } else { 2, 4 }
         $point = New-Object Proof.User32+Point
         $point.X = $x
         $point.Y = $y
@@ -51,9 +53,8 @@ try {
         [Proof.User32]::SetCursorPos($point.X, $point.Y) | Out-Null
         Start-Sleep -Milliseconds 200
         foreach ($i in 1..$times) {
-            # MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP
-            [Proof.User32]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
-            [Proof.User32]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+            [Proof.User32]::mouse_event($down, 0, 0, 0, [UIntPtr]::Zero)
+            [Proof.User32]::mouse_event($up, 0, 0, 0, [UIntPtr]::Zero)
             Start-Sleep -Milliseconds 80
         }
         Start-Sleep -Milliseconds 300
@@ -77,20 +78,46 @@ try {
     $last = (Select-String -Path $log -Pattern '^field: ' | Select-Object -Last 1).Line
     if ($last -cne 'field: 1 threeone three') { throw "The field holds: $last" }
 
-    $rect = New-Object Proof.User32+Rect
-    # DWMWA_EXTENDED_FRAME_BOUNDS (9) is the visible window. The window rectangle
-    # also holds the invisible resize border, which shows the desktop.
-    $size = [System.Runtime.InteropServices.Marshal]::SizeOf($rect)
-    if ([Proof.User32]::DwmGetWindowAttribute($window, 9, [ref] $rect, $size) -ne 0) {
-        throw 'Cannot read the window bounds.'
+    function Capture([string] $name) {
+        $rect = New-Object Proof.User32+Rect
+        # DWMWA_EXTENDED_FRAME_BOUNDS (9) is the visible window. The window rectangle
+        # also holds the invisible resize border, which shows the desktop.
+        $size = [System.Runtime.InteropServices.Marshal]::SizeOf($rect)
+        if ([Proof.User32]::DwmGetWindowAttribute($window, 9, [ref] $rect, $size) -ne 0) {
+            throw 'Cannot read the window bounds.'
+        }
+        $bitmap = [System.Drawing.Bitmap]::new($rect.Right - $rect.Left, $rect.Bottom - $rect.Top)
+        $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+        $graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $bitmap.Size)
+        $capture = Join-Path $Out $name
+        $bitmap.Save($capture, [System.Drawing.Imaging.ImageFormat]::Png)
+        $graphics.Dispose()
+        $bitmap.Dispose()
     }
-    $bitmap = [System.Drawing.Bitmap]::new($rect.Right - $rect.Left, $rect.Bottom - $rect.Top)
-    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-    $graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $bitmap.Size)
+    Capture 'window-windows.png'
     $capture = Join-Path $Out 'window-windows.png'
-    $bitmap.Save($capture, [System.Drawing.Imaging.ImageFormat]::Png)
-    $graphics.Dispose()
-    $bitmap.Dispose()
+
+    # A context menu at the pointer: the keyboard passes the disabled entry and
+    # chooses, then Escape dismisses, and the field has the focus again.
+    Click 400 200 1 -right
+    Keys '{DOWN}'
+    Keys '{DOWN}'
+    Keys '{ENTER}'
+    Click 400 200 1 -right
+    Keys '{ESC}'
+    Keys '2'
+    # A control menu below its button, which scrolls to its last row.
+    Click 36 133 1
+    Keys '{DOWN}'
+    Capture 'window-windows-menu.png'
+    Keys '{END}'
+    Capture 'window-windows-menu-end.png'
+    Keys '{ENTER}'
+    Start-Sleep -Seconds 1
+    $chosen = (Select-String -Path $log -Pattern '^menu: ').Line -join ' '
+    if ($chosen -cne 'menu: checked menu: none menu: row-30') { throw "The menus chose: $chosen" }
+    $last = (Select-String -Path $log -Pattern '^field: ' | Select-Object -Last 1).Line
+    if ($last -cne 'field: 12 threeone three') { throw "The field holds: $last" }
 
     python (Join-Path $PSScriptRoot 'check_window.py') $capture
     if ($LASTEXITCODE -ne 0) { throw 'The capture does not show the proof window.' }

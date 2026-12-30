@@ -1,7 +1,7 @@
 use crate::NativeControls;
 use gh_design_system::MenuPort;
 use gh_presentation::menu::{Menu, MenuEntry};
-use gpui::{Bounds, Pixels, Window};
+use gpui::{App, Bounds, Pixels, Window};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use serde_json::json;
 use std::ffi::c_void;
@@ -41,7 +41,8 @@ impl MenuPort for NativeControls {
         &self,
         model: &Menu,
         anchor: Bounds<Pixels>,
-        window: &Window,
+        window: &mut Window,
+        _: &mut App,
         completion: Completion,
     ) {
         let Ok(handle) = HasWindowHandle::window_handle(window) else {
