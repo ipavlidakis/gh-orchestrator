@@ -214,7 +214,7 @@ void gh_macos_dashboard_glass(double x, double y, double width, double height, b
             for (NSString *symbol in @[@"line.3.horizontal.decrease", @"arrow.up.arrow.down", @"ellipsis", @"exclamationmark.triangle"]) {
                 NSImageView *icon = [NSImageView new];
                 icon.image = [[NSImage imageWithSystemSymbolName:symbol accessibilityDescription:nil]
-                    imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:12 weight:NSFontWeightMedium]];
+                    imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:14 weight:NSFontWeightMedium]];
                 icon.imageScaling = NSImageScaleNone;
                 icon.wantsLayer = YES;
                 icon.layer.cornerRadius = 11;
@@ -270,7 +270,7 @@ void gh_macos_dashboard_category_glass(double x, double y, double width, double 
 
             NSImageView *chevron = [NSImageView new];
             chevron.image = [[NSImage imageWithSystemSymbolName:@"chevron.up.chevron.down" accessibilityDescription:nil]
-                imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:9 weight:NSFontWeightMedium]];
+                imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:11 weight:NSFontWeightMedium]];
             chevron.contentTintColor = NSColor.secondaryLabelColor;
 
             NSTextField *label = [NSTextField labelWithString:@""];

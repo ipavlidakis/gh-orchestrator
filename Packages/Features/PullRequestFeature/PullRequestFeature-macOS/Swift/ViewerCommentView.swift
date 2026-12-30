@@ -270,7 +270,7 @@ final class ViewerDisclosureButton: NSButton {
 
     func setExpanded(_ expanded: Bool) {
         image = NSImage(systemSymbolName: expanded ? "chevron.down" : "chevron.right", accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 11, weight: .medium))
+            .withSymbolConfiguration(.init(pointSize: 13, weight: .medium))
         setAccessibilityExpanded(expanded)
     }
 }

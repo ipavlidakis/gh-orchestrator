@@ -424,6 +424,22 @@
   - On macOS: workspace tests, Clippy, architecture check. Tests: no key merges without going to the button, one merge for two Returns, a moved head, a check after a lost answer.
   - Unproven until the Portable run: the merge captures on Linux and Windows against the fixture server.
 
+### P4l: Files Changed Polish of the Viewer and Icon Sizes
+- status: `in_progress`
+- owner: `ipavlidakis` (worker)
+- depends_on: `P4k`
+- goal: the four points that the owner raised after a preview.
+- scope:
+  - The wheel scrolls Files changed with the pointer over a file header.
+  - Files changed opens at the first open file. A link wins, and a person who acted keeps the place.
+  - Octicons draw in a square of 16. The SF Symbols of the Mac app take about the same visible size.
+  - The sidebar toggle stays, unavailable, in the sections without a sidebar.
+- verification:
+  - On macOS: workspace tests, Clippy, architecture check. Tests for each rule of the start file, the wheel over a header, and the toggle.
+  - Mac render fixture, 1x, light and dark: dashboard header and pull request toolbar before and after, with no focus or pointer change.
+  - Linux x11 captures of da0534d9: icons clear, nothing clipped.
+  - Unproven: a real wheel event and the start file in the running Mac fixture (its first file is open), the solid toolbar below macOS 26, 2x.
+
 ### P3a S5: Octicons Icon Source
 - status: `done` (ready for review)
 - owner: `ipavlidakis`

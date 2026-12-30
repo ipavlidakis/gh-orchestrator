@@ -1,12 +1,10 @@
 use super::*;
 use gh_design_system::{
-    ButtonStyle, IconButtonKind, Segment, SegmentSelection, SegmentSize, StatusTone,
-    TOOLBAR_LEADING_TARGET, Toolbar, WindowChrome, button, segmented_control, status_chip,
-    toolbar_icon_button, typography,
+    ButtonStyle, IconButtonKind, Segment, SegmentSelection, SegmentSize, StatusTone, Toolbar,
+    WindowChrome, button, segmented_control, status_chip, toolbar_icon_button, typography,
+    unavailable_toolbar_toggle,
 };
-use gh_presentation::menu::{Menu, MenuEntry, MenuItem};
 use gpui::{Bounds, Pixels, Rgba};
-use std::{cell::Cell, rc::Rc};
 
 impl Viewer {
     pub(super) fn toolbar(&self, p: Palette, compact: bool) -> impl IntoElement {
@@ -14,44 +12,58 @@ impl Viewer {
         let glass = !p.solid && (self.host.supports_toolbar_glass)(id);
         let layout = self.host.layout_toolbar_glass;
         let has_sidebar = !matches!(self.state.section, Section::Comments | Section::Merge);
-        if !glass || !has_sidebar {
-            layout(id, true, None, 0);
-        }
         if !glass {
+            layout(id, true, None, 0);
             layout(id, false, None, 0);
         }
-        let leading = if has_sidebar {
-            toolbar_controls(div().relative())
-                .child(toolbar_icon_button(
-                    "viewer-sidebar",
-                    if self.show_sidebar {
-                        "Hide sidebar"
-                    } else {
-                        "Show sidebar"
-                    },
-                    "sidebar.left",
-                    IconButtonKind::Toggle(self.show_sidebar),
-                    self.toolbar_outline(glass, true, 0),
-                    p,
-                    move |_, cx| {
-                        cx.defer(move |cx| {
-                            update(id, cx, |view| {
-                                view.show_sidebar = !view.show_sidebar;
-                                view.reveal_file |= view.shows_file_sidebar();
-                            })
-                        });
-                    },
-                ))
-                .when(glass, |group| {
-                    let shown = self.show_sidebar;
-                    group.child(glass_frame(move |bounds, _, _| {
-                        layout(id, true, Some(bounds), u8::from(shown));
-                    }))
-                })
+        let outline = self.toolbar_outline(glass, true, 0);
+        let toggle = if has_sidebar {
+            toolbar_icon_button(
+                "viewer-sidebar",
+                if self.show_sidebar {
+                    "Hide sidebar"
+                } else {
+                    "Show sidebar"
+                },
+                "sidebar.left",
+                IconButtonKind::Toggle(self.show_sidebar),
+                outline,
+                p,
+                move |_, cx| {
+                    cx.defer(move |cx| {
+                        update(id, cx, |view| {
+                            view.show_sidebar = !view.show_sidebar;
+                            view.reveal_file |= view.shows_file_sidebar();
+                        })
+                    });
+                },
+            )
+            .into_any_element()
         } else {
-            // Keeps the title in place in the sections without a sidebar.
-            div().flex_none().w(px(TOOLBAR_LEADING_TARGET))
+            // It keeps its place, so the title does not move between the sections.
+            unavailable_toolbar_toggle(
+                "viewer-sidebar",
+                "Sidebar",
+                "This section has no sidebar",
+                "sidebar.left",
+                outline,
+                p,
+            )
+            .into_any_element()
         };
+        // The native glass draws the symbol: 0 hidden, 1 shown, 2 unavailable.
+        let variant = if has_sidebar {
+            u8::from(self.show_sidebar)
+        } else {
+            2
+        };
+        let leading = toolbar_controls(div().relative())
+            .child(toggle)
+            .when(glass, |group| {
+                group.child(glass_frame(move |bounds, _, _| {
+                    layout(id, true, Some(bounds), variant);
+                }))
+            });
         let toolbar = Toolbar::row(p, !self.host.drawn)
             .when(compact, |row| row.gap_1())
             .child(leading);
@@ -210,7 +222,12 @@ impl Viewer {
             .child(div().flex().flex_1().justify_end().child(actions))
     }
 
-    fn toolbar_outline(&self, glass: bool, leading: bool, index: u8) -> Option<Box<dyn Fn(Rgba)>> {
+    pub(super) fn toolbar_outline(
+        &self,
+        glass: bool,
+        leading: bool,
+        index: u8,
+    ) -> Option<Box<dyn Fn(Rgba)>> {
         if !glass {
             return None;
         }
@@ -219,101 +236,6 @@ impl Viewer {
         Some(Box::new(move |color| {
             draw(id, leading, index, color.into())
         }))
-    }
-
-    fn diff_settings(&self, p: Palette, glass: bool) -> Div {
-        let id = self.id;
-        let mut model = Menu {
-            title: "Diff settings".into(),
-            entries: [
-                ("unified", "Unified diff", self.style == "unified"),
-                ("split", "Split diff", self.style == "split"),
-            ]
-            .into_iter()
-            .map(|(id, title, checked)| {
-                MenuEntry::Item(MenuItem {
-                    id: id.into(),
-                    title: title.into(),
-                    checked,
-                    enabled: true,
-                    shortcut: None,
-                })
-            })
-            .collect(),
-        };
-        model.entries.extend([
-            MenuEntry::Separator,
-            MenuEntry::Item(MenuItem {
-                id: "viewed".into(),
-                title: "Manage viewed on GitHub".into(),
-                checked: false,
-                enabled: self.state.selected.is_some(),
-                shortcut: None,
-            }),
-        ]);
-        let viewed_url = self.state.selected.as_ref().map(|selection| {
-            (self.host.digest)(&selection.path).map_or_else(
-                || self.state.link.canonical_url(Section::Files),
-                |digest| self.state.link.github_file_url(&digest),
-            )
-        });
-        let anchor = Rc::new(Cell::new(None));
-        let layout = anchor.clone();
-        div()
-            .relative()
-            .child(toolbar_icon_button(
-                "viewer-diff-settings",
-                "Diff settings",
-                "gearshape",
-                IconButtonKind::Menu,
-                self.toolbar_outline(glass, false, 0),
-                p,
-                move |window, cx| {
-                    if let Some(anchor) = anchor.get() {
-                        let viewed_url = viewed_url.clone();
-                        (commands(cx).show_menu)(
-                            &model,
-                            anchor,
-                            window,
-                            Box::new(move |choice, cx| {
-                                let Some(choice) = choice else { return };
-                                let mut browser = None;
-                                update(id, cx, |view| {
-                                    if view.state.section != Section::Files {
-                                        return;
-                                    }
-                                    match choice.as_str() {
-                                        "unified" if view.style != "unified" => {
-                                            view.style = "unified"
-                                        }
-                                        "split" if view.style != "split" => view.style = "split",
-                                        "viewed" => {
-                                            browser = viewed_url;
-                                            return;
-                                        }
-                                        _ => return,
-                                    }
-                                    view.state.files_version += 1;
-                                });
-                                if let Some(url) = browser {
-                                    open_browser(&url, cx);
-                                }
-                            }),
-                            cx,
-                        );
-                    }
-                },
-            ))
-            .child(
-                canvas(
-                    move |bounds, _, _| layout.set(Some(bounds)),
-                    |_, (), _, _| {},
-                )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
-            )
     }
 
     pub(super) fn doc_panel(&self, p: Palette) -> Div {

@@ -11,15 +11,36 @@ impl State {
         self.load_selected_patch();
     }
 
+    /// The person folded the file, or viewed it and did not open it again.
+    pub fn is_folded(&self, file: &File) -> bool {
+        self.collapsed.contains(&file.path)
+            || (!self.expanded.contains(&file.path) && file.viewer_viewed_state == "VIEWED")
+    }
+
+    /// Selects the file that Files changed opens at, so that its diff is read. A link or a
+    /// choice of the person wins.
+    pub fn start_at(&mut self, path: &str) {
+        let selected = self.selected.as_ref();
+        if self.navigation > 0
+            || self.pending.is_some()
+            || selected.is_some_and(|selected| selected.path == path)
+        {
+            return;
+        }
+        self.selected = Some(FileFocus {
+            path: path.into(),
+            lines: None,
+        });
+        self.files_version += 1;
+        self.load_selected_patch();
+    }
+
     pub fn is_collapsed(&self, file: &File) -> bool {
-        if self.collapsed.contains(&file.path) {
+        if self.is_folded(file) {
             return true;
         }
         if self.expanded.contains(&file.path) {
             return false;
-        }
-        if file.viewer_viewed_state == "VIEWED" {
-            return true;
         }
         if self
             .selected

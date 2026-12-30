@@ -35,6 +35,7 @@ pub use standard::{
     icon_button, icon_button_with_kind, pill_button, pop_up_button, primary_fill, progress_bar,
     radio_group, segmented_control, spinner, status_chip, stepper_arrows, toggle_switch,
     toolbar_icon_button, toolbar_pop_up_button, toolbar_status_button, tooltip,
+    unavailable_toolbar_toggle,
 };
 pub use text_field::{GpuiControls, TextField, bind_text_field_keys};
 pub use tokens::{family, radius, spacing, typography};

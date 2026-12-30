@@ -91,8 +91,9 @@ impl NativeDiff {
             .h(px(HEADER as f32))
             .gap_0()
             .bg(p.content)
-            // Clicks between the controls do not reach the code below a header at the top.
-            .occlude()
+            // Clicks between the controls do not reach the code below a header at the top. The
+            // wheel still scrolls it.
+            .block_mouse_except_scroll()
             .when(top < 0., |header| {
                 header.border_b_1().border_color(pick(0xdcdbe1, 0x53525a))
             })
