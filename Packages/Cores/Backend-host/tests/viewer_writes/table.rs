@@ -25,7 +25,7 @@ pub struct Write {
     pub status: u16,
 }
 
-pub const WRITES: [Write; 12] = [
+pub const WRITES: [Write; 14] = [
     Write {
         name: "addComment",
         loaded: summary,
@@ -181,6 +181,27 @@ pub const WRITES: [Write; 12] = [
         reply: "reaction",
         status: 200,
     },
+    Write {
+        name: "updateLifecycle",
+        loaded: summary,
+        preflight: || vec![lifecycle("OPEN")],
+        operation: || {
+            let expected = json!({"id": "pr", "state": "OPEN", "isDraft": false});
+            json!({"updateLifecycle": {"action": "close", "expected": expected}})
+        },
+        accepted: || changed("CLOSED"),
+        reply: "lifecycle",
+        status: 200,
+    },
+    Write {
+        name: "merge",
+        loaded: summary,
+        preflight: || vec![summary_fields("", true)],
+        operation: || merge("head", false),
+        accepted: || changed("MERGED"),
+        reply: "merge",
+        status: 200,
+    },
 ];
 
 /// The loaded diff of one changed file.
@@ -223,13 +244,16 @@ pub fn read(run: &mut Run, scope: ScopeId, name: &str, fields: Value) -> Value {
     reply.value["read"]["_0"]["viewer"]["_0"][name].clone()
 }
 
-fn summary_fields(body: &str, editable: bool) -> Value {
+pub fn summary_fields(body: &str, editable: bool) -> Value {
     let page = json!({"hasNextPage": false, "endCursor": null});
     pull_request(json!({"title": "T", "body": body, "state": "OPEN",
         "isDraft": false, "createdAt": AT, "headRefName": "h", "baseRefName": "b",
         "additions": 1, "deletions": 0, "mergeable": "MERGEABLE", "commits": {"totalCount": 1},
         "labels": {"nodes": [], "pageInfo": page}, "viewerCanUpdate": editable,
-        "bodyHTML": "<p></p>"}))
+        "bodyHTML": "<p></p>", "headRefOid": "head", "mergeStateStatus": "CLEAN",
+        "isMergeQueueEnabled": false, "viewerCanMergeAsAdmin": false,
+        "repository": {"mergeCommitAllowed": true, "squashMergeAllowed": true,
+            "rebaseMergeAllowed": true, "autoMergeAllowed": true, "viewerPermission": "WRITE"}}))
 }
 
 pub fn summary(run: &mut Run, scope: ScopeId) {
@@ -268,4 +292,21 @@ pub fn ready(run: &mut Run, write: &Write) -> (ScopeId, usize) {
 fn stored(body: &str) -> Value {
     json!({"data": {"updatePullRequest": {"pullRequest":
         {"id": "pr", "title": DRAFT, "body": body, "bodyHTML": "<p></p>"}}}})
+}
+
+/// The fresh state that a lifecycle change reads before it sends, and after a lost answer.
+pub fn lifecycle(state: &str) -> Value {
+    pull_request(json!({"id": "pr", "state": state, "isDraft": false,
+        "viewerCanClose": true, "viewerCanReopen": true, "isArchived": false}))
+}
+
+/// The answer of a lifecycle change or a merge.
+fn changed(state: &str) -> Value {
+    json!({"data": {"action": {"pullRequest": {"id": "pr", "state": state, "isDraft": false,
+        "autoMergeRequest": null}}}})
+}
+
+pub fn merge(head: &str, bypass: bool) -> Value {
+    json!({"merge": {"_0": {"action": {"merge": {}}, "method": "SQUASH",
+        "expectedHeadOID": head, "expectedBaseRefName": "b", "bypassRules": bypass}}})
 }

@@ -14,6 +14,7 @@ pub(crate) const CATALOG: u32 = 1;
 pub(crate) const PATCH: u32 = 2;
 const CHECKS: u32 = 4;
 const SUMMARY: u32 = 5;
+const LIFECYCLE_STATUS: u32 = 10;
 const ACTIVITY: u32 = 6;
 const THREADS: u32 = 7;
 const REPLIES: u32 = 8;
@@ -62,6 +63,7 @@ pub(crate) enum Expected {
     Files,
     Patch(PatchKey),
     Summary,
+    LifecycleStatus,
     Activity,
     Threads,
     Replies,
@@ -110,6 +112,11 @@ pub(crate) fn request(address: &Address, read: &Value) -> Result<Request, &'stat
         "files" => Ok(Request::Read(CATALOG, cursor(fields)?, Expected::Files)),
         "checks" => Ok(Request::Read(CHECKS, cursor(fields)?, Expected::Checks)),
         "summary" => Ok(Request::Read(SUMMARY, Vec::new(), Expected::Summary)),
+        "lifecycleStatus" => Ok(Request::Read(
+            LIFECYCLE_STATUS,
+            Vec::new(),
+            Expected::LifecycleStatus,
+        )),
         "activity" => Ok(Request::Read(ACTIVITY, cursor(fields)?, Expected::Activity)),
         "threads" => Ok(Request::Read(THREADS, cursor(fields)?, Expected::Threads)),
         "replies" => {
@@ -223,6 +230,7 @@ pub(crate) fn reply(
             match expected {
                 Expected::Files => ("files", pull_request),
                 Expected::Summary => ("summary", pull_request),
+                Expected::LifecycleStatus => ("lifecycleStatus", pull_request),
                 Expected::Activity => ("activity", part("timelineItems")),
                 Expected::Threads => ("threads", part("reviewThreads")),
                 Expected::ProjectItems => ("projectItems", part("projectItems")),
