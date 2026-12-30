@@ -276,6 +276,14 @@ pub struct State {
 }
 
 impl State {
+    pub fn window_title(&self) -> String {
+        format!(
+            "{} #{}",
+            self.link.address.repository.full_name(),
+            self.link.address.number
+        )
+    }
+
     pub fn new(link: Link) -> Self {
         let section = link.section;
         let pending = link.anchor.clone();

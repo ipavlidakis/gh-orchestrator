@@ -39,6 +39,7 @@ pub(crate) fn test_commands() -> Commands {
         card: |_, _, _, _, _| None,
         draw_card: |_, _, _, _| None,
         drop_card: |_, _| {},
+        frame: |content, _, _| content,
         load_avatar: |_, _| {},
     };
     Commands {

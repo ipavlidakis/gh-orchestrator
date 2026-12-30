@@ -1,4 +1,4 @@
-use gpui::{Bounds, Pixels, Window};
+use gpui::{AnyElement, Bounds, Pixels, SharedString, Window};
 use serde_json::Value;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -50,6 +50,8 @@ pub struct NativeHost {
     pub drop_card: fn(u64, &str),
     /// Loads one public profile image and reports it as an `avatar` event.
     pub load_avatar: fn(u64, &str),
+    /// Puts the window of a system that draws no title bar around the viewer.
+    pub frame: fn(AnyElement, SharedString, &mut Window) -> AnyElement,
 }
 
 /// The host of a system without native presentation services. It only reads.
@@ -79,6 +81,7 @@ pub const fn drawn_host() -> NativeHost {
         drop_card: |_, _| {},
         // ponytail: faces stay as initials. A portable image read is a later step.
         load_avatar: |_, _| {},
+        frame: |content, _, _| content,
     }
 }
 
