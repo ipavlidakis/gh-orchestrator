@@ -128,6 +128,9 @@ pub struct NativeHost {
     pub load_avatar: fn(u64, &str),
     /// Loads one picture of a body, and answers with `Viewer::set_image`.
     pub load_image: fn(u64, &str),
+    /// Puts plain text and its HTML on the clipboard. Without it, a copy is
+    /// plain text.
+    pub copy_rich: Option<fn(&str, &str)>,
     /// Puts the window of a system that draws no title bar around the viewer.
     pub frame: fn(AnyElement, SharedString, &mut Window) -> AnyElement,
 }
@@ -176,6 +179,7 @@ pub const fn drawn_host() -> NativeHost {
         // ponytail: faces stay as initials. A portable image read is a later step.
         load_avatar: |_, _| {},
         load_image: |_, _| {},
+        copy_rich: None,
         frame: |content, _, _| content,
     }
 }

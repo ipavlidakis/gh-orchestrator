@@ -135,6 +135,17 @@ static NSWindow *windowFor(void *view) {
     return [(__bridge NSView *)view window];
 }
 
+// A named pasteboard is for checks, which leave the general one alone.
+void gh_macos_copy_rich(const char *pasteboard, const char *text, const char *html) {
+    NSPasteboard *board = pasteboard ? [NSPasteboard pasteboardWithName:@(pasteboard)] : NSPasteboard.generalPasteboard;
+    NSString *plain = [NSString stringWithUTF8String:text];
+    NSString *rich = [NSString stringWithUTF8String:html];
+    if (!plain || !rich) { return; }
+    [board clearContents];
+    [board setString:rich forType:NSPasteboardTypeHTML];
+    [board setString:plain forType:NSPasteboardTypeString];
+}
+
 void gh_macos_install(void (*event)(int32_t)) {
 #if FRONTEND_RENDER_FIXTURE
     NSString *appearance = NSProcessInfo.processInfo.environment[@"GHO_FRONTEND_FIXTURE_APPEARANCE"];

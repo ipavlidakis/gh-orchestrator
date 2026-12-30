@@ -1,7 +1,11 @@
 //! Selection and copy over the texts of many bodies, without a window.
 
 use super::model::Body;
+use crate::commands::Commands;
+use gpui::{App, ClipboardItem};
 use std::ops::Range;
+
+mod html;
 
 /// A byte in one text of one card. The order is the reading order.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -44,38 +48,63 @@ impl Selection {
         Some(plain.floor_char_boundary(from)..plain.floor_char_boundary(to))
     }
 
-    /// The selected text in reading order. `shown` leaves out closed `details`.
+    /// Puts the selection on the clipboard: with its HTML where the host can.
+    pub fn write(
+        &self,
+        bodies: &[Body],
+        shown: impl Fn(usize, &[usize]) -> bool + Copy,
+        cx: &mut App,
+    ) {
+        let Some(text) = self.copied(bodies, shown) else {
+            return;
+        };
+        let commands = cx.try_global::<Commands>();
+        match commands.and_then(|commands| commands.native_host.copy_rich) {
+            Some(copy) => copy(&text, &self.html(bodies, shown)),
+            None => cx.write_to_clipboard(ClipboardItem::new_string(text)),
+        }
+    }
+
+    /// The selected bytes of each text in reading order, by card and text.
+    /// `shown` leaves out closed `details`.
+    fn parts<'a>(
+        &'a self,
+        bodies: &'a [Body],
+        shown: impl Fn(usize, &[usize]) -> bool + 'a,
+    ) -> impl Iterator<Item = (usize, usize, Range<usize>)> + 'a {
+        let Range { start, end } = self.range();
+        let cards = bodies.iter().enumerate().take(end.card + 1);
+        cards
+            .skip(start.card)
+            .flat_map(|(card, body)| {
+                let texts = body.texts.iter().enumerate();
+                texts.map(move |(index, text)| (card, index, text))
+            })
+            .filter_map(move |(card, index, text)| {
+                if !shown(card, &text.within) {
+                    return None;
+                }
+                let range = self.in_text(card, index, &text.text)?;
+                // A selection that only touches a text adds nothing from it.
+                (!range.is_empty() || text.text.is_empty()).then_some((card, index, range))
+            })
+    }
+
+    /// The selected text in reading order.
     pub fn copied(
         &self,
         bodies: &[Body],
         shown: impl Fn(usize, &[usize]) -> bool,
     ) -> Option<String> {
-        let Range { start, end } = self.range();
         let mut out = String::new();
         let mut last_card = None;
-        for (card, body) in bodies
-            .iter()
-            .enumerate()
-            .take(end.card + 1)
-            .skip(start.card)
-        {
-            for (index, text) in body.texts.iter().enumerate() {
-                if !shown(card, &text.within) {
-                    continue;
-                }
-                let Some(range) = self.in_text(card, index, &text.text) else {
-                    continue;
-                };
-                // A selection that only touches a text adds nothing from it.
-                if range.is_empty() && !text.text.is_empty() {
-                    continue;
-                }
-                if let Some(last) = last_card {
-                    out.push_str(if last == card { text.before } else { "\n\n" });
-                }
-                out.push_str(&text.text[range]);
-                last_card = Some(card);
+        for (card, index, range) in self.parts(bodies, shown) {
+            let text = &bodies[card].texts[index];
+            if let Some(last) = last_card {
+                out.push_str(if last == card { text.before } else { "\n\n" });
             }
+            out.push_str(&text.text[range]);
+            last_card = Some(card);
         }
         (!out.is_empty()).then_some(out)
     }
