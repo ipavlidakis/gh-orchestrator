@@ -27,15 +27,27 @@ pub fn record_notification_settings(
     changed || current.repositories != previous.repositories
 }
 
+/// The configuration that the backend applies. Where nothing delivers a
+/// notification yet, it asks for none: the host refuses a subscription. The
+/// saved rules do not change.
+fn configuration_for(
+    backend: &super::Backend,
+    settings: &Settings,
+) -> notifications::Configuration {
+    if cfg!(target_os = "macos") {
+        return backend.notifications.configuration(settings);
+    }
+    let mut settings = settings.clone();
+    settings.notification_rules.clear();
+    backend.notifications.configuration(&settings)
+}
+
 pub fn reconfigure_notifications(composition: &crate::Composition, cx: &mut App) {
     let mut shell = composition.borrow_mut();
     let Some(scope) = shell.backend.dashboard.as_ref().map(|feed| feed.portable) else {
         return;
     };
-    let configuration = shell
-        .backend
-        .notifications
-        .configuration(shell.frontend.settings());
+    let configuration = configuration_for(&shell.backend, shell.frontend.settings());
     shell
         .backend
         .dashboard
@@ -63,10 +75,7 @@ pub fn watch(
         return;
     };
     let dashboard_id = Uuid::new_v4();
-    let configuration = shell
-        .backend
-        .notifications
-        .configuration(shell.frontend.settings());
+    let configuration = configuration_for(&shell.backend, shell.frontend.settings());
     shell.backend.dashboard = Some(Feed {
         portable: scope,
         native,

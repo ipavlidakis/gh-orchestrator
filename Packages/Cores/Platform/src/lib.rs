@@ -23,6 +23,11 @@ pub trait Platform {
     fn appearance(&self) -> Appearance;
     fn set_dock_visible(&self, visible: bool);
     fn set_login_enabled(&self, enabled: bool);
+    /// Whether the system starts the app at login, as read back from it. `None`
+    /// where the app does not read it.
+    fn login_state(&self) -> Option<io::Result<bool>> {
+        None
+    }
     fn compare_names(&self, left: &str, right: &str) -> Ordering;
 }
 

@@ -3,7 +3,10 @@
 use gh_backend::dashboard::Diagnostic;
 use gh_design_system::*;
 use gh_settings::{OpenDestination, QueryLimit, Settings, SettingsChange};
-use gpui::{App, Div, NativeView, ScrollHandle, Stateful, prelude::*, px};
+use gpui::{
+    AccessibleAction, AnyElement, App, Div, KeyDownEvent, Role, ScrollHandle, Stateful, Window,
+    prelude::*, px,
+};
 use settings_feature_core::Pane;
 
 pub fn page(
@@ -43,7 +46,69 @@ pub fn page(
         )
 }
 
-pub fn layout(pane: Pane, details: Stateful<Div>, p: Palette, sidebar: Option<NativeView>) -> Div {
+/// The pane list of a system that draws no native sidebar.
+pub fn sidebar(
+    selected: Pane,
+    p: Palette,
+    select: impl Fn(Pane, &mut App) + Clone + 'static,
+) -> Stateful<Div> {
+    column()
+        .id("settings-sidebar")
+        .role(Role::TabList)
+        .aria_label("Settings")
+        .flex_1()
+        .min_h_0()
+        .gap(px(2.))
+        .px(px(8.))
+        .children(Pane::ALL.into_iter().enumerate().map(|(index, pane)| {
+            let (click, press, access, arrows) = (
+                select.clone(),
+                select.clone(),
+                select.clone(),
+                select.clone(),
+            );
+            gpui::div()
+                .id(pane.title())
+                .focusable()
+                .tab_stop(true)
+                .role(Role::Tab)
+                .aria_label(pane.title())
+                .aria_selected(pane == selected)
+                .px(px(8.))
+                .py(px(5.))
+                .rounded(px(6.))
+                .border_1()
+                .border_color(gpui::transparent_black())
+                .focus(move |style| style.border_color(p.accent))
+                .when(pane == selected, |row| row.bg(p.accent.opacity(0.16)))
+                .cursor_pointer()
+                .child(pane.title())
+                .on_click(move |_, _, cx| click(pane, cx))
+                .on_action(move |_: &Press, _, cx| {
+                    cx.stop_propagation();
+                    press(pane, cx);
+                })
+                .on_a11y_action(AccessibleAction::Click, move |_, _, cx| access(pane, cx))
+                // Up and down move the focus and the selection together.
+                .on_key_down(move |event: &KeyDownEvent, window: &mut Window, cx| {
+                    let next = match event.keystroke.key.as_str() {
+                        "up" if index > 0 => {
+                            window.focus_prev(cx);
+                            index - 1
+                        }
+                        "down" if index + 1 < Pane::ALL.len() => {
+                            window.focus_next(cx);
+                            index + 1
+                        }
+                        _ => return,
+                    };
+                    cx.stop_propagation();
+                    arrows(Pane::ALL[next], cx);
+                })
+        }))
+}
+
+pub fn layout(pane: Pane, details: Stateful<Div>, p: Palette, sidebar: Option<AnyElement>) -> Div {
     row()
         .size_full()
         .gap_0()
@@ -55,7 +120,7 @@ pub fn layout(pane: Pane, details: Stateful<Div>, p: Palette, sidebar: Option<Na
                 .border_r_1()
                 .border_color(p.separator)
                 .child(WindowChrome::row().child(WindowChrome::traffic_light_lane()))
-                .children(sidebar.map(|view| gpui::div().flex_1().min_h_0().w_full().child(view))),
+                .children(sidebar),
         )
         .child(
             column()
@@ -71,8 +136,18 @@ pub fn layout(pane: Pane, details: Stateful<Div>, p: Palette, sidebar: Option<Na
         )
 }
 
+/// What the General pane offers on this system.
+pub struct General {
+    /// The system has a Dock and an in-app pull request window.
+    pub mac: bool,
+    /// The login item as read back. `None` where it cannot be read.
+    pub login: Option<bool>,
+    pub login_error: Option<&'static str>,
+}
+
 pub fn general(
     settings: &Settings,
+    system: General,
     p: Palette,
     apply: impl Fn(SettingsChange, &mut App) + Clone + 'static,
 ) -> Div {
@@ -87,94 +162,109 @@ pub fn general(
     let show_dock = apply.clone();
     let start_at_login = apply.clone();
     let open_destination = apply.clone();
+    let dock = system.mac.then(|| {
+        form_row(
+            "Show Dock icon",
+            Some("Off keeps GHOrchestrator in the menu bar only.".into()),
+            toggle_switch(
+                "dock",
+                "Show Dock icon",
+                !settings.hide_dock_icon,
+                true,
+                p,
+                move |show, cx| show_dock(SettingsChange::HideDockIcon(!show), cx),
+            ),
+            p,
+        )
+    });
+    let login = form_row(
+        "Start at login",
+        system.login_error.map(Into::into),
+        toggle_switch(
+            "login",
+            "Start at login",
+            system.login.unwrap_or(settings.start_at_login),
+            system.login_error != Some(LOGIN_UNREADABLE),
+            p,
+            move |on, cx| start_at_login(SettingsChange::StartAtLogin(on), cx),
+        ),
+        p,
+    );
+    let destination = form_row(
+        "Open pull requests",
+        Some(if system.mac {
+            "Choose where dashboard pull requests open.".into()
+        } else {
+            "Pull requests open in the browser. The in-app view is not available on this system yet."
+                        .into()
+        }),
+        segmented_control(
+            "open-destination",
+            "Open pull requests",
+            &segments,
+            SegmentSelection {
+                index: usize::from(
+                    system.mac && settings.open_destination == OpenDestination::InApp,
+                ),
+                enabled: system.mac,
+            },
+            SegmentSize::Regular,
+            p,
+            move |index, cx| {
+                open_destination(SettingsChange::OpenDestination(destinations[index]), cx)
+            },
+        ),
+        p,
+    );
+    let interval = form_row(
+        "Refresh interval",
+        Some(if system.mac {
+            "The dashboard refreshes even when it is closed.".into()
+        } else {
+            "How often the open dashboard refreshes.".into()
+        }),
+        row()
+            .gap_2()
+            .child(
+                label(poll.to_string(), typography::BODY, p.foreground)
+                    .w(px(48.))
+                    .h(px(24.))
+                    .px_2()
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .rounded(px(5.))
+                    .border_1()
+                    .border_color(p.border)
+                    .bg(p.content),
+            )
+            .child(stepper_arrows(
+                "poll-interval",
+                "Refresh interval",
+                poll < 900,
+                poll > 15,
+                p,
+                move |step, cx| {
+                    let value = match step {
+                        Step::Increase => (poll + 15).min(900),
+                        Step::Decrease => (poll - 15).max(15),
+                    };
+                    apply(SettingsChange::PollingSeconds(value), cx);
+                },
+            ))
+            .child(label("seconds", typography::CAPTION, p.secondary)),
+        p,
+    );
     form_group(
         "Application",
-        [
-            form_row(
-                "Show Dock icon",
-                Some("Off keeps GHOrchestrator in the menu bar only.".into()),
-                toggle_switch(
-                    "dock",
-                    "Show Dock icon",
-                    !settings.hide_dock_icon,
-                    true,
-                    p,
-                    move |show, cx| show_dock(SettingsChange::HideDockIcon(!show), cx),
-                ),
-                p,
-            ),
-            form_row(
-                "Start at login",
-                None,
-                toggle_switch(
-                    "login",
-                    "Start at login",
-                    settings.start_at_login,
-                    true,
-                    p,
-                    move |on, cx| start_at_login(SettingsChange::StartAtLogin(on), cx),
-                ),
-                p,
-            ),
-            form_row(
-                "Open pull requests",
-                Some("Choose where dashboard pull requests open.".into()),
-                segmented_control(
-                    "open-destination",
-                    "Open pull requests",
-                    &segments,
-                    SegmentSelection {
-                        index: usize::from(settings.open_destination == OpenDestination::InApp),
-                        enabled: true,
-                    },
-                    SegmentSize::Regular,
-                    p,
-                    move |index, cx| {
-                        open_destination(SettingsChange::OpenDestination(destinations[index]), cx)
-                    },
-                ),
-                p,
-            ),
-            form_row(
-                "Refresh interval",
-                Some("The dashboard refreshes even when it is closed.".into()),
-                row()
-                    .gap_2()
-                    .child(
-                        label(poll.to_string(), typography::BODY, p.foreground)
-                            .w(px(48.))
-                            .h(px(24.))
-                            .px_2()
-                            .flex()
-                            .items_center()
-                            .justify_end()
-                            .rounded(px(5.))
-                            .border_1()
-                            .border_color(p.border)
-                            .bg(p.content),
-                    )
-                    .child(stepper_arrows(
-                        "poll-interval",
-                        "Refresh interval",
-                        poll < 900,
-                        poll > 15,
-                        p,
-                        move |step, cx| {
-                            let value = match step {
-                                Step::Increase => (poll + 15).min(900),
-                                Step::Decrease => (poll - 15).max(15),
-                            };
-                            apply(SettingsChange::PollingSeconds(value), cx);
-                        },
-                    ))
-                    .child(label("seconds", typography::CAPTION, p.secondary)),
-                p,
-            ),
-        ],
+        dock.into_iter().chain([login, destination, interval]),
         None,
         p,
     )
 }
+
+pub const LOGIN_UNREADABLE: &str = "Could not read the login setting of this system.";
+pub const LOGIN_FAILED: &str = "Could not change Start at login. Check access and retry.";
 
 pub fn diagnostics(
     settings: &Settings,

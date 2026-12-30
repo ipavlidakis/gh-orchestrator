@@ -86,14 +86,30 @@ impl Settings {
         } else {
             Vec::new()
         };
+        // Only the macOS pane has the workflow and job filters.
         let queries = [
-            self.notifications.selected_workflows(settings),
-            self.notifications.selected_jobs(settings),
+            cfg!(target_os = "macos")
+                .then(|| self.notifications.selected_workflows(settings))
+                .flatten(),
+            cfg!(target_os = "macos")
+                .then(|| self.notifications.selected_jobs(settings))
+                .flatten(),
         ];
         drop(composition);
         for query in queries.into_iter().flatten().chain(resumable) {
             self.load_notification_catalog(query, cx);
         }
+    }
+
+    /// The text of the drawn search field changed.
+    pub(super) fn search_repositories(&mut self, value: &str, cx: &mut Context<Self>) {
+        if self.navigation.selected() != Pane::Notifications {
+            return;
+        }
+        if let Some(query) = self.notifications.search(value) {
+            self.load_notification_catalog(query, cx);
+        }
+        cx.notify();
     }
 
     pub(super) fn notification_action(
@@ -106,6 +122,21 @@ impl Settings {
             return;
         }
         match action {
+            Action::FocusSearch if self.search.is_some() => {
+                let handle = self.composition.borrow().settings;
+                let focus = self.search.as_ref().expect("a drawn field").focus_handle();
+                cx.defer(move |cx| {
+                    if let Some(handle) = handle {
+                        handle
+                            .update(cx, |_, window, cx| window.focus(&focus, cx))
+                            .ok();
+                    }
+                });
+            }
+            // A drawn list has no system menu for a row: ask to remove it.
+            Action::RepositoryMenu(repository) if self.search.is_some() => {
+                self.notification_action(Action::ConfirmRemoval(repository), cx)
+            }
             Action::FocusSearch => {
                 let handle = self.composition.borrow().settings;
                 cx.defer(move |cx| {
