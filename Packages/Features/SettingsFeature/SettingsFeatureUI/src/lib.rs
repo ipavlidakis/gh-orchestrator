@@ -106,7 +106,14 @@ pub fn sidebar(
         }))
 }
 
-pub fn layout(pane: Pane, details: Stateful<Div>, p: Palette, sidebar: Option<AnyElement>) -> Div {
+pub fn layout(
+    pane: Pane,
+    details: Stateful<Div>,
+    p: Palette,
+    sidebar: Option<AnyElement>,
+    // The title row of the sidebar holds the macOS window buttons.
+    window_buttons: bool,
+) -> Div {
     row()
         .size_full()
         .gap_0()
@@ -117,7 +124,13 @@ pub fn layout(pane: Pane, details: Stateful<Div>, p: Palette, sidebar: Option<An
                 .h_full()
                 .border_r_1()
                 .border_color(p.separator)
-                .child(WindowChrome::row().child(WindowChrome::traffic_light_lane()))
+                .map(|surface| match window_buttons {
+                    true => {
+                        surface.child(WindowChrome::row().child(WindowChrome::traffic_light_lane()))
+                    }
+                    // Centres the first tab on the pane title, in the 52 pt title row.
+                    false => surface.pt(px(10.)),
+                })
                 .children(sidebar),
         )
         .child(
