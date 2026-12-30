@@ -1,5 +1,7 @@
 //! The reviewer picker with the field that GPUI draws, as on Linux and Windows.
 //! Keys go through GPUI dispatch. There is no screen and no native view.
+mod drawn;
+
 use super::*;
 use crate::{commands::Commands, view::native_diff::tests::test_commands};
 use gh_design_system::{GpuiControls, TextFieldPort, bind_text_field_keys};

@@ -1,6 +1,6 @@
 //! The viewer on a system without a document renderer.
 mod faults;
-mod pickers;
+pub(in super::super) mod pickers;
 mod refresh;
 mod timeline;
 

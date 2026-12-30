@@ -198,4 +198,4 @@ fn percent_encode(name: &str) -> String {
 mod answer_tests;
 mod page;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
