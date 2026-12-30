@@ -13,6 +13,8 @@ pub(super) use draw::draw;
 pub struct Head {
     pub title: String,
     pub number: u64,
+    /// The viewer may change the title.
+    pub rename: bool,
     pub line: Subtitle,
     /// A branch name and the page that shows its tree.
     pub base: (String, String),
@@ -26,12 +28,15 @@ pub(super) const COPY: &str = "copy:";
 pub(super) const SECTION: &str = "section:";
 /// The button of the status card. The title of its action follows.
 pub(super) const ACTION: &str = "action:";
+/// The pencil beside the title.
+pub(super) const RENAME: &str = "rename:";
 
 /// Where each part of the header is in the texts of its body.
 #[derive(Debug)]
 pub(super) struct Parts {
     pub head: Head,
     pub title: usize,
+    pub rename: Option<usize>,
     pub line: usize,
     pub base: usize,
     pub copy_base: usize,
@@ -94,6 +99,9 @@ pub(super) fn body(head: &Head) -> Body {
 
     let number = format!(" #{}", head.number);
     let title = push("", &[(&head.title, BOLD), (&number, MUTED)], None);
+    let rename = head
+        .rename
+        .then(|| push("", &[], Some((0, 0, RENAME.into()))));
     let line = &head.line;
     let words = format!("{} into", line.words);
     let line_text = match &line.actor {
@@ -181,6 +189,7 @@ pub(super) fn body(head: &Head) -> Body {
         head: Some(Box::new(Parts {
             head: head.clone(),
             title,
+            rename,
             line: line_text,
             base,
             copy_base,

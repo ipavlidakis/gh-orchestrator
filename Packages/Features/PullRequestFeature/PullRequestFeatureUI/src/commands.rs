@@ -40,6 +40,8 @@ pub struct Commands {
     pub resolve_thread: ResolveThread,
     /// Adds or removes a reaction of the person: the window, the comment and the content.
     pub react: React,
+    /// Changes the title: the window, the new title and the title that was shown.
+    pub rename: React,
     pub read_actions: ReadActions,
     pub appearance: fn() -> (bool, bool),
     pub compare_names: fn(&str, &str) -> Ordering,

@@ -77,6 +77,7 @@ octicons! {
     "lock.open" => "unlock" 0.78,
     "magnifyingglass" => "search" 0.90,
     "minus.circle" => "no-entry" 0.78,
+    "pencil" => "pencil" 0.80,
     "person.2" => "people" 0.77,
     "person.crop.circle" => "feed-person" 0.78,
     "person.fill" => "person-fill" 0.88,

@@ -48,6 +48,15 @@ pub(in super::super) fn draw(mut painter: Painter<'_, '_>, parts: &Parts) -> Any
         .text_size(px(24.))
         .line_height(px(31.))
         .child(painter.text(parts.title, Some(1), false));
+    let title = match parts.rename {
+        Some(text) => row()
+            .items_start()
+            .gap_2()
+            .child(title.flex_1().min_w_0())
+            .child(rename_button(&mut painter, text))
+            .into_any_element(),
+        None => title.into_any_element(),
+    };
     let line = subtitle(&mut painter, parts);
     let card = parts
         .status
@@ -120,9 +129,26 @@ fn subtitle(painter: &mut Painter<'_, '_>, parts: &Parts) -> Div {
 }
 
 fn copy_button(painter: &mut Painter<'_, '_>, text: usize) -> Stateful<Div> {
+    let name = painter.body.texts[text].links[0].1.strip_prefix(COPY);
+    let label = format!("Copy branch name {}", name.unwrap_or_default());
+    icon_link(painter, "conversation-copy", text, "doc.on.doc", label)
+}
+
+fn rename_button(painter: &mut Painter<'_, '_>, text: usize) -> Stateful<Div> {
+    let label = "Edit pull request title".to_owned();
+    icon_link(painter, "conversation-rename", text, "pencil", label)
+}
+
+/// A symbol that stands for the empty link of `text`.
+fn icon_link(
+    painter: &mut Painter<'_, '_>,
+    id: &'static str,
+    text: usize,
+    symbol: &'static str,
+    label: String,
+) -> Stateful<Div> {
     let (card, p) = (painter.card, painter.p);
     let url = painter.body.texts[text].links[0].1.clone();
-    let name = url.strip_prefix(COPY).unwrap_or_default().to_owned();
     let focused = painter.view.keyboard == Some((card, text, 0));
     let click = painter
         .cx
@@ -130,9 +156,9 @@ fn copy_button(painter: &mut Painter<'_, '_>, text: usize) -> Stateful<Div> {
             view.follow(card, &url, cx)
         });
     div()
-        .id(("conversation-copy", text))
+        .id((id, text))
         .role(Role::Button)
-        .aria_label(format!("Copy branch name {name}"))
+        .aria_label(label)
         .flex()
         .flex_none()
         .size(px(22.))
@@ -148,7 +174,7 @@ fn copy_button(painter: &mut Painter<'_, '_>, text: usize) -> Stateful<Div> {
         .cursor_pointer()
         .hover(move |style| style.bg(p.foreground.opacity(0.08)))
         .on_click(click)
-        .child(icon("doc.on.doc", p.secondary))
+        .child(icon(symbol, p.secondary))
 }
 
 fn card(painter: &mut Painter<'_, '_>, parts: &Parts, status: &Status, p: Palette) -> Div {

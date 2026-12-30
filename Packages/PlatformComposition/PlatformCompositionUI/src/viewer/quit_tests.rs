@@ -52,6 +52,7 @@ fn commands() -> Commands {
         change_lifecycle: Rc::new(|_, _, _| {}),
         resolve_thread: Rc::new(|_, _, _| {}),
         react: Rc::new(|_, _, _, _| {}),
+        rename: Rc::new(|_, _, _, _| {}),
         read_actions: Rc::new(|_, _, _| {}),
         appearance: || (false, true),
         compare_names: str::cmp,

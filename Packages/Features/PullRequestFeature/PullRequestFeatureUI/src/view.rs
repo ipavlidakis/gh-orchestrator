@@ -19,6 +19,7 @@ pub mod native_diff;
 mod participants;
 mod picker;
 mod pictures;
+mod rename;
 mod reviewers;
 mod status_header;
 mod thread_bodies;
@@ -29,6 +30,7 @@ pub use picker::{
 
 pub use close::{close_window, guard_window, quit_unless_drafting};
 pub use composer::{SHEET, SheetCancel};
+pub use rename::{RENAME, RenameSubmit};
 pub use status_header::status_card_event;
 
 gpui::actions!(gh_viewer, [RefreshPullRequest]);
@@ -84,6 +86,7 @@ pub struct Viewer {
     pub comment_options: CommentOptions,
     /// The comments of the threads that the viewer draws itself.
     sheet: Option<composer::Sheet>,
+    rename: Option<rename::Rename>,
     question: Option<close::Question>,
     comments_scroll: ScrollHandle,
     excerpts: excerpts::Excerpts,
@@ -134,6 +137,7 @@ impl Viewer {
             merge: Default::default(),
             comment_options: Default::default(),
             sheet: None,
+            rename: None,
             question: None,
             comments_scroll: ScrollHandle::new(),
             excerpts: Default::default(),
@@ -286,6 +290,7 @@ impl gpui::Render for Viewer {
         }
         (self.host.review_sheet)(self.id, &crate::sheet::sheet(&self.state));
         self.sync_sheet(window, cx);
+        self.sync_rename(window, cx);
         let mut body = gh_design_system::column()
             .size_full()
             .gap_0()
@@ -361,6 +366,7 @@ impl gpui::Render for Viewer {
         let page = body
             .relative()
             .children(self.sheet_overlay(p))
+            .children(self.rename_overlay(p))
             .children(self.question_overlay(p, cx))
             .id("viewer-root")
             .track_focus(&self.focus)

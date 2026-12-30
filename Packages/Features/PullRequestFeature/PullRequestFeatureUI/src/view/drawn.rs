@@ -42,7 +42,9 @@ impl Viewer {
         let menu = commands(cx).show_menu;
         let id = self.id;
         let open = Rc::new(move |url: &str, cx: &mut App| {
-            if let Some(section) = url.strip_prefix("section:") {
+            if url == "rename:" {
+                cx.defer(move |cx| rename::open(id, cx));
+            } else if let Some(section) = url.strip_prefix("section:") {
                 status_card_event(id, "status-section", section, cx);
             } else if let Some(title) = url.strip_prefix("action:") {
                 status_card_event(id, "status-action", title, cx);
@@ -87,6 +89,7 @@ impl Viewer {
         Some(Head {
             title: summary.title.clone(),
             number: self.state.link.address.number,
+            rename: self.host.writes.title && self.state.can_edit(crate::review::Field::Title),
             line: subtitle(&self.state, summary, self.host.relative_time),
             base: branch(&summary.base_ref_name),
             head: branch(&summary.head_ref_name),
