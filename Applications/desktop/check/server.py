@@ -31,7 +31,14 @@ class Handler(BaseHTTPRequestHandler):
         return False
 
     def do_GET(self):
-        if self.authorized():
+        if not self.authorized():
+            return
+        path = self.path.split("?")[0]
+        if path == "/user/repos":
+            self.reply([{"full_name": "fixture/project"}, {"full_name": "fixture/tools"}])
+        elif path.startswith("/repos/"):
+            self.reply({"full_name": path.removeprefix("/repos/")})
+        else:
             self.reply({"login": "fixture"})
 
     def do_POST(self):
