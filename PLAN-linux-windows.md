@@ -15,6 +15,7 @@
 - 2026-12-30: A black window on Ubuntu 22.04 and Debian 12 without a GPU is a named limit, with no correction in the app. Cause: Mesa's software Vulkan driver (lavapipe 22.3.6 and 23.2.1) sends 24-bit pixels to the 32-bit X11 window, and the X server rejects each frame with `BadMatch`. Mesa 25.2.8 draws; the limit lies between them. `VK_ICD_FILENAMES=/nonexistent` makes the app draw with OpenGL. If a person reports it, the possible correction is to prefer OpenGL when the only Vulkan adapter is software. Neither system is named as supported until a person has seen the app draw on a real GPU there.
 - 2026-12-30: The owner approved `embed-resource` as a build dependency of the Windows app, `icu_normalizer` as a direct dependency, and `accesskit` as a direct dependency. The Linux release also has a Debian package, `gh-orchestrator_<tag>_amd64.deb`, which installs no autostart entry.
 - 2026-12-30: The owner approved `image` as a direct dependency of `gh_backend_host`, for the profile pictures that the drawn viewer shows. It decodes them and limits their size. It was already in the lock file.
+- 2026-12-30: The owner approved `resvg` as a direct dependency of `gh_backend_host`, to draw the SVG badges of bodies without access to other files. It was already in the lock file.
 
 ## Task Board
 
