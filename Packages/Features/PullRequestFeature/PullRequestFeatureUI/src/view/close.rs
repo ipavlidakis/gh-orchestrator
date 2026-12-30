@@ -217,26 +217,31 @@ pub fn close_window(handle: AnyWindowHandle, cx: &mut App) {
     });
 }
 
-/// Quits, after a yes if one of these windows holds a draft. True means that the app
-/// quits now.
-pub fn quit_unless_drafting(windows: Vec<WindowHandle<Viewer>>, cx: &mut App) -> bool {
-    // One question names the drafts of every window.
-    let (mut holder, mut all) = (None, Loses::default());
-    for handle in windows {
-        let loses = handle.update(cx, |viewer, _, cx| viewer.drafting(cx));
-        let Ok(loses) = loses else { continue };
-        if !loses.texts.is_empty() {
-            holder.get_or_insert(handle);
-        }
-        all.texts.extend(loses.texts);
-        all.uncertain |= loses.uncertain;
-        all.other = all.other.or(loses.other);
-    }
-    let Some(holder) = holder else {
-        cx.quit();
-        return true;
-    };
+/// Quits with `quit`, after a yes if one of these windows holds a draft. It runs after the
+/// current update: a key or a menu calls this while a window updates, and that window
+/// cannot be read then.
+pub fn quit_unless_drafting(windows: Vec<WindowHandle<Viewer>>, quit: fn(&App), cx: &mut App) {
     cx.defer(move |cx| {
+        // One question names the drafts of every window.
+        let (mut holder, mut all) = (None, Loses::default());
+        for handle in windows {
+            let Ok(loses) = handle.update(cx, |viewer, _, cx| viewer.drafting(cx)) else {
+                // An open window that cannot be read can hold a draft: stay.
+                if cx.windows().contains(&handle.into()) {
+                    return;
+                }
+                continue;
+            };
+            if !loses.texts.is_empty() {
+                holder.get_or_insert(handle);
+            }
+            all.texts.extend(loses.texts);
+            all.uncertain |= loses.uncertain;
+            all.other = all.other.or(loses.other);
+        }
+        let Some(holder) = holder else {
+            return quit(cx);
+        };
         holder
             .update(cx, |viewer, window, cx| {
                 window.activate_window();
@@ -244,7 +249,6 @@ pub fn quit_unless_drafting(windows: Vec<WindowHandle<Viewer>>, cx: &mut App) ->
             })
             .ok();
     });
-    false
 }
 
 /// Asks, if the window holds a draft. True means that it must stay open.

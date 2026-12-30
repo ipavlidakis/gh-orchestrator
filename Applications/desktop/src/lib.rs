@@ -130,7 +130,7 @@ gpui::actions!(gh_desktop, [Quit]);
 
 /// Ctrl+W closes a window and Ctrl+Q quits, from each window. `quit` asks first
 /// if a window holds a draft.
-fn bind_window_keys(quit: impl Fn(&mut App) -> bool + 'static, cx: &mut App) {
+fn bind_window_keys(quit: impl Fn(&mut App) + 'static, cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("ctrl-w", title_bar::CloseWindow, None),
         KeyBinding::new("ctrl-q", Quit, None),
@@ -150,10 +150,7 @@ mod key_tests {
         let quits = Rc::new(Cell::new(0));
         let seen = quits.clone();
         cx.update(|cx| {
-            let quit = move |_: &mut App| {
-                seen.set(seen.get() + 1);
-                true
-            };
+            let quit = move |_: &mut App| seen.set(seen.get() + 1);
             bind_window_keys(quit, cx);
         });
         cx.add_empty_window().simulate_keystrokes("ctrl-q");

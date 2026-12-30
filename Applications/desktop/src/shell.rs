@@ -146,7 +146,9 @@ impl ShellHost for DesktopShell {
                     dismiss(tray.clone(), cx);
                     false
                 } else {
-                    platform_composition_ui::quit(cx)
+                    // It quits after this update, or asks first. Either way not now.
+                    platform_composition_ui::quit(cx);
+                    false
                 }
             });
         }

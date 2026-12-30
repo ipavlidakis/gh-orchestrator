@@ -510,3 +510,11 @@
   - The system is asked when the pane is selected and when the window becomes active.
   - Windows can give no answer before the first toast of the app. The card then says nothing.
   - For a person: on real Windows, turn the notifications of GHOrchestrator off and see the card and its button.
+
+### Quit Keeps a Draft From Its Own Window
+- status: `in_progress`
+- owner: `ipavlidakis` (worker)
+- goal: Ctrl+Q in a viewer window with an unsent comment asks, as the other ways to quit do.
+- follow-on notes:
+  - The key runs while its window updates, so that window could not be read and counted as one without a draft. The check now runs after the update, and an open window that cannot be read stops the quit.
+  - macOS keeps comment drafts in its native sheet. This check does not read them. Its app menu has no Quit item.
