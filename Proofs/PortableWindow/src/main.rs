@@ -28,7 +28,7 @@ fn width(character: char, window: &Window) -> f32 {
     let text = character.to_string().repeat(10);
     let run = TextRun {
         len: text.len(),
-        font: font(family::MONOSPACE),
+        font: font(family::monospace()),
         color: black(),
         background_color: None,
         underline: None,
@@ -60,7 +60,7 @@ impl Render for Proof {
             .child(label(TITLE, typography::DISPLAY_TITLE, p.foreground))
             .child(
                 label("iiiiiiii WWWWWWWW 0O 1l", typography::BODY, p.foreground)
-                    .font_family(family::MONOSPACE),
+                    .font_family(family::monospace()),
             )
             .child(
                 row()
@@ -119,6 +119,7 @@ fn main() {
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(|cx: &mut App| {
             bind_text_field_keys(cx);
+            family::choose(cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                     None,
@@ -141,10 +142,10 @@ fn main() {
                         if (narrow - wide).abs() > 0.5 {
                             fail(format!(
                                 "{} is not monospace: {narrow} {wide}",
-                                family::MONOSPACE
+                                family::monospace()
                             ));
                         }
-                        println!("monospace: {}", family::MONOSPACE);
+                        println!("monospace: {}", family::monospace());
                         #[cfg(target_os = "linux")]
                         println!("compositor: {}", cx.compositor_name());
                         #[cfg(not(target_os = "linux"))]

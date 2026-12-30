@@ -125,10 +125,14 @@
 - depends_on: `P1a`
 - goal: code is monospace on Linux and Windows, and a text field that GPUI draws implements `TextFieldPort` there. macOS keeps its AppKit field and its fonts.
 - scope:
-  - `family::MONOSPACE` in the design system.
+  - `family::monospace` in the design system. A Linux shell calls `family::choose` at startup.
   - `GpuiControls` and `bind_text_field_keys` in the design system.
   - The window proof holds the field and takes real input on X11 and Windows.
-- blocker: grapheme and word boundaries wait for the owner to approve a dependency. `text_field/boundaries.rs` is a placeholder that steps by `char` and splits words at white space. Do not ship or push this task with it.
+- blocker: grapheme and word boundaries wait for the owner to approve a dependency. `text_field/boundaries.rs` is a placeholder that steps by `char` and splits words at white space. The draft PR exists to run the runners. It must not merge before that decision.
+- follow-on:
+  - The Octicons step adds the search icon of a search field on all systems.
+  - Primary-selection paste (middle click) on Linux.
+  - Caret blink. The caret is solid.
 - verification:
   - On macOS: formatting, Clippy with all features, the architecture check and the workspace tests (226 passed, 1 ignored) pass.
   - `cargo check --all-targets` from macOS passes for the design system and the Pull Request UI on Linux and Windows.

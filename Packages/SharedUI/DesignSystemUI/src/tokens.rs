@@ -25,22 +25,65 @@ pub mod radius {
 }
 
 /// Font families. GPUI matches a family by its exact name and draws a missing
-/// one with a proportional face, so each system names a face that it ships.
+/// one with a proportional face, so each system names a face that it has.
 pub mod family {
-    // ponytail: most Linux desktops have DejaVu, but not all. The Linux package
-    // must depend on it.
-    pub const MONOSPACE: &str = if cfg!(target_os = "macos") {
-        ".AppleSystemUIFontMonospaced"
-    } else if cfg!(target_os = "windows") {
-        "Consolas"
-    } else {
-        "DejaVu Sans Mono"
-    };
+    use gpui::App;
+    use std::sync::OnceLock;
+
+    /// Linux distributions install different faces, and GPUI does not resolve
+    /// the fontconfig alias `monospace`. The first installed face wins.
+    const LINUX: [&str; 5] = [
+        "DejaVu Sans Mono",
+        "Noto Sans Mono",
+        "Liberation Mono",
+        "Adwaita Mono",
+        "Ubuntu Mono",
+    ];
+    static CHOSEN: OnceLock<&str> = OnceLock::new();
+
+    fn first_installed(installed: &[String]) -> &'static str {
+        LINUX
+            .into_iter()
+            .find(|face| installed.iter().any(|name| name == face))
+            .unwrap_or(LINUX[0])
+    }
+
+    /// Chooses the Linux face from the installed fonts. Call it once at startup.
+    pub fn choose(cx: &App) {
+        if cfg!(target_os = "linux") {
+            CHOSEN.get_or_init(|| first_installed(&cx.text_system().all_font_names()));
+        }
+    }
+
+    /// The face for code.
+    pub fn monospace() -> &'static str {
+        if cfg!(target_os = "macos") {
+            ".AppleSystemUIFontMonospaced"
+        } else if cfg!(target_os = "windows") {
+            "Consolas"
+        } else {
+            CHOSEN.get().copied().unwrap_or(LINUX[0])
+        }
+    }
 
     /// The face for a file path in a heading. macOS keeps Menlo there.
-    pub const PATH: &str = if cfg!(target_os = "macos") {
-        "Menlo"
-    } else {
-        MONOSPACE
-    };
+    pub fn path() -> &'static str {
+        if cfg!(target_os = "macos") {
+            "Menlo"
+        } else {
+            monospace()
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        #[test]
+        fn the_first_installed_face_wins() {
+            let installed =
+                |names: &[&str]| names.iter().map(|name| (*name).into()).collect::<Vec<_>>();
+            let faces = installed(&["Cantarell", "Ubuntu Mono", "Liberation Mono"]);
+            assert_eq!(super::first_installed(&faces), "Liberation Mono");
+            assert_eq!(super::first_installed(&[]), "DejaVu Sans Mono");
+        }
+    }
 }

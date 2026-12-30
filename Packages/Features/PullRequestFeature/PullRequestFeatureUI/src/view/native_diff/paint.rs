@@ -8,7 +8,7 @@ use super::{
     text::{Text, visible},
 };
 use crate::commands::commands;
-use gh_design_system::Palette;
+use gh_design_system::{Palette, family};
 use gpui::{
     App, Bounds, ContentMask, Context, Font, Hsla, Pixels, Point, Rgba, ShapedLine, SharedString,
     TextAlign, TextRun, Window, fill, font, point, px, size,
@@ -18,7 +18,6 @@ use pull_request_feature_core::native_diff::{
 };
 use std::{ops::Range, time::SystemTime};
 
-pub(super) const FONT: &str = gh_design_system::family::MONOSPACE;
 const FONT_SIZE: Pixels = px(13.);
 const LINE: Pixels = px(LINE_HEIGHT);
 
@@ -167,7 +166,7 @@ impl NativeDiff {
 
     /// Returns true if a visible line has syntax colours.
     fn paint_file(&self, area: &Area, window: &mut Window, cx: &mut App) -> bool {
-        let face = font(FONT);
+        let face = font(family::monospace());
         let (diff, layout, columns) = (area.diff, area.layout, area.columns);
         let mut colored = false;
         for column in 0..columns.count {
@@ -309,7 +308,7 @@ fn paint_block(area: &Area, cells: &[Cell], at: Point<f32>, window: &mut Window,
         let text = number.to_string();
         let x = at.x + gutter - 2. - (text.len() + 1) as f32 * ADVANCE;
         let runs = [(text.len(), color.into())];
-        let line = shape(text, &runs, &font(FONT), window);
+        let line = shape(text, &runs, &font(family::monospace()), window);
         let y = at.y + index as f32 * LINE_HEIGHT;
         draw(&line, point(px(x), px(y)), window, cx);
     }
