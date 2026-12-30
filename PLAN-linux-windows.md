@@ -231,7 +231,7 @@
 - viewer writes slice 2 (reviews): `addLineComment`, `addFileComment`, `submitReview`, `confirmLineComment`, `confirmFileComment` and `confirmReview`. The rules of slice 1 apply. The UI has no buttons for them yet.
   - `confirmReview` takes the command ID of the write. A line or file confirmation finds nothing if this binding did not send that draft.
   - The file comment uses REST. Only a 201 answer with the same path and commit is success; another success status is uncertain.
-  - Verification: three more rows in `tests/viewer_writes.rs`, and a unit test of the review input. On macOS arm64: workspace tests, Clippy, formatting and the architecture check passed. No runner has built it.
+  - Verification: three more rows in `tests/viewer_writes.rs`, a confirmation of each kind that finds the item after a 502, one rejected review with nothing sent, and a unit test of the review input. On macOS arm64: workspace tests, Clippy, formatting and the architecture check passed. No runner has built it.
   - Gate for the slice that adds the buttons: after an uncertain write, the UI runs `confirmComment` or reloads before it offers a new send. `alreadySubmitted` does not protect after a configuration change or a reconnect.
   - Note for notifications: `scheduler_name` turns a failed canonical name into an empty name, so non-ASCII names need the owner's answer about `icu_normalizer` first.
   - A refused delete answers `invalidResponse`, as on macOS.

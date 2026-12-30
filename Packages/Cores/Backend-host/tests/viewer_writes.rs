@@ -334,3 +334,121 @@ fn a_line_or_file_confirmation_finds_nothing_without_a_sent_attempt() {
     }
     assert_eq!(run.total(), 0);
 }
+
+/// A range over both sides, so a swapped field does not find the item.
+fn range() -> Value {
+    json!({"path": "a.txt", "start": 3, "end": 2, "startSide": "LEFT", "endSide": "RIGHT"})
+}
+
+fn row(name: &str) -> &'static Write {
+    WRITES.iter().find(|write| write.name == name).unwrap()
+}
+
+/// Sends one write that GitHub answers with 502, then confirms it from `answers`.
+fn confirm_uncertain(
+    name: &str,
+    operation: Value,
+    confirmation: (&str, Value),
+    answers: Vec<Value>,
+) -> Value {
+    let gh = FakeGh::new();
+    let mut run = Run::new(&gh, WAIT);
+    let (scope, _) = ready(&mut run, row(name));
+    run.server.answer(Answer::Json(502, b"{}".to_vec()));
+    let id = Uuid::new_v4();
+    let outcome = run.send(scope, command(operation, id));
+    assert_eq!(outcome.value, uncertain(id), "{name}");
+    answers.into_iter().for_each(|answer| run.answer(answer));
+    let (read, mut fields) = confirmation;
+    if read == "confirmReview" {
+        fields = json!({"attempt": id});
+    }
+    let reply = run.send(scope, wire::request(&address(), read, fields));
+    assert!(reply.success, "{name}: {reply:?}");
+    assert_eq!(run.total(), 1, "{name}");
+    reply.value["read"]["_0"]["viewer"]["_0"].clone()
+}
+
+/// The threads of a pull request: one that starts with the draft, after an older copy of it.
+fn draft_thread(subject: &str) -> Value {
+    let mut older = comment(DRAFT);
+    older["id"] = "older".into();
+    older["createdAt"] = "2001-01-01T00:00:20Z".into();
+    let thread = |comment: Value| {
+        json!({"id": "t", "path": "a.txt", "subjectType": subject, "line": 2,
+            "diffSide": "RIGHT", "startLine": 3, "startDiffSide": "LEFT",
+            "isResolved": false, "isOutdated": false,
+            "comments": {"nodes": [comment], "pageInfo": {"hasNextPage": false}}})
+    };
+    pull_request(json!({"reviewThreads": {"pageInfo": {"hasNextPage": false},
+        "nodes": [thread(older), thread(comment(DRAFT))]}}))
+}
+
+#[test]
+fn a_confirmation_returns_the_comment_of_an_uncertain_diff_write() {
+    let confirmation = json!({"body": DRAFT, "started": 30., "knownIDs": []});
+    for (name, operation, read, fields, subject) in [
+        (
+            "addLineComment",
+            json!({"addLineComment": {"selection": range(), "body": DRAFT,
+                "expected": revision()}}),
+            "confirmLineComment",
+            json!({"selection": range(), "confirmation": confirmation}),
+            "LINE",
+        ),
+        (
+            "addFileComment",
+            (row("addFileComment").operation)(),
+            "confirmFileComment",
+            json!({"path": "a.txt", "confirmation": confirmation}),
+            "FILE",
+        ),
+    ] {
+        let answers = vec![draft_thread(subject)];
+        let reply = confirm_uncertain(name, operation, (read, fields), answers);
+        assert_eq!(
+            reply["confirmedComment"]["_0"]["id"], "c",
+            "{name}: {reply}"
+        );
+    }
+}
+
+#[test]
+fn a_confirmation_returns_the_review_of_an_uncertain_write() {
+    let annotations = json!([{"selection": range(), "body": DRAFT}]);
+    let operation = json!({"submitReview": {"_0": {"revision": revision(), "event": "COMMENT",
+        "body": DRAFT, "annotations": annotations}}});
+    let mut review = review();
+    // GitHub stores it after the write started.
+    review["submittedAt"] = "2100-01-01T00:00:00Z".into();
+    let thread = json!({"path": "a.txt", "originalLine": 2, "originalStartLine": 3,
+        "diffSide": "RIGHT", "startDiffSide": "LEFT",
+        "comments": {"nodes": [{"body": DRAFT, "pullRequestReview": {"id": "r"}}]}});
+    let answers = vec![
+        pull_request(json!({"reviews": {"nodes": [review]}})),
+        pull_request(json!({"reviewThreads": {"nodes": [thread]}})),
+    ];
+    let fields = ("confirmReview", Value::Null);
+    let reply = confirm_uncertain("submitReview", operation, fields, answers);
+    assert_eq!(reply["confirmedReview"]["_0"]["id"], "r", "{reply}");
+}
+
+#[test]
+fn a_rejected_review_sends_nothing() {
+    let gh = FakeGh::new();
+    let mut run = Run::new(&gh, WAIT);
+    let scope = run.viewer();
+    diff(&mut run, scope);
+    run.answer(pull_request(
+        json!({"state": "OPEN", "isArchived": false, "locked": false,
+        "viewerDidAuthor": true, "repository": {"viewerPermission": "WRITE"},
+        "reviews": {"nodes": []}}),
+    ));
+    let operation = json!({"submitReview": {"_0": {"revision": revision(), "event": "APPROVE",
+        "body": DRAFT, "annotations": []}}});
+    let reply = run.send(scope, command(operation, Uuid::new_v4()));
+    let rejected = json!({"backend": {"_0": {"viewer": {"_0": {"reviewRejected": {"_0":
+        {"ownPullRequest": {}}}}}}}});
+    assert_eq!(reply.value, rejected);
+    assert_eq!(run.total(), 0);
+}

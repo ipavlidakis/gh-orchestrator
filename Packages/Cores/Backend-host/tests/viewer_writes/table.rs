@@ -146,7 +146,7 @@ pub fn selection() -> Value {
     json!({"path": "a.txt", "start": 1, "end": 1, "startSide": "RIGHT", "endSide": "RIGHT"})
 }
 
-fn review() -> Value {
+pub fn review() -> Value {
     json!({"__typename": "PullRequestReview", "id": "r", "body": DRAFT,
         "url": "https://github.com/r", "createdAt": AT, "submittedAt": AT,
         "viewerDidAuthor": true, "state": "COMMENTED", "reviewedCommit": {"oid": "head"},
