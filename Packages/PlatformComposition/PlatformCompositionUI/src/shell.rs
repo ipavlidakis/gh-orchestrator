@@ -1,7 +1,9 @@
 //! What the composition needs from the window system of one operating system.
 
 use gh_design_system::{IconSource, MenuPort};
-use gpui::{AnyElement, App, Bounds, NativeView, Pixels, Rgba, Window, WindowOptions};
+use gpui::{
+    AnyElement, App, Bounds, NativeView, Pixels, Rgba, SharedString, Window, WindowOptions,
+};
 
 #[derive(Clone, Copy)]
 pub enum WindowEvent {
@@ -10,6 +12,16 @@ pub enum WindowEvent {
     DismissDashboard,
     AppearanceChanged,
     VisibilityChanged,
+}
+
+/// Which window of the app a call is about. Closing the dashboard ends an app
+/// without a tray. Each other window closes by itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AppWindow {
+    Dashboard,
+    Settings,
+    /// A pull request viewer, with its title.
+    Viewer(SharedString),
 }
 
 /// A sidebar that the system draws for the Settings window.
@@ -26,10 +38,10 @@ pub trait ShellHost {
     /// Adds the standard edit menu and its keys before the menus of the app.
     fn install_menus(&self, menus: Vec<gpui::Menu>, cx: &mut App);
     fn install(&self, events: Box<dyn Fn(WindowEvent)>);
-    fn watch(&self, window: &Window, dashboard: bool, cx: &mut App);
+    fn watch(&self, window: &Window, kind: &AppWindow, cx: &mut App);
     /// Changes the options of a window before it opens. A dashboard that opens
     /// with `show` set counts as visible.
-    fn window_options(&self, _options: &mut WindowOptions, _dashboard: bool) {}
+    fn window_options(&self, _options: &mut WindowOptions, _kind: &AppWindow) {}
     /// Whether Escape and the app can put the dashboard away. A system where
     /// nothing brings it back says no.
     fn can_dismiss_dashboard(&self) -> bool {
@@ -55,7 +67,7 @@ pub trait ShellHost {
     fn resize_dashboard(&self, window: &mut Window, height: f32);
     /// Puts what the system does not draw around the content of a window.
     /// Views call `platform::frame`.
-    fn frame(&self, content: AnyElement, _dashboard: bool, _window: &mut Window) -> AnyElement {
+    fn frame(&self, content: AnyElement, _kind: &AppWindow, _window: &mut Window) -> AnyElement {
         content
     }
     fn show_settings(&self, window: &Window);

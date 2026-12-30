@@ -31,7 +31,7 @@ mod notifications;
 mod updater;
 
 use gh_backend::dashboard as wire;
-pub use shell::{SettingsSidebar, ShellHost, WindowEvent};
+pub use shell::{AppWindow, SettingsSidebar, ShellHost, WindowEvent};
 
 use gh_design_system::{WindowChrome, family};
 use gpui::{
@@ -229,12 +229,12 @@ fn open_dashboard(composition: &crate::Composition, cx: &mut App) {
     options.is_resizable = false;
     options.is_minimizable = false;
     options.window_background = WindowBackgroundAppearance::Blurred;
-    platform::shell().window_options(&mut options, true);
+    platform::shell().window_options(&mut options, &AppWindow::Dashboard);
     let shown = options.show;
     let window_composition = composition.clone();
     let open = cx.open_window(options, move |window, cx| {
         platform::observe_appearance(window);
-        platform::watch(window, true, cx);
+        platform::watch(window, &AppWindow::Dashboard, cx);
         cx.new(|cx| {
             let focus = cx.focus_handle();
             window.focus(&focus, cx);
@@ -345,12 +345,12 @@ fn show_settings(composition: &crate::Composition, cx: &mut App) {
         return;
     }
     let mut options = window_options(Some("GHOrchestrator Settings"), 820., 620., cx);
-    platform::shell().window_options(&mut options, false);
+    platform::shell().window_options(&mut options, &AppWindow::Settings);
     composition.borrow_mut().opening_settings = true;
     let window_composition = composition.clone();
     let open = cx.open_window(options, move |window, cx| {
         platform::observe_appearance(window);
-        platform::watch(window, false, cx);
+        platform::watch(window, &AppWindow::Settings, cx);
         cx.new(|cx| settings::Settings::new(window, cx, window_composition))
     });
     let composition = composition.clone();

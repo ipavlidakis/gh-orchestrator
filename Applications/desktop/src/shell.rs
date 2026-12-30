@@ -4,10 +4,10 @@
 use crate::title_bar;
 use gh_design_system::{GpuiMenus, IconSource, MenuPort, octicons::Octicons};
 use gpui::{
-    AnyElement, App, TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds, WindowKind,
-    WindowOptions, px,
+    AnyElement, App, SharedString, TitlebarOptions, Window, WindowBackgroundAppearance,
+    WindowBounds, WindowKind, WindowOptions, px,
 };
-use platform_composition_ui::{ShellHost, WindowEvent};
+use platform_composition_ui::{AppWindow, ShellHost, WindowEvent};
 
 /// The first height of the dashboard window.
 const HEIGHT: f32 = 620.;
@@ -22,14 +22,17 @@ const fn version(release: Option<&'static str>) -> &'static str {
     }
 }
 
-fn title(dashboard: bool) -> &'static str {
-    if dashboard {
-        "GHOrchestrator"
-    } else {
-        "GHOrchestrator Settings"
+fn title(kind: &AppWindow) -> SharedString {
+    match kind {
+        AppWindow::Dashboard => "GHOrchestrator".into(),
+        AppWindow::Settings => "GHOrchestrator Settings".into(),
+        AppWindow::Viewer(title) => title.clone(),
     }
 }
-    }
+
+/// There is no tray, so closing the dashboard is the way to quit.
+fn quits(kind: &AppWindow) -> bool {
+    *kind == AppWindow::Dashboard
 }
 
 pub struct NormalWindowShell;
@@ -49,8 +52,8 @@ impl ShellHost for NormalWindowShell {
     /// There is no tray, so no event comes.
     fn install(&self, _: Box<dyn Fn(WindowEvent)>) {}
 
-    fn watch(&self, window: &Window, dashboard: bool, cx: &mut App) {
-        if dashboard {
+    fn watch(&self, window: &Window, kind: &AppWindow, cx: &mut App) {
+        if quits(kind) {
             window.on_window_should_close(cx, |_, cx| {
                 cx.quit();
                 true
@@ -58,13 +61,14 @@ impl ShellHost for NormalWindowShell {
         }
     }
 
-    fn window_options(&self, options: &mut WindowOptions, dashboard: bool) {
+    fn window_options(&self, options: &mut WindowOptions, kind: &AppWindow) {
+        let dashboard = *kind == AppWindow::Dashboard;
         options.app_id = Some(APP_ID.into());
         options.show = true;
         options.focus = true;
         // The system draws the title bar and its buttons where it can.
         options.titlebar = Some(TitlebarOptions {
-            title: Some(title(dashboard).into()),
+            title: Some(title(kind)),
             ..Default::default()
         });
         options.app_owns_titlebar_drag = false;
@@ -99,9 +103,9 @@ impl ShellHost for NormalWindowShell {
         true
     }
 
-    fn frame(&self, content: AnyElement, dashboard: bool, window: &mut Window) -> AnyElement {
-        // Closing the dashboard ends the app, as `watch` does for the system button.
-        title_bar::frame(content, title(dashboard).into(), dashboard, window)
+    fn frame(&self, content: AnyElement, kind: &AppWindow, window: &mut Window) -> AnyElement {
+        // The drawn buttons and Ctrl+W close as the system button does in `watch`.
+        title_bar::frame(content, title(kind), quits(kind), window)
     }
 
     fn show_settings(&self, window: &Window) {
