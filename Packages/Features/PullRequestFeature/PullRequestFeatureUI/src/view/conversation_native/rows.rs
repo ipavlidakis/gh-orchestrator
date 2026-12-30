@@ -16,9 +16,10 @@ use gpui::{
 };
 use std::ops::Range;
 
-/// The space at the side of the column, and the step of a row below another.
-const SIDE: f32 = 16.;
+/// The step of a row below another.
 const STEP: f32 = 24.;
+/// The tint of the headers and footers, the "rail" colour of the page.
+const RAIL: f32 = 0.05;
 /// The width of the symbol of a line, which the joining line runs through.
 const SYMBOL: f32 = 28.;
 
@@ -75,14 +76,13 @@ fn joined(painter: &Painter<'_, '_>, depth: usize) -> Div {
         .absolute()
         .top_0()
         .bottom_0()
-        .left(px(SIDE + SYMBOL / 2. - 1.))
+        .left(px(SYMBOL / 2. - 1.))
         .w(px(2.))
         .bg(painter.p.border);
     div()
         .relative()
         .w_full()
-        .pl(px(SIDE + STEP * depth as f32))
-        .pr(px(SIDE))
+        .pl(px(STEP * depth as f32))
         .child(line)
 }
 
@@ -230,12 +230,12 @@ fn bar(painter: &Painter<'_, '_>) -> Div {
     row()
         .w_full()
         .min_w_0()
-        .min_h(px(40.))
+        .min_h(px(44.))
         .flex_wrap()
         .gap_x_2()
         .px_3()
         .py_1()
-        .bg(p.foreground.opacity(0.04))
+        .bg(p.foreground.opacity(RAIL))
         .text_size(px(typography::TOOLBAR_TITLE))
         .text_color(p.secondary)
 }
@@ -343,7 +343,7 @@ fn card(painter: &mut Painter<'_, '_>, parts: &Parts, block: usize) -> AnyElemen
             .p_3()
             .border_t_1()
             .border_color(p.border)
-            .bg(p.foreground.opacity(0.04))
+            .bg(p.foreground.opacity(RAIL))
             .text_size(px(typography::TOOLBAR_TITLE))
             .children(actions)
     });
@@ -351,7 +351,7 @@ fn card(painter: &mut Painter<'_, '_>, parts: &Parts, block: usize) -> AnyElemen
     let ruled = has_content || author.is_some();
     let card = div()
         .w_full()
-        .bg(p.card)
+        .bg(p.content)
         .border_color(p.border)
         .border_l_1()
         .border_r_1()
@@ -397,7 +397,7 @@ fn plain(painter: &mut Painter<'_, '_>, block: usize) -> AnyElement {
     let (first, last) = (block == 0, block + 1 >= count(body));
     let round = px(radius::CONTROL);
     let header = first.then(|| {
-        let picture = picture(painter, 20.);
+        let picture = picture(painter, 24.);
         let author = &painter.view.authors[painter.card];
         bar(painter)
             .py_2()
@@ -434,12 +434,11 @@ fn plain(painter: &mut Painter<'_, '_>, block: usize) -> AnyElement {
             .into_any_element();
     }
     div()
-        .px_4()
         .when(last, |view| view.pb_3())
         .child(
             div()
                 .w_full()
-                .bg(p.card)
+                .bg(p.content)
                 .border_color(p.border)
                 .border_l_1()
                 .border_r_1()
