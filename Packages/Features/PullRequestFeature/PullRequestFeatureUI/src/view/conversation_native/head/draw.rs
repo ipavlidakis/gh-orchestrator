@@ -86,7 +86,7 @@ fn subtitle(painter: &mut Painter<'_, '_>, parts: &Parts) -> Div {
         .bg(color)
         .text_color(white())
         .font_weight(gpui::FontWeight::MEDIUM)
-        .child(icon(mark, white().into()))
+        .child(icon(mark, white().into()).points(16))
         .child(parts.head.line.label());
     painter.color = p.secondary;
     let words =
@@ -131,7 +131,7 @@ fn subtitle(painter: &mut Painter<'_, '_>, parts: &Parts) -> Div {
 fn copy_button(painter: &mut Painter<'_, '_>, text: usize) -> Stateful<Div> {
     let name = painter.body.texts[text].links[0].1.strip_prefix(COPY);
     let label = format!("Copy branch name {}", name.unwrap_or_default());
-    icon_link(painter, "conversation-copy", text, "doc.on.doc", label)
+    icon_link(painter, "conversation-copy", text, "square.on.square", label)
 }
 
 fn rename_button(painter: &mut Painter<'_, '_>, text: usize) -> Stateful<Div> {
@@ -207,7 +207,12 @@ fn card(painter: &mut Painter<'_, '_>, parts: &Parts, status: &Status, p: Palett
             .child(title)
             .child(reason),
     );
-    let top = top.children(status.action.map(|text| action_button(painter, text, p)));
+    let action = &value["action"];
+    let top = top.children(
+        status
+            .action
+            .map(|text| action_buttons(painter, status, text, action, p)),
+    );
     let tiles: Vec<_> = status
         .tiles
         .iter()
@@ -307,37 +312,92 @@ fn tile(painter: &mut Painter<'_, '_>, parts: &Tile, value: &Value, p: Palette) 
         .on_click(open)
 }
 
-/// The one action of the card. Its text draws nothing: it is the Tab stop.
-fn action_button(painter: &mut Painter<'_, '_>, text: usize, p: Palette) -> Stateful<Div> {
+/// The one action of the card, and beside a merge the button of its methods.
+/// Their texts draw nothing: they are the Tab stops.
+fn action_buttons(
+    painter: &mut Painter<'_, '_>,
+    status: &Status,
+    text: usize,
+    action: &Value,
+    p: Palette,
+) -> Div {
     let card = painter.card;
+    let primary = action["primary"] == true;
+    let enabled = action["enabled"] == true;
     let url = painter.body.texts[text].links[0].1.clone();
     let title = url.strip_prefix(ACTION).unwrap_or_default().to_owned();
-    let focused = painter.view.keyboard == Some((card, text, 0));
     let click = painter
         .cx
         .listener(move |view: &mut ConversationView, _, _: &mut Window, cx| {
             view.follow(card, &url, cx)
         });
+    let main = card_button(painter, text, primary, enabled, p)
+        .aria_label(title.clone())
+        .px_3()
+        .rounded(px(radius::CONTROL))
+        .when(status.methods.is_some(), |view| view.rounded_r_none())
+        .when(enabled, |view| view.on_click(click))
+        .child(title);
+    let methods = status.methods.map(|text| {
+        let idle = action["idle"] == true;
+        let open = painter.cx.listener(
+            move |view: &mut ConversationView, _, window: &mut Window, cx| {
+                view.open_methods(card, window, cx)
+            },
+        );
+        let place = status.anchor.clone();
+        let measure = canvas(move |bounds, _, _| place.set(bounds), |_, _, _, _| {});
+        let mark = if primary {
+            white().into()
+        } else {
+            p.foreground
+        };
+        card_button(painter, text, primary, idle, p)
+            .aria_label("Choose merge method")
+            .relative()
+            .w(px(28.))
+            .justify_center()
+            .rounded_r(px(radius::CONTROL))
+            .when(idle, |view| view.on_click(open))
+            .child(measure.absolute().size_full())
+            .child(icon("chevron.down", mark).points(12))
+    });
+    row().flex_none().gap(px(1.)).child(main).children(methods)
+}
+
+/// The box of a button of the card, as the page of macOS draws it.
+fn card_button(
+    painter: &mut Painter<'_, '_>,
+    text: usize,
+    primary: bool,
+    enabled: bool,
+    p: Palette,
+) -> Stateful<Div> {
+    let focused = painter.view.keyboard == Some((painter.card, text, 0));
+    let fill: Rgba = rgb(0x3b2f88);
     div()
         .id(("conversation-action", text))
         .role(Role::Button)
-        .aria_label(title.clone())
         .flex()
         .flex_none()
         .items_center()
         .h(px(28.))
-        .px_3()
-        .rounded(px(radius::CONTROL))
         .border_1()
-        .border_color(if focused { p.accent } else { p.border })
+        .border_color(match (focused, primary) {
+            (true, _) => p.accent,
+            (false, true) => fill,
+            (false, false) => p.border,
+        })
         .text_size(px(typography::TOOLBAR_TITLE))
         .font_weight(gpui::FontWeight::MEDIUM)
-        .cursor_pointer()
-        .hover(move |style| style.bg(p.foreground.opacity(0.08)))
-        // A press on the button starts no selection.
+        .when(primary, |view| view.bg(fill).text_color(white()))
+        .when(!enabled, |view| view.opacity(0.45))
+        .when(enabled, |view| view.cursor_pointer())
+        .when(enabled && !primary, |view| {
+            view.hover(move |style| style.bg(p.foreground.opacity(0.08)))
+        })
+        // A press on a button starts no selection.
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(click)
-        .child(title)
 }
 
 /// Notes whether the card is at least 660 points wide, and draws again when

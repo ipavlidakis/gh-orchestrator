@@ -51,6 +51,7 @@ octicons! {
     "commit" => "git-commit",
     "doc" => "file",
     "doc.on.doc" => "copy",
+    "square.on.square" => "copy",
     "ellipsis" => "kebab-horizontal",
     "ellipsis.circle" => "ellipsis-circle",
     "exclamationmark.circle" => "exclamation-circle",
