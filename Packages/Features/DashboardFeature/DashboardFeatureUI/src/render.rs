@@ -10,6 +10,13 @@ impl<H: Host> gpui::Render for Dashboard<H> {
         } else {
             p.background.opacity(0.96)
         };
+        let fills = H::fills_window();
+        // The list measures its items without a width, so they need one.
+        let width = if fills {
+            window.viewport_size().width.into()
+        } else {
+            WIDTH
+        };
         let host = self.host.clone();
         let (content, warning) = host.with_data(|data| {
             let warning = toolbar::warning_text(data.dashboard.status());
@@ -19,11 +26,16 @@ impl<H: Host> gpui::Render for Dashboard<H> {
             }
             let content = column()
                 .gap_0()
-                .flex_none()
-                .max_h(px(620.))
+                .map(|content| {
+                    if fills {
+                        content.flex_1().min_h_0()
+                    } else {
+                        content.flex_none().max_h(px(620.))
+                    }
+                })
                 .child(self.header(&data, p, warning.as_deref(), cx))
                 .child(div().h(px(1.)).bg(p.border))
-                .child(self.listing(&data, p, cx))
+                .child(self.listing(&data, p, width, cx))
                 .when(data.dashboard.has_snapshot(), |content| {
                     content.child(self.footer(&data, p))
                 });
@@ -34,7 +46,8 @@ impl<H: Host> gpui::Render for Dashboard<H> {
             column()
                 .gap_0()
                 .size_full()
-                .rounded(px(12.))
+                // The corners of the panel. A window of the system has its own.
+                .when(!fills, |root| root.rounded(px(12.)))
                 .bg(background)
                 .text_color(p.foreground)
                 .text_size(px(12.5))

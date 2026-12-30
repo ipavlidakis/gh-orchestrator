@@ -98,6 +98,7 @@
 - goal: the dashboard runs on Linux and Windows as a normal window, on the in-process backend host.
 - scope:
   - [`gh_desktop_app`](Applications/desktop): the normal-window shell and the host pump that both apps share. Thin binaries in [`Applications/linux`](Applications/linux/GHOrchestrator) and [`Applications/windows`](Applications/windows/GHOrchestrator).
+  - The window opens at 440 by 620 and its content fills it (`ShellHost::fills_window`). It does not size itself to the content, because a system that tiles or maximizes keeps its own size.
   - Closing the window quits. Without a tray, nothing dismisses the dashboard (`ShellHost::can_dismiss_dashboard`).
   - The `loopback-fixture` feature selects a loopback GitHub and a fake `gh`. It does not compile in a release build, and it sends only the fixture token.
 - gaps:

@@ -3,10 +3,13 @@
 
 use gh_design_system::{GpuiMenus, IconSource, MenuPort, octicons::Octicons};
 use gpui::{
-    App, TitlebarOptions, Window, WindowBackgroundAppearance, WindowKind, WindowOptions, px, size,
+    App, TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds, WindowKind,
+    WindowOptions, px,
 };
 use platform_composition_ui::{ShellHost, WindowEvent};
 
+/// The first height of the dashboard window.
+const HEIGHT: f32 = 620.;
 const APP_ID: &str = "com.ipavlidakis.GHOrchestrator";
 
 pub struct NormalWindowShell;
@@ -57,6 +60,11 @@ impl ShellHost for NormalWindowShell {
             options.kind = WindowKind::Normal;
             options.is_movable = true;
             options.is_minimizable = true;
+            if let Some(WindowBounds::Windowed(bounds)) = &mut options.window_bounds {
+                // Stay centred with the height of a full list.
+                bounds.origin.y -= (px(HEIGHT) - bounds.size.height) / 2.;
+                bounds.size.height = px(HEIGHT);
+            }
         }
     }
 
@@ -71,9 +79,11 @@ impl ShellHost for NormalWindowShell {
         true
     }
 
-    fn resize_dashboard(&self, window: &mut Window, height: f32) {
-        let width = window.viewport_size().width;
-        window.resize(size(width, px(height)));
+    /// A normal window keeps the size that the person or the system gives it.
+    fn resize_dashboard(&self, _: &mut Window, _: f32) {}
+
+    fn fills_window(&self) -> bool {
+        true
     }
 
     fn show_settings(&self, window: &Window) {
