@@ -1,7 +1,9 @@
 //! What the composition needs from the window system of one operating system.
 
 use gh_design_system::{IconSource, MenuPort};
-use gpui::{App, Bounds, NativeView, Pixels, Rgba, Window, WindowOptions};
+use gpui::{
+    AnyElement, App, Bounds, NativeView, Pixels, Rgba, SharedString, Window, WindowOptions,
+};
 
 #[derive(Clone, Copy)]
 pub enum WindowEvent {
@@ -53,6 +55,17 @@ pub trait ShellHost {
     fn show_dashboard(&self, window: &Window, show: bool, height: f32, restore_focus: bool)
     -> bool;
     fn resize_dashboard(&self, window: &mut Window, height: f32);
+    /// Puts what the system does not draw around the content of a window.
+    /// Views call `platform::frame`.
+    fn frame(
+        &self,
+        content: AnyElement,
+        _title: SharedString,
+        _quits: bool,
+        _window: &mut Window,
+    ) -> AnyElement {
+        content
+    }
     fn show_settings(&self, window: &Window);
     fn activate_settings(&self, window: &Window);
     fn settings_sidebar(

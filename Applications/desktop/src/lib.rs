@@ -7,9 +7,10 @@ mod config;
 #[cfg(all(feature = "loopback-fixture", windows))]
 mod opener;
 mod shell;
+mod title_bar;
 
 use gh_platform::{Platform, Storage};
-use gpui::App;
+use gpui::{App, KeyBinding};
 use platform_composition_ui::{Adapters, end_on_panic, start_with};
 use std::{path::PathBuf, sync::Arc};
 
@@ -39,5 +40,6 @@ pub fn start(cx: &mut App, system: System) {
         path,
         false,
     );
+    cx.bind_keys([KeyBinding::new("ctrl-w", title_bar::CloseWindow, None)]);
     cx.activate(true);
 }

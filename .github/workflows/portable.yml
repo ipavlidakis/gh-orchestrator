@@ -314,3 +314,35 @@ jobs:
           name: tray-windows
           path: ${{ runner.temp }}/tray
           if-no-files-found: warn
+
+  title-bar:
+    name: title bar (mutter)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install Linux build libraries and Mutter
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential libfontconfig-dev libwayland-dev libx11-xcb-dev \
+            libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev pkg-config \
+            fonts-dejavu-core libvulkan1 mesa-vulkan-drivers \
+            dbus mutter pipewire wireplumber python3-gi gir1.2-glib-2.0 \
+            gstreamer1.0-pipewire gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-tools
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.0 --profile minimal
+      - name: Build the app with the fixture
+        run: cargo +1.100.0 build --locked -p gh_linux_app --features gh_linux_app/loopback-fixture
+      - name: Drive the title bar
+        timeout-minutes: 10
+        run: Applications/desktop/check/capture_mutter.sh target/debug/GHOrchestrator "$RUNNER_TEMP/title-bar"
+      - name: Upload the captures and logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: title-bar-mutter
+          path: ${{ runner.temp }}/title-bar
+          if-no-files-found: warn
