@@ -12,6 +12,15 @@ use platform_composition_ui::{ShellHost, WindowEvent};
 const HEIGHT: f32 = 620.;
 const APP_ID: &str = "com.ipavlidakis.GHOrchestrator";
 
+/// The release workflow sets `GHO_VERSION` to the tag that it builds. A build
+/// without it says 0.0.0, so that it is easy to see.
+const fn version(release: Option<&'static str>) -> &'static str {
+    match release {
+        Some(tag) => tag,
+        None => env!("CARGO_PKG_VERSION"),
+    }
+}
+
 pub struct NormalWindowShell;
 
 impl ShellHost for NormalWindowShell {
@@ -104,6 +113,17 @@ impl ShellHost for NormalWindowShell {
     }
 
     fn version(&self) -> &str {
-        env!("CARGO_PKG_VERSION")
+        version(option_env!("GHO_VERSION"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_build_without_a_release_says_so() {
+        assert_eq!(version(None), "0.0.0");
+        assert_eq!(version(Some("0.9.14")), "0.9.14");
     }
 }
