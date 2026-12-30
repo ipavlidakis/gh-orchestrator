@@ -204,10 +204,12 @@ fn open_dashboard(composition: &crate::Composition, cx: &mut App) {
     options.is_resizable = false;
     options.is_minimizable = false;
     options.window_background = WindowBackgroundAppearance::Blurred;
+    platform::shell().window_options(&mut options, true);
+    let shown = options.show;
     let window_composition = composition.clone();
     let open = cx.open_window(options, move |window, cx| {
         platform::observe_appearance(window);
-        platform::watch(window, true);
+        platform::watch(window, true, cx);
         cx.new(|cx| {
             let focus = cx.focus_handle();
             window.focus(&focus, cx);
@@ -217,7 +219,12 @@ fn open_dashboard(composition: &crate::Composition, cx: &mut App) {
     let composition = composition.clone();
     cx.spawn(async move |cx| {
         if let Ok(handle) = open.await {
-            cx.update(|_| composition.borrow_mut().dashboard = Some(handle));
+            cx.update(|cx| {
+                composition.borrow_mut().dashboard = Some(handle);
+                if shown {
+                    dispatch(&composition, Event::DashboardVisibility(true), cx);
+                }
+            });
         }
     })
     .detach();
@@ -228,12 +235,15 @@ fn toggle_dashboard(composition: &crate::Composition, cx: &mut App) {
         let state = composition.borrow();
         (state.dashboard_height, state.dashboard)
     };
+    if handle.is_none() && !platform::shell().keeps_hidden_dashboard() {
+        open_dashboard(composition, cx);
+        return;
+    }
     if let Some(window) = handle {
         let visible = window
             .update(cx, |view, window, cx| {
                 if platform::visible(window) {
-                    platform::dashboard(window, false, height, true);
-                    view.close_menu(cx);
+                    hide_dashboard(composition, view, height, true, window, cx);
                     false
                 } else {
                     view.reset_focus(window, cx);
@@ -245,17 +255,40 @@ fn toggle_dashboard(composition: &crate::Composition, cx: &mut App) {
     }
 }
 
+/// Puts a shown dashboard away, as far as the system can.
+fn hide_dashboard(
+    composition: &crate::Composition,
+    view: &mut dashboard::Dashboard,
+    height: f32,
+    restore_focus: bool,
+    window: &mut gpui::Window,
+    cx: &mut gpui::Context<dashboard::Dashboard>,
+) {
+    platform::dashboard(window, false, height, restore_focus);
+    view.close_menu(cx);
+    if !platform::shell().keeps_hidden_dashboard() {
+        composition.borrow_mut().dashboard = None;
+        window.remove_window();
+    }
+}
+
 fn dismiss_dashboard(composition: &crate::Composition, restore_focus: bool, cx: &mut App) {
+    if !platform::shell().can_dismiss_dashboard() {
+        return;
+    }
+    close_dashboard(composition, restore_focus, cx);
+    dispatch(composition, Event::DashboardVisibility(false), cx);
+}
+
+fn close_dashboard(composition: &crate::Composition, restore_focus: bool, cx: &mut App) {
     let handle = composition.borrow().dashboard;
     if let Some(handle) = handle {
         handle
             .update(cx, |view, window, cx| {
-                platform::dashboard(window, false, 0., restore_focus);
-                view.close_menu(cx);
+                hide_dashboard(composition, view, 0., restore_focus, window, cx);
             })
             .ok();
     }
-    dispatch(composition, Event::DashboardVisibility(false), cx);
 }
 
 fn resize_dashboard(
@@ -286,12 +319,13 @@ fn show_settings(composition: &crate::Composition, cx: &mut App) {
         focus_settings(composition, handle, cx);
         return;
     }
-    let options = window_options(Some("GHOrchestrator Settings"), 820., 620., cx);
+    let mut options = window_options(Some("GHOrchestrator Settings"), 820., 620., cx);
+    platform::shell().window_options(&mut options, false);
     composition.borrow_mut().opening_settings = true;
     let window_composition = composition.clone();
     let open = cx.open_window(options, move |window, cx| {
         platform::observe_appearance(window);
-        platform::watch(window, false);
+        platform::watch(window, false, cx);
         cx.new(|cx| settings::Settings::new(window, cx, window_composition))
     });
     let composition = composition.clone();
@@ -393,14 +427,8 @@ fn dispatch(composition: &crate::Composition, event: Event, cx: &mut App) {
                 viewer::route(composition, &original_url, cx)
             }
             Effect::DismissDashboard => {
-                let handle = composition.borrow().dashboard;
-                if let Some(handle) = handle {
-                    handle
-                        .update(cx, |view, window, cx| {
-                            platform::dashboard(window, false, 0., false);
-                            view.close_menu(cx);
-                        })
-                        .ok();
+                if platform::shell().can_dismiss_dashboard() {
+                    close_dashboard(composition, false, cx);
                 }
             }
             Effect::ShowSettings => show_settings(composition, cx),

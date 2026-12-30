@@ -101,6 +101,10 @@ impl Host for DashboardHost {
         updater::has_update(cx)
     }
 
+    fn fills_window() -> bool {
+        platform::shell().fills_window()
+    }
+
     fn resize(&self, height: f32, window: &mut Window, cx: &mut App) {
         crate::resize_dashboard(&self.0, height, window, cx);
     }

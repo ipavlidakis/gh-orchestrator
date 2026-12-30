@@ -1,7 +1,7 @@
 //! What the composition needs from the window system of one operating system.
 
 use gh_design_system::{IconSource, MenuPort};
-use gpui::{App, Bounds, NativeView, Pixels, Rgba, Window};
+use gpui::{App, Bounds, NativeView, Pixels, Rgba, Window, WindowOptions};
 
 #[derive(Clone, Copy)]
 pub enum WindowEvent {
@@ -26,12 +26,33 @@ pub trait ShellHost {
     /// Adds the standard edit menu and its keys before the menus of the app.
     fn install_menus(&self, menus: Vec<gpui::Menu>, cx: &mut App);
     fn install(&self, events: Box<dyn Fn(WindowEvent)>);
-    fn watch(&self, window: &Window, dashboard: bool);
+    fn watch(&self, window: &Window, dashboard: bool, cx: &mut App);
+    /// Changes the options of a window before it opens. A dashboard that opens
+    /// with `show` set counts as visible.
+    fn window_options(&self, _options: &mut WindowOptions, _dashboard: bool) {}
+    /// Whether Escape and the app can put the dashboard away. A system where
+    /// nothing brings it back says no.
+    fn can_dismiss_dashboard(&self) -> bool {
+        true
+    }
+    /// When false, the composition removes the window of a dashboard that goes
+    /// away and opens a new one to show it.
+    fn keeps_hidden_dashboard(&self) -> bool {
+        true
+    }
+    /// The version of the app. Only a system without the updater reads it.
+    fn version(&self) -> &str {
+        ""
+    }
+    /// Whether the dashboard takes the size of its window.
+    fn fills_window(&self) -> bool {
+        false
+    }
     fn visible(&self, window: &Window) -> bool;
     /// Shows or hides the dashboard and returns whether it is visible.
     fn show_dashboard(&self, window: &Window, show: bool, height: f32, restore_focus: bool)
     -> bool;
-    fn resize_dashboard(&self, window: &Window, height: f32);
+    fn resize_dashboard(&self, window: &mut Window, height: f32);
     fn show_settings(&self, window: &Window);
     fn activate_settings(&self, window: &Window);
     fn settings_sidebar(

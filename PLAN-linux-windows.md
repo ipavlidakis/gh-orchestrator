@@ -118,6 +118,25 @@
 - follow-on for the app work (P4):
   - The first `-linux` or `-windows` crate must also be built and tested on its own OS in the portable workflow. The architecture check leaves platform crates out of the portable list, so nothing enforces this.
 
+### P4b: First App for Linux and Windows
+- status: `in_progress`
+- owner: `ipavlidakis` (worker, slice S7)
+- depends_on: `P1b`, `P4a`, `P3a`
+- goal: the dashboard runs on Linux and Windows as a normal window, on the in-process backend host.
+- scope:
+  - [`gh_desktop_app`](Applications/desktop): the normal-window shell and the host pump that both apps share. Thin binaries in [`Applications/linux`](Applications/linux/GHOrchestrator) and [`Applications/windows`](Applications/windows/GHOrchestrator).
+  - The window opens at 440 by 620 and its content fills it (`ShellHost::fills_window`). It does not size itself to the content, because a system that tiles or maximizes keeps its own size.
+  - Closing the window quits. Without a tray, nothing dismisses the dashboard (`ShellHost::can_dismiss_dashboard`).
+  - The `loopback-fixture` feature selects a loopback GitHub and a fake `gh`. It does not compile in a release build, and it sends only the fixture token.
+- gaps:
+  - No icon and no version resource on Windows. They need `embed-resource` as a direct dependency, which the owner has to approve.
+  - On Windows the app check replaces the opener, so `ShellExecuteW` does not run there.
+  - Settings cannot change panes (S8). No tray (P3c).
+  - The tray slice must open a new dashboard window when the stored handle is dead.
+  - Before a release, a person signs in with a real `gh` in a production build on each system.
+  - No check shows the Windows start-failure message, because it waits for a person.
+  - No title bar on a Wayland desktop without server decorations, such as GNOME: no close button and no way to move the window. S7b draws one. It is a gate before any Linux release.
+
 ### P2: Shared Rust Backend Host
 - status: `in_progress`
 - owner: `ipavlidakis` (worker, slice 1: session commands; slices 2a and 2b: dashboard read path)

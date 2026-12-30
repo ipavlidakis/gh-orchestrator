@@ -6,6 +6,7 @@ mod autostart;
 mod native;
 mod storage;
 
+pub use native::show_start_failure;
 pub use storage::{FileStorage, config_home};
 
 use gh_platform::{Appearance, Platform, WebUrl};

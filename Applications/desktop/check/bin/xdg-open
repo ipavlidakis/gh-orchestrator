@@ -1,0 +1,3 @@
+#!/bin/sh
+# The fake opener of the app check.
+echo "opened $1" >> "$GHO_OPENED"
