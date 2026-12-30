@@ -59,6 +59,12 @@ impl Painter<'_, '_> {
             .when(!ordered && item.task.is_none(), |view| view.pr(px(3.)));
         let marker = match item.task {
             Some(checked) => {
+                // The box shows the state that was asked for until GitHub answers.
+                let number = self.body.tasks.get(&index).map(|task| task.0);
+                let checked = match self.body.pending {
+                    Some((at, next)) if number == Some(at) => next,
+                    _ => checked,
+                };
                 let editable = self.body.editable;
                 let card = self.card;
                 let label = self.body.texts.get(index).map(|text| text.text.clone());

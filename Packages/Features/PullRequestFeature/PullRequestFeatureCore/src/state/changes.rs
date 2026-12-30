@@ -163,8 +163,27 @@ impl State {
         matches!(self.writes.pending_target(), Some(Target::Task(active)) if active == row)
     }
 
-    /// Changes the task that is `number` in the order of its body.
-    pub fn set_task_number(&mut self, row: &str, number: usize, checked: bool) -> Option<Attempt> {
+    /// The task of `row` that GitHub has yet to confirm: its number in the
+    /// order of the body and its new state.
+    pub fn pending_task(&self, row: &str) -> Option<(usize, bool)> {
+        let edit = self
+            .writes
+            .pending_task()
+            .filter(|edit| edit.row() == row)?;
+        let mut found = tasks(&edit.body).into_iter();
+        let number = found.position(|task| task.offset == edit.task.offset)?;
+        Some((number, !edit.task.checked))
+    }
+
+    /// Changes the task that is `number` in the order of its body, if the body
+    /// still has the task states that the viewer saw.
+    pub fn set_task_number(
+        &mut self,
+        row: &str,
+        number: usize,
+        checked: bool,
+        shown: &[bool],
+    ) -> Option<Attempt> {
         let body = if row == "summary" {
             &self.summary.as_ref()?.body
         } else {
@@ -177,7 +196,15 @@ impl State {
                 }
             }
         };
-        let offset = tasks(body).get(number)?.offset;
+        let found = tasks(body);
+        if !found
+            .iter()
+            .map(|task| task.checked)
+            .eq(shown.iter().copied())
+        {
+            return None;
+        }
+        let offset = found.get(number)?.offset;
         let body = body.clone();
         self.set_task(row, offset, checked, &body)
     }

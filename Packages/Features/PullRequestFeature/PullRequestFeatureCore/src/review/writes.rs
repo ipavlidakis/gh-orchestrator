@@ -53,6 +53,14 @@ impl Writes {
         self.pending.as_ref().map(|(attempt, _)| attempt.target())
     }
 
+    /// The task change that GitHub has not settled.
+    pub(crate) fn pending_task(&self) -> Option<&TaskEdit> {
+        match &self.pending.as_ref()?.0.action {
+            Action::Task(edit) => Some(edit),
+            _ => None,
+        }
+    }
+
     /// The metadata edit that GitHub has not settled.
     pub fn pending_metadata(&self) -> Option<(&MetadataEdit, Phase)> {
         match &self.pending {

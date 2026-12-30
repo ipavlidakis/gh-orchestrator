@@ -10,12 +10,20 @@ impl ConversationView {
         let Some(&(number, checked)) = body.tasks.get(&text).filter(|_| body.editable) else {
             return;
         };
+        // The states that the viewer sees. A body with others is not changed.
+        let mut shown: Vec<_> = body.tasks.values().copied().collect();
+        shown.sort_unstable();
+        let shown: String = shown
+            .iter()
+            .map(|&(_, checked)| if checked { '1' } else { '0' })
+            .collect();
         let id = self.keys[card].name();
-        let url = format!("{TASK}{number}:{}:{id}", !checked);
+        let url = format!("{TASK}{number}:{}:{shown}:{id}", !checked);
         let open = self.open.clone();
         cx.defer(move |cx| open(&url, cx));
     }
 }
 
-/// An address that changes a task: its number, its new state and the comment.
+/// An address that changes a task: its number, its new state, the states that
+/// were shown and the comment.
 pub(in super::super) const TASK: &str = "task:";

@@ -107,7 +107,8 @@ fn a_task_box_asks_for_its_other_state(cx: &mut TestAppContext) {
     card.html = "<ul><li><input type=\"checkbox\"> one</li>\
                  <li><input type=\"checkbox\" checked> two</li></ul>"
         .into();
-    for (editable, expected) in [(false, vec![]), (true, vec!["task:1:false:comment"])] {
+    card.markdown = "- [ ] one\n- [x] two".into();
+    for (editable, expected) in [(false, vec![]), (true, vec!["task:1:false:01:comment"])] {
         card.tasks = editable;
         let opened = Rc::new(std::cell::RefCell::new(Vec::new()));
         let seen = opened.clone();
@@ -123,5 +124,29 @@ fn a_task_box_asks_for_its_other_state(cx: &mut TestAppContext) {
         });
         cx.run_until_parked();
         assert_eq!(*opened.borrow(), expected);
+    }
+}
+
+#[gpui::test]
+fn boxes_that_are_not_the_tasks_of_the_markdown_stay_read_only(cx: &mut TestAppContext) {
+    let list =
+        "<ul><li><input type=\"checkbox\"> one</li><li><input type=\"checkbox\"> two</li></ul>";
+    let stray = format!("<p>x <input type=\"checkbox\"></p>{list}");
+    for (markdown, html, editable) in [
+        ("- [ ] one\n- [ ] two", list, true),
+        // The second line is code for the scan, and a box in the HTML.
+        ("- [ ] one\n```\n- [ ] two\n```", list, false),
+        ("- [ ] one\n- [ ] two", stray.as_str(), false),
+        ("- [ ] one\n- [x] two", list, false),
+    ] {
+        let mut card = source("comment", RowKind::Card, None, true);
+        (card.markdown, card.html, card.tasks) = (markdown.into(), html.into(), true);
+        let view = cx.new(|cx| {
+            let open: OpenLink = Rc::new(|_, _| {});
+            ConversationView::new(&[card], open, menu, cx)
+        });
+        view.update(cx, |view, _| {
+            assert_eq!(view.bodies[0].editable, editable, "{markdown}")
+        });
     }
 }

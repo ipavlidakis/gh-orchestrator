@@ -130,20 +130,20 @@ impl Viewer {
                 html: summary.body_html.clone().unwrap_or_default(),
                 markdown: summary.body.clone(),
                 tasks: self.edits_tasks("summary"),
+                pending: self.state.pending_task("summary"),
                 ..Default::default()
             }
         });
         let mut rows = page::timeline(&self.state, self.host.relative_time);
         for row in &mut rows {
             row.tasks = self.edits_tasks(&row.id);
+            row.pending = self.state.pending_task(&row.id);
         }
         head.into_iter().chain(summary).chain(rows).collect()
     }
 
     fn edits_tasks(&self, row: &str) -> bool {
-        self.host.writes.tasks
-            && self.state.writes.phase().is_none()
-            && self.state.can_edit_tasks(row)
+        self.host.writes.tasks && self.state.can_edit_tasks(row)
     }
 }
 

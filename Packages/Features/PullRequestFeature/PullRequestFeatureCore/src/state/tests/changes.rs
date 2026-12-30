@@ -275,7 +275,23 @@ fn a_task_change_needs_edit_permission_and_the_shown_text() {
     );
     assert!(state.set_task("summary", 10, true, "Older text").is_none());
     assert!(state.set_task("summary", 10, false, body).is_none());
-    let attempt = state.set_task("summary", 10, true, body).unwrap();
+    // A press on a body with other states than the shown ones changes nothing.
+    assert!(
+        state
+            .set_task_number("summary", 0, true, &[false])
+            .is_none()
+    );
+    assert!(
+        state
+            .set_task_number("summary", 0, true, &[true, true])
+            .is_none()
+    );
+    assert_eq!(state.pending_task("summary"), None);
+    let attempt = state
+        .set_task_number("summary", 0, true, &[false, true])
+        .unwrap();
+    assert_eq!(state.pending_task("summary"), Some((0, true)));
+    assert_eq!(state.pending_task("issue-1"), None);
     assert_eq!(
         attempt.operation(),
         (

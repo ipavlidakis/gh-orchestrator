@@ -132,18 +132,20 @@ pub(super) fn task_command(composition: &crate::Composition) -> ResolveThread {
     })
 }
 
-/// `number:checked:comment`.
+/// `number:checked:shown:comment`. `shown` has a 0 or 1 for each task.
 fn set_task(composition: &crate::Composition, id: u64, task: &str, cx: &mut App) {
-    let mut parts = task.splitn(3, ':');
-    let (Some(Ok(number)), Some(checked), Some(row)) = (
+    let mut parts = task.splitn(4, ':');
+    let (Some(Ok(number)), Some(checked), Some(shown), Some(row)) = (
         parts.next().map(str::parse::<usize>),
+        parts.next(),
         parts.next(),
         parts.next(),
     ) else {
         return;
     };
+    let shown: Vec<bool> = shown.chars().map(|state| state == '1').collect();
     begin(composition, id, cx, |state| {
-        let attempt = state.set_task_number(row, number, checked == "true");
+        let attempt = state.set_task_number(row, number, checked == "true", &shown);
         state.touch_comments();
         attempt
     });

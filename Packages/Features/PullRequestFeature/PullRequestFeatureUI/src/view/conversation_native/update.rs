@@ -158,6 +158,11 @@ impl ConversationView {
                 }
             })
         });
+        // The task that has the keyboard, to find it again in a changed body.
+        let task = self.keyboard.and_then(|(card, text, link)| {
+            let (number, _) = *self.bodies.get(card)?.tasks.get(&text)?;
+            Some((card, number, link))
+        });
         self.keyboard = self
             .keyboard
             .and_then(|(card, text, link)| Some((moved_to(card)?, text, link)));
@@ -196,6 +201,16 @@ impl ConversationView {
             })
             .collect();
         drop(kept);
+        for (body, source) in self.bodies.iter_mut().zip(sources) {
+            body.pending = source.pending;
+        }
+        if let (None, Some((card, number, link))) = (self.keyboard, task) {
+            self.keyboard = same_card(card).and_then(|card| {
+                let mut tasks = self.bodies[card].tasks.iter();
+                let (&text, _) = tasks.find(|(_, task)| task.0 == number)?;
+                Some((card, text, link))
+            });
+        }
         let added = self.bodies[first..keys.len() - last]
             .iter()
             .map(rows::count)
