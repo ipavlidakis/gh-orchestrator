@@ -15,6 +15,7 @@ use std::{cell::RefCell, rc::Rc};
 
 unsafe extern "C" {
     fn gh_macos_install(event: extern "C" fn(i32));
+    fn gh_macos_copy_rich(pasteboard: *const c_char, text: *const c_char, html: *const c_char);
     fn gh_macos_dashboard_has_glass() -> bool;
     fn gh_macos_dashboard_glass(
         x: f64,
@@ -78,6 +79,14 @@ macro_rules! export_frontend_entry {
             );
         }
     };
+}
+
+/// Puts a text and its HTML on the general pasteboard.
+pub fn copy_rich(text: &str, html: &str) {
+    // A zero byte ends a C string.
+    let c = |value: &str| CString::new(value.replace('\0', "")).unwrap_or_default();
+    let (text, html) = (c(text), c(html));
+    unsafe { gh_macos_copy_rich(std::ptr::null(), text.as_ptr(), html.as_ptr()) };
 }
 
 pub fn install(event: impl Fn(WindowEvent) + 'static) {

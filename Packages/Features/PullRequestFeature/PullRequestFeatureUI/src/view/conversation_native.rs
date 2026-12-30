@@ -32,9 +32,9 @@ use crate::commands::ShowMenu;
 use gh_design_system::{BackTab, Copy, Palette, Press, SelectAll, Tab};
 use gh_presentation::menu::{Menu, MenuEntry, MenuItem};
 use gpui::{
-    App, Bounds, ClipboardItem, Context, CursorStyle, DispatchPhase, FocusHandle, KeyDownEvent,
-    ListAlignment, ListOffset, ListState, MouseButton, MouseDownEvent, MouseMoveEvent, Window,
-    canvas, div, prelude::*, px, size,
+    App, Bounds, Context, CursorStyle, DispatchPhase, FocusHandle, KeyDownEvent, ListAlignment,
+    ListOffset, ListState, MouseButton, MouseDownEvent, MouseMoveEvent, Window, canvas, div,
+    prelude::*, px, size,
 };
 use model::{Body, Shows, row::CARD};
 use render::Marks;
@@ -408,11 +408,11 @@ impl ConversationView {
     }
 
     fn write_selection(&self, cx: &mut App) {
-        if let Some(text) = self.selected_text() {
-            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        if let Some(selection) = &self.selection {
+            let shown = |card, within: &[usize]| self.shown(card, within);
+            selection.write(&self.bodies, shown, cx);
         }
     }
-
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
         self.write_selection(cx);
     }
