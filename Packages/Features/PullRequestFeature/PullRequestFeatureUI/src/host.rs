@@ -26,6 +26,8 @@ pub struct Writes {
     pub resolve: bool,
     /// A reaction on a comment.
     pub react: bool,
+    /// Delete of a comment.
+    pub delete: bool,
     /// A new comment on the pull request, and a reply to a review thread.
     pub discuss: bool,
     /// Every other change that writes text or answers: edits of comments, comments on
@@ -44,6 +46,7 @@ impl Writes {
         viewed: true,
         resolve: true,
         react: true,
+        delete: true,
         discuss: true,
         comment: true,
         metadata: true,
@@ -57,9 +60,10 @@ impl Writes {
             "setFileViewed" => self.viewed,
             "setResolved" => self.resolve,
             "setReaction" => self.react,
+            "deleteComment" => self.delete,
             "addComment" | "reply" => self.discuss,
-            "updateComment" | "deleteComment" | "addLineComment" | "addFileComment"
-            | "submitReview" | "updateText" | "setDescriptionTask" => self.comment,
+            "updateComment" | "addLineComment" | "addFileComment" | "submitReview"
+            | "updateText" | "setDescriptionTask" => self.comment,
             "requestReviewers" | "updateReviewers" | "setAssignees" | "setLabels"
             | "setMilestone" | "addProjectItem" | "removeProjectItem" | "setProjectStatus" => {
                 self.metadata
@@ -119,6 +123,7 @@ pub const fn drawn_host() -> NativeHost {
             viewed: true,
             resolve: true,
             react: true,
+            delete: true,
             discuss: true,
             comment: false,
             metadata: false,

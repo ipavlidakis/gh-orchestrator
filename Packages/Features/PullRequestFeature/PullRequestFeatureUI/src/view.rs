@@ -7,6 +7,7 @@ mod comments;
 mod composer;
 mod conversation;
 pub mod conversation_native;
+mod delete;
 mod documents;
 mod drawn;
 mod excerpts;
@@ -82,9 +83,9 @@ pub struct Viewer {
     checks_scroll: ScrollHandle,
     merge: merge::MergeView,
     pub comment_options: CommentOptions,
-    /// The comments of the threads that the viewer draws itself.
     sheet: Option<composer::Sheet>,
     question: Option<close::Question>,
+    delete_question: Option<delete::DeleteQuestion>,
     comments_scroll: ScrollHandle,
     excerpts: excerpts::Excerpts,
     /// The requested pictures of accounts.
@@ -135,6 +136,7 @@ impl Viewer {
             comment_options: Default::default(),
             sheet: None,
             question: None,
+            delete_question: None,
             comments_scroll: ScrollHandle::new(),
             excerpts: Default::default(),
             avatars: Default::default(),
@@ -286,6 +288,7 @@ impl gpui::Render for Viewer {
         }
         (self.host.review_sheet)(self.id, &crate::sheet::sheet(&self.state));
         self.sync_sheet(window, cx);
+        self.sync_delete_question(window, cx);
         let mut body = gh_design_system::column()
             .size_full()
             .gap_0()
@@ -361,6 +364,7 @@ impl gpui::Render for Viewer {
         let page = body
             .relative()
             .children(self.sheet_overlay(p))
+            .children(self.delete_overlay(p, cx))
             .children(self.question_overlay(p, cx))
             .id("viewer-root")
             .track_focus(&self.focus)

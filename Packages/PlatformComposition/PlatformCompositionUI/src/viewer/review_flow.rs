@@ -133,14 +133,26 @@ pub(super) fn resolve_thread(
     });
 }
 
-pub(super) fn react(
+pub(super) fn react_command(
     composition: &crate::Composition,
-    id: u64,
-    comment: &str,
-    content: &str,
-    cx: &mut App,
-) {
-    begin(composition, id, cx, |state| state.react(comment, content));
+) -> pull_request_feature_ui::commands::React {
+    let weak = std::rc::Rc::downgrade(composition);
+    std::rc::Rc::new(move |id, comment, content, cx| {
+        if let Some(composition) = weak.upgrade() {
+            begin(&composition, id, cx, |state| state.react(comment, content));
+        }
+    })
+}
+
+pub(super) fn delete_command(
+    composition: &crate::Composition,
+) -> pull_request_feature_ui::commands::ResolveThread {
+    let weak = std::rc::Rc::downgrade(composition);
+    std::rc::Rc::new(move |id, comment, cx| {
+        if let Some(composition) = weak.upgrade() {
+            begin(&composition, id, cx, |state| state.delete_comment(comment));
+        }
+    })
 }
 
 /// Starts one write. `start` returns nothing while another write is pending.

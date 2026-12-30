@@ -6,6 +6,7 @@ mod blocks;
 mod flow;
 mod flow_images;
 mod head;
+mod menu;
 mod model;
 mod pointer;
 mod render;
@@ -22,7 +23,7 @@ mod tests;
 
 pub use head::Head;
 pub use model::{Row, RowKind, Source, Verdict};
-pub use slots::{Answers, Reactions, ThreadActions};
+pub use slots::{Answers, CommentMenu, Reactions, ThreadActions};
 
 use super::pictures::{Pictures, Shots};
 use crate::commands::ShowMenu;
@@ -77,7 +78,7 @@ pub struct ConversationView {
     /// The status card is wide enough for a count beside its name.
     wide_status: bool,
     /// What the person may do with the comments and threads.
-    answers: Answers,
+    answers: Rc<Answers>,
     /// The comment whose reactions are open to pick from.
     picker: Option<String>,
     /// The comment whose add button takes `picker_focus`.

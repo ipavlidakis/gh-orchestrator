@@ -10,6 +10,7 @@ use gh_design_system::{
 };
 use gpui::{AnyElement, App, Context, SharedString, Window, div, prelude::*};
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 /// What the person may do with the comments and threads of a view.
 #[derive(Clone, Default, PartialEq)]
@@ -19,6 +20,8 @@ pub struct Answers {
     /// No other change waits for GitHub.
     pub idle: bool,
     pub comments: BTreeMap<String, Reactions>,
+    /// The comments that the person can delete.
+    pub menus: BTreeMap<String, CommentMenu>,
     pub threads: BTreeMap<String, ThreadActions>,
 }
 
@@ -27,6 +30,12 @@ pub struct Reactions {
     /// The content, how many reacted, and whether the person is one of them.
     pub groups: Vec<(&'static str, u64, bool)>,
     pub can_react: bool,
+}
+
+#[derive(Clone, Default, PartialEq)]
+pub struct CommentMenu {
+    pub url: Option<String>,
+    pub deleting: bool,
 }
 
 #[derive(Clone, Default, PartialEq)]
@@ -39,8 +48,9 @@ pub struct ThreadActions {
 
 impl ConversationView {
     /// Takes what the person may do now, and lays the rows out again if it changed.
-    pub(crate) fn set_answers(&mut self, answers: Answers, cx: &mut Context<Self>) {
-        if self.answers != answers {
+    pub(crate) fn set_answers(&mut self, answers: Rc<Answers>, cx: &mut Context<Self>) {
+        // The views of the threads share one, so the same pointer says nothing changed.
+        if !Rc::ptr_eq(&self.answers, &answers) && *self.answers != *answers {
             self.answers = answers;
             let count = self.list.item_count();
             self.list.remeasure_items(0..count);
@@ -50,7 +60,7 @@ impl ConversationView {
 }
 
 /// Tab moves between the buttons of a slot. The view moves only between the links.
-fn tabbed(child: impl IntoElement) -> gpui::Div {
+pub(super) fn tabbed(child: impl IntoElement) -> gpui::Div {
     div()
         .on_action(|_: &Tab, window: &mut Window, cx: &mut App| {
             window.focus_next(cx);

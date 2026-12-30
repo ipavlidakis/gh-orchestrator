@@ -49,11 +49,9 @@ impl State {
     }
 
     pub(super) fn apply_reactions(&mut self, reactions: Reactions) {
-        // Reads issued before the receipt cannot bring the old counts back.
-        self.retire_review_thread_reads();
-        self.active.remove(&Resource::Activity);
-        self.activity.fail();
-        self.retire_reply_reads(&reactions.id);
+        // Reads issued before the receipt cannot bring the old counts back, so they start
+        // again: without them a first load or a refresh would stay incomplete.
+        let again = self.drop_reads(&reactions.id);
         let (groups, can) = (reactions.reaction_groups, reactions.viewer_can_react);
         for row in &mut self.activity.rows {
             if row.id == reactions.id {
@@ -71,10 +69,22 @@ impl State {
         for row in nested.chain(listed).filter(|row| row.id == reactions.id) {
             (row.reaction_groups, row.viewer_can_react) = (Some(groups.clone()), Some(can));
         }
+        for (resource, after) in again {
+            self.queue(resource, after);
+        }
     }
 
-    /// Cancels the reads of replies of the threads that have this comment.
-    fn retire_reply_reads(&mut self, comment: &str) {
+    /// Cancels the reads that can have this comment, and says what to read again.
+    fn drop_reads(&mut self, comment: &str) -> Vec<(Resource, Option<String>)> {
+        let active = &mut self.active;
+        let mut again = Vec::new();
+        again.extend(drop_read(active, Resource::Activity, &mut self.activity));
+        again.extend(drop_read(active, Resource::Threads, &mut self.threads));
+        again.extend(drop_read(
+            active,
+            Resource::FileThreads,
+            &mut self.file_threads,
+        ));
         for (threads, replies, resource) in [
             (
                 &self.threads,
@@ -88,17 +98,32 @@ impl State {
             ),
         ] {
             for thread in &threads.rows {
-                let listed = replies.get(&thread.id).map(|list| &list.rows);
-                let mut shown = thread.comments.nodes.iter();
-                if shown.any(|row| row.id == comment)
-                    || listed.is_some_and(|rows| rows.iter().any(|row| row.id == comment))
-                {
-                    self.active.remove(&resource(thread.id.clone()));
-                    if let Some(list) = replies.get_mut(&thread.id) {
-                        list.fail();
-                    }
+                // A read of replies continues a list, so a thread without one has none.
+                let Some(list) = replies.get_mut(&thread.id) else {
+                    continue;
+                };
+                let mut shown = thread.comments.nodes.iter().chain(&list.rows);
+                if shown.any(|row| row.id == comment) {
+                    again.extend(drop_read(active, resource(thread.id.clone()), list));
                 }
             }
         }
+        again
     }
+}
+
+fn drop_read<T>(
+    active: &mut BTreeMap<Resource, u64>,
+    resource: Resource,
+    list: &mut List<T>,
+) -> Option<(Resource, Option<String>)> {
+    active.remove(&resource)?;
+    let after = match list.refresh {
+        Some(_) => {
+            list.begin_refresh();
+            None
+        }
+        None => list.paging.next.clone(),
+    };
+    Some((resource, after))
 }

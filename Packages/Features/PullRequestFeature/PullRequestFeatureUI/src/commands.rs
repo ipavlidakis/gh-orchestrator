@@ -40,6 +40,8 @@ pub struct Commands {
     pub resolve_thread: ResolveThread,
     /// Adds or removes a reaction of the person: the window, the comment and the content.
     pub react: React,
+    /// Deletes a comment, after the person said yes.
+    pub delete_comment: ResolveThread,
     pub read_actions: ReadActions,
     pub appearance: fn() -> (bool, bool),
     pub compare_names: fn(&str, &str) -> Ordering,
@@ -81,6 +83,11 @@ pub fn update(id: u64, cx: &mut App, action: impl FnOnce(&mut Viewer)) {
 pub fn change_lifecycle(id: u64, change: LifecycleChange, cx: &mut App) {
     let change_lifecycle = commands(cx).change_lifecycle.clone();
     change_lifecycle(id, change, cx);
+}
+
+pub fn delete_comment(id: u64, comment: &str, cx: &mut App) {
+    let delete = commands(cx).delete_comment.clone();
+    delete(id, comment, cx);
 }
 
 pub fn react(id: u64, comment: &str, content: &str, cx: &mut App) {

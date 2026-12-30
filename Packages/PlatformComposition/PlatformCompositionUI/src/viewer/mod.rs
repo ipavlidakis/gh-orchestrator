@@ -84,7 +84,6 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
     let picker_state = Rc::downgrade(composition);
     let sheet_state = Rc::downgrade(composition);
     let resolve_state = Rc::downgrade(composition);
-    let react_state = Rc::downgrade(composition);
     let resume_state = Rc::downgrade(composition);
     let close_state = Rc::downgrade(composition);
     cx.set_global(Commands {
@@ -116,11 +115,8 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
                 review_flow::resolve_thread(&composition, id, thread, cx);
             }
         }),
-        react: Rc::new(move |id, comment, content, cx| {
-            if let Some(composition) = react_state.upgrade() {
-                review_flow::react(&composition, id, comment, content, cx);
-            }
-        }),
+        react: review_flow::react_command(composition),
+        delete_comment: review_flow::delete_command(composition),
         set_viewed: viewed::command(composition),
         line_comment: review_flow::line_comment,
         read_actions: Rc::new(move |id, request, cx| {
@@ -413,7 +409,6 @@ pub(super) fn session_changed(composition: &crate::Composition, cx: &mut App) {
     if windows.authority != authority {
         windows.authority = authority;
         let entries = std::mem::take(&mut windows.entries);
-        // Only a drawn viewer loses its drafts with its window.
         let drawn = cx.global::<Commands>().native_host.drawn;
         for (key, entry) in entries {
             // Only a drawn viewer loses its drafts with its window.

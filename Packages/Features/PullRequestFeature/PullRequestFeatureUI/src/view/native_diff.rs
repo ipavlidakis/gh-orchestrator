@@ -89,7 +89,9 @@ pub struct Marks {
 
 /// The version and order of the files, the permissions and a failed read, and the numbers of files
 /// and patches.
-type Stamp = (u64, u64, [bool; 4], [usize; 2]);
+/// What the files were last made from: the version, the order, what is allowed, the
+/// sizes, and whether a write runs or the session ended.
+type Stamp = (u64, u64, [bool; 4], [usize; 2], [bool; 2]);
 
 pub struct NativeDiff {
     viewer: u64,
@@ -195,7 +197,8 @@ impl NativeDiff {
             state.errors.contains_key(&Resource::Patch),
         ];
         let sizes = [paths.len(), state.patches.len()];
-        let stamp = (state.files_version, order, allowed, sizes);
+        let held = [state.writes.phase().is_some(), state.ended];
+        let stamp = (state.files_version, order, allowed, sizes, held);
         if self.stamp == Some(stamp) && self.navigation == Some(state.navigation) {
             return;
         }

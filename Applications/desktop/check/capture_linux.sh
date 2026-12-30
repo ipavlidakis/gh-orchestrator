@@ -337,6 +337,25 @@ for failure in offline missing scope long merge pictures threads; do
             sleep 2
         fi
         shot "$failure"
+        if [[ $failure == threads ]]; then
+            # The end of the Conversation: the reactions, Reply and Resolve of a thread.
+            front "$viewer" && xdotool mousemove --window "$viewer" 400 500 click --repeat 40 5 ||
+                failures+=("scroll to the end")
+            sleep 2
+            shot threads-end
+            # The picker of reactions, the menu of a comment and the question before a delete.
+            front "$viewer" && xdotool mousemove --window "$viewer" 246 456 click 1 || failures+=("open the picker")
+            sleep 2
+            shot reaction-picker
+            press Escape
+            front "$viewer" && xdotool mousemove --window "$viewer" 808 392 click 1 || failures+=("open the comment menu")
+            sleep 2
+            shot comment-menu
+            press Down Down Return
+            sleep 2
+            shot delete-question
+            press Escape
+        fi
         if [[ $failure == pictures ]]; then
             python3 "$here/badges.py" "$out/viewer-pictures-$backend-$scheme.png" ||
                 failures+=("the text of the badges")

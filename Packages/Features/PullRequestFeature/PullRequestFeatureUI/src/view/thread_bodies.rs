@@ -1,6 +1,6 @@
 //! The comments of a review thread, drawn with the Markdown view of the Conversation.
 
-use super::conversation_native::{BROWSER, ConversationView, Source};
+use super::conversation_native::{Answers, BROWSER, ConversationView, Source};
 use super::pictures::{Pictures, Shots};
 use crate::commands::commands;
 use gpui::{App, AppContext, Entity};
@@ -13,6 +13,7 @@ pub(super) struct ThreadBodies {
     /// Of the viewer that shows the threads.
     pub pictures: Pictures,
     pub shots: Rc<Shots>,
+    answers: Rc<Answers>,
 }
 
 impl ThreadBodies {
@@ -41,6 +42,16 @@ impl ThreadBodies {
 
     pub fn get(&self, thread: &str) -> Option<Entity<ConversationView>> {
         self.views.get(thread).map(|(_, view)| view.clone())
+    }
+
+    /// Says what the person may do with the comments of every thread.
+    pub fn answer(&mut self, answers: Answers, cx: &mut App) {
+        if *self.answers != answers {
+            self.answers = Rc::new(answers);
+        }
+        for (_, view) in self.views.values() {
+            view.update(cx, |view, cx| view.set_answers(self.answers.clone(), cx));
+        }
     }
 
     pub fn retain(&mut self, keep: impl Fn(&str) -> bool) {

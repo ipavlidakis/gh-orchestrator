@@ -30,6 +30,11 @@ impl State {
         })
     }
 
+    /// Whether the person can delete this comment now.
+    pub fn can_delete(&self, id: &str) -> bool {
+        self.deletable_comment(id).is_some()
+    }
+
     pub fn delete_comment(&mut self, id: &str) -> Option<Attempt> {
         let deletion = self.deletable_comment(id)?;
         let attempt = self.begin_action(Action::Delete(deletion))?;

@@ -401,6 +401,22 @@ mod tests {
         let shown = tree(cx);
         assert!(shown.contains("\"Reply "), "no Reply");
         assert!(shown.contains("\"Resolve conversation "), "no Resolve");
+        assert!(
+            !shown.contains("Add reaction"),
+            "a reaction without the right"
+        );
+        viewer.update(cx, |viewer, cx| {
+            let comment = &mut viewer.state.file_threads.rows[0].comments.nodes[0];
+            comment.viewer_can_react = Some(true);
+            // A loaded reply is newer than the copy that came with the thread.
+            let lists = viewer.state.file_replies.values_mut();
+            for comment in lists.flat_map(|list| &mut list.rows) {
+                comment.viewer_can_react = Some(true);
+            }
+            viewer.state.touch_comments();
+            cx.notify();
+        });
+        assert!(tree(cx).contains("Add reaction"), "no reaction on a card");
         viewer.update(cx, |viewer, cx| {
             let thread = &mut viewer.state.file_threads.rows[0];
             thread.is_resolved = true;
