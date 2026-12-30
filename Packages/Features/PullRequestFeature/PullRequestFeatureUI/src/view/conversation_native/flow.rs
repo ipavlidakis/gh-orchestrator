@@ -29,28 +29,22 @@ fn row(
     if view.flow {
         return row;
     }
-    // The column of the page: at most 1000 wide, with an inset of 7 % of the
-    // width between 24 and 80 at each side.
-    let inset = || {
-        div()
-            .flex_none()
-            .w(relative(0.07))
-            .min_w(px(24.))
-            .max_w(px(80.))
-    };
+    // The column of the page: at most 1000 wide. Its inset is 7 % of the width,
+    // between 24 and 80, at the left, and 24 at the right.
+    let inset = div().flex_none().w(relative(0.07));
     div()
         .w_full()
         .flex()
         .justify_center()
-        .child(inset())
+        .child(inset.min_w(px(24.)).max_w(px(80.)))
         .child(
             div()
                 .flex_1()
-                .max_w(px(1000. - 2. * 80.))
+                .max_w(px(1000. - 80.))
                 .min_w_0()
+                .pr(px(24.))
                 .child(row),
         )
-        .child(inset())
         .into_any_element()
 }
 
