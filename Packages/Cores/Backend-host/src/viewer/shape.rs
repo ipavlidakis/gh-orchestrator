@@ -113,6 +113,28 @@ pub(crate) fn activity(timeline: &mut Value) -> Result<(), &'static str> {
     Ok(())
 }
 
+/// `PRReviewRequest`: GitHub names the fields of a team apart, to keep their nullability.
+pub(crate) fn review_requests(pull_request: &mut Value) -> Result<(), &'static str> {
+    let nodes = pull_request
+        .pointer_mut("/reviewRequests/nodes")
+        .and_then(Value::as_array_mut)
+        .ok_or(INVALID)?;
+    for node in nodes {
+        let Some(team) = node
+            .get_mut("requestedReviewer")
+            .and_then(Value::as_object_mut)
+        else {
+            continue;
+        };
+        for (alias, name) in [("teamName", "name"), ("teamAvatarUrl", "avatarUrl")] {
+            if let Some(value) = team.remove(alias).filter(|value| !value.is_null()) {
+                team.insert(name.into(), value);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// `PRCheck`: a check run or a status context.
 fn check(node: &Value) -> Result<Value, &'static str> {
     let mut check = Map::new();
