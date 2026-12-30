@@ -3,26 +3,29 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#FBFAFF">
-  <title>GHOrchestrator — GitHub, in your menu bar</title>
-  <meta name="description" content="Review GitHub pull requests in a native Mac window. Browse code diffs, comment on lines and sync viewed files, with Actions and alerts in your menu bar.">
+  <meta name="theme-color" content="#FBFAFF" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#14111F" media="(prefers-color-scheme: dark)">
+  <title>GHOrchestrator — pull requests in your menu bar or tray</title>
+  <meta name="description" content="Review, comment on and merge GitHub pull requests from your macOS menu bar, or from the tray on Windows and Linux (preview).">
   <link rel="canonical" href="https://ipavlidakis.github.io/gh-orchestrator/">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="GHOrchestrator — GitHub, in your menu bar">
-  <meta property="og:description" content="Less tab chaos. More room to ship. Conversations, code diffs and inline reviews in a native Mac window. Actions and alerts in your menu bar.">
+  <meta property="og:title" content="GHOrchestrator — pull requests in your menu bar or tray">
+  <meta property="og:description" content="Less tab chaos. More room to ship. GitHub pull requests in your macOS menu bar, or in the tray on Windows and Linux (preview).">
   <meta property="og:url" content="https://ipavlidakis.github.io/gh-orchestrator/">
   <meta property="og:image" content="https://ipavlidakis.github.io/gh-orchestrator/assets/app-icon.png">
   <meta name="twitter:card" content="summary">
   <link rel="icon" type="image/png" href="assets/app-icon.png">
   <style>
 :root {
-  color-scheme: light;
+  color-scheme: light dark;
   --page: #fbfaff;
   --paper: #fff;
   --ink: #201a33;
   --muted: #62596f;
   --accent: #3b2f88;
   --accent-hover: #2b2168;
+  --on-accent: #fff;
+  --terminal: #201a33;
   --soft: #f0edf8;
   --line: #dfdaea;
   --terminal-ink: #f8f6ff;
@@ -49,6 +52,21 @@
   --shadow: 0 8px 32px rgb(32 26 51 / 8%);
   --transition: 160ms ease;
 }
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #14111f;
+    --paper: #1d192b;
+    --ink: #f1eefa;
+    --muted: #b3abc8;
+    --accent: #bda8ff;
+    --accent-hover: #d2c4ff;
+    --on-accent: #1d1240;
+    --terminal: #262039;
+    --soft: #221d33;
+    --line: #373047;
+    --shadow: 0 8px 32px rgb(0 0 0 / 40%);
+  }
+}
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--ink); font: var(--body)/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
 a { color: var(--accent); text-underline-offset: var(--space-1); }
@@ -70,20 +88,29 @@ h1 span { color: var(--accent); }
 .hero-description > p:first-child { font-size: var(--lead); color: var(--muted); max-width: 38ch; }
 .actions { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-6); align-items: center; margin-block: var(--space-6) var(--space-4); }
 .button { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-3); padding: var(--space-3) var(--space-6); min-height: 48px; border-radius: var(--radius); font-size: var(--body); font-weight: 600; text-decoration: none; transition: background-color var(--transition); }
-.button-primary { background: var(--accent); color: var(--paper); }
+.button-primary { background: var(--accent); color: var(--on-accent); }
 .button-primary:hover { background: var(--accent-hover); }
-.button-primary:active { background: var(--ink); }
+.button-primary:active { background: var(--accent-hover); }
 .compatibility { color: var(--muted); font-size: var(--small); }
 .section { margin-top: var(--space-24); scroll-margin-top: var(--space-8); }
 .section-heading { max-width: 760px; margin-bottom: var(--space-8); }
 h2 { font-size: var(--heading); font-weight: 650; line-height: 1.15; letter-spacing: -0.045em; }
 .section-heading > p:last-child { margin-top: var(--space-4); color: var(--muted); font-size: var(--lead); max-width: 58ch; }
-.terminal { border-radius: var(--media-radius); background: var(--ink); color: var(--terminal-ink); overflow: hidden; }
+.terminal { border-radius: var(--media-radius); background: var(--terminal); color: var(--terminal-ink); overflow: hidden; }
 .terminal-header { display: flex; justify-content: space-between; align-items: center; padding: var(--space-4) var(--space-6); border-bottom: 1px solid rgb(248 246 255 / 14%); font-size: var(--small); color: var(--terminal-muted); }
 .copy-button { min-height: 44px; padding: var(--space-2) var(--space-4); border: 0; border-radius: var(--radius); background: rgb(248 246 255 / 8%); color: var(--terminal-ink); font-size: var(--small); transition: background-color var(--transition); }
 .copy-button:hover { background: rgb(248 246 255 / 14%); }
 .copy-button:focus-visible { outline-color: var(--lavender); }
 pre { margin: 0; padding: var(--space-8) var(--space-6); white-space: pre-wrap; overflow-wrap: anywhere; font: var(--body)/1.8 ui-monospace, "SFMono-Regular", Consolas, monospace; }
+.systems { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.systems input { position: absolute; opacity: 0; pointer-events: none; }
+.systems label { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 44px; padding: var(--space-2) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius); font-weight: 600; cursor: pointer; }
+.systems input:checked + label { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.systems input:focus-visible + label { outline: 3px solid var(--accent); outline-offset: var(--space-1); }
+.preview { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; padding: 0 var(--space-2); border: 1px solid currentcolor; border-radius: var(--space-2); }
+.panel { display: none; width: 100%; margin-top: var(--space-4); min-width: 0; }
+#system-macos:checked ~ .panel-macos, #system-windows:checked ~ .panel-windows, #system-linux:checked ~ .panel-linux { display: block; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .install-note, .demo-note { color: var(--muted); font-size: var(--small); margin-top: var(--space-4); }
 .screenshot-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-12) var(--space-8); }
 .screenshot-image { display: flex; justify-content: center; align-items: center; min-height: 440px; padding: var(--space-8); background: var(--soft); border-radius: var(--media-radius); }
@@ -91,8 +118,6 @@ pre { margin: 0; padding: var(--space-8) var(--space-6); white-space: pre-wrap; 
 .screenshot figcaption { padding-top: var(--space-6); }
 h3 { font-size: var(--lead); letter-spacing: -0.02em; font-weight: 650; }
 .screenshot figcaption p { margin-top: var(--space-2); color: var(--muted); max-width: 44ch; }
-.screenshot-wide { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-8); align-items: center; }
-.screenshot-wide figcaption { padding-top: 0; }
 .screenshot-viewer { grid-column: 1 / -1; }
 .screenshot-viewer .screenshot-image { min-height: 0; }
 .screenshot-viewer .screenshot-image img { width: 100%; max-height: none; }
@@ -117,7 +142,6 @@ h3 { font-size: var(--lead); letter-spacing: -0.02em; font-weight: 650; }
 }
 @media (max-width: 639px) {
   .screenshot-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-10); }
-  .screenshot-wide { grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
   pre { font-size: var(--small); padding: var(--space-6); }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
@@ -137,16 +161,16 @@ h3 { font-size: var(--lead); letter-spacing: -0.02em; font-weight: 650; }
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero-copy">
         <div>
-          <p class="eyebrow">GitHub, in your menu bar</p>
+          <p class="eyebrow">In your menu bar or tray</p>
           <h1 id="hero-title">Less tab chaos.<br><span>More room to ship.</span></h1>
         </div>
         <div class="hero-description">
-          <p>Go from pull request to conversation to code in a native Mac window. Review diffs, leave comments and follow Actions. All within reach of your menu bar.</p>
+          <p>Your GitHub pull requests in one place: checks, conversation and code. Review, comment and merge without a browser tab.</p>
           <div class="actions">
-            <a class="button button-primary" href="#install">Install with Homebrew <span aria-hidden="true">↓</span></a>
-            <a class="text-link" href="https://github.com/ipavlidakis/gh-orchestrator/releases/latest">Download for Mac <span aria-hidden="true">↗</span></a>
+            <a class="button button-primary" href="#install">Install <span aria-hidden="true">↓</span></a>
+            <a class="text-link" href="https://github.com/ipavlidakis/gh-orchestrator/releases/latest">Download <span aria-hidden="true">↗</span></a>
           </div>
-          <p class="compatibility">macOS 15+ · Apple Silicon &amp; Intel</p>
+          <p class="compatibility">macOS 15+ · Windows and Linux preview</p>
         </div>
       </div>
     </section>
@@ -154,60 +178,87 @@ h3 { font-size: var(--lead); letter-spacing: -0.02em; font-weight: 650; }
     <section id="install" class="install section" aria-labelledby="install-title">
       <div class="section-heading">
         <p class="eyebrow">Up and running</p>
-        <h2 id="install-title">Two commands. Then back to work.</h2>
-        <p>Install with Homebrew, sign in to GitHub CLI with <code>gh auth login</code>, then open GHOrchestrator. Your authored and review-requested PRs appear automatically. Search for repositories in Settings → Notifications to configure alerts.</p>
+        <h2 id="install-title">Install, sign in, done.</h2>
+        <p>Sign in once with <code>gh auth login</code>, then open GHOrchestrator. Your pull requests and review requests appear.</p>
       </div>
-      <div class="terminal">
-        <div class="terminal-header"><span>Homebrew</span><button class="copy-button" type="button" hidden>Copy commands</button></div>
-        <pre><code id="install-command">brew tap ipavlidakis/gh-orchestrator https://github.com/ipavlidakis/gh-orchestrator.git
-brew install --cask ipavlidakis/gh-orchestrator/gh-orchestrator</code></pre>
+      <div class="systems" role="radiogroup" aria-label="Your system">
+        <input type="radio" name="system" id="system-macos" checked><label for="system-macos">macOS</label>
+        <input type="radio" name="system" id="system-windows"><label for="system-windows">Windows <span class="preview">Preview</span></label>
+        <input type="radio" name="system" id="system-linux"><label for="system-linux">Linux <span class="preview">Preview</span></label>
+        <div class="panel panel-macos">
+          <div class="terminal">
+            <div class="terminal-header"><span>Terminal</span><button class="copy-button" type="button" hidden aria-label="Copy macos commands">Copy commands</button></div>
+            <pre><code>brew tap ipavlidakis/gh-orchestrator https://github.com/ipavlidakis/gh-orchestrator.git
+brew install gh ipavlidakis/gh-orchestrator/gh-orchestrator</code></pre>
+          </div>
+          <p class="install-note">macOS 15 or later, Apple Silicon and Intel, with <a href="https://brew.sh/">Homebrew</a>. Or <a href="https://github.com/ipavlidakis/gh-orchestrator/releases/latest">download the .dmg</a>.</p>
+          <p class="install-note" role="status"></p>
+        </div>
+        <div class="panel panel-windows">
+          <div class="terminal">
+            <div class="terminal-header"><span>PowerShell</span><button class="copy-button" type="button" hidden aria-label="Copy windows commands">Copy commands</button></div>
+            <pre><code>scoop bucket add ipavlidakis https://github.com/ipavlidakis/scoop-bucket
+scoop install ipavlidakis/gh-orchestrator</code></pre>
+          </div>
+          <p class="install-note">x86_64, with <a href="https://scoop.sh/">Scoop</a>. Or <a href="https://github.com/ipavlidakis/gh-orchestrator/releases/latest">download the .zip</a>. The app is not signed: if Windows shows “Windows protected your PC”, select <strong>More info</strong>, then <strong>Run anyway</strong>.</p>
+          <p class="install-note" role="status"></p>
+        </div>
+        <div class="panel panel-linux">
+          <div class="terminal">
+            <div class="terminal-header"><span>Terminal</span><button class="copy-button" type="button" hidden aria-label="Copy linux commands">Copy commands</button></div>
+            <pre><code>brew tap ipavlidakis/gh-orchestrator https://github.com/ipavlidakis/gh-orchestrator.git
+brew install --cask ipavlidakis/gh-orchestrator/gh-orchestrator-linux</code></pre>
+          </div>
+          <p class="install-note">x86_64, Ubuntu 24.04 or later, with Vulkan and <a href="https://brew.sh/">Homebrew</a>. Or <a href="https://github.com/ipavlidakis/gh-orchestrator/releases/latest">download the .deb or archive</a>.</p>
+          <p class="install-note" role="status"></p>
+        </div>
       </div>
-      <p class="install-note" id="copy-status" role="status">Requires <a href="https://brew.sh/">Homebrew</a> and macOS 15 or later.</p>
+      <p class="install-note"><a href="https://github.com/ipavlidakis/gh-orchestrator/blob/main/docs/install.md">Update, remove and known limits</a></p>
     </section>
 
     <section id="screenshots" class="section screenshots" aria-labelledby="screenshots-title">
       <div class="section-heading">
         <p class="eyebrow">One clear view</p>
         <h2 id="screenshots-title">Know what needs you.</h2>
-        <p>Your PRs, their checks, the conversation and the code. Choose In App under Settings → General → Open pull requests to open the native viewer.</p>
+        <p>Choose In App under Settings → General → Open pull requests to review in the app.</p>
       </div>
-      <p class="demo-note">Screenshots from the previous SwiftUI app with fictional repositories and pull requests.</p>
+      <p class="demo-note">All repositories and pull requests in these screenshots are fictional.</p>
       <div class="screenshot-grid">
         <figure class="screenshot screenshot-viewer">
-          <a class="screenshot-image" href="assets/pr-viewer-conversation.webp?v=0.5.9" aria-label="Open full-size native pull request conversation screenshot">
-            <img src="assets/pr-viewer-conversation.webp?v=0.5.9" width="1440" height="952" loading="lazy" decoding="async" alt="Native pull request window showing the description and review conversation, with changes, reviewers, checks and merge status in the sidebar.">
+          <a class="screenshot-image" href="assets/mac-viewer-files.webp" aria-label="Open full-size screenshot: Review the code.">
+            <picture><source media="(prefers-color-scheme: dark)" srcset="assets/mac-viewer-files-dark.webp"><img src="assets/mac-viewer-files.webp" width="1180" height="821" loading="lazy" decoding="async" alt="Files changed on macOS with a file tree, a code diff and a review comment."></picture>
           </a>
-          <figcaption><h3>The whole conversation. One window.</h3><p>Read the description, follow reviews and reply to threads. Keep checks and merge status alongside the conversation. Click a comment's file name to jump to its place in the diff.</p></figcaption>
+          <figcaption><h3>Review the code.</h3><p>Comment on a line or a range, mark files as viewed and switch between unified and split diffs.</p></figcaption>
         </figure>
         <figure class="screenshot screenshot-viewer">
-          <a class="screenshot-image" href="assets/pr-viewer-files.webp?v=0.5.9" aria-label="Open full-size Files changed screenshot with inline review comment">
-            <img src="assets/pr-viewer-files.webp?v=0.5.9" width="1440" height="952" loading="lazy" decoding="async" alt="Files changed view with a folder tree, file search and filters, Swift code diff, viewed-file icons and an inline review thread beside the changed lines.">
+          <a class="screenshot-image" href="assets/mac-viewer-conversation.webp" aria-label="Open full-size screenshot: Finish the pull request.">
+            <picture><source media="(prefers-color-scheme: dark)" srcset="assets/mac-viewer-conversation-dark.webp"><img src="assets/mac-viewer-conversation.webp" width="1180" height="821" loading="lazy" decoding="async" alt="The conversation of a pull request on macOS with reviews, threads and check status."></picture>
           </a>
-          <figcaption><h3>Review the code. Keep your place.</h3><p>Browse the file tree, search by name or filter by extension. Comment on a line or a range, expand the diffs you need and sync viewed files with GitHub. Choose unified or split diffs and line wrapping from the Files changed toolbar.</p></figcaption>
+          <figcaption><h3>Finish the pull request.</h3><p>Reply, react, set labels and reviewers, then merge or turn on auto-merge.</p></figcaption>
         </figure>
         <figure class="screenshot">
-          <a class="screenshot-image" href="assets/dashboard-overview.webp?v=0.5.8" aria-label="Open full-size pull request dashboard screenshot">
-            <img src="assets/dashboard-overview.webp?v=0.5.8" width="880" height="1140" loading="lazy" decoding="async" alt="Authored by me pull requests in orbit-labs/nova-app with pending, failing and passing checks.">
+          <a class="screenshot-image" href="assets/mac-dashboard.webp" aria-label="Open full-size screenshot: At a glance.">
+            <picture><source media="(prefers-color-scheme: dark)" srcset="assets/mac-dashboard-dark.webp"><img src="assets/mac-dashboard.webp" width="440" height="462" loading="lazy" decoding="async" alt="The dashboard with two pull requests, one with failed checks and one approved."></picture>
           </a>
-          <figcaption><h3>Pull requests, at a glance.</h3><p>Switch between Authored by me and Needs my review across your repositories. No manual registration.</p></figcaption>
+          <figcaption><h3>At a glance.</h3><p>The pull requests you wrote and the ones that wait for you, with their checks and failed jobs.</p></figcaption>
         </figure>
         <figure class="screenshot">
-          <a class="screenshot-image" href="assets/dashboard-pr-details.webp?v=0.5.8" aria-label="Open full-size checks and workflows screenshot">
-            <img src="assets/dashboard-pr-details.webp?v=0.5.8" width="880" height="950" loading="lazy" decoding="async" alt="Expanded App Build, CodeQL and Smoke Checks workflows showing job status and duration.">
+          <a class="screenshot-image" href="assets/mac-settings-notifications.webp" aria-label="Open full-size screenshot: Only the alerts you want.">
+            <picture><source media="(prefers-color-scheme: dark)" srcset="assets/mac-settings-notifications-dark.webp"><img src="assets/mac-settings-notifications.webp" width="820" height="621" loading="lazy" decoding="async" alt="Notification rules for one repository in Settings."></picture>
           </a>
-          <figcaption><h3>Checks, without the chase.</h3><p>Inspect workflows and jobs inline. Open GitHub for full logs and, with the required permissions, to rerun failed jobs.</p></figcaption>
+          <figcaption><h3>Only the alerts you want.</h3><p>Choose repositories, events, workflows and jobs.</p></figcaption>
         </figure>
         <figure class="screenshot">
-          <a class="screenshot-image" href="assets/dashboard-comments.webp?v=0.5.8" aria-label="Open full-size unresolved review comments screenshot">
-            <img src="assets/dashboard-comments.webp?v=0.5.8" width="880" height="1240" loading="lazy" decoding="async" alt="Unresolved review comments asking about offline edits and preserving local changes in FavoritesStore.swift.">
+          <a class="screenshot-image" href="assets/windows-files.webp" aria-label="Open full-size screenshot: Windows">
+            <picture><source media="(prefers-color-scheme: dark)" srcset="assets/windows-files-dark.webp"><img src="assets/windows-files.webp" width="1010" height="721" loading="lazy" decoding="async" alt="Files changed in the Windows app with a review thread."></picture>
           </a>
-          <figcaption><h3>Keep reviews moving.</h3><p>Find unresolved comments in the menu bar, then open them in the app or on GitHub.</p></figcaption>
+          <figcaption><h3>Windows <span class="preview">Preview</span></h3><p>In the system tray.</p></figcaption>
         </figure>
-        <figure class="screenshot screenshot-wide" id="notifications">
-          <a class="screenshot-image" href="assets/settings-notifications.webp?v=0.5.8" aria-label="Open full-size notification customization screenshot">
-            <img src="assets/settings-notifications.webp?v=0.5.8" width="1640" height="1664" loading="lazy" decoding="async" alt="Notifications selected in the Settings sidebar, with repository search and refresh in the toolbar and saved notification rules for orbit-labs/nova-app.">
+        <figure class="screenshot">
+          <a class="screenshot-image" href="assets/linux-conversation.webp" aria-label="Open full-size screenshot: Linux">
+            <picture><source media="(prefers-color-scheme: dark)" srcset="assets/linux-conversation-dark.webp"><img src="assets/linux-conversation.webp" width="1180" height="820" loading="lazy" decoding="async" alt="The conversation of a pull request in the Linux app."></picture>
           </a>
-          <figcaption><p class="eyebrow">Workflow job alerts</p><h3>Success or failure. Stay in the loop.</h3><p>Get native macOS notifications when a job in a pull request's workflow completes, whether it succeeds or fails.</p><p>Search for a repository in Settings → Notifications, then choose its events, workflows and jobs. Your saved repositories and alert rules stay on this Mac.</p></figcaption>
+          <figcaption><h3>Linux <span class="preview">Preview</span></h3><p>In the system tray. GNOME needs a tray extension.</p></figcaption>
         </figure>
       </div>
     </section>
