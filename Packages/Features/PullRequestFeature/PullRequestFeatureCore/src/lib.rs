@@ -4,7 +4,7 @@
 pub const REFRESH_KEY: &str = if cfg!(target_os = "macos") {
     "Command-R"
 } else {
-    "Ctrl-R"
+    "Ctrl+R"
 };
 
 pub mod actions;

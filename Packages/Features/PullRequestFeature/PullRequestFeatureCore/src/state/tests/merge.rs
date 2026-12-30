@@ -284,3 +284,19 @@ fn an_unloaded_page_keeps_the_combined_verdict() {
     );
     assert_eq!(CheckGroup::of(&slot.rows.rows[2]), CheckGroup::Pending);
 }
+
+#[test]
+fn a_message_names_the_refresh_key_of_its_system() {
+    let key = if cfg!(target_os = "macos") {
+        "Command-R"
+    } else {
+        "Ctrl+R"
+    };
+    let unknown = with(json!({"mergeable":"UNKNOWN"})).merge_reasons();
+    assert_eq!(
+        unknown,
+        [format!(
+            "GitHub has not calculated the result yet. Press {key} in a moment."
+        )]
+    );
+}
