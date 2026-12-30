@@ -156,6 +156,11 @@ pub fn start_with(
     });
     keys::bind(!cfg!(target_os = "macos"), cx);
     family::choose(cx);
+    if cfg!(target_os = "linux") {
+        // The capture check reads this line, to see that bold text is drawn.
+        let (regular, bold) = family::sans_widths(cx);
+        println!("sans: {}, regular {regular}, bold {bold}", family::sans());
+    }
     platform::install_services(adapters.platform);
     shell.install_menus(
         vec![

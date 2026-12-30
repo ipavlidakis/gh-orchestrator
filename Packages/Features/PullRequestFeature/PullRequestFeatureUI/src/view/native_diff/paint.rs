@@ -117,7 +117,7 @@ impl NativeDiff {
             match &file.body {
                 Body::Message(text) => {
                     let runs = [(text.len(), self.theme.number.into())];
-                    let line = shape(text.to_string(), &runs, &font(".SystemUIFont"), window);
+                    let line = shape(text.to_string(), &runs, &font(family::sans()), window);
                     draw(
                         &line,
                         point(px(origin.x + 8.) + INSET, px(origin.y + 4.)),
@@ -249,7 +249,7 @@ fn paint_separator(area: &Area, skipped: u32, top: f32, window: &mut Window, cx:
     let y = area.origin.y + top - GAP - SEPARATOR_HEIGHT;
     let text = self::skipped(skipped);
     let runs = [(text.len(), area.theme.number.into())];
-    let line = shape(text, &runs, &font(".SystemUIFont"), window);
+    let line = shape(text, &runs, &font(family::sans()), window);
     for column in 0..area.columns.count {
         let x = area.origin.x + area.columns.x(column) + 8.;
         let bar = rectangle(x, y, area.columns.width - 16., SEPARATOR_HEIGHT);

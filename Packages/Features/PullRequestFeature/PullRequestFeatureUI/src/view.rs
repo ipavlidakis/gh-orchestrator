@@ -335,6 +335,7 @@ impl gpui::Render for Viewer {
         let page = body
             .id("viewer-root")
             .track_focus(&self.focus)
+            .font_family(gh_design_system::family::sans())
             .on_mouse_move(cx.listener(Self::drag_file_divider))
             .on_mouse_up(
                 MouseButton::Left,

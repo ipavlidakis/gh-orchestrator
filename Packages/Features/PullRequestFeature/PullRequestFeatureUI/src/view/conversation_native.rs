@@ -406,7 +406,7 @@ impl gpui::Render for ConversationView {
             .id("conversation-native")
             .when(!self.flow, |view| view.size_full().bg(p.content))
             .text_color(p.foreground)
-            .font_family(render::SANS)
+            .font_family(gh_design_system::family::sans())
             .cursor(if self.pointer.over_link {
                 CursorStyle::PointingHand
             } else {
