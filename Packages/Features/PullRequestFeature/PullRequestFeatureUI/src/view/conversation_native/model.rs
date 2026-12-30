@@ -423,6 +423,10 @@ fn clip(text: &mut Text) {
         range.end = range.end.min(length);
     }
     text.faces.retain(|(range, _)| !range.is_empty());
+    for (range, _) in &mut text.links {
+        range.end = range.end.min(length);
+    }
+    text.links.retain(|(range, _)| !range.is_empty());
 }
 
 fn trim_start(text: &mut Text) {

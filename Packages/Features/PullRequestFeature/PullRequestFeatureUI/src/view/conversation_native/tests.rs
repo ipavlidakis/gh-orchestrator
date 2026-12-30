@@ -92,6 +92,8 @@ fn closed_details_are_not_copied() {
 
 #[test]
 fn links_keep_their_bytes_and_tasks_become_markers() {
+    let code = body("<pre><a href=\"#a\">x\n</a></pre>");
+    assert_eq!(code.texts[0].links[0].0, 0..1);
     let parsed = body(
         "<p>é <a href=\"https://e.test\"><strong>ö</strong>k</a></p>\
          <ul><li><input type=\"checkbox\" checked> done</li></ul>",
