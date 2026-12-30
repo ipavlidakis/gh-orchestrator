@@ -10,6 +10,8 @@ use uuid::Uuid;
 // `GH_BRIDGE_VIEWER_*`.
 const FILE_VIEWED: u32 = 0;
 const EDIT: u32 = 1;
+const LIFECYCLE: u32 = 2;
+const MERGE: u32 = 3;
 const TEXT: u32 = 4;
 const TASK: u32 = 5;
 const RESOLVE: u32 = 8;
@@ -57,6 +59,21 @@ const INPUT_LIMIT: usize = 256 * 1024;
 /// Seconds from 1970 to Foundation's reference date.
 const REFERENCE: f64 = 978_307_200.;
 const INVALID: &str = "invalidMessage";
+/// `PRLifecycleAction`, `PRLifecycleStatus.State`, `PRMergeAction` and `PRMergeMethod`,
+/// each in the bridge's order.
+const LIFECYCLE_ACTIONS: [&str; 8] = [
+    "readyForReview",
+    "convertToDraft",
+    "close",
+    "reopen",
+    "archive",
+    "unarchive",
+    "lock",
+    "unlock",
+];
+const STATES: [&str; 3] = ["OPEN", "CLOSED", "MERGED"];
+const MERGE_ACTIONS: [&str; 3] = ["merge", "enableAutoMerge", "disableAutoMerge"];
+const METHODS: [&str; 3] = ["MERGE", "SQUASH", "REBASE"];
 /// `PRReactionContent`, in its declared order.
 const REACTIONS: [&str; 8] = [
     "THUMBS_UP",
@@ -79,6 +96,8 @@ pub(crate) enum Reply {
     Description,
     Resolution,
     Reaction,
+    Lifecycle,
+    Merge,
 }
 
 /// The bridge command of one write, the end of its input, and its reply.
@@ -136,8 +155,7 @@ pub(crate) fn operation(operation: &Value) -> Result<(u32, Vec<u8>, Reply), &'st
             let review = &fields["_0"];
             input.0.extend(Uuid::new_v4().as_bytes());
             input.revision(&review["revision"])?;
-            let event = EVENTS.iter().position(|event| review["event"] == *event);
-            input.0.push(event.ok_or(INVALID)? as u8);
+            input.position(&EVENTS, &review["event"])?;
             input.text(&review["body"])?;
             let annotations = review["annotations"].as_array().ok_or(INVALID)?;
             input.count(annotations.len())?;
@@ -173,10 +191,31 @@ pub(crate) fn operation(operation: &Value) -> Result<(u32, Vec<u8>, Reply), &'st
         }
         "setReaction" => {
             input.text(&fields["subjectID"])?;
-            let content = REACTIONS.iter().position(|one| fields["content"] == *one);
-            input.0.push(content.ok_or(INVALID)? as u8);
+            input.position(&REACTIONS, &fields["content"])?;
             input.flag(&fields["added"])?;
             REACT
+        }
+        "updateLifecycle" => {
+            input.position(&LIFECYCLE_ACTIONS, &fields["action"])?;
+            let expected = &fields["expected"];
+            input.text(&expected["id"])?;
+            input.position(&STATES, &expected["state"])?;
+            input.flag(&expected["isDraft"])?;
+            LIFECYCLE
+        }
+        // Every field is what the user saw and chose. None has a default.
+        "merge" => {
+            let merge = &fields["_0"];
+            let action = merge["action"].as_object().filter(|cases| cases.len() == 1);
+            let action = action
+                .and_then(|cases| cases.keys().next())
+                .ok_or(INVALID)?;
+            input.position(&MERGE_ACTIONS, &Value::from(action.as_str()))?;
+            input.position(&METHODS, &merge["method"])?;
+            input.text(&merge["expectedHeadOID"])?;
+            input.text(&merge["expectedBaseRefName"])?;
+            input.flag(&merge["bypassRules"])?;
+            MERGE
         }
         // ponytail: the other writes join with their slices.
         _ => return Err("unavailable"),
@@ -187,6 +226,8 @@ pub(crate) fn operation(operation: &Value) -> Result<(u32, Vec<u8>, Reply), &'st
         TASK => Reply::Description,
         RESOLVE => Reply::Resolution,
         REACT => Reply::Reaction,
+        LIFECYCLE => Reply::Lifecycle,
+        MERGE => Reply::Merge,
         REVIEW => Reply::Review,
         _ => Reply::Comment,
     };
@@ -241,6 +282,13 @@ impl Output {
         let length = u32::try_from(text.len()).map_err(|_| "capacityExceeded")?;
         self.0.extend(length.to_be_bytes());
         self.0.extend(text.as_bytes());
+        Ok(())
+    }
+
+    /// The place of a name in the bridge's order, as one byte.
+    fn position(&mut self, names: &[&str], value: &Value) -> Result<(), &'static str> {
+        let index = names.iter().position(|name| value == name);
+        self.0.push(index.ok_or(INVALID)? as u8);
         Ok(())
     }
 
@@ -318,6 +366,8 @@ pub(crate) fn written(reply: Reply, bytes: &[u8]) -> Result<Value, &'static str>
         }
         Reply::Resolution => ("resolution", Some(decode::resolution(bytes)?)),
         Reply::Reaction => ("reaction", Some(decode::reaction(bytes)?)),
+        Reply::Lifecycle => ("lifecycle", Some(decode::lifecycle(bytes)?)),
+        Reply::Merge => ("merge", Some(decode::merge(bytes)?)),
     };
     let reply = match value {
         Some(value) => json!({name: {"_0": value}}),
@@ -355,6 +405,9 @@ pub(crate) fn failure(code: u32, value: u64, payload: &[u8], command: Uuid) -> O
         44 => rejected("unavailableComment"),
         45 => rejected("staleComment"),
         46 => rejected("emptyComment"),
+        47 => rejected("staleLifecycle"),
+        48 => rejected("unavailableLifecycle"),
+        53 => rejected("refusedMerge"),
         49 => {
             let reason = usize::try_from(value).ok()?;
             viewer("reviewRejected", REJECTIONS.get(reason)?)

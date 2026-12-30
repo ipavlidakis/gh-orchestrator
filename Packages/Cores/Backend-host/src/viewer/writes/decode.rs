@@ -1,6 +1,6 @@
 //! The bridge replies of the viewer writes.
 
-use super::{INVALID, REACTIONS};
+use super::{INVALID, METHODS, REACTIONS, STATES};
 use crate::dashboard::date;
 use serde_json::{Map, Value, json};
 
@@ -99,6 +99,15 @@ impl<'a> Input<'a> {
         }
     }
 
+    fn auto_merge(&mut self) -> Result<Option<Value>, &'static str> {
+        let [method] = self.take()?;
+        let Some(index) = usize::from(method).checked_sub(1) else {
+            return Ok(None);
+        };
+        let method = METHODS.get(index).ok_or(INVALID)?;
+        Ok(Some(json!({"mergeMethod": method})))
+    }
+
     fn reactions(&mut self) -> Result<Value, &'static str> {
         let [count] = self.take()?;
         let groups = (0..count).map(|_| {
@@ -176,5 +185,52 @@ pub(super) fn reaction(bytes: &[u8]) -> Result<Value, &'static str> {
     row.insert("id".into(), input.text()?.into());
     row.insert("viewerCanReact".into(), input.flag()?.into());
     row.insert("reactionGroups".into(), input.reactions()?);
+    input.end(row)
+}
+
+pub(super) fn lifecycle(bytes: &[u8]) -> Result<Value, &'static str> {
+    let mut input = Input(bytes);
+    let mut row = Map::new();
+    row.insert("id".into(), input.text()?.into());
+    let [state] = input.take()?;
+    let state = STATES.get(usize::from(state)).ok_or(INVALID)?;
+    row.insert("state".into(), (*state).into());
+    row.insert("isDraft".into(), input.flag()?.into());
+    for name in [
+        "isArchived",
+        "locked",
+        "viewerDidAuthor",
+        "viewerCanClose",
+        "viewerCanReopen",
+    ] {
+        input.optional_flag(&mut row, name)?;
+    }
+    input.optional(&mut row, "repository", |input| {
+        let mut repository = Map::new();
+        for name in [
+            "mergeCommitAllowed",
+            "squashMergeAllowed",
+            "rebaseMergeAllowed",
+            "autoMergeAllowed",
+        ] {
+            repository.insert(name.into(), input.flag()?.into());
+        }
+        input.optional_text(&mut repository, "viewerPermission")?;
+        Ok(repository.into())
+    })?;
+    if let Some(request) = input.auto_merge()? {
+        row.insert("autoMergeRequest".into(), request);
+    }
+    input.end(row)
+}
+
+/// The state after a merge. The auto-merge request is `null` when there is none.
+pub(super) fn merge(bytes: &[u8]) -> Result<Value, &'static str> {
+    let mut input = Input(bytes);
+    let mut row = Map::new();
+    for name in ["id", "state"] {
+        row.insert(name.into(), input.text()?.into());
+    }
+    row.insert("autoMergeRequest".into(), input.auto_merge()?.into());
     input.end(row)
 }
