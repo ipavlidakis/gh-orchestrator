@@ -300,7 +300,10 @@ for failure in writes uncertain; do
         shot "$failure-resolve"
         # The Files changed section, then Viewed on the first file.
         click 770 25 8
-        click 1122 81
+        # The status line of a change without an answer moves the files down.
+        y=81
+        [[ $failure != uncertain ]] || y=117
+        click 1122 "$y"
         shot "$failure-viewed"
     fi
     close_viewer

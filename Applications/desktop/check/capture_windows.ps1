@@ -406,7 +406,8 @@ try {
                 # The Files changed section, then Viewed on the first file.
                 Invoke-Click $viewer 661 25
                 Start-Sleep -Seconds 8
-                Invoke-Click $viewer 950 77
+                # The status line of a change without an answer moves the files down.
+                Invoke-Click $viewer 950 $(if ($failure -eq 'uncertain') { 113 } else { 77 })
                 Start-Sleep -Seconds 3
                 Save-Window $viewer "$Out/viewer-$failure-viewed-windows.png"
                 foreach ($mutation in 'PRResolve', 'PRFileViewed') {
