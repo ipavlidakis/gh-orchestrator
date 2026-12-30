@@ -420,3 +420,33 @@ fn a_task_checkbox_is_the_first_inline_of_its_item() {
         "listNone(p(check(false) t))"
     );
 }
+
+#[test]
+fn the_first_line_of_a_body_has_no_marks() {
+    for (html, line) in [
+        (
+            "<p dir=\"auto\"><strong>[Should Fix] <code>Answered</code> call</strong></p><p>More</p>",
+            Some("[Should Fix] Answered call"),
+        ),
+        (
+            "<h2>A <a href=\"https://example.com\">link</a><br>second</h2>",
+            Some("A link"),
+        ),
+        (
+            "<p></p><ul><li>First</li><li>Second</li></ul>",
+            Some("First"),
+        ),
+        (
+            "<blockquote><p><em>Quoted</em></p></blockquote>",
+            Some("Quoted"),
+        ),
+        (
+            "<pre><code>\n  let key = 1\nmore</code></pre>",
+            Some("let key = 1"),
+        ),
+        ("<hr>", None),
+        ("", None),
+    ] {
+        assert_eq!(first_line(html).as_deref(), line, "{html}");
+    }
+}
