@@ -123,6 +123,7 @@ fn write(
                 );
             }
         }
+        Transport::Ended => {}
         #[cfg(feature = "render-fixture")]
         Transport::Fixture => {
             super::review_fixture::send_viewed(composition, id, attempt, action, request, cx)
@@ -221,6 +222,7 @@ fn check(
                 finish_check(id, &attempt, None, cx);
             }
         }
+        Transport::Ended => finish_check(id, &attempt, None, cx),
         #[cfg(feature = "render-fixture")]
         Transport::Fixture => super::review_fixture::read_viewed(id, attempt, request, cx),
     }

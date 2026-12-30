@@ -417,7 +417,8 @@ impl Viewer {
                 p.danger,
             ));
         }
-        if self.state.writes.composer.is_none() {
+        statuses.extend(self.state.ended.then(|| super::close::ended_status(p)));
+        if !self.state.ended && self.state.writes.composer.is_none() {
             if let Some(message) = &self.state.writes.message {
                 let line = if self.state.writes.failed {
                     gh_design_system::alert_line(

@@ -109,7 +109,8 @@ impl State {
     }
 
     pub fn file_viewed_available(&self) -> bool {
-        self.section == Section::Files
+        !self.ended
+            && self.section == Section::Files
             && self.files.refresh.is_none()
             && self
                 .revision

@@ -1,6 +1,7 @@
 mod changes;
 mod comments;
 mod discuss;
+pub use discuss::ENDED;
 mod failure_text;
 mod fields;
 mod links;
@@ -225,6 +226,8 @@ enum ChecksRecovery {
 
 pub struct State {
     pub link: Link,
+    /// The session that opened this pull request is over. Nothing goes to GitHub.
+    pub ended: bool,
     /// The signed-in login, shown on unsent comments. Permissions never use it.
     pub viewer: Option<String>,
     pub writes: super::review::Writes,
@@ -291,6 +294,7 @@ impl State {
         let pending = link.anchor.clone();
         let mut state = Self {
             link,
+            ended: false,
             viewer: None,
             writes: super::review::Writes::default(),
             section,

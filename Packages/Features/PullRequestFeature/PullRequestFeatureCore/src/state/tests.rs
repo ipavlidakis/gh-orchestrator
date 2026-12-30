@@ -314,6 +314,7 @@ mod changes;
 mod checks_recovery;
 mod comments;
 mod discuss;
+mod ended;
 mod merge;
 mod refresh;
 

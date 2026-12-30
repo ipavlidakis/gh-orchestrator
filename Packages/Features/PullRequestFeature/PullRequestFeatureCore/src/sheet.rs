@@ -86,7 +86,9 @@ pub fn sheet(state: &State) -> Value {
     let blocked = (*target == Target::Comment && phase.is_none())
         .then(|| state.comment_block())
         .flatten();
-    let message = writes.message.as_deref().or(explanation.as_deref()).or(blocked).or_else(|| if stale && phase.is_none() {
+    // An ended session is the reason for everything else, so it comes first.
+    let ended = state.ended.then_some(crate::state::ENDED);
+    let message = ended.or(writes.message.as_deref()).or(explanation.as_deref()).or(blocked).or_else(|| if stale && phase.is_none() {
         Some(if formal && writes.formal.annotations.is_empty() {
             "The pull request revision changed. Review the current changes before submitting."
         } else if formal {
@@ -103,7 +105,7 @@ pub fn sheet(state: &State) -> Value {
             revision.base_ref_oid.chars().take(8).collect::<String>(), revision.head_ref_oid.chars().take(8).collect::<String>())),
         "editor":matches!(target, Target::Comment | Target::Reply(_) | Target::Line { .. } | Target::Review), "editable":phase.is_none(),
         "submit":submit,"canSubmit":state.can_submit_review_draft(),"add":add,
-        "check":phase == Some(Phase::Uncertain),"working":matches!(phase, Some(Phase::Sending | Phase::Checking)),
+        "check":phase == Some(Phase::Uncertain) && !state.ended,"working":matches!(phase, Some(Phase::Sending | Phase::Checking)),
         "stale":stale && formal && phase.is_none(),
         "useRevision":stale && formal && writes.formal.annotations.is_empty() && state.review_revision().is_some(),
         "message":message,

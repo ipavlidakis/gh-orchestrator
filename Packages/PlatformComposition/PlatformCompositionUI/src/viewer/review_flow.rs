@@ -286,6 +286,8 @@ fn send(composition: &crate::Composition, id: u64, attempt: Attempt, cx: &mut Ap
                 );
             }
         }
+        // The viewer began no change: its session is over.
+        Transport::Ended => {}
         #[cfg(feature = "render-fixture")]
         Transport::Fixture => super::review_fixture::send(composition, id, attempt, request, cx),
     }

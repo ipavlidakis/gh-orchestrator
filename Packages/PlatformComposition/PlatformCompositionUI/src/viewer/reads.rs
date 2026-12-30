@@ -12,6 +12,10 @@ use pull_request_feature_ui::{actions, commands::update};
 
 pub(super) fn drive(composition: &crate::Composition, id: u64, cx: &mut App) {
     let Some(handle) = handle(id, cx) else { return };
+    let ended = handle.read_with(cx, |viewer, _| viewer.state.ended);
+    if ended.unwrap_or(true) {
+        return;
+    }
     let Ok((fallback, reads, address)) = handle.update(cx, |viewer, _, cx| {
         let fallback = viewer.resolve_link();
         let reads = viewer.state.drain();
@@ -51,6 +55,7 @@ pub(super) fn drive(composition: &crate::Composition, id: u64, cx: &mut App) {
                     cx.defer(move |cx| complete(id, read, Err(BackendFailure::Unavailable), cx));
                 }
             }
+            Transport::Ended => {}
             #[cfg(feature = "render-fixture")]
             Transport::Fixture => fixture::submit(id, read, cx),
         }
@@ -96,6 +101,7 @@ pub(super) fn read_actions(
                 actions::complete(id, &request, Err(BackendFailure::Unavailable), cx);
             }
         }
+        Transport::Ended => actions::complete(id, &request, Err(BackendFailure::Unavailable), cx),
         #[cfg(feature = "render-fixture")]
         Transport::Fixture => fixture::actions(id, request, cx),
     }

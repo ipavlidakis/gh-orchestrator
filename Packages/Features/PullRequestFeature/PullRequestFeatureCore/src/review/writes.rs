@@ -234,6 +234,17 @@ impl Writes {
         Some(attempt.clone())
     }
 
+    /// Treats a change on its way as one without an answer.
+    pub fn stop_waiting(&mut self) {
+        let waiting = self
+            .pending
+            .as_ref()
+            .filter(|(_, phase)| *phase != Phase::Uncertain);
+        if let Some(id) = waiting.map(|(attempt, _)| attempt.id) {
+            self.uncertain(id);
+        }
+    }
+
     pub fn uncertain(&mut self, id: Uuid) {
         if let Some((attempt, phase)) = self
             .pending
