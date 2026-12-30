@@ -64,13 +64,16 @@
   - [Native view](Packages/Features/PullRequestFeature/PullRequestFeatureUI/src/view/conversation_native.rs) in `pull_request_feature_ui`, without OS gates. The render fixture shows it (`proof-open`). The shipping Conversation does not use it.
 - verification:
   - Result: yes, with limits. On macOS 27, posted mouse and key events in the render fixture selected across blocks, selected a word, copied, and opened a link. A drag from a link did not open it. An accessibility press on a link opened it.
-  - Release build, 100 comments, 300 frames: median 0.6 ms and 95th percentile 0.8 ms to draw a scrolled frame, without GPU presentation.
+  - Release build, draw of a scrolled frame without GPU presentation: 100 comments, median 0.7 ms; one comment of 4,096 short blocks, median 0.7 ms; one paragraph of about 65,000 characters, median 4 ms.
+  - A content update keeps the selection, the Tab position and open `details` of unchanged comments. Tests cover a refresh, an inserted comment and a shorter body during a selection.
   - The workspace tests, formatting, Clippy, the architecture check and `cargo check` of the crate for Linux and Windows passed.
-  - Unproven: Linux and Windows windows, a person at the mouse or with VoiceOver, drag autoscroll in a real window, input methods, right-to-left text and emoji clusters.
+  - Unproven: Linux and Windows windows, a person at the mouse or with VoiceOver, drag autoscroll in a real window, the Linux primary selection and input methods.
 - notes:
-  - Not done: images, sub and superscript, a smaller inline code font, table columns that fit their content, horizontal table scroll, a right-click copy menu, keyboard text selection and scrolling, and checked state of tasks for assistive technology.
-  - Assistive technology gets texts, headings and links. It does not get list or table structure. A link that wraps reports only its first row.
-  - `details` opens only from its chevron.
+  - Right-to-left: text draws and copies correctly. The pinned GPUI draws no highlight for part of a right-to-left run, and the ends of such a selection are approximate.
+  - Not possible with the pinned `TextRun`: sub and superscript, and a smaller inline code font.
+  - Not done: images, a monospace font for Linux and Windows, row actions, reading by character or word for assistive technology, and keyboard text selection.
+  - macOS assistive technology gets no table rows or column headers, and no list item role.
+  - Link and note alert colours are the brand accent, and other colours follow the design tokens, where the page uses its own.
 
 ### P1a: Portable Feature UI and Design-System Ports
 - status: `done`
