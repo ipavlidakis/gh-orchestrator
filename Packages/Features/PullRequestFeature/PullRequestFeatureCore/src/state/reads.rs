@@ -1,3 +1,4 @@
+use super::failure_text::error_text;
 use super::*;
 use serde::de::DeserializeOwned;
 
@@ -473,27 +474,4 @@ impl State {
 
 pub(super) fn decode<T: DeserializeOwned>(value: Value) -> Result<T, &'static str> {
     serde_json::from_value(value).map_err(|_| "The pull request response could not be read.")
-}
-
-fn error_text(resource: &Resource, error: &BackendFailure) -> String {
-    match error {
-        BackendFailure::AuthenticationRequired => {
-            "Connect GitHub CLI in Settings → GitHub to load the pull request.".into()
-        }
-        BackendFailure::AccessDenied => "GitHub denied access to this pull request.".into(),
-        BackendFailure::StaleReference => {
-            "The pull request changed. Press Command-R to reload it.".into()
-        }
-        BackendFailure::RateLimited { .. } => "Rate limited. Wait, then press Command-R.".into(),
-        BackendFailure::Request { message, .. } if *resource == Resource::Patch => {
-            format!("The diff could not be loaded. {message}")
-        }
-        BackendFailure::Request { message, .. } => message.clone(),
-        _ if *resource == Resource::Patch => "The diff could not be loaded.".into(),
-        _ if *resource == Resource::FileThreads => {
-            "File review threads could not be loaded.".into()
-        }
-        _ if *resource == Resource::Files => "The changed files could not be loaded.".into(),
-        _ => "The pull request read did not finish. Press Command-R to try again.".into(),
-    }
 }
