@@ -177,6 +177,12 @@ jobs:
             grim imagemagick sway xauth xdotool xvfb dbus python3-gi gir1.2-glib-2.0
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.100.0 --profile minimal
+      - name: Build the app without the fixture
+        shell: bash
+        run: |
+          system=linux
+          [[ $RUNNER_OS != Windows ]] || system=windows
+          cargo +1.100.0 build --locked -p "gh_${system}_app"
       # The fixture build reaches only a loopback server.
       - name: Build the app for the fixture
         shell: bash

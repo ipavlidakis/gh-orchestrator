@@ -16,6 +16,7 @@ use gh_platform::{Appearance, Platform, WebUrl};
 use std::{
     cmp::Ordering,
     env, io,
+    os::unix::fs::PermissionsExt,
     process::{Command, Stdio},
     thread,
 };
@@ -89,7 +90,27 @@ impl Platform for LinuxPlatform {
     }
 }
 
-fn launch(mut command: Command) {
+/// The program in the first absolute `PATH` entry that has it. The search of
+/// the standard library also takes relative entries.
+fn resolve(command: &Command) -> Option<Command> {
+    let path = env::var_os("PATH")?;
+    let name = command.get_program().to_str()?;
+    let program = gh_platform::path_locations(&path, name)
+        .into_iter()
+        .find(|program| {
+            program.metadata().is_ok_and(|metadata| {
+                metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
+            })
+        })?;
+    let mut resolved = Command::new(program);
+    resolved.args(command.get_args());
+    Some(resolved)
+}
+
+fn launch(command: Command) {
+    let Some(mut command) = resolve(&command) else {
+        return;
+    };
     command
         .stdin(Stdio::null())
         .stdout(Stdio::null())

@@ -39,6 +39,7 @@ try {
 
     foreach ($case in @(@('list', "$PSScriptRoot\gh.cmd"), @('missing-gh', "$PSScriptRoot\no-such-gh.cmd"))) {
         $name, $env:GHO_FIXTURE_GH = $case
+        $requests = @(Select-String -Path "$Out/server.log" -Pattern '^request:').Count
         $app = Start-Process $Binary -PassThru -RedirectStandardError "$Out/app-$name.log"
         Start-Sleep -Seconds 15
         if ($app.HasExited) { throw "The app ended early ($name)." }
@@ -83,6 +84,9 @@ try {
         # WM_CLOSE: closing the window quits the app.
         [Check.User32]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
         if (-not $app.WaitForExit(10000)) { throw 'The app stayed after its window closed.' }
+        if ($name -eq 'missing-gh' -and @(Select-String -Path "$Out/server.log" -Pattern '^request:').Count -ne $requests) {
+            throw 'The app sent a request without gh.'
+        }
     }
     if (-not (Select-String -Path "$Out/server.log" -Pattern '^request: POST /graphql' -Quiet)) {
         throw 'The app listed nothing.'

@@ -8,7 +8,7 @@ use windows::Win32::System::Registry::{
     RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW,
 };
 use windows::Win32::UI::Shell::ShellExecuteW;
-use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW, SW_SHOWNORMAL};
 use windows::core::{PCWSTR, w};
 
 fn wide(text: &str) -> Vec<u16> {
@@ -27,6 +27,19 @@ pub fn open(url: &str) {
             PCWSTR::null(),
             PCWSTR::null(),
             SW_SHOWNORMAL,
+        );
+    }
+}
+
+/// The app has no console, so this is the only sign of a failed start.
+pub fn show_start_failure() {
+    // SAFETY: both strings are NUL-terminated constants and there is no owner.
+    unsafe {
+        MessageBoxW(
+            None,
+            w!("GHOrchestrator could not start."),
+            w!("GHOrchestrator"),
+            MB_OK | MB_ICONERROR,
         );
     }
 }

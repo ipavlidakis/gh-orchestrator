@@ -6,9 +6,22 @@
 #[cfg(target_os = "windows")]
 fn main() {
     use gh_desktop_app::{System, start};
-    use gh_platform_windows::{FileStorage, WindowsPlatform, config_home};
+    use gh_platform_windows::{FileStorage, WindowsPlatform, config_home, show_start_failure};
     use gpui::QuitMode;
-    use std::sync::Arc;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+
+    // One message for a panic during the start. The text names no path or value.
+    static STARTING: AtomicBool = AtomicBool::new(true);
+    let report = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        report(panic);
+        if STARTING.swap(false, Ordering::SeqCst) {
+            show_start_failure();
+        }
+    }));
 
     let config_home = config_home().expect("a directory for settings");
     gpui_platform::application()
@@ -22,6 +35,7 @@ fn main() {
                     config_home,
                 },
             );
+            STARTING.store(false, Ordering::SeqCst);
         });
 }
 
