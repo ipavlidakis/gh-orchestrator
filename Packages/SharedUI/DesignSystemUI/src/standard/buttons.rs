@@ -357,9 +357,9 @@ pub fn disclosure(
     let title = title.into();
     let fill = p.foreground.opacity(0.);
     let (symbol, fallback) = if expanded {
-        ("chevron.down", "⌄")
+        ("arrowtriangle.down.fill", "▾")
     } else {
-        ("chevron.right", "›")
+        ("arrowtriangle.right.fill", "▸")
     };
     let view = surface(p)
         .id(id)

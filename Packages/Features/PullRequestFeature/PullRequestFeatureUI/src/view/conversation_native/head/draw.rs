@@ -325,12 +325,18 @@ fn bar(value: &Value, p: Palette) -> Div {
         let rest = tone(&value["rest"], p).opacity(0.5);
         parts.push(part(1., pattern_slash(rest, 2., 3.)));
     }
+    // The bar does not clip to its corners, so its outer parts round their own.
+    let mut parts = parts.into_iter();
+    let first = parts.next().map(|part| part.rounded_l(px(4.)));
+    let mut parts: Vec<_> = first.into_iter().chain(parts).collect();
+    if let Some(last) = parts.pop() {
+        parts.push(last.rounded_r(px(4.)));
+    }
     row()
         .mt_2()
         .w_full()
         .h_2()
         .gap(px(2.))
         .overflow_hidden()
-        .rounded_full()
         .children(parts)
 }
