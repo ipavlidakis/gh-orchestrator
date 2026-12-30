@@ -13,7 +13,6 @@ use gpui::{
 use pull_request_feature_core::html::{AlertKind, Align, Change, Token};
 use std::{ops::Range, rc::Rc};
 
-pub(super) const SANS: &str = ".SystemUIFont";
 pub(super) const SIZE: f32 = typography::SECTION_TITLE;
 
 /// What one text looks like now.
@@ -81,7 +80,11 @@ pub(super) fn runs(
                     None => None,
                 }
             };
-            let mut font = font(if face.code { family::monospace() } else { SANS });
+            let mut font = font(if face.code {
+                family::monospace()
+            } else {
+                family::sans()
+            });
             if face.bold {
                 font.weight = FontWeight::SEMIBOLD;
             }

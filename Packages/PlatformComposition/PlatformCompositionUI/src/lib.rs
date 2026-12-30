@@ -158,6 +158,7 @@ pub fn start_with(
     });
     keys::bind(!cfg!(target_os = "macos"), cx);
     family::choose(cx);
+    family::report(cx);
     platform::install_services(adapters.platform);
     shell.install_menus(
         vec![

@@ -110,6 +110,10 @@ run() {
 }
 
 run "$here/gh" list
+# GPUI draws no bold when it does not find the family, so the two widths would be equal.
+grep -q '^sans: ' "$out/app-$backend-list-$scheme.log" &&
+    awk '/^sans: / { sub(",", "", $(NF-2)); exit !($NF + 0 > $(NF-2) + 0) }' "$out/app-$backend-list-$scheme.log" ||
+    { echo 'The app draws no bold text.' >&2; grep '^sans: ' "$out/app-$backend-list-$scheme.log" >&2; exit 1; }
 grep -q '^request: POST /graphql' "$out/server-$backend-$scheme.log" || { echo 'The app listed nothing.' >&2; exit 1; }
 # A second launch tells the first one to show the dashboard, and ends.
 GHO_FIXTURE_GH="$here/gh" timeout 20 "$binary" > "$out/second-$backend-$scheme.log" 2>&1 ||

@@ -15,6 +15,7 @@ pub(super) fn surface(p: Palette) -> Div {
         .border_color(p.border)
         .bg(p.card)
         .text_color(p.foreground)
+        .font_family(crate::family::sans())
         .line_height(px(16.))
 }
 
