@@ -1975,7 +1975,7 @@ dependencies = [
 
 [[package]]
 name = "gh_desktop_app"
-version = "1.0.0"
+version = "0.0.0"
 dependencies = [
  "gh_backend",
  "gh_backend_host",
@@ -1989,7 +1989,7 @@ dependencies = [
 
 [[package]]
 name = "gh_linux_app"
-version = "1.0.0"
+version = "0.0.0"
 dependencies = [
  "gh_desktop_app",
  "gh_platform_linux",
@@ -2067,7 +2067,7 @@ version = "0.1.0"
 
 [[package]]
 name = "gh_windows_app"
-version = "1.0.0"
+version = "0.0.0"
 dependencies = [
  "gh_desktop_app",
  "gh_platform_windows",
