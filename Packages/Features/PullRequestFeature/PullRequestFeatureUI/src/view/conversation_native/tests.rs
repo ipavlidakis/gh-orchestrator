@@ -167,13 +167,7 @@ fn open<'a>(
 ) {
     let opened: Opened = Default::default();
     let record = opened.clone();
-    let sources = [Source {
-        id: "a".into(),
-        author: "a".into(),
-        html: html.into(),
-        markdown: String::new(),
-        event: None,
-    }];
+    let sources = [source("a", html)];
     let (view, cx) = cx.add_window_view(move |_, cx| {
         let open: OpenLink = Rc::new(move |url, _| record.borrow_mut().push(url.to_owned()));
         ConversationView::new(&sources, open, menu, cx)
