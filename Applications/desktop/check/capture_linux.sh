@@ -332,36 +332,19 @@ if open_viewer ''; then
     shot narrow
 fi
 close_viewer
-# `long`, `merge`, `pictures` and `threads` are no failures: a long title, also in
-# the smallest window, the Merge status section, a description with pictures,
+# `long`, `pictures` and `threads` are no failures: a long title, also in
+# the smallest window, a description with pictures,
 # the review threads further down, the title dialog and the label picker.
-for failure in offline missing scope long merge pictures threads title picker; do
+for failure in offline missing scope long pictures threads title picker; do
     serve "$failure"
     if open_viewer "-$failure"; then
         sleep 3
-        if [[ $failure == merge ]]; then
-            # The button follows the section bar in the focus order.
-            press Tab Tab Tab Return
-            sleep 3
-        fi
         if [[ $failure == threads ]]; then
             front "$viewer" && xdotool mousemove --window "$viewer" 400 500 click --repeat 9 5 ||
                 failures+=("scroll to the threads")
             sleep 2
         fi
         shot "$failure"
-        if [[ $failure == merge ]]; then
-            # Close is the last stop: back over the section bar and the link to GitHub.
-            press shift+Tab shift+Tab shift+Tab Return
-            sleep 2
-            shot close-question
-            # Cancel, then Close.
-            press Tab Tab Return
-            sleep 4
-            shot closed
-            [[ $(grep -c '^mutation: PRLifecycle merge$' "$out/server-$backend-$scheme.log") == 1 ]] ||
-                failures+=("not one close")
-        fi
         if [[ $failure == title ]]; then
             # The pencil at the end of the title row.
             front "$viewer" && xdotool mousemove --window "$viewer" 824 87 click 1 || failures+=("open the title dialog")
@@ -412,6 +395,26 @@ fi
 # Writing: every change of the viewer.
 if [[ $part == writing ]]; then
 in_app
+# The Merge status section: Merge, then Close after its question.
+serve merge
+if open_viewer '-merge'; then
+    sleep 3
+    # The button follows the section bar in the focus order.
+    press Tab Tab Tab Return
+    sleep 3
+    shot merge
+    # Close is the last stop: back over the section bar and the link to GitHub.
+    press shift+Tab shift+Tab shift+Tab Return
+    sleep 2
+    shot close-question
+    # Cancel, then Close.
+    press Tab Tab Return
+    sleep 4
+    shot closed
+    [[ $(grep -c '^mutation: PRLifecycle merge$' "$out/server-$backend-$scheme.log") == 1 ]] ||
+        failures+=("not one close")
+fi
+close_viewer
 # Resolve and Viewed, once with answers and once with none. Each is sent one time.
 click() {
     front "$viewer" && xdotool mousemove --window "$viewer" "$1" "$2" click 1 || failures+=("click $1 $2")

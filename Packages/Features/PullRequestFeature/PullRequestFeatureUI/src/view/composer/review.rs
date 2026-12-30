@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::view::question::Card;
-use gh_design_system::{Press, Radio, label, radio_group, typography};
+use gh_design_system::{Radio, label, radio_group, typography};
 use gpui::AnyElement;
 
 /// The choices "Comment", "Approve" and "Request changes".

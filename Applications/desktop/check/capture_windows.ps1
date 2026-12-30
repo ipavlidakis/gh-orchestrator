@@ -469,7 +469,7 @@ try {
     $env:GHO_FIXTURE_GH = "$PSScriptRoot\gh.cmd"
     $theme = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
     # The cases that change something make the writing part.
-    $writing = 'writes', 'uncertain', 'comment', 'silent', 'review', 'reviewsilent', 'own', 'lines'
+    $writing = 'merge', 'writes', 'uncertain', 'comment', 'silent', 'review', 'reviewsilent', 'own', 'lines'
     $cases = @(@('light', ''), @('dark', ''), @('light', 'offline'), @('light', 'missing'), @('light', 'scope'), @('light', 'long'), @('light', 'merge'), @('dark', 'merge'), @('light', 'pictures'), @('dark', 'pictures'), @('light', 'threads'), @('dark', 'threads'), @('light', 'writes'), @('light', 'uncertain'), @('light', 'comment'), @('dark', 'comment'), @('light', 'silent'), @('light', 'title'), @('light', 'picker'), @('light', 'review'), @('dark', 'review'), @('light', 'reviewsilent'), @('light', 'own'), @('light', 'lines'))
     foreach ($case in $cases | Where-Object { ($writing -contains $_[1]) -eq ($Part -eq 'writing') }) {
         $scheme, $failure = $case
