@@ -25,6 +25,11 @@ Add-Type -Namespace Check -Name User32 -MemberDefinition @'
 '@
 [Check.User32]::SetProcessDPIAware() | Out-Null
 
+# The release request is anonymous and needs no `gh`.
+function Get-RequestCount {
+    @(Select-String -Path "$Out/server.log" -Pattern '^request:' | Where-Object Line -NotMatch '/releases/latest').Count
+}
+
 function Save-Window($window, $path) {
     # On top, without focus: HWND_TOPMOST, no move, no size, show.
     [Check.User32]::SetWindowPos($window, [IntPtr](-1), 0, 0, 0, 0, 0x53) | Out-Null
@@ -97,7 +102,7 @@ try {
 
     foreach ($case in @(@('list', "$PSScriptRoot\gh.cmd"), @('missing-gh', "$PSScriptRoot\no-such-gh.cmd"))) {
         $name, $env:GHO_FIXTURE_GH = $case
-        $requests = @(Select-String -Path "$Out/server.log" -Pattern '^request:').Count
+        $requests = Get-RequestCount
         $app = Start-Process $Binary -PassThru -RedirectStandardError "$Out/app-$name.log"
         Start-Sleep -Seconds 15
         if ($app.HasExited) { throw "The app ended early ($name)." }
@@ -116,6 +121,14 @@ try {
             if (-not (Select-String -Path "$Out/app-$name.log" -Pattern '^opened https://github\.com/.*/pull/1$' -Quiet)) {
                 throw 'The click opened no pull request.'
             }
+            # The fixture has a newer release, so More offers it. "u" picks that entry.
+            Invoke-Click $window 402 29
+            Start-Sleep -Seconds 2
+            (New-Object -ComObject WScript.Shell).SendKeys('u{ENTER}')
+            Start-Sleep -Seconds 5
+            $settings = [Check.User32]::FindWindow([NullString]::Value, 'GHOrchestrator Settings')
+            if ($settings -eq [IntPtr]::Zero) { throw 'The update entry opened no Settings window.' }
+            Save-Window $settings "$Out/notice-windows.png"
         }
         if ($name -eq 'list') {
             # A second launch tells the first one to show the dashboard, and ends.
@@ -132,7 +145,7 @@ try {
         # WM_CLOSE: closing the window quits the app.
         [Check.User32]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
         if (-not $app.WaitForExit(10000)) { throw 'The app stayed after its window closed.' }
-        if ($name -eq 'missing-gh' -and @(Select-String -Path "$Out/server.log" -Pattern '^request:').Count -ne $requests) {
+        if ($name -eq 'missing-gh' -and (Get-RequestCount) -ne $requests) {
             throw 'The app sent a request without gh.'
         }
     }
@@ -167,6 +180,9 @@ try {
         throw 'The new app did not hear of the second launch.'
     }
 
+    if (-not (Select-String -Path "$Out/server.log" -Pattern '^request: GET /repos/ipavlidakis/gh-orchestrator/releases/latest' -Quiet)) {
+        throw 'The app did not ask for the latest release.'
+    }
     if (-not (Select-String -Path "$Out/server.log" -Pattern '^request: POST /graphql' -Quiet)) {
         throw 'The app listed nothing.'
     }

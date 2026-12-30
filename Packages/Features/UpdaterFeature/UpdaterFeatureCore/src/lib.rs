@@ -72,6 +72,8 @@ pub struct Updater {
     preparation: Option<u64>,
     next_id: u64,
     policy: ReleasePolicy,
+    /// The name parts of the files of this system, for an updater that only notifies.
+    notice: Option<&'static [&'static str]>,
     offer: Option<Offer>,
     status: Status,
 }
@@ -89,8 +91,19 @@ impl Updater {
             preparation: None,
             next_id: 0,
             policy: ReleasePolicy::default(),
+            notice: None,
             offer: None,
             status: Status::Idle,
+        }
+    }
+
+    /// An updater that only says that a newer version exists. It never
+    /// downloads. It offers a release that has a file whose name holds one of
+    /// the parts in `files`.
+    pub fn notice(current: String, automatic: bool, files: &'static [&'static str]) -> Self {
+        Self {
+            notice: Some(files),
+            ..Self::new(current, automatic)
         }
     }
 
@@ -241,6 +254,7 @@ impl Updater {
         let resolution = match response {
             Ok(response) => self.policy.resolve(
                 &self.current,
+                self.notice,
                 response,
                 check.validator_sent,
                 check.retried,
@@ -301,7 +315,11 @@ impl Updater {
         ) {
             return None;
         }
-        let offer = self.offer.clone()?;
+        // A notice has nothing to download.
+        let offer = self
+            .offer
+            .clone()
+            .filter(|offer| !offer.dmg.url.is_empty())?;
         let id = self.id();
         self.preparation = Some(id);
         self.status = Status::Downloading;

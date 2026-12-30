@@ -100,6 +100,12 @@ impl From<GitHubRelease> for Release {
     }
 }
 
+/// Where an app without the macOS updater reads the latest release.
+pub trait ReleaseSource: Send + Sync {
+    /// Blocks until GitHub answers. The request is anonymous.
+    fn latest(&self, validator: Option<Validator>) -> Result<Response, String>;
+}
+
 pub fn response(bytes: &[u8]) -> Result<Response, String> {
     let error = || "The update transport returned invalid response metadata.".to_owned();
     let split = bytes

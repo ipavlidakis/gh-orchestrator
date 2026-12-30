@@ -150,7 +150,7 @@ def files_of(package):
     found = [p for p in found if p.name != NOT_TAKEN.get(name)]
     if not found:
         fail(f"{name} {package['version']} has no license text; add it to script/licenses")
-    return [(f"{label}/{p.relative_to(folder)}", p.read_text(encoding="utf-8", errors="replace")) for p in found]
+    return [(f"{label}/{p.relative_to(folder).as_posix()}", p.read_text(encoding="utf-8", errors="replace")) for p in found]
 
 
 def write(system, output):

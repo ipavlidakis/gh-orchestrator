@@ -266,3 +266,149 @@ fn download_failure_and_stale_preparations_never_authorize_install() {
     assert!(matches!(updater.status(), Status::InstallFailed(_)));
     assert_eq!(updater.install(), None);
 }
+
+#[test]
+fn a_notice_offers_only_a_newer_published_release_and_downloads_nothing() {
+    let checked = |response: Response| {
+        let mut updater = Updater::notice("0.7.0".into(), true, &["App.dmg"]);
+        let id = check_id(updater.check_now(100));
+        updater.checked(id, Ok(response), 101);
+        updater
+    };
+    let mut newer = checked(Response {
+        release: Some(release("0.8.0")),
+        ..response(200)
+    });
+    assert_eq!(*newer.status(), Status::Available);
+    assert_eq!(newer.offer().unwrap().version, "0.8.0");
+    assert_eq!(newer.download(), None);
+
+    for tag in ["0.7.0", "0.6.9"] {
+        assert_eq!(*checked(latest(tag)).status(), Status::Current);
+    }
+    for (draft, prerelease) in [(true, false), (false, true)] {
+        let release = Release {
+            draft,
+            prerelease,
+            ..release("0.8.0")
+        };
+        let response = Response {
+            release: Some(release),
+            ..response(200)
+        };
+        assert_eq!(*checked(response).status(), Status::Current);
+    }
+    let elsewhere = Release {
+        url: "https://example.com/releases/tag/0.8.0".into(),
+        ..release("0.8.0")
+    };
+    let response_elsewhere = Response {
+        release: Some(elsewhere),
+        ..response(200)
+    };
+    assert!(matches!(
+        checked(response_elsewhere).status(),
+        Status::CheckFailed(CheckError::Invalid(_))
+    ));
+}
+
+#[test]
+fn a_notice_keeps_its_offer_on_not_modified_and_waits_when_throttled() {
+    let mut updater = Updater::notice("0.7.0".into(), true, &["App.dmg"]);
+    let id = check_id(updater.check_now(100));
+    let mut first = latest("0.8.0");
+    first.headers.etag = Some("a".into());
+    updater.checked(id, Ok(first), 101);
+    let id = check_id(updater.check_now(102));
+    updater.checked(id, Ok(response(304)), 103);
+    assert_eq!(updater.offer().unwrap().version, "0.8.0");
+
+    let id = check_id(updater.check_now(104));
+    let mut limited = response(429);
+    limited.headers.retry_after = Some(1_000);
+    updater.checked(id, Ok(limited), 105);
+    assert_eq!(updater.check_retry_at(106), Some(1_000));
+    assert_eq!(updater.check_now(106), None);
+}
+
+#[test]
+fn a_notice_waits_for_the_files_of_its_system() {
+    let publish = |names: &[&str]| {
+        let mut next = latest("0.8.0");
+        next.headers.etag = Some("a".into());
+        let release = next.release.as_mut().unwrap();
+        let asset = release.assets[0].clone();
+        release.assets = names
+            .iter()
+            .map(|name| Asset {
+                name: (*name).into(),
+                ..asset.clone()
+            })
+            .collect();
+        next
+    };
+    let mac = "GHOrchestrator-0.8.0.dmg";
+    let linux = "GHOrchestrator-0.8.0-linux-x86_64.tar.gz";
+    let deb = "gh-orchestrator_0.8.0_amd64.deb";
+    let windows = "GHOrchestrator-0.8.0-windows-x86_64.zip";
+    let mut updater = Updater::notice("0.7.0".into(), true, &["-linux-x86_64", "_amd64.deb"]);
+    for (step, names) in [&[mac][..], &[mac, windows]].into_iter().enumerate() {
+        let time = 100 + step as u64;
+        let id = check_id(updater.check_now(time));
+        updater.checked(id, Ok(publish(names)), time);
+        assert_eq!(*updater.status(), Status::Current);
+    }
+    // The next check asks for the whole release, so it sees the files that joined it.
+    for file in [linux, deb] {
+        let Some(Effect::Check { id, validator }) = updater.check_now(200) else {
+            panic!("expected a check");
+        };
+        assert_eq!(validator.is_none(), file == linux);
+        updater.checked(id, Ok(publish(&[mac, file])), 201);
+        assert_eq!(*updater.status(), Status::Available);
+    }
+}
+
+/// The macOS app that is already installed reads each asset of the latest
+/// release. The Linux and Windows files must not change its choice.
+#[test]
+fn the_macos_updater_keeps_its_files_beside_the_other_systems() {
+    let names = [
+        "GHOrchestrator-0.8.0-checksums.txt",
+        "GHOrchestrator-0.8.0-linux-x86_64.tar.gz",
+        "GHOrchestrator-0.8.0.dmg.sha256.txt",
+        "GHOrchestrator-0.8.0-windows-x86_64.zip",
+        "gh-orchestrator_0.8.0_amd64.deb",
+        "GHOrchestrator-0.8.0.dmg",
+    ];
+    for start in 0..names.len() {
+        for reversed in [false, true] {
+            let mut order = names.to_vec();
+            order.rotate_left(start);
+            if reversed {
+                order.reverse();
+            }
+            let mut release = release("0.8.0");
+            release.assets = order
+                .iter()
+                .map(|name| Asset {
+                    name: (*name).into(),
+                    url: format!(
+                        "https://github.com/ipavlidakis/gh-orchestrator/releases/download/0.8.0/{name}"
+                    ),
+                    size: 1024,
+                })
+                .collect();
+            let mut updater = Updater::new("0.7.0".into(), true);
+            let id = check_id(updater.check_now(100));
+            let response = Response {
+                release: Some(release),
+                ..response(200)
+            };
+            updater.checked(id, Ok(response), 101);
+            let offer = updater.offer().expect("an offer");
+            assert_eq!(offer.dmg.name, "GHOrchestrator-0.8.0.dmg");
+            assert_eq!(offer.checksum.name, "GHOrchestrator-0.8.0.dmg.sha256.txt");
+        }
+    }
+}

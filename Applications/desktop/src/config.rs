@@ -1,7 +1,7 @@
 //! Where the requests of the app go.
 
 #[cfg(not(feature = "loopback-fixture"))]
-use gh_backend_host::Config;
+use gh_backend_host::{Config, Endpoint};
 
 #[cfg(all(feature = "loopback-fixture", not(debug_assertions)))]
 compile_error!("A release build must not carry the loopback fixture.");
@@ -11,8 +11,14 @@ pub fn load() -> Config {
     Config::production()
 }
 
+/// Where the anonymous request for the latest release goes.
+#[cfg(not(feature = "loopback-fixture"))]
+pub fn releases() -> Endpoint {
+    Endpoint::GitHub
+}
+
 #[cfg(feature = "loopback-fixture")]
-pub use fixture::load;
+pub use fixture::{load, releases};
 
 /// A build for tests. It has no way to api.github.com, and no real token leaves
 /// it: whatever `gh` prints, the loopback server gets the fixture token.
@@ -71,13 +77,28 @@ mod fixture {
         authority.rsplit('@').next().unwrap_or_default()
     }
 
-    /// `GHO_FIXTURE_PORT` is the port of the loopback server and `GHO_FIXTURE_GH`
-    /// the fake `gh`. A path that does not exist stands for a missing `gh`.
-    pub fn load() -> Config {
-        let port = env::var("GHO_FIXTURE_PORT")
+    /// `GHO_FIXTURE_PORT` is the port of the loopback server.
+    fn port() -> u16 {
+        env::var("GHO_FIXTURE_PORT")
             .ok()
             .and_then(|port| port.parse().ok())
-            .expect("GHO_FIXTURE_PORT is a port");
+            .expect("GHO_FIXTURE_PORT is a port")
+    }
+
+    /// The release client has its own connections, so `Loopback` below does not
+    /// see its request. It takes the address of the loopback server itself.
+    pub fn releases() -> Endpoint {
+        release_endpoint(port())
+    }
+
+    fn release_endpoint(port: u16) -> Endpoint {
+        Endpoint::Loopback(port)
+    }
+
+    /// `GHO_FIXTURE_GH` is the fake `gh`. A path that does not exist stands for
+    /// a missing `gh`.
+    pub fn load() -> Config {
+        let port = port();
         let gh = PathBuf::from(env::var_os("GHO_FIXTURE_GH").expect("GHO_FIXTURE_GH is set"));
         Config {
             // The bridge binds a pull request by address for GitHub only.
@@ -96,7 +117,40 @@ mod fixture {
 
     #[cfg(test)]
     mod tests {
-        use super::{host, loopback_url};
+        use super::{host, loopback_url, release_endpoint};
+        use gh_backend_host::{Endpoint, PublicReleases};
+        use std::{
+            io::{BufRead, BufReader, Write},
+            net::TcpListener,
+        };
+
+        #[test]
+        fn the_release_request_goes_to_the_loopback() {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            assert!(release_endpoint(port) == Endpoint::Loopback(port));
+            let server = std::thread::spawn(move || {
+                let (stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream);
+                let mut first = String::new();
+                reader.read_line(&mut first).unwrap();
+                let mut line = first.clone();
+                while !line.trim().is_empty() {
+                    line.clear();
+                    reader.read_line(&mut line).unwrap();
+                }
+                reader
+                    .get_mut()
+                    .write_all(b"HTTP/1.1 304 Not Modified\r\n\r\n")
+                    .unwrap();
+                first
+            });
+            use gh_backend::public_releases::ReleaseSource;
+            PublicReleases::new(release_endpoint(port))
+                .latest(None)
+                .unwrap();
+            assert!(server.join().unwrap().contains("/releases/latest "));
+        }
 
         #[test]
         fn only_the_api_of_github_goes_to_the_loopback() {
@@ -128,5 +182,6 @@ mod tests {
     #[test]
     fn a_production_build_goes_to_github_only() {
         assert!(super::load().endpoint == Endpoint::GitHub);
+        assert!(super::releases() == Endpoint::GitHub);
     }
 }

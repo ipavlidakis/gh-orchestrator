@@ -2,13 +2,14 @@
 //! closing it puts it away. Without one, closing it ends the app.
 
 use crate::{title_bar, tray::Tray};
+use gh_backend::public_releases::ReleaseSource;
 use gh_design_system::{GpuiMenus, IconSource, MenuPort, octicons::Octicons};
 use gpui::{
     AnyElement, AnyWindowHandle, App, SharedString, TitlebarOptions, Window,
     WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, px,
 };
 use platform_composition_ui::{AppWindow, ShellHost, WindowEvent};
-use std::{rc::Rc, time::Instant};
+use std::{rc::Rc, sync::Arc, time::Instant};
 
 /// The first height of the dashboard window.
 const HEIGHT: f32 = 620.;
@@ -65,6 +66,8 @@ pub struct DesktopShell {
     pub tray: Rc<Tray>,
     /// The app starts with no window and waits for a tray.
     pub waits_for_tray: bool,
+    /// Where the update notice reads the latest release.
+    pub releases: Option<Arc<dyn ReleaseSource>>,
 }
 
 impl ShellHost for DesktopShell {
@@ -183,6 +186,18 @@ impl ShellHost for DesktopShell {
     /// Linux cannot hide a window. A later tray opens a new one.
     fn keeps_hidden_dashboard(&self) -> bool {
         !cfg!(target_os = "linux")
+    }
+
+    fn releases(&self) -> Option<Arc<dyn ReleaseSource>> {
+        self.releases.clone()
+    }
+
+    fn release_files(&self) -> &'static [&'static str] {
+        if cfg!(windows) {
+            &["-windows-x86_64"]
+        } else {
+            &["-linux-x86_64", "_amd64.deb"]
+        }
     }
 
     fn version(&self) -> &str {
