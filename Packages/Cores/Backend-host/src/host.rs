@@ -243,17 +243,19 @@ impl Backend for HostBackend {
             return;
         }
         let _ = self.input.send(Input::Close(scope.0));
-        let retired: Vec<u64> = self
+        let retired: Vec<(u64, bool)> = self
             .state
             .borrow()
             .pending
             .iter()
             .filter(|(_, pending)| pending.scope == scope)
-            .map(|(ticket, _)| *ticket)
+            .map(|(ticket, pending)| (*ticket, pending.answers_cancel))
             .collect();
-        for ticket in retired {
+        for (ticket, answers_cancel) in retired {
             let _ = self.input.send(Input::Cancel(ticket));
-            self.retire(ticket, "expiredReference");
+            if !answers_cancel {
+                self.retire(ticket, "expiredReference");
+            }
         }
     }
 

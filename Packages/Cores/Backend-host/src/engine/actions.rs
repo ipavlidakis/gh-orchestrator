@@ -200,6 +200,9 @@ impl Engine {
     pub(super) fn start_log(&mut self, scope: HostScope, event: HostEvent) {
         let (attempt, limit) = (event.token, event.value as usize);
         let token = self.token_in_use();
+        if event.code == API && token.is_none() {
+            return self.end_session();
+        }
         let request = std::str::from_utf8(&event.bytes).ok().and_then(|target| {
             let (url, headers) = match event.code {
                 API => (api_url(self.config.endpoint, target)?, api_headers(token?)),

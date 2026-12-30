@@ -134,9 +134,18 @@ impl Engine {
         if self.attempts.remove(&attempt).is_none() {
             return;
         }
-        // A log reply never ends the session: the storage service answers its own requests.
+        // The API leg of a log has no body limit. The storage service answers its own requests, so
+        // its reply never ends the session.
         if let Some(limit) = self.log_legs.remove(&attempt) {
-            return self.log_response(scope, attempt, limit, result);
+            let rejected = limit == 0 && matches!(&result, Ok(response) if response.status == 401);
+            if rejected {
+                self.sign_out_waiting();
+            }
+            self.log_response(scope, attempt, limit, result);
+            if rejected {
+                self.end_session();
+            }
+            return;
         }
         let (code, headers, body) = match result {
             Ok(response) => (
@@ -147,12 +156,12 @@ impl Engine {
             Err(TransportError::Overflow) => (1, Vec::new(), Vec::new()),
             Err(_) => (0, Vec::new(), Vec::new()),
         };
-        // The bridge drops a rejected account's work, so its waiting requests end first.
+        // The bridge drops a rejected account's work, so its waiting requests end first. A write
+        // that was rejected itself gets the bridge's answer before that.
         let rejected = code == 401 && self.check.is_none();
-        if rejected && let Some(session) = &mut self.session {
-            for ticket in session.dashboard.drain() {
-                self.fail(ticket, "signedOut");
-            }
+        let own_write = attempt >> 63 != 0;
+        if rejected && !own_write {
+            self.sign_out_waiting();
         }
         // The top bit marks the direct requests of an Actions write.
         let tag = if attempt >> 63 == 0 { HTTP } else { WRITE_HTTP };
@@ -161,7 +170,19 @@ impl Engine {
             self.apply(scope, tag, 0, attempt, &[], &[]);
         }
         if rejected {
+            if own_write {
+                self.sign_out_waiting();
+            }
             self.end_session();
+        }
+    }
+
+    fn sign_out_waiting(&mut self) {
+        self.end_writes();
+        if let Some(session) = &mut self.session {
+            for ticket in session.dashboard.drain() {
+                self.fail(ticket, "signedOut");
+            }
         }
     }
 }

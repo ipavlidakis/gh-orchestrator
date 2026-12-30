@@ -166,6 +166,22 @@ impl Engine {
         }
     }
 
+    /// Ends each waiting write before its session does. Only the bridge knows whether a POST was
+    /// sent, so it answers: uncertain for a sent one, and cancelled otherwise.
+    pub(super) fn end_writes(&mut self) {
+        let Some(session) = &self.session else {
+            return;
+        };
+        let viewing = session.dashboard.viewing.values();
+        let writes: Vec<u64> = viewing
+            .filter(|read| read.writes())
+            .map(|read| read.ticket)
+            .collect();
+        for ticket in writes {
+            self.cancel_viewer(ticket);
+        }
+    }
+
     pub(super) fn cancel_viewer(&mut self, ticket: u64) {
         let Some(session) = &mut self.session else {
             return;

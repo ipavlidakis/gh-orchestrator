@@ -236,24 +236,90 @@ fn a_cancelled_retry_keeps_its_one_post() {
     assert_eq!(run.total(), 1);
 }
 
+/// What ends the session or the scope of a waiting retry.
+#[derive(Clone, Copy, Debug)]
+enum End {
+    Account,
+    Rejected,
+    Close,
+}
+
+fn end(run: &mut Run, scope: ScopeId, how: End) {
+    match how {
+        End::Account => {
+            run.answer(json!({"login": "second"}));
+            let (_, connected) = run.caller.submit("connectGitHubCLI");
+            let connected = run.caller.wait(&connected);
+            assert!(connected.success, "{connected:?}");
+        }
+        End::Rejected => {
+            run.server.answer(Answer::Json(
+                401,
+                br#"{"message":"Bad credentials"}"#.to_vec(),
+            ));
+            let read = run.send(scope, wire::request(&address(), "summary", json!({})));
+            assert_eq!(read.value, json!({"backend": {"_0": {"signedOut": {}}}}));
+        }
+        End::Close => run.caller.host.close(scope),
+    }
+}
+
 #[test]
-fn an_account_change_does_not_repeat_the_retry() {
+fn a_sent_retry_stays_uncertain_when_its_session_or_scope_ends() {
     let gh = FakeGh::new();
-    let mut run = Run::new(&gh, NEVER);
+    for how in [End::Account, End::Rejected, End::Close] {
+        let mut run = Run::new(&gh, NEVER);
+        let scope = viewer(&mut run);
+        let (_, command, _, slot, release) = held(&mut run, scope);
+        end(&mut run, scope, how);
+        // A second answer would panic in the completion.
+        assert_eq!(run.caller.wait(&slot).value, uncertain(command), "{how:?}");
+        drop(release);
+        assert_eq!(run.total(), 1, "{how:?}");
+        for delivery in run.caller.host.deliveries() {
+            delivery.run();
+        }
+    }
+}
+
+#[test]
+fn a_retry_that_was_not_sent_fails_when_its_session_or_scope_ends() {
+    let gh = FakeGh::new();
+    for how in [End::Account, End::Rejected, End::Close] {
+        let mut run = Run::new(&gh, NEVER);
+        let scope = viewer(&mut run);
+        let selection = run.selection(scope);
+        // The read before the POST is held.
+        while run.server.requests.try_recv().is_ok() {}
+        let release = run.server.hold();
+        let (_, slot) = run.start(scope, failed_jobs(&selection, Uuid::new_v4()));
+        run.server.arrived();
+        end(&mut run, scope, how);
+        assert_eq!(
+            run.caller.wait(&slot).value,
+            json!({"backend": {"_0": {"cancelled": {}}}}),
+            "{how:?}"
+        );
+        drop(release);
+        assert_eq!(run.total(), 0, "{how:?}");
+    }
+}
+
+#[test]
+fn a_rejected_token_on_the_log_api_signs_out() {
+    let gh = FakeGh::new();
+    let mut run = Run::new(&gh, WAIT);
     let scope = viewer(&mut run);
-    let (selection, command, _, slot, release) = held(&mut run, scope);
-    run.answer(json!({"login": "second"}));
-    let (_, connected) = run.caller.submit("connectGitHubCLI");
-    let connected = run.caller.wait(&connected);
-    assert!(connected.success, "{connected:?}");
-    let (_, status) = run.caller.submit("status");
-    run.authority = run.caller.wait(&status).authority.unwrap();
-    let ended = run.caller.wait(&slot);
-    assert!(!ended.success, "{ended:?}");
-    drop(release);
-    let scope = viewer(&mut run);
-    assert!(!run.send(scope, failed_jobs(&selection, command)).success);
-    assert_eq!(run.total(), 1);
+    let selection = run.selection(scope);
+    run.server.answer(Answer::Json(
+        401,
+        br#"{"message":"Bad credentials"}"#.to_vec(),
+    ));
+    let log = json!({"read": feature(json!({"jobLog": {"_0": selection}}))});
+    let signed_out = json!({"backend": {"_0": {"signedOut": {}}}});
+    assert_eq!(run.send(scope, log).value, signed_out);
+    let again = run.send(scope, wire::request(&address(), "checks", json!({})));
+    assert!(!again.success, "{again:?}");
 }
 
 /// A dashboard of the corpus, and the reference of its first row.

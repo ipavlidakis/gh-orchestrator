@@ -182,6 +182,9 @@ impl Engine {
         if generation != previous_generation {
             self.unbind_viewers();
             self.retire_writes(previous_generation);
+            if let Some(session) = &mut self.session {
+                session.dashboard.selections.clear();
+            }
         }
         if let Some(session) = &mut self.session {
             session.dashboard.configured = Some(change);
@@ -420,6 +423,7 @@ impl Engine {
 
     /// GitHub rejected the token. The next `status` reads `gh` again.
     pub(super) fn end_session(&mut self) {
+        self.end_writes();
         let Some(mut session) = self.session.take() else {
             return;
         };

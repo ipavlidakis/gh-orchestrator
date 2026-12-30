@@ -50,6 +50,7 @@ impl Engine {
             self.retire(check.scope);
             self.reply(check.ticket, Err(backend_failure("staleGeneration")));
         }
+        self.end_writes();
         self.epoch += 1;
         self.feeds.clear();
         if self.output.send(Output::SessionChanging).is_err() {
