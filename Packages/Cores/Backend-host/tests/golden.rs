@@ -131,7 +131,10 @@ fn normalized(value: &mut Value, seen: &mut Vec<Uuid>, configured: Option<Uuid>)
             }
         }
         Value::Object(object) => {
-            for (name, value) in object {
+            // A workspace build keeps the order of the keys, so sort them for the numbering.
+            let mut entries: Vec<_> = object.iter_mut().collect();
+            entries.sort_by_key(|(name, _)| name.as_str());
+            for (name, value) in entries {
                 if matches!(name.as_str(), "dashboardRefreshedAt" | "retryAt") {
                     assert!(value.as_f64().is_some(), "{name}");
                     *value = json!("<time>");
