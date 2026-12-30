@@ -183,3 +183,28 @@ fn a_line_break_as_key_text_is_not_typed(cx: &mut TestAppContext) {
     );
     assert!(reported.borrow().is_empty());
 }
+
+#[gpui::test]
+fn a_click_in_a_search_field_lands_after_its_magnifying_glass(cx: &mut TestAppContext) {
+    let model = TextFieldModel {
+        kind: TextFieldKind::Search,
+        label: "Filter".into(),
+        placeholder: "Filter files…".into(),
+        value: "one two".into(),
+    };
+    let (field, cx) =
+        cx.add_window_view(|_, cx| TextField::new(&model, Box::new(|_: String| {}), cx));
+    cx.simulate_resize(size(px(200.), px(28.)));
+    cx.run_until_parked();
+    // The border, the padding, the icon and the gap come before the text.
+    let text_left = px(2. + 8. + 12. + 5.);
+    let before_t = field.read_with(cx, |field, _| {
+        let (line, bounds) = field.layout.as_ref().unwrap();
+        assert_eq!(bounds.left(), text_left);
+        line.x_for_index(4)
+    });
+    let click = point(text_left + before_t, px(14.));
+    cx.simulate_mouse_down(click, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_up(click, MouseButton::Left, Modifiers::default());
+    assert_eq!(field.read_with(cx, |field, _| field.editor.head()), 4);
+}

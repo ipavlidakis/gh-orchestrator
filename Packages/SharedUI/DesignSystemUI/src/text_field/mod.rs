@@ -12,7 +12,9 @@ mod port;
 
 pub use port::GpuiControls;
 
-use crate::{Copy, Cut, Palette, Paste, SelectAll, TextFieldKind, TextFieldModel, radius};
+use crate::{
+    Copy, Cut, Palette, Paste, SelectAll, TextFieldKind, TextFieldModel, icon, radius, typography,
+};
 use editor::{Editor, Motion};
 use gpui::{
     App, ClipboardItem, Context, CursorStyle, Div, FocusHandle, Focusable, KeyBinding, MouseButton,
@@ -285,7 +287,9 @@ impl Render for TextField {
             .size_full()
             .flex()
             .items_center()
+            .gap(px(5.))
             .px(px(8.))
+            .text_size(px(typography::TOOLBAR_TITLE))
             .rounded(px(radius::CONTROL))
             .border_2()
             .border_color(if focused { p.accent } else { p.border })
@@ -305,7 +309,13 @@ impl Render for TextField {
         div()
             .size_full()
             .when_some(self.background.get(), |wrapper, color| wrapper.bg(color))
-            .child(field.child(element::Line(cx.entity())))
+            .child(
+                field
+                    .when(role == Role::SearchInput, |field| {
+                        field.child(icon("magnifyingglass", p.secondary).points(12))
+                    })
+                    .child(div().flex_1().min_w_0().child(element::Line(cx.entity()))),
+            )
             .into_any_element()
     }
 }

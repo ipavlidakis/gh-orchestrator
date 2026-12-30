@@ -5,8 +5,12 @@ use super::super::NativeDiff;
 use crate::commands::commands;
 use crate::state::{Resource, State};
 use crate::view::{conversation_native::Source, thread_bodies::ThreadBodies, update};
-use gh_design_system::{Palette, StatusTone, column, label, radius, row, status_chip, typography};
-use gpui::{AnyElement, App, Context, Entity, SharedString, Window, canvas, div, prelude::*, px};
+use gh_design_system::{
+    Palette, StatusTone, column, icon, label, radius, row, status_chip, typography,
+};
+use gpui::{
+    AnyElement, App, Context, Entity, FontWeight, SharedString, Window, canvas, div, prelude::*, px,
+};
 use serde_json::Value;
 use std::collections::BTreeSet;
 
@@ -96,29 +100,48 @@ impl NativeDiff {
         let text = |key: &str| card[key].as_str().unwrap_or_default();
         let expanded = !self.cards.drawn.collapsed.contains(id);
         let key = |part: &str| SharedString::from(format!("viewer-thread-{part}:{id}"));
-        let title = format!(
-            "{} {} {}",
-            if expanded { "▾" } else { "▸" },
-            text("heading"),
-            text("location")
-        );
         let (target, toggled) = (view.clone(), id.clone());
-        let toggle = gh_design_system::control(key("toggle"), title, p, move |cx| {
-            target.update(cx, |view, cx| view.toggle_card(&toggled, cx));
-        })
-        .aria_label(text("label").to_owned())
-        .aria_expanded(expanded);
-        let header = row()
-            .px_2()
-            .py_1()
-            .gap_2()
-            .child(toggle)
-            .child(div().flex_1())
-            .children(
-                card["status"]
-                    .as_str()
-                    .map(|status| status_chip(key("status"), status, StatusTone::Neutral, p)),
-            );
+        let toggle = gh_design_system::inset_row_control(
+            key("toggle"),
+            text("label").to_owned(),
+            "viewer-thread-toggle",
+            p,
+            move |cx| target.update(cx, |view, cx| view.toggle_card(&toggled, cx)),
+        )
+        .aria_expanded(expanded)
+        .flex_1()
+        .min_w_0()
+        .justify_start()
+        .gap_1()
+        .child(
+            icon(
+                if expanded {
+                    "chevron.down"
+                } else {
+                    "chevron.right"
+                },
+                p.secondary,
+            )
+            .points(12),
+        )
+        .child(label(
+            text("heading").to_owned(),
+            typography::METADATA,
+            p.secondary,
+        ))
+        .child(
+            label(
+                text("location").to_owned(),
+                typography::METADATA,
+                p.foreground,
+            )
+            .font_weight(FontWeight::SEMIBOLD),
+        );
+        let header = row().pr_2().py_1().gap_2().child(toggle).children(
+            card["status"]
+                .as_str()
+                .map(|status| status_chip(key("status"), status, StatusTone::Neutral, p)),
+        );
         let mut body = column()
             .w_full()
             .gap_0()
