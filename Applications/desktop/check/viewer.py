@@ -75,7 +75,9 @@ def activity():
     commit = {"__typename": "PullRequestCommit", "commit": {
         "oid": HEAD, "messageHeadline": "Cache the branch lookups", "committedDate": AT, "url": URL,
         "author": {"name": "Fixture Author", "avatarUrl": None, "user": None}}}
-    return {"nodes": [commit, comment(1, "reviewer", LONG, __typename="IssueComment"), review], "pageInfo": PAGE}
+    pushed = {"__typename": "HeadRefForcePushedEvent", "id": "pushed", "createdAt": AT,
+              "actor": actor("fixture-author"), "beforeCommit": {"oid": "1" * 40}, "afterCommit": {"oid": HEAD}}
+    return {"nodes": [commit, pushed, comment(1, "reviewer", LONG, __typename="IssueComment"), review], "pageInfo": PAGE}
 
 
 def threads():
