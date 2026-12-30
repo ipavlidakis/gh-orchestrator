@@ -295,6 +295,7 @@
   - Conversation has no timeline events, status card or review threads. Threads are readable in Comments, as Markdown text.
   - Files changed has no inline threads, and the file list has no search or extension filter.
   - No avatars. A link to a line of a diff opens the browser.
+  - Thread comments and their excerpts in Comments are raw Markdown. They must draw with the Markdown view of the Conversation, also code blocks and suggestions. This is part of the inline threads slice. macOS shows no raw text: its excerpt is plain text and its thread cards are rendered.
   - No screen reader or real Linux or Windows window test.
 - follow-on notes: call the S7b title bar wrapper at the end of `Viewer::render`, through a `Commands` hook, when that branch is in the base. The measured code advance is only used on Linux and Windows; macOS keeps the SF Mono value.
 - required in PR B: a runner must be able to open the drawn viewer window on Linux and Windows. Smallest way: a fixture switch in the desktop app, as #378 has, that opens one viewer with synthetic data.
