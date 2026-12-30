@@ -98,7 +98,7 @@ pub fn write_failure(value: Option<&Value>, id: Uuid) -> WriteFailure {
         return WriteFailure::Uncertain;
     };
     WriteFailure::Rejected {
-        message: message.into(),
+        message: crate::with_refresh_key(message, cfg!(target_os = "macos")),
         stale_diff,
     }
 }
@@ -219,6 +219,23 @@ mod tests {
                 WriteFailure::Rejected { message, stale_diff: false } if message.contains(expected)
             ));
         }
+    }
+
+    #[test]
+    fn only_the_mac_names_command_r() {
+        let text = "Press Command-R and try again.";
+        assert_eq!(crate::with_refresh_key(text, true), text);
+        assert_eq!(
+            crate::with_refresh_key(text, false),
+            "Press Ctrl+R and try again."
+        );
+        let denied = json!({"backend":{"_0":{"denied":{}}}});
+        let WriteFailure::Rejected { message, .. } = write_failure(Some(&denied), Uuid::new_v4())
+        else {
+            panic!("a denial is a rejection");
+        };
+        let end = format!("then press {}.", crate::REFRESH_KEY);
+        assert!(message.ends_with(&end), "{message}");
     }
 
     #[test]
