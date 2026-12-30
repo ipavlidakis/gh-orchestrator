@@ -234,7 +234,7 @@ impl Viewer {
         style: ButtonStyle,
         p: Palette,
     ) -> Option<Div> {
-        if !self.state.lifecycle_changes().contains(&change) {
+        if self.host.read_only || !self.state.lifecycle_changes().contains(&change) {
             return None;
         }
         let id = self.id;
@@ -317,6 +317,9 @@ impl Viewer {
                     move |_, cx| open_browser(&url, cx),
                 )));
         }
+        if self.host.read_only {
+            return content;
+        }
         let methods = self.state.merge_methods();
         let Some(method) = self.state.merge_method(self.merge.method) else {
             return content.child(note("This repository does not allow a merge method."));
@@ -396,6 +399,9 @@ impl Viewer {
         method: MergeMethod,
         p: Palette,
     ) -> Option<impl IntoElement + use<>> {
+        if self.host.read_only {
+            return None;
+        }
         let request = self.state.merge_request(action, method, false)?;
         Some(self.request_button(
             "viewer-auto-merge",

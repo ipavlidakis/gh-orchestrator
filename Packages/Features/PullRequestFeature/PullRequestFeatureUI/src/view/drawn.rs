@@ -1,6 +1,6 @@
 //! What the viewer draws itself on a system without a document renderer: the description,
-//! the comments and reviews, and the comments of each thread. Timeline events and the
-//! status card are not drawn yet.
+//! the comments and reviews, and the comments of each thread. Timeline events are not
+//! drawn yet.
 
 use super::*;
 use crate::commands::commands;

@@ -244,3 +244,89 @@ fn a_thread_is_drawn_at_its_line_and_in_comments(cx: &mut TestAppContext) {
         "{tree}"
     );
 }
+
+const MERGE_WRITES: [&str; 5] = [
+    "Squash and merge",
+    "Ready for review",
+    "Convert to draft",
+    "Close pull request",
+    "Reopen",
+];
+
+/// The tree of the Merge status section for each state, for a person who may change it.
+fn merge_cards(host: crate::host::NativeHost, cx: &mut TestAppContext) -> Vec<String> {
+    cx.update(|cx| {
+        cx.set_global(Commands {
+            native_host: host,
+            ..test_commands()
+        })
+    });
+    let link = Link::parse("https://github.com/octo-labs/workbench/pull/42").unwrap();
+    let mut state = State::new(link);
+    answer(&mut state, "h1", None);
+    let summary = state.summary.as_mut().unwrap();
+    summary.viewer_can_close = Some(true);
+    summary.viewer_can_reopen = Some(true);
+    summary.repository = Some(
+        serde_json::from_value(serde_json::json!({
+            "viewerPermission": "WRITE", "squashMergeAllowed": true,
+            "mergeCommitAllowed": false, "rebaseMergeAllowed": false,
+            "autoMergeAllowed": false,
+        }))
+        .unwrap(),
+    );
+    let (viewer, cx) = cx.add_window_view(|_, cx| {
+        let [focus, document, footer] = [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()];
+        Viewer::new(1, state, focus, document, footer, host)
+    });
+    cx.simulate_resize(size(px(1180.), px(2000.)));
+    cx.simulate_accessibility_activation();
+    let states = [
+        ("OPEN", "MERGEABLE", "CLEAN", false, "Able to merge"),
+        ("OPEN", "MERGEABLE", "BLOCKED", false, "Merging is blocked"),
+        ("OPEN", "CONFLICTING", "DIRTY", false, "Merge conflicts"),
+        ("OPEN", "MERGEABLE", "DRAFT", true, "Draft"),
+        ("OPEN", "UNKNOWN", "UNKNOWN", false, "Checking merge status"),
+        ("MERGED", "UNKNOWN", "UNKNOWN", false, "Merged"),
+        ("CLOSED", "UNKNOWN", "UNKNOWN", false, "Closed"),
+    ];
+    states
+        .map(|(pr, mergeable, merge_state, draft, label)| {
+            viewer.update(cx, |viewer, cx| {
+                let summary = viewer.state.summary.as_mut().unwrap();
+                summary.state = pr.into();
+                summary.mergeable = mergeable.into();
+                summary.merge_state_status = Some(merge_state.into());
+                summary.is_draft = draft;
+                viewer.state.select_section(Section::Merge);
+                cx.notify();
+            });
+            cx.run_until_parked();
+            let tree = cx.update(|window, _| window.debug_a11y_tree_json().unwrap());
+            assert!(tree.contains(&format!("Merge status: {label}")), "{tree}");
+            tree
+        })
+        .into()
+}
+
+#[gpui::test]
+fn each_state_of_the_drawn_merge_card_offers_no_write(cx: &mut TestAppContext) {
+    for tree in merge_cards(drawn_host(), cx) {
+        for write in MERGE_WRITES {
+            assert!(!tree.contains(write), "{write}: {tree}");
+        }
+    }
+}
+
+/// The test above can find each of the writes, when there is one.
+#[gpui::test]
+fn a_merge_card_that_writes_offers_them(cx: &mut TestAppContext) {
+    let host = crate::host::NativeHost {
+        read_only: false,
+        ..drawn_host()
+    };
+    let trees = merge_cards(host, cx).concat();
+    for write in MERGE_WRITES {
+        assert!(trees.contains(write), "{write}");
+    }
+}

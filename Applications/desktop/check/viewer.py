@@ -65,7 +65,7 @@ def summary(title="Cache the branch lookups"):
             "isDraft": False, "createdAt": AT, "author": actor("fixture-author"),
             "headRefName": "branch-cache", "baseRefName": "main", "additions": sum(counts(change, lines)[0] for _, change, lines in FILES),
             "deletions": sum(counts(change, lines)[1] for _, change, lines in FILES),
-            "changedFiles": len(FILES), "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED",
+            "changedFiles": len(FILES), "mergeable": "MERGEABLE", "mergeStateStatus": "BLOCKED", "reviewDecision": "REVIEW_REQUIRED",
             "commits": {"totalCount": 1},
             "labels": {"nodes": [{"id": "label", "name": "performance", "color": "1d76db"}], "pageInfo": PAGE}}
 

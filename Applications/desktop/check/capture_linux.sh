@@ -265,11 +265,17 @@ if open_viewer ''; then
     shot narrow
 fi
 close_viewer
-# `long` is no failure: a pull request with a long title, also in the smallest window.
-for failure in offline missing scope long; do
+# `long` and `merge` are no failures: a long title, also in the smallest window,
+# and the Merge status section.
+for failure in offline missing scope long merge; do
     serve "$failure"
     if open_viewer "-$failure"; then
         sleep 3
+        if [[ $failure == merge ]]; then
+            # The button follows the section bar in the focus order.
+            press Tab Tab Tab Return
+            sleep 3
+        fi
         shot "$failure"
         if [[ $failure == long ]]; then
             xdotool windowsize --sync "$viewer" 860 600 || failures+=("narrow long")

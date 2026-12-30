@@ -197,7 +197,7 @@ try {
     $settings = New-Item -ItemType Directory -Force "$env:APPDATA/GHOrchestrator"
     $env:GHO_FIXTURE_GH = "$PSScriptRoot\gh.cmd"
     $theme = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
-    foreach ($case in @(@('light', ''), @('dark', ''), @('light', 'offline'), @('light', 'missing'), @('light', 'scope'), @('light', 'long'))) {
+    foreach ($case in @(@('light', ''), @('dark', ''), @('light', 'offline'), @('light', 'missing'), @('light', 'scope'), @('light', 'long'), @('light', 'merge'), @('dark', 'merge'))) {
         $scheme, $failure = $case
         $name = "$scheme$failure"
         try {
@@ -216,7 +216,12 @@ try {
             # The desktop of a runner is smaller than the window: fit it, at the top left.
             [Check.User32]::SetWindowPos($viewer, [IntPtr]::Zero, 0, 0, 1024, 728, 0x40) | Out-Null
             Start-Sleep -Seconds 3
-            if ($failure) {
+            if ($failure -eq 'merge') {
+                # The button follows the section bar in the focus order.
+                Send-Keys $viewer '{TAB}{TAB}{TAB}{ENTER}'
+                Start-Sleep -Seconds 3
+                Save-Window $viewer "$Out/viewer-merge-windows-$scheme.png"
+            } elseif ($failure) {
                 Save-Window $viewer "$Out/viewer-$failure-windows.png"
                 if ($failure -eq 'long') {
                     [Check.User32]::SetWindowPos($viewer, [IntPtr]::Zero, 0, 0, 860, 600, 0x40) | Out-Null
