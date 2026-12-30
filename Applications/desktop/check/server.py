@@ -35,10 +35,28 @@ class Handler(BaseHTTPRequestHandler):
         return False
 
     def do_GET(self):
-        if not self.authorized():
-            return
         path = self.path.split("?")[0]
-        if path.endswith("/pulls/1/files"):
+        # The app reads its own releases without a token.
+        if path == "/repos/ipavlidakis/gh-orchestrator/releases/latest":
+            releases = "https://github.com/ipavlidakis/gh-orchestrator/releases"
+            names = ["GHOrchestrator-99.0.0-linux-x86_64.tar.gz", "GHOrchestrator-99.0.0-windows-x86_64.zip"]
+            self.reply(
+                {
+                    "tag_name": "99.0.0",
+                    "name": "Fixture release",
+                    "body": None,
+                    "html_url": releases + "/tag/99.0.0",
+                    "draft": False,
+                    "prerelease": False,
+                    "assets": [
+                        {"name": name, "browser_download_url": releases + "/download/99.0.0/" + name, "size": 1}
+                        for name in names
+                    ],
+                }
+            )
+        elif not self.authorized():
+            return
+        elif path.endswith("/pulls/1/files"):
             self.reply(viewer.patches())
         elif path == "/user/repos":
             self.reply([{"full_name": "fixture/project"}, {"full_name": "fixture/tools"}])

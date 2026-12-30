@@ -1,5 +1,6 @@
 //! What the composition needs from the window system of one operating system.
 
+use gh_backend::public_releases::ReleaseSource;
 use gh_design_system::{IconSource, MenuPort};
 use gpui::{
     AnyElement, App, Bounds, NativeView, Pixels, Rgba, SharedString, Window, WindowOptions,
@@ -68,6 +69,15 @@ pub trait ShellHost {
     /// that says no opens the browser, whatever the settings say.
     fn in_app_viewer(&self) -> bool {
         true
+    }
+    /// Where a system without the updater reads the latest release. Without
+    /// one there is no update notice.
+    fn releases(&self) -> Option<std::sync::Arc<dyn ReleaseSource>> {
+        None
+    }
+    /// The name parts of the release files for this system.
+    fn release_files(&self) -> &'static [&'static str] {
+        &[]
     }
     /// Whether the dashboard takes the size of its window.
     fn fills_window(&self) -> bool {

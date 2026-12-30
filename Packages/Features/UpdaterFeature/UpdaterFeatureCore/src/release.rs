@@ -127,6 +127,7 @@ impl ReleasePolicy {
     pub(crate) fn resolve(
         &mut self,
         current: &str,
+        notice: Option<&[&str]>,
         response: Response,
         validator_sent: bool,
         retried: bool,
@@ -156,8 +157,15 @@ impl ReleasePolicy {
                     .ok_or_else(|| {
                         CheckError::Invalid("GitHub returned invalid release metadata.".into())
                     })
-                    .and_then(|release| select_offer(current, release));
-                if let Ok(offer) = &result {
+                    .and_then(|release| match notice {
+                        Some(files) => select_notice(current, files, release),
+                        None => select_offer(current, release),
+                    });
+                // Files can join a release later. A notice without an offer keeps no validator,
+                // so the next check reads the release again.
+                if let Ok(offer) = &result
+                    && (offer.is_some() || notice.is_none())
+                {
                     self.store(offer.clone(), headers, now);
                 }
                 result
@@ -236,7 +244,7 @@ fn compare_versions(current: &str, release: &str) -> Result<Ordering, CheckError
     Ok(release.cmp(&current))
 }
 
-fn select_offer(current: &str, release: Release) -> Result<Option<Offer>, CheckError> {
+pub(crate) fn select_offer(current: &str, release: Release) -> Result<Option<Offer>, CheckError> {
     if release.draft
         || release.prerelease
         || compare_versions(current, &release.tag)? != Ordering::Greater
@@ -276,6 +284,45 @@ fn select_offer(current: &str, release: Release) -> Result<Option<Offer>, CheckE
         url: release.url,
         dmg: dmg.clone(),
         checksum: checksum.clone(),
+    }))
+}
+
+/// An offer that only says that a newer version exists, for an install that
+/// the app cannot replace. It holds no asset. `files` are the name parts of the
+/// files for this system: a release without one is not offered.
+pub(crate) fn select_notice(
+    current: &str,
+    files: &[&str],
+    release: Release,
+) -> Result<Option<Offer>, CheckError> {
+    if release.draft
+        || release.prerelease
+        || compare_versions(current, &release.tag)? != Ordering::Greater
+        || !release
+            .assets
+            .iter()
+            .any(|asset| files.iter().any(|part| asset.name.contains(part)))
+    {
+        return Ok(None);
+    }
+    if !valid_release_url(&release.url, "tag/") {
+        return Err(CheckError::Invalid(
+            "The release has an invalid release URL.".into(),
+        ));
+    }
+    let version = display_version(&release.tag).to_owned();
+    let none = || Asset {
+        name: String::new(),
+        url: String::new(),
+        size: 0,
+    };
+    Ok(Some(Offer {
+        name: clean(release.name).unwrap_or_else(|| version.clone()),
+        notes: clean(release.notes),
+        version,
+        url: release.url,
+        dmg: none(),
+        checksum: none(),
     }))
 }
 

@@ -131,10 +131,20 @@ else
     xdotool mousemove --window "$window" 80 131 click 1
     sleep 3
     grep -qx 'opened https://github.com/.*/pull/1' "$GHO_OPENED" || { echo 'The click opened no pull request.' >&2; exit 1; }
+    # The fixture has a newer release, so More offers it. "u" picks that entry.
+    xdotool mousemove --window "$window" 402 29 click 1
+    sleep 2
+    xdotool key u Return
+    settings=$(timeout 30 xdotool search --sync --name '^GHOrchestrator Settings$' | head -n 1)
+    sleep 3
+    import -window "$settings" "png24:$out/notice-$backend-$scheme.png"
     kill "$app_pid"
 fi
+grep -qx 'request: GET /repos/ipavlidakis/gh-orchestrator/releases/latest' "$out/server-$backend-$scheme.log" ||
+    { echo 'The app did not ask for the latest release.' >&2; exit 1; }
 wait "$app_pid" 2>/dev/null || true
-requests() { grep -c '^request:' "$out/server-$backend-$scheme.log" || true; }
+# The release request is anonymous and needs no `gh`.
+requests() { grep '^request:' "$out/server-$backend-$scheme.log" | grep -vc '/releases/latest' || true; }
 before=$(requests)
 run "$here/no-such-gh" missing-gh
 [[ $(requests) == "$before" ]] || { echo 'The app sent a request without gh.' >&2; exit 1; }

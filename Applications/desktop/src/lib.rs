@@ -14,6 +14,7 @@ mod tray;
 pub use signal::Signal;
 pub use tray::{TrayEvent, TrayEvents};
 
+use gh_backend_host::PublicReleases;
 use gh_platform::{Platform, Storage};
 use gpui::{App, KeyBinding};
 use platform_composition_ui::{Adapters, WindowEvent, end_on_panic, start_with};
@@ -42,13 +43,17 @@ pub struct TrayStart {
 /// `QuitMode::LastWindowClosed`.
 pub fn start(cx: &mut App, system: System) {
     end_on_panic();
-    let backend = backend::HostPump::start(config::load(), cx);
+    let config = config::load();
+    // The release request shares nothing with the authenticated client.
+    let releases = PublicReleases::new(config::releases());
+    let backend = backend::HostPump::start(config, cx);
     let path = system.config_home.join("GHOrchestrator/settings.json");
     #[cfg(all(feature = "loopback-fixture", windows))]
     let system = opener::record(system);
     let shell = Box::leak(Box::new(shell::DesktopShell {
         // The first report of the adapter decides.
         waits_for_tray: system.tray.is_some(),
+        releases: Some(Arc::new(releases)),
         ..Default::default()
     }));
     let tray = shell.tray.clone();
