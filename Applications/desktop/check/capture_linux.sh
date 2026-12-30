@@ -452,6 +452,10 @@ for failure in writes uncertain; do
         front "$viewer" && say 'Thanks, this reads well.'
         shot "comment-$failure-sheet"
         if [[ $failure == writes ]]; then
+            # The menu of the field, by keyboard. Escape closes only the menu.
+            press ctrl+a shift+F10
+            shot field-menu
+            press Escape
             # Closing the window asks first. Escape keeps the draft, then closes the sheet.
             press ctrl+w
             shot comment-discard

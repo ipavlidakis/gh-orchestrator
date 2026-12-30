@@ -76,6 +76,9 @@ pub struct ConversationView {
     reveal: Option<(usize, usize, usize)>,
     /// The last request to show a comment that was answered.
     revealed: u64,
+    filtered: bool,
+    /// The card, row and offset that were at the top before the activity filter.
+    unfiltered: Option<(update::Key, usize, gpui::Pixels)>,
     /// The view is as high as its comments, inside another view that scrolls.
     flow: bool,
     /// The status card is wide enough for a count beside its name.
@@ -106,6 +109,8 @@ impl ConversationView {
             toggled: HashSet::new(),
             reveal: None,
             revealed: 0,
+            filtered: false,
+            unfiltered: None,
             flow: false,
             wide_status: false,
             pictures: Default::default(),

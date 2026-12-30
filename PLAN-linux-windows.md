@@ -589,3 +589,12 @@
 - verification:
   - On macOS: tests of the accessibility tree for the names, their order and the article of a comment.
   - Not run: VoiceOver, Orca and Narrator.
+
+### Field Menu and View All Activity
+- status: `in_progress`
+- owner: `ipavlidakis` (worker)
+- goal: two points of the parity check of the drawn viewer.
+- scope: a right click, Shift+F10 and the menu key open a menu in the drawn text fields; "View all activity" returns to the earlier reading place.
+- follow-on notes:
+  - The menu is the drawn menu. An entry is on only when it can do something, so a locked field offers Copy and Select all.
+  - The commit SHA and comment time links were already there.

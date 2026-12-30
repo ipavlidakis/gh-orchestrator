@@ -634,6 +634,12 @@ try {
                 Send-Keys $viewer 'Thanks, this reads well.'
                 Save-Window $viewer "$Out/viewer-$failure-sheet-windows-$scheme.png"
                 if ($failure -eq 'comment') {
+                    # The menu of the field, by keyboard. Escape closes only the menu.
+                    Send-Keys $viewer '^a'
+                    Send-Keys $viewer '+{F10}'
+                    Start-Sleep -Seconds 2
+                    Save-Screen "$Out/viewer-field-menu-windows-$scheme.png"
+                    Send-Keys $viewer '{ESC}'
                     # Closing the window asks first. Escape keeps the draft, then closes the sheet.
                     Send-Keys $viewer '^w'
                     Save-Window $viewer "$Out/viewer-comment-discard-windows-$scheme.png"
