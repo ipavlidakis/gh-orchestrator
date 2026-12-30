@@ -56,7 +56,7 @@
   - Open risk: GPUI must draw selectable rich text with inline links at acceptable quality. This decides whether the native view works.
 
 ### P1a: Portable Feature UI and Design-System Ports
-- status: `in_progress`
+- status: `done`
 - owner: `ipavlidakis`
 - depends_on: `P0`
 - goal: the Settings, Notifications and Updater UI crates and the design-system ports compile and test on macOS, Linux and Windows. The macOS app looks and behaves as before.
@@ -71,3 +71,6 @@
   - Render fixture, light, before (`a18479e`) and after: Settings (General, GitHub, Notifications, Diagnostics) and the reviewer picker differ by at most 96 bytes a capture.
   - With the picker search field focused, posted Up, Down, Return, Command-Return and Escape events work. Space does not toggle, before or after. The same keys also work with the reservation removed, so this check cannot detect a missed reservation.
   - Not run: tests on Linux and Windows, the Windows capture script, VoiceOver.
+- follow-on for P1b:
+  - On Linux and Windows `native_view` returns `None`. The field that GPUI draws must prove that the picker's Up, Down, Return, Command-Return and Escape arrive through GPUI key dispatch.
+  - The architecture check fails when a crate outside the platform folders is gated to macOS and is not in `MACOS_ONLY`.

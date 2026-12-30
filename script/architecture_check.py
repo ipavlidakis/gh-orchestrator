@@ -31,6 +31,7 @@ LONG_FILES = {}
 MAX_LINES = 500
 PLATFORMS = ("macOS", "linux", "windows")
 PORTABLE_WORKFLOW = ".github/workflows/portable.yml"
+MACOS_GATE = '#![cfg(target_os = "macos")]'
 # Workspace crates outside the platform folders that are still macOS-only.
 MACOS_ONLY = {"platform_composition_ui"}
 COMPOSITION_UI = "Packages/PlatformComposition/PlatformCompositionUI"
@@ -79,6 +80,13 @@ def check(graph, members, files):
                 code = re.sub(r"(?m)^\s*//[^\n]*", "", source)
                 if NATIVE_CODE.search(code):
                     errors.append(f"{name}: rule 3: {path} declares native or unsafe code")
+        # A gated crate compiles to nothing on Linux and Windows, so the workflow list proves nothing for it.
+        if platform is None and name not in MACOS_ONLY:
+            errors += [
+                f"{name}: {root} is gated to macOS, but the crate is not in a platform folder or MACOS_ONLY"
+                for root in roots
+                if re.search(rf"(?m)^{re.escape(MACOS_GATE)}", sources.get(root, ""))
+            ]
         layer = layer_of(directory)
         if layer is None:
             errors.append(f"{name}: {directory} is outside the layer folders")
@@ -181,6 +189,14 @@ def selftest():
     expect("rule 3", lambda g, m, s: s[core_root].update({f"{core_root}/src/lib.rs": ""}))
     expect("rule 3", lambda g, m, s: s[core_root].update({f"{core_root}/src/callback.rs": 'extern "C" fn callback() {}'}))
     expect("rule 4", lambda g, m, s: g["dashboard_ui"].add("dashboard_macos"))
+    gated = f"{FORBID}\n{MACOS_GATE}\n"
+    expect("is gated to macOS", lambda g, m, s: s[core_root].update({f"{core_root}/src/lib.rs": gated}))
+    graph, members, sources = tree()
+    sources["Packages/Cores/Platform-macOS"]["Packages/Cores/Platform-macOS/src/lib.rs"] = gated
+    members["platform_composition_ui"] = members.pop("composition")
+    graph["platform_composition_ui"] = graph.pop("composition")
+    sources[COMPOSITION_UI][f"{COMPOSITION_UI}/src/lib.rs"] = gated
+    assert not any("is gated" in error for error in check(graph, members, sources.get))
     expect(
         "composition_core: rule 4: depends on the macOS crate dashboard_macos",
         lambda g, m, s: g["composition_core"].add("dashboard_macos"),
