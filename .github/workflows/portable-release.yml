@@ -119,8 +119,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ['ubuntu:22.04', 'debian:12']
-    container: ${{ matrix.image }}
+        include:
+          - { image: 'ubuntu:22.04', options: '' }
+          - { image: 'ubuntu:22.04', options: '--shm-size=1g' }
+          - { image: 'debian:12', options: '' }
+          - { image: 'ubuntu:24.04', options: '' }
+    container:
+      image: ${{ matrix.image }}
+      options: ${{ matrix.options }}
     timeout-minutes: 15
     env:
       DEBIAN_FRONTEND: noninteractive
@@ -155,6 +161,48 @@ jobs:
         with:
           name: start-${{ strategy.job-index }}-linux
           path: start
+      # TEMPORARY, removed before the merge.
+      - name: Diagnose the start
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          apt-get install -y --no-install-recommends dbus openbox vulkan-tools gdb x11-utils x11-xserver-utils procps
+          source/script/temp_diagnose_start.sh "$(echo "$PWD"/app/*/GHOrchestrator)" diag
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: diag-${{ strategy.job-index }}
+          path: diag
+
+  # TEMPORARY, removed before the merge: the same binary on the runner itself.
+  linux-start-host:
+    needs: linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.SHA }}
+          path: source
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: package-linux
+          path: dist
+      - name: Diagnose the start
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers fonts-dejavu-core \
+            libxkbcommon-x11-0 xvfb xauth xdotool imagemagick dbus openbox vulkan-tools gdb x11-utils x11-xserver-utils
+          echo 0 | sudo tee /proc/sys/kernel/yama/ptrace_scope
+          mkdir app && tar -xzf dist/*.tar.gz -C app
+          source/script/temp_diagnose_start.sh "$(echo "$PWD"/app/*/GHOrchestrator)" diag
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: diag-host
+          path: diag
 
   windows:
     needs: gate

@@ -15,4 +15,5 @@ loopback-fixture = ["gh_desktop_app/loopback-fixture"]
 gh_desktop_app = { path = "../../desktop" }
 gh_platform_linux = { path = "../../../Packages/Cores/Platform-linux" }
 gpui = { git = "https://github.com/zed-industries/gpui", rev = "531fd5df2f7fb9c6f8406f885c5254dfa5755ba9", default-features = false }
+log = "0.4"
 gpui_platform = { git = "https://github.com/zed-industries/gpui", rev = "531fd5df2f7fb9c6f8406f885c5254dfa5755ba9", default-features = false, features = ["wayland", "x11"] }
