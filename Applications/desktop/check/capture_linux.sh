@@ -533,7 +533,7 @@ for failure in mergeable mergelost; do
         # The Merge status section, then back to its merge button.
         press Tab Tab Tab Return
         sleep 3
-        press shift+Tab shift+Tab shift+Tab Return
+        press shift+Tab shift+Tab shift+Tab shift+Tab Return
         shot "$failure-question"
         press Return
         press Return
