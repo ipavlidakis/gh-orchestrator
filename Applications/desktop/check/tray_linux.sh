@@ -371,7 +371,7 @@ start menu "$binary"
 app=$last
 item_of "$watcher_log"
 sleep 3
-menu() { busctl --user call "$item" /Menu com.canonical.dbusmenu "$@"; }
+menu() { busctl --user call -- "$item" /Menu com.canonical.dbusmenu "$@"; }
 choose() { menu Event isvu "$1" clicked i 0 0 > /dev/null; }
 [[ $(busctl --user get-property "$item" /StatusNotifierItem org.kde.StatusNotifierItem Menu) == 'o "/Menu"' ]] ||
     fail 'the item names no menu'
