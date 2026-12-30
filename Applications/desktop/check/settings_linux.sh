@@ -93,7 +93,7 @@ capture() {
     else
         grim "$out/settings-$1-$backend.png"
     fi
-    python3 "$here/../../../Proofs/PortableWindow/check_window.py" "$out/settings-$1-$backend.png"
+    python3 "$here/painted.py" "$out/settings-$1-$backend.png"
 }
 
 # The top left corner of the dashboard and its width on the Wayland screen.
