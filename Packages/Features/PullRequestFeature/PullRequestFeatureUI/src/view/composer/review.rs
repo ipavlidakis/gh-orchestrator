@@ -182,8 +182,14 @@ impl Viewer {
         let keep = self.set_discarding(false, cx);
         let (id, generation) = (self.id, sheet.generation);
         let title = "Discard this review?";
-        let detail = "Your review comment will be deleted. Nothing has been sent to GitHub, \
-                      and you can\u{2019}t undo this.";
+        let comments = match self.state.writes.formal.annotations.len() {
+            0 => "Your review comment".to_owned(),
+            1 => "Your review and 1 pending comment".to_owned(),
+            count => format!("Your review and {count} pending comments"),
+        };
+        let detail = format!(
+            "{comments} will be deleted. Nothing has been sent to GitHub, and you can\u{2019}t undo this."
+        );
         let yes = button(
             "viewer-review-drop",
             "Discard review",
@@ -195,7 +201,7 @@ impl Viewer {
         Card {
             ids: ["viewer-review-discard", "viewer-review-discard-card"],
             title,
-            detail,
+            detail: &detail,
             focus: &sheet.focus,
             cancel: ["viewer-review-keep", "Cancel"],
             no: keep,

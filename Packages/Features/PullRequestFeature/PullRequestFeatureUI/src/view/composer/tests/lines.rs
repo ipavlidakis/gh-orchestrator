@@ -141,3 +141,30 @@ fn a_pending_comment_is_deleted_in_the_sheet_and_on_its_card(cx: &mut TestAppCon
     assert_eq!(pending(&mut test), 0);
     assert!(test.sent.borrow().is_empty());
 }
+
+#[gpui::test]
+fn the_discard_question_counts_the_pending_comments(cx: &mut TestAppContext) {
+    let mut test = Test::new(cx);
+    add_to_review(&mut test, "Name the branch");
+    test.change(|state| state.writes.open(Target::Review));
+    // The text, the Delete of the comment, the outcome, "Discard review".
+    test.keys("tab tab tab enter");
+    let tree = test.tree();
+    let one = "Your review and 1 pending comment will be deleted.";
+    assert!(tree.contains(one), "{tree}");
+    test.keys("escape");
+
+    test.change(|state| {
+        let mut second = state.writes.formal.annotations[0].clone();
+        second.id = Default::default();
+        state.writes.formal.annotations.push(second);
+        state.writes.formal.body = "Ship it".into();
+    });
+    test.keys("escape");
+    test.change(|state| state.writes.open(Target::Review));
+    // One more Delete.
+    test.keys("tab tab tab tab enter");
+    let tree = test.tree();
+    let two = "Your review and 2 pending comments will be deleted.";
+    assert!(tree.contains(two), "{tree}");
+}
