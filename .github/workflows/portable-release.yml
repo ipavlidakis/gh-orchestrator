@@ -106,7 +106,9 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: package-linux
-          path: dist/*.tar.gz
+          path: |
+            dist/*.tar.gz
+            dist/*.deb
           if-no-files-found: error
 
   # Without a GPU, Vulkan is Mesa's software driver. Mesa 23.2 (Ubuntu 22.04) and
@@ -159,6 +161,51 @@ jobs:
           name: start-${{ strategy.job-index }}-linux
           path: start
 
+  deb-start:
+    needs: linux
+    runs-on: ubuntu-latest
+    # A clean system: the package alone must bring what the app needs.
+    container: ubuntu:24.04
+    timeout-minutes: 15
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: package-linux
+          path: dist
+      - name: Install the package
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends "./dist/gh-orchestrator_${TAG}_amd64.deb"
+          ldd /usr/bin/GHOrchestrator | tee ldd.txt
+          if grep 'not found' ldd.txt; then exit 1; fi
+          dpkg -L gh-orchestrator | tee installed.txt
+          if grep autostart installed.txt; then echo 'The package starts the app at login.' >&2; exit 1; fi
+      - name: Install the tools of the check
+        run: apt-get install -y --no-install-recommends ca-certificates git python3 xvfb xauth xdotool imagemagick
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.SHA }}
+          path: source
+          persist-credentials: false
+      - name: Start the installed app
+        run: source/script/start_check_linux.sh /usr/bin/GHOrchestrator start
+      - name: Remove the package
+        shell: bash
+        run: |
+          apt-get purge -y gh-orchestrator
+          while read -r path; do
+            # Folders can belong to other packages too.
+            [[ -d $path || ! -e $path ]] || { echo "Still there: $path" >&2; exit 1; }
+          done < installed.txt
+          [[ ! -e /usr/share/doc/gh-orchestrator ]] || { echo 'Its document folder stayed.' >&2; exit 1; }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: start-deb
+          path: start
+
   windows:
     needs: gate
     runs-on: windows-latest
@@ -205,6 +252,15 @@ jobs:
         shell: pwsh
         run: |
           Expand-Archive "$env:RUNNER_TEMP/dist/*.zip" "$env:RUNNER_TEMP/app"
+          $file = "$env:RUNNER_TEMP/app/GHOrchestrator-$env:TAG/GHOrchestrator.exe"
+          $info = (Get-Item $file).VersionInfo
+          $info | Format-List ProductName, ProductVersion, FileVersion
+          if ($info.ProductVersion -ne $env:TAG) { throw 'The file does not say its version.' }
+          Add-Type -Namespace Check -Name Shell -MemberDefinition @'
+          [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern uint ExtractIconEx(string file, int index, IntPtr large, IntPtr small, uint count);
+          '@
+          # The index -1 asks for the number of icons in the file.
+          if ([Check.Shell]::ExtractIconEx($file, -1, [IntPtr]::Zero, [IntPtr]::Zero, 0) -lt 1) { throw 'The file has no icon.' }
           ./script/start_check_windows.ps1 `
             -Binary "$env:RUNNER_TEMP/app/GHOrchestrator-$env:TAG/GHOrchestrator.exe" -Out "$env:RUNNER_TEMP/start"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -214,7 +270,7 @@ jobs:
           path: ${{ runner.temp }}/start
 
   files:
-    needs: [linux-start, windows-start]
+    needs: [linux-start, deb-start, windows-start]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

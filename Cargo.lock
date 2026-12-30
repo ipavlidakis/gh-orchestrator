@@ -2070,6 +2070,7 @@ version = "0.1.0"
 name = "gh_windows_app"
 version = "0.0.0"
 dependencies = [
+ "embed-resource",
  "gh_desktop_app",
  "gh_platform_windows",
  "gpui",
