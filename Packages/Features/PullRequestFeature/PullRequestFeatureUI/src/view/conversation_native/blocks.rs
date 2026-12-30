@@ -3,7 +3,7 @@
 
 use super::{
     model::{Cell, Item, Node, Piece},
-    render::{Painter, SIZE, aligned, key},
+    render::{Painter, aligned, key},
 };
 use gh_design_system::{column, disclosure};
 use gpui::{
@@ -106,7 +106,7 @@ impl Painter<'_, '_> {
                 marker.child(dot).into_any_element()
             }
             None => marker
-                .text_size(px(SIZE))
+                .text_size(px(self.size()))
                 .line_height(px(LINE))
                 .text_color(self.color)
                 .child(item.marker.clone())
@@ -232,7 +232,7 @@ impl Painter<'_, '_> {
         column()
             .w_full()
             .gap_2()
-            .text_size(px(SIZE))
+            .text_size(px(self.size()))
             .line_height(px(LINE))
             .child(head)
             .when(open, |view| view.child(self.stack(content).pl_5()))

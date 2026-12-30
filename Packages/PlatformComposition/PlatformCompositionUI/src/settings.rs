@@ -316,11 +316,20 @@ impl gpui::Render for Settings {
             }
             None => (!platform::shell().native_features()).then(|| {
                 let view = cx.entity().downgrade();
-                settings_feature_ui::sidebar(pane, p, &self.tabs, move |pane, cx| {
+                let tabs = settings_feature_ui::sidebar(pane, p, &self.tabs, move |pane, cx| {
                     view.update(cx, |settings, cx| settings.select_pane(pane, cx))
                         .ok();
-                })
-                .into_any_element()
+                });
+                gh_design_system::column()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .child(tabs)
+                    .child(settings_feature_ui::sidebar_footer(
+                        updates.state.current(),
+                        p,
+                    ))
+                    .into_any_element()
             }),
         };
         let window_buttons = platform::shell().native_features();
