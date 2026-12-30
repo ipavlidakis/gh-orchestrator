@@ -118,6 +118,27 @@
 - follow-on for the app work (P4):
   - The first `-linux` or `-windows` crate must also be built and tested on its own OS in the portable workflow. The architecture check leaves platform crates out of the portable list, so nothing enforces this.
 
+### S9, S10 proof: A Tray Icon Opens the Window
+- status: `done` (runner proof; no real desktop yet)
+- owner: `ipavlidakis` (worker: tray proof)
+- depends_on: `P0`
+- goal: prove how a tray icon opens the dashboard window on Linux and Windows before the real feature.
+- scope:
+  - [Tray proof](Proofs/Tray/README.md), outside the app, with runner checks in the portable workflow.
+- verification:
+  - [Runner results at `d5936b6`](https://github.com/ipavlidakis/gh-orchestrator/actions/runs/52674316109): every job passed. A fake tray watcher and posted tray messages stand in for clicks.
+  - X11 with Openbox, Sway with a normal window, and Windows: the window takes the focus, gets Escape and closes when another window takes the focus. The click that follows at once does not reopen it.
+  - Sway with layer-shell: with an app window already open, the dashboard takes the focus and loses it at once. A click on the empty desktop does not close it.
+  - Mutter has no layer-shell and gets the normal window. The headless run gives no focus result.
+  - Windows: the icon registers, the window is in the work area above the taskbar, the icon returns after an Explorer restart, and a second launch shows the first.
+  - Unproven: real clicks on an icon, KDE, GNOME with the tray extension, scale above 100 percent, more than one monitor, and other taskbar edges.
+- findings for the feature:
+  - Use a normal window on every Wayland desktop. Do not use layer-shell at the pinned GPUI.
+  - The pinned GPUI cannot place a managed X11 window: it sends no position hint, so Openbox chooses the position. An override-redirect window can be placed, but gets no keyboard. Placement needs `x11rb` or a GPUI change.
+  - GPUI cannot use the activation token that a tray host provides, so a real Wayland desktop can refuse to focus the window.
+  - GPUI panics when a compositor has no seat, or sends key modifiers before a keymap.
+  - Windows: `gpui_platform` turns on GPUI's `windows-manifest` feature for every Windows build, so the apps are PerMonitorV2 aware without a line of their own. GPUI applies the bounds of a hidden window only when GPUI shows it, so size the window before `ShowWindow`. The proof finds the window by title; the feature should use `raw-window-handle`.
+
 ### P4b: First App for Linux and Windows
 - status: `in_progress`
 - owner: `ipavlidakis` (worker, slice S7)

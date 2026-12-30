@@ -59,6 +59,7 @@ exclude = [
     "Proofs/GPUIMacOS",
     "Proofs/RuneMacOS",
     "Proofs/PortableWindow",
+    "Proofs/Tray",
     "marketing/intro",
 ]
 
