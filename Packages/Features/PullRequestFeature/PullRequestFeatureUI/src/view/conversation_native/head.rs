@@ -24,6 +24,8 @@ pub struct Head {
 /// A copy button and a tile are not texts. Their addresses start with these.
 pub(super) const COPY: &str = "copy:";
 pub(super) const SECTION: &str = "section:";
+/// The button of the status card. The title of its action follows.
+pub(super) const ACTION: &str = "action:";
 
 /// Where each part of the header is in the texts of its body.
 #[derive(Debug)]
@@ -44,6 +46,7 @@ pub(super) struct Parts {
 pub(super) struct Status {
     pub title: usize,
     pub reason: usize,
+    pub action: Option<usize>,
     pub tiles: Vec<Tile>,
 }
 
@@ -135,6 +138,14 @@ pub(super) fn body(head: &Head) -> Body {
         let word = |value: &Value| value.as_str().unwrap_or_default().to_owned();
         let title = push("\n\n", &[(&word(&status["title"]), BOLD)], None);
         let reason = push("\n", &[(&word(&status["reason"]), Face::PLAIN)], None);
+        // The drawn viewer only opens pages of GitHub. The other actions are
+        // not drawn, because it cannot run them yet.
+        let action = Some(&status["action"])
+            .filter(|action| action["browser"] == true)
+            .map(|action| {
+                let link = format!("{ACTION}{}", word(&action["title"]));
+                push("", &[], Some((0, 0, link)))
+            });
         let tiles = status["tiles"].as_array().into_iter().flatten();
         let tiles = tiles
             .map(|tile| {
@@ -158,6 +169,7 @@ pub(super) fn body(head: &Head) -> Body {
         Status {
             title,
             reason,
+            action,
             tiles,
         }
     });

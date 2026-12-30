@@ -1,11 +1,11 @@
 //! How the header looks, after `App/Resources/PRConversation.html`.
 
 use super::super::{ConversationView, render::Painter};
-use super::{COPY, Parts, Status, Tile};
+use super::{ACTION, COPY, Parts, Status, Tile};
 use gh_design_system::{Palette, column, icon, radius, row, typography};
 use gpui::{
-    AnyElement, Background, Div, Rgba, Role, Stateful, Window, canvas, div, pattern_slash,
-    prelude::*, px, rgb, white,
+    AnyElement, Background, Div, MouseButton, Rgba, Role, Stateful, Window, canvas, div,
+    pattern_slash, prelude::*, px, rgb, white,
 };
 use serde_json::Value;
 
@@ -182,6 +182,7 @@ fn card(painter: &mut Painter<'_, '_>, parts: &Parts, status: &Status, p: Palett
             .child(title)
             .child(reason),
     );
+    let top = top.children(status.action.map(|text| action_button(painter, text, p)));
     let tiles: Vec<_> = status
         .tiles
         .iter()
@@ -279,6 +280,39 @@ fn tile(painter: &mut Painter<'_, '_>, parts: &Tile, value: &Value, p: Palette) 
     view.cursor_pointer()
         .hover(move |style| style.bg(p.foreground.opacity(0.08)))
         .on_click(open)
+}
+
+/// The one action of the card. Its text draws nothing: it is the Tab stop.
+fn action_button(painter: &mut Painter<'_, '_>, text: usize, p: Palette) -> Stateful<Div> {
+    let card = painter.card;
+    let url = painter.body.texts[text].links[0].1.clone();
+    let title = url.strip_prefix(ACTION).unwrap_or_default().to_owned();
+    let focused = painter.view.keyboard == Some((card, text, 0));
+    let click = painter
+        .cx
+        .listener(move |view: &mut ConversationView, _, _: &mut Window, cx| {
+            view.follow(card, &url, cx)
+        });
+    div()
+        .id(("conversation-action", text))
+        .role(Role::Button)
+        .aria_label(title.clone())
+        .flex()
+        .flex_none()
+        .items_center()
+        .h(px(28.))
+        .px_3()
+        .rounded(px(radius::CONTROL))
+        .border_1()
+        .border_color(if focused { p.accent } else { p.border })
+        .text_size(px(typography::TOOLBAR_TITLE))
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .cursor_pointer()
+        .hover(move |style| style.bg(p.foreground.opacity(0.08)))
+        // A press on the button starts no selection.
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(click)
+        .child(title)
 }
 
 /// Notes whether the card is at least 660 points wide, and draws again when
