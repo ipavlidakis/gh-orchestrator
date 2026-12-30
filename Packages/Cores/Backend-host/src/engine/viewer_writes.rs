@@ -82,7 +82,7 @@ pub(super) fn outcome(
     reply: writes::Reply,
 ) -> Result<Value, Value> {
     if event.code != SUCCESS {
-        let write = writes::failure(event.code, event.value, command);
+        let write = writes::failure(event.code, event.value, &event.bytes, command);
         return Err(write.unwrap_or_else(|| failure(event.code, event.value)));
     }
     // A success that the host cannot read was still sent, so it is not a plain failure.

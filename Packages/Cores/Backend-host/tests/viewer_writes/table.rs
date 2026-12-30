@@ -25,7 +25,7 @@ pub struct Write {
     pub status: u16,
 }
 
-pub const WRITES: [Write; 7] = [
+pub const WRITES: [Write; 12] = [
     Write {
         name: "addComment",
         loaded: summary,
@@ -123,6 +123,64 @@ pub const WRITES: [Write; 7] = [
         reply: "review",
         status: 200,
     },
+    Write {
+        name: "setFileViewed",
+        loaded: diff,
+        preflight: || vec![pull_request(json!({}))],
+        operation: || json!({"setFileViewed": {"path": "a.txt", "viewed": true, "expected": revision()}}),
+        accepted: || json!({"data": {"action": {"pullRequest": revision()}}}),
+        reply: "acknowledged",
+        status: 200,
+    },
+    Write {
+        name: "updateText",
+        loaded: summary,
+        preflight: || vec![summary_fields("", true)],
+        operation: || {
+            json!({"updateText": {"title": DRAFT, "body": DRAFT, "expectedTitle": "T",
+                "expectedBody": ""}})
+        },
+        accepted: || stored(DRAFT),
+        reply: "text",
+        status: 200,
+    },
+    Write {
+        name: "setDescriptionTask",
+        loaded: summary,
+        preflight: || vec![summary_fields(&format!("- [ ] {DRAFT}"), true)],
+        operation: || {
+            json!({"setDescriptionTask": {"offset": 3, "checked": true,
+                "expectedBody": format!("- [ ] {DRAFT}")}})
+        },
+        accepted: || stored(&format!("- [x] {DRAFT}")),
+        reply: "description",
+        status: 200,
+    },
+    Write {
+        name: "setResolved",
+        loaded: threads,
+        preflight: Vec::new,
+        operation: || json!({"setResolved": {"threadID": "t", "resolved": true}}),
+        accepted: || {
+            json!({"data": {"action": {"thread": {"id": "t", "isResolved": true,
+                "viewerCanResolve": false, "viewerCanUnresolve": true}}}})
+        },
+        reply: "resolution",
+        status: 200,
+    },
+    Write {
+        name: "setReaction",
+        loaded: threads,
+        preflight: Vec::new,
+        operation: || json!({"setReaction": {"subjectID": "c", "content": "HEART", "added": true}}),
+        accepted: || {
+            json!({"data": {"action": {"subject": {"id": "c", "viewerCanReact": true,
+                "reactionGroups": [{"content": "HEART", "viewerHasReacted": true,
+                    "reactors": {"totalCount": 7}}]}}}})
+        },
+        reply: "reaction",
+        status: 200,
+    },
 ];
 
 /// The loaded diff of one changed file.
@@ -165,14 +223,17 @@ pub fn read(run: &mut Run, scope: ScopeId, name: &str, fields: Value) -> Value {
     reply.value["read"]["_0"]["viewer"]["_0"][name].clone()
 }
 
-pub fn summary(run: &mut Run, scope: ScopeId) {
+fn summary_fields(body: &str, editable: bool) -> Value {
     let page = json!({"hasNextPage": false, "endCursor": null});
-    run.answer(pull_request(
-        json!({"title": "T", "body": "", "state": "OPEN",
+    pull_request(json!({"title": "T", "body": body, "state": "OPEN",
         "isDraft": false, "createdAt": AT, "headRefName": "h", "baseRefName": "b",
         "additions": 1, "deletions": 0, "mergeable": "MERGEABLE", "commits": {"totalCount": 1},
-        "labels": {"nodes": [], "pageInfo": page}}),
-    ));
+        "labels": {"nodes": [], "pageInfo": page}, "viewerCanUpdate": editable,
+        "bodyHTML": "<p></p>"}))
+}
+
+pub fn summary(run: &mut Run, scope: ScopeId) {
+    run.answer(summary_fields("", false));
     read(run, scope, "summary", json!({}));
 }
 
@@ -185,4 +246,26 @@ fn threads(run: &mut Run, scope: ScopeId) {
         "comments": {"nodes": [comment("text")], "pageInfo": page}}]}}),
     ));
     read(run, scope, "threads", json!({}));
+}
+
+pub fn command(operation: Value, id: Uuid) -> Value {
+    let viewer = json!({"address": wire::address(&address()), "operation": operation});
+    json!({"write": {"_0": {"viewer": {"_0": viewer}}, "command": id}})
+}
+
+/// A scope with the loaded pull request, and the preflight answers of one write.
+pub fn ready(run: &mut Run, write: &Write) -> (ScopeId, usize) {
+    let scope = run.viewer();
+    (write.loaded)(run, scope);
+    let preflight = (write.preflight)();
+    let reads = preflight.len();
+    preflight.into_iter().for_each(|answer| run.answer(answer));
+    run.quiet();
+    (scope, reads)
+}
+
+/// The text that GitHub stored.
+fn stored(body: &str) -> Value {
+    json!({"data": {"updatePullRequest": {"pullRequest":
+        {"id": "pr", "title": DRAFT, "body": body, "bodyHTML": "<p></p>"}}}})
 }

@@ -1,12 +1,19 @@
 //! The viewer writes: the bridge input, and the replies. They port
 //! `RustBackendViewerWriteCodec`. No text of the user goes into an error.
 
-use crate::dashboard::date;
-use serde_json::{Map, Value, json};
+mod decode;
+
+use decode::{activity, comment};
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 // `GH_BRIDGE_VIEWER_*`.
+const FILE_VIEWED: u32 = 0;
 const EDIT: u32 = 1;
+const TEXT: u32 = 4;
+const TASK: u32 = 5;
+const RESOLVE: u32 = 8;
+const REACT: u32 = 9;
 const DELETE: u32 = 7;
 const ADD_COMMENT: u32 = 10;
 const REPLY: u32 = 11;
@@ -19,6 +26,22 @@ const FILE_COMMENT: u32 = 17;
 const CONFIRM_FILE_COMMENT: u32 = 18;
 /// `PRReviewEvent`, in the bridge's order.
 const EVENTS: [&str; 3] = ["COMMENT", "APPROVE", "REQUEST_CHANGES"];
+/// `FileViewedReason` and `FileViewedCode`, in the bridge's order.
+const VIEWED_REASONS: [&str; 6] = [
+    "accessDenied",
+    "targetUnavailable",
+    "rejected",
+    "oauthAppRestricted",
+    "samlRequired",
+    "ipNotAllowed",
+];
+const VIEWED_CODES: [&str; 5] = [
+    "forbidden",
+    "unauthorized",
+    "insufficientScopes",
+    "notFound",
+    "unprocessable",
+];
 /// `PRReviewRejection`, in the bridge's order.
 const REJECTIONS: [&str; 6] = [
     "invalidContent",
@@ -52,6 +75,10 @@ pub(crate) enum Reply {
     Acknowledged,
     Comment,
     Review,
+    Text,
+    Description,
+    Resolution,
+    Reaction,
 }
 
 /// The bridge command of one write, the end of its input, and its reply.
@@ -120,11 +147,46 @@ pub(crate) fn operation(operation: &Value) -> Result<(u32, Vec<u8>, Reply), &'st
             }
             REVIEW
         }
+        "setFileViewed" => {
+            input.text(&fields["path"])?;
+            input.flag(&fields["viewed"])?;
+            input.revision(&fields["expected"])?;
+            FILE_VIEWED
+        }
+        "updateText" => {
+            for name in ["title", "body", "expectedTitle", "expectedBody"] {
+                input.text(&fields[name])?;
+            }
+            TEXT
+        }
+        "setDescriptionTask" => {
+            let offset = fields["offset"].as_i64().ok_or(INVALID)?;
+            input.0.extend(offset.to_be_bytes());
+            input.flag(&fields["checked"])?;
+            input.text(&fields["expectedBody"])?;
+            TASK
+        }
+        "setResolved" => {
+            input.text(&fields["threadID"])?;
+            input.flag(&fields["resolved"])?;
+            RESOLVE
+        }
+        "setReaction" => {
+            input.text(&fields["subjectID"])?;
+            let content = REACTIONS.iter().position(|one| fields["content"] == *one);
+            input.0.push(content.ok_or(INVALID)? as u8);
+            input.flag(&fields["added"])?;
+            REACT
+        }
         // ponytail: the other writes join with their slices.
         _ => return Err("unavailable"),
     };
     let reply = match code {
-        DELETE => Reply::Acknowledged,
+        DELETE | FILE_VIEWED => Reply::Acknowledged,
+        TEXT => Reply::Text,
+        TASK => Reply::Description,
+        RESOLVE => Reply::Resolution,
+        REACT => Reply::Reaction,
         REVIEW => Reply::Review,
         _ => Reply::Comment,
     };
@@ -182,6 +244,11 @@ impl Output {
         Ok(())
     }
 
+    fn flag(&mut self, value: &Value) -> Result<(), &'static str> {
+        self.0.push(u8::from(value.as_bool().ok_or(INVALID)?));
+        Ok(())
+    }
+
     fn count(&mut self, count: usize) -> Result<(), &'static str> {
         let count = u32::try_from(count).map_err(|_| "capacityExceeded")?;
         self.0.extend(count.to_be_bytes());
@@ -236,11 +303,25 @@ impl Output {
 
 /// The success of one write.
 pub(crate) fn written(reply: Reply, bytes: &[u8]) -> Result<Value, &'static str> {
-    let reply = match reply {
-        Reply::Acknowledged if bytes.is_empty() => json!({"acknowledged": {}}),
+    let (name, value) = match reply {
+        Reply::Acknowledged if bytes.is_empty() => ("acknowledged", None),
         Reply::Acknowledged => return Err(INVALID),
-        Reply::Comment => json!({"comment": {"_0": comment(bytes)?}}),
-        Reply::Review => json!({"review": {"_0": activity(bytes)?}}),
+        Reply::Comment => ("comment", Some(comment(bytes)?)),
+        Reply::Review => ("review", Some(activity(bytes)?)),
+        Reply::Text => {
+            let names = ["id", "title", "body", "bodyHTML"];
+            ("text", Some(decode::text(&names, bytes)?))
+        }
+        Reply::Description => {
+            let names = ["id", "body", "bodyHTML"];
+            ("description", Some(decode::text(&names, bytes)?))
+        }
+        Reply::Resolution => ("resolution", Some(decode::resolution(bytes)?)),
+        Reply::Reaction => ("reaction", Some(decode::reaction(bytes)?)),
+    };
+    let reply = match value {
+        Some(value) => json!({name: {"_0": value}}),
+        None => json!({name: {}}),
     };
     Ok(json!({"written": {"_0": {"viewer": {"_0": reply}}}}))
 }
@@ -259,7 +340,7 @@ pub(crate) fn confirmed(review: bool, bytes: &[u8]) -> Result<Value, &'static st
 }
 
 /// The codes that only a write ends with. `None` leaves the code to the reads.
-pub(crate) fn failure(code: u32, value: u64, command: Uuid) -> Option<Value> {
+pub(crate) fn failure(code: u32, value: u64, payload: &[u8], command: Uuid) -> Option<Value> {
     let backend = |reason: Value| json!({"backend": {"_0": reason}});
     let viewer =
         |name: &str, reason: &str| backend(json!({"viewer": {"_0": {name: {"_0": {reason: {}}}}}}));
@@ -278,149 +359,33 @@ pub(crate) fn failure(code: u32, value: u64, command: Uuid) -> Option<Value> {
             let reason = usize::try_from(value).ok()?;
             viewer("reviewRejected", REJECTIONS.get(reason)?)
         }
+        // Zero is the generic rejection, which the reads know.
+        15 if value != 0 => viewed(value, payload),
         _ => return None,
     })
 }
 
-struct Input<'a>(&'a [u8]);
-
-impl<'a> Input<'a> {
-    fn bytes(&mut self, count: usize) -> Result<&'a [u8], &'static str> {
-        let (taken, rest) = self.0.split_at_checked(count).ok_or(INVALID)?;
-        self.0 = rest;
-        Ok(taken)
+/// The reason that a Viewed change keeps, as `viewed_graph_ql_value` packs it: the reason,
+/// the code, then 1 for a sent mutation. The payload is GitHub's request ID.
+fn viewed(value: u64, payload: &[u8]) -> Value {
+    let named = |names: &[&'static str], byte: u64| {
+        let index = usize::try_from(byte & 0xFF).ok()?.checked_sub(1)?;
+        names.get(index).copied()
+    };
+    let stage = match value >> 16 {
+        0 => "preflight",
+        _ => "mutation",
+    };
+    let reason = named(&VIEWED_REASONS, value).unwrap_or(VIEWED_REASONS[0]);
+    let mut failure = json!({"stage": stage, "reason": reason});
+    if let Some(code) = named(&VIEWED_CODES, value >> 8) {
+        failure["code"] = code.into();
     }
-
-    fn take<const N: usize>(&mut self) -> Result<[u8; N], &'static str> {
-        self.bytes(N)?.try_into().map_err(|_| INVALID)
+    let request = std::str::from_utf8(payload).ok();
+    if let Some(request) = request.filter(|request| !request.is_empty()) {
+        failure["requestID"] = request.into();
     }
-
-    fn flag(&mut self) -> Result<bool, &'static str> {
-        match self.take()? {
-            [0] => Ok(false),
-            [1] => Ok(true),
-            _ => Err(INVALID),
-        }
-    }
-
-    fn text(&mut self) -> Result<&'a str, &'static str> {
-        let count = u32::from_be_bytes(self.take()?) as usize;
-        std::str::from_utf8(self.bytes(count)?).map_err(|_| INVALID)
-    }
-
-    fn date(&mut self) -> Result<Value, &'static str> {
-        let seconds = i64::from_be_bytes(self.take()?);
-        let nanos = u32::from_be_bytes(self.take()?);
-        Ok(date(seconds as f64 + f64::from(nanos) / 1e9))
-    }
-
-    /// A text that may be absent goes into the row only if it is there.
-    fn optional(
-        &mut self,
-        row: &mut Map<String, Value>,
-        name: &str,
-        value: impl FnOnce(&mut Self) -> Result<Value, &'static str>,
-    ) -> Result<(), &'static str> {
-        if self.flag()? {
-            row.insert(name.into(), value(self)?);
-        }
-        Ok(())
-    }
-
-    fn optional_text(
-        &mut self,
-        row: &mut Map<String, Value>,
-        name: &str,
-    ) -> Result<(), &'static str> {
-        self.optional(row, name, |input| input.text().map(Value::from))
-    }
-
-    fn optional_flag(
-        &mut self,
-        row: &mut Map<String, Value>,
-        name: &str,
-    ) -> Result<(), &'static str> {
-        match self.take()? {
-            [0] => {}
-            [flag @ (1 | 2)] => {
-                row.insert(name.into(), (flag == 2).into());
-            }
-            _ => return Err(INVALID),
-        }
-        Ok(())
-    }
-
-    fn author(&mut self) -> Result<Value, &'static str> {
-        let mut author = Map::new();
-        author.insert("login".into(), self.text()?.into());
-        self.optional_text(&mut author, "avatarUrl")?;
-        self.optional_text(&mut author, "url")?;
-        Ok(author.into())
-    }
-
-    /// The end that a comment and a review share. No bytes may follow it.
-    fn permissions(mut self, mut row: Map<String, Value>) -> Result<Value, &'static str> {
-        for name in ["viewerDidAuthor", "viewerCanDelete", "viewerCanUpdate"] {
-            self.optional_flag(&mut row, name)?;
-        }
-        self.optional(&mut row, "lastEditedAt", Input::date)?;
-        self.optional_flag(&mut row, "viewerCanReact")?;
-        self.optional(&mut row, "reactionGroups", Input::reactions)?;
-        match self.0.is_empty() {
-            true => Ok(row.into()),
-            false => Err(INVALID),
-        }
-    }
-
-    fn reactions(&mut self) -> Result<Value, &'static str> {
-        let [count] = self.take()?;
-        let groups = (0..count).map(|_| {
-            let [content] = self.take()?;
-            let content = REACTIONS.get(usize::from(content)).ok_or(INVALID)?;
-            let reacted = self.flag()?;
-            let total = i64::from_be_bytes(self.take()?);
-            Ok(json!({"content": content, "viewerHasReacted": reacted,
-                "reactors": {"totalCount": total}}))
-        });
-        let groups: Result<Vec<Value>, &'static str> = groups.collect();
-        Ok(groups?.into())
-    }
-}
-
-/// A comment, as `PRComment` encodes it.
-fn comment(bytes: &[u8]) -> Result<Value, &'static str> {
-    let mut input = Input(bytes);
-    let mut row = Map::new();
-    for name in ["id", "body"] {
-        row.insert(name.into(), input.text()?.into());
-    }
-    input.optional_text(&mut row, "bodyHTML")?;
-    row.insert("url".into(), input.text()?.into());
-    row.insert("createdAt".into(), input.date()?);
-    input.optional(&mut row, "author", Input::author)?;
-    for name in ["pullRequestReview", "pullRequest"] {
-        input.optional(&mut row, name, |input| Ok(json!({"id": input.text()?})))?;
-    }
-    input.permissions(row)
-}
-
-/// A review, as `PRActivity` encodes it.
-fn activity(bytes: &[u8]) -> Result<Value, &'static str> {
-    let mut input = Input(bytes);
-    let mut row = Map::new();
-    for name in ["id", "__typename", "body"] {
-        row.insert(name.into(), input.text()?.into());
-    }
-    for name in ["bodyHTML", "url"] {
-        input.optional_text(&mut row, name)?;
-    }
-    row.insert("createdAt".into(), input.date()?);
-    input.optional(&mut row, "author", Input::author)?;
-    input.optional_text(&mut row, "state")?;
-    input.optional(&mut row, "comments", |input| {
-        Ok(json!({"totalCount": i64::from_be_bytes(input.take()?)}))
-    })?;
-    input.permissions(row)
+    json!({"backend": {"_0": {"viewer": {"_0": {"fileViewedGraphQL": failure}}}}})
 }
 
 #[cfg(test)]
