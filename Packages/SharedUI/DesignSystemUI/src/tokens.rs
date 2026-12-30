@@ -79,6 +79,16 @@ pub mod family {
         CHOSEN_SANS.get().copied().unwrap_or(SYSTEM)
     }
 
+    /// The face for emoji. On Linux the text face has its own heart, which would
+    /// win over the colour one.
+    pub fn emoji() -> &'static str {
+        if cfg!(target_os = "linux") {
+            "Noto Color Emoji"
+        } else {
+            sans()
+        }
+    }
+
     /// Prints the Linux text face. The capture check reads this line, to see
     /// that bold text is drawn.
     pub fn report(cx: &App) {

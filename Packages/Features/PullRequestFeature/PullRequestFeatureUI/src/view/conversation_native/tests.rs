@@ -1,4 +1,5 @@
 mod head;
+mod picker;
 mod review;
 mod rows;
 
