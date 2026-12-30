@@ -257,8 +257,20 @@ if [[ $backend == x11 ]]; then
     alive 'the dashboard hid with a viewer open'
     click_later
     expect '1 yes' 'a click with a viewer open'
-    escape
-    expect 0 'Escape with a viewer open'
+    # The window manager names the new window before the app has drawn it, and a
+    # key that comes before the first frame does nothing. Keys go to the window
+    # with the input focus, so it must stay the dashboard while Escape repeats.
+    drawn=$(count "$out/viewer-$backend.log" '^the dashboard drew$')
+    presses=0
+    until [[ $(dashboard) == 0* ]]; do
+        [[ $(xdotool getwindowfocus getwindowname 2>/dev/null || true) == GHOrchestrator ]] ||
+            [[ $(dashboard) == 0* ]] || fail 'the dashboard with a viewer open has no keyboard'
+        (( ++presses <= 3 )) || fail 'Escape did not close the dashboard with a viewer open'
+        escape
+        sleep 0.5
+    done
+    # The app drew a dashboard once before the viewer, so 1 means: not this one yet.
+    echo "Escape with a viewer open took $presses presses; dashboards drawn before the first: $drawn"
     alive 'Escape with a viewer open'
     (( $(viewer) == 1 )) || fail 'the pull request window went away with the dashboard'
     wmctrl -F -c 'elsewhere/library #1'

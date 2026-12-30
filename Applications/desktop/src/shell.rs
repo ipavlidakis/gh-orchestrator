@@ -88,6 +88,13 @@ impl ShellHost for DesktopShell {
 
     fn watch(&self, window: &Window, kind: &AppWindow, cx: &mut App) {
         if *kind == AppWindow::Dashboard {
+            // Only for the runner check: a key before the first frame does nothing.
+            // The first callback runs before that frame, the second one after it.
+            if cfg!(feature = "loopback-fixture") {
+                window.on_next_frame(|window, _| {
+                    window.on_next_frame(|_, _| eprintln!("the dashboard drew"));
+                });
+            }
             let tray = self.tray.clone();
             window.on_window_should_close(cx, move |_, cx| {
                 if tray.present() {
