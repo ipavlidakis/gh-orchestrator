@@ -1,0 +1,254 @@
+name: Portable release
+
+# Adds the Linux and Windows files to the release that the macOS release script
+# made. It creates no release and no tag, and it changes no release state.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Version of the release, for example 0.9.14
+        required: true
+      sha:
+        description: Full commit that the macOS release was built from
+        required: true
+      dry_run:
+        description: Keep the files as workflow artifacts only
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ inputs.tag }}
+  SHA: ${{ inputs.sha }}
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      # A draft release is visible only with write access.
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check the inputs
+        run: |
+          [[ $TAG =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'The tag is not a version.' >&2; exit 1; }
+          [[ $SHA =~ ^[0-9a-f]{40}$ ]] || { echo 'The commit is not a full SHA.' >&2; exit 1; }
+      - name: Test the refusal
+        run: python3 script/test_release_gate.py
+      - name: Check the release, its disk image and its commit
+        if: github.event_name == 'workflow_dispatch' && !inputs.dry_run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag_commit=''
+          # A draft has no tag yet. This lists nothing then, without an error.
+          ref=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq ".[] | select(.ref == \"refs/tags/$TAG\") | .ref")
+          [[ -z $ref ]] || tag_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$TAG" --jq .sha)
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases" |
+            python3 script/release_gate.py "$TAG" "$SHA" "$tag_commit"
+
+  linux:
+    needs: gate
+    runs-on: ubuntu-latest
+    # The oldest supported glibc comes from the build system.
+    container: ubuntu:22.04
+    timeout-minutes: 60
+    steps:
+      - name: Install the build tools
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates curl git python3 build-essential clang cmake pkg-config \
+            libfontconfig-dev libfreetype-dev libwayland-dev libx11-xcb-dev \
+            libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs |
+            sh -s -- -y --profile minimal --default-toolchain 1.100.0
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Build
+        run: GHO_VERSION="$TAG" cargo build --release --locked -p gh_linux_app
+      - name: Check the version, the glibc and the libraries
+        shell: bash
+        run: |
+          binary=target/release/GHOrchestrator
+          grep -qaF "$TAG" "$binary" || { echo 'The binary does not hold the version.' >&2; exit 1; }
+          newest=$(objdump -T "$binary" | grep -o 'GLIBC_[0-9.]*' | cut -d_ -f2 | sort -uV | tail -n 1)
+          echo "Newest glibc symbol: $newest"
+          [[ $(printf '%s\n2.35\n' "$newest" | sort -V | tail -n 1) == 2.35 ]] || { echo 'It needs a newer glibc than 2.35.' >&2; exit 1; }
+          needed=$(readelf -d "$binary" | grep NEEDED)
+          echo "$needed"
+          echo 'Library names in the binary, which include the ones it loads at run time:'
+          names=$(grep -aoE 'lib[A-Za-z0-9_+-]+\.so(\.[0-9]+)*' "$binary" | sort -u)
+          echo "$names"
+          # The notices have no FreeType license text, so no FreeType code can be in the files
+          # and the system library is not a dependency. The two strings are FreeType's own.
+          [[ "$needed $names" != *libfreetype* && "$needed $names" != *libfontconfig* ]] ||
+            { echo 'It uses FreeType or fontconfig.' >&2; exit 1; }
+          marks='no-stem-darkening|interpreter-version'
+          grep -qaE "$marks" /usr/lib/x86_64-linux-gnu/libfreetype.so.6 || { echo 'The FreeType marks are wrong.' >&2; exit 1; }
+          if grep -qaE "$marks" "$binary" || nm -D "$binary" | grep -E ' (FT_|Fc)'; then
+            echo 'It holds or imports FreeType or fontconfig code.' >&2; exit 1
+          fi
+      - name: Package
+        run: script/package_linux.sh target/release/GHOrchestrator "$TAG" dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: package-linux
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  # Without a GPU, Vulkan is Mesa's software driver. Mesa 23.2 (Ubuntu 22.04) and
+  # 22.3 (Debian 12) send 24-bit pixels to the 32-bit window of the app, the X
+  # server rejects each frame and the window stays black. Those two images start the
+  # app with OpenGL, the way out that the README gives.
+  linux-start:
+    needs: linux
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: 'ubuntu:22.04', renderer: gl }
+          - { image: 'debian:12', renderer: gl }
+          - { image: 'ubuntu:24.04', renderer: vulkan }
+    container: ${{ matrix.image }}
+    timeout-minutes: 15
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Install only the documented packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            libwayland-client0 libxcb1 libxkbcommon0 libxkbcommon-x11-0 libvulkan1 \
+            mesa-vulkan-drivers libegl1 libgl1-mesa-dri fonts-dejavu-core xdg-utils
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: package-linux
+          path: dist
+      - name: Unpack and resolve each library
+        run: |
+          mkdir app && tar -xzf dist/*.tar.gz -C app
+          ldd app/*/GHOrchestrator | tee ldd.txt
+          ! grep 'not found' ldd.txt
+      - name: Install the tools of the check
+        run: apt-get install -y --no-install-recommends ca-certificates git python3 xvfb xauth xdotool imagemagick
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.SHA }}
+          path: source
+          persist-credentials: false
+      - name: Start the packaged app
+        shell: bash
+        run: source/script/start_check_linux.sh "$(echo "$PWD"/app/*/GHOrchestrator)" start ${{ matrix.renderer }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: start-${{ strategy.job-index }}-linux
+          path: start
+
+  windows:
+    needs: gate
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.0 --profile minimal
+      - name: Build and package
+        shell: pwsh
+        env:
+          RUSTUP_TOOLCHAIN: 1.100.0
+        run: |
+          $env:GHO_VERSION = $env:TAG
+          cargo build --release --locked -p gh_windows_app
+          if ($LASTEXITCODE -ne 0) { throw 'The build failed.' }
+          $bytes = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes("$PWD/target/release/GHOrchestrator.exe"))
+          if (-not $bytes.Contains($env:TAG)) { throw 'The binary does not hold the version.' }
+          ./script/package_windows.ps1 -Binary target/release/GHOrchestrator.exe -Tag $env:TAG -Out dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: package-windows
+          path: dist/*.zip
+          if-no-files-found: error
+
+  windows-start:
+    needs: windows
+    # A new machine, without the build tree.
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: package-windows
+          path: ${{ runner.temp }}/dist
+      - name: Unzip and start the app
+        shell: pwsh
+        run: |
+          Expand-Archive "$env:RUNNER_TEMP/dist/*.zip" "$env:RUNNER_TEMP/app"
+          ./script/start_check_windows.ps1 `
+            -Binary "$env:RUNNER_TEMP/app/GHOrchestrator-$env:TAG/GHOrchestrator.exe" -Out "$env:RUNNER_TEMP/start"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: start-windows
+          path: ${{ runner.temp }}/start
+
+  files:
+    needs: [linux-start, windows-start]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: package-*
+          path: dist
+          merge-multiple: true
+      - name: Write the checksum file
+        run: script/release_checksums.sh "$TAG" dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-files
+          path: dist
+          if-no-files-found: error
+
+  upload:
+    needs: files
+    if: github.event_name == 'workflow_dispatch' && !inputs.dry_run
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-files
+          path: dist
+      # Without --clobber an existing file stays and the step fails.
+      - name: Add the files to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY"

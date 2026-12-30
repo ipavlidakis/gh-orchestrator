@@ -118,3 +118,28 @@ dispatch `homebrew.yml` after uploading and publishing its assets.
 Users discover the update with `brew update`, then upgrade with
 `brew upgrade --cask --greedy ipavlidakis/gh-orchestrator/gh-orchestrator`,
 because the app also supports in-app updates.
+
+## Linux and Windows files
+
+Follow [the portable release steps](skills/release/references/portable.md) after
+the macOS draft exists and before you publish it.
+
+Add this text to the release notes:
+
+> **Windows (preview, not signed).** The Windows build has no code signature yet.
+> Windows shows "Windows protected your PC" on the first start. Select **More
+> info**, then **Run anyway**. To check the download first, compare its SHA-256
+> with `GHOrchestrator-<tag>-checksums.txt`:
+> `Get-FileHash .\GHOrchestrator-<tag>-windows-x86_64.zip -Algorithm SHA256`.
+> Unzip to a folder that you keep; "Start at login" stores that path. The app
+> does not update itself; it shows a notice when a new version exists.
+>
+> **Linux (preview).** x86_64, Ubuntu 24.04 and later, with Vulkan. Ubuntu 22.04
+> and Debian 12 are not supported yet. Only for a black window on a computer
+> without a usable GPU: install `libegl1` and `libgl1-mesa-dri` and start the app
+> with `VK_ICD_FILENAMES=/nonexistent`, which makes it draw with OpenGL.
+> Requires `gh` (signed in) and `xdg-utils`. Check:
+> `sha256sum -c --ignore-missing GHOrchestrator-<tag>-checksums.txt`.
+>
+> Both use the certificate roots that they carry and no proxy. A network with its
+> own certificate authority is not supported yet.
