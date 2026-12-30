@@ -91,7 +91,7 @@ pub(super) fn nearer(
     let Some(character) = text.get(floor..).and_then(|rest| rest.chars().next()) else {
         return floor.min(text.len());
     };
-    let next = floor + character.len_utf8();
+    let next = snap(text, floor + character.len_utf8(), &position);
     match (position(floor), position(next)) {
         // The next boundary is on the same row.
         (Some((left, row)), Some((right, other))) if row == other && x > (left + right) / 2. => {
@@ -99,4 +99,22 @@ pub(super) fn nearer(
         }
         _ => floor,
     }
+}
+
+/// The end of the shaped cluster that holds a byte, or the byte itself when
+/// it starts one. The shaper reports the end of a cluster for every boundary
+/// inside it, so this needs no Unicode tables.
+pub(super) fn snap(
+    text: &str,
+    mut at: usize,
+    position: impl Fn(usize) -> Option<(f32, f32)>,
+) -> usize {
+    while let Some(character) = text.get(at..).and_then(|rest| rest.chars().next()) {
+        let next = at + character.len_utf8();
+        if position(at).is_none() || position(at) != position(next) {
+            break;
+        }
+        at = next;
+    }
+    at.min(text.len())
 }

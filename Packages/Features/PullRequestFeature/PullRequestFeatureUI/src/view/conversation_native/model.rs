@@ -3,6 +3,7 @@
 use pull_request_feature_core::html::{
     self, AlertKind, Align, Block, Change, Inline, Style, Token,
 };
+use std::collections::HashMap;
 use std::ops::Range;
 
 /// One comment or description.
@@ -67,8 +68,6 @@ pub(super) enum Node {
     List(Vec<Item>),
     Table {
         rows: Vec<Vec<Cell>>,
-        /// The share of the width that each column takes.
-        weights: Vec<f32>,
     },
     Details {
         id: usize,
@@ -87,6 +86,8 @@ pub(super) struct Body {
     /// A `#fragment` target and the first text at or after it.
     pub anchors: Vec<(String, usize)>,
     pub needs_github: bool,
+    /// The `details` that each summary text opens.
+    pub summaries: HashMap<usize, usize>,
 }
 
 impl Body {
@@ -266,6 +267,7 @@ impl Builder {
                 let id = self.details;
                 self.details += 1;
                 let summary = self.line(summary, bold);
+                self.body.summaries.insert(summary, id);
                 self.within.push(id);
                 let content = self.blocks(content);
                 self.within.pop();
@@ -321,7 +323,6 @@ impl Builder {
 
     fn table(&mut self, rows: &[Vec<html::Cell>]) -> Node {
         let join = std::mem::replace(&mut self.join, " ");
-        let mut weights: Vec<f32> = Vec::new();
         let mut out = Vec::with_capacity(rows.len());
         for (row_index, row) in rows.iter().enumerate() {
             let mut cells = Vec::with_capacity(row.len());
@@ -338,15 +339,6 @@ impl Builder {
                     let index = self.push(Text::default());
                     content.push(Node::Text(index, Kind::Paragraph, None));
                 }
-                let longest = self.body.texts[from..]
-                    .iter()
-                    .map(|text| text.text.chars().count())
-                    .max()
-                    .unwrap_or(0);
-                if weights.len() <= column {
-                    weights.push(4.);
-                }
-                weights[column] = weights[column].max(longest.min(48) as f32);
                 if cell.header {
                     for text in &mut self.body.texts[from..] {
                         let all = 0..text.text.len();
@@ -371,7 +363,7 @@ impl Builder {
             out.push(cells);
         }
         self.join = join;
-        Node::Table { rows: out, weights }
+        Node::Table { rows: out }
     }
 }
 

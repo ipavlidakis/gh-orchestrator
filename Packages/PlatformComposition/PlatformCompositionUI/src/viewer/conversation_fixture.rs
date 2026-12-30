@@ -3,6 +3,7 @@
 use super::{native, route};
 use gpui::{AnyWindowHandle, App, AppContext, Entity, Window, WindowHandle, px, size};
 use pull_request_feature_core::state::{Read, Resource};
+use pull_request_feature_ui::commands::Commands;
 use pull_request_feature_ui::{ConversationView, OpenLink, conversation_samples as samples};
 use serde_json::{Value, json};
 use std::{cell::RefCell, rc::Rc, time::Instant};
@@ -53,7 +54,8 @@ fn open(composition: &crate::Composition, count: usize, width: f32, cx: &mut App
     let pending = cx.open_window(options, move |window, cx| {
         crate::platform::observe_appearance(window);
         let start = Instant::now();
-        let view = cx.new(|cx| ConversationView::new(&sources, link, cx));
+        let menu = cx.global::<Commands>().show_menu;
+        let view = cx.new(|cx| ConversationView::new(&sources, link, menu, cx));
         record("conversation-parse", &format!("{:?}", start.elapsed()));
         let focus = view.read(cx).focus_handle().clone();
         window.focus(&focus, cx);

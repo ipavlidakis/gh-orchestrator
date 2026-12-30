@@ -8,6 +8,7 @@ use crate::view::native_diff::text::word;
 use gpui::{
     Context, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Task, Window,
 };
+use std::ops::Range;
 use std::time::Duration;
 
 /// The time between two steps of a scroll that a drag causes.
@@ -21,11 +22,13 @@ pub(super) struct Pointer {
     pub over_link: bool,
     /// The link under the press, to open on release.
     pressed: Option<(usize, usize, usize)>,
+    summary: Option<(usize, usize)>,
 }
 
 impl ConversationView {
-    /// The nearest position to a point. The text under it wins.
-    fn caret(&self, at: Point<Pixels>) -> Option<Pos> {
+    /// The nearest position to a point, and the first byte of the character
+    /// under it. The text under the point wins.
+    fn caret(&self, at: Point<Pixels>) -> Option<(Pos, usize)> {
         let registry = self.registry.borrow();
         let distance = |placed: &&super::text::Placed| {
             let b = placed.layout.bounds().intersect(&placed.mask);
@@ -39,24 +42,43 @@ impl ConversationView {
         })?;
         let text = &self.bodies[placed.card].texts[placed.text].text;
         let bounds = placed.layout.bounds();
-        let byte = if at.y < bounds.top() {
-            0
+        let position = |index| {
+            let point = placed.layout.position_for_index(index)?;
+            Some((point.x.into(), point.y.into()))
+        };
+        let (byte, under) = if at.y < bounds.top() {
+            (0, 0)
         } else if at.y > bounds.bottom() {
-            text.len()
+            (text.len(), text.len())
         } else {
-            let floor = match placed.layout.index_for_position(at) {
+            let under = match placed.layout.index_for_position(at) {
                 Ok(index) | Err(index) => index.min(text.len()),
             };
-            select::nearer(text, floor, at.x.into(), |index| {
-                let point = placed.layout.position_for_index(index)?;
-                Some((point.x.into(), point.y.into()))
-            })
+            (select::nearer(text, under, at.x.into(), position), under)
         };
-        Some(Pos {
+        let pos = Pos {
             card: placed.card,
             text: placed.text,
             byte,
-        })
+        };
+        Some((pos, under))
+    }
+
+    /// The word under a double click, which ends after its whole cluster.
+    fn word_at(&self, pos: Pos, under: usize) -> Range<usize> {
+        let text = &self.bodies[pos.card].texts[pos.text].text;
+        let bytes = word(text, under);
+        let registry = self.registry.borrow();
+        let placed = registry
+            .iter()
+            .find(|placed| (placed.card, placed.text) == (pos.card, pos.text));
+        let end = placed.map_or(bytes.end, |placed| {
+            select::snap(text, bytes.end, |index| {
+                let point = placed.layout.position_for_index(index)?;
+                Some((point.x.into(), point.y.into()))
+            })
+        });
+        bytes.start..end
     }
 
     /// The link whose characters are under a point.
@@ -81,7 +103,10 @@ impl ConversationView {
         window.focus(&self.focus, cx);
         self.keyboard = None;
         self.pointer.pressed = self.link_at(event.position);
-        let Some(caret) = self.caret(event.position) else {
+        self.pointer.summary = (event.click_count < 2)
+            .then(|| self.summary_at(event.position))
+            .flatten();
+        let Some((caret, under)) = self.caret(event.position) else {
             return;
         };
         self.pointer.dragging = true;
@@ -94,7 +119,7 @@ impl ConversationView {
             let text = &self.bodies[caret.card].texts[caret.text].text;
             let bytes = match event.click_count {
                 0 | 1 => caret.byte..caret.byte,
-                2 => word(text, caret.byte),
+                2 => self.word_at(caret, under),
                 _ => 0..text.len(),
             };
             let at = |byte| Pos { byte, ..caret };
@@ -133,7 +158,7 @@ impl ConversationView {
 
     fn drag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let at = self.pointer.at;
-        let caret = self.caret(at);
+        let caret = self.caret(at).map(|(caret, _)| caret);
         if let (Some(selection), Some(caret)) = (&mut self.selection, caret) {
             // A double click keeps its word while the pointer is inside it.
             if !(selection.anchor.start..=selection.anchor.end).contains(&caret)
@@ -177,6 +202,7 @@ impl ConversationView {
     pub(super) fn release(&mut self, event: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
         self.stop();
         let pressed = self.pointer.pressed.take();
+        let summary = self.pointer.summary.take();
         let dragged = self
             .selection
             .as_ref()
@@ -187,6 +213,26 @@ impl ConversationView {
         {
             let url = self.bodies[card].texts[text].links[link].1.clone();
             self.follow(card, &url, cx);
+        } else if pressed.is_none()
+            && !dragged
+            && let Some((card, details)) = summary
+            && self.summary_at(event.position) == summary
+        {
+            self.toggle(card, details, cx);
         }
+    }
+
+    /// The `details` whose summary row holds a point. The chevron, left of
+    /// the text, toggles by itself.
+    fn summary_at(&self, at: Point<Pixels>) -> Option<(usize, usize)> {
+        self.registry.borrow().iter().find_map(|placed| {
+            let details = *self.bodies[placed.card].summaries.get(&placed.text)?;
+            let bounds = placed.layout.bounds();
+            (at.y >= bounds.top()
+                && at.y < bounds.bottom()
+                && at.x >= bounds.left()
+                && placed.mask.contains(&at))
+            .then_some((placed.card, details))
+        })
     }
 }

@@ -1,6 +1,7 @@
 //! A proof that GPUI can draw the Conversation tree natively, with selection,
 //! copy and links. The shipping Conversation does not use it yet.
 
+mod blocks;
 mod model;
 mod pointer;
 mod render;
@@ -14,10 +15,12 @@ mod tests;
 
 pub use model::Source;
 
+use crate::commands::ShowMenu;
 use gh_design_system::{BackTab, Copy, Palette, Press, SelectAll, Tab};
+use gh_presentation::menu::{Menu, MenuEntry, MenuItem};
 use gpui::{
-    App, ClipboardItem, Context, CursorStyle, FocusHandle, ListAlignment, ListState, MouseButton,
-    Window, div, list, prelude::*, px,
+    App, Bounds, ClipboardItem, Context, CursorStyle, FocusHandle, KeyDownEvent, ListAlignment,
+    ListOffset, ListState, MouseButton, MouseDownEvent, Window, div, list, prelude::*, px, size,
 };
 use model::Body;
 use render::{Marks, Painter};
@@ -27,12 +30,16 @@ use text::Registry;
 
 pub type OpenLink = Rc<dyn Fn(&str, &mut App)>;
 
+/// The distance that an arrow key scrolls.
+const LINE_STEP: f32 = 40.;
+
 pub struct ConversationView {
     authors: Vec<String>,
     bodies: Vec<Body>,
     list: ListState,
     focus: FocusHandle,
     open: OpenLink,
+    menu: ShowMenu,
     registry: Registry,
     selection: Option<Selection>,
     pointer: pointer::Pointer,
@@ -43,13 +50,14 @@ pub struct ConversationView {
 }
 
 impl ConversationView {
-    pub fn new(sources: &[Source], open: OpenLink, cx: &mut Context<Self>) -> Self {
+    pub fn new(sources: &[Source], open: OpenLink, menu: ShowMenu, cx: &mut Context<Self>) -> Self {
         Self {
             authors: sources.iter().map(|source| source.author.clone()).collect(),
             bodies: sources.iter().map(Body::new).collect(),
             list: ListState::new(sources.len(), ListAlignment::Top, px(200.)),
             focus: cx.focus_handle(),
             open,
+            menu,
             registry: Rc::new(RefCell::new(Vec::new())),
             selection: None,
             pointer: Default::default(),
@@ -207,10 +215,77 @@ impl ConversationView {
         cx.notify();
     }
 
-    fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
+    /// Scrolls by nearly the height of the view.
+    fn page(&mut self, direction: f32, cx: &mut Context<Self>) {
+        let height = f32::from(self.list.viewport_bounds().size.height);
+        self.scroll_by(direction * (height - LINE_STEP).max(LINE_STEP), cx);
+    }
+
+    /// The keys that scroll. Space is the `Press` action of the app.
+    fn key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let key = event.keystroke.key.as_str();
+        let modifiers = event.keystroke.modifiers;
+        if modifiers.control || modifiers.alt || modifiers.platform {
+            return;
+        }
+        match key {
+            "up" => self.scroll_by(-LINE_STEP, cx),
+            "down" => self.scroll_by(LINE_STEP, cx),
+            "pageup" => self.page(-1., cx),
+            "pagedown" => self.page(1., cx),
+            "space" if modifiers.shift => self.page(-1., cx),
+            "home" => {
+                self.list.scroll_to(ListOffset::default());
+                cx.notify();
+            }
+            "end" => {
+                self.list.scroll_to(ListOffset {
+                    item_ix: self.bodies.len(),
+                    offset_in_item: px(0.),
+                });
+                cx.notify();
+            }
+            _ => return,
+        }
+        cx.stop_propagation();
+    }
+
+    /// The menu of a right click, which copies the selection.
+    fn context_menu(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        window.focus(&self.focus, cx);
+        let model = Menu {
+            title: "Selection".into(),
+            entries: vec![MenuEntry::Item(MenuItem {
+                id: "copy".into(),
+                title: "Copy".into(),
+                checked: false,
+                enabled: self.selected_text().is_some(),
+                shortcut: None,
+            })],
+        };
+        let view = cx.weak_entity();
+        let complete = move |choice: Option<String>, cx: &mut App| {
+            if choice.as_deref() == Some("copy") {
+                view.update(cx, |view, cx| view.write_selection(cx)).ok();
+            }
+        };
+        let anchor = Bounds::new(event.position, size(px(0.), px(0.)));
+        (self.menu)(&model, anchor, window, Box::new(complete), cx);
+    }
+
+    fn write_selection(&self, cx: &mut App) {
         if let Some(text) = self.selected_text() {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
         }
+    }
+
+    fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
+        self.write_selection(cx);
     }
 
     fn select_all(&mut self, _: &SelectAll, _: &mut Window, cx: &mut Context<Self>) {
@@ -249,6 +324,8 @@ impl gpui::Render for ConversationView {
                     body: &view.bodies[index],
                     p,
                     dark,
+                    color: p.foreground,
+                    depth: 0,
                     cx,
                 };
                 render::card(painter, &author)
@@ -270,6 +347,8 @@ impl gpui::Render for ConversationView {
             .track_focus(&self.focus)
             .tab_index(0)
             .on_mouse_down(MouseButton::Left, cx.listener(Self::press))
+            .on_mouse_down(MouseButton::Right, cx.listener(Self::context_menu))
+            .on_key_down(cx.listener(Self::key))
             .on_mouse_move(cx.listener(Self::moved))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::release))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::release))
@@ -281,6 +360,8 @@ impl gpui::Render for ConversationView {
                 if let Some((card, text, link)) = view.keyboard {
                     let url = view.bodies[card].texts[text].links[link].1.clone();
                     view.follow(card, &url, cx);
+                } else {
+                    view.page(1., cx);
                 }
             }))
             .child(cards)

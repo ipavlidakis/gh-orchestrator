@@ -1,6 +1,6 @@
 use super::{
     model::{Body, Node, Source},
-    select::{Pos, Selection, nearer},
+    select::{Pos, Selection, nearer, snap},
     *,
 };
 use gpui::{Modifiers, MouseDownEvent, Point, TestAppContext, VisualTestContext, point};
@@ -129,6 +129,26 @@ fn the_caret_takes_the_nearer_boundary() {
     assert_eq!(nearer("abc", 3, 0., position), 3);
 }
 
+thread_local! {
+    static MENU: RefCell<Vec<(bool, Choose)>> = const { RefCell::new(Vec::new()) };
+}
+
+type Choose = Box<dyn FnOnce(Option<String>, &mut gpui::App)>;
+
+/// Records whether Copy is enabled, and keeps the completion.
+fn menu(
+    model: &gh_presentation::menu::Menu,
+    _: gpui::Bounds<gpui::Pixels>,
+    _: &gpui::Window,
+    choose: Choose,
+    _: &gpui::App,
+) {
+    let gh_presentation::menu::MenuEntry::Item(item) = &model.entries[0] else {
+        panic!("one item");
+    };
+    MENU.with_borrow_mut(|menus| menus.push((item.enabled, choose)));
+}
+
 type Opened = Rc<RefCell<Vec<String>>>;
 
 fn open<'a>(
@@ -148,7 +168,7 @@ fn open<'a>(
     }];
     let (view, cx) = cx.add_window_view(move |_, cx| {
         let open: OpenLink = Rc::new(move |url, _| record.borrow_mut().push(url.to_owned()));
-        ConversationView::new(&sources, open, cx)
+        ConversationView::new(&sources, open, menu, cx)
     });
     cx.run_until_parked();
     (view, opened, cx)
@@ -235,4 +255,96 @@ fn tab_reaches_each_link_and_return_opens_it(cx: &mut TestAppContext) {
     cx.dispatch_action(Tab);
     cx.dispatch_action(Press);
     assert_eq!(*opened.borrow(), ["https://e.test/2"]);
+}
+
+#[gpui::test]
+fn a_right_click_copies_the_selection(cx: &mut TestAppContext) {
+    let (view, _, cx) = open("<p>alpha beta</p>", cx);
+    let position = at(&view, cx, 0, 8);
+    cx.simulate_mouse_down(position, MouseButton::Right, Modifiers::none());
+    cx.dispatch_action(SelectAll);
+    cx.simulate_mouse_down(position, MouseButton::Right, Modifiers::none());
+    let menus = MENU.take();
+    let enabled: Vec<_> = menus.iter().map(|(enabled, _)| *enabled).collect();
+    assert_eq!(enabled, [false, true]);
+    let (_, choose) = menus.into_iter().last().unwrap();
+    cx.update(|_, cx| choose(Some("copy".into()), cx));
+    let copied = cx.read_from_clipboard().and_then(|item| item.text());
+    assert_eq!(copied.as_deref(), Some("alpha beta"));
+}
+
+#[gpui::test]
+fn a_click_on_the_summary_row_toggles_and_a_drag_does_not(cx: &mut TestAppContext) {
+    let (view, _, cx) = open(
+        "<details><summary>the summary</summary><p>x</p></details>",
+        cx,
+    );
+    let (start, end) = (at(&view, cx, 0, 1), at(&view, cx, 0, 8));
+    let toggled = |cx: &mut VisualTestContext| view.read_with(cx, |view, _| view.toggled.len());
+    cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(end, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
+    assert_eq!(toggled(cx), 0);
+    let past_the_text = point(start.x + gpui::px(300.), start.y);
+    cx.simulate_click(past_the_text, Modifiers::none());
+    assert_eq!(toggled(cx), 1);
+    cx.simulate_click(start, Modifiers::none());
+    assert_eq!(toggled(cx), 0);
+}
+
+#[gpui::test]
+fn keys_scroll_the_list(cx: &mut TestAppContext) {
+    let html = "<p>line</p>".repeat(200);
+    let (view, _, cx) = open(&html, cx);
+    view.update_in(cx, |view, window, cx| window.focus(&view.focus, cx));
+    let top = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, _| view.list.logical_scroll_top().offset_in_item)
+    };
+    cx.simulate_keystrokes("down down");
+    assert_eq!(top(cx), gpui::px(80.));
+    cx.simulate_keystrokes("up");
+    assert_eq!(top(cx), gpui::px(40.));
+    cx.simulate_keystrokes("pagedown");
+    assert!(top(cx) > gpui::px(200.));
+    cx.simulate_keystrokes("home");
+    assert_eq!(top(cx), gpui::px(0.));
+}
+
+#[test]
+fn emoji_clusters_and_right_to_left_text_copy_in_logical_order() {
+    let bodies = [body(
+        "<p>a 👨\u{200d}👩\u{200d}👧 🇬🇷 e\u{301}</p><p>שלום עולם</p><p>مرحبا</p>",
+    )];
+    assert_eq!(
+        everything(&bodies),
+        "a 👨\u{200d}👩\u{200d}👧 🇬🇷 e\u{301}\n\nשלום עולם\n\nمرحبا"
+    );
+    let at = |text, byte| Pos {
+        card: 0,
+        text,
+        byte,
+    };
+    let selection = Selection {
+        anchor: at(1, 0)..at(1, 0),
+        head: at(1, "שלום".len()),
+    };
+    assert_eq!(selection.copied(&bodies, |_, _| true).unwrap(), "שלום");
+}
+
+#[test]
+fn a_caret_never_lands_inside_a_shaped_cluster() {
+    // One family glyph, 20 wide: every byte inside it reports its end.
+    let text = "👨\u{200d}👩x";
+    let end = "👨\u{200d}👩".len();
+    let position = |index: usize| {
+        Some(match index {
+            0 => (0., 0.),
+            i if i <= end => (20., 0.),
+            _ => (30., 0.),
+        })
+    };
+    assert_eq!(nearer(text, 0, 14., position), end);
+    assert_eq!(nearer(text, 0, 4., position), 0);
+    assert_eq!(snap(text, 4, position), end);
+    assert_eq!(snap(text, 0, position), 0);
 }

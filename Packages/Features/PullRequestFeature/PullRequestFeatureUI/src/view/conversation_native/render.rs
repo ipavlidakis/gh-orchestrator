@@ -2,10 +2,10 @@
 
 use super::{
     ConversationView,
-    model::{Body, Cell, Face, Item, Kind, Node, Text},
+    model::{Body, Face, Kind, Node, Text},
     text::Selectable,
 };
-use gh_design_system::{Palette, column, disclosure, radius, row, typography};
+use gh_design_system::{Palette, column, radius, typography};
 use gpui::{
     AnyElement, Context, Div, FontStyle, FontWeight, Hsla, Rgba, StrikethroughStyle, TextRun,
     UnderlineStyle, div, font, prelude::*, px, rgb,
@@ -15,7 +15,7 @@ use std::{ops::Range, rc::Rc};
 
 pub(super) const SANS: &str = ".SystemUIFont";
 const MONO: &str = ".AppleSystemUIFontMonospaced";
-const SIZE: f32 = typography::SECTION_TITLE;
+pub(super) const SIZE: f32 = typography::SECTION_TITLE;
 
 /// What one text looks like now.
 pub(super) struct Marks {
@@ -32,6 +32,7 @@ pub(super) fn runs(
     p: Palette,
     dark: bool,
     block: bool,
+    plain: Rgba,
 ) -> Vec<TextRun> {
     let mut cuts = vec![0, text.text.len()];
     cuts.extend(text.faces.iter().flat_map(|(r, _)| [r.start, r.end]));
@@ -59,7 +60,7 @@ pub(super) fn runs(
                 Some(Token::Constant) => pick(0x8250df, 0xd2a8ff),
                 None if link => p.accent,
                 None if face.placeholder => p.secondary,
-                None => p.foreground,
+                None => plain,
             };
             let background: Option<Hsla> = if marks.selected.as_ref().is_some_and(holds) {
                 Some(pick(0xb4d5fe, 0x264f78).into())
@@ -107,14 +108,18 @@ pub(super) struct Painter<'a, 'b> {
     pub body: &'a Body,
     pub p: Palette,
     pub dark: bool,
+    /// The colour of plain text in the block that is being drawn.
+    pub color: Rgba,
+    /// How many lists surround the block.
+    pub depth: usize,
     pub cx: &'a mut Context<'b, ConversationView>,
 }
 
 impl Painter<'_, '_> {
-    fn text(&self, index: usize, heading: Option<u8>, block: bool) -> Selectable {
+    pub(super) fn text(&self, index: usize, heading: Option<u8>, block: bool) -> Selectable {
         let text = &self.body.texts[index];
         let marks = self.view.marks(self.card, index, text.text.len());
-        let runs = runs(text, &marks, self.p, self.dark, block);
+        let runs = runs(text, &marks, self.p, self.dark, block, self.color);
         let mut element = Selectable::new(
             self.card,
             index,
@@ -141,11 +146,11 @@ impl Painter<'_, '_> {
         nodes.iter().map(|node| self.node(node)).collect()
     }
 
-    fn stack(&mut self, nodes: &[Node]) -> Div {
+    pub(super) fn stack(&mut self, nodes: &[Node]) -> Div {
         column()
             .w_full()
             .min_w_0()
-            .gap_3()
+            .gap_4()
             .children(self.nodes(nodes))
     }
 
@@ -156,7 +161,7 @@ impl Painter<'_, '_> {
             .overflow_x_scroll()
             .restrict_scroll_to_axis()
             .rounded(px(radius::BUTTON))
-            .bg(self.p.foreground.opacity(0.05))
+            .bg(self.p.foreground.opacity(0.1))
             .p_3()
             .text_size(px(typography::BODY))
             .line_height(px(19.))
@@ -171,15 +176,17 @@ impl Painter<'_, '_> {
                     Kind::Paragraph => (SIZE, None),
                     Kind::Heading(level) => (
                         match level {
-                            1 => 22.,
-                            2 => 19.,
-                            3 => 16.,
+                            1 => 24.,
+                            2 => 20.,
+                            3 => 17.,
                             _ => SIZE,
                         },
                         Some(*level),
                     ),
                 };
                 aligned(*align)
+                    .w_full()
+                    .when(heading.is_some(), |view| view.pt_2())
                     .text_size(px(size))
                     .line_height(px((size * 1.5).round()))
                     .child(self.text(*index, heading, false))
@@ -207,141 +214,60 @@ impl Painter<'_, '_> {
                     .child(div().flex_none().child(self.text(*index, None, true)))
                     .into_any_element()
             }
-            Node::Quote(content) => self
-                .stack(content)
-                .pl_3()
-                .border_l_2()
-                .border_color(p.border)
-                .text_color(p.secondary)
-                .into_any_element(),
+            Node::Quote(content) => {
+                let outer = std::mem::replace(&mut self.color, p.secondary);
+                let quote = self
+                    .stack(content)
+                    .pl_3()
+                    .border_l_2()
+                    .border_color(p.border);
+                self.color = outer;
+                quote.into_any_element()
+            }
             Node::Alert(kind, content) => {
+                // The design tokens have no blue or purple, so a note and an
+                // important alert take the accent.
                 let tint = match kind {
-                    AlertKind::Note => p.accent,
+                    AlertKind::Note | AlertKind::Important => p.accent,
                     AlertKind::Tip => p.success,
-                    AlertKind::Important => p.accent,
                     AlertKind::Warning => p.warning,
                     AlertKind::Caution => p.danger,
                 };
-                self.stack(content)
-                    .gap_1()
+                let mut children = Vec::with_capacity(content.len());
+                for (index, node) in content.iter().enumerate() {
+                    let outer = self.color;
+                    if index == 0 {
+                        self.color = tint;
+                    }
+                    children.push(self.node(node));
+                    self.color = outer;
+                }
+                column()
+                    .w_full()
+                    .min_w_0()
+                    .gap_2()
                     .pl_3()
                     .py_1()
                     .border_l_2()
                     .border_color(tint)
+                    .children(children)
                     .into_any_element()
             }
-            Node::List(items) => column()
-                .w_full()
-                .gap_1()
-                .children(items.iter().map(|item| self.item(item)).collect::<Vec<_>>())
-                .into_any_element(),
-            Node::Table { rows, weights } => column()
-                .w_full()
-                .gap_0()
-                .border_1()
-                .border_color(p.border)
-                .rounded(px(radius::CONTROL))
-                .children(
-                    rows.iter()
-                        .enumerate()
-                        .map(|(index, cells)| self.row(index, cells, weights))
-                        .collect::<Vec<_>>(),
-                )
-                .into_any_element(),
+            Node::List(items) => self.list(items),
+            Node::Table { rows, .. } => self.table(rows),
             Node::Details {
                 id,
                 open,
                 summary,
                 content,
-            } => {
-                let open = self.view.is_open(self.card, *id, *open);
-                let (card, id) = (self.card, *id);
-                let view = self.cx.entity();
-                let title = self.body.texts[*summary].text.clone();
-                let toggle = disclosure(
-                    ("conversation-details", card << 20 | id),
-                    title,
-                    open,
-                    true,
-                    p,
-                    move |_, cx| view.update(cx, |view, cx| view.toggle(card, id, cx)),
-                );
-                let head = div()
-                    .flex()
-                    .items_start()
-                    .gap_2()
-                    .child(div().pt(px(4.)).child(toggle))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(self.text(*summary, None, false)),
-                    );
-                column()
-                    .w_full()
-                    .gap_2()
-                    .text_size(px(SIZE))
-                    .line_height(px(21.))
-                    .child(head)
-                    .when(open, |view| view.child(self.stack(content).pl_5()))
-                    .into_any_element()
-            }
+            } => self.details(*id, *open, *summary, content),
             Node::Rule => div().h(px(1.)).w_full().bg(p.border).into_any_element(),
         }
     }
-
-    fn item(&mut self, item: &Item) -> Div {
-        let marker = match item.task {
-            // Read only: task toggles are not a part of this proof.
-            Some(true) => "☑".into(),
-            Some(false) => "☐".into(),
-            None => item.marker.clone(),
-        };
-        div()
-            .flex()
-            .items_start()
-            .gap_2()
-            .child(
-                div()
-                    .flex_none()
-                    .min_w(px(18.))
-                    .text_size(px(SIZE))
-                    .line_height(px(21.))
-                    .child(marker),
-            )
-            .child(self.stack(&item.content).flex_1().gap_1())
-    }
-
-    fn row(&mut self, index: usize, cells: &[Cell], weights: &[f32]) -> Div {
-        let p = self.p;
-        let total: f32 = weights.iter().sum();
-        row()
-            .w_full()
-            .items_stretch()
-            .gap_0()
-            .when(index > 0, |row| row.border_t_1().border_color(p.border))
-            .when(index % 2 == 1, |row| row.bg(p.foreground.opacity(0.04)))
-            .children(
-                cells
-                    .iter()
-                    .enumerate()
-                    .map(|(column, cell)| {
-                        let share = weights.get(column).copied().unwrap_or(4.) / total.max(1.);
-                        aligned(cell.align)
-                            .w(gpui::relative(share))
-                            .min_w_0()
-                            .px_2()
-                            .py_1()
-                            .when(cell.header, |view| view.font_weight(FontWeight::SEMIBOLD))
-                            .child(self.stack(&cell.content).gap_1())
-                    })
-                    .collect::<Vec<_>>(),
-            )
-    }
 }
 
-fn aligned(align: Option<Align>) -> Div {
-    let view = div().w_full().min_w_0();
+pub(super) fn aligned(align: Option<Align>) -> Div {
+    let view = div().min_w_0();
     match align {
         Some(Align::Center) => view.text_center(),
         Some(Align::Right) => view.text_right(),

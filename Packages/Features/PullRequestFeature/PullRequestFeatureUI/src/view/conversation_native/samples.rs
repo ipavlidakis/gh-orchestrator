@@ -16,6 +16,15 @@ const INLINE: &str = "<p dir=\"auto\">Mixed <strong>bold</strong>, <em>italic</e
 link to the earlier pull request</a> that is long enough to wrap onto a second row in a narrow window, \
 and a <a href=\"https://example.com/docs\">second link</a>.</p>";
 
+/// Emoji clusters, a combining mark and right-to-left text. Then a table that
+/// is wider than the card.
+const UNICODE: &str = "<p dir=\"auto\">A 👨‍👩‍👧 family, a 🇬🇷 flag and e\u{301}t\u{e9}.</p>\
+<p dir=\"auto\">שלום עולם</p><p dir=\"auto\">مرحبا بالعالم</p>\
+<p dir=\"auto\">Mixed שלום in a line.</p>\
+<table><tr><th>Runner</th><th>Command</th><th>Toolchain</th><th>Result</th><th>Notes</th></tr>\
+<tr><td>ubuntu-latest</td><td><code>cargo test --locked --workspace --all-targets</code></td>\
+<td>stable-x86_64-unknown-linux-gnu</td><td>passed</td><td>The window opened on X11 and on Wayland.</td></tr></table>";
+
 pub fn samples() -> Vec<Source> {
     let blocks = "<h2 dir=\"auto\">What changed</h2>\
 <ul dir=\"auto\"><li>Cache branch names with the head.</li><li>Keep the last snapshot<ul><li>A nested item</li></ul></li></ul>\
@@ -42,6 +51,7 @@ pub fn samples() -> Vec<Source> {
             "<p><math-renderer>$x^2$</math-renderer> is shown as its source.</p>",
         ),
         source("fixture-contributor", "<p><ruby>unsupported</ruby></p>"),
+        source("fixture-contributor", UNICODE),
     ]
 }
 
