@@ -269,25 +269,20 @@ impl Writes {
             .filter(|(attempt, _)| attempt.id == id)
         {
             *phase = Phase::Uncertain;
-            self.message = Some(
-                match attempt.action {
-                    Action::Resolve { .. } => "GitHub has yet to confirm this thread change.",
-                    Action::Delete(_) => "GitHub may have deleted this comment.",
-                    Action::Lifecycle { .. } | Action::Metadata(_) => {
-                        "GitHub has yet to confirm this pull request change."
-                    }
-                    Action::Merge(_) => {
-                        "GitHub has yet to confirm this merge change. It will not be sent again."
-                    }
-                    Action::Task(_) => "GitHub has yet to confirm this task change.",
-                    Action::Review(_) => {
-                        "GitHub may have received this review. Your draft is still here."
-                    }
-                    _ => "GitHub may have posted this comment. Your draft is still here.",
-                }
-                .into(),
-            );
+            self.message = Some(unconfirmed(&attempt.action).into());
         }
+    }
+
+    /// What to say about a change that GitHub has not settled, if it is not a
+    /// comment or a review that the viewer wrote.
+    pub fn unconfirmed_change(&self) -> Option<&'static str> {
+        let (attempt, phase) = self.pending.as_ref()?;
+        let written = matches!(
+            attempt.target(),
+            Target::Comment | Target::Reply(_) | Target::Line { .. } | Target::Review
+        );
+        (!written && matches!(phase, Phase::Uncertain | Phase::Checking))
+            .then(|| unconfirmed(&attempt.action))
     }
 
     pub fn reject(&mut self, id: Uuid, message: String) {
@@ -382,4 +377,20 @@ fn sorted<'a>(texts: impl Iterator<Item = &'a String>) -> Vec<&'a str> {
     let mut texts: Vec<_> = texts.map(String::as_str).collect();
     texts.sort_unstable();
     texts
+}
+
+fn unconfirmed(action: &Action) -> &'static str {
+    match action {
+        Action::Resolve { .. } => "GitHub has yet to confirm this thread change.",
+        Action::Delete(_) => "GitHub may have deleted this comment.",
+        Action::Lifecycle { .. } | Action::Metadata(_) => {
+            "GitHub has yet to confirm this pull request change."
+        }
+        Action::Merge(_) => {
+            "GitHub has yet to confirm this merge change. It will not be sent again."
+        }
+        Action::Task(_) => "GitHub has yet to confirm this task change.",
+        Action::Review(_) => "GitHub may have received this review. Your draft is still here.",
+        _ => "GitHub may have posted this comment. Your draft is still here.",
+    }
 }

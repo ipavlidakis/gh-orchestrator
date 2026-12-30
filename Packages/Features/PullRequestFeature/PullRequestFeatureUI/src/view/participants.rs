@@ -4,7 +4,7 @@ use super::*;
 use crate::picker::Mark;
 use crate::review::{LifecycleChange, Phase, Target};
 use gh_backend::public_pictures::{NoPicture, Picture};
-use gh_design_system::{icon, label, row_control, spinner, typography};
+use gh_design_system::{icon, label, row_control, typography};
 use gpui::{Image, ImageFormat, PromptButton, PromptLevel};
 use std::sync::Arc;
 
@@ -185,9 +185,10 @@ impl Viewer {
             .h(px(28.))
             .when(!idle && sending != Some(change), |row| row.opacity(0.5));
             let row = if sending == Some(change) {
-                row.child(spinner(
+                row.child(super::write_progress(
                     "viewer-lifecycle-progress",
                     format!("{} in progress", change.title()),
+                    self.state.writes.phase() == Some(crate::review::Phase::Uncertain),
                     p,
                 ))
             } else {

@@ -56,6 +56,7 @@ pub(super) fn answers(state: &State, writes: Writes, viewer: u64) -> Answers {
             let menu = CommentMenu {
                 url,
                 deleting: state.is_deleting(id),
+                unconfirmed: state.writes.phase() == Some(crate::review::Phase::Uncertain),
             };
             (id.clone(), menu)
         })
@@ -71,6 +72,7 @@ pub(super) fn answers(state: &State, writes: Writes, viewer: u64) -> Answers {
             reply: writes.discuss && allowed(thread.viewer_can_reply),
             resolve: resolve.filter(|_| writes.resolve),
             resolving: pending == Some(Target::Resolution(thread.id.clone())),
+            unconfirmed: state.writes.phase() == Some(crate::review::Phase::Uncertain),
         };
         (thread.id.clone(), actions)
     });

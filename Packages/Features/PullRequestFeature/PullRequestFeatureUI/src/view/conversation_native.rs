@@ -346,9 +346,18 @@ impl ConversationView {
         match key {
             "up" => self.scroll_by(-LINE_STEP, cx),
             "down" => self.scroll_by(LINE_STEP, cx),
+            "space" if modifiers.shift => self.page(-1., cx),
+            _ if self.scroll_key(key, cx) => {}
+            _ => return,
+        }
+        cx.stop_propagation();
+    }
+
+    /// Page Up, Page Down, Home and End. True means that `key` is one of them.
+    pub(super) fn scroll_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+        match key {
             "pageup" => self.page(-1., cx),
             "pagedown" => self.page(1., cx),
-            "space" if modifiers.shift => self.page(-1., cx),
             "home" => {
                 self.list.scroll_to(ListOffset::default());
                 cx.notify();
@@ -360,9 +369,9 @@ impl ConversationView {
                 });
                 cx.notify();
             }
-            _ => return,
+            _ => return false,
         }
-        cx.stop_propagation();
+        true
     }
 
     /// The menu of a right click, which copies the selection.

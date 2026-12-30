@@ -6,7 +6,7 @@ use crate::review::Target;
 use crate::state::{CommentFilter, ThreadRow};
 use gh_design_system::{
     ButtonStyle, Segment, SegmentSelection, SegmentSize, StatusTone, button_with_accessible_name,
-    column, icon, inset_row_control, label, radius, row, segmented_control, spinner, status_chip,
+    column, icon, inset_row_control, label, radius, row, segmented_control, status_chip,
     typography,
 };
 use gh_presentation::menu::MenuEntry;
@@ -333,7 +333,12 @@ impl Viewer {
             .flex_none()
             .pr_3()
             .when(resolving, |row| {
-                row.child(spinner(key("progress"), "Updating the thread", p))
+                row.child(super::write_progress(
+                    key("progress"),
+                    "Updating the thread",
+                    writes.phase() == Some(crate::review::Phase::Uncertain),
+                    p,
+                ))
             })
             .when(
                 self.host.writes.discuss && change(thread.viewer_can_reply),

@@ -1,4 +1,5 @@
 //! The viewer on a system without a document renderer.
+mod faults;
 mod refresh;
 mod timeline;
 

@@ -17,6 +17,8 @@ pub(super) struct Question {
     texts: Vec<String>,
     /// GitHub did not say whether it received one of them.
     uncertain: bool,
+    /// Another change that GitHub has yet to confirm.
+    other: Option<&'static str>,
 }
 
 /// What a window loses when it goes away.
@@ -24,6 +26,7 @@ pub(super) struct Question {
 struct Loses {
     texts: Vec<String>,
     uncertain: bool,
+    other: Option<&'static str>,
 }
 
 impl Viewer {
@@ -43,8 +46,10 @@ impl Viewer {
         let writes = &self.state.writes;
         let texts: Vec<_> = writes.drafts().into_iter().map(str::to_owned).collect();
         let pending = matches!(writes.phase(), Some(Phase::Uncertain | Phase::Checking));
+        let other = writes.unconfirmed_change().filter(|_| !texts.is_empty());
         Loses {
-            uncertain: pending && !texts.is_empty(),
+            uncertain: pending && other.is_none() && !texts.is_empty(),
+            other,
             texts,
         }
     }
@@ -69,6 +74,7 @@ impl Viewer {
             previous,
             texts: loses.texts,
             uncertain: loses.uncertain,
+            other: loses.other,
         });
         cx.notify();
     }
@@ -100,6 +106,10 @@ impl Viewer {
             (true, _) => "GitHub may not have received your comment.",
             (false, 1) => "The comment that you wrote was not sent.",
             (false, _) => "The comments that you wrote were not sent.",
+        };
+        let detail = match question.other {
+            Some(other) => format!("{detail} {other}"),
+            None => detail.to_owned(),
         };
         // The person may not be able to open a draft again, so its text is here to copy.
         let copied = question.texts.join("\n\n");
@@ -220,6 +230,7 @@ pub fn quit_unless_drafting(windows: Vec<WindowHandle<Viewer>>, cx: &mut App) ->
         }
         all.texts.extend(loses.texts);
         all.uncertain |= loses.uncertain;
+        all.other = all.other.or(loses.other);
     }
     let Some(holder) = holder else {
         cx.quit();

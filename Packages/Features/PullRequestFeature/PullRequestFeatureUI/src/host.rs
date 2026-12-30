@@ -65,8 +65,8 @@ impl Writes {
             "setReaction" => self.react,
             "deleteComment" => self.delete,
             "addComment" | "reply" => self.discuss,
-            "updateComment" | "addLineComment" | "addFileComment"
-            | "submitReview" | "updateText" => self.comment,
+            "updateComment" | "addLineComment" | "addFileComment" | "submitReview"
+            | "updateText" => self.comment,
             "setDescriptionTask" => self.tasks,
             "requestReviewers" | "updateReviewers" | "setAssignees" | "setLabels"
             | "setMilestone" | "addProjectItem" | "removeProjectItem" | "setProjectStatus" => {
