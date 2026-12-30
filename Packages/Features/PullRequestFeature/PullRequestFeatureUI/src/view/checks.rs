@@ -12,14 +12,15 @@ impl Viewer {
         let checks = &self.state.checks.rows;
         let mut statuses = Vec::new();
         if self.state.loading(&Resource::Checks) {
-            let text = if checks.paging.loaded {
+            let text = if self.state.has_data(&Resource::Checks) {
                 "Updating checks…"
             } else {
                 "Loading checks…"
             };
-            statuses.push(gh_design_system::status_line(
-                ("viewer-checks-status", statuses.len()),
+            statuses.push(gh_design_system::progress_line(
+                "viewer-checks-loading",
                 text,
+                self.state.has_data(&Resource::Checks),
                 typography::BODY,
                 p.secondary,
             ));
@@ -28,8 +29,8 @@ impl Viewer {
             if checks.paging.loaded {
                 statuses.push(checks_feature_ui::stale(p));
             }
-            statuses.push(gh_design_system::status_line(
-                ("viewer-checks-status", statuses.len()),
+            statuses.push(gh_design_system::alert_line(
+                "viewer-checks-failure",
                 error.clone(),
                 typography::BODY,
                 p.warning,

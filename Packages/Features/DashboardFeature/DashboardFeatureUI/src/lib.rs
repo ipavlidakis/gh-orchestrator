@@ -15,8 +15,8 @@ use gh_models::dashboard::{
 use gh_models::time::relative_age;
 use gh_settings::{Category, Settings, SettingsChange};
 use gpui::{
-    App, Context, Div, FocusHandle, ListAlignment, ListSizingBehavior, ListState, Role, Window,
-    div, list, prelude::*, px,
+    App, Context, Div, FocusHandle, ListAlignment, ListSizingBehavior, ListState, Window, div,
+    list, prelude::*, px,
 };
 use menus::MenuKind;
 use pull_request::pull_request;
@@ -140,12 +140,14 @@ impl<H: Host> Dashboard<H> {
                         .w_full()
                         .flex_none()
                         .child(
-                            label(message.clone(), 12.5, p.warning)
-                                .w_full()
-                                .whitespace_normal()
-                                .id("dashboard-refresh-status")
-                                .role(Role::Alert)
-                                .aria_label(message),
+                            live_alert(
+                                "dashboard-refresh-status",
+                                message.clone(),
+                                label(message, 12.5, p.warning)
+                                    .w_full()
+                                    .whitespace_normal(),
+                            )
+                            .w_full(),
                         )
                         .child(row().justify_end().child(control(
                             "retry-dashboard",

@@ -163,7 +163,15 @@ impl Viewer {
             .on_action(move |_: &PickerToggle, _, cx| toggle(id, None, cx))
             .child(div().h(px(24.)).child(search.view()))
             .child(list)
-            .children(status.map(|(text, tint)| label(text, typography::METADATA, tint).px_1()));
+            .children(status.map(|(text, tint)| {
+                let live = if tint == p.danger {
+                    gh_design_system::live_alert
+                } else {
+                    gh_design_system::live_status
+                };
+                let line = label(text.clone(), typography::METADATA, tint).px_1();
+                live("viewer-picker-status", text, line)
+            }));
         let footer = gh_design_system::row()
             .gap_2()
             .justify_end()

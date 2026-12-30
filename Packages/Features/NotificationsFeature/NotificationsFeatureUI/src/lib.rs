@@ -4,11 +4,11 @@ mod focus;
 mod repositories;
 pub use focus::{Controls, NotificationFocus};
 use gh_design_system::{
-    ListSelection, Palette, checkbox, confirming_list, group, label, setting_row, toggle_switch,
-    toggled, typography,
+    ListSelection, Palette, checkbox, confirming_list, group, label, live_alert, live_status,
+    setting_row, toggle_switch, toggled, typography,
 };
 use gh_settings::{NotificationRule, NotificationTrigger, Repository, Settings};
-use gpui::{AnyElement, App, Div, Entity, Role, div, prelude::*, px};
+use gpui::{AnyElement, App, Div, Entity, Role, SharedString, div, prelude::*, px};
 use notifications_feature_core::{
     Action, Catalog, Edit, Load, Pane, Permission, Query, normalized,
 };
@@ -256,7 +256,11 @@ impl NotificationPane<'_> {
     ) -> Option<Div> {
         let text = match self.0.catalog(&query.key()) {
             Some(Load::Queued(_) | Load::Submitted(_)) => {
-                return Some(label("Loading…", typography::COMPACT_METADATA, p.secondary));
+                return Some(live_status(
+                    SharedString::from(format!("status-{}", query.key())),
+                    "Loading…",
+                    label("Loading…", typography::COMPACT_METADATA, p.secondary),
+                ));
             }
             Some(Load::Failed(message)) => Some(message.as_str()),
             Some(Load::WaitingForBackend(_)) => Some("Waiting for GitHub to connect…"),
@@ -276,22 +280,36 @@ impl NotificationPane<'_> {
             None => "Load",
             _ => {
                 return text.map(|message| {
-                    label(
+                    live_status(
+                        SharedString::from(format!("status-{}", query.key())),
                         message.to_owned(),
-                        typography::COMPACT_METADATA,
-                        p.secondary,
+                        label(
+                            message.to_owned(),
+                            typography::COMPACT_METADATA,
+                            p.secondary,
+                        ),
                     )
                 });
             }
         };
-        Some(
-            setting_row(text.unwrap_or(""), "", p).child(controls.button(
-                format!("load-{}", query.key()),
-                button,
-                p,
-                bind(action, Action::Load(query.clone())),
-            )),
-        )
+        let failed = matches!(self.0.catalog(&query.key()), Some(Load::Failed(_)));
+        let row = setting_row(text.unwrap_or(""), "", p).child(controls.button(
+            format!("load-{}", query.key()),
+            button,
+            p,
+            bind(action, Action::Load(query.clone())),
+        ));
+        Some(match text {
+            Some(message) => {
+                let id = SharedString::from(format!("status-{}", query.key()));
+                if failed {
+                    live_alert(id, message.to_owned(), row)
+                } else {
+                    live_status(id, message.to_owned(), row)
+                }
+            }
+            None => row,
+        })
     }
 }
 

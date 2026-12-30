@@ -1958,8 +1958,10 @@ dependencies = [
 name = "gh_design_system"
 version = "0.1.0"
 dependencies = [
+ "accesskit",
  "gh_presentation",
  "gpui",
+ "serde_json",
 ]
 
 [[package]]

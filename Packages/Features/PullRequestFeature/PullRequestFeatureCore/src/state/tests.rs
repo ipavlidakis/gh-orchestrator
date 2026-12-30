@@ -469,3 +469,16 @@ fn viewed_uses_issued_page_and_changes_only_after_readback() {
 mod files_prefetch;
 mod metadata;
 mod viewed;
+
+/// The screen reader hears a first load, and not a refresh of the rows that are already shown.
+#[test]
+fn a_refresh_of_shown_checks_is_told_apart_from_the_first_load() {
+    let mut state = open("/checks");
+    let first = state.drain();
+    assert!(state.loading(&Resource::Checks) && !state.has_data(&Resource::Checks));
+    run(first, &mut state);
+    assert!(state.has_data(&Resource::Checks));
+    state.refresh_checks();
+    assert!(!state.drain().is_empty());
+    assert!(state.loading(&Resource::Checks) && state.has_data(&Resource::Checks));
+}

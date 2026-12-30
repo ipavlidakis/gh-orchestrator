@@ -3,7 +3,7 @@
 mod github_cli;
 
 use account_feature_core::{BackendStatus, GitHubCliFailure};
-use gh_design_system::{Palette, column, control, label, row, typography};
+use gh_design_system::{Palette, column, control, label, live_alert, live_status, row, typography};
 use gh_models::dashboard::BackendFailure;
 use gpui::{App, Div, FontWeight, prelude::*};
 
@@ -18,22 +18,30 @@ pub fn auth_panel(
     let section = column();
     let retry = |title| row().child(control("retry-login", title, p, reconnect));
     Some(match status {
-        BackendStatus::Starting => section.child(label(
+        BackendStatus::Starting => section.child(live_status(
+            "account-status",
             "Connecting to the GitHub service…",
-            12.5,
-            p.secondary,
+            label("Connecting to the GitHub service…", 12.5, p.secondary),
         )),
         BackendStatus::SignedOut => section
-            .child(label(github_cli::message(cli_failure), 12.5, p.warning))
+            .child(live_alert(
+                "account-status",
+                github_cli::message(cli_failure),
+                label(github_cli::message(cli_failure), 12.5, p.warning),
+            ))
             .child(retry("Try again")),
         BackendStatus::Ready(_) => return None,
-        BackendStatus::Reconnecting(_) => section.child(label(
+        BackendStatus::Reconnecting(_) => section.child(live_status(
+            "account-status",
             "Reconnecting to the GitHub service…",
-            12.5,
-            p.warning,
+            label("Reconnecting to the GitHub service…", 12.5, p.warning),
         )),
         BackendStatus::Failed(error) => section
-            .child(label(failure(error), 12.5, p.warning))
+            .child(live_alert(
+                "account-status",
+                failure(error),
+                label(failure(error), 12.5, p.warning),
+            ))
             .child(retry("Reconnect")),
     })
 }
@@ -51,18 +59,22 @@ pub fn settings_account(
     use gpui::px;
 
     let rows = match status {
-        BackendStatus::SignedOut => vec![form_row(
-            "GitHub CLI is not connected",
-            Some(github_cli::message(cli_failure).into()),
-            button(
-                "retry-login",
-                "Try Again",
-                ButtonStyle::Primary,
-                true,
+        BackendStatus::SignedOut => vec![live_alert(
+            "settings-account-status",
+            github_cli::message(cli_failure),
+            form_row(
+                "GitHub CLI is not connected",
+                Some(github_cli::message(cli_failure).into()),
+                button(
+                    "retry-login",
+                    "Try Again",
+                    ButtonStyle::Primary,
+                    true,
+                    p,
+                    move |_, cx| reconnect(cx),
+                ),
                 p,
-                move |_, cx| reconnect(cx),
             ),
-            p,
         )],
         BackendStatus::Ready(_) => {
             let avatar = row()

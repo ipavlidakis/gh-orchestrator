@@ -5,6 +5,7 @@ mod controls;
 mod focus;
 mod icon;
 mod layout;
+mod live;
 #[path = "menu/mod.rs"]
 mod menu_view;
 mod native_controls;
@@ -15,11 +16,13 @@ mod text_field;
 mod tokens;
 mod window_chrome;
 
+pub use accesskit;
 pub use controls::*;
 pub use focus::*;
 pub use gh_presentation::menu;
 pub use icon::*;
 pub use layout::*;
+pub use live::{live_alert, live_status, quiet_status};
 pub use menu_view::{GpuiMenus, bind_menu_keys, menu_is_open, menu_layer};
 pub use native_controls::{
     MenuPort, TextFieldHandle, TextFieldKind, TextFieldModel, TextFieldPort,

@@ -53,6 +53,21 @@ impl State {
                 && matches!(self.checks_recovery, ChecksRecovery::AwaitingSummary(_)))
     }
 
+    /// Whether an earlier read of this kind is on the screen, so that a new one is a refresh or a
+    /// further page.
+    pub fn has_data(&self, resource: &Resource) -> bool {
+        match resource {
+            Resource::Summary => self.summary.is_some(),
+            Resource::Activity => self.activity.paging.loaded,
+            Resource::Threads => self.threads.paging.loaded,
+            Resource::FileThreads => self.file_threads.paging.loaded,
+            Resource::Files => self.files.paging.loaded,
+            Resource::Patch => !self.patches.is_empty(),
+            Resource::Checks => self.checks.rows.paging.loaded,
+            _ => false,
+        }
+    }
+
     pub fn next(&mut self, resource: Resource) {
         let paging = match &resource {
             Resource::Activity => &self.activity.paging,

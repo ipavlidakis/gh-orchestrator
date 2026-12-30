@@ -1,5 +1,5 @@
-use crate::{Palette, radius, typography};
-use gpui::{Div, ElementId, FontWeight, Rgba, Role, SharedString, div, prelude::*, px, rgb};
+use crate::{Palette, live_alert, live_status, quiet_status, radius, typography};
+use gpui::{Div, ElementId, FontWeight, Rgba, SharedString, div, prelude::*, px, rgb};
 
 pub fn row() -> Div {
     div().flex().items_center().gap_2().flex_none()
@@ -16,7 +16,7 @@ pub fn label(text: impl Into<SharedString>, size: f32, color: Rgba) -> Div {
         .child(text.into())
 }
 
-/// A line that reports an error or progress. A screen reader can find it.
+/// A line that reports progress or a result. A screen reader reads it out.
 pub fn status_line(
     id: impl Into<ElementId>,
     text: impl Into<SharedString>,
@@ -24,8 +24,35 @@ pub fn status_line(
     color: Rgba,
 ) -> Div {
     let text = text.into();
+    div().child(live_status(id, text.clone(), label(text, size, color)))
+}
+
+/// A line that reports a failure.
+pub fn alert_line(
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    size: f32,
+    color: Rgba,
+) -> Div {
+    let text = text.into();
+    div().child(live_alert(id, text.clone(), label(text, size, color)))
+}
+
+/// A line that reports progress. It is read out only where nothing is on the screen yet.
+pub fn progress_line(
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    over_data: bool,
+    size: f32,
+    color: Rgba,
+) -> Div {
+    let text = text.into();
     let line = label(text.clone(), size, color);
-    div().child(line.id(id).role(Role::Status).aria_label(text))
+    div().child(if over_data {
+        quiet_status(id, text, line)
+    } else {
+        live_status(id, text, line)
+    })
 }
 
 pub fn card(p: Palette) -> Div {

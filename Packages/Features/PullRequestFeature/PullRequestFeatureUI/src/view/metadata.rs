@@ -3,7 +3,7 @@ use super::activity::{ROW_INSET, row_list, section};
 use super::*;
 use crate::review::Field;
 use crate::wire::metadata::{LinkedIssue, Person, ProjectItem};
-use gh_design_system::{icon, label, label_tag, row_control, status_line, typography};
+use gh_design_system::{alert_line, icon, label, label_tag, row_control, status_line, typography};
 use pull_request_feature_core::state::status_color;
 
 fn note(text: impl Into<gpui::SharedString>, p: Palette) -> Div {
@@ -112,7 +112,7 @@ impl Viewer {
         let group = self.field_section(Field::Projects, p);
         // A missing scope or a failed read affects this section only.
         if let Some(error) = self.state.errors.get(&Resource::ProjectItems) {
-            return group.child(status_line(
+            return group.child(alert_line(
                 "viewer-projects-status",
                 error.clone(),
                 typography::METADATA,
