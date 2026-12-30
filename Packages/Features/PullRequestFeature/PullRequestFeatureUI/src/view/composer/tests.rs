@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::{commands::Commands, host::drawn_host, view::native_diff::tests::test_commands};
-use gh_design_system::{Press, bind_text_field_keys};
+use gh_design_system::{GpuiMenus, MenuPort, Press, bind_menu_keys, bind_text_field_keys};
 use gh_presentation::{Link, Section};
 use gpui::{KeyBinding, TestAppContext, VisualTestContext, WindowHandle};
 use pull_request_feature_core::{
@@ -45,6 +45,7 @@ impl<'a> Test<'a> {
                 KeyBinding::new("escape", SheetCancel, Some(SHEET)),
                 KeyBinding::new(SUBMIT, SheetSubmit, Some(SHEET)),
             ]);
+            bind_menu_keys(cx);
             cx.set_global(Commands {
                 handle: |_, cx| Some(cx.global::<Shown>().0),
                 // What the composition does with each action.
@@ -80,6 +81,15 @@ impl<'a> Test<'a> {
                         }
                     });
                 }),
+                show_menu: |model, anchor, window, done, cx| {
+                    let later = cx.to_async();
+                    let done = move |choice| {
+                        later
+                            .spawn(async move |cx| cx.update(|cx| done(choice, cx)))
+                            .detach();
+                    };
+                    GpuiMenus.show_menu(model, anchor, window, cx, Box::new(done));
+                },
                 native_host: drawn_host(),
                 ..test_commands()
             });
