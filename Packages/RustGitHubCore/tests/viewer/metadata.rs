@@ -33,10 +33,7 @@ fn summary_reads_metadata_and_survives_a_linked_issue_the_viewer_cannot_see() {
     assert_eq!(assignees[0].id, "U1");
     assert_eq!(assignees[1].actor.login, "review-bot");
     let label = &value.labels.unwrap().nodes[0];
-    assert_eq!(
-        (label.name.as_str(), label.color.as_str()),
-        ("bug", "d73a4a")
-    );
+    assert_eq!((label.name.as_str(), label.color.as_str()), ("bug", "d73a4a"));
     let milestone = value.milestone.unwrap();
     assert_eq!((milestone.number, milestone.title.as_str()), (4, "Next"));
     assert_eq!(milestone.due_on, Fields.date("2026-10-10T00:00:00.500Z"));
@@ -71,51 +68,14 @@ fn each_search_keeps_its_own_cursor_and_decodes_its_own_candidates() {
     let project = r#"{"id":"P1","title":"Roadmap","url":"https://example.test/p","closed":false,"viewerCanUpdate":true}"#;
     let team = r#"{"id":"T1","name":"Core","slug":"core","avatarUrl":null,"url":null}"#;
     for (kind, operation, name, node, owned) in [
-        (
-            ViewerSearch::Labels,
-            "findPullRequestLabels",
-            "labels",
-            label,
-            false,
-        ),
-        (
-            ViewerSearch::Milestones,
-            "findPullRequestMilestones",
-            "milestones",
-            milestone,
-            false,
-        ),
-        (
-            ViewerSearch::RepositoryProjects,
-            "findPullRequestProjects",
-            "projectsV2",
-            project,
-            false,
-        ),
-        (
-            ViewerSearch::OwnerProjects,
-            "findPullRequestOwnerProjects",
-            "projectsV2",
-            project,
-            true,
-        ),
-        (
-            ViewerSearch::Teams,
-            "findPullRequestTeams",
-            "teams",
-            team,
-            true,
-        ),
+        (ViewerSearch::Labels, "findPullRequestLabels", "labels", label, false),
+        (ViewerSearch::Milestones, "findPullRequestMilestones", "milestones", milestone, false),
+        (ViewerSearch::RepositoryProjects, "findPullRequestProjects", "projectsV2", project, false),
+        (ViewerSearch::OwnerProjects, "findPullRequestOwnerProjects", "projectsV2", project, true),
+        (ViewerSearch::Teams, "findPullRequestTeams", "teams", team, true),
     ] {
-        let fixture = operation
-            .trim_start_matches("findPullRequest")
-            .to_lowercase();
-        read(
-            &mut f,
-            find(kind, None),
-            operation,
-            &format!("search-{fixture}"),
-        );
+        let fixture = operation.trim_start_matches("findPullRequest").to_lowercase();
+        read(&mut f, find(kind, None), operation, &format!("search-{fixture}"));
         let content = format!(r#"{{"{name}":{{"nodes":[{node}],{PAGE}}}}}"#);
         let content = if owned {
             format!(r#"{{"owner":{content}}}"#)
@@ -205,14 +165,8 @@ fn a_missing_scope_is_distinct_and_leaves_the_summary_readable() {
     let mut f = Fixture::new();
     for (selection, missing) in [
         (ViewerConversationRead::ProjectItems, ViewerScope::Project),
-        (
-            find(ViewerSearch::RepositoryProjects, None),
-            ViewerScope::Project,
-        ),
-        (
-            find(ViewerSearch::OwnerProjects, None),
-            ViewerScope::Project,
-        ),
+        (find(ViewerSearch::RepositoryProjects, None), ViewerScope::Project),
+        (find(ViewerSearch::OwnerProjects, None), ViewerScope::Project),
         (find(ViewerSearch::Teams, None), ViewerScope::ReadOrg),
         (ViewerConversationRead::ReviewRequests, ViewerScope::ReadOrg),
     ] {
@@ -223,17 +177,7 @@ fn a_missing_scope_is_distinct_and_leaves_the_summary_readable() {
         );
     }
     subscribe(&mut f, ViewerConversationRead::Summary);
-    let request = f
-        .wire
-        .0
-        .borrow()
-        .sent
-        .last()
-        .unwrap()
-        .1
-        .body
-        .clone()
-        .unwrap();
+    let request = f.wire.0.borrow().sent.last().unwrap().1.body.clone().unwrap();
     let request = String::from_utf8(request).unwrap();
     assert!(!request.contains("project") || !request.contains("projectItems"));
     for name in ["on Organization", "on Team", "teams", "organization"] {
@@ -274,9 +218,7 @@ fn a_repeated_first_page_replaces_the_pending_read() {
     // A later page does not replace a pending first page.
     let mut f = Fixture::new();
     subscribe(&mut f, FIRST);
-    let next = ViewerConversationRead::Activity {
-        after: Some("next"),
-    };
+    let next = ViewerConversationRead::Activity { after: Some("next") };
     assert_eq!(
         f.viewer
             .subscribe_conversation(next, scope(&f.catalog), &f.endpoints, &mut f.reads),
@@ -290,18 +232,10 @@ fn ref_changes_carry_both_ends() {
     subscribe(&mut f, FIRST);
     let at = r#""createdAt":"2026-10-10T00:00:01Z","actor":{"login":"octo"}"#;
     let nodes = [
-        format!(
-            r#"{{"__typename":"BaseRefChangedEvent","id":"E1",{at},"before":"main","after":"develop"}}"#
-        ),
-        format!(
-            r#"{{"__typename":"AutomaticBaseChangeSucceededEvent","id":"E2",{at},"before":"stack-1","after":"main"}}"#
-        ),
-        format!(
-            r#"{{"__typename":"HeadRefForcePushedEvent","id":"E3",{at},"beforeCommit":{{"oid":"aaa"}},"afterCommit":{{"oid":"bbb"}}}}"#
-        ),
-        format!(
-            r#"{{"__typename":"BaseRefForcePushedEvent","id":"E4",{at},"beforeCommit":null,"afterCommit":{{"oid":"ccc"}}}}"#
-        ),
+        format!(r#"{{"__typename":"BaseRefChangedEvent","id":"E1",{at},"before":"main","after":"develop"}}"#),
+        format!(r#"{{"__typename":"AutomaticBaseChangeSucceededEvent","id":"E2",{at},"before":"stack-1","after":"main"}}"#),
+        format!(r#"{{"__typename":"HeadRefForcePushedEvent","id":"E3",{at},"beforeCommit":{{"oid":"aaa"}},"afterCommit":{{"oid":"bbb"}}}}"#),
+        format!(r#"{{"__typename":"BaseRefForcePushedEvent","id":"E4",{at},"beforeCommit":null,"afterCommit":{{"oid":"ccc"}}}}"#),
     ];
     let body = envelope(&format!(
         r#"{{"timelineItems":{{"nodes":[{}],"pageInfo":{{"hasNextPage":false}}}}}}"#,

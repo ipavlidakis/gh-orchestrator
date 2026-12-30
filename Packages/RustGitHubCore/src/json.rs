@@ -67,9 +67,7 @@ pub(crate) fn swift_integer(value: &Value) -> Option<i64> {
     if let Some(integer) = value.as_i64() {
         return Some(integer);
     }
-    let Value::Number(raw) = value else {
-        return None;
-    };
+    let Value::Number(raw) = value else { return None };
     let approximation: f64 = raw.parse().ok()?;
     if approximation == 0.0 {
         return Some(0);
@@ -82,9 +80,7 @@ pub(crate) fn swift_integer(value: &Value) -> Option<i64> {
         Some((mantissa, exponent)) => (mantissa, exponent.parse::<i64>().ok()?),
         None => (raw.as_str(), 0),
     };
-    let (digits, negative) = mantissa
-        .strip_prefix('-')
-        .map_or((mantissa, false), |rest| (rest, true));
+    let (digits, negative) = mantissa.strip_prefix('-').map_or((mantissa, false), |rest| (rest, true));
     let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
     let scale = exponent.checked_sub(i64::try_from(fraction.len()).ok()?)?;
     let mut digits = whole.bytes().chain(fraction.bytes());
@@ -96,9 +92,7 @@ pub(crate) fn swift_integer(value: &Value) -> Option<i64> {
         }
     }
     let magnitude = digits.try_fold(0i64, |integer, digit| {
-        integer
-            .checked_mul(10)?
-            .checked_add(i64::from(digit - b'0'))
+        integer.checked_mul(10)?.checked_add(i64::from(digit - b'0'))
     })?;
     let scale = u32::try_from(scale.max(0)).ok()?;
     let magnitude = magnitude.checked_mul(10i64.checked_pow(scale)?)?;
@@ -177,10 +171,7 @@ pub struct Error {
 /// field interpretation. Number lexemes remain exact until a caller selects one.
 pub fn parse(input: &[u8], max_bytes: usize) -> Result<Value, Error> {
     if input.len() > max_bytes {
-        return Err(Error {
-            kind: ErrorKind::Size,
-            offset: max_bytes,
-        });
+        return Err(Error { kind: ErrorKind::Size, offset: max_bytes });
     }
     let text = std::str::from_utf8(input).map_err(|error| Error {
         kind: ErrorKind::Utf8,
@@ -399,9 +390,6 @@ impl Parser<'_> {
     }
 
     fn error(&self, kind: ErrorKind) -> Error {
-        Error {
-            kind,
-            offset: self.offset,
-        }
+        Error { kind, offset: self.offset }
     }
 }

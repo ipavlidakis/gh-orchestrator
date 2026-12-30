@@ -34,9 +34,7 @@ impl Transport for WireObserver {
             Partition::Anonymous => "publicAccess",
         };
         let origin = &request.origin;
-        let port = origin
-            .port()
-            .map_or_else(String::new, |port| format!(":{port}"));
+        let port = origin.port().map_or_else(String::new, |port| format!(":{port}"));
         let url = format!("{}://{}{port}", origin.scheme(), origin.host());
         let (header, value) = match validator {
             Some(Validator::Etag(value)) => ("if-none-match", hex(value.as_bytes())),
@@ -74,17 +72,13 @@ fn main() -> io::Result<()> {
     let pending = Rc::new(Cell::new(None));
     let mut core = ReadCoordinator::new(
         VirtualClock(Rc::clone(&time)),
-        WireObserver {
-            time: Rc::clone(&time),
-            pending: Rc::clone(&pending),
-        },
+        WireObserver { time: Rc::clone(&time), pending: Rc::clone(&pending) },
         policy,
     );
     core.install_credentials(CredentialScope {
         session: SessionIdentity(1),
         lease: LeaseId(1),
-    })
-    .unwrap();
+    }).unwrap();
 
     for line in io::stdin().lock().lines() {
         let line = line?;
@@ -94,10 +88,7 @@ fn main() -> io::Result<()> {
                 assert!(pending.get().is_none());
                 set_clock(&time, at);
                 if *invalidate == "1" {
-                    assert!(
-                        core.invalidate_partition(Partition::Authenticated)
-                            .is_empty()
-                    );
+                    assert!(core.invalidate_partition(Partition::Authenticated).is_empty());
                 }
                 let partition = match *partition {
                     "authenticated" => Partition::Authenticated,
@@ -125,18 +116,7 @@ fn main() -> io::Result<()> {
                 }
                 Vec::new()
             }
-            [
-                "reply",
-                status,
-                body,
-                etag,
-                last_modified,
-                cache_control,
-                vary,
-                limit,
-                resource,
-                retry_at,
-            ] => {
+            ["reply", status, body, etag, last_modified, cache_control, vary, limit, resource, retry_at] => {
                 let status = status.parse().unwrap();
                 let rate_limit = match *limit {
                     "-" => None,
@@ -162,10 +142,7 @@ fn main() -> io::Result<()> {
                     },
                     rate_limit,
                 };
-                core.complete(
-                    pending.take().expect("reply requires a wire attempt"),
-                    Ok(response),
-                )
+                core.complete(pending.take().expect("reply requires a wire attempt"), Ok(response))
             }
             ["wake", at] => {
                 set_clock(&time, at);
@@ -175,10 +152,7 @@ fn main() -> io::Result<()> {
         };
         if let [completion] = completed.as_slice() {
             assert!(pending.get().is_none());
-            emit_result(
-                time.get(),
-                completion.result.as_deref().map_err(Clone::clone),
-            );
+            emit_result(time.get(), completion.result.as_deref().map_err(Clone::clone));
         } else {
             assert!(completed.is_empty());
             if pending.get().is_none() {
@@ -204,14 +178,8 @@ fn emit_result(now: Duration, result: Result<&[u8], ReadError>) {
                 LimitKind::Primary => "primary",
                 LimitKind::Secondary => "secondary",
             };
-            let resource = limit
-                .resource
-                .map_or_else(|| "-".to_owned(), |value| hex(value.as_bytes()));
-            format!(
-                "rateLimited\t{kind}\t{}\t{resource}\t{}",
-                limit.status,
-                limit.retry_at.as_millis()
-            )
+            let resource = limit.resource.map_or_else(|| "-".to_owned(), |value| hex(value.as_bytes()));
+            format!("rateLimited\t{kind}\t{}\t{resource}\t{}", limit.status, limit.retry_at.as_millis())
         }
     };
     println!("result\trust\t{}\t{outcome}", now.as_millis());

@@ -2,8 +2,8 @@ use super::cache::{Cache, Entry, Key};
 use super::throttle::Throttles;
 use super::{
     AttemptId, Clock, Completion, CredentialScope, InstallationError, Partition, ReadError,
-    ReadKind, ReadPolicy, ReadRequest, ReadScope, Response, SessionIdentity, Subscription,
-    Transport, TransportFailure,
+    ReadKind, ReadPolicy, ReadRequest, ReadScope, Response, SessionIdentity, Subscription, Transport,
+    TransportFailure,
 };
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
@@ -64,10 +64,7 @@ impl Flight {
             .iter()
             .map(|&subscriber| {
                 self.completion(
-                    Subscription {
-                        flight: id,
-                        id: subscriber,
-                    },
+                    Subscription { flight: id, id: subscriber },
                     result.clone(),
                 )
             })
@@ -119,10 +116,9 @@ impl<C: Clock, T: Transport> ReadCoordinator<C, T> {
     /// Returns the active scope. Authentication requires a live installation.
     pub fn scope(&self, partition: Partition) -> Option<ReadScope> {
         let (generation, lease) = match partition {
-            Partition::Authenticated => (
-                self.authenticated_generation,
-                Some(self.session.active()?.lease),
-            ),
+            Partition::Authenticated => {
+                (self.authenticated_generation, Some(self.session.active()?.lease))
+            }
             Partition::Anonymous => (self.anonymous_generation, None),
         };
         Some(ReadScope {
@@ -325,10 +321,7 @@ impl<C: Clock, T: Transport> ReadCoordinator<C, T> {
                         .is_some_and(|maximum| retry_at.saturating_sub(now) <= maximum);
                     if !attempt.retry && can_retry {
                         if retry_at == now {
-                            let retry = AttemptId {
-                                retry: true,
-                                ..attempt
-                            };
+                            let retry = AttemptId { retry: true, ..attempt };
                             flight.state = FlightState::Sending(retry);
                             self.send(retry);
                         } else {
@@ -379,10 +372,7 @@ impl<C: Clock, T: Transport> ReadCoordinator<C, T> {
                         .complete(id, Err(ReadError::RateLimited(limit))),
                 );
             } else {
-                let attempt = AttemptId {
-                    flight: id,
-                    retry: true,
-                };
+                let attempt = AttemptId { flight: id, retry: true };
                 flight.state = FlightState::Sending(attempt);
                 self.send(attempt);
             }

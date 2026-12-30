@@ -74,11 +74,7 @@ fn map_response(
             continue;
         }
         if let Some((index, kind, repository_denied)) = access_path(error) {
-            access.push(SearchAccess {
-                index,
-                kind,
-                message,
-            });
+            access.push(SearchAccess { index, kind, message });
             if repository_denied {
                 withheld_repositories.insert(index);
             }
@@ -92,15 +88,10 @@ fn map_response(
 
     let Some(data) = optional(envelope, "data", object)? else {
         return if access.is_empty() {
-            Err(InvalidResponse(
-                "The GraphQL response did not include a data payload.",
-            ))
+            Err(InvalidResponse("The GraphQL response did not include a data payload."))
         } else {
             Err(GraphQlListingError::Rejected(
-                access
-                    .into_iter()
-                    .map(|error| error.message.into())
-                    .collect(),
+                access.into_iter().map(|error| error.message.into()).collect(),
             ))
         };
     };
@@ -113,26 +104,16 @@ fn map_response(
     if nodes.len() > MAX_PAGE_ROWS {
         return Err(Page(PageError::Bounds));
     }
-    let nodes = nodes
-        .iter()
-        .enumerate()
-        .map(|(index, node)| {
-            // A denied repository can leave a partially populated PR object. Treat
-            // its row as withheld before decoding any of that object's fields.
-            if withheld_repositories.contains(&(index as i64)) {
-                Ok(SearchNode::Null)
-            } else {
-                search_node(node)
-            }
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let page = SearchPage {
-        issue_count,
-        has_next_page,
-        end_cursor,
-        nodes: &nodes,
-        access: &access,
-    };
+    let nodes = nodes.iter().enumerate().map(|(index, node)| {
+        // A denied repository can leave a partially populated PR object. Treat
+        // its row as withheld before decoding any of that object's fields.
+        if withheld_repositories.contains(&(index as i64)) {
+            Ok(SearchNode::Null)
+        } else {
+            search_node(node)
+        }
+    }).collect::<Result<Vec<_>, _>>()?;
+    let page = SearchPage { issue_count, has_next_page, end_cursor, nodes: &nodes, access: &access };
     refresh.accept_page(page).map_err(|error| match error {
         PageError::Paging(ListingError::SearchCap) => GraphQlListingError::SearchCap(issue_count),
         _ => Page(error),
@@ -167,27 +148,18 @@ fn optional<'a, T>(
 
 fn access_path(error: &Object) -> Option<(i64, AccessKind, bool)> {
     let path = error.get("path")?.as_array()?;
-    let [root, nodes, index, tail @ ..] = path else {
-        return None;
-    };
+    let [root, nodes, index, tail @ ..] = path else { return None };
     if root.as_str() != Some("search") || nodes.as_str() != Some("nodes") {
         return None;
     }
     let index = integer(index)?;
     // Swift ignores the whole path when any segment is not a string or integer.
-    if !tail
-        .iter()
-        .all(|segment| segment.as_str().is_some() || integer(segment).is_some())
-    {
+    if !tail.iter().all(|segment| segment.as_str().is_some() || integer(segment).is_some()) {
         return None;
     }
     let forbidden = error.get("type").and_then(Value::as_str) == Some("FORBIDDEN")
-        || error
-            .get("extensions")
-            .and_then(object)
-            .and_then(|extensions| extensions.get("type"))
-            .and_then(Value::as_str)
-            == Some("FORBIDDEN");
+        || error.get("extensions").and_then(object)
+            .and_then(|extensions| extensions.get("type")).and_then(Value::as_str) == Some("FORBIDDEN");
     let (kind, repository_denied) = match tail {
         [] if forbidden => (AccessKind::DeniedRow, false),
         [field, ..] => match field.as_str()? {
@@ -224,16 +196,10 @@ fn search_node(value: &Value) -> Result<SearchNode<'_>, GraphQlListingError> {
         number: optional(fields, "number", integer)?,
         title: optional(fields, "title", Value::as_str)?,
         author,
-        url: optional(fields, "url", |value| {
-            value.as_str().filter(|url| valid_url(url))
-        })?,
+        url: optional(fields, "url", |value| value.as_str().filter(|url| valid_url(url)))?,
         is_draft: optional(fields, "isDraft", Value::as_bool)?,
-        created_at: optional(fields, "createdAt", |value| {
-            value.as_str().filter(|date| valid_date(date))
-        })?,
-        updated_at: optional(fields, "updatedAt", |value| {
-            value.as_str().filter(|date| valid_date(date))
-        })?,
+        created_at: optional(fields, "createdAt", |value| value.as_str().filter(|date| valid_date(date)))?,
+        updated_at: optional(fields, "updatedAt", |value| value.as_str().filter(|date| valid_date(date)))?,
         review_decision: optional(fields, "reviewDecision", Value::as_str)?,
         mergeable: optional(fields, "mergeable", Value::as_str)?,
         head: optional(fields, "headRefOid", Value::as_str)?,
@@ -245,11 +211,7 @@ fn search_node(value: &Value) -> Result<SearchNode<'_>, GraphQlListingError> {
             .max(0),
         labels: labels(fields)?,
     };
-    Ok(if typename == "PullRequest" {
-        SearchNode::PullRequest(row)
-    } else {
-        SearchNode::Other
-    })
+    Ok(if typename == "PullRequest" { SearchNode::PullRequest(row) } else { SearchNode::Other })
 }
 
 fn labels(fields: &Object) -> Result<Vec<DashboardLabel>, GraphQlListingError> {

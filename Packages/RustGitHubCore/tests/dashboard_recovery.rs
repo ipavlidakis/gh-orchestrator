@@ -324,20 +324,14 @@ fn loading_stale_and_throttled_keep_the_last_good_snapshot_and_coordinator_eligi
     fixture.manual();
     assert_eq!(fixture.dashboard.checkpoint().status, &Status::Loading);
     assert_eq!(fixture.dashboard.checkpoint().last_good, Some(&original));
-    assert_eq!(
-        fixture.dashboard.checkpoint().refreshed_at,
-        Some(seconds(0))
-    );
+    assert_eq!(fixture.dashboard.checkpoint().refreshed_at, Some(seconds(0)));
     fixture.reply(1, 502, "", None);
     assert_eq!(
         fixture.dashboard.checkpoint().status,
         &Status::Stale(Failure::Read(ReadError::HttpStatus(502)))
     );
     assert_eq!(fixture.dashboard.checkpoint().last_good, Some(&original));
-    assert_eq!(
-        fixture.dashboard.checkpoint().refreshed_at,
-        Some(seconds(0))
-    );
+    assert_eq!(fixture.dashboard.checkpoint().refreshed_at, Some(seconds(0)));
 
     let throttle = RateLimit {
         kind: LimitKind::Primary,
@@ -370,10 +364,7 @@ fn loading_stale_and_throttled_keep_the_last_good_snapshot_and_coordinator_eligi
     fixture.reply(3, 200, &listing("Fresh", None), None);
     assert_eq!(fixture.title(), "Fresh");
     assert_eq!(fixture.dashboard.checkpoint().status, &Status::Ready);
-    assert_eq!(
-        fixture.dashboard.checkpoint().refreshed_at,
-        Some(seconds(180))
-    );
+    assert_eq!(fixture.dashboard.checkpoint().refreshed_at, Some(seconds(180)));
 }
 
 #[test]

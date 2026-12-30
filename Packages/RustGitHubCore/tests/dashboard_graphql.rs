@@ -21,13 +21,7 @@ fn catalog() -> DashboardCatalog {
 
 fn start(catalog: &mut DashboardCatalog, category: ListingCategory<'_>) -> DashboardRefresh {
     catalog
-        .begin(
-            GENERATION,
-            category,
-            Origin::new("https", "fixture.invalid", None),
-            "/graphql",
-            50,
-        )
+        .begin(GENERATION, category, Origin::new("https", "fixture.invalid", None), "/graphql", 50)
         .unwrap()
 }
 
@@ -62,24 +56,16 @@ fn rejected_errors_precede_data_decoding_and_only_report_rejected_messages() {
     }"#;
     assert_eq!(
         catalog.accept_graphql_page(&mut refresh, data, LIMIT),
-        Err(GraphQlListingError::Rejected(vec![
-            "bad row".into(),
-            "bad tail".into()
-        ]))
+        Err(GraphQlListingError::Rejected(vec!["bad row".into(), "bad tail".into()]))
     );
     assert!(refresh.request().is_none());
-    assert_eq!(
-        catalog.publish(refresh),
-        Err(CatalogError::IncompleteListing)
-    );
+    assert_eq!(catalog.publish(refresh), Err(CatalogError::IncompleteListing));
 
     let mut refresh = start(&mut catalog, ListingCategory::Authored);
     let data = br#"{"data":null,"errors":[{"message":"allowed path, absent data","path":["search","nodes",0,"headRefOid"]}]}"#;
     assert_eq!(
         catalog.accept_graphql_page(&mut refresh, data, LIMIT),
-        Err(GraphQlListingError::Rejected(vec![
-            "allowed path, absent data".into()
-        ]))
+        Err(GraphQlListingError::Rejected(vec!["allowed path, absent data".into()]))
     );
 }
 
@@ -95,18 +81,12 @@ fn only_the_swift_row_and_field_access_paths_are_accepted() {
            {"message":"head","path":["search","nodes",1,"headRefOid","descendant"]},
            {"message":"out of bounds","path":["search","nodes",-1,"commits",0]}"#,
     );
-    catalog
-        .accept_graphql_page(&mut refresh, data.as_bytes(), LIMIT)
-        .unwrap();
+    catalog.accept_graphql_page(&mut refresh, data.as_bytes(), LIMIT).unwrap();
     let snapshot = catalog.publish(refresh).unwrap();
     assert_eq!(snapshot.rows.len(), 1);
     assert!(snapshot.rows[0].reference.is_none());
     assert_eq!(
-        snapshot
-            .warnings
-            .iter()
-            .map(|warning| warning.kind)
-            .collect::<Vec<_>>(),
+        snapshot.warnings.iter().map(|warning| warning.kind).collect::<Vec<_>>(),
         [AccessKind::DeniedRow, AccessKind::Head, AccessKind::Checks]
     );
     assert!(snapshot.warnings[0].address.is_none());
@@ -140,36 +120,22 @@ fn repository_denials_preserve_accessible_rows_on_every_page() {
         r#""hasNextPage":false"#,
         r#""hasNextPage":true,"endCursor":"next""#,
     );
-    catalog
-        .accept_graphql_page(&mut refresh, page.as_bytes(), LIMIT)
-        .unwrap();
-    assert!(
-        refresh.request().is_some(),
-        "The denied row must not stop paging"
-    );
+    catalog.accept_graphql_page(&mut refresh, page.as_bytes(), LIMIT).unwrap();
+    assert!(refresh.request().is_some(), "The denied row must not stop paging");
 
     let later = first.replace("fixture/project", "elsewhere/library");
     let page = body(&later, "");
-    catalog
-        .accept_graphql_page(&mut refresh, page.as_bytes(), LIMIT)
-        .unwrap();
+    catalog.accept_graphql_page(&mut refresh, page.as_bytes(), LIMIT).unwrap();
     let snapshot = catalog.publish(refresh).unwrap();
     assert_eq!(
-        snapshot
-            .rows
-            .iter()
-            .map(|row| row.address.owner.as_str())
-            .collect::<Vec<_>>(),
+        snapshot.rows.iter().map(|row| row.address.owner.as_str()).collect::<Vec<_>>(),
         ["elsewhere", "fixture"]
     );
     assert!(snapshot.rows.iter().all(|row| row.reference.is_some()));
     assert_eq!(snapshot.warnings.len(), 1);
     assert_eq!(snapshot.warnings[0].kind, AccessKind::DeniedRow);
     assert_eq!(snapshot.warnings[0].address, None);
-    assert_eq!(
-        snapshot.warnings[0].message,
-        "Repository access requires an approved IP address."
-    );
+    assert_eq!(snapshot.warnings[0].message, "Repository access requires an approved IP address.");
 }
 
 #[test]
@@ -178,30 +144,16 @@ fn nullable_fields_and_last_commit_use_the_swift_projection_shapes() {
     let valid = commit(r#","statusCheckRollup":{"state":"SUCCESS"}"#);
     for (last, checks) in [
         ("null".into(), Check::Unavailable),
-        (
-            format!(r#"{{"commit":{}}}"#, commit("")),
-            Check::Unavailable,
-        ),
-        (
-            format!(r#"{{"commit":{}}}"#, commit(r#","statusCheckRollup":null"#)),
-            Check::None,
-        ),
-        (
-            format!(
-                r#"{{"commit":{}}}"#,
-                commit(r#","statusCheckRollup":{"state":null}"#)
-            ),
-            Check::Unavailable,
-        ),
+        (format!(r#"{{"commit":{}}}"#, commit("")), Check::Unavailable),
+        (format!(r#"{{"commit":{}}}"#, commit(r#","statusCheckRollup":null"#)), Check::None),
+        (format!(r#"{{"commit":{}}}"#, commit(r#","statusCheckRollup":{"state":null}"#)), Check::Unavailable),
         (format!(r#"{{"commit":{valid}}}"#), Check::Passing),
     ] {
         let mut refresh = start(&mut catalog, ListingCategory::Authored);
         let fields = format!(
             r#""url":"https://fixture.invalid/pull/1","author":{{"login":null}},"createdAt":null,"updatedAt":"2026-10-10T10:22:13.123+03:00","commits":{{"nodes":[{{"commit":{valid}}},{last}]}}"#
         );
-        catalog
-            .accept_graphql_page(&mut refresh, body(&row(&fields), "").as_bytes(), LIMIT)
-            .unwrap();
+        catalog.accept_graphql_page(&mut refresh, body(&row(&fields), "").as_bytes(), LIMIT).unwrap();
         let snapshot = catalog.publish(refresh).unwrap();
         assert_eq!(snapshot.rows[0].author, None);
         assert_eq!(snapshot.rows[0].created_at, None);
@@ -216,33 +168,16 @@ fn invalid_known_fields_do_not_publish_over_last_good() {
     let mut catalog = catalog();
     let mut good = start(&mut catalog, ListingCategory::Authored);
     let node = row(r#""url":"https://fixture.invalid/pull/1","updatedAt":"2026-10-10T00:00:00Z""#);
-    catalog
-        .accept_graphql_page(&mut good, body(&node, "").as_bytes(), LIMIT)
-        .unwrap();
+    catalog.accept_graphql_page(&mut good, body(&node, "").as_bytes(), LIMIT).unwrap();
     let before = catalog.publish(good).unwrap().clone();
 
     for (fields, field) in [
         (r#""url":42,"updatedAt":"2026-10-10T00:00:00Z""#, "url"),
-        (
-            r#""url":"https://[broken/pull/1","updatedAt":"2026-10-10T00:00:00Z""#,
-            "url",
-        ),
-        (
-            r#""url":"relative/pull/1","updatedAt":"Saturday""#,
-            "updatedAt",
-        ),
-        (
-            r#""url":"relative/pull/1","updatedAt":"2026-10-10T00:00:00Z","createdAt":false"#,
-            "createdAt",
-        ),
-        (
-            r#""url":"relative/pull/1","updatedAt":"2026-10-10T00:00:00Z","author":[] "#,
-            "author",
-        ),
-        (
-            r#""url":"relative/pull/1","updatedAt":"2026-10-10T00:00:00Z","commits":{"nodes":[true,null]}"#,
-            "commit node",
-        ),
+        (r#""url":"https://[broken/pull/1","updatedAt":"2026-10-10T00:00:00Z""#, "url"),
+        (r#""url":"relative/pull/1","updatedAt":"Saturday""#, "updatedAt"),
+        (r#""url":"relative/pull/1","updatedAt":"2026-10-10T00:00:00Z","createdAt":false"#, "createdAt"),
+        (r#""url":"relative/pull/1","updatedAt":"2026-10-10T00:00:00Z","author":[] "#, "author"),
+        (r#""url":"relative/pull/1","updatedAt":"2026-10-10T00:00:00Z","commits":{"nodes":[true,null]}"#, "commit node"),
     ] {
         let mut refresh = start(&mut catalog, ListingCategory::Authored);
         assert_eq!(
@@ -250,14 +185,8 @@ fn invalid_known_fields_do_not_publish_over_last_good() {
             Err(GraphQlListingError::InvalidResponse(field))
         );
         assert!(refresh.request().is_none());
-        assert_eq!(
-            catalog.publish(refresh),
-            Err(CatalogError::IncompleteListing)
-        );
-        assert_eq!(
-            catalog.last_good(DashboardCategory::Authored),
-            Some(&before)
-        );
+        assert_eq!(catalog.publish(refresh), Err(CatalogError::IncompleteListing));
+        assert_eq!(catalog.last_good(DashboardCategory::Authored), Some(&before));
     }
 }
 
@@ -265,25 +194,17 @@ fn invalid_known_fields_do_not_publish_over_last_good() {
 fn display_values_match_the_offline_swift_acceptance_vectors() {
     let mut catalog = catalog();
     for (date, url) in [
-        (
-            "2024-02-29T12:34:56.123456+03:30",
-            "https://fixture.invalid/catalog/a b",
-        ),
+        ("2024-02-29T12:34:56.123456+03:30", "https://fixture.invalid/catalog/a b"),
         ("2026-02-31T00:00:00Z", "relative/pull/1"),
         ("2026-10-10T24:07:08Z", "https://[x]:0"),
         ("2026-1-2T3:4:5z", "https://例.example/path"),
         ("2026-10-10T00:00:00+0530", ":abc"),
-        (
-            "2026-10-10T00:00:00GMT",
-            "https://fixture.invalid:99999/pull/1",
-        ),
+        ("2026-10-10T00:00:00GMT", "https://fixture.invalid:99999/pull/1"),
     ] {
         let mut refresh = start(&mut catalog, ListingCategory::Authored);
         let fields = format!(r#""url":"{url}","updatedAt":"{date}""#);
         let bytes = body(&row(&fields), "");
-        catalog
-            .accept_graphql_page(&mut refresh, bytes.as_bytes(), LIMIT)
-            .unwrap();
+        catalog.accept_graphql_page(&mut refresh, bytes.as_bytes(), LIMIT).unwrap();
         let snapshot = catalog.publish(refresh).unwrap();
         assert_eq!(snapshot.rows[0].updated_at, date);
         assert_eq!(snapshot.rows[0].url, url);
@@ -302,13 +223,7 @@ fn display_values_match_the_offline_swift_acceptance_vectors() {
             Err(GraphQlListingError::InvalidResponse("updatedAt"))
         );
     }
-    for url in [
-        "",
-        "https://ex%/a",
-        "https://foo|bar/a",
-        "https://example.com:abc/a",
-        "a b:c",
-    ] {
+    for url in ["", "https://ex%/a", "https://foo|bar/a", "https://example.com:abc/a", "a b:c"] {
         let mut refresh = start(&mut catalog, ListingCategory::Authored);
         let fields = format!(r#""url":"{url}","updatedAt":"2026-10-10T00:00:00Z""#);
         assert_eq!(
@@ -325,9 +240,7 @@ fn exact_integral_decimal_values_match_swift_integer_fields_and_access_paths() {
     let fields = r#""url":"https://fixture.invalid/pull/1","updatedAt":"2026-10-10T00:00:00Z""#;
     let node = row(fields).replace(r#""number":1"#, r#""number":9007199254740993.0"#);
     let access = r#"{"message":"checks","path":["search","nodes",0e0,"commits","nodes",0.0]}"#;
-    catalog
-        .accept_graphql_page(&mut refresh, body(&node, access).as_bytes(), LIMIT)
-        .unwrap();
+    catalog.accept_graphql_page(&mut refresh, body(&node, access).as_bytes(), LIMIT).unwrap();
     let row = &catalog.publish(refresh).unwrap().rows[0];
     assert_eq!(row.address.number, 9_007_199_254_740_993);
     assert_eq!(row.checks, Check::Unavailable);
@@ -348,14 +261,9 @@ fn body_and_catalog_admission_are_checked_before_page_projection() {
     let mut refresh = start(&mut catalog, ListingCategory::Authored);
     let bytes = body("", "");
     let error = catalog.accept_graphql_page(&mut refresh, bytes.as_bytes(), bytes.len() - 1);
-    assert!(
-        matches!(error, Err(GraphQlListingError::Json(error)) if error.kind == ErrorKind::Size)
-    );
+    assert!(matches!(error, Err(GraphQlListingError::Json(error)) if error.kind == ErrorKind::Size));
     assert!(refresh.request().is_none());
-    assert_eq!(
-        catalog.publish(refresh),
-        Err(CatalogError::IncompleteListing)
-    );
+    assert_eq!(catalog.publish(refresh), Err(CatalogError::IncompleteListing));
 
     let mut wrong_scope = start(&mut catalog, ListingCategory::Authored);
     let mut replacement = start(&mut catalog, ListingCategory::Authored);
@@ -376,9 +284,7 @@ fn body_and_catalog_admission_are_checked_before_page_projection() {
     let mut empty = start(&mut catalog, ListingCategory::Observed(&[]));
     assert_eq!(
         catalog.accept_graphql_page(&mut empty, b"unsolicited body", LIMIT),
-        Err(GraphQlListingError::Page(PageError::Paging(
-            ListingError::Finished
-        )))
+        Err(GraphQlListingError::Page(PageError::Paging(ListingError::Finished)))
     );
     assert!(catalog.publish(empty).unwrap().rows.is_empty());
 }

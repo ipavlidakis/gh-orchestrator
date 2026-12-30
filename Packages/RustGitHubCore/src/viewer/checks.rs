@@ -100,18 +100,11 @@ impl ViewerReads {
         dashboard: crate::dashboard_details::DashboardScope<'_>,
         current_scope: Option<ReadScope>,
     ) -> Option<ViewerActionsRevision> {
-        if self.retired
-            || self.origin.generation != dashboard.generation
-            || current_scope != Some(self.scope)
-        {
+        if self.retired || self.origin.generation != dashboard.generation || current_scope != Some(self.scope) {
             return None;
         }
         self.validate_dashboard_reference(dashboard).ok()?;
-        ViewerChecksAuthority {
-            issued: self.checks.reference.as_ref(),
-            scope: self.scope,
-        }
-        .resolve(origin)
+        ViewerChecksAuthority { issued: self.checks.reference.as_ref(), scope: self.scope }.resolve(origin)
     }
 
     /// Starts an explicit Checks read. Omit the cursor for a fresh read or

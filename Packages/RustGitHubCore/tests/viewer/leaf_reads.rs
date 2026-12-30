@@ -11,11 +11,7 @@ const CURSOR: &str = "reviewer/π+\"cursor\"";
 const OPERATION: &str = "pullRequestLifecycleStatus";
 
 fn search<'a>(query: &'a str, after: Option<&'a str>) -> ViewerConversationRead<'a> {
-    ViewerConversationRead::Search {
-        kind: ViewerSearch::Reviewers,
-        query,
-        after,
-    }
+    ViewerConversationRead::Search { kind: ViewerSearch::Reviewers, query, after }
 }
 
 fn people(result: ViewerConversationResult) -> ViewerConnection<ViewerReviewer> {

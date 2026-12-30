@@ -514,12 +514,10 @@ fn complete_write_revision(
         json::parse(&bytes, RESPONSE_LIMIT).map_err(|_| DiffPreflightFailure::InvalidResponse)?;
     match graph_ql_errors(&envelope, true) {
         Some(Errors::None) => {}
-        Some(Errors::Rejected(reason)) => {
-            return Err(DiffPreflightFailure::GraphQlRejected(reason));
-        }
+        Some(Errors::Rejected(reason)) => return Err(DiffPreflightFailure::GraphQlRejected(reason)),
         Some(Errors::Ambiguous) => {
-            let reason = common_viewed_graph_ql_reason(&envelope)
-                .unwrap_or(FileViewedGraphQlFailure::UNCLASSIFIED);
+            let reason =
+                common_viewed_graph_ql_reason(&envelope).unwrap_or(FileViewedGraphQlFailure::UNCLASSIFIED);
             return Err(DiffPreflightFailure::GraphQlRejected(reason));
         }
         None => return Err(DiffPreflightFailure::InvalidResponse),
@@ -638,8 +636,7 @@ fn mutation_response(
     let response = write_response(response)?;
     let envelope =
         json::parse(&response.body, RESPONSE_LIMIT).map_err(|_| MutationFailure::Uncertain)?;
-    let errors =
-        graph_ql_errors(&envelope, allow_extension_codes).ok_or(MutationFailure::Uncertain)?;
+    let errors = graph_ql_errors(&envelope, allow_extension_codes).ok_or(MutationFailure::Uncertain)?;
     Ok((envelope, errors))
 }
 

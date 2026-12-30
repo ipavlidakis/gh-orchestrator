@@ -1,16 +1,14 @@
 use super::super::dashboard::Input;
 use super::super::settings::Callbacks;
 use super::super::{
-    Bridge, Command, FULL, INVALID, MAX_LARGE_BODY, MAX_PENDING, OK, Pending, PendingWork, STALE,
-    Scope,
+    Bridge, Command, FULL, INVALID, MAX_LARGE_BODY, MAX_PENDING, OK, Pending, PendingWork, STALE, Scope,
 };
 use gh_rust_github_core::dashboard::DashboardGeneration;
 use gh_rust_github_core::dashboard_details::DashboardScope;
 use gh_rust_github_core::reads::{Completion, ReadError};
 use gh_rust_github_core::viewer::{
     DiffRevision, ViewerCommentKind, ViewerCommentTarget, ViewerConversationRead,
-    ViewerConversationResult, ViewerEndpoints, ViewerError, ViewerFreshRead, ViewerReadError,
-    ViewerSearch,
+    ViewerConversationResult, ViewerEndpoints, ViewerError, ViewerFreshRead, ViewerReadError, ViewerSearch,
 };
 use std::sync::Arc;
 
@@ -165,20 +163,20 @@ impl Bridge {
         let Some(read) = Read::parse(command.code, input) else {
             return INVALID;
         };
-        let Some(bound) = self
-            .viewers
-            .get(&binding)
-            .filter(|bound| bound.scope == scope)
-        else {
+        let Some(bound) = self.viewers.get(&binding).filter(|bound| bound.scope == scope) else {
             return STALE;
         };
         self.state.entered += 1;
-        let dashboard = DashboardScope {
-            generation,
-            catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
-        };
+        let dashboard = DashboardScope { generation, catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()) };
         if let Err(error) = bound.reads.validate_origin(dashboard, &self.coordinator) {
-            self.viewer_error(command, scope, command.token, error.into(), false, true);
+            self.viewer_error(
+                command,
+                scope,
+                command.token,
+                error.into(),
+                false,
+                true,
+            );
             return OK;
         }
         let thread: Option<Box<str>> = match read {
@@ -322,11 +320,7 @@ impl Bridge {
         overflow: bool,
         callbacks: Callbacks,
     ) {
-        let Some(bound) = self
-            .viewers
-            .get_mut(&work.binding)
-            .filter(|bound| bound.scope == scope)
-        else {
+        let Some(bound) = self.viewers.get_mut(&work.binding).filter(|bound| bound.scope == scope) else {
             return self.emit_terminal(scope, token, 1, 0, Arc::from([]));
         };
         if matches!(completion.result, Err(ReadError::Cancelled)) {

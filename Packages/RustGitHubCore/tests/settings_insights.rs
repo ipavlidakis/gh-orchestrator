@@ -199,17 +199,12 @@ fn caps_are_independent_of_each_other_and_of_contributing_record_count() {
     let interval = april_rolling_period();
     let record = CompletedRecord::new(interval.end, None, false);
     for (workflow_runs, jobs) in [(false, false), (true, false), (false, true), (true, true)] {
-        let caps = ResultCaps {
-            workflow_runs,
-            jobs,
-        };
+        let caps = ResultCaps { workflow_runs, jobs };
         let partial = aggregate(interval, &[record], caps, utc_day_start);
         assert_eq!(partial.result_caps, caps);
         assert_eq!(partial.summary.total_count(), 1);
 
-        let empty = aggregate(interval, &[], caps, |_| {
-            panic!("empty input has no buckets")
-        });
+        let empty = aggregate(interval, &[], caps, |_| panic!("empty input has no buckets"));
         assert_eq!(empty.result_caps, caps);
         assert_eq!(empty.summary.total_count(), 0);
         assert_eq!(empty.summary.success_rate(), None);

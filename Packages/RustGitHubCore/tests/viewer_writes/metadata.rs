@@ -77,13 +77,7 @@ fn status(option: Option<&str>) -> MetadataChange {
 }
 
 /// Each change, the preflight reply it needs, its operation and its exact input.
-fn cases() -> Vec<(
-    MetadataChange,
-    String,
-    &'static str,
-    &'static str,
-    &'static str,
-)> {
+fn cases() -> Vec<(MetadataChange, String, &'static str, &'static str, &'static str)> {
     vec![
         (
             assignees(&["B1", "U2"]),
@@ -172,10 +166,7 @@ fn every_change_reads_first_and_sends_one_exact_mutation() {
         assert_eq!(post.scope, f.viewer.scope());
         let body = String::from_utf8(post.body.clone()).unwrap();
         assert!(body.contains(mutation), "{body}");
-        assert!(
-            body.ends_with(&format!(r#""variables":{{"input":{input}}}}}"#)),
-            "{body}"
-        );
+        assert!(body.ends_with(&format!(r#""variables":{{"input":{input}}}}}"#)), "{body}");
         drop(sent);
         assert_eq!(
             begin(&mut f, id, labels(&[])).preflight.err(),
@@ -220,9 +211,7 @@ fn a_current_value_is_confirmed_without_a_mutation() {
         json
     };
     let json = current(assignees(&["U1", "B1"]), SUMMARY);
-    assert!(
-        json.contains(r#""login":"review-bot""#) && json.contains(r#""progressPercentage":92.5"#)
-    );
+    assert!(json.contains(r#""login":"review-bot""#) && json.contains(r#""progressPercentage":92.5"#));
     // A second user made the same change, so the old baseline does not matter.
     current(
         MetadataChange::Labels {
@@ -247,95 +236,33 @@ fn a_current_value_is_confirmed_without_a_mutation() {
 fn stale_and_refused_changes_send_no_mutation() {
     use MetadataFailure::{Stale, Unavailable};
     let mut f = Fixture::new();
-    let without = |name: &str| {
-        SUMMARY.replace(
-            &format!(r#""{name}": true"#),
-            &format!(r#""{name}": false"#),
-        )
-    };
+    let without = |name: &str| SUMMARY.replace(&format!(r#""{name}": true"#), &format!(r#""{name}": false"#));
     let read = SUMMARY.replace("MAINTAIN", "READ");
     let archived = SUMMARY.replace(r#""isArchived": false"#, r#""isArchived": true"#);
     let more = SUMMARY.replace(r#""hasNextPage": false"#, r#""hasNextPage": true"#);
     let requests = requests();
     let items = items();
     for (index, (change, current, failure)) in [
-        (
-            assignees(&["U2"]),
-            SUMMARY.replace(
-                r#""id":"B1","login":"review-bot","avatarUrl""#,
-                r#""id":"B9","login":"review-bot","avatarUrl""#,
-            ),
-            Stale,
-        ),
-        (
-            labels(&["L2"]),
-            SUMMARY.replace(r#""id":"L1""#, r#""id":"L9""#),
-            Stale,
-        ),
-        (
-            milestone(None),
-            SUMMARY.replace(r#""id":"M1""#, r#""id":"M9""#),
-            Stale,
-        ),
-        (
-            status(Some("done")),
-            items.replace(r#""optionId":"todo""#, r#""optionId":"other""#),
-            Stale,
-        ),
+        (assignees(&["U2"]), SUMMARY.replace(r#""id":"B1","login":"review-bot","avatarUrl""#, r#""id":"B9","login":"review-bot","avatarUrl""#), Stale),
+        (labels(&["L2"]), SUMMARY.replace(r#""id":"L1""#, r#""id":"L9""#), Stale),
+        (milestone(None), SUMMARY.replace(r#""id":"M1""#, r#""id":"M9""#), Stale),
+        (status(Some("done")), items.replace(r#""optionId":"todo""#, r#""optionId":"other""#), Stale),
         // The option or the item no longer exists.
         (status(Some("gone")), items.clone(), Stale),
-        (
-            status(Some("done")),
-            items.replace(r#""id":"I1""#, r#""id":"I7""#),
-            Stale,
-        ),
+        (status(Some("done")), items.replace(r#""id":"I1""#, r#""id":"I7""#), Stale),
         (assignees(&["U2"]), without("viewerCanAssign"), Unavailable),
         (labels(&["L2"]), without("viewerCanLabel"), Unavailable),
         (labels(&["L2"]), archived, Unavailable),
         (labels(&["L2"]), more, Unavailable),
         (milestone(None), read, Unavailable),
-        (
-            reviewers(&["U2"], &[], &[]),
-            requests.replace("TRIAGE", "READ"),
-            Unavailable,
-        ),
-        (
-            reviewers(&["U2"], &[], &["U1"]),
-            requests.replace(r#""hasNextPage": false"#, r#""hasNextPage": true"#),
-            Unavailable,
-        ),
+        (reviewers(&["U2"], &[], &[]), requests.replace("TRIAGE", "READ"), Unavailable),
+        (reviewers(&["U2"], &[], &["U1"]), requests.replace(r#""hasNextPage": false"#, r#""hasNextPage": true"#), Unavailable),
         // A request without a known node cannot be named again in a replacement.
-        (
-            reviewers(&[], &[], &["U1"]),
-            requests.replace(r#""__typename":"Bot""#, r#""__typename":"Mannequin""#),
-            Unavailable,
-        ),
-        (
-            add_project("P9"),
-            items.replace(
-                r#""closed":false,"viewerCanUpdate":true}"#,
-                r#""closed":false,"viewerCanUpdate":false}"#,
-            ),
-            Unavailable,
-        ),
-        (
-            add_project("P9"),
-            items.replace(
-                r#""closed":false,"viewerCanUpdate":true}"#,
-                r#""closed":true,"viewerCanUpdate":true}"#,
-            ),
-            Unavailable,
-        ),
-        (
-            remove_project(),
-            items.replace(r#""viewerCanUpdate":true"#, r#""viewerCanUpdate":false"#),
-            Unavailable,
-        ),
-        (
-            status(Some("done")),
-            items.replace(r#""isArchived":false"#, r#""isArchived":true"#),
-            Unavailable,
-        ),
+        (reviewers(&[], &[], &["U1"]), requests.replace(r#""__typename":"Bot""#, r#""__typename":"Mannequin""#), Unavailable),
+        (add_project("P9"), items.replace(r#""closed":false,"viewerCanUpdate":true}"#, r#""closed":false,"viewerCanUpdate":false}"#), Unavailable),
+        (add_project("P9"), items.replace(r#""closed":false,"viewerCanUpdate":true}"#, r#""closed":true,"viewerCanUpdate":true}"#), Unavailable),
+        (remove_project(), items.replace(r#""viewerCanUpdate":true"#, r#""viewerCanUpdate":false"#), Unavailable),
+        (status(Some("done")), items.replace(r#""isArchived":false"#, r#""isArchived":true"#), Unavailable),
     ]
     .into_iter()
     .enumerate()
@@ -362,48 +289,22 @@ fn a_hidden_value_stops_every_change_that_would_drop_it() {
         (assignees(&["U2"]), with_node(SUMMARY, "assignees", "null")),
         // The query does not name every type that can be an assignee.
         (assignees(&["U2"]), with_node(SUMMARY, "assignees", "{}")),
-        (
-            assignees(&["U1", "B1"]),
-            with_node(SUMMARY, "assignees", "null"),
-        ),
+        (assignees(&["U1", "B1"]), with_node(SUMMARY, "assignees", "null")),
         (labels(&["L2"]), with_node(SUMMARY, "labels", "null")),
-        (
-            reviewers(&[], &[], &["U1"]),
-            with_node(&requests, "reviewRequests", "null"),
-        ),
-        (
-            reviewers(&[], &[], &["U1"]),
-            with_node(&requests, "reviewRequests", hidden),
-        ),
-        (
-            reviewers(&[], &[], &["gone"]),
-            with_node(&requests, "reviewRequests", "null"),
-        ),
+        (reviewers(&[], &[], &["U1"]), with_node(&requests, "reviewRequests", "null")),
+        (reviewers(&[], &[], &["U1"]), with_node(&requests, "reviewRequests", hidden)),
+        (reviewers(&[], &[], &["gone"]), with_node(&requests, "reviewRequests", "null")),
     ]
     .into_iter()
     .enumerate()
     {
         let result = preflight(&mut f, COMMAND + index as u128, change, &current);
-        assert_eq!(
-            result.err(),
-            Some(MetadataFailure::Unavailable),
-            "case {index}"
-        );
+        assert_eq!(result.err(), Some(MetadataFailure::Unavailable), "case {index}");
     }
     assert!(f.posts.is_empty());
     // A change that names no other value stays possible.
-    start(
-        &mut f,
-        COMMAND + 10,
-        milestone(None),
-        &with_node(SUMMARY, "labels", "null"),
-    );
-    start(
-        &mut f,
-        COMMAND + 11,
-        reviewers(&["U2"], &[], &[]),
-        &with_node(&requests, "reviewRequests", "null"),
-    );
+    start(&mut f, COMMAND + 10, milestone(None), &with_node(SUMMARY, "labels", "null"));
+    start(&mut f, COMMAND + 11, reviewers(&["U2"], &[], &[]), &with_node(&requests, "reviewRequests", "null"));
     assert_eq!(f.posts.len(), 2);
 }
 
@@ -424,11 +325,7 @@ fn an_archived_repository_is_read_only() {
     .enumerate()
     {
         let result = preflight(&mut f, COMMAND + index as u128, change, &current);
-        assert_eq!(
-            result.err(),
-            Some(MetadataFailure::Unavailable),
-            "case {index}"
-        );
+        assert_eq!(result.err(), Some(MetadataFailure::Unavailable), "case {index}");
     }
     assert!(f.posts.is_empty());
 }
@@ -438,55 +335,23 @@ fn a_payload_with_the_requested_value_confirms_it() {
     let mut f = Fixture::new();
     let node = pull_request(SUMMARY).replace(r#""id":"L1""#, r#""id":"L2""#);
     let sent = start(&mut f, COMMAND, labels(&["L2"]), SUMMARY);
-    let update = confirmed(finish(
-        &mut f,
-        sent,
-        Ok(response(
-            200,
-            &action(&format!(r#"{{"pullRequest":{node}}}"#)),
-        )),
-    ));
+    let update = confirmed(finish(&mut f, sent, Ok(response(200, &action(&format!(r#"{{"pullRequest":{node}}}"#))))));
     assert!(update.contains(r#""id":"L2""#));
 
     // Code review assignment replaced the team with one of its members.
     let current = requests();
     let node = pull_request(&current);
-    let sent = start(
-        &mut f,
-        COMMAND + 1,
-        reviewers(&[], &["T2"], &[]),
-        &requests(),
-    );
-    confirmed(finish(
-        &mut f,
-        sent,
-        Ok(response(
-            200,
-            &action(&format!(r#"{{"pullRequest":{node}}}"#)),
-        )),
-    ));
+    let sent = start(&mut f, COMMAND + 1, reviewers(&[], &["T2"], &[]), &requests());
+    confirmed(finish(&mut f, sent, Ok(response(200, &action(&format!(r#"{{"pullRequest":{node}}}"#))))));
 
-    let item = |option: &str| {
-        format!(
-            r#"{{"id":"I1","isArchived":false,"fieldValueByName":{{"optionId":"{option}"}},"project":{{"id":"P1","title":"Roadmap","url":"https://example.test/p","closed":false,"viewerCanUpdate":true,"field":{{}}}}}}"#
-        )
-    };
+    let item = |option: &str| format!(
+        r#"{{"id":"I1","isArchived":false,"fieldValueByName":{{"optionId":"{option}"}},"project":{{"id":"P1","title":"Roadmap","url":"https://example.test/p","closed":false,"viewerCanUpdate":true,"field":{{}}}}}}"#
+    );
     let sent = start(&mut f, COMMAND + 2, status(Some("done")), &items());
-    let update = confirmed(finish(
-        &mut f,
-        sent,
-        Ok(response(
-            200,
-            &action(&format!(r#"{{"item":{}}}"#, item("done"))),
-        )),
-    ));
+    let update = confirmed(finish(&mut f, sent, Ok(response(200, &action(&format!(r#"{{"item":{}}}"#, item("done")))))));
     assert!(update.contains(r#""optionId":"done""#));
     let sent = start(&mut f, COMMAND + 3, remove_project(), &items());
-    let update = confirmed(finish(
-        &mut f,
-        sent,
-        Ok(response(200, &action(r#"{"deletedItemId":"I1"}"#))),
-    ));
+    let update = confirmed(finish(&mut f, sent, Ok(response(200, &action(r#"{"deletedItemId":"I1"}"#)))));
     assert_eq!(update, r#"{"projectID":"P1","item":null}"#);
     assert_eq!((f.posts.len(), f.wire.0.borrow().len()), (4, 4));
 }
@@ -500,77 +365,17 @@ fn an_uncertain_reply_reads_once_and_never_sends_again() {
     let gone = items().replace(r#""id":"I1""#, r#""id":"I7""#);
     let other_node = applied.replace("PR_fixture", "PR_other");
     let unchanged = action(&format!(r#"{{"pullRequest":{}}}"#, pull_request(SUMMARY)));
-    let cases: Vec<(
-        MetadataChange,
-        String,
-        Result<Response, TransportFailure>,
-        String,
-        bool,
-    )> = vec![
-        (
-            labels(&["L2"]),
-            SUMMARY.into(),
-            Err(TransportFailure),
-            applied.clone(),
-            true,
-        ),
-        (
-            labels(&["L2"]),
-            SUMMARY.into(),
-            Ok(response(502, "")),
-            SUMMARY.into(),
-            false,
-        ),
-        (
-            labels(&["L2"]),
-            SUMMARY.into(),
-            Ok(response(200, &unchanged)),
-            applied,
-            true,
-        ),
-        (
-            labels(&["L2"]),
-            SUMMARY.into(),
-            Err(TransportFailure),
-            other_node,
-            false,
-        ),
-        (
-            reviewers(&[], &[], &["U1"]),
-            requests(),
-            Err(TransportFailure),
-            team,
-            true,
-        ),
-        (
-            reviewers(&[], &["T2"], &[]),
-            requests(),
-            Err(TransportFailure),
-            requests(),
-            false,
-        ),
-        (
-            status(Some("done")),
-            items(),
-            Err(TransportFailure),
-            done,
-            true,
-        ),
+    let cases: Vec<(MetadataChange, String, Result<Response, TransportFailure>, String, bool)> = vec![
+        (labels(&["L2"]), SUMMARY.into(), Err(TransportFailure), applied.clone(), true),
+        (labels(&["L2"]), SUMMARY.into(), Ok(response(502, "")), SUMMARY.into(), false),
+        (labels(&["L2"]), SUMMARY.into(), Ok(response(200, &unchanged)), applied, true),
+        (labels(&["L2"]), SUMMARY.into(), Err(TransportFailure), other_node, false),
+        (reviewers(&[], &[], &["U1"]), requests(), Err(TransportFailure), team, true),
+        (reviewers(&[], &["T2"], &[]), requests(), Err(TransportFailure), requests(), false),
+        (status(Some("done")), items(), Err(TransportFailure), done, true),
         (remove_project(), items(), Err(TransportFailure), gone, true),
-        (
-            add_project("P9"),
-            items(),
-            Err(TransportFailure),
-            items(),
-            false,
-        ),
-        (
-            labels(&["L2"]),
-            SUMMARY.into(),
-            Err(TransportFailure),
-            "not json".into(),
-            false,
-        ),
+        (add_project("P9"), items(), Err(TransportFailure), items(), false),
+        (labels(&["L2"]), SUMMARY.into(), Err(TransportFailure), "not json".into(), false),
     ];
     for (index, (change, current, reply, observed, is_confirmed)) in cases.into_iter().enumerate() {
         let id = COMMAND + index as u128;
@@ -587,10 +392,7 @@ fn an_uncertain_reply_reads_once_and_never_sends_again() {
             }
             MetadataOutcome::Rejected(_) => panic!("case {index} cannot be definite"),
         }
-        assert_eq!(
-            (f.posts.len(), f.wire.0.borrow().len()),
-            (index + 1, 2 * index + 2)
-        );
+        assert_eq!((f.posts.len(), f.wire.0.borrow().len()), (index + 1, 2 * index + 2));
     }
 }
 
@@ -613,10 +415,7 @@ fn a_missing_scope_is_distinct_before_and_after_the_mutation() {
     // read:project permits the preflight, but not the mutation.
     let sent = start(&mut f, COMMAND + 2, status(None), &items());
     let result = finish(&mut f, sent, Ok(response(200, NO_SCOPE)));
-    assert_eq!(
-        rejected(result),
-        ViewerWriteRejection::MissingScope(ViewerScope::Project)
-    );
+    assert_eq!(rejected(result), ViewerWriteRejection::MissingScope(ViewerScope::Project));
     // Other metadata does not name a scope, and still works with this token.
     let sent = start(&mut f, COMMAND + 3, labels(&["L2"]), SUMMARY);
     let denied = envelope_error(r#"{"data":{"action":null}}"#, "FORBIDDEN", r#"["action"]"#);

@@ -131,15 +131,12 @@ impl ViewerReads {
         let origin = catalog
             .resolve(generation, reference)
             .map_err(ViewerError::Dashboard)?;
-        Self::new(
-            ViewerOrigin {
-                incarnation: origin.incarnation,
-                generation,
-                address: origin.address.clone(),
-                dashboard_reference: Some(origin.clone()),
-            },
-            reads,
-        )
+        Self::new(ViewerOrigin {
+            incarnation: origin.incarnation,
+            generation,
+            address: origin.address.clone(),
+            dashboard_reference: Some(origin.clone()),
+        }, reads)
     }
 
     /// Opens a PR address supplied by the signed app under its installed lease.
@@ -151,30 +148,14 @@ impl ViewerReads {
         reads: &ReadCoordinator<impl Clock, impl Transport>,
     ) -> Result<Self, ViewerError> {
         fn path_component(value: &str) -> bool {
-            !value.is_empty()
-                && value.len() <= 100
-                && !matches!(value, "." | "..")
-                && value
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+            !value.is_empty() && value.len() <= 100 && !matches!(value, "." | "..")
+                && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
         }
 
-        if incarnation == 0
-            || !path_component(&address.owner)
-            || !path_component(&address.repository)
-            || address.number <= 0
-        {
+        if incarnation == 0 || !path_component(&address.owner) || !path_component(&address.repository) || address.number <= 0 {
             return Err(ViewerError::InvalidAddress);
         }
-        Self::new(
-            ViewerOrigin {
-                incarnation,
-                generation,
-                address,
-                dashboard_reference: None,
-            },
-            reads,
-        )
+        Self::new(ViewerOrigin { incarnation, generation, address, dashboard_reference: None }, reads)
     }
 
     fn new(
@@ -218,15 +199,9 @@ impl ViewerReads {
         self.validate_dashboard_reference(dashboard)
     }
 
-    fn validate_dashboard_reference(
-        &self,
-        dashboard: crate::dashboard_details::DashboardScope<'_>,
-    ) -> Result<(), ViewerError> {
+    fn validate_dashboard_reference(&self, dashboard: crate::dashboard_details::DashboardScope<'_>) -> Result<(), ViewerError> {
         if let Some(reference) = &self.origin.dashboard_reference {
-            dashboard
-                .catalog
-                .resolve(dashboard.generation, reference)
-                .map_err(ViewerError::Dashboard)?;
+            dashboard.catalog.resolve(dashboard.generation, reference).map_err(ViewerError::Dashboard)?;
         }
         Ok(())
     }

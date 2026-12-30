@@ -41,12 +41,8 @@ fn invalid_observed_addresses_cannot_insert_search_qualifiers() {
         "/name",
     ] {
         let origin = Origin::new("https", "fixture.invalid", None);
-        let result = ListingPager::new(
-            origin,
-            "/graphql",
-            ListingCategory::Observed(&[address]),
-            50,
-        );
+        let result =
+            ListingPager::new(origin, "/graphql", ListingCategory::Observed(&[address]), 50);
         assert!(matches!(result, Err(ListingError::InvalidRepository)));
     }
 }
@@ -71,10 +67,7 @@ fn invalid_or_repeated_cursors_terminate_paging() {
     let oversized = "x".repeat(4_097);
     for cursor in [None, Some(""), Some(oversized.as_str())] {
         let mut pager = authored(50);
-        assert_eq!(
-            pager.advance(3, true, cursor),
-            Err(ListingError::InvalidCursor)
-        );
+        assert_eq!(pager.advance(3, true, cursor), Err(ListingError::InvalidCursor));
         assert!(pager.request().is_none());
     }
     let mut pager = authored(50);

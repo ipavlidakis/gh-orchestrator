@@ -179,19 +179,12 @@ impl DashboardCatalog {
             .get(&category)
             .into_iter()
             .flat_map(|snapshot| &snapshot.rows)
-            .filter_map(|row| {
-                row.reference
-                    .as_ref()
-                    .map(|reference| (&row.address, reference))
-            })
+            .filter_map(|row| row.reference.as_ref().map(|reference| (&row.address, reference)))
             .collect();
         let mut last_id = self.last_id;
         for row in &mut snapshot.rows {
             let Some(head) = &row.head else { continue };
-            let id = match previous
-                .get(&row.address)
-                .filter(|reference| reference.head == *head)
-            {
+            let id = match previous.get(&row.address).filter(|reference| reference.head == *head) {
                 Some(reference) => reference.id,
                 None => {
                     last_id = last_id.checked_add(1).ok_or(CatalogError::Capacity)?;

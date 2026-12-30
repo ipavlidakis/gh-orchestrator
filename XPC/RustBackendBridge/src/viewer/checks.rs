@@ -1,8 +1,6 @@
 use super::super::dashboard::Input;
 use super::super::settings::Callbacks;
-use super::super::{
-    Bridge, Command, INVALID, MAX_LARGE_BODY, OK, Pending, PendingWork, STALE, Scope,
-};
+use super::super::{Bridge, Command, INVALID, MAX_LARGE_BODY, OK, Pending, PendingWork, STALE, Scope};
 use gh_rust_github_core::dashboard::DashboardGeneration;
 use gh_rust_github_core::dashboard_details::DashboardScope;
 use gh_rust_github_core::reads::Completion;
@@ -35,20 +33,20 @@ impl Bridge {
             return INVALID;
         }
         let scope = command.scope;
-        let Some(bound) = self
-            .viewers
-            .get_mut(&binding)
-            .filter(|bound| bound.scope == scope)
-        else {
+        let Some(bound) = self.viewers.get_mut(&binding).filter(|bound| bound.scope == scope) else {
             return STALE;
         };
         self.state.entered += 1;
-        let dashboard = DashboardScope {
-            generation,
-            catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
-        };
+        let dashboard = DashboardScope { generation, catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()) };
         if let Err(error) = bound.reads.validate_origin(dashboard, &self.coordinator) {
-            self.viewer_error(command, scope, command.token, error.into(), false, true);
+            self.viewer_error(
+                command,
+                scope,
+                command.token,
+                error.into(),
+                false,
+                true,
+            );
             return OK;
         }
         let origin = self.origin.clone();
@@ -66,10 +64,7 @@ impl Bridge {
                 subscription,
                 scope,
                 token: command.token,
-                work: PendingWork::Checks(ChecksWork {
-                    binding,
-                    generation,
-                }),
+                work: PendingWork::Checks(ChecksWork { binding, generation }),
             }),
             Err(error) => self.viewer_error(command, scope, command.token, error, false, true),
         }
@@ -86,28 +81,25 @@ impl Bridge {
         overflow: bool,
         callbacks: Callbacks,
     ) {
-        let Some(bound) = self
-            .viewers
-            .get_mut(&work.binding)
-            .filter(|bound| bound.scope == scope)
-        else {
+        let Some(bound) = self.viewers.get_mut(&work.binding).filter(|bound| bound.scope == scope) else {
             return self.emit_terminal(scope, token, 1, 0, Arc::from([]));
         };
-        let dashboard = DashboardScope {
-            generation: work.generation,
-            catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()),
-        };
+        let dashboard = DashboardScope { generation: work.generation, catalog: crate::active_catalog(&self.dashboard, self.scheduler.as_ref()) };
         if let Err(error) = bound.reads.validate_origin(dashboard, &self.coordinator) {
             bound
                 .reads
                 .cancel_checks(completion.subscription, &mut self.coordinator);
-            return self.viewer_error(command, scope, token, error.into(), false, true);
+            return self.viewer_error(
+                command,
+                scope,
+                token,
+                error.into(),
+                false,
+                true,
+            );
         }
         let raw = completion.result.as_ref().ok().cloned();
-        if raw
-            .as_ref()
-            .is_some_and(|bytes| bytes.len() > MAX_LARGE_BODY)
-        {
+        if raw.as_ref().is_some_and(|bytes| bytes.len() > MAX_LARGE_BODY) {
             bound
                 .reads
                 .cancel_checks(completion.subscription, &mut self.coordinator);

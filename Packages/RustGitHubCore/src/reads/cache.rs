@@ -60,9 +60,9 @@ impl Cache {
             || policy.cache_lifetime.is_zero()
             || body.is_empty()
             || body.len() > policy.maximum_cached_bytes
-            || headers
-                .cache_control
-                .is_some_and(|value| value.to_ascii_lowercase().contains("no-store"))
+            || headers.cache_control.is_some_and(|value| {
+                value.to_ascii_lowercase().contains("no-store")
+            })
             || headers.vary.is_some_and(|value| value.trim() == "*")
         {
             return;
