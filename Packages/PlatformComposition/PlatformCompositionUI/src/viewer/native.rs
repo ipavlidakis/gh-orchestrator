@@ -112,6 +112,10 @@ fn event(composition: &crate::Composition, id: u64, section: i32, generation: u6
             "reply" | "resolve" | "delete-comment" if section == 0 || section == 1 => {
                 super::review_flow::document_action(composition, id, kind, &value, cx);
             }
+            // The alert of a drawn page answers with no document.
+            "delete-comment" if section == -1 => {
+                super::review_flow::document_action(composition, id, kind, &value, cx);
+            }
             "task" | "title" if section == 0 => {
                 super::review_flow::document_action(composition, id, kind, &value, cx);
             }

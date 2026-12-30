@@ -29,6 +29,7 @@ pub(crate) fn test_commands() -> Commands {
         layout: |_, _, _, _| {},
         document: |_, _, _, _, _| {},
         review_sheet: |_, _| {},
+        ask_delete: |_, _| {},
         layout_file_footer: |_, _, _| {},
         focus: |_, _, _, _| false,
         focus_footer: |_, _| {},

@@ -106,6 +106,9 @@ pub struct NativeHost {
     pub layout: fn(&Window, u64, i32, Bounds<Pixels>),
     pub document: fn(&Window, u64, i32, u64, &Value),
     pub review_sheet: fn(u64, &Value),
+    /// Asks with the alert of the system before a comment of a viewer is deleted, and
+    /// reports the yes as a `delete-comment` event. A drawn system asks itself.
+    pub ask_delete: fn(u64, &str),
     pub layout_file_footer: fn(u64, Bounds<Pixels>, &Value),
     pub focus: fn(&Window, u64, i32, bool) -> bool,
     pub focus_footer: fn(u64, bool),
@@ -159,6 +162,7 @@ pub const fn drawn_host() -> NativeHost {
         layout: |_, _, _, _| {},
         document: |_, _, _, _, _| {},
         review_sheet: |_, _| {},
+        ask_delete: |_, _| {},
         layout_file_footer: |_, _, _| {},
         focus: |_, _, _, _| false,
         focus_footer: |_, _| {},

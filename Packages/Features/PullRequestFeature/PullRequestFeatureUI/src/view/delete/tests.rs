@@ -172,33 +172,29 @@ fn no_control_makes_a_change_while_one_is_uncertain(cx: &mut TestAppContext) {
 }
 
 thread_local! {
-    static DELETED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    static ASKED: RefCell<Vec<(u64, String)>> = const { RefCell::new(Vec::new()) };
 }
 
 #[gpui::test]
-fn a_system_with_an_alert_deletes_only_after_its_yes(cx: &mut TestAppContext) {
+fn a_system_with_an_alert_asks_with_it_alone(cx: &mut TestAppContext) {
     let window = open(cx);
     cx.update(|cx| {
         cx.set_global(Commands {
             native_host: crate::host::NativeHost {
                 drawn: false,
+                ask_delete: |id, comment| {
+                    ASKED.with_borrow_mut(|all| all.push((id, comment.into())))
+                },
                 ..drawn_host()
             },
-            handle: |_, cx| cx.windows()[0].downcast(),
-            delete_comment: Rc::new(|_, comment, _| {
-                DELETED.with_borrow_mut(|all| all.push(comment.to_owned()))
-            }),
+            delete_comment: Rc::new(|_, _, _| panic!("deleted without a yes")),
             ..test_commands()
         });
+        request(1, "comment-1".into(), cx);
     });
-    for (answer, deleted) in [("Cancel", 0), ("Delete", 1)] {
-        cx.update(|cx| request(1, "comment-1".into(), cx));
-        cx.run_until_parked();
-        cx.simulate_prompt_answer(answer);
-        cx.run_until_parked();
-        DELETED.with_borrow(|all| assert_eq!(all.len(), deleted));
-    }
-    // The alert of the system asked: no drawn question is open.
+    cx.run_until_parked();
+    ASKED.with_borrow(|all| assert_eq!(all, &[(1, "comment-1".to_owned())]));
+    // No drawn question is open beside the alert.
     assert!(
         window
             .update(cx, |viewer, _, _| viewer.delete_question.is_none())

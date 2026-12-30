@@ -7,7 +7,6 @@ use super::*;
 use crate::commands::{change_lifecycle, commands, delete_comment};
 use crate::review::LifecycleChange;
 use gh_design_system::{ButtonStyle, button};
-use gpui::{PromptButton, PromptLevel};
 
 const TITLE: &str = "Delete this comment?";
 const DETAIL: &str = "This deletes the comment from GitHub permanently. You can’t undo it.";
@@ -18,22 +17,7 @@ pub(super) fn request(id: u64, comment: String, cx: &mut App) {
         update(id, cx, move |view| view.ask(Asked::Delete(comment)));
         return;
     }
-    let Some(answer) = crate::commands::handle(id, cx).and_then(|handle| {
-        let buttons = [PromptButton::ok("Delete"), PromptButton::cancel("Cancel")];
-        handle
-            .update(cx, |_, window, cx| {
-                window.prompt(PromptLevel::Warning, TITLE, Some(DETAIL), &buttons, cx)
-            })
-            .ok()
-    }) else {
-        return;
-    };
-    cx.spawn(async move |cx| {
-        if answer.await == Ok(0) {
-            cx.update(|cx| delete_comment(id, &comment, cx));
-        }
-    })
-    .detach();
+    (commands(cx).native_host.ask_delete)(id, &comment);
 }
 
 #[derive(Clone)]
