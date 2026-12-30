@@ -472,3 +472,6 @@ fn with_window(id: u64, cx: &mut App, action: impl FnOnce(&mut Viewer, &mut Wind
         drive(id, cx);
     }
 }
+
+#[cfg(test)]
+mod tests;

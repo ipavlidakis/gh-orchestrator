@@ -69,6 +69,20 @@ sleep 3
 capture="$out/window-$backend.png"
 if [[ $backend == x11 ]]; then
     window=$(timeout 20 xdotool search --sync --name "^$title\$" | head -n 1)
+    # Real X input: click the field, type, delete a word, copy and paste, then
+    # double-click the first word and replace it.
+    xdotool windowfocus --sync "$window"
+    xdotool mousemove --window "$window" 200 30 click 1
+    xdotool type --delay 40 'one two'
+    xdotool key --delay 80 ctrl+BackSpace
+    xdotool type --delay 40 'three'
+    xdotool key --delay 80 ctrl+a ctrl+c End ctrl+v
+    sleep 1
+    xdotool mousemove --window "$window" 36 30 click --repeat 2 --delay 80 1
+    xdotool type --delay 40 '1'
+    sleep 1
+    last=$(grep '^field: ' "$log" | tail -n 1)
+    [[ $last == 'field: 1 threeone three' ]] || { echo "The field holds: $last" >&2; exit 1; }
     import -window "$window" "png24:$capture"
 else
     grim "$capture"

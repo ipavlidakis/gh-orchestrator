@@ -23,3 +23,24 @@ pub mod radius {
     pub const BUTTON: f32 = 7.;
     pub const SETTINGS_CARD: f32 = 10.;
 }
+
+/// Font families. GPUI matches a family by its exact name and draws a missing
+/// one with a proportional face, so each system names a face that it ships.
+pub mod family {
+    // ponytail: most Linux desktops have DejaVu, but not all. The Linux package
+    // must depend on it.
+    pub const MONOSPACE: &str = if cfg!(target_os = "macos") {
+        ".AppleSystemUIFontMonospaced"
+    } else if cfg!(target_os = "windows") {
+        "Consolas"
+    } else {
+        "DejaVu Sans Mono"
+    };
+
+    /// The face for a file path in a heading. macOS keeps Menlo there.
+    pub const PATH: &str = if cfg!(target_os = "macos") {
+        "Menlo"
+    } else {
+        MONOSPACE
+    };
+}

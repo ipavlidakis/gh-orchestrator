@@ -18,7 +18,7 @@ use pull_request_feature_core::native_diff::{
 };
 use std::{ops::Range, time::SystemTime};
 
-pub(super) const FONT: &str = ".AppleSystemUIFontMonospaced";
+pub(super) const FONT: &str = gh_design_system::family::MONOSPACE;
 const FONT_SIZE: Pixels = px(13.);
 const LINE: Pixels = px(LINE_HEIGHT);
 

@@ -246,7 +246,7 @@ impl Viewer {
                     .id(key("place"))
                     .min_w_0()
                     .truncate()
-                    .font_family("Menlo")
+                    .font_family(gh_design_system::family::PATH)
                     .font_weight(FontWeight::MEDIUM),
                 full.into(),
                 p,
