@@ -73,6 +73,10 @@ impl ShellHost for MacShell {
         Some(Box::new(Sidebar(sidebar)))
     }
 
+    fn native_features(&self) -> bool {
+        true
+    }
+
     fn has_glass(&self) -> bool {
         native::dashboard_has_glass()
     }

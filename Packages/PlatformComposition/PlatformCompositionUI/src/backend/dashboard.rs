@@ -1,7 +1,7 @@
 use super::{
     Feed, diagnostics::stop_diagnostics, github_cli, malformed, session::schedule_restore,
 };
-use crate::{dispatch, notifications};
+use crate::{dispatch, notifications, platform};
 use gh_backend::{Message, Scope, ScopeId, category_tag, dashboard as wire};
 use gpui::App;
 use platform_composition_core::{
@@ -10,6 +10,7 @@ use platform_composition_core::{
     settings::Settings,
 };
 use serde_json::{Value, json};
+use std::borrow::Cow;
 use uuid::Uuid;
 
 pub fn record_notification_settings(
@@ -27,19 +28,26 @@ pub fn record_notification_settings(
     changed || current.repositories != previous.repositories
 }
 
-/// The configuration that the backend applies. Where nothing delivers a
-/// notification yet, it asks for none: the host refuses a subscription. The
+/// The settings that the backend is configured with. Where nothing delivers a
+/// notification yet, they hold no rules: the host refuses a subscription. The
 /// saved rules do not change.
+fn deliverable(settings: &Settings, delivers: bool) -> Cow<'_, Settings> {
+    if delivers {
+        return Cow::Borrowed(settings);
+    }
+    let mut settings = settings.clone();
+    settings.notification_rules.clear();
+    Cow::Owned(settings)
+}
+
 fn configuration_for(
     backend: &super::Backend,
     settings: &Settings,
 ) -> notifications::Configuration {
-    if cfg!(target_os = "macos") {
-        return backend.notifications.configuration(settings);
-    }
-    let mut settings = settings.clone();
-    settings.notification_rules.clear();
-    backend.notifications.configuration(&settings)
+    let delivers = platform::shell().native_features();
+    backend
+        .notifications
+        .configuration(&deliverable(settings, delivers))
 }
 
 pub fn reconfigure_notifications(composition: &crate::Composition, cx: &mut App) {
@@ -407,5 +415,33 @@ pub fn cancel(composition: &crate::Composition, id: RequestId, _cx: &mut App) {
     let backend = &mut composition.borrow_mut().backend;
     if let Some(request) = backend.reads.remove(&id.0) {
         backend.cancel(request);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use platform_composition_core::settings::{
+        NotificationRule, Repository, SettingsChange, SettingsDocument,
+    };
+
+    #[test]
+    fn a_system_without_notifications_configures_no_rules() {
+        let repository = Repository::parse("fixture/project").unwrap();
+        let mut document = SettingsDocument::new();
+        document.apply(SettingsChange::Repositories(vec![repository.clone()]));
+        let rule = NotificationRule::edit(document.settings(), &repository, |rule| {
+            rule.enabled = true;
+        })
+        .unwrap();
+        document.apply(rule);
+        let saved = document.settings();
+        assert!(!saved.notification_rules.is_empty());
+        assert_eq!(
+            deliverable(saved, true).notification_rules,
+            saved.notification_rules
+        );
+        assert!(deliverable(saved, false).notification_rules.is_empty());
+        assert_eq!(deliverable(saved, false).repositories, saved.repositories);
     }
 }

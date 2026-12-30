@@ -12,6 +12,11 @@ pub struct Updates {
 
 impl Global for Updates {}
 
+#[cfg(test)]
+pub fn start_idle(cx: &mut App) {
+    start(false, true, cx);
+}
+
 pub fn start(automatic: bool, _synthetic: bool, cx: &mut App) {
     cx.set_global(Updates {
         state: Updater::new(platform::shell().version().to_owned(), automatic),

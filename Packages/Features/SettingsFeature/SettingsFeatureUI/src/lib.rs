@@ -4,8 +4,8 @@ use gh_backend::dashboard::Diagnostic;
 use gh_design_system::*;
 use gh_settings::{OpenDestination, QueryLimit, Settings, SettingsChange};
 use gpui::{
-    AccessibleAction, AnyElement, App, Div, KeyDownEvent, Role, ScrollHandle, Stateful, Window,
-    prelude::*, px,
+    AccessibleAction, AnyElement, App, Div, FocusHandle, KeyDownEvent, Role, ScrollHandle,
+    Stateful, Window, prelude::*, px,
 };
 use settings_feature_core::Pane;
 
@@ -50,6 +50,8 @@ pub fn page(
 pub fn sidebar(
     selected: Pane,
     p: Palette,
+    // One handle for each pane. The caller retains them.
+    focus: &[FocusHandle; 4],
     select: impl Fn(Pane, &mut App) + Clone + 'static,
 ) -> Stateful<Div> {
     column()
@@ -67,10 +69,11 @@ pub fn sidebar(
                 select.clone(),
                 select.clone(),
             );
+            let handles = focus.clone();
             gpui::div()
                 .id(pane.title())
-                .focusable()
-                .tab_stop(true)
+                // The sidebar is one Tab stop, at the selected tab.
+                .track_focus(&focus[index].clone().tab_stop(pane == selected))
                 .role(Role::Tab)
                 .aria_label(pane.title())
                 .aria_selected(pane == selected)
@@ -92,16 +95,11 @@ pub fn sidebar(
                 // Up and down move the focus and the selection together.
                 .on_key_down(move |event: &KeyDownEvent, window: &mut Window, cx| {
                     let next = match event.keystroke.key.as_str() {
-                        "up" if index > 0 => {
-                            window.focus_prev(cx);
-                            index - 1
-                        }
-                        "down" if index + 1 < Pane::ALL.len() => {
-                            window.focus_next(cx);
-                            index + 1
-                        }
+                        "up" if index > 0 => index - 1,
+                        "down" if index + 1 < Pane::ALL.len() => index + 1,
                         _ => return,
                     };
+                    window.focus(&handles[next], cx);
                     cx.stop_propagation();
                     arrows(Pane::ALL[next], cx);
                 })

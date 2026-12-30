@@ -40,6 +40,8 @@ pub struct Settings {
     /// The login item as the system reports it. `None` where it is not read.
     login: Option<bool>,
     login_error: Option<&'static str>,
+    /// The tabs of the drawn sidebar. Only the selected one is a Tab stop.
+    tabs: [FocusHandle; 4],
 }
 
 impl Settings {
@@ -64,7 +66,7 @@ impl Settings {
             }
         })
         .detach();
-        let search = (!cfg!(target_os = "macos"))
+        let search = (!platform::shell().native_features())
             .then(|| mount_search(window, cx))
             .flatten();
         let mut settings = Self {
@@ -82,6 +84,7 @@ impl Settings {
             search,
             login: None,
             login_error: None,
+            tabs: std::array::from_fn(|_| cx.focus_handle()),
         };
         settings.read_login();
         settings
@@ -103,14 +106,17 @@ impl Settings {
 
     /// Changes the login item and reports what the system then says.
     fn change_login(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        let saved = self.composition.borrow().frontend.settings().start_at_login;
         dispatch(
             &self.composition,
             Event::ChangeSettings(SettingsChange::StartAtLogin(enabled)),
             cx,
         );
         if platform::login_state().is_some() {
-            // Also when the saved value did not change, but the system differs.
-            platform::set_login(enabled);
+            // The dispatch changes the system only with the saved value.
+            if saved == enabled {
+                platform::set_login(enabled);
+            }
             self.read_login();
             if self.login.is_some_and(|now| now != enabled) {
                 self.login_error = Some(settings_feature_ui::LOGIN_FAILED);
@@ -217,7 +223,7 @@ impl gpui::Render for Settings {
                 .child(settings_feature_ui::general(
                     settings,
                     settings_feature_ui::General {
-                        mac: cfg!(target_os = "macos"),
+                        mac: platform::shell().native_features(),
                         login: self.login,
                         login_error: self.login_error,
                     },
@@ -308,9 +314,9 @@ impl gpui::Render for Settings {
                         .into_any_element(),
                 )
             }
-            None => (!cfg!(target_os = "macos")).then(|| {
+            None => (!platform::shell().native_features()).then(|| {
                 let view = cx.entity().downgrade();
-                settings_feature_ui::sidebar(pane, p, move |pane, cx| {
+                settings_feature_ui::sidebar(pane, p, &self.tabs, move |pane, cx| {
                     view.update(cx, |settings, cx| settings.select_pane(pane, cx))
                         .ok();
                 })
@@ -347,3 +353,7 @@ fn apply(composition: &Composition) -> impl Fn(SettingsChange, &mut App) + Clone
     let composition = composition.clone();
     move |change, cx| dispatch(&composition, Event::ChangeSettings(change), cx)
 }
+
+// A macOS test cannot link the drawn view: the app has the Swift symbols.
+#[cfg(all(test, not(target_os = "macos")))]
+mod tests;
