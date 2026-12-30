@@ -36,6 +36,11 @@ impl Key {
     fn of(source: &Source, occurrence: usize) -> Self {
         let mut hasher = DefaultHasher::new();
         (&source.author, &source.html, &source.markdown).hash(&mut hasher);
+        source
+            .event
+            .as_ref()
+            .map(|event| (event.symbol, &event.links))
+            .hash(&mut hasher);
         Self {
             id: (source.id.clone(), occurrence),
             revision: hasher.finish(),

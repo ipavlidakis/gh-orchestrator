@@ -44,6 +44,7 @@ impl Drawn {
                         author: byline.join(" · "),
                         html: html.unwrap_or_default(),
                         markdown: text("body").to_owned(),
+                        event: None,
                     }
                 })
                 .collect();

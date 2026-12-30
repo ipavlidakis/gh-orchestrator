@@ -16,7 +16,7 @@ mod update;
 #[cfg(test)]
 mod tests;
 
-pub use model::Source;
+pub use model::{Event, Source};
 
 use crate::commands::ShowMenu;
 use gh_design_system::{BackTab, Copy, Palette, Press, SelectAll, Tab};

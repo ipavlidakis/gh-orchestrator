@@ -1,13 +1,13 @@
 //! What the viewer draws itself on a system without a document renderer: the description,
-//! the comments and reviews, and the comments of each thread. Timeline events are not
-//! drawn yet.
+//! the timeline, and the comments of each thread.
 
 use super::*;
 use crate::commands::commands;
-use crate::wire::{Actor, Thread};
-use conversation_native::{ConversationView, Source};
+use crate::wire::{Activity, Actor, Thread};
+use conversation_native::{ConversationView, Event, Source};
 use gh_design_system::column;
 use gpui::{AnyElement, Entity};
+use pull_request_feature_core::document::event_text;
 use std::rc::Rc;
 
 impl Viewer {
@@ -44,7 +44,7 @@ impl Viewer {
         view
     }
 
-    /// The description, then the comments and the reviews with text, newest first.
+    /// The description, then the timeline that the activity filter leaves, newest first.
     pub(super) fn sources(&self) -> Vec<Source> {
         let byline = |author: Option<&Actor>, did: &str, time: f64| {
             let name = author.map_or("Deleted user", |author| author.login.as_str());
@@ -60,15 +60,19 @@ impl Viewer {
                 },
                 html: summary.body_html.clone().unwrap_or_default(),
                 markdown: summary.body.clone(),
+                event: None,
             }
         });
-        let rows = self.state.activity.rows.iter().rev().filter_map(|row| {
+        let hidden = self.state.hidden_activity();
+        let rows = self.state.activity.rows.iter().rev();
+        let rows = rows.filter(|row| !hidden.contains(&row.id.as_str()));
+        let rows = rows.filter_map(|row| {
             let did = match (row.kind.as_str(), row.state.as_deref()) {
                 ("IssueComment", _) => "commented",
                 ("PullRequestReview", Some("APPROVED")) => "approved",
                 ("PullRequestReview", Some("CHANGES_REQUESTED")) => "requested changes",
                 ("PullRequestReview", _) => "reviewed",
-                _ => return None,
+                _ => return Some(self.event_source(row)),
             };
             // A review without text still says who approved.
             if row.body.is_empty() && matches!(did, "commented" | "reviewed") {
@@ -79,9 +83,40 @@ impl Viewer {
                 author: byline(row.author.as_ref(), did, row.created_at),
                 html: row.body_html.clone().unwrap_or_default(),
                 markdown: row.body.clone(),
+                event: None,
             })
         });
         summary.into_iter().chain(rows).collect()
+    }
+
+    /// A commit or a change of the pull request, on one line.
+    fn event_source(&self, row: &Activity) -> Source {
+        let time = (self.host.relative_time)(row.created_at);
+        let mut links = Vec::new();
+        let mut link = |text: &str, url: Option<&String>| {
+            if let Some(url) = url {
+                links.push((0..text.len(), url.clone()));
+            }
+        };
+        let (symbol, line) = if row.kind == "PullRequestCommit" {
+            link(&row.body, row.url.as_ref());
+            let sha: String = row.id.chars().take(7).collect();
+            let line = format!("{} · {time} · {sha}", row.body);
+            ("smallcircle.filled.circle", line)
+        } else {
+            let author = row.author.as_ref();
+            let name = author.map_or("Deleted user", |author| author.login.as_str());
+            link(name, author.and_then(|author| author.url.as_ref()));
+            let line = format!("{name} {} · {time}", event_text(row));
+            ("arrow.triangle.branch", line)
+        };
+        Source {
+            id: row.id.clone(),
+            author: String::new(),
+            html: String::new(),
+            markdown: line,
+            event: Some(Event { symbol, links }),
+        }
     }
 
     /// Gives each thread of Comments a view of its loaded comments.
@@ -105,6 +140,7 @@ impl Viewer {
                         author: format!("{name} · {}", time(comment.created_at)),
                         html: comment.body_html.clone().unwrap_or_default(),
                         markdown: comment.body.clone(),
+                        event: None,
                     }
                 })
                 .collect();

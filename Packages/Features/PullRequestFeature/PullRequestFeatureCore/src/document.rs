@@ -68,25 +68,13 @@ pub fn conversation(state: &State, dark: bool, relative_time: impl Fn(f64) -> St
     let mut events = Vec::new();
     // GitHub returns the oldest event first. Equal times keep the newest first here.
     for row in state.activity.rows.iter().rev() {
-        let (kind, subtitle) = match row.kind.as_str() {
-            "PullRequestCommit" => ("commit", "Committed"),
-            "PullRequestReview" => (
-                "review",
-                match row.state.as_deref() {
-                    Some("APPROVED") => "approved these changes",
-                    Some("CHANGES_REQUESTED") => "requested changes",
-                    _ => "reviewed",
-                },
-            ),
-            "IssueComment" => ("comment", "Commented"),
-            "MergedEvent" => ("event", "merged this pull request"),
-            "ClosedEvent" => ("event", "closed this pull request"),
-            "ReopenedEvent" => ("event", "reopened this pull request"),
-            "ReadyForReviewEvent" => ("event", "marked ready for review"),
-            "ConvertToDraftEvent" => ("event", "converted to draft"),
-            _ => ("event", "Updated this pull request"),
+        let kind = match row.kind.as_str() {
+            "PullRequestCommit" => "commit",
+            "PullRequestReview" => "review",
+            "IssueComment" => "comment",
+            _ => "event",
         };
-        let subtitle = ref_change(row).unwrap_or_else(|| subtitle.to_owned());
+        let subtitle = event_text(row);
         let children = state
             .threads
             .rows
@@ -193,6 +181,28 @@ pub fn conversation(state: &State, dark: bool, relative_time: impl Fn(f64) -> St
         "focus":state.comment_focus,
         "navigation":state.comment_navigation,
         "dark":dark,
+    })
+}
+
+/// What a timeline row says that its author did.
+pub fn event_text(row: &Activity) -> String {
+    ref_change(row).unwrap_or_else(|| {
+        match row.kind.as_str() {
+            "PullRequestCommit" => "Committed",
+            "PullRequestReview" => match row.state.as_deref() {
+                Some("APPROVED") => "approved these changes",
+                Some("CHANGES_REQUESTED") => "requested changes",
+                _ => "reviewed",
+            },
+            "IssueComment" => "Commented",
+            "MergedEvent" => "merged this pull request",
+            "ClosedEvent" => "closed this pull request",
+            "ReopenedEvent" => "reopened this pull request",
+            "ReadyForReviewEvent" => "marked ready for review",
+            "ConvertToDraftEvent" => "converted to draft",
+            _ => "Updated this pull request",
+        }
+        .to_owned()
     })
 }
 
