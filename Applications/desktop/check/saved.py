@@ -7,4 +7,5 @@ from pathlib import Path
 
 document = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 assert document.get("startAtLogin") is True, document
-assert "fixture/tools" in json.dumps(document.get("observedRepositories")).lower(), document
+repository = {"owner": "fixture", "name": "tools"}
+assert repository in document.get("observedRepositories", []), document
