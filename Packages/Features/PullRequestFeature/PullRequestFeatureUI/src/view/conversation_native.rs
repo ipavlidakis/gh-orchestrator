@@ -21,8 +21,9 @@ use crate::commands::ShowMenu;
 use gh_design_system::{BackTab, Copy, Palette, Press, SelectAll, Tab};
 use gh_presentation::menu::{Menu, MenuEntry, MenuItem};
 use gpui::{
-    App, Bounds, ClipboardItem, Context, CursorStyle, FocusHandle, KeyDownEvent, ListAlignment,
-    ListOffset, ListState, MouseButton, MouseDownEvent, Window, div, list, prelude::*, px, size,
+    App, Bounds, ClipboardItem, Context, CursorStyle, DispatchPhase, FocusHandle, KeyDownEvent,
+    ListAlignment, ListOffset, ListState, MouseButton, MouseDownEvent, MouseMoveEvent, Window,
+    canvas, div, list, prelude::*, px, size,
 };
 use model::Body;
 use render::{Marks, Painter};
@@ -34,6 +35,8 @@ pub type OpenLink = Rc<dyn Fn(&str, &mut App)>;
 
 /// The distance that an arrow key scrolls.
 const LINE_STEP: f32 = 40.;
+/// In place of a link number: the Tab position is the summary of a `details`.
+const SUMMARY: usize = usize::MAX;
 
 pub struct ConversationView {
     authors: Vec<String>,
@@ -46,19 +49,19 @@ pub struct ConversationView {
     registry: Registry,
     selection: Option<Selection>,
     pointer: pointer::Pointer,
-    /// The link that Tab is on: a card, a text and a link of that text.
+    /// Where Tab is: a card, a text and a link of that text, or `SUMMARY`.
     keyboard: Option<(usize, usize, usize)>,
     /// The `details` that differ from their first state.
     toggled: HashSet<(usize, usize)>,
-    /// The block that a fragment link is scrolling to.
-    reveal: Option<(usize, usize)>,
+    /// The card, text and byte that the list is scrolling to.
+    reveal: Option<(usize, usize, usize)>,
 }
 
 impl ConversationView {
     pub fn new(sources: &[Source], open: OpenLink, menu: ShowMenu, cx: &mut Context<Self>) -> Self {
         let view = Self {
             authors: sources.iter().map(|source| source.author.clone()).collect(),
-            keys: sources.iter().map(update::Key::of).collect(),
+            keys: update::Key::all(sources),
             bodies: sources.iter().map(Body::new).collect(),
             list: ListState::new(0, ListAlignment::Top, px(200.)),
             focus: cx.focus_handle(),
@@ -177,16 +180,22 @@ impl ConversationView {
             focused: self
                 .keyboard
                 .filter(|(c, t, _)| (*c, *t) == (card, text))
-                .and_then(|(_, _, link)| links.get(link))
-                .map(|(range, _)| range.clone()),
+                .and_then(|(_, _, link)| match link {
+                    SUMMARY => Some(0..plain.len()),
+                    link => links.get(link).map(|(range, _)| range.clone()),
+                }),
         }
     }
 
-    fn links(&self) -> Vec<(usize, usize, usize)> {
+    /// The summaries and links that Tab moves over, in reading order.
+    fn stops(&self) -> Vec<(usize, usize, usize)> {
         let mut out = Vec::new();
         for (card, body) in self.bodies.iter().enumerate() {
             for (index, text) in body.texts.iter().enumerate() {
                 if self.shown(card, &text.within) {
+                    if body.summaries.contains_key(&index) {
+                        out.push((card, index, SUMMARY));
+                    }
                     out.extend((0..text.links.len()).map(|link| (card, index, link)));
                 }
             }
@@ -194,27 +203,58 @@ impl ConversationView {
         out
     }
 
-    /// Tab moves over the links. It leaves the view after the last one.
+    /// Tab moves over the stops. It leaves the view after the last one.
     fn step(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let links = self.links();
+        let stops = self.stops();
         let at = self
             .keyboard
-            .and_then(|current| links.iter().position(|link| *link == current));
+            .and_then(|current| stops.iter().position(|stop| *stop == current));
         let next = match (at, forward) {
-            (None, true) => links.first(),
-            (None, false) => links.last(),
-            (Some(at), true) => links.get(at + 1),
-            (Some(at), false) => at.checked_sub(1).and_then(|at| links.get(at)),
+            (None, true) => stops.first(),
+            (None, false) => stops.last(),
+            (Some(at), true) => stops.get(at + 1),
+            (Some(at), false) => at.checked_sub(1).and_then(|at| stops.get(at)),
         };
         self.keyboard = next.copied();
         match self.keyboard {
-            Some((card, text, _)) => {
-                self.list.scroll_to_reveal_item(self.row_of(card, text));
+            Some((card, text, link)) => {
+                let links = &self.bodies[card].texts[text].links;
+                let byte = links.get(link).map_or(0, |(range, _)| range.start);
+                if !self.in_view(card, text, byte) {
+                    self.scroll_to_text(card, text, byte);
+                }
             }
             None if forward => window.focus_next(cx),
             None => window.focus_prev(cx),
         }
         cx.notify();
+    }
+
+    /// Whether the last frame showed the row of a byte.
+    fn in_view(&self, card: usize, text: usize, byte: usize) -> bool {
+        let view = self.list.viewport_bounds();
+        self.registry
+            .borrow()
+            .get(&(card, text))
+            .is_some_and(|placed| {
+                placed.layout.position_for_index(byte).is_some_and(|at| {
+                    at.y >= view.top() && at.y + placed.layout.line_height() <= view.bottom()
+                })
+            })
+    }
+
+    /// Enter and Space act on the highlighted stop, or page down.
+    fn activate(&mut self, cx: &mut Context<Self>) {
+        let Some((card, text, link)) = self.keyboard else {
+            return self.page(1., cx);
+        };
+        if link == SUMMARY {
+            if let Some(&details) = self.bodies[card].summaries.get(&text) {
+                self.toggle(card, details, cx);
+            }
+        } else if let Some(url) = self.url((card, text, link)) {
+            self.follow(card, &url, cx);
+        }
     }
 
     /// Scrolls by nearly the height of the view.
@@ -354,22 +394,31 @@ impl gpui::Render for ConversationView {
             .on_mouse_down(MouseButton::Left, cx.listener(Self::press))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::context_menu))
             .on_key_down(cx.listener(Self::key))
-            .on_mouse_move(cx.listener(Self::moved))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::release))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::release))
             .on_action(cx.listener(Self::copy))
             .on_action(cx.listener(Self::select_all))
             .on_action(cx.listener(|view, _: &Tab, window, cx| view.step(true, window, cx)))
             .on_action(cx.listener(|view, _: &BackTab, window, cx| view.step(false, window, cx)))
-            .on_action(cx.listener(|view, _: &Press, _, cx| {
-                if let Some(link) = view.keyboard {
-                    if let Some(url) = view.url(link) {
-                        view.follow(link.0, &url, cx);
-                    }
-                } else {
-                    view.page(1., cx);
-                }
-            }))
+            .on_action(cx.listener(|view, _: &Press, _, cx| view.activate(cx)))
             .child(cards)
+            .child(follow_pointer(cx.entity()))
     }
+}
+
+/// An element hears the pointer only while it is over it. A drag that leaves
+/// the view must still scroll, so this listens to the window.
+fn follow_pointer(view: gpui::Entity<ConversationView>) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |_, _, window, _| {
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                if phase == DispatchPhase::Bubble {
+                    view.update(cx, |view, cx| view.moved(event, window, cx));
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_0()
 }

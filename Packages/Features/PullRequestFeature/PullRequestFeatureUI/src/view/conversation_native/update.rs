@@ -15,16 +15,29 @@ const REVEAL_MARGIN: f32 = 8.;
 /// A comment and the content that it had.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Key {
-    id: String,
+    /// The id, and how many comments before this one have the same.
+    id: (String, usize),
     revision: u64,
 }
 
 impl Key {
-    pub fn of(source: &Source) -> Self {
+    pub fn all(sources: &[Source]) -> Vec<Self> {
+        let mut seen = HashMap::new();
+        sources
+            .iter()
+            .map(|source| {
+                let count = seen.entry(source.id.as_str()).or_insert(0);
+                *count += 1;
+                Self::of(source, *count)
+            })
+            .collect()
+    }
+
+    fn of(source: &Source, occurrence: usize) -> Self {
         let mut hasher = DefaultHasher::new();
         (&source.author, &source.html, &source.markdown).hash(&mut hasher);
         Self {
-            id: source.id.clone(),
+            id: (source.id.clone(), occurrence),
             revision: hasher.finish(),
         }
     }
@@ -41,11 +54,29 @@ pub(super) fn opens(url: &str) -> bool {
         })
 }
 
+/// `%C3%A9` in a fragment stands for the bytes of `é`.
+fn percent_decode(fragment: &str) -> String {
+    let mut parts = fragment.split('%');
+    let mut out = parts.next().unwrap_or_default().as_bytes().to_vec();
+    for part in parts {
+        let byte = part
+            .get(..2)
+            .filter(|hex| hex.bytes().all(|b| b.is_ascii_hexdigit()))
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        match byte {
+            Some(byte) => out.push(byte),
+            None => out.push(b'%'),
+        }
+        out.extend(&part.as_bytes()[if byte.is_some() { 2 } else { 0 }..]);
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 impl ConversationView {
     /// Shows a refreshed conversation. A comment that did not change keeps its
     /// open `details`, its Tab position and its selection.
     pub fn set_sources(&mut self, sources: &[Source], cx: &mut Context<Self>) {
-        let keys: Vec<_> = sources.iter().map(Key::of).collect();
+        let keys = Key::all(sources);
         let same = |(a, b): &(&Key, &Key)| a == b;
         let first = self.keys.iter().zip(&keys).take_while(same).count();
         let last = self.keys[first..]
@@ -54,17 +85,17 @@ impl ConversationView {
             .zip(keys[first..].iter().rev())
             .take_while(same)
             .count();
-        let new_index: HashMap<&str, usize> = keys
+        let new_index: HashMap<_, usize> = keys
             .iter()
             .enumerate()
-            .map(|(index, key)| (key.id.as_str(), index))
+            .map(|(index, key)| (&key.id, index))
             .collect();
         // Where each old card is now, if its content is the same.
         let moved: Vec<Option<usize>> = self
             .keys
             .iter()
             .map(|old| {
-                let at = *new_index.get(old.id.as_str())?;
+                let at = *new_index.get(&old.id)?;
                 (keys[at] == *old).then_some(at)
             })
             .collect();
@@ -98,16 +129,16 @@ impl ConversationView {
 
         // The rows of the cards between the unchanged ends.
         let replaced = self.rows(first).start..self.rows(self.keys.len() - last).start;
-        let mut kept: HashMap<&str, (u64, Body)> = self
+        let mut kept: HashMap<_, (u64, Body)> = self
             .keys
             .iter()
             .zip(std::mem::take(&mut self.bodies))
-            .map(|(key, body)| (key.id.as_str(), (key.revision, body)))
+            .map(|(key, body)| (&key.id, (key.revision, body)))
             .collect();
         self.bodies = sources
             .iter()
             .zip(&keys)
-            .map(|(source, key)| match kept.remove(key.id.as_str()) {
+            .map(|(source, key)| match kept.remove(&key.id) {
                 Some((revision, body)) if revision == key.revision => body,
                 _ => Body::new(source),
             })
@@ -136,8 +167,9 @@ impl ConversationView {
                 return;
             };
             // GitHub prefixes the ids that it writes.
+            let fragment = percent_decode(fragment);
             let Some((_, text)) = body.anchors.iter().find(|(id, _)| {
-                id == fragment || id.strip_prefix("user-content-") == Some(fragment)
+                *id == fragment || id.strip_prefix("user-content-") == Some(&fragment)
             }) else {
                 return;
             };
@@ -149,11 +181,7 @@ impl ConversationView {
                 }
             }
             // The card is drawn first. The next frame knows where the block is.
-            self.list.scroll_to(ListOffset {
-                item_ix: self.row_of(card, text),
-                offset_in_item: px(0.),
-            });
-            self.reveal = Some((card, text));
+            self.scroll_to_text(card, text, 0);
             cx.notify();
             return;
         }
@@ -161,7 +189,16 @@ impl ConversationView {
         cx.defer(move |cx| open(&url, cx));
     }
 
-    /// Moves a fragment target to the top, when its card is drawn.
+    /// Scrolls the row of a text into view, then the byte to the top of it.
+    pub(super) fn scroll_to_text(&mut self, card: usize, text: usize, byte: usize) {
+        self.list.scroll_to(ListOffset {
+            item_ix: self.row_of(card, text),
+            offset_in_item: px(0.),
+        });
+        self.reveal = Some((card, text, byte));
+    }
+
+    /// Moves the target to the top, when its card is drawn.
     pub(super) fn show_target(&mut self, top: Pixels, cx: &mut Context<Self>) {
         if self.reveal.take().is_some() {
             let distance = top - self.list.viewport_bounds().top() - px(REVEAL_MARGIN);

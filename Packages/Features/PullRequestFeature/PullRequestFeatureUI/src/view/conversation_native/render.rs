@@ -135,11 +135,14 @@ impl Painter<'_, '_> {
         );
         element.links = text.links.iter().map(|(range, _)| range.clone()).collect();
         element.heading = heading;
-        if self.view.reveal == Some((self.card, index)) {
+        if let Some((card, at, byte)) = self.view.reveal
+            && (card, at) == (self.card, index)
+        {
             let view = self.cx.weak_entity();
-            element.reveal = Some(Rc::new(move |top, cx| {
+            let show = Rc::new(move |top, cx: &mut gpui::App| {
                 view.update(cx, |view, cx| view.show_target(top, cx)).ok();
-            }));
+            });
+            element.reveal = Some((byte, show));
         }
         element.images = text
             .faces
@@ -176,7 +179,10 @@ impl Painter<'_, '_> {
 
     fn scrolling(&self, index: usize) -> gpui::Stateful<Div> {
         div()
-            .id(("conversation-code", self.card << 20 | index))
+            .id(gpui::ElementId::NamedInteger(
+                "conversation-code".into(),
+                key(self.card, index),
+            ))
             .w_full()
             .overflow_x_scroll()
             .restrict_scroll_to_axis()
@@ -284,6 +290,11 @@ impl Painter<'_, '_> {
             Node::Rule => div().h(px(1.)).w_full().bg(p.border).into_any_element(),
         }
     }
+}
+
+/// The number in an element id. A card never reaches the bits of another.
+pub(super) fn key(card: usize, index: usize) -> u64 {
+    (card as u64) << 40 | index as u64
 }
 
 pub(super) fn aligned(align: Option<Align>) -> Div {

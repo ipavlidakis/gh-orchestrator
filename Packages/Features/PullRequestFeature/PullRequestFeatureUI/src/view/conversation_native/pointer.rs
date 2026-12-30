@@ -26,6 +26,11 @@ pub(super) struct Pointer {
 }
 
 impl Pointer {
+    #[cfg(test)]
+    pub fn scrolling(&self) -> bool {
+        self.scrolling.is_some()
+    }
+
     /// Ends a press and a drag whose targets are gone.
     pub fn reset(&mut self) {
         *self = Self::default();
@@ -186,6 +191,7 @@ impl ConversationView {
                         let top = (top.item_ix, top.offset_in_item);
                         // The list is at its end, so there is nothing to draw.
                         if last.replace(top) == Some(top) {
+                            view.pointer.scrolling = None;
                             return false;
                         }
                         view.list

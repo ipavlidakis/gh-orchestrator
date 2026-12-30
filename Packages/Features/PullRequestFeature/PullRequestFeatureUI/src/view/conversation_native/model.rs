@@ -439,4 +439,5 @@ fn trim_start(text: &mut Text) {
     text.faces.iter_mut().for_each(|(range, _)| shift(range));
     text.links.iter_mut().for_each(|(range, _)| shift(range));
     text.faces.retain(|(range, _)| !range.is_empty());
+    text.links.retain(|(range, _)| !range.is_empty());
 }

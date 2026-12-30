@@ -78,6 +78,9 @@
 - images, an optional later feature that needs the owner's approval:
   - The app loads no body images today, so the placeholder matches it.
   - GitHub's `bodyHTML` holds signed image URLs, which by third-party reports work for a few minutes without a token. A later client fetches them over HTTPS from an allowlist of GitHub's image hosts, never sends an `Authorization` header, limits bytes and pixels, skips SVG and re-reads the body when a URL expires.
+- gates before this view ships:
+  - A person tests it with a screen reader: VoiceOver on macOS, and also one on Linux and on Windows.
+  - The shared link opener for Linux and Windows refuses a URL with user-info. The view checks only the scheme.
 
 ### P1a: Portable Feature UI and Design-System Ports
 - status: `done`

@@ -3,10 +3,12 @@
 
 use super::{
     model::{Cell, Item, Node},
-    render::{Painter, SIZE, aligned},
+    render::{Painter, SIZE, aligned, key},
 };
 use gh_design_system::{column, disclosure, radius};
-use gpui::{AnyElement, Div, FontWeight, MouseButton, Stateful, accesskit, div, prelude::*, px};
+use gpui::{
+    AnyElement, Div, ElementId, FontWeight, MouseButton, Stateful, accesskit, div, prelude::*, px,
+};
 
 /// Text that is wider than this wraps inside its table cell.
 const CELL_WIDTH: f32 = 360.;
@@ -16,7 +18,8 @@ impl Painter<'_, '_> {
     /// An element with a role for assistive technology. The id is stable
     /// because a text index names it.
     fn role(&self, name: &'static str, index: usize, role: accesskit::Role) -> Stateful<Div> {
-        div().id((name, self.card << 20 | index)).role(role)
+        let id = ElementId::NamedInteger(name.into(), key(self.card, index));
+        div().id(id).role(role)
     }
 
     pub(super) fn list(&mut self, items: &[Item]) -> AnyElement {
@@ -170,7 +173,10 @@ impl Painter<'_, '_> {
             .rounded(px(radius::CONTROL))
             .children(cells);
         div()
-            .id(("conversation-table-scroll", self.card << 20 | id))
+            .id(ElementId::NamedInteger(
+                "conversation-table-scroll".into(),
+                key(self.card, id),
+            ))
             .w_full()
             .flex()
             .overflow_x_scroll()
@@ -190,10 +196,12 @@ impl Painter<'_, '_> {
         let card = self.card;
         let view = self.cx.entity();
         let toggle = disclosure(
-            ("conversation-details", card << 20 | id),
+            ElementId::NamedInteger("conversation-details".into(), key(card, id)),
             self.body.texts[summary].text.clone(),
             open,
             true,
+            // Tab is the view's own, in reading order.
+            false,
             self.p,
             move |_, cx| view.update(cx, |view, cx| view.toggle(card, id, cx)),
         );

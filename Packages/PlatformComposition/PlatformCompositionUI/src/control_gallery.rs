@@ -409,6 +409,7 @@ impl Render for Gallery {
                                 "Check details",
                                 self.expanded,
                                 enabled,
+                                true,
                                 p,
                                 expand,
                             ),

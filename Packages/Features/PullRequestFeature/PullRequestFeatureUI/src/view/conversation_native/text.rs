@@ -34,8 +34,8 @@ pub(super) struct Selectable {
     pub registry: Registry,
     /// Follows a link for assistive technology.
     pub press: Option<Press>,
-    /// Set on the block that a fragment link is scrolling to.
-    pub reveal: Option<Reveal>,
+    /// The byte that the list is scrolling to.
+    pub reveal: Option<(usize, Reveal)>,
     /// The nodes of the links in this frame.
     nodes: Vec<accesskit::NodeId>,
 }
@@ -78,7 +78,8 @@ impl Element for Selectable {
     type PrepaintState = (Vec<Bounds<Pixels>>, Vec<Bounds<Pixels>>, f32);
 
     fn id(&self) -> Option<ElementId> {
-        Some(("conversation-text", self.card << 20 | self.text).into())
+        let number = super::render::key(self.card, self.text);
+        Some(ElementId::NamedInteger("conversation-text".into(), number))
     }
 
     fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
@@ -178,8 +179,10 @@ impl Element for Selectable {
                 mask: window.content_mask().bounds,
             },
         );
-        if let Some(reveal) = self.reveal.clone() {
-            cx.defer(move |cx| reveal(bounds.top(), cx));
+        if let Some((byte, reveal)) = self.reveal.clone() {
+            let at = self.inner.layout().position_for_index(byte);
+            let top = at.map_or(bounds.top(), |at| at.y);
+            cx.defer(move |cx| reveal(top, cx));
         }
         (links, images, window.scale_factor())
     }
