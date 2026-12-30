@@ -20,6 +20,7 @@ const SUBMIT: &str = if cfg!(target_os = "macos") {
 mod lines;
 mod merge;
 mod review;
+mod toolbar;
 
 struct Shown(WindowHandle<Viewer>);
 

@@ -1,8 +1,8 @@
 use super::*;
 use gh_design_system::{
-    ButtonStyle, IconButtonKind, Segment, SegmentSelection, SegmentSize, StatusTone,
-    TOOLBAR_LEADING_TARGET, Toolbar, WindowChrome, button, segmented_control, status_chip,
-    toolbar_icon_button, typography,
+    ButtonStyle, IconButtonKind, Segment, SegmentSelection, SegmentSize, StatusTone, Toolbar,
+    WindowChrome, button, segmented_control, status_chip, toolbar_icon_button, typography,
+    unavailable_toolbar_toggle,
 };
 use gh_presentation::menu::{Menu, MenuEntry, MenuItem};
 use gpui::{Bounds, Pixels, Rgba};
@@ -14,44 +14,58 @@ impl Viewer {
         let glass = !p.solid && (self.host.supports_toolbar_glass)(id);
         let layout = self.host.layout_toolbar_glass;
         let has_sidebar = !matches!(self.state.section, Section::Comments | Section::Merge);
-        if !glass || !has_sidebar {
-            layout(id, true, None, 0);
-        }
         if !glass {
+            layout(id, true, None, 0);
             layout(id, false, None, 0);
         }
-        let leading = if has_sidebar {
-            toolbar_controls(div().relative())
-                .child(toolbar_icon_button(
-                    "viewer-sidebar",
-                    if self.show_sidebar {
-                        "Hide sidebar"
-                    } else {
-                        "Show sidebar"
-                    },
-                    "sidebar.left",
-                    IconButtonKind::Toggle(self.show_sidebar),
-                    self.toolbar_outline(glass, true, 0),
-                    p,
-                    move |_, cx| {
-                        cx.defer(move |cx| {
-                            update(id, cx, |view| {
-                                view.show_sidebar = !view.show_sidebar;
-                                view.reveal_file |= view.shows_file_sidebar();
-                            })
-                        });
-                    },
-                ))
-                .when(glass, |group| {
-                    let shown = self.show_sidebar;
-                    group.child(glass_frame(move |bounds, _, _| {
-                        layout(id, true, Some(bounds), u8::from(shown));
-                    }))
-                })
+        let outline = self.toolbar_outline(glass, true, 0);
+        let toggle = if has_sidebar {
+            toolbar_icon_button(
+                "viewer-sidebar",
+                if self.show_sidebar {
+                    "Hide sidebar"
+                } else {
+                    "Show sidebar"
+                },
+                "sidebar.left",
+                IconButtonKind::Toggle(self.show_sidebar),
+                outline,
+                p,
+                move |_, cx| {
+                    cx.defer(move |cx| {
+                        update(id, cx, |view| {
+                            view.show_sidebar = !view.show_sidebar;
+                            view.reveal_file |= view.shows_file_sidebar();
+                        })
+                    });
+                },
+            )
+            .into_any_element()
         } else {
-            // Keeps the title in place in the sections without a sidebar.
-            div().flex_none().w(px(TOOLBAR_LEADING_TARGET))
+            // It keeps its place, so the title does not move between the sections.
+            unavailable_toolbar_toggle(
+                "viewer-sidebar",
+                "Sidebar",
+                "This section has no sidebar",
+                "sidebar.left",
+                outline,
+                p,
+            )
+            .into_any_element()
         };
+        // The native glass draws the symbol: 0 hidden, 1 shown, 2 unavailable.
+        let variant = if has_sidebar {
+            u8::from(self.show_sidebar)
+        } else {
+            2
+        };
+        let leading = toolbar_controls(div().relative())
+            .child(toggle)
+            .when(glass, |group| {
+                group.child(glass_frame(move |bounds, _, _| {
+                    layout(id, true, Some(bounds), variant);
+                }))
+            });
         let toolbar = Toolbar::row(p, !self.host.drawn)
             .when(compact, |row| row.gap_1())
             .child(leading);

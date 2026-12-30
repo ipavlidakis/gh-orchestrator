@@ -168,9 +168,35 @@ pub fn toolbar_icon_button(
         IconPresentation::Toolbar {
             native_outline,
             tooltip: true,
+            unavailable: None,
         },
         p,
         action,
+    )
+}
+
+/// The leading toolbar toggle where it has nothing to show or hide. It keeps its
+/// place, dimmed, outside the Tab order, and its tooltip says why.
+pub fn unavailable_toolbar_toggle(
+    id: impl Into<ElementId>,
+    title: impl Into<SharedString>,
+    why: impl Into<SharedString>,
+    symbol: &'static str,
+    native_outline: Option<Box<dyn Fn(Rgba)>>,
+    p: Palette,
+) -> impl IntoElement {
+    icon_button_surface(
+        id,
+        title,
+        symbol,
+        IconButtonKind::Toggle(false),
+        IconPresentation::Toolbar {
+            native_outline,
+            tooltip: true,
+            unavailable: Some(why.into()),
+        },
+        p,
+        |_, _| {},
     )
 }
 
@@ -191,6 +217,7 @@ pub fn toolbar_status_button(
         IconPresentation::Toolbar {
             native_outline,
             tooltip: false,
+            unavailable: None,
         },
         p,
         action,
@@ -204,6 +231,8 @@ enum IconPresentation {
     Toolbar {
         native_outline: Option<Box<dyn Fn(Rgba)>>,
         tooltip: bool,
+        /// Why the control cannot be used now.
+        unavailable: Option<SharedString>,
     },
 }
 
@@ -217,7 +246,12 @@ fn icon_button_surface(
     action: impl Fn(&mut Window, &mut App) + Clone + 'static,
 ) -> impl IntoElement {
     let toolbar = matches!(presentation, IconPresentation::Toolbar { .. });
-    let enabled = !matches!(presentation, IconPresentation::Standard { enabled: false });
+    let why = match &presentation {
+        IconPresentation::Toolbar { unavailable, .. } => unavailable.clone(),
+        IconPresentation::Standard { .. } => None,
+    };
+    let enabled =
+        why.is_none() && !matches!(presentation, IconPresentation::Standard { enabled: false });
     let has_tooltip = !matches!(
         presentation,
         IconPresentation::Toolbar { tooltip: false, .. }
@@ -291,7 +325,9 @@ fn icon_button_surface(
             action,
         );
         let control = Availability::new(
-            control.when(has_tooltip, |control| tooltip(control, title, p)),
+            control.when(has_tooltip, |control| {
+                tooltip(control, why.unwrap_or(title), p)
+            }),
             enabled,
         );
         match native_outline {
