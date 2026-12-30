@@ -3,6 +3,7 @@
 use pull_request_feature_core::html::{
     self, AlertKind, Align, Block, Change, Inline, Style, Token,
 };
+use pull_request_feature_core::review::tasks;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
@@ -30,6 +31,10 @@ pub struct Source {
     /// A row of the timeline. `note` is its time, and `markdown` the message
     /// of a commit. The description has none.
     pub row: Option<Row>,
+    /// The viewer may change the task boxes of the body.
+    pub tasks: bool,
+    /// A task that GitHub has yet to confirm: its number and its new state.
+    pub pending: Option<(usize, bool)>,
     /// The header of the Conversation. The other fields are unused.
     pub head: Option<super::head::Head>,
 }
@@ -130,6 +135,11 @@ pub(super) struct Body {
     pub needs_github: bool,
     /// The `details` that each summary text opens.
     pub summaries: HashMap<usize, usize>,
+    /// The first text of each task item: its number in the body, and its state.
+    pub tasks: HashMap<usize, (usize, bool)>,
+    /// The task boxes can be pressed.
+    pub editable: bool,
+    pub pending: Option<(usize, bool)>,
     /// The first text of each top-level block.
     pub starts: Vec<usize>,
     /// The pictures, by the empty text that stands for each.
@@ -162,6 +172,17 @@ impl Body {
             builder.body.row = Some(Box::new(parts));
         }
         builder.content(source);
+        // As the page does: the boxes can be changed only if they are the tasks
+        // of the Markdown. A difference would change the text of another task.
+        builder.body.editable = source.tasks && !builder.stray && {
+            let found = tasks(&source.markdown);
+            let tasks = &builder.body.tasks;
+            found.len() == tasks.len()
+                && tasks
+                    .values()
+                    .all(|&(at, checked)| found[at].checked == checked)
+        };
+        builder.body.pending = source.pending;
         if let Some(row) = source.row.as_ref().filter(|row| row.last && row.more) {
             let more = builder.more(row);
             builder.body.row.as_mut().expect("a row").more = Some(more);
@@ -207,6 +228,8 @@ struct Builder {
     next: Option<&'static str>,
     within: Vec<usize>,
     details: usize,
+    /// A box stands outside the start of a list item.
+    stray: bool,
 }
 
 impl Builder {
@@ -276,7 +299,10 @@ impl Builder {
                     linked(out, name, url.as_ref(), face);
                 }
                 Inline::Media { url } => linked(out, "[video or audio]", url.as_ref(), face),
-                Inline::Checkbox { checked } => add(out, if *checked { "☑" } else { "☐" }, face),
+                Inline::Checkbox { checked } => {
+                    self.stray = true;
+                    add(out, if *checked { "☑" } else { "☐" }, face);
+                }
                 Inline::Anchor(id) => {
                     self.body.anchors.push((id.clone(), self.body.texts.len()));
                 }
@@ -393,7 +419,10 @@ impl Builder {
                 let mut text = Text::default();
                 self.inline(&content[1..], Face::default(), &mut text);
                 trim_start(&mut text);
-                first = Some(Node::Text(self.push(text), Kind::Paragraph, *align));
+                let text = self.push(text);
+                let number = self.body.tasks.len();
+                self.body.tasks.insert(text, (number, *checked));
+                first = Some(Node::Text(text, Kind::Paragraph, *align));
                 blocks = &blocks[1..];
             }
             let mut content: Vec<Node> = first.into_iter().collect();

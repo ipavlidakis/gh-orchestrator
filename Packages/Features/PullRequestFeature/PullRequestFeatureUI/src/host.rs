@@ -33,6 +33,8 @@ pub struct Writes {
     /// Every other change that writes text or answers: edits of comments, comments on
     /// lines, reviews, the title and the description.
     pub comment: bool,
+    /// The task boxes of the description and the comments.
+    pub tasks: bool,
     /// Reviewers, assignees, labels, projects and the milestone.
     pub metadata: bool,
     /// Draft, ready, close, reopen, lock and archive.
@@ -49,6 +51,7 @@ impl Writes {
         delete: true,
         discuss: true,
         comment: true,
+        tasks: true,
         metadata: true,
         lifecycle: true,
         merge: true,
@@ -62,8 +65,9 @@ impl Writes {
             "setReaction" => self.react,
             "deleteComment" => self.delete,
             "addComment" | "reply" => self.discuss,
-            "updateComment" | "addLineComment" | "addFileComment" | "submitReview"
-            | "updateText" | "setDescriptionTask" => self.comment,
+            "updateComment" | "addLineComment" | "addFileComment"
+            | "submitReview" | "updateText" => self.comment,
+            "setDescriptionTask" => self.tasks,
             "requestReviewers" | "updateReviewers" | "setAssignees" | "setLabels"
             | "setMilestone" | "addProjectItem" | "removeProjectItem" | "setProjectStatus" => {
                 self.metadata
@@ -126,6 +130,7 @@ pub const fn drawn_host() -> NativeHost {
             delete: true,
             discuss: true,
             comment: false,
+            tasks: true,
             metadata: false,
             lifecycle: false,
             merge: false,

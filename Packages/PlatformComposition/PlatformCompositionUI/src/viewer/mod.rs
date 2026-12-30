@@ -23,9 +23,8 @@ mod review_fixture;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod review_flow;
 mod viewed;
-use gh_backend::viewer as wire;
-
 use crate::{AppWindow, backend, platform, sync_settings_visibility, window_options};
+use gh_backend::viewer as wire;
 use gpui::{App, AppContext, Global, WindowHandle, WindowId, px, size};
 #[cfg(feature = "render-fixture")]
 use platform_composition_core::dashboard::BackendFailure;
@@ -118,6 +117,7 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
         react: review_flow::react_command(composition),
         delete_comment: review_flow::delete_command(composition),
         set_viewed: viewed::command(composition),
+        set_task: review_flow::task_command(composition),
         line_comment: review_flow::line_comment,
         read_actions: Rc::new(move |id, request, cx| {
             if let Some(composition) = actions_state.upgrade() {
