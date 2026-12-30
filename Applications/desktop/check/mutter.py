@@ -104,8 +104,7 @@ def pixels(path):
     return [values[y * width : (y + 1) * width] for y in range(height)]
 
 
-def capture(name):
-    """Returns the window as (left, top, width, height), or None without one."""
+def shot(name):
     path = f"{out}/{name}-{scheme}.png"
     subprocess.run(
         ["gst-launch-1.0", "-q", "pipewiresrc", f"path={node[0]}", "num-buffers=1", "always-copy=true",
@@ -114,14 +113,21 @@ def capture(name):
         check=True,
         timeout=30,
     )
-    rows = pixels(path)
-    # The desktop behind the window has one colour: that of the last corner.
-    desktop = rows[-1][-1]
-    used_rows = [y for y, row in enumerate(rows) if sum(p != desktop for p in row) > 200]
+    return pixels(path)
+
+
+# The wallpaper of Mutter is not one colour, so the window is what differs from it.
+desktop = shot("desktop")
+
+
+def capture(name):
+    """Returns the window as (left, top, width, height), or None without one."""
+    changed = [[a != b for a, b in zip(row, empty)] for row, empty in zip(shot(name), desktop)]
+    used_rows = [y for y, row in enumerate(changed) if sum(row) > 200]
     if not used_rows:
         return None
     top, bottom = used_rows[0], used_rows[-1]
-    columns = [x for x, p in enumerate(rows[(top + bottom) // 2]) if p != desktop]
+    columns = [x for x, different in enumerate(changed[(top + bottom) // 2]) if different]
     return columns[0], top, columns[-1] - columns[0] + 1, bottom - top + 1
 
 
