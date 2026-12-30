@@ -76,3 +76,44 @@
   - The architecture check fails when a crate outside the platform folders is gated to macOS and is not in `MACOS_ONLY`.
 - follow-on for the app work (P4):
   - The first `-linux` or `-windows` crate must also be built and tested on its own OS in the portable workflow. The architecture check leaves platform crates out of the portable list, so nothing enforces this.
+
+### P2: Shared Rust Backend Host
+- status: `in_progress`
+- owner: `ipavlidakis` (worker, slice 1: session commands)
+- depends_on: `P0`
+- goal: replace the Swift layer between the UI and the Rust GitHub logic (HTTP, JSON messages, sessions, `gh` credentials) with one in-process Rust host. Linux and Windows use it first. macOS moves to it after parity.
+- design:
+  - [`gh_backend_host`](Packages/Cores/Backend-host) implements `gh_backend::Backend`. The caller thread keeps the completions. An engine thread owns the bridge and the session. `gh` and HTTP run on at most 16 short-lived threads.
+  - The host calls the bridge through the safe [`host` module](XPC/RustBackendBridge/src/host.rs) of its `rlib`. The C ABI of the `staticlib` does not change.
+  - Ports: `Transport` (`ureq` with `rustls`) and `Credentials` (GitHub CLI).
+- slice 1 scope: install, account check, `status` and `connectGitHubCLI`. No app uses the host yet.
+- slice 1 verification:
+  - On macOS arm64: 17 host tests, the bridge's 49 tests on 1.91.1, Clippy, formatting and the architecture check passed. The staticlib exports the same `gh_` symbols.
+  - [Golden replies](Packages/Cores/Backend-host/tests/fixtures/README.md) from the signed loopback app equal the host's replies.
+  - [Runner results at `227a8b1`](https://github.com/ipavlidakis/gh-orchestrator/actions/runs/52650272304): `ubuntu-latest` and `windows-latest` passed the portable workflow, with the host tests.
+- follow-on notes:
+  - The bridge asks its host for date, URL and collation conversions. The facade fails each one (`ponytail:` in `host.rs`). Dashboard or Settings needs a Rust conversion trait first. Collation can need a new dependency, so ask the owner.
+  - TLS trusts the `webpki-roots` set, not the system store. A network with a private certificate authority needs `ureq`'s `platform-verifier`, a new dependency.
+  - `ureq` 3.6 uses `aws-lc-rs` for `rustls`. On Windows it assembles with NASM, and silently uses prebuilt objects when NASM is missing. The runner has NASM 2.16.01, so the workflow reports which one it found.
+  - `gh` install locations on Linux and Windows are not yet checked on a real desktop.
+  - A rejected token in a later read must make `status` read `gh` again. The first read command adds this.
+  - The C entry points and the facade each hold the body bound, the attempt counter and `wake_ms`. Share them later.
+  - A request that is blocked in `ureq` keeps its thread and token until the transport timeout (12 s), also after cancel and shutdown.
+- required later:
+  - Before the first scoped command: each submit carries the scope id and a session epoch, and the engine rejects a mismatch.
+  - Before release (P5a) and macOS adoption: the system trust store and proxy support. The trust store needs a new dependency, so it is an owner decision.
+  - Before release: a production build cannot use `Endpoint::Loopback` with `GitHubCli` credentials.
+- golden gaps:
+  - No golden reply for `cancelled`, `staleGeneration`, `capacityExceeded`, `unavailable`, `invalidMessage`, a `status` on a scope other than the root, a `status` with a stale authority, or two `status` calls that race at launch.
+  - Not verified against the Swift host: that it ends the session when a `gh` read fails during a reconnect.
+- Swift to rewrite for later slices (lines at `a18479e`, to split the assignments):
+
+| Slice | Swift codecs in `XPC/Service` | Lines | Also |
+| --- | --- | ---: | --- |
+| Dashboard | `Dashboard` (200), `DashboardDetails` (204), `Scheduler` (247) | 651 | Configure, feed, references, conversions |
+| Settings and repositories | `Settings` (294) | 294 | Collation and day boundaries |
+| Viewer reads | `ViewerFiles` (136), `ViewerConversation` (209) | 345 | Viewer binding, patch pages |
+| Viewer writes | `ViewerWrite` (470) | 470 | Command receipts and confirmation |
+| Actions | `Actions` (110), `ActionsLog` (102), `ActionsWrite` (217) | 429 | Log tickets and retries |
+
+  Each slice also needs its part of `RustBackendRuntime.swift` (1350), `RustFrontendBackendScope.swift` (187) and the wire types in `XPC/Shared/BackendProtocol`.

@@ -1,0 +1,13 @@
+# Golden replies of the Swift host
+
+`session_replies.json` holds the bytes that the Swift host gave to Rust for the session commands.
+No reply was written by hand.
+
+- Captured on 2026-12-30, macOS arm64, at `a18479e`.
+- App: the unchanged signed [loopback fixture](../../../../../Tests/RustFrontendLoopback), Release, its own bundle ID, quiet mode.
+- Inputs: the fake `gh` of that lane, its synthetic token and the synthetic loopback server.
+- Method: `lldb` launched the app, with a breakpoint on `gh_backend_macos::receive`. No source, entitlement or signing setting changed.
+- Keys name the case. A failure is the whole reply. A success has `reply` and, for `ready`, `authority`.
+
+[`golden.rs`](../golden.rs) normalizes only the authority UUID and the engine capability name.
+There is no `cancelled` reply: the app has no control that cancels a session command.

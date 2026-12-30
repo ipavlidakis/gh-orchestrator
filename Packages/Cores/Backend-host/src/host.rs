@@ -1,0 +1,242 @@
+//! The caller-thread side. Completions never leave this thread.
+
+use crate::Config;
+use crate::engine::{self, Input, Output, Reply};
+use gh_backend::{Backend, Completion, Message, Scope, ScopeId, Success, Ticket, dashboard};
+use gh_models::dashboard::Authority;
+use serde_json::{Value, json};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, TryRecvError};
+use uuid::Uuid;
+
+const MAX_SCOPES: usize = 64;
+
+struct Pending {
+    scope: ScopeId,
+    /// A session change reports its own outcome after a cancel.
+    connects: bool,
+    completion: Completion,
+}
+
+#[derive(Default)]
+struct State {
+    closed: bool,
+    next_ticket: u64,
+    next_scope: u64,
+    scopes: BTreeSet<u64>,
+    pending: BTreeMap<u64, Pending>,
+    /// Outcomes that this thread decided. They wait for [`HostBackend::deliveries`].
+    retired: VecDeque<Delivery>,
+}
+
+/// One finished request. Call [`Delivery::run`] with no borrow of the host held, so the
+/// completion can use the host again.
+pub struct Delivery {
+    state: Rc<RefCell<State>>,
+    ticket: Ticket,
+    completion: Completion,
+    reply: Reply,
+}
+
+impl Delivery {
+    /// Runs the completion, unless the host has shut down.
+    pub fn run(self) {
+        if self.state.borrow().closed {
+            return;
+        }
+        match self.reply {
+            Ok((authority, reply)) => (self.completion)(
+                self.ticket,
+                Message::Success(Success { authority, reply }),
+                None,
+            ),
+            Err(wire) => {
+                let failure = dashboard::failure(&wire);
+                (self.completion)(self.ticket, Message::Failure(failure), Some(wire))
+            }
+        }
+    }
+}
+
+/// The [`Backend`] of one app launch.
+pub struct HostBackend {
+    state: Rc<RefCell<State>>,
+    input: Sender<Input>,
+    output: Receiver<Output>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl HostBackend {
+    /// `wake` runs on any thread when [`HostBackend::deliveries`] has work. It only has to
+    /// schedule that call on the event thread.
+    pub fn new(config: Config, wake: Arc<dyn Fn() + Send + Sync>) -> Self {
+        let (input, output) = engine::start(config, wake.clone());
+        Self {
+            state: Rc::default(),
+            input,
+            output,
+            wake,
+        }
+    }
+
+    /// The finished requests, oldest first.
+    pub fn deliveries(&self) -> Vec<Delivery> {
+        let mut state = self.state.borrow_mut();
+        let mut ready: Vec<_> = state.retired.drain(..).collect();
+        loop {
+            let output = match self.output.try_recv() {
+                Ok(output) => output,
+                Err(TryRecvError::Empty) => break,
+                // The engine has ended, so no other reply can arrive.
+                Err(TryRecvError::Disconnected) => {
+                    for (ticket, pending) in std::mem::take(&mut state.pending) {
+                        let failure = Err(engine::backend_failure("unavailable"));
+                        ready.push(self.delivery(ticket, pending.completion, failure));
+                    }
+                    break;
+                }
+            };
+            match output {
+                Output::SessionChanging => state.scopes.clear(),
+                Output::Reply(ticket, reply) => {
+                    if let Some(pending) = state.pending.remove(&ticket) {
+                        ready.push(self.delivery(ticket, pending.completion, reply));
+                    }
+                }
+            }
+        }
+        ready
+    }
+
+    fn delivery(&self, ticket: u64, completion: Completion, reply: Reply) -> Delivery {
+        Delivery {
+            state: self.state.clone(),
+            ticket: Ticket(ticket),
+            completion,
+            reply,
+        }
+    }
+
+    fn retire(&self, ticket: u64, reason: &str) {
+        let mut state = self.state.borrow_mut();
+        let Some(pending) = state.pending.remove(&ticket) else {
+            return;
+        };
+        let delivery = self.delivery(
+            ticket,
+            pending.completion,
+            Err(engine::backend_failure(reason)),
+        );
+        state.retired.push_back(delivery);
+        drop(state);
+        (self.wake)();
+    }
+}
+
+impl Backend for HostBackend {
+    fn open(&self, _: Scope) -> Option<ScopeId> {
+        let mut state = self.state.borrow_mut();
+        if state.closed || state.scopes.len() >= MAX_SCOPES {
+            return None;
+        }
+        state.next_scope = state.next_scope.checked_add(1)?;
+        let id = state.next_scope;
+        state.scopes.insert(id);
+        Some(ScopeId(id))
+    }
+
+    fn submit(
+        &mut self,
+        scope: ScopeId,
+        authority: Option<Authority>,
+        command: Value,
+        completion: Completion,
+    ) -> Option<Ticket> {
+        let mut state = self.state.borrow_mut();
+        if state.closed || (scope != ScopeId::ROOT && !state.scopes.contains(&scope.0)) {
+            return None;
+        }
+        state.next_ticket = state.next_ticket.checked_add(1)?;
+        let ticket = state.next_ticket;
+        let connects = command == json!({"connectGitHubCLI": {}});
+        state.pending.insert(
+            ticket,
+            Pending {
+                scope,
+                connects,
+                completion,
+            },
+        );
+        drop(state);
+        let authority = authority.map(|authority| Uuid::from_bytes(authority.0));
+        let root = scope == ScopeId::ROOT;
+        // A stopped engine would leave the request unanswered.
+        if self
+            .input
+            .send(Input::Submit {
+                ticket,
+                root,
+                authority,
+                command,
+            })
+            .is_err()
+        {
+            self.retire(ticket, "unavailable");
+        }
+        Some(Ticket(ticket))
+    }
+
+    fn cancel(&self, ticket: Ticket) {
+        let connects = match self.state.borrow().pending.get(&ticket.0) {
+            Some(pending) => pending.connects,
+            None => return,
+        };
+        let _ = self.input.send(Input::Cancel(ticket.0));
+        if !connects {
+            self.retire(ticket.0, "cancelled");
+        }
+    }
+
+    fn close(&self, scope: ScopeId) {
+        if !self.state.borrow_mut().scopes.remove(&scope.0) {
+            return;
+        }
+        let retired: Vec<u64> = self
+            .state
+            .borrow()
+            .pending
+            .iter()
+            .filter(|(_, pending)| pending.scope == scope)
+            .map(|(ticket, _)| *ticket)
+            .collect();
+        for ticket in retired {
+            let _ = self.input.send(Input::Cancel(ticket));
+            self.retire(ticket, "expiredReference");
+        }
+    }
+
+    /// Returns at once. No completion runs after it.
+    fn shutdown(&self) {
+        let mut state = self.state.borrow_mut();
+        if state.closed {
+            return;
+        }
+        state.closed = true;
+        state.scopes.clear();
+        let pending = std::mem::take(&mut state.pending);
+        let retired = std::mem::take(&mut state.retired);
+        drop(state);
+        // Dropped with no borrow held, because a completion can own anything.
+        drop((pending, retired));
+        let _ = self.input.send(Input::Shutdown);
+    }
+}
+
+impl Drop for HostBackend {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}

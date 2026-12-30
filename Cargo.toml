@@ -13,6 +13,7 @@ members = [
     "Packages/Cores/Settings",
     "Packages/Cores/Presentation",
     "Packages/Cores/Backend",
+    "Packages/Cores/Backend-host",
     "Packages/Cores/Backend-macOS",
     "Packages/Cores/Platform",
     "Packages/Cores/Platform-macOS",
