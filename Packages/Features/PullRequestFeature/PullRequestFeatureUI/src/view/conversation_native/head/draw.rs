@@ -131,7 +131,13 @@ fn subtitle(painter: &mut Painter<'_, '_>, parts: &Parts) -> Div {
 fn copy_button(painter: &mut Painter<'_, '_>, text: usize) -> Stateful<Div> {
     let name = painter.body.texts[text].links[0].1.strip_prefix(COPY);
     let label = format!("Copy branch name {}", name.unwrap_or_default());
-    icon_link(painter, "conversation-copy", text, "square.on.square", label)
+    icon_link(
+        painter,
+        "conversation-copy",
+        text,
+        "square.on.square",
+        label,
+    )
 }
 
 fn rename_button(painter: &mut Painter<'_, '_>, text: usize) -> Stateful<Div> {
