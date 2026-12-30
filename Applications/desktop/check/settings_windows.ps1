@@ -148,16 +148,16 @@ try {
     $app.WaitForExit()
 
     # The rule of a repository with its filters. From the search field, Tab goes over the
-    # list, its Add button, Watch and six events to the two filter buttons.
+    # list, its two buttons, Watch and six events to the two filter buttons.
     $settings = "$env:APPDATA/GHOrchestrator/settings.json"
     python "$PSScriptRoot/seed.py" $settings 1
     Open-Settings
     Press '{DOWN}', '{DOWN}', '{TAB}'
-    Press (@('{TAB}') * 11 + ' ')
+    Press (@('{TAB}') * 12 + ' ')
     # The first workflow of the job filters, then back to the workflow filters.
     Press '{TAB}', ' ', '+{TAB}', '+{TAB}', ' '
     Capture 'filters'
-    Press (@('{TAB}') * 8)
+    Press (@('{TAB}') * 11)
     Capture 'filters-jobs'
     $app.Kill($true)
     $app.WaitForExit()

@@ -117,12 +117,12 @@ stop_app
 
 # The rule of a repository with its filters, in a window that shows all of it. A click
 # target would move with the text, so Tab goes there: from the search field over the
-# list, its Add button, Watch and six events to the two filter buttons.
+# list, its two buttons, Watch and six events to the two filter buttons.
 python3 "$here/seed.py" "$settings" 1
 open_settings
 xdotool windowsize "$window" 820 1500
 press Down Down Tab
-press Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab space
+press Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab space
 # The first workflow of the job filters, then back to the workflow filters.
 press Tab space shift+Tab shift+Tab space
 capture filters
