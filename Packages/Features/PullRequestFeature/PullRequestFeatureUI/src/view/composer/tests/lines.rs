@@ -124,6 +124,8 @@ fn a_pending_comment_is_deleted_in_the_sheet_and_on_its_card(cx: &mut TestAppCon
     add_to_review(&mut test, "From the card");
     let tree = test.tree();
     assert!(tree.contains("Delete pending comment"), "{tree}");
+    // The card shows the text, not only its author.
+    assert!(tree.contains("From the card"), "{tree}");
     let view = test.view.clone();
     test.cx
         .update(|window, cx| view.update(cx, |view, cx| view.focus(window, cx)));
