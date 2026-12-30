@@ -385,18 +385,44 @@ impl MissingScope {
 
     pub fn command(self) -> &'static str {
         match self {
-            Self::Project => "gh auth refresh -s project",
+            // Only macOS changes projects. The other viewers read them.
+            Self::Project if cfg!(target_os = "macos") => "gh auth refresh -s project",
+            Self::Project => "gh auth refresh -s read:project",
             Self::ReadOrg => "gh auth refresh -s read:org",
         }
     }
 
     pub fn message(self) -> &'static str {
+        macro_rules! message {
+            ($missing:literal, $command:literal, $terminal:literal) => {
+                concat!(
+                    "GitHub CLI cannot ",
+                    $missing,
+                    " yet. Run ",
+                    $command,
+                    " in ",
+                    $terminal,
+                    ", then reconnect GitHub CLI in Settings → GitHub."
+                )
+            };
+        }
+        let mac = cfg!(target_os = "macos");
         match self {
+            Self::Project if mac => {
+                message!("use projects", "gh auth refresh -s project", "Terminal")
+            }
             Self::Project => {
-                "GitHub CLI cannot use projects yet. Run gh auth refresh -s project in Terminal, then reconnect GitHub CLI in Settings → GitHub."
+                message!(
+                    "use projects",
+                    "gh auth refresh -s read:project",
+                    "a terminal"
+                )
+            }
+            Self::ReadOrg if mac => {
+                message!("read teams", "gh auth refresh -s read:org", "Terminal")
             }
             Self::ReadOrg => {
-                "GitHub CLI cannot read teams yet. Run gh auth refresh -s read:org in Terminal, then reconnect GitHub CLI in Settings → GitHub."
+                message!("read teams", "gh auth refresh -s read:org", "a terminal")
             }
         }
     }
@@ -432,6 +458,17 @@ mod tests {
         assert!(item.can_set_status());
         let removed: ProjectUpdate = serde_json::from_value(json!({"projectID":"P1"})).unwrap();
         assert_eq!(removed.item, None);
+    }
+
+    #[test]
+    fn the_message_of_a_scope_names_its_command() {
+        for scope in [MissingScope::Project, MissingScope::ReadOrg] {
+            assert!(
+                scope
+                    .message()
+                    .contains(&format!("Run {} in ", scope.command()))
+            );
+        }
     }
 
     #[test]
