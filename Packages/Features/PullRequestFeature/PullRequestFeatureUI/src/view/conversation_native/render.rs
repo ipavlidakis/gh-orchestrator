@@ -137,7 +137,8 @@ impl Painter<'_, '_> {
         );
         element.links = text.links.iter().map(|(range, _)| range.clone()).collect();
         if !block {
-            let code = text.faces.iter().filter(|(_, face)| face.code);
+            // A link that looks as the text around it has no chip.
+            let code = text.faces.iter().filter(|(_, f)| f.code && !f.quiet);
             element.chips = code.map(|(range, _)| range.clone()).collect();
             element.chip = self.p.code.into();
         }
@@ -218,7 +219,7 @@ impl Painter<'_, '_> {
                     Some(_) => (3., 3.),
                     None => (0., 0.),
                 };
-                let first = *index == 0;
+                let first = self.body.starts.first().is_none_or(|start| index == start);
                 let last = *index + 1 == self.body.texts.len();
                 aligned(*align)
                     .w_full()

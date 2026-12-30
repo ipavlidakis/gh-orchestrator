@@ -223,10 +223,7 @@ impl Builder {
             let time = format!(" · {}", source.note);
             parts.line = Some(self.part("\n\n", &[(message, QUIET), (&time, MUTED)], link));
             let sha: String = source.id.chars().take(7).collect();
-            let code = Face {
-                code: true,
-                ..MUTED
-            };
+            let code = Face { code: true, ..TIME };
             parts.sha = Some(self.word(&sha, code, row.url.clone()));
             parts.copy = Some(self.part("", &[], Some((0, format!("copy:{}", source.id)))));
         } else {

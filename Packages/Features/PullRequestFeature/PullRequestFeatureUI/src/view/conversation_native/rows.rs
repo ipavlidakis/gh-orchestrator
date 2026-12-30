@@ -253,7 +253,7 @@ fn card(painter: &mut Painter<'_, '_>, parts: &Parts, block: usize) -> AnyElemen
             .text_color(p.secondary)
             .children(picture)
             .children(word(painter, parts.name))
-            .children(bot(painter))
+            // The page marks no bot in a thread.
             .children(word(painter, parts.time))
             .child(div().flex_1())
             .children(external)
@@ -310,7 +310,8 @@ fn card(painter: &mut Painter<'_, '_>, parts: &Parts, block: usize) -> AnyElemen
                     .pr_4()
                     .pl(px(if threaded { 48. } else { 16. }))
                     .when(first, |view| view.pt(px(if threaded { 8. } else { 16. })))
-                    .when(last, |view| view.pb_4())
+                    // The space between blocks, and below the last one.
+                    .pb_4()
                     .children(content)
                     .children(notice)
                     .children(under),
