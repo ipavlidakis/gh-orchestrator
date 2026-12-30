@@ -5,9 +5,11 @@
 use gh_design_system::{
     ButtonStyle, GpuiControls, GpuiMenus, MenuPort, Palette, StatusTone, TextFieldHandle,
     TextFieldKind, TextFieldModel, TextFieldPort, bind_menu_keys, bind_text_field_keys, button,
-    card, column, family, label,
+    card, column, family, icon, icon_button, label,
     menu::{Menu, MenuEntry, MenuItem},
-    menu_layer, row, status_chip, typography,
+    menu_layer,
+    octicons::{Octicons, SYMBOLS},
+    row, set_icon_source, status_chip, typography,
 };
 use gpui::{
     App, Bounds, Context, MouseButton, Pixels, QuitMode, Render, TextRun, TitlebarOptions, Window,
@@ -149,6 +151,7 @@ impl Render for Proof {
                         p.secondary,
                     )),
             )
+            .children([p, Palette::new(true, true)].map(icons))
             .child(
                 div()
                     .id("list")
@@ -175,6 +178,24 @@ impl Render for Proof {
     }
 }
 
+/// Every icon, tinted for one appearance, and one in a named button.
+fn icons(p: Palette) -> impl IntoElement {
+    row()
+        .flex_wrap()
+        .w_full()
+        .p(px(6.))
+        .bg(p.card)
+        .children(SYMBOLS.iter().map(|name| icon(name, p.foreground)))
+        .child(icon_button(
+            ("search", usize::from(p.foreground.r > 0.5)),
+            "Search",
+            "magnifyingglass",
+            true,
+            p,
+            |_, _| {},
+        ))
+}
+
 fn fail(message: String) -> ! {
     eprintln!("{message}");
     std::process::exit(1);
@@ -187,6 +208,7 @@ fn main() {
             bind_text_field_keys(cx);
             bind_menu_keys(cx);
             family::choose(cx);
+            set_icon_source(&Octicons);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                     None,
