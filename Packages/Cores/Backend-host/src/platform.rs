@@ -1,8 +1,11 @@
 //! The text conversions that the Swift host does with Foundation, on the inputs that its tests list.
 
+mod order;
+
 use crate::dashboard::parse_instant;
 use gh_rust_backend_bridge::host::HostPlatform;
 use serde_json::json;
+use std::cmp::Ordering;
 
 pub(crate) struct Foundation;
 
@@ -57,6 +60,22 @@ impl HostPlatform for Foundation {
             parts["port"] = port.into();
         }
         Some(parts.to_string())
+    }
+
+    fn repository_order(&self, left: &str, right: &str) -> Ordering {
+        order::repositories(left, right)
+    }
+
+    fn name_order(&self, left: &str, right: &str) -> Ordering {
+        order::names(left, right)
+    }
+
+    fn name_key(&self, value: &str) -> String {
+        order::key(value)
+    }
+
+    fn same_job_name(&self, left: &str, right: &str) -> bool {
+        order::key(left) == order::key(right)
     }
 }
 

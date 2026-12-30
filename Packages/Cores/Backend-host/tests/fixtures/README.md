@@ -37,3 +37,14 @@ The test normalizes UUIDs, the refresh and retry instants and the engine capabil
 `foundation_text.json` holds hostile URL and date strings, each with the output of `URL(string:)`,
 `URLComponents` or `ISO8601DateFormatter` on macOS 27. The slice 2b review printed them.
 The expected values in the other [`platform.rs`](../../src/platform.rs) tests have the same source.
+
+## Settings replies
+
+`settings_replies.json` holds the replies for the settings reads and their errors.
+
+- Captured on 2026-12-30 with the same app and method. The reply bytes are unchanged.
+- `lldb` opened a repositories scope in the fixture process and rewrote `refresh` requests to the reads.
+- GitHub data: the [settings fixture](../../../../../script/rust_backend_settings_fixture.py).
+- The test removes the decomposed "Café" row, which the Swift host drops and this host keeps.
+
+`repository_order.txt` holds 520 random repository names, sorted by `localizedStandardCompare` on macOS 27.

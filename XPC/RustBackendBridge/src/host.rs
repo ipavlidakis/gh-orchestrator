@@ -8,6 +8,10 @@ static PLATFORM_CALLS: AtomicUsize = AtomicUsize::new(0);
 
 const DATE: u32 = 1;
 const URL: u32 = 2;
+const REPOSITORY_ORDER: u32 = 3;
+const DISPLAY_ORDER: u32 = 4;
+const NAME_KEY: u32 = 5;
+const JOB_EQUALITY: u32 = 6;
 const URL_PARTS: u32 = 8;
 
 /// The text conversions that the Swift host does with Foundation. `None` means the text is not
@@ -19,6 +23,11 @@ pub trait HostPlatform: Sync {
     /// The JSON object of `URLComponents` that the bridge reads: `scheme`, `host`, `port`,
     /// `hasUserInfo`, `path` and `encodedPath`.
     fn url_parts(&self, value: &str) -> Option<String>;
+    fn repository_order(&self, left: &str, right: &str) -> std::cmp::Ordering;
+    fn name_order(&self, left: &str, right: &str) -> std::cmp::Ordering;
+    /// The key that makes two names the same name.
+    fn name_key(&self, value: &str) -> String;
+    fn same_job_name(&self, left: &str, right: &str) -> bool;
 }
 
 /// How many conversions the bridge asked for that no [`HostPlatform`] method covers. Each failed.
@@ -26,23 +35,18 @@ pub fn platform_calls() -> usize {
     PLATFORM_CALLS.load(Ordering::Relaxed)
 }
 
-/// ponytail: collation, day starts and names have no conversion yet. Status 2 fails the operation,
-/// so no order or date is ever invented. The settings slice adds them.
+/// ponytail: day starts and canonical names have no conversion yet. Status 2 fails the operation,
+/// so no date or name is ever invented.
 extern "C" fn convert(
-    context: *mut c_void, _: u64, operation: u32, first: Bytes, _: Bytes,
+    context: *mut c_void, _: u64, operation: u32, first: Bytes, second: Bytes,
     output: *mut u8, capacity: u32, result: *mut settings::PlatformResult,
 ) -> u32 {
-    if ![DATE, URL, URL_PARTS].contains(&operation) {
+    let supported = [DATE, URL, REPOSITORY_ORDER, DISPLAY_ORDER, NAME_KEY, JOB_EQUALITY, URL_PARTS];
+    if !supported.contains(&operation) {
         PLATFORM_CALLS.fetch_add(1, Ordering::Relaxed);
         return 2;
     }
-    let text = if first.count == 0 {
-        &[]
-    } else {
-        // SAFETY: the bridge keeps its bytes alive for this call.
-        unsafe { std::slice::from_raw_parts(first.bytes, first.count as usize) }
-    };
-    let Ok(text) = std::str::from_utf8(text) else { return 2 };
+    let (Some(text), Some(other)) = (utf8(&first), utf8(&second)) else { return 2 };
     // SAFETY: `apply` passes its platform, which outlives the call.
     let platform = unsafe { *context.cast::<&'static dyn HostPlatform>() };
     let mut reply = settings::PlatformResult::default();
@@ -56,10 +60,20 @@ extern "C" fn convert(
             Some(url) => Some(url),
             None => return 1,
         },
-        _ => match platform.url_parts(text) {
+        URL_PARTS => match platform.url_parts(text) {
             Some(parts) => Some(parts),
             None => return 1,
         },
+        NAME_KEY => Some(platform.name_key(text)),
+        order => {
+            reply.value = match order {
+                REPOSITORY_ORDER => platform.repository_order(text, other) as i64,
+                DISPLAY_ORDER => platform.name_order(text, other) as i64,
+                // Only equality matters here.
+                _ => i64::from(!platform.same_job_name(text, other)),
+            };
+            None
+        }
     };
     if let Some(converted) = converted {
         if converted.len() > capacity as usize {
@@ -72,6 +86,14 @@ extern "C" fn convert(
     // SAFETY: the bridge gives a writable result.
     unsafe { result.write(reply) };
     0
+}
+
+fn utf8(bytes: &Bytes) -> Option<&str> {
+    if bytes.count == 0 {
+        return Some("");
+    }
+    // SAFETY: the bridge keeps its bytes alive for this call.
+    std::str::from_utf8(unsafe { std::slice::from_raw_parts(bytes.bytes, bytes.count as usize) }).ok()
 }
 
 /// The install scope. Each part must be non-zero.

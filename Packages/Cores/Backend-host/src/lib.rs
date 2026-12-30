@@ -10,6 +10,7 @@ mod dashboard;
 mod engine;
 mod host;
 mod platform;
+mod settings;
 mod transport;
 
 pub use credentials::{CliFailure, Credentials, GitHubCli, Token};
