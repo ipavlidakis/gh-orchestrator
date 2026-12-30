@@ -17,7 +17,7 @@ impl Viewer {
 
     fn answers(&self) -> Answers {
         let (state, writes) = (&self.state, self.host.writes);
-        let idle = state.writes.phase().is_none();
+        let idle = state.writes.phase().is_none() && !state.ended;
         let reactions = |groups: Option<&Value>, can: Option<bool>| Reactions {
             groups: shown(groups),
             can_react: writes.react && can == Some(true),

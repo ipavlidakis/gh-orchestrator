@@ -413,7 +413,6 @@ pub(super) fn session_changed(composition: &crate::Composition, cx: &mut App) {
     if windows.authority != authority {
         windows.authority = authority;
         let entries = std::mem::take(&mut windows.entries);
-        // Only a drawn viewer loses its drafts with its window.
         let drawn = cx.global::<Commands>().native_host.drawn;
         for (key, entry) in entries {
             // Only a drawn viewer loses its drafts with its window.
