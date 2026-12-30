@@ -93,8 +93,18 @@ jobs:
           [[ $(printf '%s\n2.35\n' "$newest" | sort -V | tail -n 1) == 2.35 ]] || { echo 'It needs a newer glibc than 2.35.' >&2; exit 1; }
           needed=$(readelf -d "$binary" | grep NEEDED)
           echo "$needed"
-          # A bundled FreeType would need its license text in the notices.
-          [[ $needed == *libfreetype.so* ]] || { echo 'FreeType is not the system library.' >&2; exit 1; }
+          echo 'Library names in the binary, which include the ones it loads at run time:'
+          names=$(grep -aoE 'lib[A-Za-z0-9_+-]+\.so(\.[0-9]+)*' "$binary" | sort -u)
+          echo "$names"
+          # The notices have no FreeType license text, so no FreeType code can be in the files
+          # and the system library is not a dependency. The two strings are FreeType's own.
+          [[ "$needed $names" != *libfreetype* && "$needed $names" != *libfontconfig* ]] ||
+            { echo 'It uses FreeType or fontconfig.' >&2; exit 1; }
+          marks='no-stem-darkening|interpreter-version'
+          grep -qaE "$marks" /usr/lib/x86_64-linux-gnu/libfreetype.so.6 || { echo 'The FreeType marks are wrong.' >&2; exit 1; }
+          if grep -qaE "$marks" "$binary" || nm -D "$binary" | grep -E ' (FT_|Fc)'; then
+            echo 'It holds or imports FreeType or fontconfig code.' >&2; exit 1
+          fi
       - name: Package
         run: script/package_linux.sh target/release/GHOrchestrator "$TAG" dist
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -119,9 +129,8 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
-            libfontconfig1 libfreetype6 libwayland-client0 libxcb1 libx11-xcb1 libxcb-randr0 \
-            libxcb-xfixes0 libxkbcommon0 libxkbcommon-x11-0 libvulkan1 mesa-vulkan-drivers \
-            fonts-dejavu-core xdg-utils
+            libwayland-client0 libxcb1 libxkbcommon0 libxkbcommon-x11-0 libvulkan1 \
+            mesa-vulkan-drivers fonts-dejavu-core xdg-utils
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: package-linux

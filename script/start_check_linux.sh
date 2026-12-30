@@ -19,6 +19,8 @@ app_pid=$!
 trap 'kill "$app_pid" 2>/dev/null || true; cat "$out/app.log" >&2' EXIT
 sleep 15
 kill -0 "$app_pid" 2>/dev/null || { echo 'The app ended early.' >&2; exit 1; }
+# The libraries that the running app really loaded.
+grep -o '/.*\.so[^ ]*' "/proc/$app_pid/maps" | sort -u | tee "$out/loaded.txt"
 window=$(timeout 30 xdotool search --sync --name '^GHOrchestrator$' | head -n 1)
 import -window "$window" "png24:$out/start.png"
 python3 "$here/../Proofs/PortableWindow/check_window.py" "$out/start.png" 30
