@@ -60,7 +60,7 @@ octicons! {
     "commit" => "git-commit" 1.00,
     "doc" => "file" 0.81,
     "doc.on.doc" => "copy" 0.80,
-    "ellipsis" => "kebab-horizontal" 1.00,
+    "ellipsis" => "kebab-horizontal" 0.76,
     "ellipsis.circle" => "ellipsis-circle" 0.78,
     "exclamationmark.circle" => "exclamation-circle" 0.78,
     "exclamationmark.triangle" => "alert" 0.76,
