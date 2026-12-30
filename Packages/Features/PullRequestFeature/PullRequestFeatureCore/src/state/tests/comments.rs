@@ -149,3 +149,25 @@ fn an_empty_list_does_not_hide_that_more_threads_exist() {
     state.threads.paging.next = None;
     assert_eq!(state.no_threads_text().0, "No review comments yet");
 }
+
+#[test]
+fn the_list_of_deletable_comments_agrees_with_each_single_answer() {
+    let mut state = open("");
+    next_batch(&mut state);
+    for list in state.replies.values_mut() {
+        for comment in &mut list.rows {
+            comment.viewer_did_author = Some(true);
+            comment.viewer_can_delete = Some(true);
+        }
+    }
+    let mut ids: Vec<String> = state.activity.rows.iter().map(|r| r.id.clone()).collect();
+    let replies = state.replies.values().flat_map(|list| &list.rows);
+    ids.extend(replies.map(|comment| comment.id.clone()));
+    for section in [Section::Conversation, Section::Comments, Section::Merge] {
+        state.select_section(section);
+        let listed = state.deletable_ids();
+        for id in &ids {
+            assert_eq!(listed.contains(id.as_str()), state.can_delete(id), "{id}");
+        }
+    }
+}
