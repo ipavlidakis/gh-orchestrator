@@ -13,7 +13,7 @@ use std::rc::Rc;
 impl Viewer {
     /// The document of the Conversation section.
     pub(super) fn conversation_body(&mut self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        if !self.host.drawn {
+        if !self.host.pages {
             return self.doc_panel(p).into_any_element();
         }
         div()

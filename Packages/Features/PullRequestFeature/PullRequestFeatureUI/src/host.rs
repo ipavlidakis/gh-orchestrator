@@ -92,9 +92,12 @@ impl Writes {
 
 #[derive(Clone, Copy)]
 pub struct NativeHost {
-    /// The system has no document renderer. The viewer draws the Conversation and the
-    /// thread comments and the footer of the file tree itself, and shows no inline cards.
+    /// The system has no native controls for the viewer. It draws its sheets, its
+    /// toolbar row, its text fields, the thread comments and the footer of the file
+    /// tree itself, and shows no inline cards.
     pub drawn: bool,
+    /// The viewer draws the Conversation itself, with no document renderer.
+    pub pages: bool,
     /// The changes that the viewer offers.
     pub writes: Writes,
     pub supports_toolbar_glass: fn(u64) -> bool,
@@ -134,6 +137,7 @@ pub struct NativeHost {
 pub const fn drawn_host() -> NativeHost {
     NativeHost {
         drawn: true,
+        pages: true,
         writes: Writes {
             viewed: true,
             resolve: true,
