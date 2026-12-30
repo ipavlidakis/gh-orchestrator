@@ -13,7 +13,10 @@ pub use notification_host::{fixture_catalog_failure, fixture_scroll, fixture_sel
 use crate::shell::SettingsSidebar;
 use crate::{Composition, backend, dispatch, failure::failure, platform, updater};
 use account_feature_ui::settings_account;
-use gh_design_system::{ListItem, ListSelection, focus_first, root};
+use gh_design_system::{
+    GpuiControls, ListItem, ListSelection, TextFieldHandle, TextFieldKind, TextFieldModel,
+    TextFieldPort, focus_first, root,
+};
 use gpui::{App, Context, Entity, FocusHandle, Window, prelude::*};
 use notifications_feature_ui::{NotificationFocus, NotificationPane};
 use platform_composition_core::{frontend::Event, settings::SettingsChange};
@@ -32,6 +35,13 @@ pub struct Settings {
     removal_ticket: Option<u64>,
     support_export_pending: bool,
     support_export_failed: bool,
+    /// The repository search of a system without a native toolbar.
+    search: Option<Box<dyn TextFieldHandle>>,
+    /// The login item as the system reports it. `None` where it is not read.
+    login: Option<bool>,
+    login_error: Option<&'static str>,
+    /// The tabs of the drawn sidebar. Only the selected one is a Tab stop.
+    tabs: [FocusHandle; 4],
 }
 
 impl Settings {
@@ -56,7 +66,10 @@ impl Settings {
             }
         })
         .detach();
-        Self {
+        let search = (!platform::shell().native_features())
+            .then(|| mount_search(window, cx))
+            .flatten();
+        let mut settings = Self {
             composition,
             navigation: Navigation::default(),
             focus: cx.focus_handle(),
@@ -68,6 +81,47 @@ impl Settings {
             removal_ticket: None,
             support_export_pending: false,
             support_export_failed: false,
+            search,
+            login: None,
+            login_error: None,
+            tabs: std::array::from_fn(|_| cx.focus_handle()),
+        };
+        settings.read_login();
+        settings
+    }
+
+    pub fn read_login(&mut self) {
+        match platform::login_state() {
+            Some(Ok(enabled)) => {
+                self.login = Some(enabled);
+                self.login_error = None;
+            }
+            Some(Err(_)) => {
+                self.login = None;
+                self.login_error = Some(settings_feature_ui::LOGIN_UNREADABLE);
+            }
+            None => {}
+        }
+    }
+
+    /// Changes the login item and reports what the system then says.
+    fn change_login(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        let saved = self.composition.borrow().frontend.settings().start_at_login;
+        dispatch(
+            &self.composition,
+            Event::ChangeSettings(SettingsChange::StartAtLogin(enabled)),
+            cx,
+        );
+        if platform::login_state().is_some() {
+            // The dispatch changes the system only with the saved value.
+            if saved == enabled {
+                platform::set_login(enabled);
+            }
+            self.read_login();
+            if self.login.is_some_and(|now| now != enabled) {
+                self.login_error = Some(settings_feature_ui::LOGIN_FAILED);
+            }
+            cx.notify();
         }
     }
 
@@ -98,6 +152,7 @@ impl Settings {
             )
         };
         let directory = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("/"));
         let selection = cx.prompt_for_new_path(&directory, Some("GHOrchestrator-diagnostics.txt"));
@@ -167,8 +222,24 @@ impl gpui::Render for Settings {
             Pane::General => details
                 .child(settings_feature_ui::general(
                     settings,
+                    settings_feature_ui::General {
+                        mac: platform::shell().native_features(),
+                        login: self.login,
+                        login_error: self.login_error,
+                    },
                     p,
-                    apply(&self.composition),
+                    {
+                        let apply = apply(&self.composition);
+                        let view = cx.entity().downgrade();
+                        move |change, cx: &mut App| match change {
+                            SettingsChange::StartAtLogin(on) => {
+                                // The page borrows the composition while it builds, not now.
+                                view.update(cx, |settings, cx| settings.change_login(on, cx))
+                                    .ok();
+                            }
+                            change => apply(change, cx),
+                        }
+                    },
                 ))
                 .child(updater::settings_panel(
                     updates,
@@ -189,20 +260,24 @@ impl gpui::Render for Settings {
             )),
             Pane::Notifications => {
                 let view = cx.entity().downgrade();
-                details.child(
-                    NotificationPane(&self.notifications, &self.repository_list).render(
+                let action = move |action, cx: &mut App| {
+                    view.update(cx, |settings, cx| settings.notification_action(action, cx))
+                        .ok();
+                };
+                let content = NotificationPane(&self.notifications, &self.repository_list);
+                let controls = self.notification_focus.render(window, cx);
+                details.child(match &self.search {
+                    Some(search) => {
+                        content.render_repositories(settings, search.view(), &controls, p, action)
+                    }
+                    None => content.render(
                         settings,
                         &shell.notification_permission,
-                        &self.notification_focus.render(window, cx),
+                        &controls,
                         p,
-                        move |action, cx| {
-                            view.update(cx, |settings, cx| {
-                                settings.notification_action(action, cx)
-                            })
-                            .ok();
-                        },
+                        action,
                     ),
-                )
+                })
             }
             Pane::Diagnostics => {
                 let view = cx.entity().downgrade();
@@ -223,20 +298,63 @@ impl gpui::Render for Settings {
                 ))
             }
         };
-        let sidebar = self.sidebar.as_ref().map(|sidebar| {
-            let index = Pane::ALL
-                .iter()
-                .position(|item| *item == pane)
-                .expect("Settings pane");
-            sidebar.update(index as isize, updates.state.current());
-            sidebar.view()
-        });
-        let layout = settings_feature_ui::layout(pane, details, p, sidebar);
+        let sidebar = match &self.sidebar {
+            Some(sidebar) => {
+                let index = Pane::ALL
+                    .iter()
+                    .position(|item| *item == pane)
+                    .expect("Settings pane");
+                sidebar.update(index as isize, updates.state.current());
+                Some(
+                    gpui::div()
+                        .flex_1()
+                        .min_h_0()
+                        .w_full()
+                        .child(sidebar.view())
+                        .into_any_element(),
+                )
+            }
+            None => (!platform::shell().native_features()).then(|| {
+                let view = cx.entity().downgrade();
+                settings_feature_ui::sidebar(pane, p, &self.tabs, move |pane, cx| {
+                    view.update(cx, |settings, cx| settings.select_pane(pane, cx))
+                        .ok();
+                })
+                .into_any_element()
+            }),
+        };
+        let window_buttons = platform::shell().native_features();
+        let layout = settings_feature_ui::layout(pane, details, p, sidebar, window_buttons);
         root(layout, &self.focus, cx)
     }
+}
+
+fn mount_search(
+    window: &mut Window,
+    cx: &mut Context<Settings>,
+) -> Option<Box<dyn TextFieldHandle>> {
+    let view = cx.entity().downgrade();
+    let model = TextFieldModel {
+        kind: TextFieldKind::Search,
+        label: "Search repositories".into(),
+        placeholder: "Search repositories or enter owner/name".into(),
+        value: String::new(),
+    };
+    let edited = move |value: String| {
+        let view = view.clone();
+        platform::update(move |cx| {
+            view.update(cx, |settings, cx| settings.search_repositories(&value, cx))
+                .ok();
+        });
+    };
+    GpuiControls.mount_text_field(&model, Box::new(edited), window, cx)
 }
 
 fn apply(composition: &Composition) -> impl Fn(SettingsChange, &mut App) + Clone + 'static {
     let composition = composition.clone();
     move |change, cx| dispatch(&composition, Event::ChangeSettings(change), cx)
 }
+
+// A macOS test cannot link the drawn view: the app has the Swift symbols.
+#[cfg(all(test, not(target_os = "macos")))]
+mod tests;

@@ -382,6 +382,7 @@ fn focus_settings(
         .update(cx, |view, window, cx| {
             platform::activate_settings(window);
             view.update_notification_toolbar(window);
+            view.read_login();
             view.focus(window, cx);
         })
         .ok();

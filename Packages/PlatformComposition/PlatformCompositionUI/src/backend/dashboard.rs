@@ -1,7 +1,7 @@
 use super::{
     Feed, diagnostics::stop_diagnostics, github_cli, malformed, session::schedule_restore,
 };
-use crate::{dispatch, notifications};
+use crate::{dispatch, notifications, platform};
 use gh_backend::{Message, Scope, ScopeId, category_tag, dashboard as wire};
 use gpui::App;
 use platform_composition_core::{
@@ -10,6 +10,7 @@ use platform_composition_core::{
     settings::Settings,
 };
 use serde_json::{Value, json};
+use std::borrow::Cow;
 use uuid::Uuid;
 
 pub fn record_notification_settings(
@@ -27,15 +28,34 @@ pub fn record_notification_settings(
     changed || current.repositories != previous.repositories
 }
 
+/// The settings that the backend is configured with. Where nothing delivers a
+/// notification yet, they hold no rules: the host refuses a subscription. The
+/// saved rules do not change.
+fn deliverable(settings: &Settings, delivers: bool) -> Cow<'_, Settings> {
+    if delivers {
+        return Cow::Borrowed(settings);
+    }
+    let mut settings = settings.clone();
+    settings.notification_rules.clear();
+    Cow::Owned(settings)
+}
+
+fn configuration_for(
+    backend: &super::Backend,
+    settings: &Settings,
+) -> notifications::Configuration {
+    let delivers = platform::shell().native_features();
+    backend
+        .notifications
+        .configuration(&deliverable(settings, delivers))
+}
+
 pub fn reconfigure_notifications(composition: &crate::Composition, cx: &mut App) {
     let mut shell = composition.borrow_mut();
     let Some(scope) = shell.backend.dashboard.as_ref().map(|feed| feed.portable) else {
         return;
     };
-    let configuration = shell
-        .backend
-        .notifications
-        .configuration(shell.frontend.settings());
+    let configuration = configuration_for(&shell.backend, shell.frontend.settings());
     shell
         .backend
         .dashboard
@@ -63,10 +83,7 @@ pub fn watch(
         return;
     };
     let dashboard_id = Uuid::new_v4();
-    let configuration = shell
-        .backend
-        .notifications
-        .configuration(shell.frontend.settings());
+    let configuration = configuration_for(&shell.backend, shell.frontend.settings());
     shell.backend.dashboard = Some(Feed {
         portable: scope,
         native,
@@ -398,5 +415,33 @@ pub fn cancel(composition: &crate::Composition, id: RequestId, _cx: &mut App) {
     let backend = &mut composition.borrow_mut().backend;
     if let Some(request) = backend.reads.remove(&id.0) {
         backend.cancel(request);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use platform_composition_core::settings::{
+        NotificationRule, Repository, SettingsChange, SettingsDocument,
+    };
+
+    #[test]
+    fn a_system_without_notifications_configures_no_rules() {
+        let repository = Repository::parse("fixture/project").unwrap();
+        let mut document = SettingsDocument::new();
+        document.apply(SettingsChange::Repositories(vec![repository.clone()]));
+        let rule = NotificationRule::edit(document.settings(), &repository, |rule| {
+            rule.enabled = true;
+        })
+        .unwrap();
+        document.apply(rule);
+        let saved = document.settings();
+        assert!(!saved.notification_rules.is_empty());
+        assert_eq!(
+            deliverable(saved, true).notification_rules,
+            saved.notification_rules
+        );
+        assert!(deliverable(saved, false).notification_rules.is_empty());
+        assert_eq!(deliverable(saved, false).repositories, saved.repositories);
     }
 }

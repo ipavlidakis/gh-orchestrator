@@ -148,6 +148,7 @@ impl HostBackend {
 impl Backend for HostBackend {
     fn open(&self, scope: Scope) -> Option<ScopeId> {
         let repositories = matches!(scope, Scope::Repositories);
+        let diagnostics = matches!(scope, Scope::Diagnostics);
         let category = match scope {
             Scope::Dashboard(category) => Some(category_tag(category)),
             _ => None,
@@ -174,6 +175,7 @@ impl Backend for HostBackend {
             category,
             repositories,
             viewer,
+            diagnostics,
         });
         Some(ScopeId(id))
     }

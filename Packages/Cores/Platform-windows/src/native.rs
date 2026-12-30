@@ -1,8 +1,7 @@
 //! The Win32 calls. Each string is NUL-terminated UTF-16 that lives through its call.
 
-use std::{cmp::Ordering, io, ptr};
+use std::{io, ptr};
 use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, WIN32_ERROR};
-use windows::Win32::Globalization::{CompareStringEx, LINGUISTIC_IGNORECASE, SORT_DIGITSASNUMBERS};
 use windows::Win32::System::Registry::{
     HKEY_CURRENT_USER, REG_ROUTINE_FLAGS, REG_SZ, RRF_RT_REG_BINARY, RRF_RT_REG_DWORD,
     RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW,
@@ -41,28 +40,6 @@ pub fn show_start_failure() {
             w!("GHOrchestrator"),
             MB_OK | MB_ICONERROR,
         );
-    }
-}
-
-pub fn compare_names(left: &str, right: &str) -> Ordering {
-    let utf16 = |text: &str| text.encode_utf16().collect::<Vec<_>>();
-    // SAFETY: the slices carry their lengths. A null locale name is the user's locale.
-    let result = unsafe {
-        CompareStringEx(
-            PCWSTR::null(),
-            LINGUISTIC_IGNORECASE | SORT_DIGITSASNUMBERS,
-            &utf16(left),
-            &utf16(right),
-            None,
-            None,
-            None,
-        )
-    };
-    // 1, 2 and 3 are less, equal and greater. 0 is a failure.
-    match result.0 {
-        1 => Ordering::Less,
-        3 => Ordering::Greater,
-        _ => left.cmp(right),
     }
 }
 

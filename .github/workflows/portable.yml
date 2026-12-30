@@ -221,6 +221,18 @@ jobs:
         run: |
           ./Applications/desktop/check/capture_windows.ps1 `
             -Binary target/debug/GHOrchestrator.exe -Out "$env:RUNNER_TEMP/app"
+      - name: Use Settings, restart and check what stayed
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        timeout-minutes: 6
+        run: |
+          Applications/desktop/check/settings_linux.sh target/debug/GHOrchestrator "$RUNNER_TEMP/app"
+      - name: Use Settings, restart and check what stayed
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 6
+        shell: pwsh
+        run: |
+          ./Applications/desktop/check/settings_windows.ps1 `
+            -Binary target/debug/GHOrchestrator.exe -Out "$env:RUNNER_TEMP/app"
       - name: Upload the captures and logs
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

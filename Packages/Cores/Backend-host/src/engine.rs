@@ -2,6 +2,7 @@
 
 use crate::Config;
 use crate::credentials::{CliFailure, Token};
+use crate::history::History;
 use crate::transport::{Response, TransportError};
 use crate::viewer::Address;
 use gh_rust_backend_bridge::host::{HostBridge, HostCommand, HostEvent, HostScope};
@@ -15,11 +16,14 @@ use uuid::Uuid;
 
 mod attempts;
 mod dashboard;
+mod diagnostics;
+mod feed;
 mod session;
 mod settings;
 mod viewer;
 
-use dashboard::{Dashboard, Feed, Query};
+use dashboard::{Dashboard, Query};
+use feed::Feed;
 
 /// `GH_BRIDGE_MAX_PENDING`. It also bounds the worker threads, abandoned ones included.
 const MAX_WORKERS: usize = 16;
@@ -69,6 +73,7 @@ pub(crate) enum Input {
         repositories: bool,
         /// The pull request of a viewer scope.
         viewer: Option<Address>,
+        diagnostics: bool,
     },
     Close(u64),
     Submit {
@@ -115,6 +120,7 @@ struct Session {
     authority: Uuid,
     scope: HostScope,
     dashboard: Dashboard,
+    history: Arc<History>,
 }
 
 /// A token whose account GitHub has not confirmed yet.
@@ -214,9 +220,10 @@ impl Engine {
                     category,
                     repositories,
                     viewer,
+                    diagnostics,
                 }) => {
                     if epoch == self.epoch {
-                        let mut feed = Feed::new(category, repositories);
+                        let mut feed = Feed::new(category, repositories, diagnostics);
                         feed.viewer = viewer;
                         self.feeds.insert(scope, feed);
                     }

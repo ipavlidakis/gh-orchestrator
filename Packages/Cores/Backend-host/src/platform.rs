@@ -63,7 +63,7 @@ impl HostPlatform for Foundation {
     }
 
     fn repository_order(&self, left: &str, right: &str) -> Ordering {
-        order::repositories(left, right)
+        gh_platform::compare_repository_names(left, right)
     }
 
     fn name_order(&self, left: &str, right: &str) -> Ordering {
@@ -275,6 +275,19 @@ fn decoded(component: &str) -> String {
 mod tests {
     use super::*;
     use serde_json::Value;
+
+    /// Sorted by `localizedStandardCompare` on macOS 27.
+    #[test]
+    fn repositories_sort_as_foundation_sorts_them() {
+        let golden: Vec<&str> = include_str!("../tests/fixtures/repository_order.txt")
+            .lines()
+            .collect();
+        assert!(golden.len() > 300);
+        let mut sorted = golden.clone();
+        sorted.sort();
+        sorted.sort_by(|left, right| gh_platform::compare_repository_names(left, right));
+        assert_eq!(sorted, golden);
+    }
 
     /// Printed by `URL(string:)` and `URLComponents` on macOS 27.
     #[test]

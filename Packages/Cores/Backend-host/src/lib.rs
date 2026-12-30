@@ -8,6 +8,7 @@
 mod credentials;
 mod dashboard;
 mod engine;
+mod history;
 mod host;
 mod platform;
 mod settings;

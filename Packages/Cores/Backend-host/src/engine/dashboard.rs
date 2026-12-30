@@ -2,7 +2,7 @@
 
 mod details;
 
-use super::{CANCEL, Engine, HostEvent, Reply, SCHEDULER, backend_failure};
+use super::{CANCEL, Engine, Feed, HostEvent, Reply, SCHEDULER, backend_failure};
 use crate::dashboard::{
     Configuration, Context, Listing, configuration, configure, decode, refresh,
 };
@@ -74,75 +74,6 @@ impl Dashboard {
             .chain(refreshing.into_values())
             .chain(self.checking.take().map(|(_, ticket)| ticket))
             .collect()
-    }
-}
-
-/// One open scope and what its caller has received on it.
-#[derive(Default)]
-pub(super) struct Feed {
-    /// Settings reads are bound to this kind of scope.
-    pub(super) repositories: bool,
-    /// Only a pull request scope has one, and then its bridge binding.
-    pub(super) viewer: Option<crate::viewer::Address>,
-    pub(super) binding: Option<u64>,
-    /// Only a dashboard scope has one.
-    category: Option<&'static str>,
-    /// Epoch and revision of the last delivery.
-    seen: Option<(u64, u64)>,
-    snapshot: Value,
-    refreshed_at: Option<Value>,
-    /// Frontend handles by reference ID, each with the reference that it stands for.
-    handles: BTreeMap<String, (Value, Uuid)>,
-}
-
-impl Feed {
-    pub(super) fn new(category: Option<&'static str>, repositories: bool) -> Self {
-        Self {
-            category,
-            repositories,
-            ..Self::default()
-        }
-    }
-
-    pub(super) fn forget(&mut self) {
-        let (viewer, binding) = (self.viewer.take(), self.binding);
-        *self = Self::new(self.category, self.repositories);
-        (self.viewer, self.binding) = (viewer, binding);
-    }
-
-    /// The reference and checks rollup of the delivered row that has `handle`.
-    pub(super) fn row(&self, handle: Uuid) -> Option<(Value, String)> {
-        let (reference, _) = self.handles.values().find(|(_, other)| *other == handle)?;
-        let row = self.rows().find(|row| row["reference"] == *reference)?;
-        Some((reference.clone(), row["checks"].as_str()?.to_owned()))
-    }
-
-    fn rows(&self) -> impl Iterator<Item = &Value> {
-        let rows = self.snapshot.as_object().and_then(|cases| {
-            let payload = cases.values().next()?;
-            payload.get("_0").or_else(|| payload.get("lastGood"))
-        });
-        rows.and_then(Value::as_array).into_iter().flatten()
-    }
-
-    /// Keeps the handle of each unchanged reference and returns the rows' handles in order.
-    fn references(&mut self) -> Vec<Value> {
-        let rows: Vec<Value> = self.rows().cloned().collect();
-        let previous = std::mem::take(&mut self.handles);
-        let mut references = Vec::new();
-        for row in &rows {
-            let Some(id) = row["reference"]["id"].as_str() else {
-                continue;
-            };
-            let handle = match previous.get(id) {
-                Some((reference, handle)) if *reference == row["reference"] => *handle,
-                _ => Uuid::new_v4(),
-            };
-            self.handles
-                .insert(id.to_owned(), (row["reference"].clone(), handle));
-            references.push(json!({"address": row["address"], "handle": handle}));
-        }
-        references
     }
 }
 
@@ -308,7 +239,8 @@ impl Engine {
     }
 
     fn synchronize(&mut self, ticket: u64, scope: u64, wait: bool) {
-        if self.feeds.get(&scope).is_none_or(|f| f.category.is_none()) {
+        let feed = self.feeds.get(&scope);
+        if feed.is_none_or(|f| f.category.is_none() && !f.diagnostics) {
             return self.fail(ticket, "unavailable");
         }
         let waiting = self.session.as_ref().map(|s| &s.dashboard.waiting);
@@ -360,6 +292,9 @@ impl Engine {
     fn deliver(&mut self, scope: u64) -> Result<(bool, (Option<Uuid>, Value)), &'static str> {
         let session = self.session.as_ref().ok_or("signedOut")?;
         let feed = self.feeds.get(&scope).ok_or("expiredReference")?;
+        if feed.diagnostics {
+            return self.deliver_diagnostics(scope);
+        }
         let category = feed.category.ok_or("unavailable")?;
         let (authority, account) = (session.authority, session.scope.account);
         let (configuration, epoch) = session.dashboard.generation;
