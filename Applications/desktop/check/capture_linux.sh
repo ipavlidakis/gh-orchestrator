@@ -454,6 +454,7 @@ for failure in writes uncertain; do
         if [[ $failure == writes ]]; then
             # The menu of the field, by keyboard. Escape closes only the menu.
             press ctrl+a shift+F10
+            sleep 2
             shot field-menu
             press Escape
             # Closing the window asks first. Escape keeps the draft, then closes the sheet.
