@@ -598,3 +598,4 @@
 - follow-on notes:
   - The menu is the drawn menu. An entry is on only when it can do something, so a locked field offers Copy and Select all.
   - The commit SHA and comment time links were already there.
+  - In Xvfb, xdotool sends Shift+F10 with Alt, so the Linux capture uses the menu key. A test covers both keys.
