@@ -89,12 +89,8 @@ pub struct DesktopShell {
 }
 
 impl ShellHost for DesktopShell {
-    fn notification_body(&self, body: String) -> String {
-        if self.reads_markup.is_some_and(|reads| reads()) {
-            notifications_feature_core::escape_markup(&body)
-        } else {
-            body
-        }
+    fn markup_probe(&self) -> fn() -> bool {
+        self.reads_markup.unwrap_or(|| false)
     }
 
     fn icons(&self) -> &'static dyn IconSource {

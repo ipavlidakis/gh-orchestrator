@@ -74,10 +74,9 @@ pub(crate) fn configuration(change: &Value) -> Result<Configuration, &'static st
         })
         .collect::<Result<Vec<_>, &str>>()?;
     retired.sort();
-    if (category == "observed" && repositories.len() > 100)
-        || subscriptions.len() > 16
-        || retired.len() > 96
-    {
+    // Only more than 16 rules can retire more than the bridge takes at once.
+    retired.truncate(96);
+    if category == "observed" && repositories.len() > 100 {
         return Err("capacityExceeded");
     }
     let page_size = settings["pageSize"].as_i64().ok_or(INVALID)?;
@@ -188,8 +187,22 @@ fn generation(bytes: &mut Vec<u8>, (configuration, epoch): (Uuid, u64)) {
 }
 
 /// The body of `GH_BRIDGE_SCHEDULER_CONFIGURE`. A generation is a configuration ID and an epoch.
+/// Rules that the bridge cannot take are all left out, so that the dashboard still loads.
 pub(crate) fn configure(
     change: &Configuration,
+    dashboard: (Uuid, u64),
+    notifications: (Uuid, u64),
+) -> Result<Vec<u8>, &'static str> {
+    let rules = &change.subscriptions;
+    Some(rules.as_slice())
+        .filter(|rules| rules.len() <= 16)
+        .and_then(|rules| encode(change, rules, dashboard, notifications).ok())
+        .map_or_else(|| encode(change, &[], dashboard, notifications), Ok)
+}
+
+fn encode(
+    change: &Configuration,
+    subscriptions: &[Subscription],
     dashboard: (Uuid, u64),
     notifications: (Uuid, u64),
 ) -> Result<Vec<u8>, &'static str> {
@@ -203,8 +216,8 @@ pub(crate) fn configure(
     for repository in &change.repositories {
         text(&mut bytes, repository)?;
     }
-    bytes.push(change.subscriptions.len() as u8);
-    for subscription in &change.subscriptions {
+    bytes.push(subscriptions.len() as u8);
+    for subscription in subscriptions {
         text(&mut bytes, &subscription.repository)?;
         if subscription.workflows.is_empty() && subscription.jobs.is_empty() {
             bytes.push(subscription.triggers);

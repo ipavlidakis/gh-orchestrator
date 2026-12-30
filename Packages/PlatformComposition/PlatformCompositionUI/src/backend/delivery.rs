@@ -5,10 +5,10 @@
 use crate::{Composition, dispatch, platform};
 use gh_backend::{Message, Scope, ScopeId};
 use gpui::{App, SystemNotification};
-use notifications_feature_core::Notice;
+use notifications_feature_core::{Notice, escape_markup};
 use platform_composition_core::frontend::{BackendStatus, Event};
 use serde_json::{Value, json};
-use std::{cell::RefCell, collections::VecDeque, rc::Rc, time::Duration};
+use std::{cell::RefCell, collections::VecDeque, io::Write, rc::Rc, time::Duration};
 use uuid::Uuid;
 
 /// The app runs for days, so only the last notices can still open their page.
@@ -102,13 +102,40 @@ fn synchronize(composition: &Composition, feed: (Uuid, ScopeId)) {
     }
 }
 
+/// Asks the system about markup once for the whole delivery, and not on the UI thread: a
+/// notification service that hangs must not stop the app.
 fn show(composition: &Composition, scope: Uuid, state: &Value, cx: &mut App) {
+    let notices = state["notifications"].as_array().into_iter().flatten();
+    let notices: Vec<_> = notices.filter_map(Notice::read).collect();
+    if notices.is_empty() {
+        return;
+    }
+    let reads_markup = platform::shell().markup_probe();
+    let composition = Rc::downgrade(composition);
+    cx.spawn(async move |cx| {
+        let markup = cx
+            .background_executor()
+            .spawn(async move { reads_markup() });
+        let markup = markup.await;
+        cx.update(|cx| {
+            if let Some(composition) = composition.upgrade() {
+                post(&composition, scope, notices, markup, cx);
+            }
+        });
+    })
+    .detach();
+}
+
+/// The session and the scope can have ended while the system answered.
+fn post(composition: &Composition, scope: Uuid, notices: Vec<Notice>, markup: bool, cx: &mut App) {
     let signed_in = matches!(
         composition.borrow().frontend.backend_status(),
         BackendStatus::Ready(_)
     );
-    let notices = state["notifications"].as_array().filter(|_| signed_in);
-    for notice in notices.into_iter().flatten().filter_map(Notice::read) {
+    if !signed_in || listening().is_none_or(|feed| feed.0 != scope) {
+        return;
+    }
+    for notice in notices {
         let tag = format!("{scope}-{}", notice.revision);
         STATE.with_borrow_mut(|state| {
             state.urls.push_back((tag.clone(), notice.url));
@@ -116,14 +143,19 @@ fn show(composition: &Composition, scope: Uuid, state: &Value, cx: &mut App) {
                 state.urls.pop_front();
             }
         });
+        let body = match markup {
+            true => escape_markup(&notice.body),
+            false => notice.body,
+        };
         cx.show_system_notification(SystemNotification {
             tag: tag.into(),
             title: notice.title.into(),
-            body: platform::shell().notification_body(notice.body).into(),
+            body: body.into(),
             actions: Vec::new(),
         });
-        // For the runner checks. It names nothing of the notice.
-        eprintln!("showed a notification");
+        // For the runner checks. It names nothing of the notice. The reader of stderr can
+        // be gone, and `eprintln!` would then end the app.
+        let _ = writeln!(std::io::stderr(), "showed a notification");
     }
 }
 

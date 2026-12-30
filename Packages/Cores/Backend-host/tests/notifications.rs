@@ -199,9 +199,18 @@ fn a_new_connection_of_gh_starts_quietly() {
 }
 
 #[test]
-fn more_than_sixteen_rules_are_refused() {
+fn rules_that_the_bridge_cannot_take_leave_the_dashboard() {
     let gh = FakeGh::new();
-    let mut app = App::new(&Arc::new(GitHub::default()), &gh);
-    let (_, slot) = app.caller.send(ScopeId::ROOT, app.authority, configure(17));
-    assert!(!app.caller.wait(&slot).success);
+    let github = Arc::new(GitHub::default());
+    let mut app = App::new(&github, &gh);
+    let mut change = configure(17);
+    let scopes: Vec<_> = (0..102)
+        .map(|index| json!({"repositoryID": format!("old/{index}"), "trigger": "approval"}))
+        .collect();
+    change["configure"]["_0"]["retiredNotificationScopes"] = json!(scopes);
+    let (_, slot) = app.caller.send(ScopeId::ROOT, app.authority, change);
+    let outcome = app.caller.wait(&slot);
+    assert!(outcome.success, "{outcome:?}");
+    assert!(app.synchronize(false).is_empty());
+    assert_eq!(github.polls.load(Ordering::SeqCst), 0);
 }

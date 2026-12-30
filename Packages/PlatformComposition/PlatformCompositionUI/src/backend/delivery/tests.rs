@@ -29,8 +29,8 @@ impl ShellHost for Shell {
     fn resize_dashboard(&self, _: &mut Window, _: f32) {}
     fn show_settings(&self, _: &Window) {}
     fn activate_settings(&self, _: &Window) {}
-    fn notification_body(&self, body: String) -> String {
-        notifications_feature_core::escape_markup(&body)
+    fn markup_probe(&self) -> fn() -> bool {
+        || true
     }
 }
 
@@ -104,6 +104,8 @@ fn start(cx: &mut TestAppContext) -> (Composition, Waiting, Opened) {
     platform::install_services(Box::new(Browser(opened.clone())));
     cx.update(|cx| {
         platform::keep(cx);
+        // Without one GPUI shows nothing.
+        cx.set_app_identity("fixture", "Fixture");
         install(&composition, cx);
     });
     (composition, waiting, opened)
@@ -156,6 +158,7 @@ fn a_notice_is_shown_and_its_click_opens_the_page(cx: &mut TestAppContext) {
         &waiting,
         vec![approval(1, PAGE), approval(2, "file:///etc/hosts")],
     );
+    cx.run_until_parked();
     let shown = cx.shown_system_notifications();
     assert_eq!(shown.len(), 2);
     assert_eq!(shown[0].title, "owner/name");
@@ -173,6 +176,7 @@ fn only_the_last_notices_stay_openable(cx: &mut TestAppContext) {
     cx.update(|_| activate(&composition, Some(Uuid::new_v4())));
     let notices = (0..=OPENABLE as u64).map(|revision| approval(revision, PAGE));
     deliver(&waiting, notices.collect());
+    cx.run_until_parked();
     let shown = cx.shown_system_notifications();
     click(&shown[0].tag, cx);
     assert!(opened.borrow().is_empty());
@@ -185,6 +189,7 @@ fn nothing_is_shown_when_signed_out_or_for_an_old_scope(cx: &mut TestAppContext)
     let (composition, waiting, _) = start(cx);
     cx.update(|_| activate(&composition, Some(Uuid::new_v4())));
     deliver(&waiting, vec![approval(1, PAGE)]);
+    cx.run_until_parked();
     assert!(cx.shown_system_notifications().is_empty());
 
     sign_in(&composition);
@@ -192,6 +197,7 @@ fn nothing_is_shown_when_signed_out_or_for_an_old_scope(cx: &mut TestAppContext)
     cx.update(|_| activate(&composition, None));
     *waiting.borrow_mut() = Some(old);
     deliver(&waiting, vec![approval(2, PAGE)]);
+    cx.run_until_parked();
     assert!(cx.shown_system_notifications().is_empty());
     assert!(waiting.borrow().is_none(), "it asks no more");
 }

@@ -113,9 +113,10 @@ pub trait ShellHost {
         false
     }
 
-    /// The body of a system notification, as this system reads it.
-    fn notification_body(&self, body: String) -> String {
-        body
+    /// Whether the system reads the body of a notification as markup. It can block, so the
+    /// answer is asked off the UI thread.
+    fn markup_probe(&self) -> fn() -> bool {
+        || false
     }
 
     /// Only a system with a glass material implements these.

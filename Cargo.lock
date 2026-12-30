@@ -1989,7 +1989,6 @@ dependencies = [
  "gh_models",
  "gh_platform",
  "gpui",
- "notifications_feature_core",
  "platform_composition_ui",
  "serde_json",
 ]
