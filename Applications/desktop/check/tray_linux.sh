@@ -228,4 +228,40 @@ start watcher-late /usr/bin/python3 "$here/tray_watcher.py"
 item_of "$log"
 click_later
 expect '1 yes' 'a click on a panel that came later'
+
+# 7. A pull request window stays when the tray puts the dashboard away. It takes
+# the focus, so the dashboard hides as soon as it opens.
+# ponytail: X11 only, as no pointer click reaches the app on Sway here.
+if [[ $backend == x11 ]]; then
+    viewer() { (xdotool search --onlyvisible --name '^elsewhere/library #1$' 2>/dev/null || true) | wc -l; }
+    stop "$app"
+    mkdir -p "$XDG_CONFIG_HOME/GHOrchestrator"
+    echo '{"pullRequestOpenDestination":"inApp"}' > "$XDG_CONFIG_HOME/GHOrchestrator/settings.json"
+    start viewer "$binary"
+    app=$last
+    item_of "$out/watcher-late-$backend.log"
+    sleep 10
+    click
+    expect '1 yes' 'a click before the viewer'
+    sleep 3
+    dashboard_window=$(xdotool search --onlyvisible --name '^GHOrchestrator$' | head -n 1)
+    xdotool mousemove --window "$dashboard_window" 80 131 click 1
+    timeout 30 xdotool search --sync --onlyvisible --name '^elsewhere/library #1$' > /dev/null ||
+        fail 'no pull request window opened'
+    expect 0 'a pull request window took the focus'
+    sleep 3
+    capture tray-viewer
+    alive 'the dashboard hid with a viewer open'
+    click_later
+    expect '1 yes' 'a click with a viewer open'
+    escape
+    expect 0 'Escape with a viewer open'
+    alive 'Escape with a viewer open'
+    (( $(viewer) == 1 )) || fail 'the pull request window went away with the dashboard'
+    wmctrl -F -c 'elsewhere/library #1'
+    sleep 2
+    alive 'the pull request window closed'
+    click_later
+    expect '1 yes' 'a click after the viewer closed'
+fi
 echo "PASS $backend"
