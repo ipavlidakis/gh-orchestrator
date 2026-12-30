@@ -30,7 +30,7 @@ pub use picker::{
 };
 
 pub use close::{close_window, guard_window, quit_unless_drafting};
-pub use composer::{SHEET, SheetCancel};
+pub use composer::{SHEET, SheetCancel, SheetSubmit};
 pub use rename::{RENAME, RenameSubmit};
 pub use status_header::status_card_event;
 

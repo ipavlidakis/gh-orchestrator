@@ -36,7 +36,7 @@ fn the_keys_choose_the_outcome_and_one_review_goes_out(cx: &mut TestAppContext) 
     test.type_text("Ship it");
     test.keys("tab down");
     assert_eq!(review(&mut test).0, Event::Approve);
-    test.keys("shift-tab");
+    // The outcomes have the keys: the submit key works there too.
     test.keys(SUBMIT);
     test.keys(SUBMIT);
     let sent = test.sent.borrow();

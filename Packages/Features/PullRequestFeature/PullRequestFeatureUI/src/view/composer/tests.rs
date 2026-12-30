@@ -41,6 +41,7 @@ impl<'a> Test<'a> {
                 KeyBinding::new("shift-tab", BackTab, None),
                 KeyBinding::new("enter", Press, None),
                 KeyBinding::new("escape", SheetCancel, Some(SHEET)),
+                KeyBinding::new(SUBMIT, SheetSubmit, Some(SHEET)),
             ]);
             cx.set_global(Commands {
                 handle: |_, cx| Some(cx.global::<Shown>().0),

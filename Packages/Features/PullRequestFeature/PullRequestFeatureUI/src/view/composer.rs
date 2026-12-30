@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 mod review;
 
-gpui::actions!(gh_viewer_sheet, [SheetCancel]);
+gpui::actions!(gh_viewer_sheet, [SheetCancel, SheetSubmit]);
 
 /// The key context of the sheet.
 pub const SHEET: &str = "ViewerSheet";
@@ -238,6 +238,11 @@ impl Viewer {
             .on_action({
                 let dismiss = act("dismiss");
                 move |_: &SheetCancel, _, cx| dismiss(cx)
+            })
+            // The text field takes the key itself. This one is for the rest of the sheet.
+            .on_action({
+                let submit = act("submit");
+                move |_: &SheetSubmit, _, cx| submit(cx)
             })
             // Before the text, which moves the focus through the whole window itself.
             .capture_action({

@@ -1,6 +1,6 @@
 use super::activation::{Availability, activate, focus_ring, surface};
 use crate::{Palette, primary_fill, typography};
-use gpui::{AnyElement, App, ElementId, Role, SharedString, Toggled, div, prelude::*, px};
+use gpui::{AnyElement, App, ElementId, Role, SharedString, Toggled, div, prelude::*, px, rgb};
 
 /// One choice of a `radio_group`.
 pub struct Radio {
@@ -31,7 +31,10 @@ pub fn radio_group(
         .aria_label(title.into())
         .flex()
         .flex_col()
-        .rounded(px(6.));
+        .px_1()
+        .rounded(px(6.))
+        // The focus ring is a shadow, so a clear group would show it as a block.
+        .bg(p.content);
     if enabled {
         let change = change.clone();
         group = focus_ring(group.focusable().tab_stop(true), p.accent).on_key_down(
@@ -56,8 +59,9 @@ pub fn radio_group(
         let available = enabled && choice.enabled;
         let choose = change.clone();
         let dot = surface(p).size(px(14.)).rounded_full().when(on, |dot| {
-            dot.border_color(primary_fill())
-                .child(div().size(px(8.)).rounded_full().bg(primary_fill()))
+            dot.bg(primary_fill())
+                .border_color(primary_fill())
+                .child(div().size(px(6.)).rounded_full().bg(rgb(0xffffff)))
         });
         let text = div()
             .flex()
