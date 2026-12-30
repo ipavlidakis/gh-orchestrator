@@ -1,5 +1,6 @@
-//! The dashboard wire codecs. They only copy fields between the frontend JSON and the bridge
-//! bytes. The bridge and `RustGitHubCore` own every rule about them.
+//! The dashboard wire codecs, between the frontend JSON and the bridge bytes. They port the rules
+//! of the Swift host's codecs, such as the value limits that choose a failure name. The bridge and
+//! `RustGitHubCore` own the GitHub rules.
 
 mod decode;
 mod details;

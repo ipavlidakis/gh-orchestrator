@@ -105,7 +105,15 @@
   - The conversions are tested on a list of inputs, not on all inputs.
   - No golden reply for a cancelled check read, two concurrent reads, `changedSession` or `missingHead`. Host tests cover the first two.
 - slice 2a gaps:
-  - `configure` with an enabled notification rule returns `unavailable`. Notification polls need NFC normalization, a new dependency, so it is an owner decision.
+  - `configure` with an enabled notification rule returns `unavailable`. NFC normalization is needed in three places:
+    - the workflow and job filters in `configure` (`RustBackendSchedulerCodec.swift`);
+    - the bridge's conversion of names from GitHub and of the viewer identity (`RustBackendSettingsCodec.swift`);
+    - the settings name key (same file).
+  - The smallest correct option is `icu_normalizer` as a direct dependency. `idna` already compiles it in. The owner must approve it.
+  - Settings also needs localized name sorting (`localizedStandardCompare` and `localizedCaseInsensitiveCompare`). The review of slice 2b recommends how to replace it.
+- for the wiring slice:
+  - The UI must not apply a reply of the old account to a new scope. Such a reply can arrive just after the host counts the session change.
+  - A `status` with no session expires every open scope. The UI must open its scopes again after it.
   - The UI also synchronizes a diagnostics scope. The host returns `unavailable`.
   - No golden reply for the `unavailable` wire reply or for two `status` calls that race at launch. A host test covers the race.
   - At the pending-request limit, the host returns no request, as the Swift ABI does. `capacityExceeded` is not a wire reply there.
