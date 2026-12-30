@@ -246,7 +246,8 @@ impl Builder {
         } else {
             Vec::new()
         };
-        self.part("\n\n", &[(word, Face::PLAIN)], Some((word.len(), url)))
+        // Grey text, as the footer of the page draws it.
+        self.part("\n\n", &[(word, QUIET)], Some((word.len(), url)))
     }
 }
 

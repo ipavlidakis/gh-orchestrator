@@ -16,19 +16,39 @@ fn fonts() -> Arc<usvg::fontdb::Database> {
     let load = || {
         let mut fonts = usvg::fontdb::Database::new();
         fonts.load_system_fonts();
-        // `sans-serif` stands for Arial, also on a system that does not have it,
-        // and then no text is drawn.
-        let installed = |name: &&str| {
-            let mut families = fonts.faces().flat_map(|face| &face.families);
-            families.any(|(family, _)| family == name)
-        };
-        let sans = ["Arial", "DejaVu Sans", "Liberation Sans", "Noto Sans"];
-        if let Some(sans) = sans.into_iter().find(installed) {
-            fonts.set_sans_serif_family(sans);
-        }
+        set_families(&mut fonts);
         Arc::new(fonts)
     };
     FONTS.get_or_init(load).clone()
+}
+
+/// `sans-serif`, `serif` and `monospace` stand for faces of Windows, also on a
+/// system that does not have them, and then no text is drawn. Each takes the
+/// first installed face of its list, else any face.
+fn set_families(fonts: &mut usvg::fontdb::Database) {
+    let has = |name: &str| {
+        let mut families = fonts.faces().flat_map(|face| &face.families);
+        families.any(|(family, _)| family == name)
+    };
+    let pick = |names: &[&str]| {
+        let any = fonts.faces().find_map(|face| face.families.first());
+        let listed = names.iter().copied().find(|name| has(name));
+        listed
+            .map(str::to_owned)
+            .or_else(|| any.map(|(family, _)| family.clone()))
+    };
+    let sans = pick(&["Arial", "DejaVu Sans", "Liberation Sans", "Noto Sans"]);
+    let serif = pick(&["Times New Roman", "DejaVu Serif", "Liberation Serif", "Noto Serif"]);
+    let mono = pick(&["Courier New", "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono"]);
+    if let Some(sans) = sans {
+        fonts.set_sans_serif_family(sans);
+    }
+    if let Some(serif) = serif {
+        fonts.set_serif_family(serif);
+    }
+    if let Some(mono) = mono {
+        fonts.set_monospace_family(mono);
+    }
 }
 
 pub(super) fn png(bytes: &[u8]) -> Option<Picture> {

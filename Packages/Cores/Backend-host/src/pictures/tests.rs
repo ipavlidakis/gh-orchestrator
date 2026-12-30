@@ -167,14 +167,18 @@ fn a_drawing_reads_nothing_outside_itself() {
     );
 }
 
-/// A badge is mostly text, and it names `sans-serif` or fonts that end in it.
+/// A badge is mostly text, and it names a generic family or fonts that end in one.
 #[test]
 fn a_drawing_has_its_text() {
-    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"60\" height=\"20\">\
-        <text x=\"2\" y=\"14\" font-family=\"sans-serif\" font-size=\"11\">passing</text></svg>";
-    let (pictures, server) = serve("200 OK", svg.as_bytes().to_vec());
-    let drawn = pictures.image(BODY).unwrap();
-    server.join().unwrap();
-    let pixels = image::load_from_memory(&drawn.png).unwrap().to_rgba8();
-    assert!(pixels.pixels().any(|pixel| pixel.0[3] > 0), "no text");
+    for family in ["sans-serif", "serif", "monospace"] {
+        let svg = format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"60\" height=\"20\">\
+             <text x=\"2\" y=\"14\" font-family=\"{family}\" font-size=\"11\">passing</text></svg>"
+        );
+        let (pictures, server) = serve("200 OK", svg.into_bytes());
+        let drawn = pictures.image(BODY).unwrap();
+        server.join().unwrap();
+        let pixels = image::load_from_memory(&drawn.png).unwrap().to_rgba8();
+        assert!(pixels.pixels().any(|pixel| pixel.0[3] > 0), "{family}: no text");
+    }
 }

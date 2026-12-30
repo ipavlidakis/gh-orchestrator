@@ -3,6 +3,7 @@
 use super::conversation;
 use crate::{state::State, wire::Actor};
 use serde::Deserialize;
+use serde_json::Value;
 use std::collections::HashSet;
 
 /// The fields of a row of the page that a view without the page draws.
@@ -40,7 +41,16 @@ pub fn page_rows(
 ) -> (Vec<PageRow>, HashSet<String>) {
     let mut page = conversation(state, false, relative_time);
     let hidden = serde_json::from_value(page["hidden"].take()).unwrap_or_default();
-    // `conversation` writes these rows, so each one reads.
-    let rows = serde_json::from_value(page["rows"].take()).expect("the rows of the page");
-    (rows, hidden)
+    let rows: Vec<Value> = serde_json::from_value(page["rows"].take()).unwrap_or_default();
+    (read(rows), hidden)
+}
+
+/// One row at a time: an unexpected value from GitHub loses its row, not the app.
+fn read(rows: Vec<Value>) -> Vec<PageRow> {
+    let read = |row| {
+        let row = serde_json::from_value::<PageRow>(row);
+        debug_assert!(row.is_ok(), "a row of the page: {:?}", row.as_ref().err());
+        row.ok()
+    };
+    rows.into_iter().filter_map(read).collect()
 }

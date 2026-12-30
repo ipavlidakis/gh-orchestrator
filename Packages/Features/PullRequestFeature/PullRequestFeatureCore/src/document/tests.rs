@@ -285,3 +285,34 @@ fn the_subtitle_says_who_did_what_in_every_state() {
         ("Merged", Some("merger".into()), "merged".into())
     );
 }
+
+#[test]
+fn each_unusual_row_of_the_page_reads() {
+    let link = Link::parse("https://github.com/octo-labs/workbench/pull/42").unwrap();
+    let mut state = State::new(link);
+    let url = "https://github.com/octo-labs/workbench/pull/42#x";
+    for row in [
+        // A deleted user, a review without a text and a commit without an account.
+        json!({"id":"gone","__typename":"IssueComment","body":"Bye","createdAt":1.0,"url":url,"author":null}),
+        json!({"id":"review","__typename":"PullRequestReview","body":"","createdAt":2.0,"url":url,"state":"APPROVED"}),
+        json!({"id":"0123456789abcdef","__typename":"PullRequestCommit","body":"Fix","createdAt":3.0}),
+    ] {
+        state.activity.rows.push(serde_json::from_value(row).unwrap());
+    }
+    let comment = json!({"id":"old","body":"Old","url":url,"createdAt":4.0});
+    state.threads.rows.push(
+        serde_json::from_value(json!({"id":"outdated","path":"a.rs","line":null,
+            "isResolved":false,"isOutdated":true,
+            "comments":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}}}))
+        .unwrap(),
+    );
+    state.replies.entry("outdated".into()).or_default().rows =
+        vec![serde_json::from_value(comment).unwrap()];
+    let (rows, _) = crate::document::page_rows(&state, |_| "now".into());
+    let mut ids: Vec<_> = rows.iter().map(|row| row.id.as_str()).collect();
+    ids.sort_unstable();
+    assert_eq!(ids, ["0123456789abcdef", "gone", "old", "review"]);
+    assert!(rows.iter().all(|row| row.author.is_none()));
+    let old = rows.iter().find(|row| row.id == "old").unwrap();
+    assert_eq!(old.file_path, "a.rs");
+}
