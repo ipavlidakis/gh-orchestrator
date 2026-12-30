@@ -1,0 +1,63 @@
+{
+  "authorized": {
+    "reply": {
+      "authorized": {
+        "account": "signed-rust-fixture"
+      }
+    }
+  },
+  "loggedOut": {
+    "gitHubCLI": {
+      "_0": "loggedOut"
+    }
+  },
+  "missing": {
+    "gitHubCLI": {
+      "_0": "missing"
+    }
+  },
+  "outdated": {
+    "gitHubCLI": {
+      "_0": "outdated"
+    }
+  },
+  "ready": {
+    "authority": "25EDD8EC-36C2-4B24-8095-E3D240E52608",
+    "reply": {
+      "ready": {
+        "account": "signed-rust-fixture",
+        "capabilities": [
+          "actions",
+          "dashboard",
+          "lifecycle",
+          "pullRequests",
+          "readTransfers",
+          "repositories",
+          "rustIntegratedFixture",
+          "scopedState"
+        ],
+        "version": 2
+      }
+    }
+  },
+  "rejected": {
+    "gitHubCLI": {
+      "_0": "rejected"
+    }
+  },
+  "timedOut": {
+    "gitHubCLI": {
+      "_0": "timedOut"
+    }
+  },
+  "unusable": {
+    "gitHubCLI": {
+      "_0": "unusable"
+    }
+  },
+  "unverified": {
+    "gitHubCLI": {
+      "_0": "unverified"
+    }
+  }
+}

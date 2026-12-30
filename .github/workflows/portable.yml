@@ -72,6 +72,9 @@ jobs:
             -p notifications_feature_core -p notifications_feature_ui \
             -p updater_feature_core -p updater_feature_ui \
             -p platform_composition_core
+      - name: Test the backend host
+        if: ${{ !cancelled() }}
+        run: cargo +1.100.0 test --locked -p gh_backend_host
       - name: Test the GitHub core
         if: ${{ !cancelled() }}
         run: cargo +1.91.1 test --locked --manifest-path Packages/RustGitHubCore/Cargo.toml

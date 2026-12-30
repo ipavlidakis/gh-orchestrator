@@ -2,6 +2,7 @@ mod actions;
 mod actions_writes;
 mod dashboard;
 mod dashboard_details;
+pub mod host;
 mod http;
 mod logs;
 mod settings;
