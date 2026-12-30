@@ -1,6 +1,6 @@
 use crate::shell::{ShellHost, WindowEvent};
 use gh_design_system::Palette;
-use gh_platform::Platform;
+use gh_platform::{Platform, WebUrl};
 use gpui::{App, AsyncApp, Window};
 use std::cell::{OnceCell, RefCell};
 use std::cmp::Ordering;
@@ -96,7 +96,9 @@ pub fn appearance() -> (bool, bool) {
 }
 
 pub fn open_url(url: &str) {
-    with_services(|platform| platform.open_url(url));
+    if let Some(url) = WebUrl::parse(url) {
+        with_services(|platform| platform.open_url(&url));
+    }
 }
 
 pub fn set_login(enabled: bool) {

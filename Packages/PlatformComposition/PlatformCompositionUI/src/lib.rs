@@ -8,6 +8,7 @@ mod dashboard;
 mod failure;
 #[cfg(feature = "render-fixture")]
 mod fixture;
+mod keys;
 mod platform;
 mod settings;
 mod shell;
@@ -36,10 +37,10 @@ mod viewer;
 use gh_backend::dashboard as wire;
 pub use shell::{SettingsSidebar, ShellHost, WindowEvent};
 
-use gh_design_system::{BackTab, Press, Tab, WindowChrome};
+use gh_design_system::{WindowChrome, family};
 use gpui::{
-    App, AppContext, Bounds, KeyBinding, WindowBackgroundAppearance, WindowBounds, WindowHandle,
-    WindowKind, WindowOptions, px, size,
+    App, AppContext, Bounds, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind,
+    WindowOptions, px, size,
 };
 use platform_composition_core::frontend::{Effect, Event, Frontend};
 use std::sync::Arc;
@@ -48,11 +49,7 @@ use std::{cell::RefCell, path::PathBuf, rc::Rc};
 const DASHBOARD_WIDTH: f32 = dashboard_feature_ui::WIDTH;
 const DASHBOARD_LIMIT: f32 = 620.;
 
-use dashboard_feature_ui::Dismiss;
-use pull_request_feature_ui::{
-    PICKER, PICKER_RESULTS, PickerApply, PickerCancel, PickerDown, PickerToggle, PickerUp,
-    RefreshPullRequest,
-};
+use pull_request_feature_ui::RefreshPullRequest;
 
 struct CompositionState {
     frontend: Frontend,
@@ -129,19 +126,8 @@ pub fn start_with(
             synthetic: _synthetic,
         })
     });
-    cx.bind_keys([
-        KeyBinding::new("tab", Tab, None),
-        KeyBinding::new("shift-tab", BackTab, None),
-        KeyBinding::new("enter", Press, None),
-        KeyBinding::new("space", Press, None),
-        KeyBinding::new("escape", Dismiss, None),
-        KeyBinding::new("escape", PickerCancel, Some(PICKER)),
-        KeyBinding::new("cmd-enter", PickerApply, Some(PICKER)),
-        KeyBinding::new("up", PickerUp, Some(PICKER_RESULTS)),
-        KeyBinding::new("down", PickerDown, Some(PICKER_RESULTS)),
-        KeyBinding::new("enter", PickerToggle, Some(PICKER_RESULTS)),
-        KeyBinding::new("cmd-r", RefreshPullRequest, None),
-    ]);
+    keys::bind(!cfg!(target_os = "macos"), cx);
+    family::choose(cx);
     platform::install_services(adapters.platform);
     shell.install_menus(
         vec![

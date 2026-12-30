@@ -7,7 +7,7 @@ pub mod viewer;
 
 pub use storage::FileStorage;
 
-use gh_platform::{Appearance, Platform};
+use gh_platform::{Appearance, Platform, WebUrl};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::cmp::Ordering;
 use std::ffi::{CString, c_char, c_void};
@@ -151,8 +151,8 @@ impl Platform for MacPlatform {
         unsafe { gh_macos_set_dock(visible) };
     }
 
-    fn open_url(&self, url: &str) {
-        if let Ok(url) = CString::new(url) {
+    fn open_url(&self, url: &WebUrl) {
+        if let Ok(url) = CString::new(url.as_str()) {
             unsafe { gh_macos_open_url(url.as_ptr()) };
         }
     }
