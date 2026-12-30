@@ -35,11 +35,12 @@ pub enum NoPicture {
 /// any other host is not asked for, so a comment cannot learn who reads it.
 /// GitHub rewrites the pictures of other hosts to `camo`, and attachments to
 /// `private-user-images`.
-const IMAGE_HOSTS: [&str; 5] = [
+const IMAGE_HOSTS: [&str; 6] = [
     "https://camo.githubusercontent.com/",
     "https://private-user-images.githubusercontent.com/",
     "https://user-images.githubusercontent.com/",
     "https://raw.githubusercontent.com/",
+    "https://gist.githubusercontent.com/",
     "https://avatars.githubusercontent.com/",
 ];
 
@@ -133,13 +134,13 @@ mod tests {
             shows("https://camo.githubusercontent.com/a/b?x=1").map(|(_, rest)| rest),
             Some("a/b?x=1")
         );
+        assert!(shows("https://gist.githubusercontent.com/a/b/raw/c.png").is_some());
         for address in [
             "http://camo.githubusercontent.com/a",
             "https://camo.githubusercontent.com.e.test/a",
             "https://user@camo.githubusercontent.com/a",
             "https://camo.githubusercontent.com:444/a",
             "https://github.com/user-attachments/assets/a",
-            "https://gist.githubusercontent.com/a",
             "https://e.test/a.png",
             "data:image/png;base64,AAAA",
         ] {
