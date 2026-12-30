@@ -105,6 +105,10 @@ pub fn set_login(enabled: bool) {
     with_services(|platform| platform.set_login_enabled(enabled));
 }
 
+pub fn login_state() -> Option<std::io::Result<bool>> {
+    with_services(|platform| platform.login_state())
+}
+
 pub fn observe_appearance(window: &gpui::Window) {
     window
         .observe_window_appearance(|window, _| window.refresh())

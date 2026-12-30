@@ -1,8 +1,8 @@
-//! The updater is macOS-only for now. Settings shows no update controls.
+//! The updater is macOS-only for now. Settings says so.
 
 use crate::{dispatch, platform};
-use gh_design_system::Palette;
-use gpui::{App, Global};
+use gh_design_system::{Palette, group, label, typography};
+use gpui::{App, Global, ParentElement, Styled};
 use platform_composition_core::{frontend::Event, updater::Updater};
 
 pub struct Updates {
@@ -37,6 +37,13 @@ pub fn open_settings(composition: &crate::Composition, cx: &mut App) {
     dispatch(composition, Event::OpenSettings, cx);
 }
 
-pub fn settings_panel(_: &Updates, _: bool, _: Palette, _: &crate::Composition) -> gpui::Div {
-    gpui::div()
+pub fn settings_panel(_: &Updates, _: bool, p: Palette, _: &crate::Composition) -> gpui::Div {
+    group("Updates", p).child(
+        label(
+            "Updates are not available on this system yet. New versions are on GitHub.",
+            typography::BODY,
+            p.secondary,
+        )
+        .p_3(),
+    )
 }

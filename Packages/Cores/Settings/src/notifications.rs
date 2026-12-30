@@ -326,4 +326,34 @@ mod tests {
         assert!(!NotificationRule::for_repository(document.settings(), &repo).enabled);
         assert!(document.settings().notification_rules.is_empty());
     }
+
+    /// Linux and Windows show no rule editor, so what they save must keep the
+    /// rules of a document from macOS.
+    #[test]
+    fn changes_without_a_rule_editor_keep_the_saved_rules() {
+        let repo = Repository::parse("Fixture/Project").unwrap();
+        let mut document = SettingsDocument::new();
+        document.apply(SettingsChange::Repositories(vec![repo.clone()]));
+        let update = NotificationRule::edit(document.settings(), &repo, |rule| {
+            rule.enabled = true;
+            rule.toggle_workflow("Build");
+            rule.toggle_job("Build", "Test");
+        })
+        .unwrap();
+        document.apply(update);
+
+        let mut reopened = SettingsDocument::decode(&document.encode()).unwrap();
+        let rules = reopened.settings().notification_rules.clone();
+        let other = Repository::parse("fixture/tools").unwrap();
+        for change in [
+            SettingsChange::StartAtLogin(true),
+            SettingsChange::PollingSeconds(120),
+            SettingsChange::Repositories(vec![repo.clone(), other]),
+            SettingsChange::Repositories(vec![repo]),
+        ] {
+            reopened.apply(change);
+            let saved = SettingsDocument::decode(&reopened.encode()).unwrap();
+            assert_eq!(saved.settings().notification_rules, rules);
+        }
+    }
 }

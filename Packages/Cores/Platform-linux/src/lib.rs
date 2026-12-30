@@ -85,6 +85,10 @@ impl Platform for LinuxPlatform {
         let _ = self.set_login(enabled);
     }
 
+    fn login_state(&self) -> Option<io::Result<bool>> {
+        Some(self.login_enabled())
+    }
+
     fn compare_names(&self, left: &str, right: &str) -> Ordering {
         order::compare_names(left, right)
     }
