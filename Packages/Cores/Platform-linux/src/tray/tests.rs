@@ -22,18 +22,20 @@ enum Answer {
 }
 
 struct Watcher {
-    first: Option<Answer>,
+    first: Mutex<Option<Answer>>,
     host: bool,
     items: Arc<Mutex<Vec<String>>>,
 }
 
 #[interface(name = "org.kde.StatusNotifierWatcher")]
 impl Watcher {
-    fn register_status_notifier_item(&mut self, service: String) -> zbus::fdo::Result<()> {
-        match self.first.take() {
+    async fn register_status_notifier_item(&self, service: String) -> zbus::fdo::Result<()> {
+        let answer = self.first.lock().unwrap().take();
+        match answer {
             Some(Answer::Fails) => return Err(zbus::fdo::Error::Failed("not ready".into())),
-            // The caller gives up before this returns.
-            Some(Answer::TooLate) => std::thread::sleep(Duration::from_millis(1500)),
+            // No reply, so the caller gives up. To block a thread here would
+            // also stop the timer of the caller.
+            Some(Answer::TooLate) => std::future::pending().await,
             None => self.items.lock().unwrap().push(service),
         }
         Ok(())
@@ -49,7 +51,7 @@ impl Watcher {
 fn watcher(host: bool, first: Option<Answer>) -> (Connection, Arc<Mutex<Vec<String>>>) {
     let items = Arc::<Mutex<Vec<String>>>::default();
     let watcher = Watcher {
-        first,
+        first: Mutex::new(first),
         host,
         items: items.clone(),
     };
