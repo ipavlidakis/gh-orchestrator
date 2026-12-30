@@ -1,7 +1,7 @@
 //! The reads of one pull request scope. The host binds the scope on its first read; the bridge
 //! owns the GitHub rules. Only GitHub mode can bind by address.
 
-use super::{CANCEL, Engine, HostEvent, backend_failure, dashboard::bridge_failure};
+use super::{CANCEL, Dashboard, Engine, HostEvent, backend_failure, dashboard::bridge_failure};
 use crate::Endpoint;
 use crate::viewer::{self, Address, Expected, PatchKey, Request, shape::Issuer};
 use serde_json::{Value, json};
@@ -11,6 +11,8 @@ use uuid::Uuid;
 const VIEWER: u32 = 14;
 const CLEAR: u32 = 3;
 const BIND_ADDRESS: u32 = 13;
+/// `GH_BRIDGE_ACTIONS_SUBMIT`.
+const ACTIONS: u32 = 15;
 /// `GH_BRIDGE_FULL`.
 const FULL: u32 = 3;
 
@@ -19,6 +21,20 @@ pub(super) struct Viewing {
     pub(super) ticket: u64,
     scope: u64,
     reply: Expected,
+}
+
+impl Dashboard {
+    pub(super) fn generation(&self) -> (Uuid, u64) {
+        self.generation
+    }
+
+    /// The generation input of the bridge's viewer commands.
+    pub(super) fn viewer_generation(&self) -> Vec<u8> {
+        let (configuration, epoch) = self.generation;
+        let mut bytes = configuration.as_bytes().to_vec();
+        bytes.extend(epoch.to_be_bytes());
+        bytes
+    }
 }
 
 impl Engine {
@@ -41,6 +57,37 @@ impl Engine {
         let mut body = binding.to_be_bytes().to_vec();
         body.extend(session.dashboard.viewer_generation());
         body.extend(rest);
+        self.load(ticket, scope, (VIEWER, code), &body, expected);
+    }
+
+    /// The details of a check. Its reference came from a checks read of this scope.
+    pub(super) fn read_actions(&mut self, ticket: u64, scope: u64, read: &Value) {
+        let Some(address) = self.feeds.get(&scope).and_then(|feed| feed.viewer.clone()) else {
+            return self.fail(ticket, "unavailable");
+        };
+        let (code, rest) = match viewer::actions::request(&address, read) {
+            Ok(request) => request,
+            Err(reason) => return self.fail(ticket, reason),
+        };
+        let Some(session) = &self.session else {
+            return self.fail(ticket, "signedOut");
+        };
+        let mut body = session.dashboard.viewer_generation();
+        body.extend(rest);
+        self.load(ticket, scope, (ACTIONS, code), &body, Expected::Actions);
+    }
+
+    fn load(
+        &mut self,
+        ticket: u64,
+        scope: u64,
+        (tag, code): (u32, u32),
+        body: &[u8],
+        expected: Expected,
+    ) {
+        let Some(session) = &mut self.session else {
+            return self.fail(ticket, "signedOut");
+        };
         self.next_request += 1;
         let token = self.next_request;
         let reading = Viewing {
@@ -50,7 +97,7 @@ impl Engine {
         };
         session.dashboard.viewing.insert(token, reading);
         let physical = session.scope;
-        let status = self.apply(physical, VIEWER, code, token, &[], &body);
+        let status = self.apply(physical, tag, code, token, &[], body);
         if status != 0
             && let Some(session) = &mut self.session
             && session.dashboard.viewing.remove(&token).is_some()
@@ -137,6 +184,7 @@ impl Engine {
             return;
         };
         let authority = session.authority;
+        let actions = matches!(read.reply, Expected::Actions);
         let reply = match event.code {
             0 => match read.reply {
                 Expected::Patch(key) => viewer::patches(&event.bytes)
@@ -150,17 +198,23 @@ impl Engine {
                         let (configuration, epoch) = session.dashboard.generation();
                         let issuer = Issuer {
                             incarnation: Uuid::from_u128(self.runtime),
-                            account: authority,
+                            account: Uuid::from_u128(session.scope.account),
                             configuration,
                             epoch,
                             address: address.wire(),
                         };
-                        viewer::reply(&expected, &event.bytes, &issuer)
+                        match expected {
+                            Expected::Actions => {
+                                viewer::actions::reply(&event.bytes, Uuid::new_v4(), address)
+                            }
+                            expected => viewer::reply(&expected, &event.bytes, &issuer),
+                        }
                     }
                     None => Err("expiredReference"),
                 },
             }
             .map_err(backend_failure),
+            code if actions => Err(actions_failure(code, event.value)),
             code => Err(failure(code, event.value)),
         };
         self.reply(read.ticket, reply.map(|reply| (Some(authority), reply)));
@@ -198,6 +252,36 @@ fn failure(code: u32, value: u64) -> Value {
         17 => github(json!({"transportUnavailable": {}})),
         52 if value == 1 => scope("project"),
         52 if value == 2 => scope("readOrg"),
+        _ => backend_failure("unavailable"),
+    }
+}
+
+/// `GH_BRIDGE_*` terminal codes of an Actions read, as `RustBackendRuntime` maps them.
+fn actions_failure(code: u32, value: u64) -> Value {
+    let actions = |reason: Value| json!({"backend": {"_0": {"actions": {"_0": reason}}}});
+    match code {
+        1 => backend_failure("cancelled"),
+        2 => actions(json!({"unavailable": {}})),
+        3 => backend_failure("signedOut"),
+        4 => backend_failure("responseTooLarge"),
+        7 => backend_failure("denied"),
+        8 => backend_failure("invalidMessage"),
+        9 => backend_failure("staleReference"),
+        10 => backend_failure("expiredReference"),
+        5 | 6 | 11 => {
+            let bucket = match code {
+                5 => "rest",
+                6 => "secondary",
+                _ => "graphQL",
+            };
+            let retry = crate::dashboard::date(value as f64 / 1000.);
+            json!({"backend": {"_0": {"throttled": {"_0": {"bucket": bucket, "retryAt": retry}}}}})
+        }
+        18 => actions(json!({"diagnostics": {"_0": {"unsupportedCheck": {}}}})),
+        19 => actions(json!({"requestStatus": {"_0": value}})),
+        20 => {
+            json!({"backend": {"_0": {"dashboard": {"_0": {"detail": {"_0": {"changedHead": {}}}}}}}})
+        }
         _ => backend_failure("unavailable"),
     }
 }

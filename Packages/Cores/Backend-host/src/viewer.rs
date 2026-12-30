@@ -1,6 +1,7 @@
 //! The viewer wire codecs: the frontend command, the bridge input and the replies. They port
 //! `RustBackendViewerFilesCodec` and `BackendXPCViewerPatchTransfers`.
 
+pub(crate) mod actions;
 pub(crate) mod shape;
 
 use serde_json::{Map, Value, json};
@@ -61,6 +62,7 @@ pub(crate) enum Expected {
     Threads,
     Replies,
     Checks,
+    Actions,
 }
 
 pub(crate) enum Request {
@@ -180,7 +182,9 @@ pub(crate) fn reply(
                     // The rows are already normal.
                     return Ok(read_reply("checks", page.into()));
                 }
-                Expected::Replies | Expected::Patch(_) => return Err("invalidMessage"),
+                Expected::Replies | Expected::Patch(_) | Expected::Actions => {
+                    return Err("invalidMessage");
+                }
             }
         }
     };

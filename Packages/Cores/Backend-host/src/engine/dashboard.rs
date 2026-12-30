@@ -24,7 +24,7 @@ pub(super) type Query = Option<(u64, Option<Result<std::sync::Arc<[u8]>, u32>>)>
 pub(super) struct Dashboard {
     configured: Option<Configuration>,
     /// A configuration ID and an epoch, as `BackendXPCGeneration` has them.
-    generation: (Uuid, u64),
+    pub(super) generation: (Uuid, u64),
     notifications: (Uuid, u64),
     /// `synchronize` requests that wait for a change: scope and deadline, by ticket.
     waiting: BTreeMap<u64, (u64, u64)>,
@@ -74,20 +74,6 @@ impl Dashboard {
             .chain(refreshing.into_values())
             .chain(self.checking.take().map(|(_, ticket)| ticket))
             .collect()
-    }
-}
-
-impl Dashboard {
-    pub(super) fn generation(&self) -> (Uuid, u64) {
-        self.generation
-    }
-
-    /// The generation input of the bridge's viewer commands.
-    pub(super) fn viewer_generation(&self) -> Vec<u8> {
-        let (configuration, epoch) = self.generation;
-        let mut bytes = configuration.as_bytes().to_vec();
-        bytes.extend(epoch.to_be_bytes());
-        bytes
     }
 }
 
@@ -207,6 +193,9 @@ impl Engine {
             }
             "read" if payload["_0"].get("viewer").is_some() => {
                 self.read_viewer(ticket, scope, &payload["_0"]["viewer"]["_0"]);
+            }
+            "read" if payload["_0"].get("actionsFeature").is_some() => {
+                self.read_actions(ticket, scope, &payload["_0"]["actionsFeature"]["_0"]);
             }
             "synchronize" => match payload["wait"].as_bool() {
                 Some(wait) if scope != 0 => self.synchronize(ticket, scope, wait),

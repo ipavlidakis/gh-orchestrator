@@ -351,3 +351,64 @@ fn the_ui_types_accept_each_conversation_reply() {
     );
     assert_eq!(row.conclusion.as_deref(), Some("FAILURE"));
 }
+
+#[test]
+fn the_details_of_a_listed_check_load() {
+    let gh = FakeGh::new();
+    let (mut caller, github, scope, authority) = signed_in(&gh);
+    let mut send = |command: Value| {
+        let (_, slot) = caller.send(scope, Some(authority), command);
+        caller.wait(&slot)
+    };
+    let head = "0123456789012345678901234567890123456789";
+    let url = "https://github.com/fixture/project/actions/runs/918/job/49";
+    let run = json!({"__typename": "CheckRun", "name": "build", "status": "COMPLETED",
+        "conclusion": "FAILURE", "detailsUrl": url});
+    github.answer(pull_request(
+        json!({"headRefOid": head, "commits": {"nodes": [{"commit": {
+        "oid": head, "statusCheckRollup": {"state": "FAILURE", "contexts": {"nodes": [run],
+        "pageInfo": {"hasNextPage": false, "endCursor": null}}}}}]}}),
+    ));
+    let checks = send(wire::request(&address(), "checks", json!({})));
+    assert!(checks.success, "{checks:?}");
+    let reference =
+        checks.value["read"]["_0"]["viewer"]["_0"]["checks"]["_0"]["actionsReference"].clone();
+    let _: wire::ActionsReference = serde_json::from_value(reference.clone()).unwrap();
+    let details = json!({"read": {"_0": {"actionsFeature": {"_0": {"details": {
+        "_0": {"viewer": {"_0": reference}}, "target": {"job": {"id": 49, "runID": 918}}}}}}}});
+
+    github.respond(404, "", json!({"message": "Not Found"}));
+    let missing = send(details.clone());
+    assert_eq!(
+        missing.value,
+        json!({"backend": {"_0": {"actions": {"_0": {"requestStatus": {"_0": 404}}}}}})
+    );
+
+    github.answer(
+        json!({"id": 49, "run_id": 918, "run_attempt": 2, "head_sha": head,
+        "name": "Integration tests", "status": "completed", "conclusion": "failure"}),
+    );
+    github.answer(
+        json!({"id": 918, "run_attempt": 3, "head_sha": head, "status": "completed",
+        "conclusion": "failure", "created_at": "2026-10-10T00:00:00Z"}),
+    );
+    github.answer(
+        json!({"data": {"repository": {"pullRequest": {"headRefOid": head,
+        "repository": {"viewerPermission": "READ"}}}}}),
+    );
+    let loaded = send(details);
+    assert!(loaded.success, "{loaded:?}");
+    let details = &loaded.value["read"]["_0"]["actionsFeature"]["_0"]["details"];
+    assert_eq!(details["_0"]["address"]["number"], 1);
+    let shown = &details["_1"];
+    assert_eq!(
+        (&shown["runID"], &shown["runAttempt"]),
+        (&json!(918), &json!(3))
+    );
+    assert_eq!(
+        (&shown["jobID"], &shown["jobAttempt"]),
+        (&json!(49), &json!(2))
+    );
+    assert_eq!(shown["viewerCanRetry"], false);
+    assert_eq!(shown["jobSummary"]["name"], "Integration tests", "{shown}");
+}
