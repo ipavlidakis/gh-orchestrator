@@ -1,6 +1,6 @@
 # Portable window proof
 
-One window drawn by the pinned GPUI with `gh_design_system`, on Linux (Wayland and X11), Windows and macOS. It holds the GPUI-drawn text field and menu, a monospace line, text, a button and a scrolling list of synthetic rows. It exits with an error when the monospace family of the system is not monospace. It is outside the root workspace and ships nothing. [Task](../../PLAN-linux-windows.md#p0-portable-crates-and-a-gpui-window-on-real-machines)
+One window drawn by the pinned GPUI with `gh_design_system`, on Linux (Wayland and X11), Windows and macOS. It holds the GPUI-drawn text field and menu, a monospace line, text, a button, the Octicons in light and dark and a scrolling list of synthetic rows. It exits with an error when the monospace family of the system is not monospace. It is outside the root workspace and ships nothing. [Task](../../PLAN-linux-windows.md#p0-portable-crates-and-a-gpui-window-on-real-machines)
 
 The [Portable crates workflow](../../.github/workflows/portable.yml) builds it on hosted runners, captures the window and fails when the capture is blank.
 

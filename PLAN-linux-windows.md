@@ -184,6 +184,19 @@
   - [Runner results at `3ec4a94`](https://github.com/ipavlidakis/gh-orchestrator/actions/runs/52656119559): the window proof passed on X11, Wayland and Windows. X11 and Windows took the injected input and reported `1 threeone three`. The monospace faces were DejaVu Sans Mono and Consolas.
   - Not run: a real input method, a screen reader, injected input on Wayland.
 
+### P3a S5: Octicons Icon Source
+- status: `done` (ready for review)
+- owner: `ipavlidakis`
+- goal: give Linux and Windows an `IconSource` for the SF Symbol names that the portable UI uses.
+- scope: [`octicons`](Packages/SharedUI/DesignSystemUI/src/octicons.rs) draws [Octicons 19.44.0](Packages/SharedUI/DesignSystemUI/octicons/README.md) with GPUI's SVG renderer, without a new dependency. The window proof shows every icon. macOS keeps SF Symbols.
+- verification:
+  - On macOS: a test fails when a symbol name in a portable UI or core crate has no icon. Each icon draws at 14, 18, 21 and 28 px in its tint. The window proof drew them in light and dark.
+  - Unproven: a Linux or Windows window.
+- follow-on notes:
+  - Draw `magnifyingglass` in the drawn text field after #370 merges.
+  - The Linux and Windows applications call `set_icon_source(&Octicons)` when they exist.
+  - `ellipsis.circle`, `eye.fill` and both filter names have no exact Octicon. The two filter names draw the same icon, so only the tint shows that a filter is on.
+
 ### P3a: GPUI Menu
 - status: `in_progress` (second part of P3a; local branch on top of the text field)
 - owner: `ipavlidakis`
