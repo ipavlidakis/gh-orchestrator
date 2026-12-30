@@ -2023,6 +2023,7 @@ name = "gh_platform_linux"
 version = "0.1.0"
 dependencies = [
  "gh_platform",
+ "zbus 6.6.0",
 ]
 
 [[package]]

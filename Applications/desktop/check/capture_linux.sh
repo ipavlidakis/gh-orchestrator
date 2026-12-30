@@ -111,6 +111,13 @@ run() {
 
 run "$here/gh" list
 grep -q '^request: POST /graphql' "$out/server-$backend-$scheme.log" || { echo 'The app listed nothing.' >&2; exit 1; }
+# A second launch tells the first one to show the dashboard, and ends.
+GHO_FIXTURE_GH="$here/gh" timeout 20 "$binary" > "$out/second-$backend-$scheme.log" 2>&1 ||
+    { echo 'The second launch did not end with status 0.' >&2; exit 1; }
+sleep 2
+kill -0 "$app_pid" 2>/dev/null || { echo 'The first app ended.' >&2; exit 1; }
+grep -qx 'a second launch asked for the dashboard' "$out/app-$backend-list-$scheme.log" ||
+    { echo 'The first app did not hear of the second launch.' >&2; exit 1; }
 # Closing the window quits the app. Only the compositor can ask for that here.
 if [[ $backend == wayland ]]; then
     swaymsg kill > /dev/null
@@ -131,6 +138,16 @@ requests() { grep -c '^request:' "$out/server-$backend-$scheme.log" || true; }
 before=$(requests)
 run "$here/no-such-gh" missing-gh
 [[ $(requests) == "$before" ]] || { echo 'The app sent a request without gh.' >&2; exit 1; }
+# Without a session bus the app still starts.
+DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/no-bus" GHO_FIXTURE_GH="$here/gh" \
+    "$binary" > "$out/app-$backend-no-bus-$scheme.log" 2>&1 &
+app_pid=$!
+sleep 10
+kill -0 "$app_pid" 2>/dev/null || { echo 'The app ended without a session bus.' >&2; exit 1; }
+grep -q '^no single instance over the session bus' "$out/app-$backend-no-bus-$scheme.log" ||
+    { echo 'The app found a session bus.' >&2; exit 1; }
+kill "$app_pid"
+wait "$app_pid" 2>/dev/null || true
 
 # The pull request viewer. Only the setting opens it, and only in the fixture build.
 # ponytail: X11 only. Injected keys do not reach the app on Wayland yet.

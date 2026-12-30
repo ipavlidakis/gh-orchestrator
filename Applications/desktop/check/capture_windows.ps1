@@ -116,6 +116,18 @@ try {
                 throw 'The click opened no pull request.'
             }
         }
+        if ($name -eq 'list') {
+            # A second launch tells the first one to show the dashboard, and ends.
+            $second = Start-Process $Binary -PassThru -RedirectStandardError "$Out/second.log"
+            $null = $second.Handle
+            if (-not $second.WaitForExit(20000)) { $second.Kill($true); throw 'The second launch did not end.' }
+            if ($second.ExitCode -ne 0) { throw "The second launch ended with status $($second.ExitCode)." }
+            Start-Sleep -Seconds 2
+            if ($app.HasExited) { throw 'The first app ended.' }
+            if (-not (Select-String -Path "$Out/app-$name.log" -Pattern '^a second launch asked for the dashboard$' -Quiet)) {
+                throw 'The first app did not hear of the second launch.'
+            }
+        }
         # WM_CLOSE: closing the window quits the app.
         [Check.User32]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
         if (-not $app.WaitForExit(10000)) { throw 'The app stayed after its window closed.' }

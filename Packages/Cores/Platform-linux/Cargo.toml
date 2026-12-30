@@ -7,3 +7,6 @@ publish = false
 # Also built for tests on other Unix systems, where the unit tests can run.
 [target.'cfg(unix)'.dependencies]
 gh_platform = { path = "../Platform" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = "6.6.0"

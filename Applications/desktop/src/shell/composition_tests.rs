@@ -148,3 +148,13 @@ fn a_tray_that_comes_and_goes_changes_what_close_does(cx: &mut TestAppContext) {
     tray.set_present(false);
     assert!(close_window(cx));
 }
+
+#[gpui::test]
+fn a_second_launch_shows_the_dashboard_and_never_hides_it(cx: &mut TestAppContext) {
+    let tray = start(true, cx);
+    for _ in 0..2 {
+        tray.send(WindowEvent::ShowDashboard);
+        cx.run_until_parked();
+        assert_eq!(cx.windows().len(), 1);
+    }
+}
