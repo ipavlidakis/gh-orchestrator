@@ -11,15 +11,32 @@ use std::{
 };
 use zbus::{connection::Builder, object_server::SignalEmitter};
 
+/// The tests share the bus and the watcher name, so they run one at a time.
+static BUS: Mutex<()> = Mutex::new(());
+
+/// How a slow or broken watcher answers the first registration.
+#[derive(Clone, Copy, Debug)]
+enum Answer {
+    Fails,
+    TooLate,
+}
+
 struct Watcher {
+    first: Option<Answer>,
     host: bool,
     items: Arc<Mutex<Vec<String>>>,
 }
 
 #[interface(name = "org.kde.StatusNotifierWatcher")]
 impl Watcher {
-    fn register_status_notifier_item(&self, service: String) {
-        self.items.lock().unwrap().push(service);
+    fn register_status_notifier_item(&mut self, service: String) -> zbus::fdo::Result<()> {
+        match self.first.take() {
+            Some(Answer::Fails) => return Err(zbus::fdo::Error::Failed("not ready".into())),
+            // The caller gives up before this returns.
+            Some(Answer::TooLate) => std::thread::sleep(Duration::from_millis(1500)),
+            None => self.items.lock().unwrap().push(service),
+        }
+        Ok(())
     }
     #[zbus(property)]
     fn is_status_notifier_host_registered(&self) -> bool {
@@ -29,9 +46,10 @@ impl Watcher {
     async fn status_notifier_host_registered(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
 }
 
-fn watcher(host: bool) -> (Connection, Arc<Mutex<Vec<String>>>) {
+fn watcher(host: bool, first: Option<Answer>) -> (Connection, Arc<Mutex<Vec<String>>>) {
     let items = Arc::<Mutex<Vec<String>>>::default();
     let watcher = Watcher {
+        first,
         host,
         items: items.clone(),
     };
@@ -52,22 +70,56 @@ fn next(events: &Receiver<TrayEvent>) -> TrayEvent {
         .expect("a tray event")
 }
 
-#[test]
-fn the_item_follows_the_watcher_and_its_clicks_arrive() {
+/// An app that serves its item, with a short limit for each call.
+fn item() -> (Connection, String, Receiver<TrayEvent>) {
     let (sender, events) = channel();
-    let app = block_on(async { Builder::session().build().await }).expect("a session bus");
+    let app = block_on(async {
+        Builder::session()
+            .method_timeout(Duration::from_millis(500))
+            .build()
+            .await
+    })
+    .expect("a session bus");
     let name = app.unique_name().unwrap().to_string();
     serve(
-        app,
+        app.clone(),
         Arc::new(move |event| {
             let _ = sender.send(event);
         }),
     );
+    (app, name, events)
+}
+
+/// A dead connection ends the loop, and the next test starts without this item.
+fn close(app: Connection, events: &Receiver<TrayEvent>) {
+    block_on(app.close()).unwrap();
+    assert_eq!(next(events), TrayEvent::Present(false));
+}
+
+#[test]
+fn a_watcher_that_does_not_take_the_item_at_once_gets_it_later() {
+    let _bus = BUS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    for answer in [Answer::Fails, Answer::TooLate] {
+        // It is there before the app, as at login, and sends no signal.
+        let (watcher, items) = watcher(true, Some(answer));
+        let (app, name, events) = item();
+        assert_eq!(next(&events), TrayEvent::Present(false), "{answer:?}");
+        assert_eq!(next(&events), TrayEvent::Present(true), "{answer:?}");
+        assert_eq!(*items.lock().unwrap(), [name], "{answer:?}");
+        close(app, &events);
+        block_on(watcher.release_name(WATCHER)).unwrap();
+    }
+}
+
+#[test]
+fn the_item_follows_the_watcher_and_its_clicks_arrive() {
+    let _bus = BUS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let (app, name, events) = item();
     // No watcher yet.
     assert_eq!(next(&events), TrayEvent::Present(false));
 
     // A watcher without a panel takes the item, then a panel appears.
-    let (first, items) = watcher(false);
+    let (first, items) = watcher(false, None);
     block_on(async {
         let watcher = first
             .object_server()
@@ -100,9 +152,11 @@ fn the_item_follows_the_watcher_and_its_clicks_arrive() {
     // The watcher ends and another one starts: the item registers again.
     block_on(first.release_name(WATCHER)).unwrap();
     assert_eq!(next(&events), TrayEvent::Present(false));
-    let (_second, items) = watcher(true);
+    let (second, items) = watcher(true, None);
     assert_eq!(next(&events), TrayEvent::Present(true));
     assert_eq!(*items.lock().unwrap(), [name]);
+    close(app, &events);
+    block_on(second.release_name(WATCHER)).unwrap();
 }
 
 #[test]

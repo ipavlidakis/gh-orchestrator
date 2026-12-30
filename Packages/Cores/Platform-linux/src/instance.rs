@@ -3,11 +3,11 @@
 use crate::tray::TrayEvent;
 use std::{
     future::Future,
-    pin::pin,
+    pin::{Pin, pin},
     sync::Arc,
     task::{Context, Poll, Wake},
     thread::{self, Thread},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use zbus::{Connection, connection::Builder, fdo::RequestNameFlags, interface};
 
@@ -76,6 +76,14 @@ async fn claim(on_show: Box<dyn Fn() + Send + Sync>) -> zbus::Result<Option<Conn
 
 /// zbus runs its connections on a thread of its own, so this only has to wait.
 pub(crate) fn block_on<F: Future>(future: F) -> F::Output {
+    block_on_for(pin!(future), None).expect("without a limit, the future ends")
+}
+
+/// Returns `None` when `limit` passed first.
+pub(crate) fn block_on_for<F: Future>(
+    mut future: Pin<&mut F>,
+    limit: Option<Duration>,
+) -> Option<F::Output> {
     struct Unpark(Thread);
     impl Wake for Unpark {
         fn wake(self: Arc<Self>) {
@@ -84,11 +92,15 @@ pub(crate) fn block_on<F: Future>(future: F) -> F::Output {
     }
     let waker = Arc::new(Unpark(thread::current())).into();
     let mut context = Context::from_waker(&waker);
-    let mut future = pin!(future);
+    let end = limit.map(|limit| Instant::now() + limit);
     loop {
         if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
-            return output;
+            return Some(output);
         }
-        thread::park();
+        match end.map(|end| end.saturating_duration_since(Instant::now())) {
+            None => thread::park(),
+            Some(Duration::ZERO) => return None,
+            Some(left) => thread::park_timeout(left),
+        }
     }
 }

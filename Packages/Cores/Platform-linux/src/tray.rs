@@ -1,7 +1,13 @@
 //! The StatusNotifierItem of the app: the icon in the panel of a Linux desktop.
 
-use crate::instance::block_on;
-use std::{future::poll_fn, pin::Pin, sync::Arc, task::Poll};
+use crate::instance::{block_on, block_on_for};
+use std::{
+    future::poll_fn,
+    pin::{Pin, pin},
+    sync::Arc,
+    task::Poll,
+    time::Duration,
+};
 use zbus::{
     Connection, MatchRule, MessageStream, OwnedVariant, export::futures_core::Stream, interface,
     message::Type,
@@ -11,6 +17,8 @@ const WATCHER: &str = "org.kde.StatusNotifierWatcher";
 const WATCHER_PATH: &str = "/StatusNotifierWatcher";
 const ITEM_PATH: &str = "/StatusNotifierItem";
 const TITLE: &str = "GHOrchestrator";
+/// How long after a watcher did not answer to ask it once more.
+const RETRY: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrayEvent {
@@ -84,14 +92,47 @@ impl Item {
 /// every change on a thread of its own, starting with whether a panel shows the icon.
 pub(crate) fn serve(connection: Connection, report: Report) {
     std::thread::spawn(move || {
-        if let Err(error) = block_on(run(connection, &report)) {
+        if let Err(error) = run(connection, &report) {
             eprintln!("no tray icon: {error}");
         }
         report(TrayEvent::Present(false));
     });
 }
 
-async fn run(connection: Connection, report: &Report) -> zbus::Result<()> {
+/// Returns when the connection is dead.
+fn run(connection: Connection, report: &Report) -> zbus::Result<()> {
+    let (mut owners, mut hosts) = block_on(listen(&connection, report))?;
+    let (mut registered, mut reported, mut retried) = (None, None, false);
+    loop {
+        let (present, unanswered) = block_on(update(&connection, &mut registered));
+        if reported != Some(present) {
+            reported = Some(present);
+            report(TrayEvent::Present(present));
+        }
+        // Any of these signals means: read the state again.
+        let signal = pin!(poll_fn(|context| {
+            for stream in [&mut owners, &mut hosts] {
+                if let Poll::Ready(message) = Pin::new(stream).poll_next(context) {
+                    // An error or the end of a stream: the connection is gone.
+                    return Poll::Ready(matches!(message, Some(Ok(_))));
+                }
+            }
+            Poll::Pending
+        }));
+        // A slow panel may send no signal, so ask it once more by ourselves.
+        match block_on_for(signal, (unanswered && !retried).then_some(RETRY)) {
+            Some(true) => retried = false,
+            Some(false) => return Ok(()),
+            None => retried = true,
+        }
+    }
+}
+
+/// Serves the item, and returns the signals about watchers and panels.
+async fn listen(
+    connection: &Connection,
+    report: &Report,
+) -> zbus::Result<(MessageStream, MessageStream)> {
     connection
         .object_server()
         .at(ITEM_PATH, Item(report.clone()))
@@ -103,48 +144,35 @@ async fn run(connection: Connection, report: &Report) -> zbus::Result<()> {
         .member("NameOwnerChanged")
         .arg(0, WATCHER)
         .build()?;
-    let mut owners = MessageStream::for_match_rule(owners, &connection, None).await?;
     let hosts = MatchRule::builder()
         .msg_type(Type::Signal)
         .interface(WATCHER)
         .build()?;
-    let mut hosts = MessageStream::for_match_rule(hosts, &connection, None).await?;
-    let (mut registered, mut reported) = (None, None);
-    loop {
-        let watcher = watcher(&connection).await;
-        let owner = watcher.as_ref().map(|(owner, _)| owner.clone());
-        if owner.is_some() && owner != registered && register(&connection).await? {
-            registered = owner.clone();
-        }
-        if owner.is_none() {
-            // The next watcher knows nothing about the item, whoever owns it.
-            registered = None;
-        }
-        let present = owner.is_some() && owner == registered && watcher.is_some_and(|w| w.1);
-        if reported != Some(present) {
-            reported = Some(present);
-            report(TrayEvent::Present(present));
-        }
-        // Any of these signals means: read the state again.
-        let changed = poll_fn(|context| {
-            for stream in [&mut owners, &mut hosts] {
-                if let Poll::Ready(message) = Pin::new(stream).poll_next(context) {
-                    return Poll::Ready(message.is_some());
-                }
-            }
-            Poll::Pending
-        })
-        .await;
-        if !changed {
-            return Ok(());
-        }
-    }
+    Ok((
+        MessageStream::for_match_rule(owners, connection, None).await?,
+        MessageStream::for_match_rule(hosts, connection, None).await?,
+    ))
 }
 
-/// The owner of the watcher name and whether it has a panel.
-async fn watcher(connection: &Connection) -> Option<(String, bool)> {
+/// Registers with a new watcher. Returns whether a panel shows the icon, and
+/// whether a watcher is there that did not take the item or answer.
+async fn update(connection: &Connection, registered: &mut Option<String>) -> (bool, bool) {
+    let Some(owner) = owner(connection).await else {
+        // The next watcher knows nothing about the item, whoever owns it.
+        *registered = None;
+        return (false, false);
+    };
+    if registered.as_ref() != Some(&owner) && register(connection).await {
+        *registered = Some(owner.clone());
+    }
+    let taken = registered.as_ref() == Some(&owner);
+    let host = host(connection).await;
+    (taken && host == Some(true), !taken || host.is_none())
+}
+
+async fn owner(connection: &Connection) -> Option<String> {
     let bus = "org.freedesktop.DBus";
-    let owner = connection
+    let reply = connection
         .call_method(
             Some(bus),
             "/org/freedesktop/DBus",
@@ -153,11 +181,13 @@ async fn watcher(connection: &Connection) -> Option<(String, bool)> {
             &WATCHER,
         )
         .await
-        .ok()?
-        .body()
-        .deserialize::<String>()
         .ok()?;
-    let host = connection
+    reply.body().deserialize().ok()
+}
+
+/// Whether the watcher has a panel. `None` when it does not answer.
+async fn host(connection: &Connection) -> Option<bool> {
+    let reply = connection
         .call_method(
             Some(WATCHER),
             WATCHER_PATH,
@@ -166,21 +196,18 @@ async fn watcher(connection: &Connection) -> Option<(String, bool)> {
             &(WATCHER, "IsStatusNotifierHostRegistered"),
         )
         .await
-        .ok()?
-        .body()
-        .deserialize::<OwnedVariant>()
         .ok()?;
-    Some((owner, bool::try_from(host).ok()?))
+    bool::try_from(reply.body().deserialize::<OwnedVariant>().ok()?).ok()
 }
 
-/// Whether the watcher took the item. A watcher that refuses is asked again at the
-/// next change.
-async fn register(connection: &Connection) -> zbus::Result<bool> {
+/// Whether the watcher took the item. A refusal, a timeout and a watcher that
+/// leaves during the call all mean: not yet.
+async fn register(connection: &Connection) -> bool {
     let name = connection
         .unique_name()
         .map(ToString::to_string)
         .unwrap_or_default();
-    let reply = connection
+    connection
         .call_method(
             Some(WATCHER),
             WATCHER_PATH,
@@ -188,12 +215,8 @@ async fn register(connection: &Connection) -> zbus::Result<bool> {
             "RegisterStatusNotifierItem",
             &name,
         )
-        .await;
-    match reply {
-        Ok(_) => Ok(true),
-        Err(zbus::Error::MethodError(..)) => Ok(false),
-        Err(error) => Err(error),
-    }
+        .await
+        .is_ok()
 }
 
 #[cfg(test)]
