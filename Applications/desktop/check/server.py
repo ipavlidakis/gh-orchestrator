@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """A loopback GitHub for the app check: one account and one synthetic dashboard page.
 
-Usage: server.py <port file> [offline|missing|scope|writes|uncertain|own]. Prints one line for each request.
+Usage: server.py <port file> [offline|missing|scope|writes|uncertain|own|mergeable|mergelost]. Prints one line for each request.
 The second argument says how the reads of a pull request fail. With "uncertain",
 a change gets no answer. With "own", the account wrote the pull request.
+With "mergeable" it can be merged, and with "mergelost" the merge gets no answer.
 """
 
 import json
@@ -126,7 +127,9 @@ class Handler(BaseHTTPRequestHandler):
                 if name == "SubmitPullRequestReview":
                     review = request["variables"]["input"]
                     print(f"review: {review['event']} {review['commitOID']}", flush=True)
-                if FAILURE == "uncertain":
+                if name == "PRMerge":
+                    print(f"merge: {request['variables']['input'].get('expectedHeadOid')}", flush=True)
+                if FAILURE in ("uncertain", "mergelost"):
                     self.close_connection = True
                     return
                 value = viewer.mutation(name, request["variables"])

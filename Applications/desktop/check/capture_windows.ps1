@@ -469,8 +469,8 @@ try {
     $env:GHO_FIXTURE_GH = "$PSScriptRoot\gh.cmd"
     $theme = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
     # The cases that change something make the writing part.
-    $writing = 'merge', 'writes', 'uncertain', 'comment', 'silent', 'review', 'reviewsilent', 'own', 'lines'
-    $cases = @(@('light', ''), @('dark', ''), @('light', 'offline'), @('light', 'missing'), @('light', 'scope'), @('light', 'long'), @('light', 'merge'), @('dark', 'merge'), @('light', 'pictures'), @('dark', 'pictures'), @('light', 'threads'), @('dark', 'threads'), @('light', 'writes'), @('light', 'uncertain'), @('light', 'comment'), @('dark', 'comment'), @('light', 'silent'), @('light', 'title'), @('light', 'picker'), @('light', 'review'), @('dark', 'review'), @('light', 'reviewsilent'), @('light', 'own'), @('light', 'lines'))
+    $writing = 'merge', 'writes', 'uncertain', 'comment', 'silent', 'review', 'reviewsilent', 'own', 'lines', 'mergeable', 'mergelost'
+    $cases = @(@('light', ''), @('dark', ''), @('light', 'offline'), @('light', 'missing'), @('light', 'scope'), @('light', 'long'), @('light', 'merge'), @('dark', 'merge'), @('light', 'pictures'), @('dark', 'pictures'), @('light', 'threads'), @('dark', 'threads'), @('light', 'writes'), @('light', 'uncertain'), @('light', 'comment'), @('dark', 'comment'), @('light', 'silent'), @('light', 'title'), @('light', 'picker'), @('light', 'review'), @('dark', 'review'), @('light', 'reviewsilent'), @('light', 'own'), @('light', 'lines'), @('light', 'mergeable'), @('dark', 'mergeable'), @('light', 'mergelost'))
     foreach ($case in $cases | Where-Object { ($writing -contains $_[1]) -eq ($Part -eq 'writing') }) {
         $scheme, $failure = $case
         $name = "$scheme$failure"
@@ -569,6 +569,21 @@ try {
                 Start-Sleep -Seconds 2
                 Save-Window $viewer "$Out/viewer-label-picker-windows-$scheme.png"
                 Send-Keys $viewer '{ESC}'
+            } elseif ($failure -in 'mergeable', 'mergelost') {
+                # The Merge status section, then back to its merge button. Return says no
+                # to the question, and only its own button merges.
+                Send-Keys $viewer '{TAB}{TAB}{TAB}{ENTER}'
+                Start-Sleep -Seconds 3
+                Send-Keys $viewer '+{TAB}+{TAB}+{TAB}{ENTER}'
+                Start-Sleep -Seconds 2
+                Save-Window $viewer "$Out/viewer-$failure-question-windows-$scheme.png"
+                Send-Keys $viewer '{ENTER}'
+                Send-Keys $viewer '{ENTER}'
+                Send-Keys $viewer '{TAB}{TAB}{ENTER}'
+                Start-Sleep -Seconds 4
+                Save-Window $viewer "$Out/viewer-$failure-sent-windows-$scheme.png"
+                $sent = @(Select-String -Path "$Out/server$failure.log" -Pattern "^merge: $('a' * 40)$")
+                if ($sent.Count -ne 1) { throw "$($sent.Count) merges of the head." }
             } elseif ($failure -in 'review', 'reviewsilent', 'own') {
                 # A review from Files changed: an outcome by keyboard, the question before a
                 # discard, and one submit of the head that the person saw. An author cannot approve.
