@@ -126,7 +126,7 @@ impl Viewer {
             if summary.is_draft {
                 blocks.push(self.draft_block(p));
             }
-            blocks.push(self.merge_block(status, p));
+            blocks.extend(self.merge_block(status, p));
         }
         let mut card = column()
             .gap_0()
@@ -261,7 +261,8 @@ impl Viewer {
         )
     }
 
-    fn merge_block(&self, status: MergeStatus, p: Palette) -> Div {
+    /// `None` if it has nothing to say to a person who can only read.
+    fn merge_block(&self, status: MergeStatus, p: Palette) -> Option<Div> {
         let summary = self.state.summary.as_ref();
         let mut content = column().gap_3();
         let explained = matches!(
@@ -286,25 +287,27 @@ impl Viewer {
         };
         if let Some(auto) = summary.and_then(|summary| summary.auto_merge_request.as_ref()) {
             let method = auto.merge_method;
-            return content
-                .child(note(&format!(
-                    "Auto-merge is on. GitHub will use “{}” when the requirements are met.",
-                    method.title()
-                )))
-                .children(
-                    self.merge_action(MergeAction::DisableAutoMerge {}, method, p)
-                        .map(|button| controls().child(button)),
-                )
-                .children(self.merge_progress(p));
+            return Some(
+                content
+                    .child(note(&format!(
+                        "Auto-merge is on. GitHub will use “{}” when the requirements are met.",
+                        method.title()
+                    )))
+                    .children(
+                        self.merge_action(MergeAction::DisableAutoMerge {}, method, p)
+                            .map(|button| controls().child(button)),
+                    )
+                    .children(self.merge_progress(p)),
+            );
         }
         if !self.state.can_write() {
-            return content.child(note(
+            return Some(content.child(note(
                 "You do not have permission to merge this pull request.",
-            ));
+            )));
         }
         if summary.is_some_and(|summary| summary.is_merge_queue_enabled == Some(true)) {
             let url = self.state.link.canonical_url(Section::Conversation);
-            return content
+            return Some(content
                 .child(note(
                     "This branch uses a merge queue. Add the pull request to the queue on GitHub.",
                 ))
@@ -315,25 +318,26 @@ impl Viewer {
                     true,
                     p,
                     move |_, cx| open_browser(&url, cx),
-                )));
+                ))));
         }
         if self.host.read_only {
-            return content;
+            return explained.then_some(content);
         }
         let methods = self.state.merge_methods();
         let Some(method) = self.state.merge_method(self.merge.method) else {
-            return content.child(note("This repository does not allow a merge method."));
+            return Some(content.child(note("This repository does not allow a merge method.")));
         };
         let can_bypass = self.state.can_bypass_rules();
         content = content.when(can_bypass, |content| {
             content.child(controls().child(self.bypass_choice(p)))
         });
-        content
+        let content = content
             .child(controls().children([
                 self.split_button(method, &methods, can_bypass && self.merge.bypass, p),
                 row().children(self.merge_action(MergeAction::EnableAutoMerge {}, method, p)),
             ]))
-            .children(self.merge_progress(p))
+            .children(self.merge_progress(p));
+        Some(content)
     }
 
     fn bypass_choice(&self, p: Palette) -> impl IntoElement {
