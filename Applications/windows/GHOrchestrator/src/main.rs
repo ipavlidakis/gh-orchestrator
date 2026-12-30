@@ -5,13 +5,21 @@
 #![windows_subsystem = "windows"]
 #[cfg(target_os = "windows")]
 fn main() {
-    use gh_desktop_app::{System, start};
-    use gh_platform_windows::{FileStorage, WindowsPlatform, config_home, show_start_failure};
+    use gh_desktop_app::{Signal, System, start};
+    use gh_platform_windows::{
+        FileStorage, WindowsPlatform, claim_instance, config_home, show_start_failure,
+    };
     use gpui::QuitMode;
     use std::sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
     };
+
+    let launches = Arc::<Signal>::default();
+    let raised = launches.clone();
+    if !claim_instance(move || raised.raise()) {
+        return;
+    }
 
     // One message for a panic during the start. The text names no path or value.
     static STARTING: AtomicBool = AtomicBool::new(true);
@@ -33,6 +41,7 @@ fn main() {
                     platform: Box::new(WindowsPlatform::new()),
                     storage: Arc::new(FileStorage),
                     config_home,
+                    launches,
                 },
             );
             STARTING.store(false, Ordering::SeqCst);

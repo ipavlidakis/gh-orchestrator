@@ -8,6 +8,8 @@ use gpui::{
 #[derive(Clone, Copy)]
 pub enum WindowEvent {
     ToggleDashboard,
+    /// Shows the dashboard and brings it to the front. Never hides it.
+    ShowDashboard,
     OpenSettings,
     DismissDashboard,
     AppearanceChanged,

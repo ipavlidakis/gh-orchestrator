@@ -184,6 +184,7 @@
   - The shell tests need the composition without its Swift half, so they build on Linux and Windows only.
   - Windows cannot hide the window yet: slice 5 adds it.
   - The apps still run GPUI with `QuitMode::LastWindowClosed`. The slice that adds a tray sets `Explicit`.
+- slice 2 scope: one app for each session. Linux owns the bus name and serves `Show`. Windows holds a named mutex and posts a message to a hidden window, which later also owns the icon. The app checks start a second launch on both systems, and one launch on Linux without a session bus.
 
 ### P2: Shared Rust Backend Host
 - status: `in_progress`

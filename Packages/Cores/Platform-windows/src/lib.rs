@@ -1,11 +1,13 @@
-//! The platform ports on Windows. `native` has all of the unsafe code.
+//! The platform ports on Windows. `native` and `instance` have all of the unsafe code.
 
 #![cfg(windows)]
 
 mod autostart;
+mod instance;
 mod native;
 mod storage;
 
+pub use instance::claim_instance;
 pub use native::show_start_failure;
 pub use storage::{FileStorage, config_home};
 

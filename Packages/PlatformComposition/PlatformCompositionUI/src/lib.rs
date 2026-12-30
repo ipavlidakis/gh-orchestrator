@@ -267,19 +267,25 @@ fn open_dashboard(composition: &crate::Composition, cx: &mut App) {
 }
 
 fn toggle_dashboard(composition: &crate::Composition, cx: &mut App) {
+    change_dashboard(composition, true, cx);
+}
+
+fn show_dashboard(composition: &crate::Composition, cx: &mut App) {
+    change_dashboard(composition, false, cx);
+}
+
+/// Shows the dashboard, or with `hides` puts a shown one away.
+fn change_dashboard(composition: &crate::Composition, hides: bool, cx: &mut App) {
     let (height, handle) = {
         let state = composition.borrow();
         (state.dashboard_height, state.dashboard)
     };
     let Some(window) = handle else {
-        let shell = platform::shell();
-        if !shell.keeps_hidden_dashboard() || !shell.opens_dashboard_at_start() {
-            open_dashboard(composition, cx);
-        }
+        open_dashboard(composition, cx);
         return;
     };
     let toggled = window.update(cx, |view, window, cx| {
-        if platform::visible(window) {
+        if hides && platform::visible(window) {
             hide_dashboard(composition, view, height, true, window, cx);
             false
         } else {

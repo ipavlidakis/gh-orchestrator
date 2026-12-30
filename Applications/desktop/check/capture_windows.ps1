@@ -91,6 +91,7 @@ function Start-Server($failure) {
 
 $server = Start-Server ''
 $app = $null
+$pair = @()
 try {
     $env:APPDATA = (New-Item -ItemType Directory -Force "$Out/appdata").FullName
 
@@ -116,6 +117,18 @@ try {
                 throw 'The click opened no pull request.'
             }
         }
+        if ($name -eq 'list') {
+            # A second launch tells the first one to show the dashboard, and ends.
+            $second = Start-Process $Binary -PassThru -RedirectStandardError "$Out/second.log"
+            $null = $second.Handle
+            if (-not $second.WaitForExit(20000)) { $second.Kill($true); throw 'The second launch did not end.' }
+            if ($second.ExitCode -ne 0) { throw "The second launch ended with status $($second.ExitCode)." }
+            Start-Sleep -Seconds 2
+            if ($app.HasExited) { throw 'The first app ended.' }
+            if (-not (Select-String -Path "$Out/app-$name.log" -Pattern '^a second launch asked for the dashboard$' -Quiet)) {
+                throw 'The first app did not hear of the second launch.'
+            }
+        }
         # WM_CLOSE: closing the window quits the app.
         [Check.User32]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
         if (-not $app.WaitForExit(10000)) { throw 'The app stayed after its window closed.' }
@@ -123,9 +136,44 @@ try {
             throw 'The app sent a request without gh.'
         }
     }
+    $asked = '^a second launch asked for the dashboard$'
+    $env:GHO_FIXTURE_GH = "$PSScriptRoot\gh.cmd"
+    # Two launches at once, so that one arrives while the other still starts: one app
+    # stays and hears of the other, which ends with status 0.
+    $pair = @(1, 2 | ForEach-Object { Start-Process $Binary -PassThru -RedirectStandardError "$Out/at-once-$_.log" })
+    $pair | ForEach-Object { $null = $_.Handle }
+    Start-Sleep -Seconds 15
+    $alive = @($pair | Where-Object { -not $_.HasExited })
+    if ($alive.Count -ne 1) { throw "$($alive.Count) apps stayed after two launches at once." }
+    $ended = $pair | Where-Object { $_.HasExited }
+    if ($ended.ExitCode -ne 0) { throw "The other launch ended with status $($ended.ExitCode)." }
+    $log = "$Out/at-once-$([array]::IndexOf($pair, $alive[0]) + 1).log"
+    if (-not (Select-String -Path $log -Pattern $asked -Quiet)) {
+        throw 'The app did not hear of the launch during its start.'
+    }
+
+    # A killed app leaves no claim behind.
+    $alive[0].Kill($true)
+    $alive[0].WaitForExit()
+    $app = Start-Process $Binary -PassThru -RedirectStandardError "$Out/after-kill.log"
+    Start-Sleep -Seconds 10
+    if ($app.HasExited) { throw 'The app did not start after a killed one.' }
+    $second = Start-Process $Binary -PassThru -RedirectStandardError "$Out/after-kill-second.log"
+    $null = $second.Handle
+    if (-not $second.WaitForExit(20000)) { $second.Kill($true); throw 'The second launch did not end.' }
+    if ($second.ExitCode -ne 0) { throw "The second launch ended with status $($second.ExitCode)." }
+    Start-Sleep -Seconds 2
+    if (-not (Select-String -Path "$Out/after-kill.log" -Pattern $asked -Quiet)) {
+        throw 'The new app did not hear of the second launch.'
+    }
+
     if (-not (Select-String -Path "$Out/server.log" -Pattern '^request: POST /graphql' -Quiet)) {
         throw 'The app listed nothing.'
     }
+
+    # Else each viewer case below is a second launch, which ends at once.
+    $app.Kill($true)
+    $app.WaitForExit()
 
     # The pull request viewer. Only the setting opens it, and only in the fixture build.
     # A failed step does not end the run, so that one run shows every step.
@@ -194,6 +242,7 @@ try {
     if ($failures) { throw "The viewer check failed: $($failures -join '; ')" }
 } finally {
     if ($app -and -not $app.HasExited) { $app.Kill($true) }
+    $pair | Where-Object { -not $_.HasExited } | ForEach-Object { $_.Kill($true) }
     if (-not $server.HasExited) { $server.Kill($true) }
     Get-Content "$Out/*.log" -ErrorAction SilentlyContinue
 }

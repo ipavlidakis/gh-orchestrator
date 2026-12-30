@@ -208,7 +208,7 @@ jobs:
           cargo +1.100.0 test --locked -p gh_desktop_app --features loopback-fixture
       - name: Run, capture and check the app
         if: runner.os == 'Linux'
-        timeout-minutes: 10
+        timeout-minutes: 12
         run: |
           for backend in x11 wayland; do
             for scheme in light dark; do

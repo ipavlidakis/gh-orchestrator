@@ -111,6 +111,13 @@ run() {
 
 run "$here/gh" list
 grep -q '^request: POST /graphql' "$out/server-$backend-$scheme.log" || { echo 'The app listed nothing.' >&2; exit 1; }
+# A second launch tells the first one to show the dashboard, and ends.
+GHO_FIXTURE_GH="$here/gh" timeout 20 "$binary" > "$out/second-$backend-$scheme.log" 2>&1 ||
+    { echo 'The second launch did not end with status 0.' >&2; exit 1; }
+sleep 2
+kill -0 "$app_pid" 2>/dev/null || { echo 'The first app ended.' >&2; exit 1; }
+grep -qx 'a second launch asked for the dashboard' "$out/app-$backend-list-$scheme.log" ||
+    { echo 'The first app did not hear of the second launch.' >&2; exit 1; }
 # Closing the window quits the app. Only the compositor can ask for that here.
 if [[ $backend == wayland ]]; then
     swaymsg kill > /dev/null
@@ -131,6 +138,56 @@ requests() { grep -c '^request:' "$out/server-$backend-$scheme.log" || true; }
 before=$(requests)
 run "$here/no-such-gh" missing-gh
 [[ $(requests) == "$before" ]] || { echo 'The app sent a request without gh.' >&2; exit 1; }
+# It owns the bus name until it ends.
+kill "$app_pid"
+wait "$app_pid" 2>/dev/null || true
+# Without a session bus the app still starts.
+DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/no-bus" GHO_FIXTURE_GH="$here/gh" \
+    "$binary" > "$out/app-$backend-no-bus-$scheme.log" 2>&1 &
+app_pid=$!
+sleep 10
+kill -0 "$app_pid" 2>/dev/null || { echo 'The app ended without a session bus.' >&2; exit 1; }
+grep -q '^no single instance over the session bus' "$out/app-$backend-no-bus-$scheme.log" ||
+    { echo 'The app found a session bus.' >&2; exit 1; }
+
+# The launch checks do not depend on light or dark.
+if [[ $scheme == light ]]; then
+    kill "$app_pid"
+    wait "$app_pid" 2>/dev/null || true
+    heard() { grep -qx 'a second launch asked for the dashboard' "$1"; }
+
+    # Two launches at once, so that one arrives while the other still starts: one app
+    # stays and hears of the other, which ends with status 0.
+    pids=()
+    for n in 1 2; do
+        GHO_FIXTURE_GH="$here/gh" "$binary" > "$out/at-once-$n-$backend.log" 2>&1 &
+        pids+=($!)
+    done
+    app_pid="${pids[*]}"
+    sleep 15
+    alive=() ended=()
+    for i in 0 1; do
+        if kill -0 "${pids[i]}" 2>/dev/null; then alive+=("$i"); else ended+=("$i"); fi
+    done
+    [[ ${#alive[@]} == 1 ]] || { echo "${#alive[@]} apps stayed after two launches at once." >&2; exit 1; }
+    wait "${pids[ended[0]]}" || { echo 'The other launch did not end with status 0.' >&2; exit 1; }
+    heard "$out/at-once-$((alive[0] + 1))-$backend.log" ||
+        { echo 'The app did not hear of the launch during its start.' >&2; exit 1; }
+
+    # A killed app leaves no claim behind.
+    kill -9 "${pids[alive[0]]}"
+    wait "${pids[alive[0]]}" 2>/dev/null || true
+    GHO_FIXTURE_GH="$here/gh" "$binary" > "$out/after-kill-$backend.log" 2>&1 &
+    app_pid=$!
+    sleep 10
+    kill -0 "$app_pid" 2>/dev/null || { echo 'The app did not start after a killed one.' >&2; exit 1; }
+    GHO_FIXTURE_GH="$here/gh" timeout 20 "$binary" > "$out/after-kill-second-$backend.log" 2>&1 ||
+        { echo 'The second launch did not end with status 0.' >&2; exit 1; }
+    sleep 2
+    heard "$out/after-kill-$backend.log" || { echo 'The new app did not hear of the second launch.' >&2; exit 1; }
+fi
+kill "$app_pid"
+wait "$app_pid" 2>/dev/null || true
 
 # The pull request viewer. Only the setting opens it, and only in the fixture build.
 # ponytail: X11 only. Injected keys do not reach the app on Wayland yet.

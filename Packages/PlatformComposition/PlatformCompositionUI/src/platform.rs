@@ -57,6 +57,7 @@ pub fn install(composition: &crate::Composition, cx: &App) {
         let composition = &composition;
         update(|cx| match event {
             WindowEvent::ToggleDashboard => crate::toggle_dashboard(composition, cx),
+            WindowEvent::ShowDashboard => crate::show_dashboard(composition, cx),
             WindowEvent::OpenSettings => crate::dispatch(
                 composition,
                 platform_composition_core::frontend::Event::OpenSettings,

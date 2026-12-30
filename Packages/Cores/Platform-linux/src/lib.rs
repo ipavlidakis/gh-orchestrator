@@ -5,10 +5,14 @@
 #![forbid(unsafe_code)]
 
 mod autostart;
+#[cfg(target_os = "linux")]
+mod instance;
 mod storage;
 #[cfg(test)]
 mod temporary;
 
+#[cfg(target_os = "linux")]
+pub use instance::{Instance, claim_instance};
 pub use storage::{FileStorage, config_home};
 
 use gh_platform::{Appearance, Platform, WebUrl};
