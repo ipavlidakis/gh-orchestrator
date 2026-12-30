@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The title bar on a headless Mutter, in light and dark.
+# The title bars on a headless Mutter, in light and dark.
 # Usage: capture_mutter.sh <app binary> <output directory>
 set -euo pipefail
 
@@ -35,10 +35,14 @@ start() {
     pids+=("$!")
 }
 
+# A link opens in a window of the app, which only the fixture build can do.
+mkdir -p "$XDG_CONFIG_HOME/GHOrchestrator"
+echo '{"pullRequestOpenDestination":"inApp"}' > "$XDG_CONFIG_HOME/GHOrchestrator/settings.json"
+
 start pipewire pipewire
 sleep 1
 start wireplumber wireplumber
-start mutter mutter --headless --wayland --no-x11 --virtual-monitor 1280x900 --wayland-display wayland-check
+start mutter mutter --headless --wayland --no-x11 --virtual-monitor 1600x1100 --wayland-display wayland-check
 for _ in {1..100}; do
     [[ -S $XDG_RUNTIME_DIR/wayland-check ]] && break
     sleep 0.1

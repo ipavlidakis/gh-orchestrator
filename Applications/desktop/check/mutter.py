@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Drive the title bar of the app on a headless Mutter, which draws none.
+"""Drive the title bars of the app on a headless Mutter, which draws none.
 
 Usage: mutter.py <app binary> <output directory> light|dark
 Run it in a D-Bus session that has Mutter, PipeWire and WirePlumber. Mutter's
@@ -20,7 +20,9 @@ gi.require_version("Gio", "2.0")
 from gi.repository import Gio, GLib  # noqa: E402
 
 BAR = 36
-MONITOR = (1280, 900)
+# Mutter maximizes a window that covers most of the screen, such as the pull
+# request window on a small one.
+MONITOR = (1600, 1100)
 LEFT_BUTTON = 0x110
 KEY_LEFTCTRL, KEY_W = 29, 17
 KEY_TAB, KEY_ENTER, KEY_LEFTSHIFT, KEY_S = 15, 28, 42, 31
@@ -138,9 +140,9 @@ def capture(name, behind=None):
     return left, top, right - left + 1, bottom - top + 1
 
 
-def start(label):
+def start(label, **environment):
     log = open(f"{out}/app-mutter-{label}-{scheme}.log", "w")
-    app = subprocess.Popen([binary], stdout=log, stderr=log)
+    app = subprocess.Popen([binary], stdout=log, stderr=log, env={**os.environ, **environment})
     wait(15)
     assert app.poll() is None, f"the app ended early ({label})"
     return app
@@ -333,6 +335,72 @@ try:
     left_over = capture("settings-closed")
     print(f"after close {left_over}")
     assert left_over and near(left_over, dashboard), "only the dashboard must stay"
+finally:
+    app.kill()
+    app.wait()
+
+
+def open_viewer(label, **environment):
+    """Returns the app, the capture without the viewer and the viewer window."""
+    app = start(label, **environment)
+    left, top, width, height = capture(f"{label}-dashboard")
+    behind = shot(f"{label}-behind")
+    # The first pull request of the list.
+    click(left + 80, top + BAR + 131)
+    wait(8)
+    move(5, 5)
+    window = capture(label, behind)
+    assert window and window[2] >= 860, f"the pull request window did not open: {window}"
+    print(f"{label} {window}")
+    return app, behind, window
+
+
+def header_start(label, window):
+    """Where the first control of the header starts, from the left and below the bar."""
+    left, top, _, _ = window
+    rows = shot(f"{label}-header")[top + BAR + 4 : top + BAR + 44]
+    empty = rows[0][left + 2]
+    drawn = [
+        (x, y)
+        for y, row in enumerate(rows)
+        for x, pixel in enumerate(row[left + 2 : left + 200])
+        if sum(abs(a - b) for a, b in zip(pixel, empty)) > 24
+    ]
+    assert drawn, "the header is empty"
+    return min(x for x, _ in drawn) + 2, min(y for _, y in drawn) + 4
+
+
+# The log of the Wayland requests holds the title that the window has.
+app, behind, window = open_viewer("viewer", WAYLAND_DEBUG="client")
+try:
+    with open(f"{out}/app-mutter-viewer-{scheme}.log", errors="replace") as log:
+        assert 'set_title("elsewhere/library #1")' in log.read(), "the window has another title"
+    # A header that kept the space of window buttons would start further in.
+    x, y = header_start("viewer", window)
+    print(f"header starts at {x}, {y} below the bar")
+    assert x < 40 and y < 24, "the header leaves space"
+
+    left, top, width, height = window
+    drag(left + 200, top + BAR // 2, 100, 60)
+    moved = capture("viewer-moved", behind)
+    print(f"moved {moved}")
+    assert moved and moved[0] - left > 40 and moved[1] - top > 20, "the drag did not move it"
+    move(5, 5)
+    click(*buttons(moved)[0])
+    assert capture("viewer-minimized", behind) != moved, "Minimize did nothing"
+    assert app.poll() is None, "Minimize on the pull request ended the app"
+finally:
+    app.kill()
+    app.wait()
+
+app, behind, window = open_viewer("viewer-close")
+try:
+    click(*buttons(window)[1])
+    wait(2)
+    left_over = capture("viewer-closed", behind)
+    print(f"after close {left_over}")
+    assert left_over is None or left_over[2] < 500, "the close button did not close it"
+    assert app.poll() is None, "closing the pull request ended the app"
 finally:
     app.kill()
     app.wait()
