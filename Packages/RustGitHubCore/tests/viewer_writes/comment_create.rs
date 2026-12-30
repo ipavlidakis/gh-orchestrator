@@ -308,6 +308,35 @@ fn invalid_targets_and_retired_viewers_cannot_send_or_publish() {
     assert_eq!(f.wire.0.borrow().len(), 3);
 }
 
+/// A rejection would invite the user to send the comment again, so an answer that holds data is
+/// never one.
+#[test]
+fn an_error_beside_data_leaves_the_write_uncertain() {
+    let mut f = Fixture::new();
+    load(&mut f, ViewerConversationRead::Summary, SUMMARY);
+    let node = comment("many", WIRE_BODY, "true", NEWER, false);
+    let answer = envelope_error(
+        &acknowledgement(&node, false),
+        "FORBIDDEN",
+        r#"["addComment"]"#,
+    );
+    let mut limited = response(200, &answer);
+    limited.rate_limit = Some(RateLimit {
+        status: 200,
+        kind: LimitKind::Primary,
+        resource: None,
+        retry_at: Duration::from_secs(60),
+    });
+    for (index, reply) in [response(200, &answer), limited].into_iter().enumerate() {
+        let command_id = COMMAND + index as u128;
+        let sent = send(&mut f, command_id, issue()).unwrap();
+        assert_eq!(
+            finish(&mut f, sent, Ok(reply), VIEWER),
+            CommentCreateOutcome::Uncertain { command_id }
+        );
+    }
+}
+
 #[test]
 fn distinguishes_rejected_writes_from_bad_acknowledgements_or_bounded_reads() {
     let mut f = Fixture::new();
