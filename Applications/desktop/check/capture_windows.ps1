@@ -62,10 +62,10 @@ try {
         python "$PSScriptRoot/../../../Proofs/PortableWindow/check_window.py" "$Out/$name-windows.png"
         if ($LASTEXITCODE -ne 0) { throw "The capture does not show the app ($name)." }
         if ($name -eq 'list') {
-            # A click on the first row opens its pull request.
+            # A click on the first title opens its pull request. The link is only as wide as its text.
             [Check.User32]::SetForegroundWindow($window) | Out-Null
             $point = New-Object Check.User32+Point
-            $point.X = 200
+            $point.X = 80
             $point.Y = 131
             [Check.User32]::ClientToScreen($window, [ref] $point) | Out-Null
             [Check.User32]::SetCursorPos($point.X, $point.Y) | Out-Null
