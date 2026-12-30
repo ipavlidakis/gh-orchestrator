@@ -2,6 +2,7 @@
 
 AT = "2026-10-10T08:00:00Z"
 HEAD = "a" * 40
+DONE = set()  # what the mutations of this server changed
 PAGE = {"hasNextPage": False, "endCursor": None}
 URL = "https://github.com/fixture/project/pull/1"
 LONG = ("This comment is deliberately long, so that the capture shows whether a paragraph wraps inside "
@@ -92,7 +93,8 @@ def threads():
     first = comment(3, "reviewer", question, bodyHTML=html)
     reply = comment(4, "fixture-author", "Yes, `store` replaces it.")
     return {"pageInfo": PAGE, "nodes": [{
-        "id": "thread", "path": FILES[0][0], "line": 2, "diffSide": "RIGHT", "isResolved": False,
+        "id": "thread", "path": FILES[0][0], "line": 2, "diffSide": "RIGHT", "isResolved": "resolved" in DONE,
+        "viewerCanResolve": "resolved" not in DONE, "viewerCanUnresolve": "resolved" in DONE,
         "isOutdated": False, "comments": {"nodes": [first, reply], "pageInfo": PAGE}}]}
 
 
@@ -126,9 +128,23 @@ def missing_scope(query):
     return None
 
 
+def revision():
+    return {"id": "pull", "baseRefOid": "b" * 40, "headRefOid": HEAD}
+
+
+def mutation(name, variables):
+    """The answer to a Resolve or a Viewed mutation of the app."""
+    if name == "PRResolve":
+        DONE.add("resolved")
+        thread = {"id": variables["id"], "isResolved": True, "viewerCanResolve": False, "viewerCanUnresolve": True}
+        return {"data": {"action": {"thread": thread}}}
+    DONE.add(variables["input"]["path"])
+    return {"data": {"action": {"pullRequest": revision()}}}
+
+
 def reply(query, long=False):
     """The answer to one `PRViewer` query of the app."""
-    pull = {"id": "pull", "baseRefOid": "b" * 40, "headRefOid": HEAD}
+    pull = revision()
     # The summary counts timeline items too, so it comes first.
     if "viewerCanClose" in query:
         pull.update(summary(LONG_TITLE) if long else summary())
@@ -145,6 +161,6 @@ def reply(query, long=False):
     elif "files(" in query:
         nodes = [{"path": path, "additions": counts(change, lines)[0],
                   "deletions": counts(change, lines)[1], "changeType": change,
-                  "viewerViewedState": "UNVIEWED"} for path, change, lines in FILES]
+                  "viewerViewedState": "VIEWED" if path in DONE else "UNVIEWED"} for path, change, lines in FILES]
         pull.update(changedFiles=len(FILES), files={"nodes": nodes, "pageInfo": PAGE})
     return {"data": {"repository": {"pullRequest": pull}}}

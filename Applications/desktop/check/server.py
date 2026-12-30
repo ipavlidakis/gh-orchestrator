@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """A loopback GitHub for the app check: one account and one synthetic dashboard page.
 
-Usage: server.py <port file> [offline|missing|scope]. Prints one line for each request.
-The second argument says how the reads of a pull request fail.
+Usage: server.py <port file> [offline|missing|scope|writes|uncertain]. Prints one line for each request.
+The second argument says how the reads of a pull request fail. With "uncertain",
+a change gets no answer.
 """
 
 import json
@@ -67,12 +68,20 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("content-length", 0)))
-        query = json.loads(body).get("query", "")
+        request = json.loads(body)
+        query = request.get("query", "")
         if self.authorized():
             quota = {"resource": "graphql", "limit": 5000, "used": 2, "remaining": 4998,
                      "reset": int(time.time()) + 3600}
             value = PAGE
-            if query.startswith("query PRViewer("):
+            if query.startswith("mutation "):
+                name = query.split()[1].split("(")[0]
+                print(f"mutation: {name} {FAILURE}", flush=True)
+                if FAILURE == "uncertain":
+                    self.close_connection = True
+                    return
+                value = viewer.mutation(name, request["variables"])
+            elif query.startswith("query PRViewer("):
                 if FAILURE == "offline":
                     # No answer at all, as on a network that is down.
                     self.close_connection = True

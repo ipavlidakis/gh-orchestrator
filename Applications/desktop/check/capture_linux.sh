@@ -285,6 +285,30 @@ for failure in offline missing scope long merge; do
     fi
     close_viewer
 done
+# Resolve and Viewed, once with answers and once with none. Each is sent one time.
+click() {
+    front "$viewer" && xdotool mousemove --window "$viewer" "$1" "$2" click 1 || failures+=("click $1 $2")
+    sleep "${3:-3}"
+}
+for failure in writes uncertain; do
+    serve "$failure"
+    if open_viewer "-$failure"; then
+        sleep 3
+        # The Comments section, then Resolve.
+        click 551 25
+        click 920 206
+        shot "$failure-resolve"
+        # The Files changed section, then Viewed on the first file.
+        click 770 25 8
+        click 1122 81
+        shot "$failure-viewed"
+    fi
+    close_viewer
+    for name in PRResolve PRFileViewed; do
+        [[ $(grep -c "^mutation: $name $failure\$" "$out/server-$backend-$scheme.log") == 1 ]] ||
+            failures+=("$failure: not one $name")
+    done
+done
 if (( ${#failures[@]} )); then
     printf 'The viewer check failed: %s\n' "${failures[@]}" >&2
     exit 1
