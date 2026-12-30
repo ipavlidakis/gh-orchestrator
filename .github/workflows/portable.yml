@@ -178,6 +178,21 @@ jobs:
             grim imagemagick sway xauth xdotool xvfb dbus python3-gi gir1.2-glib-2.0
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.100.0 --profile minimal
+      - name: Write the third-party notices
+        shell: bash
+        env:
+          RUSTUP_TOOLCHAIN: 1.100.0
+        run: |
+          system=linux python=python3
+          [[ $RUNNER_OS != Windows ]] || system=windows python=python
+          mkdir -p "$RUNNER_TEMP/notices"
+          $python script/portable_notices.py "$system" "$RUNNER_TEMP/notices/ThirdPartyNotices.txt"
+      - name: Upload the third-party notices
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: notices-${{ matrix.runner }}
+          path: ${{ runner.temp }}/notices
+          if-no-files-found: error
       - name: Build the app without the fixture
         shell: bash
         run: |
