@@ -60,12 +60,15 @@ pub fn conversation(state: &State, dark: bool, relative_time: impl Fn(f64) -> St
             ),
         });
     }
-    let groups: std::collections::BTreeMap<_, _> = state
+    // The time and the place of each review, so that its threads stay below it.
+    let groups: std::collections::HashMap<&str, (f64, usize)> = state
         .activity
         .rows
         .iter()
-        .filter(|row| row.kind == "PullRequestReview")
-        .map(|row| (row.id.as_str(), row.created_at))
+        .rev()
+        .enumerate()
+        .filter(|(_, row)| row.kind == "PullRequestReview")
+        .map(|(place, row)| (row.id.as_str(), (row.created_at, place)))
         .collect();
     let mut events = Vec::new();
     // GitHub returns the oldest event first. Equal times keep the newest first here.
@@ -91,8 +94,7 @@ pub fn conversation(state: &State, dark: bool, relative_time: impl Fn(f64) -> St
             })
             .count();
         events.push((
-            row.created_at,
-            0,
+            (row.created_at, events.len(), 0., 0),
             Row {
                 id: &row.id,
                 kind,
@@ -132,7 +134,8 @@ pub fn conversation(state: &State, dark: bool, relative_time: impl Fn(f64) -> St
             .as_ref()
             .map(|review| review.id.as_str())
             .filter(|id| groups.contains_key(id));
-        let time = parent.map_or(root.created_at, |id| groups[id]);
+        // A thread without a review follows the rows of its time.
+        let (time, place) = parent.map_or((root.created_at, usize::MAX), |id| groups[id]);
         let context = match thread.line {
             Some(line) => format!("{}:{line}", thread.path),
             None => thread.path.clone(),
@@ -140,7 +143,7 @@ pub fn conversation(state: &State, dark: bool, relative_time: impl Fn(f64) -> St
         for (index, row) in list.rows.iter().enumerate() {
             let first = index == 0;
             let last = index + 1 == list.rows.len();
-            events.push((time, index + 1, Row {
+            events.push(((time, place, root.created_at, index), Row {
                 id: &row.id, kind: if first { "thread" } else { "reply" },
                 title: login(row.author.as_ref()), subtitle: context.clone(),
                 time: relative_time(row.created_at),
@@ -160,21 +163,22 @@ pub fn conversation(state: &State, dark: bool, relative_time: impl Fn(f64) -> St
         }
     }
     // Newest first, like GitHub. Each thread stays below its review and keeps its replies in order.
-    events.sort_by(|first, second| {
-        second.0.total_cmp(&first.0).then_with(|| {
-            let group = |row: &Row<'_>| {
-                row.extra
-                    .get("threadID")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned()
-            };
-            group(&first.2)
-                .cmp(&group(&second.2))
-                .then_with(|| first.1.cmp(&second.1))
-        })
+    events.sort_by(|(first, one), (second, other)| {
+        second
+            .0
+            .total_cmp(&first.0)
+            .then_with(|| first.1.cmp(&second.1))
+            .then_with(|| first.2.total_cmp(&second.2))
+            .then_with(|| {
+                let thread = |row: &Row<'_>| {
+                    let id = row.extra.get("threadID").and_then(Value::as_str);
+                    id.unwrap_or("").to_owned()
+                };
+                thread(one).cmp(&thread(other))
+            })
+            .then_with(|| first.3.cmp(&second.3))
     });
-    rows.extend(events.into_iter().map(|(_, _, row)| row));
+    rows.extend(events.into_iter().map(|(_, row)| row));
     json!({
         "rows":rows,
         "hidden":state.hidden_activity(),
