@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Start a packaged production binary on a virtual display, without `gh`, and
 # check that its window shows. Usage: start_check_linux.sh <binary> <out directory>
+# [no-picture]. `no-picture` is for a system whose software Vulkan cannot draw the
+# window (see the release workflow): the capture is kept and not judged.
 set -euo pipefail
 
-binary=$1 out=$2
+binary=$1 out=$2 picture=${3:-picture}
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$out"
 if [[ -z "${GHO_CHECK_DISPLAY:-}" ]]; then
@@ -23,4 +25,4 @@ kill -0 "$app_pid" 2>/dev/null || { echo 'The app ended early.' >&2; exit 1; }
 grep -o '/.*\.so[^ ]*' "/proc/$app_pid/maps" | sort -u | tee "$out/loaded.txt"
 window=$(timeout 30 xdotool search --sync --name '^GHOrchestrator$' | head -n 1)
 import -window "$window" "png24:$out/start.png"
-python3 "$here/../Proofs/PortableWindow/check_window.py" "$out/start.png" 30
+[[ $picture == no-picture ]] || python3 "$here/../Proofs/PortableWindow/check_window.py" "$out/start.png" 30

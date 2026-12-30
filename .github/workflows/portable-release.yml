@@ -3,6 +3,10 @@ name: Portable release
 # Adds the Linux and Windows files to the release that the macOS release script
 # made. It creates no release and no tag, and it changes no release state.
 on:
+  # TEMPORARY, removed before the merge: a new workflow cannot be dispatched
+  # until it is on the default branch. A pull request run is always a dry run.
+  pull_request:
+    paths: ['.github/workflows/portable-release.yml']
   workflow_dispatch:
     inputs:
       tag:
@@ -109,6 +113,10 @@ jobs:
           path: dist/*.tar.gz
           if-no-files-found: error
 
+  # The picture is checked on Ubuntu 24.04 only. Without a GPU, Vulkan is Mesa's
+  # software driver. Mesa 23.2 (Ubuntu 22.04) and 22.3 (Debian 12) send 24-bit
+  # pixels to the 32-bit window of the app, the X server rejects each frame and the
+  # window stays black. There the check is that the app starts and opens its window.
   linux-start:
     needs: linux
     runs-on: ubuntu-latest
@@ -116,13 +124,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { image: 'ubuntu:22.04', options: '' }
-          - { image: 'ubuntu:22.04', options: '--shm-size=1g' }
-          - { image: 'debian:12', options: '' }
-          - { image: 'ubuntu:24.04', options: '' }
-    container:
-      image: ${{ matrix.image }}
-      options: ${{ matrix.options }}
+          - { image: 'ubuntu:22.04', picture: no-picture }
+          - { image: 'debian:12', picture: no-picture }
+          - { image: 'ubuntu:24.04', picture: picture }
+    container: ${{ matrix.image }}
     timeout-minutes: 15
     env:
       DEBIAN_FRONTEND: noninteractive
@@ -151,7 +156,7 @@ jobs:
           persist-credentials: false
       - name: Start the packaged app
         shell: bash
-        run: source/script/start_check_linux.sh "$(echo "$PWD"/app/*/GHOrchestrator)" start
+        run: source/script/start_check_linux.sh "$(echo "$PWD"/app/*/GHOrchestrator)" start ${{ matrix.picture }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}
         with:
