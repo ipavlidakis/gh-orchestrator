@@ -6,8 +6,9 @@ use serde_json::Value;
 pub(super) use pull_request_feature_macos::{digest, focus_native, retire};
 #[cfg(feature = "render-fixture")]
 pub(super) use pull_request_feature_macos::{
-    fixture_arm_footer_menu, fixture_click, fixture_close, fixture_footer, fixture_report,
-    fixture_review, fixture_space,
+    fixture_accessibility, fixture_arm_footer_menu, fixture_click, fixture_close, fixture_copy,
+    fixture_drag, fixture_footer, fixture_press_link, fixture_report, fixture_review,
+    fixture_space,
 };
 
 pub(super) fn relative_time(seconds: f64) -> String {

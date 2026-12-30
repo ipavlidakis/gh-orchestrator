@@ -61,7 +61,7 @@ impl Text {
 }
 
 /// The word, the space, or the sign at a byte.
-fn word(text: &str, at: usize) -> Range<usize> {
+pub(in crate::view) fn word(text: &str, at: usize) -> Range<usize> {
     let kind = |character: char| match character {
         _ if character.is_alphanumeric() || character == '_' => 0,
         _ if character.is_whitespace() => 1,

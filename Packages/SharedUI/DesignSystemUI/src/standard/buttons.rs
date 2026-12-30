@@ -350,6 +350,7 @@ pub fn disclosure(
     title: impl Into<SharedString>,
     expanded: bool,
     enabled: bool,
+    keyboard_stop: bool,
     p: Palette,
     change: impl Fn(bool, &mut App) + Clone + 'static,
 ) -> impl IntoElement {
@@ -370,7 +371,7 @@ pub fn disclosure(
         .border_color(fill)
         .bg(fill)
         .child(glyph(symbol, fallback, p.secondary, 10.));
-    let view = activate(view, enabled, true, fill, p, move |_, cx| {
+    let view = activate(view, enabled, keyboard_stop, fill, p, move |_, cx| {
         change(!expanded, cx)
     });
     Availability::new(tooltip(view, title, p), enabled)
