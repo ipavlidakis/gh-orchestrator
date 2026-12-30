@@ -71,7 +71,8 @@ try {
     Click-Icon
     Expect '^shown$'
     Expect '^drawn$' 1 60
-    Expect '^position .* inside=true$'
+    # The runner's display is at 100 percent.
+    Expect '^position .* size=380x480 .* inside=true$'
     Observe focused-on-open '^active true$'
     Start-Sleep -Seconds 2
     Capture open
@@ -106,8 +107,8 @@ try {
     # Explorer sends this to every top-level window when it restarts.
     $created = [Proof.User32]::RegisterWindowMessage('TaskbarCreated')
     [Proof.User32]::PostMessage($tray, $created, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
-    Observe re-adds-for-posted-taskbar-created '^registr' 2
-    $before = Count-Lines '^registr'
+    Observe re-adds-for-posted-taskbar-created '^regist' 2
+    $before = Count-Lines '^registered$'
     if (Get-Process explorer -ErrorAction SilentlyContinue) {
         Stop-Process -Name explorer -Force
         Start-Sleep -Seconds 3

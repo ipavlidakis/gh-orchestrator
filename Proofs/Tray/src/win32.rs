@@ -15,7 +15,7 @@ use windows::{
         UI::{
             HiDpi::{
                 AreDpiAwarenessContextsEqual, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
-                GetThreadDpiAwarenessContext,
+                GetDpiForWindow, GetThreadDpiAwarenessContext,
             },
             Shell::{
                 NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_SETVERSION,
@@ -26,10 +26,10 @@ use windows::{
                 AllowSetForegroundWindow, CalculatePopupWindowPosition, CreateWindowExW,
                 DefWindowProcW, FindWindowExW, FindWindowW, GetForegroundWindow, GetWindowRect,
                 GetWindowThreadProcessId, IDI_APPLICATION, LoadIconW, PostMessageW, RegisterClassW,
-                RegisterWindowMessageW, SW_HIDE, SW_SHOW, SWP_NOSIZE, SWP_NOZORDER,
-                SetForegroundWindow, SetWindowPos, ShowWindow, TPM_BOTTOMALIGN, TPM_CENTERALIGN,
-                TPM_VERTICAL, TPM_WORKAREA, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CONTEXTMENU,
-                WM_USER, WNDCLASSW,
+                RegisterWindowMessageW, SW_HIDE, SW_SHOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+                SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow, TPM_BOTTOMALIGN,
+                TPM_CENTERALIGN, TPM_VERTICAL, TPM_WORKAREA, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP,
+                WM_CONTEXTMENU, WM_USER, WNDCLASSW,
             },
         },
     },
@@ -230,6 +230,25 @@ pub fn find_window(title: &str) -> Option<HWND> {
     }
 }
 
+/// GPUI keeps the bounds of a hidden window until it shows the window itself, and this
+/// proof shows it with `ShowWindow`. So give the window its size here, in logical pixels.
+pub fn resize(window: HWND, width: i32, height: i32) {
+    // SAFETY: a stale handle makes these calls fail, nothing more.
+    unsafe {
+        let dpi = GetDpiForWindow(window) as i32;
+        let flags = SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE;
+        let _ = SetWindowPos(
+            window,
+            None,
+            0,
+            0,
+            width * dpi / 96,
+            height * dpi / 96,
+            flags,
+        );
+    }
+}
+
 /// Puts the window next to the tray icon, inside the work area, for a taskbar on any edge.
 pub fn place(window: HWND, tray: HWND, anchor: (i32, i32)) {
     // SAFETY: every pointer is to a local that lives across its call.
@@ -307,7 +326,8 @@ pub fn report_position(window: HWND) {
             && rect.top >= work.top
             && rect.right <= work.right
             && rect.bottom <= work.bottom;
-        println!("position {rect:?} work {work:?} inside={inside}");
+        let (width, height) = (rect.right - rect.left, rect.bottom - rect.top);
+        println!("position {rect:?} size={width}x{height} work {work:?} inside={inside}");
     }
 }
 

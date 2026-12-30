@@ -101,7 +101,8 @@ activate() {
 escape() {
     case $backend in
         x11) xdotool key Escape ;;
-        sway) wtype -k Escape ;;
+        # The keyboard stays: without a current keyboard, Sway sends a new client no keymap.
+        sway) start keyboard-escape wtype -k Escape -s 600000 ;;
     esac
 }
 click_desktop() {

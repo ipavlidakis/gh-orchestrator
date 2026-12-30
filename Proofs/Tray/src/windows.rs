@@ -101,6 +101,9 @@ async fn open(state: &Shared, cx: &mut AsyncApp) -> gpui::Result<()> {
     });
     let handle = opening.await?;
     let native = win32::find_window(TITLE);
+    if let Some(native) = native {
+        win32::resize(native, 380, 480);
+    }
     let mut state = state.borrow_mut();
     state.handle = Some(handle);
     state.native = native;
