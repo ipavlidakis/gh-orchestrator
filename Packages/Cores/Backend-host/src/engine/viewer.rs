@@ -67,13 +67,15 @@ impl Engine {
         self.load(ticket, scope, (VIEWER, code), &body, expected);
     }
 
-    /// The details of a check. Its reference came from a checks read of this scope.
+    /// The details of a check. Its reference came from a checks read of a viewer scope, or
+    /// from the listing of a dashboard scope.
     pub(super) fn read_actions(&mut self, ticket: u64, scope: u64, read: &Value) {
-        let address = match self.viewer_address(scope) {
-            Ok(address) => address,
-            Err(reason) => return self.fail(ticket, reason),
+        let Some(feed) = self.feeds.get(&scope) else {
+            return self.fail(ticket, "expiredReference");
         };
-        let (code, rest) = match viewer::actions::request(&address, read) {
+        let listed = |reference: &Value| feed.lists(reference);
+        let request = viewer::actions::request(feed.viewer.as_ref(), listed, read);
+        let (code, rest, address) = match request {
             Ok(request) => request,
             Err(reason) => return self.fail(ticket, reason),
         };
@@ -82,7 +84,8 @@ impl Engine {
         };
         let mut body = session.dashboard.viewer_generation();
         body.extend(rest);
-        self.load(ticket, scope, (ACTIONS, code), &body, Expected::Actions);
+        let expected = Expected::Actions(address);
+        self.load(ticket, scope, (ACTIONS, code), &body, expected);
     }
 
     fn load(
@@ -208,9 +211,12 @@ impl Engine {
             return;
         };
         let authority = session.authority;
-        let actions = matches!(read.reply, Expected::Actions);
+        let actions = matches!(read.reply, Expected::Actions(_));
         let reply = match event.code {
             0 => match read.reply {
+                Expected::Actions(address) => {
+                    viewer::actions::reply(&event.bytes, Uuid::new_v4(), &address)
+                }
                 Expected::Patch(_) if !self.feeds.contains_key(&read.scope) => {
                     Err("expiredReference")
                 }
@@ -230,12 +236,7 @@ impl Engine {
                             epoch,
                             address: address.wire(),
                         };
-                        match expected {
-                            Expected::Actions => {
-                                viewer::actions::reply(&event.bytes, Uuid::new_v4(), address)
-                            }
-                            expected => viewer::reply(&expected, &event.bytes, &issuer),
-                        }
+                        viewer::reply(&expected, &event.bytes, &issuer)
                     }
                     None => Err("expiredReference"),
                 },

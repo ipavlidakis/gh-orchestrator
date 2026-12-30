@@ -1,8 +1,7 @@
-//! The Actions details of one check of the pull request. It ports `RustBackendActionsCodec` for
-//! a viewer origin.
+//! The Actions details of one check of a pull request. It ports `RustBackendActionsCodec`.
 
 use super::{Address, append};
-use crate::dashboard::date;
+use crate::dashboard::{date, issued};
 use crate::settings::Input;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -14,12 +13,46 @@ const JOB: u32 = 1;
 const JOB_WITH_RUN: u32 = 2;
 const INVALID: &str = "invalidMessage";
 
-/// The bridge command and its input after the generation, for the `details` of one reference
-/// that a checks read of this scope issued.
-pub(crate) fn request(address: &Address, read: &Value) -> Result<(u32, Vec<u8>), &'static str> {
+/// The bridge command and its input after the generation, and the address of the pull request,
+/// for the `details` of one reference that a read of this scope issued. `address` is the pull
+/// request of a viewer scope; `listed` says whether this scope's dashboard shows the reference.
+pub(crate) fn request(
+    address: Option<&Address>,
+    listed: impl Fn(&Value) -> bool,
+    read: &Value,
+) -> Result<(u32, Vec<u8>, Value), &'static str> {
     let details = &read["details"];
-    let reference = &details["_0"]["viewer"]["_0"];
-    // ponytail: the dashboard origin, job logs and retries join with their slices.
+    let dashboard = &details["_0"]["dashboard"]["_0"];
+    let (origin, mut bytes, wire) = if dashboard.is_object() {
+        if !listed(dashboard) {
+            return Err("expiredReference");
+        }
+        (0, issued(dashboard)?, dashboard["address"].clone())
+    } else {
+        let address = address.ok_or("unavailable")?;
+        let reference = &details["_0"]["viewer"]["_0"];
+        (VIEWER, viewer(address, reference)?, address.wire())
+    };
+    let target = &details["target"];
+    let id = |value: &Value| value.as_u64().ok_or(INVALID);
+    let code = if target["run"].is_object() {
+        bytes.extend(id(&target["run"]["id"])?.to_be_bytes());
+        RUN
+    } else {
+        bytes.extend(id(&target["job"]["id"])?.to_be_bytes());
+        match &target["job"]["runID"] {
+            Value::Null => JOB,
+            run => {
+                bytes.extend(id(run)?.to_be_bytes());
+                JOB_WITH_RUN
+            }
+        }
+    };
+    Ok((origin + code, bytes, wire))
+}
+
+fn viewer(address: &Address, reference: &Value) -> Result<Vec<u8>, &'static str> {
+    // ponytail: job logs and retries join with their slices.
     if !reference.is_object() {
         return Err("unavailable");
     }
@@ -47,22 +80,7 @@ pub(crate) fn request(address: &Address, read: &Value) -> Result<(u32, Vec<u8>),
             append(&mut bytes, base)?;
         }
     }
-    let target = &details["target"];
-    let id = |value: &Value| value.as_u64().ok_or(INVALID);
-    let code = if target["run"].is_object() {
-        bytes.extend(id(&target["run"]["id"])?.to_be_bytes());
-        RUN
-    } else {
-        bytes.extend(id(&target["job"]["id"])?.to_be_bytes());
-        match &target["job"]["runID"] {
-            Value::Null => JOB,
-            run => {
-                bytes.extend(id(run)?.to_be_bytes());
-                JOB_WITH_RUN
-            }
-        }
-    };
-    Ok((VIEWER + code, bytes))
+    Ok(bytes)
 }
 
 fn uuid(value: &Value) -> Result<Uuid, &'static str> {
@@ -71,11 +89,7 @@ fn uuid(value: &Value) -> Result<Uuid, &'static str> {
 }
 
 /// The details reply. `selection` names it for the later log and retry commands.
-pub(crate) fn reply(
-    bytes: &[u8],
-    selection: Uuid,
-    address: &Address,
-) -> Result<Value, &'static str> {
+pub(crate) fn reply(bytes: &[u8], selection: Uuid, address: &Value) -> Result<Value, &'static str> {
     let mut input = Input(bytes);
     let mut details = Map::new();
     details.insert("viewerCanRetry".into(), flag(&mut input)?.into());
@@ -112,7 +126,7 @@ pub(crate) fn reply(
     if !input.0.is_empty() {
         return Err(INVALID);
     }
-    let selection = json!({"id": selection, "address": address.wire()});
+    let selection = json!({"id": selection, "address": address});
     Ok(json!({"read": {"_0": {"actionsFeature": {"_0": {
         "details": {"_0": selection, "_1": details}
     }}}}}))

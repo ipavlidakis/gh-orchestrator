@@ -3,8 +3,9 @@
 
 mod support;
 
-use gh_backend::{Backend, viewer as wire};
+use gh_backend::{Backend, Scope, ScopeId, viewer as wire};
 use gh_models::dashboard::Authority;
+use gh_settings::Category;
 use serde_json::{Value, json};
 use support::scripted::*;
 use support::*;
@@ -405,4 +406,90 @@ fn review_requests_and_project_items_load() {
             "{name}"
         );
     }
+}
+
+#[test]
+fn the_details_of_a_dashboard_check_load() {
+    let gh = FakeGh::new();
+    let (mut caller, github, _, authority) = signed_in(&gh);
+    let dashboard = caller
+        .host
+        .open(Scope::Dashboard(Category::ReviewRequested))
+        .unwrap();
+    let mut send = |scope: ScopeId, command: Value| {
+        let (_, slot) = caller.send(scope, Some(authority), command);
+        caller.wait(&slot)
+    };
+    github.answer(serde_json::from_slice(&corpus("review-checks")).unwrap());
+    let configure = json!({"configure": {"_0": {
+        "id": Uuid::new_v4(), "dashboardScope": Uuid::new_v4(), "notificationScope": Uuid::new_v4(),
+        "retiredNotificationScopes": [], "configuration": {
+            "category": "reviewRequested", "repositories": [{"owner": "Fixture", "name": "project"}],
+            "notifications": [], "pageSize": 8, "interval": 60,
+        }
+    }}});
+    assert!(send(ScopeId::ROOT, configure).success);
+    let synchronize = json!({"synchronize": {"wait": true}});
+    let row = loop {
+        let listed = send(dashboard, synchronize.clone());
+        let rows = &listed.value["feed"]["_0"]["snapshot"]["dashboard"]["_0"]["partial"]["_0"];
+        if let Some(row) = rows.get(0) {
+            break row.clone();
+        }
+    };
+    let reference = row["reference"].clone();
+    let head = reference["head"].clone();
+    let details = |reference: &Value| {
+        json!({"read": {"_0": {"actionsFeature": {"_0": {"details": {
+            "_0": {"dashboard": {"_0": reference}}, "target": {"job": {"id": 49, "runID": 918}}}}}}}})
+    };
+
+    let mut changed = reference.clone();
+    changed["head"] = json!("another");
+    assert_eq!(
+        send(dashboard, details(&changed)).value,
+        json!({"backend": {"_0": {"expiredReference": {}}}}),
+        "a reference that the listing does not show"
+    );
+
+    github.answer(
+        json!({"id": 49, "run_id": 918, "run_attempt": 2, "head_sha": head,
+        "name": "Integration tests", "status": "completed", "conclusion": "failure"}),
+    );
+    github.answer(
+        json!({"id": 918, "run_attempt": 3, "head_sha": head, "status": "completed",
+        "conclusion": "failure", "created_at": "2026-10-10T00:00:00Z"}),
+    );
+    github.answer(
+        json!({"data": {"repository": {"pullRequest": {"headRefOid": head,
+        "repository": {"viewerPermission": "READ"}}}}}),
+    );
+    let loaded = send(dashboard, details(&reference));
+    assert!(loaded.success, "{loaded:?}");
+    let shown = &loaded.value["read"]["_0"]["actionsFeature"]["_0"]["details"];
+    assert_eq!(shown["_0"]["address"], reference["address"]);
+    assert_eq!(shown["_1"]["jobID"], 49);
+}
+
+#[test]
+fn the_primary_rate_limit_names_its_bucket_and_reset() {
+    let gh = FakeGh::new();
+    let (mut caller, github, scope, authority) = signed_in(&gh);
+    let reset = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs() + 600;
+    github.respond(
+        403,
+        &format!(
+            "x-ratelimit-resource:graphql\nx-ratelimit-limit:5000\nx-ratelimit-used:5000\n\
+             x-ratelimit-remaining:0\nx-ratelimit-reset:{reset}\n"
+        ),
+        json!({"message": "API rate limit exceeded"}),
+    );
+    let command = wire::request(&address(), "summary", json!({}));
+    let (_, slot) = caller.send(scope, Some(authority), command);
+    let limited = caller.wait(&slot).value;
+    let throttled = &limited["backend"]["_0"]["viewer"]["_0"]["gitHub"]["_0"]["throttled"]["_0"];
+    assert_eq!(throttled["bucket"], "graphQL", "{limited}");
+    // Swift dates count from 2001.
+    let retry = throttled["retryAt"].as_f64().unwrap() + 978_307_200.;
+    assert!((retry - reset as f64).abs() < 2., "{limited}");
 }
