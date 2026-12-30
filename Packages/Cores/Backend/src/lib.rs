@@ -8,6 +8,18 @@ pub mod settings;
 pub mod support;
 pub mod viewer;
 
+const fn refresh_key(mac: bool) -> &'static str {
+    if mac { "Command-R" } else { "Ctrl+R" }
+}
+
+/// The key that reloads a pull request, as a message names it.
+pub const REFRESH_KEY: &str = refresh_key(cfg!(target_os = "macos"));
+
+/// The messages for a person are written with the key of the Mac.
+fn with_refresh_key(message: &str, mac: bool) -> String {
+    message.replace(refresh_key(true), refresh_key(mac))
+}
+
 use gh_models::dashboard::{Authority, BackendFailure, PullRequestAddress};
 use gh_settings::Category;
 use serde::Deserialize;

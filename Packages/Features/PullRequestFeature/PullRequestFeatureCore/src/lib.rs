@@ -1,11 +1,6 @@
 #![forbid(unsafe_code)]
 
-/// The key that reloads a pull request, as a message names it.
-pub const REFRESH_KEY: &str = if cfg!(target_os = "macos") {
-    "Command-R"
-} else {
-    "Ctrl+R"
-};
+pub use gh_backend::REFRESH_KEY;
 
 pub mod actions;
 pub mod activity_filter;
