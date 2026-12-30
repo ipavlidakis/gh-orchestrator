@@ -1,0 +1,82 @@
+name: Package managers
+
+# Installs, upgrades and removes the Scoop and Homebrew packages of two versions
+# that this run builds, from a bucket and a tap on the runner. Nothing is published.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/packages.yml
+      - packaging/**
+      - script/package_manifests.py
+      - script/test_packages_linux.sh
+      - script/test_packages_windows.ps1
+      - script/start_check_windows.ps1
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  FIRST: 9.9.1
+  SECOND: 9.9.2
+
+jobs:
+  cask:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install the build tools, the system packages and the tools of the check
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang cmake pkg-config libfontconfig-dev libfreetype-dev libwayland-dev libx11-xcb-dev \
+            libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-client0 libxcb1 libxkbcommon0 libxkbcommon-x11-0 libvulkan1 mesa-vulkan-drivers \
+            fonts-dejavu-core xdg-utils bubblewrap xvfb xauth xdotool imagemagick
+          rustup toolchain install 1.100.0 --profile minimal
+      - name: Build and package two versions
+        run: |
+          for tag in "$FIRST" "$SECOND"; do
+            GHO_VERSION="$tag" cargo +1.100.0 build --release --locked -p gh_linux_app
+            script/package_linux.sh target/release/GHOrchestrator "$tag" "serve/$tag"
+            (cd "serve/$tag" && sha256sum ./*.tar.gz | sed 's| \./| |' > "GHOrchestrator-$tag-checksums.txt")
+          done
+      - name: Install, upgrade and remove the cask
+        run: script/test_packages_linux.sh "$PWD/serve" check
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: packages-linux
+          path: check
+
+  scoop:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Build and package two versions
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal
+          foreach ($tag in $env:FIRST, $env:SECOND) {
+            $env:GHO_VERSION = $tag
+            cargo +1.100.0 build --release --locked -p gh_windows_app
+            if ($LASTEXITCODE -ne 0) { throw 'The build failed.' }
+            ./script/package_windows.ps1 -Binary target/release/GHOrchestrator.exe -Tag $tag -Out "serve/$tag"
+            $zip = "GHOrchestrator-$tag-windows-x86_64.zip"
+            $hash = (Get-FileHash "serve/$tag/$zip" -Algorithm SHA256).Hash.ToLower()
+            Set-Content "serve/$tag/GHOrchestrator-$tag-checksums.txt" "$hash  $zip"
+          }
+      - name: Install, upgrade and remove the Scoop package
+        shell: pwsh
+        run: ./script/test_packages_windows.ps1 -Serve "$PWD/serve" -Out check
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: packages-windows
+          path: check

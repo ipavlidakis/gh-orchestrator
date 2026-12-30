@@ -145,3 +145,40 @@ Add this text to the release notes:
 >
 > Both use the certificate roots that they carry and no proxy. A network with its
 > own certificate authority is not supported yet.
+
+## Package managers for Linux and Windows
+
+Not live. Only the owner makes them public.
+
+- Homebrew on Linux: the template is `packaging/homebrew/gh-orchestrator-linux.rb`.
+  This repository is the tap, so a file in `Casks/` is public at once.
+- Scoop on Windows: the template is `packaging/scoop/gh-orchestrator.json`. It
+  needs a bucket, a new repository of the owner, for example `scoop-bucket`.
+
+`.github/workflows/packages.yml` installs, upgrades and removes both on the
+runners. It runs for a pull request that changes them, and by hand.
+
+To go live, after a release has its Linux and Windows files:
+
+```bash
+tag=0.9.14
+gh release download "$tag" --repo ipavlidakis/gh-orchestrator --pattern "GHOrchestrator-$tag-checksums.txt"
+script/package_manifests.py cask "$tag" "GHOrchestrator-$tag-checksums.txt" Casks/gh-orchestrator-linux.rb
+script/package_manifests.py scoop "$tag" "GHOrchestrator-$tag-checksums.txt" <bucket>/bucket/gh-orchestrator.json
+```
+
+Commit each file in its repository. Delete the checksum file.
+
+After that, the updates need no work:
+
+- `homebrew.yml` updates the Linux cask after the macOS cask, when the cask is in
+  `Casks/` and the release has the archive and the checksum file. The portable
+  release workflow starts it after it adds those files. A missing file skips the
+  Linux cask only.
+- The bucket updates its own manifest with `checkver` and `autoupdate`, for
+  example with the scheduled workflow of
+  [the Scoop bucket template](https://github.com/ScoopInstaller/BucketTemplate).
+  This repository needs no token for it.
+
+A change of a template reaches the Linux cask with the next release, and the
+bucket only when you copy it there again.

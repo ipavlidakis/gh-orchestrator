@@ -1,0 +1,42 @@
+{
+  "version": "@VERSION@",
+  "description": "Dashboard for your GitHub pull requests (preview, not signed)",
+  "homepage": "https://github.com/ipavlidakis/gh-orchestrator",
+  "license": "MIT",
+  "depends": "main/gh",
+  "notes": "Sign in to GitHub CLI before you start the app: gh auth login",
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/ipavlidakis/gh-orchestrator/releases/download/@VERSION@/GHOrchestrator-@VERSION@-windows-x86_64.zip",
+      "hash": "@SHA256@",
+      "extract_dir": "GHOrchestrator-@VERSION@"
+    }
+  },
+  "bin": "GHOrchestrator.exe",
+  "shortcuts": [["GHOrchestrator.exe", "GHOrchestrator"]],
+  "uninstaller": {
+    "script": [
+      "# An update runs this too, and must keep \"Start at login\". An entry of another install stays.",
+      "if ($cmd -eq 'uninstall') {",
+      "    $key = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion'",
+      "    $value = (Get-ItemProperty \"$key\\Run\" -ErrorAction SilentlyContinue).GHOrchestrator",
+      "    if ($value -and $value.StartsWith(\"`\"$(Split-Path $dir)\\\", [StringComparison]::OrdinalIgnoreCase)) {",
+      "        Remove-ItemProperty \"$key\\Run\" -Name GHOrchestrator",
+      "        Remove-ItemProperty \"$key\\Explorer\\StartupApproved\\Run\" -Name GHOrchestrator -ErrorAction SilentlyContinue",
+      "    }",
+      "}"
+    ]
+  },
+  "checkver": "github",
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "https://github.com/ipavlidakis/gh-orchestrator/releases/download/$version/GHOrchestrator-$version-windows-x86_64.zip",
+        "extract_dir": "GHOrchestrator-$version"
+      }
+    },
+    "hash": {
+      "url": "$baseurl/GHOrchestrator-$version-checksums.txt"
+    }
+  }
+}
