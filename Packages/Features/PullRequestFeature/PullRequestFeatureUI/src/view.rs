@@ -30,7 +30,7 @@ pub use picker::{
 };
 
 pub use close::{close_window, guard_window, quit_unless_drafting};
-pub use composer::{SHEET, SheetCancel};
+pub use composer::{SHEET, SheetCancel, SheetSubmit};
 pub use rename::{RENAME, RenameSubmit};
 pub use status_header::status_card_event;
 
@@ -368,7 +368,7 @@ impl gpui::Render for Viewer {
         }
         let page = body
             .relative()
-            .children(self.sheet_overlay(p))
+            .children(self.sheet_overlay(p, cx))
             .children(self.delete_overlay(p, cx))
             .children(self.rename_overlay(p))
             .children(self.question_overlay(p, cx))

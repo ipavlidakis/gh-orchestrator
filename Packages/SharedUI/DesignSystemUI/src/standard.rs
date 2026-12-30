@@ -1,6 +1,7 @@
 mod activation;
 mod buttons;
 mod indicators;
+mod radio;
 mod selection;
 mod stepper;
 
@@ -11,6 +12,7 @@ pub use buttons::{
     toolbar_icon_button, toolbar_pop_up_button, toolbar_status_button,
 };
 pub use indicators::{StatusTone, badge, progress_bar, spinner, status_chip};
+pub use radio::{Radio, radio_group};
 pub use selection::{
     Segment, SegmentSelection, SegmentSize, checkbox, segmented_control, toggle_switch,
 };

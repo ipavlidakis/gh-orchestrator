@@ -130,8 +130,9 @@ pub(super) fn under_comment(painter: &mut Painter<'_, '_>, comment: &str) -> Opt
     );
     if reactions.can_react {
         let (id, view) = (id.clone(), view.clone());
-        let toggle = move |_: &mut Window, cx: &mut App| {
-            view.update(cx, |view, cx| view.toggle_picker(&id, cx)).ok();
+        let toggle = move |window: &mut Window, cx: &mut App| {
+            view.update(cx, |view, cx| view.toggle_picker(&id, window, cx))
+                .ok();
         };
         let pill = Pill {
             on: open,
@@ -159,9 +160,14 @@ pub(super) fn under_comment(painter: &mut Painter<'_, '_>, comment: &str) -> Opt
         view.update(cx, |view, cx| view.close_picker(cx)).ok();
         window.focus(&button_focus, cx);
     };
+    let view = painter.cx.weak_entity();
     Some(
         line.key_context(PICKER)
             .on_action(cancel)
+            // As on the page, a click elsewhere closes it.
+            .on_mouse_down_out(move |_, _, cx| {
+                view.update(cx, |view, cx| view.close_picker(cx)).ok();
+            })
             .into_any_element(),
     )
 }
@@ -223,19 +229,31 @@ pub(super) fn thread_end(painter: &mut Painter<'_, '_>, thread: &str) -> Vec<Any
 }
 
 impl ConversationView {
-    fn toggle_picker(&mut self, comment: &str, cx: &mut Context<Self>) {
-        let same = self.picker.as_deref() == Some(comment);
-        self.picker = (!same).then(|| comment.to_owned());
+    pub(super) fn toggle_picker(
+        &mut self,
+        comment: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.picker.as_deref() == Some(comment) {
+            return self.close_picker(cx);
+        }
+        self.picker = Some(comment.to_owned());
         self.picked_from = Some(comment.to_owned());
-        let count = self.list.item_count();
-        self.list.remeasure_items(0..count);
-        cx.notify();
+        // A click does not move the focus, and Escape works only from inside the picker.
+        window.focus(&self.picker_focus, cx);
+        self.remeasure(cx);
     }
 
     fn close_picker(&mut self, cx: &mut Context<Self>) {
-        if self.picker.is_some() {
-            let id = self.picker.clone().unwrap_or_default();
-            self.toggle_picker(&id, cx);
+        if self.picker.take().is_some() {
+            self.remeasure(cx);
         }
+    }
+
+    fn remeasure(&mut self, cx: &mut Context<Self>) {
+        let count = self.list.item_count();
+        self.list.remeasure_items(0..count);
+        cx.notify();
     }
 }

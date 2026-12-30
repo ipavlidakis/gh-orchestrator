@@ -378,9 +378,22 @@
   - Reply and Resolve or Unresolve at the end of a thread; reactions below a comment, with a picker of eight. GitHub's `viewerCan…` fields decide what is offered.
   - The host switch `Writes::react` offers reactions.
 - follow-on (second PR): the "…" menu with "Copy link" and "Delete" after a question, reactions on the cards of Files changed, and a reaction no longer loses a read on its way. Reactions on the description remain: its read lacks `viewerCanReact` and `reactionGroups`.
+- known limit: on Linux the heart, and some faces, draw as black text glyphs. GPUI takes no emoji face by name, so this is accepted for version 1.
 - verification:
   - On macOS: workspace tests, Clippy, architecture check. A test names the controls with and without the rights.
   - Unproven: a Linux or Windows window.
+
+### P4i: Review Sheet of the Drawn Viewer (slice A3a)
+- status: `in_progress`
+- owner: `ipavlidakis` (worker)
+- depends_on: `P4e`
+- goal: a person on Linux or Windows finishes a review from Files changed.
+- scope:
+  - "Review…" opens the drawn sheet: text, outcome, "Refresh revision" and "Use current revision", "Check on GitHub…", "Discard review" after a question. The words and rules are those of core `sheet.rs`.
+  - The host switch `Writes::review` offers it. Comments on lines, and the list of pending comments, are slice A3b.
+- verification:
+  - On macOS: workspace tests, Clippy, architecture check. Tests: one submit for two keys, a changed head, failures, discard, own pull request.
+  - Unproven: a Linux or Windows window, and a submit to the fixture server.
 
 ### P3a S5: Octicons Icon Source
 - status: `done` (ready for review)

@@ -276,13 +276,12 @@ impl Writes {
     /// What to say about a change that GitHub has not settled, if it is not a
     /// comment or a review that the viewer wrote.
     pub fn unconfirmed_change(&self) -> Option<&'static str> {
-        let (attempt, phase) = self.pending.as_ref()?;
+        let (attempt, _) = self.pending.as_ref()?;
         let written = matches!(
             attempt.target(),
             Target::Comment | Target::Reply(_) | Target::Line { .. } | Target::Review
         );
-        (!written && matches!(phase, Phase::Uncertain | Phase::Checking))
-            .then(|| unconfirmed(&attempt.action))
+        (!written).then(|| unconfirmed(&attempt.action))
     }
 
     pub fn reject(&mut self, id: Uuid, message: String) {
@@ -383,6 +382,7 @@ fn unconfirmed(action: &Action) -> &'static str {
     match action {
         Action::Resolve { .. } => "GitHub has yet to confirm this thread change.",
         Action::Delete(_) => "GitHub may have deleted this comment.",
+        Action::React(_) => "GitHub has yet to confirm this reaction.",
         Action::Lifecycle { .. } | Action::Metadata(_) => {
             "GitHub has yet to confirm this pull request change."
         }

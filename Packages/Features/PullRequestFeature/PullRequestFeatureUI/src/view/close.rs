@@ -6,7 +6,6 @@ use super::composer::{SHEET, SheetCancel, dialog, step};
 use super::*;
 use gh_design_system::{ButtonStyle, Press, button, column, typography};
 use gpui::{AnyWindowHandle, ClipboardItem, WindowHandle};
-use pull_request_feature_core::review::Phase;
 
 pub(super) struct Question {
     /// The answer yes quits the app, and does not only close the window.
@@ -45,7 +44,8 @@ impl Viewer {
         self.flush_sheet(cx);
         let writes = &self.state.writes;
         let texts: Vec<_> = writes.drafts().into_iter().map(str::to_owned).collect();
-        let pending = matches!(writes.phase(), Some(Phase::Uncertain | Phase::Checking));
+        // GitHub can have a change that is on its way.
+        let pending = writes.phase().is_some();
         let other = writes.unconfirmed_change().filter(|_| !texts.is_empty());
         Loses {
             uncertain: pending && other.is_none() && !texts.is_empty(),
@@ -68,6 +68,10 @@ impl Viewer {
         let focus = cx.focus_handle();
         let target = focus.clone();
         window.defer(cx, move |window, cx| window.focus(&target, cx));
+        // One question at a time.
+        if let Some(sheet) = &mut self.sheet {
+            sheet.discarding = false;
+        }
         self.question = Some(Question {
             quit,
             focus,

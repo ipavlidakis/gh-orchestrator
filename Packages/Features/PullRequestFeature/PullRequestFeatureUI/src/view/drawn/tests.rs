@@ -100,9 +100,15 @@ fn a_reviewer_row_goes_to_its_review(cx: &mut TestAppContext) {
 }
 
 /// The changes that need a sheet or another native piece.
-const LATER: [&str; 2] = ["Review…", "New comment on GitHub"];
-/// The changes of one press, and the comments that have a drawn sheet.
-const NOW: [&str; 4] = ["Resolve", "Mark as ", "Reply to ", "Add a comment…"];
+const LATER: [&str; 1] = ["New comment on GitHub"];
+/// The changes of one press, and those that have a drawn sheet.
+const NOW: [&str; 5] = [
+    "Resolve",
+    "Mark as ",
+    "Reply to ",
+    "Add a comment…",
+    "Review…",
+];
 
 #[gpui::test]
 fn the_drawn_viewer_offers_only_the_changes_that_it_can_make(cx: &mut TestAppContext) {

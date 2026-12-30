@@ -231,7 +231,7 @@ pub(super) fn resume(composition: &crate::Composition, id: u64, cx: &mut App) {
             .is_some_and(|view| {
                 !matches!(
                     view.state.writes.pending_target(),
-                    Some(Target::Comment | Target::Reply(_))
+                    Some(Target::Comment | Target::Reply(_) | Target::Review)
                 )
             });
     if sheetless {

@@ -17,6 +17,8 @@ const SUBMIT: &str = if cfg!(target_os = "macos") {
     "ctrl-enter"
 };
 
+mod review;
+
 struct Shown(WindowHandle<Viewer>);
 
 impl gpui::Global for Shown {}
@@ -39,6 +41,7 @@ impl<'a> Test<'a> {
                 KeyBinding::new("shift-tab", BackTab, None),
                 KeyBinding::new("enter", Press, None),
                 KeyBinding::new("escape", SheetCancel, Some(SHEET)),
+                KeyBinding::new(SUBMIT, SheetSubmit, Some(SHEET)),
             ]);
             cx.set_global(Commands {
                 handle: |_, cx| Some(cx.global::<Shown>().0),
@@ -56,6 +59,16 @@ impl<'a> Test<'a> {
                             "submit" => log.borrow_mut().extend(state.submit_review_draft()),
                             "dismiss" => state.writes.dismiss(),
                             "check" => log.borrow_mut().extend(state.writes.check()),
+                            "event" => {
+                                state.writes.formal.event =
+                                    serde_json::from_value(value["event"].clone()).unwrap();
+                            }
+                            "discard" => {
+                                state.discard_review();
+                            }
+                            "use-revision" => {
+                                state.writes.formal.revision = state.review_revision();
+                            }
                             _ => {}
                         }
                     });

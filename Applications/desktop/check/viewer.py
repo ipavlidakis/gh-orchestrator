@@ -239,6 +239,13 @@ def mutation(name, variables):
         DONE.add("resolved")
         thread = {"id": variables["id"], "isResolved": True, "viewerCanResolve": False, "viewerCanUnresolve": True}
         return {"data": {"action": {"thread": thread}}}
+    if name == "SubmitPullRequestReview":
+        given = variables["input"]
+        review = comment(7, "fixture", given.get("body", ""), __typename="PullRequestReview", submittedAt=AT,
+                         viewerDidAuthor=True, state="APPROVED" if given["event"] == "APPROVE" else "COMMENTED",
+                         reviewedCommit={"oid": given["commitOID"]}, comments={"totalCount": 0})
+        return {"data": {"addPullRequestReview": {"clientMutationId": given["clientMutationId"],
+                                                  "pullRequestReview": review}}}
     DONE.add(variables["input"]["path"])
     return {"data": {"action": {"pullRequest": revision()}}}
 
@@ -257,10 +264,14 @@ def reply(query, mode=None):
     # The summary counts timeline items too, so it comes first.
     if "viewerCanClose" in query:
         pull.update(summary(LONG_TITLE) if mode == "long" else summary())
+        pull["viewerDidAuthor"] = mode == "own"
         if mode == "pictures":
             pull["bodyHTML"] = PICTURES
         if mode == "picker":
             pull["viewerCanLabel"] = True
+    elif "reviews(last: 20)" in query:  # what the app reads before it sends a review
+        pull.update(state="OPEN", isArchived=False, locked=False, viewerDidAuthor=mode == "own",
+                    repository={"viewerPermission": "WRITE"}, reviews={"nodes": []})
     elif "timelineItems" in query:
         pull["timelineItems"] = activity(mode)
     elif "projectItems" in query:

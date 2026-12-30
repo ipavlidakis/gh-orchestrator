@@ -462,7 +462,7 @@ try {
     $settings = New-Item -ItemType Directory -Force "$env:APPDATA/GHOrchestrator"
     $env:GHO_FIXTURE_GH = "$PSScriptRoot\gh.cmd"
     $theme = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
-    foreach ($case in @(@('light', ''), @('dark', ''), @('light', 'offline'), @('light', 'missing'), @('light', 'scope'), @('light', 'long'), @('light', 'merge'), @('dark', 'merge'), @('light', 'pictures'), @('dark', 'pictures'), @('light', 'threads'), @('dark', 'threads'), @('light', 'writes'), @('light', 'uncertain'), @('light', 'comment'), @('dark', 'comment'), @('light', 'silent'), @('light', 'title'), @('light', 'picker'))) {
+    foreach ($case in @(@('light', ''), @('dark', ''), @('light', 'offline'), @('light', 'missing'), @('light', 'scope'), @('light', 'long'), @('light', 'merge'), @('dark', 'merge'), @('light', 'pictures'), @('dark', 'pictures'), @('light', 'threads'), @('dark', 'threads'), @('light', 'writes'), @('light', 'uncertain'), @('light', 'comment'), @('dark', 'comment'), @('light', 'silent'), @('light', 'title'), @('light', 'picker'), @('light', 'review'), @('dark', 'review'), @('light', 'reviewsilent'), @('light', 'own'))) {
         $scheme, $failure = $case
         $name = "$scheme$failure"
         Write-Host "viewer: $name"
@@ -471,7 +471,7 @@ try {
             Set-Content "$settings/settings.json" '{"pullRequestOpenDestination":"inApp"}'
             $server.Kill($true)
             # How the server answers the changes of the comment cases.
-            $mode = @{ comment = 'writes'; silent = 'uncertain' }[$failure]
+            $mode = @{ comment = 'writes'; silent = 'uncertain'; review = 'writes'; reviewsilent = 'uncertain' }[$failure]
             $server = Start-Server $(if ($mode) { $mode } else { $failure })
             $app = Start-Process $Binary -PassThru -RedirectStandardError "$Out/app-viewer-$name.log"
             Start-Sleep -Seconds 10
@@ -550,6 +550,31 @@ try {
                 Start-Sleep -Seconds 2
                 Save-Window $viewer "$Out/viewer-label-picker-windows-$scheme.png"
                 Send-Keys $viewer '{ESC}'
+            } elseif ($failure -in 'review', 'reviewsilent', 'own') {
+                # A review from Files changed: an outcome by keyboard, the question before a
+                # discard, and one submit of the head that the person saw. An author cannot approve.
+                Invoke-Click $viewer 661 25
+                Start-Sleep -Seconds 8
+                Invoke-Click $viewer 955 25
+                Start-Sleep -Seconds 2
+                Send-Keys $viewer 'Ship it.'
+                Send-Keys $viewer '{TAB}{DOWN}'
+                Save-Window $viewer "$Out/viewer-$failure-sheet-windows-$scheme.png"
+                if ($failure -eq 'review') {
+                    Send-Keys $viewer '{TAB}{ENTER}'
+                    Save-Window $viewer "$Out/viewer-review-discard-windows-$scheme.png"
+                    Send-Keys $viewer '{ESC}'
+                }
+                if ($failure -ne 'own') {
+                    Send-Keys $viewer '^{ENTER}'
+                    Start-Sleep -Seconds 4
+                    Send-Keys $viewer '^{ENTER}'
+                    Start-Sleep -Seconds 2
+                    Save-Window $viewer "$Out/viewer-$failure-sent-windows-$scheme.png"
+                    $sent = @(Select-String -Path "$Out/server$mode.log" -Pattern "^review: APPROVE $('a' * 40)$")
+                    $all = @(Select-String -Path "$Out/server$mode.log" -Pattern '^review: ')
+                    if ($sent.Count -ne 1 -or $all.Count -ne 1) { throw "$($all.Count) reviews, $($sent.Count) approvals of the head." }
+                }
             } elseif ($failure -in 'comment', 'silent') {
                 # The row under the Conversation opens the sheet.
                 Invoke-Click $viewer 70 668
