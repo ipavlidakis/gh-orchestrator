@@ -65,3 +65,9 @@
   - No macOS gate on the three feature UI crates, and the portable workflow tests them.
   - The architecture checker treats `-macOS`, `-linux` and `-windows` crates and applications as platform crates, and fails when the workflow omits a portable workspace crate.
   - The Windows proof captures the visible window only.
+- verification:
+  - On macOS 27 arm64: formatting, Clippy with all features, the architecture check, `actionlint` and the root workspace tests (191 passed, 1 ignored) pass.
+  - `cargo check --all-targets` from macOS passes for `gh_design_system` and the Settings, Notifications, Updater and Pull Request UI crates on Linux and Windows. `check` does not link or run.
+  - Render fixture, light, before (`a18479e`) and after: Settings (General, GitHub, Notifications, Diagnostics) and the reviewer picker differ by at most 96 bytes a capture.
+  - With the picker search field focused, posted Up, Down, Return, Command-Return and Escape events work. Space does not toggle, before or after. The same keys also work with the reservation removed, so this check cannot detect a missed reservation.
+  - Not run: tests on Linux and Windows, the Windows capture script, VoiceOver.
