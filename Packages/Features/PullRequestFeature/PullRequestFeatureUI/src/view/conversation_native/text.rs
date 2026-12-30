@@ -5,20 +5,20 @@ use gpui::{
     App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, LayoutId, Pixels, Role,
     StyledText, TextLayout, TextRun, Window, accesskit,
 };
-use std::{cell::RefCell, ops::Range, rc::Rc};
+use std::{cell::RefCell, collections::BTreeMap, ops::Range, rc::Rc};
 
 pub(super) struct Placed {
-    pub card: usize,
-    pub text: usize,
     pub layout: TextLayout,
     /// The part of the window that shows it.
     pub mask: Bounds<Pixels>,
 }
 
-/// The texts that the last frame drew.
-pub(super) type Registry = Rc<RefCell<Vec<Placed>>>;
+/// The texts that the last frame drew, by card and text.
+pub(super) type Registry = Rc<RefCell<BTreeMap<(usize, usize), Placed>>>;
 
 type Press = Rc<dyn Fn(usize, &mut App)>;
+/// Takes the top of the text, in window points.
+type Reveal = Rc<dyn Fn(Pixels, &mut App)>;
 
 pub(super) struct Selectable {
     pub card: usize,
@@ -26,10 +26,14 @@ pub(super) struct Selectable {
     pub inner: StyledText,
     pub plain: String,
     pub links: Vec<Range<usize>>,
+    /// The placeholders of images.
+    pub images: Vec<Range<usize>>,
     pub heading: Option<u8>,
     pub registry: Registry,
     /// Follows a link for assistive technology.
     pub press: Option<Press>,
+    /// Set on the block that a fragment link is scrolling to.
+    pub reveal: Option<Reveal>,
     /// The nodes of the links in this frame.
     nodes: Vec<accesskit::NodeId>,
 }
@@ -55,9 +59,11 @@ impl Selectable {
             },
             plain: plain.to_owned(),
             links: Vec::new(),
+            images: Vec::new(),
             heading: None,
             registry,
             press: None,
+            reveal: None,
             nodes: Vec::new(),
         }
     }
@@ -65,8 +71,8 @@ impl Selectable {
 
 impl Element for Selectable {
     type RequestLayoutState = ();
-    /// The bounds of each link, in window points, and the display scale.
-    type PrepaintState = (Vec<Bounds<Pixels>>, f32);
+    /// The bounds of each link and image, in window points, and the display scale.
+    type PrepaintState = (Vec<Bounds<Pixels>>, Vec<Bounds<Pixels>>, f32);
 
     fn id(&self) -> Option<ElementId> {
         Some(("conversation-text", self.card << 20 | self.text).into())
@@ -95,22 +101,30 @@ impl Element for Selectable {
 
     fn a11y_synthetic_children(
         &mut self,
-        (bounds, scale): &mut Self::PrepaintState,
+        (links, images, scale): &mut Self::PrepaintState,
         builder: &mut gpui::A11ySubtreeBuilder,
     ) {
-        for (index, (range, bounds)) in self.links.iter().zip(bounds).enumerate() {
+        let scaled = |bounds: &Bounds<Pixels>| accesskit::Rect {
+            x0: f64::from(f32::from(bounds.left()) * *scale),
+            y0: f64::from(f32::from(bounds.top()) * *scale),
+            x1: f64::from(f32::from(bounds.right()) * *scale),
+            y1: f64::from(f32::from(bounds.bottom()) * *scale),
+        };
+        for (index, (range, bounds)) in self.links.iter().zip(links.iter()).enumerate() {
             let mut node = accesskit::Node::new(Role::Link);
             node.set_label(self.plain[range.clone()].to_owned());
-            node.set_bounds(accesskit::Rect {
-                x0: f64::from(f32::from(bounds.left()) * *scale),
-                y0: f64::from(f32::from(bounds.top()) * *scale),
-                x1: f64::from(f32::from(bounds.right()) * *scale),
-                y1: f64::from(f32::from(bounds.bottom()) * *scale),
-            });
+            node.set_bounds(scaled(bounds));
             node.add_action(accesskit::Action::Click);
-            let id = builder.synthetic_node_id(index);
+            let id = builder.synthetic_node_id(("link", index));
             self.nodes.push(id);
             builder.push_child(id, node);
+        }
+        for (index, (range, bounds)) in self.images.iter().zip(images.iter()).enumerate() {
+            let mut node = accesskit::Node::new(Role::Image);
+            let shown = self.plain[range.clone()].trim_matches(['[', ']']);
+            node.set_label(shown.strip_prefix("image: ").unwrap_or(shown).to_owned());
+            node.set_bounds(scaled(bounds));
+            builder.push_child(builder.synthetic_node_id(("image", index)), node);
         }
     }
 
@@ -137,30 +151,24 @@ impl Element for Selectable {
         self.inner
             .prepaint(None, inspector, bounds, &mut (), window, cx);
         let layout = self.inner.layout().clone();
-        let links = self
-            .links
-            .iter()
-            .map(|range| {
-                // A link that wraps reports its first row.
-                let start = layout.position_for_index(range.start).unwrap_or_default();
-                let end = layout.position_for_index(range.end).unwrap_or(start);
-                let right = if end.y == start.y {
-                    end.x
-                } else {
-                    bounds.right()
-                };
-                Bounds::from_corners(start, gpui::point(right, start.y + layout.line_height()))
-            })
-            .collect();
-        let mut placed = self.registry.borrow_mut();
-        placed.retain(|other| (other.card, other.text) != (self.card, self.text));
-        placed.push(Placed {
-            card: self.card,
-            text: self.text,
-            layout,
-            mask: window.content_mask().bounds,
-        });
-        (links, window.scale_factor())
+        let around = |ranges: &[Range<usize>]| -> Vec<_> {
+            ranges
+                .iter()
+                .map(|range| enclosing(&layout, bounds, range))
+                .collect()
+        };
+        let (links, images) = (around(&self.links), around(&self.images));
+        self.registry.borrow_mut().insert(
+            (self.card, self.text),
+            Placed {
+                layout,
+                mask: window.content_mask().bounds,
+            },
+        );
+        if let Some(reveal) = self.reveal.clone() {
+            cx.defer(move |cx| reveal(bounds.top(), cx));
+        }
+        (links, images, window.scale_factor())
     }
 
     fn paint(
@@ -184,4 +192,19 @@ impl Element for Selectable {
         self.inner
             .paint(None, inspector, bounds, &mut (), &mut (), window, cx);
     }
+}
+
+/// The box around a range. One that wraps spans the width of its text.
+fn enclosing(layout: &TextLayout, bounds: Bounds<Pixels>, range: &Range<usize>) -> Bounds<Pixels> {
+    let start = layout.position_for_index(range.start).unwrap_or_default();
+    let end = layout.position_for_index(range.end).unwrap_or(start);
+    let (left, right) = if end.y == start.y {
+        (start.x, end.x)
+    } else {
+        (bounds.left(), bounds.right())
+    };
+    Bounds::from_corners(
+        gpui::point(left, start.y),
+        gpui::point(right, end.y + layout.line_height()),
+    )
 }

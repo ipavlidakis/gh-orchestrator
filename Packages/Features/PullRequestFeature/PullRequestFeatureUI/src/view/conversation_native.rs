@@ -9,6 +9,7 @@ mod render;
 pub mod samples;
 mod select;
 mod text;
+mod update;
 
 #[cfg(test)]
 mod tests;
@@ -25,7 +26,7 @@ use gpui::{
 use model::Body;
 use render::{Marks, Painter};
 use select::{Pos, Selection};
-use std::{cell::RefCell, collections::HashSet, rc::Rc};
+use std::{collections::HashSet, rc::Rc};
 use text::Registry;
 
 pub type OpenLink = Rc<dyn Fn(&str, &mut App)>;
@@ -35,6 +36,7 @@ const LINE_STEP: f32 = 40.;
 
 pub struct ConversationView {
     authors: Vec<String>,
+    keys: Vec<update::Key>,
     bodies: Vec<Body>,
     list: ListState,
     focus: FocusHandle,
@@ -47,22 +49,26 @@ pub struct ConversationView {
     keyboard: Option<(usize, usize, usize)>,
     /// The `details` that differ from their first state.
     toggled: HashSet<(usize, usize)>,
+    /// The block that a fragment link is scrolling to.
+    reveal: Option<(usize, usize)>,
 }
 
 impl ConversationView {
     pub fn new(sources: &[Source], open: OpenLink, menu: ShowMenu, cx: &mut Context<Self>) -> Self {
         Self {
             authors: sources.iter().map(|source| source.author.clone()).collect(),
+            keys: sources.iter().map(update::Key::of).collect(),
             bodies: sources.iter().map(Body::new).collect(),
             list: ListState::new(sources.len(), ListAlignment::Top, px(200.)),
             focus: cx.focus_handle(),
             open,
             menu,
-            registry: Rc::new(RefCell::new(Vec::new())),
+            registry: Default::default(),
             selection: None,
             pointer: Default::default(),
             keyboard: None,
             toggled: HashSet::new(),
+            reveal: None,
         }
     }
 
@@ -78,8 +84,8 @@ impl ConversationView {
     /// Where each link of the last frame is, for fixtures.
     pub fn link_places(&self) -> Vec<(String, f32, f32)> {
         let mut out = Vec::new();
-        for placed in self.registry.borrow().iter() {
-            for (range, url) in &self.bodies[placed.card].texts[placed.text].links {
+        for (&(card, text), placed) in self.registry.borrow().iter() {
+            for (range, url) in &self.bodies[card].texts[text].links {
                 if let Some(at) = placed.layout.position_for_index(range.start) {
                     let middle = at.y + placed.layout.line_height() / 2.;
                     out.push((url.clone(), f32::from(at.x) + 4., middle.into()));
@@ -94,12 +100,12 @@ impl ConversationView {
         self.registry
             .borrow()
             .iter()
-            .map(|placed| {
+            .map(|(&(card, text), placed)| {
                 let b = placed.layout.bounds();
-                let text = &self.bodies[placed.card].texts[placed.text].text;
+                let text = &self.bodies[card].texts[text].text;
                 let start: String = text.chars().take(30).collect();
                 let rect = [b.left(), b.top(), b.size.width, b.size.height].map(f32::from);
-                (placed.card, start, rect)
+                (card, start, rect)
             })
             .collect()
     }
@@ -150,36 +156,26 @@ impl ConversationView {
         cx.notify();
     }
 
-    fn marks(&self, card: usize, text: usize, length: usize) -> Marks {
+    /// The address of a link, if it still exists.
+    fn url(&self, (card, text, link): (usize, usize, usize)) -> Option<String> {
+        let links = &self.bodies.get(card)?.texts.get(text)?.links;
+        links.get(link).map(|(_, url)| url.clone())
+    }
+
+    fn marks(&self, card: usize, text: usize, plain: &str) -> Marks {
+        let links = &self.bodies[card].texts[text].links;
         Marks {
             selected: self
                 .selection
                 .as_ref()
-                .and_then(|selection| selection.in_text(card, text, length))
+                .and_then(|selection| selection.in_text(card, text, plain))
                 .filter(|range| !range.is_empty()),
             focused: self
                 .keyboard
                 .filter(|(c, t, _)| (*c, *t) == (card, text))
-                .map(|(_, _, link)| self.bodies[card].texts[text].links[link].0.clone()),
+                .and_then(|(_, _, link)| links.get(link))
+                .map(|(range, _)| range.clone()),
         }
-    }
-
-    /// Opens a link, or scrolls to its target in the same body.
-    fn follow(&mut self, card: usize, url: &str, cx: &mut Context<Self>) {
-        if let Some(fragment) = url.strip_prefix('#') {
-            let targets = &self.bodies[card].anchors;
-            // GitHub prefixes the ids that it writes.
-            if targets
-                .iter()
-                .any(|(id, _)| id == fragment || id.strip_prefix("user-content-") == Some(fragment))
-            {
-                self.list.scroll_to_reveal_item(card);
-                cx.notify();
-            }
-            return;
-        }
-        let (open, url) = (self.open.clone(), url.to_owned());
-        cx.defer(move |cx| open(&url, cx));
     }
 
     fn links(&self) -> Vec<(usize, usize, usize)> {
@@ -301,6 +297,7 @@ impl ConversationView {
                 byte: usize::MAX,
             },
         });
+        self.write_primary(cx);
         cx.notify();
     }
 }
@@ -357,9 +354,10 @@ impl gpui::Render for ConversationView {
             .on_action(cx.listener(|view, _: &Tab, window, cx| view.step(true, window, cx)))
             .on_action(cx.listener(|view, _: &BackTab, window, cx| view.step(false, window, cx)))
             .on_action(cx.listener(|view, _: &Press, _, cx| {
-                if let Some((card, text, link)) = view.keyboard {
-                    let url = view.bodies[card].texts[text].links[link].1.clone();
-                    view.follow(card, &url, cx);
+                if let Some(link) = view.keyboard {
+                    if let Some(url) = view.url(link) {
+                        view.follow(link.0, &url, cx);
+                    }
                 } else {
                     view.page(1., cx);
                 }

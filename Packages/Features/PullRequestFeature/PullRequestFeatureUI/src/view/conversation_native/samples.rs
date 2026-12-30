@@ -4,6 +4,7 @@ use super::model::Source;
 
 fn source(author: &str, html: &str) -> Source {
     Source {
+        id: String::new(),
         author: author.into(),
         html: html.into(),
         markdown: "The **raw** Markdown of a body that cannot be drawn.".into(),
@@ -43,7 +44,7 @@ pub fn samples() -> Vec<Source> {
     let suggestion = "<p>Suggested change</p><table><tbody>\
 <tr><td class=\"blob-num\"></td><td class=\"blob-code-inner blob-code-deletion\">let key = name;</td></tr>\
 <tr><td class=\"blob-num\"></td><td class=\"blob-code-inner blob-code-addition\">let key = (name, head);</td></tr></tbody></table>";
-    vec![
+    let mut all = vec![
         source("fixture-maintainer", &format!("{INLINE}{blocks}")),
         source("fixture-reviewer", suggestion),
         source(
@@ -52,7 +53,11 @@ pub fn samples() -> Vec<Source> {
         ),
         source("fixture-contributor", "<p><ruby>unsupported</ruby></p>"),
         source("fixture-contributor", UNICODE),
-    ]
+    ];
+    for (index, source) in all.iter_mut().enumerate() {
+        source.id = format!("sample-{index}");
+    }
+    all
 }
 
 /// A long conversation for frame times.
@@ -62,6 +67,7 @@ pub fn long(count: usize) -> Vec<Source> {
         .map(|index| {
             let sample = &all[index % all.len()];
             Source {
+                id: format!("long-{index}"),
                 author: format!("{} {index}", sample.author),
                 html: sample.html.clone(),
                 markdown: sample.markdown.clone(),

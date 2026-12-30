@@ -118,7 +118,7 @@ pub(super) struct Painter<'a, 'b> {
 impl Painter<'_, '_> {
     pub(super) fn text(&self, index: usize, heading: Option<u8>, block: bool) -> Selectable {
         let text = &self.body.texts[index];
-        let marks = self.view.marks(self.card, index, text.text.len());
+        let marks = self.view.marks(self.card, index, &text.text);
         let runs = runs(text, &marks, self.p, self.dark, block, self.color);
         let mut element = Selectable::new(
             self.card,
@@ -129,12 +129,26 @@ impl Painter<'_, '_> {
         );
         element.links = text.links.iter().map(|(range, _)| range.clone()).collect();
         element.heading = heading;
+        if self.view.reveal == Some((self.card, index)) {
+            let view = self.cx.weak_entity();
+            element.reveal = Some(Rc::new(move |top, cx| {
+                view.update(cx, |view, cx| view.show_target(top, cx)).ok();
+            }));
+        }
+        element.images = text
+            .faces
+            .iter()
+            .filter(|(_, face)| face.placeholder)
+            .map(|(range, _)| range.clone())
+            .filter(|range| text.text[range.clone()].starts_with("[image"))
+            .collect();
         if !text.links.is_empty() {
             let (view, card) = (self.cx.weak_entity(), self.card);
             element.press = Some(Rc::new(move |link, cx| {
                 view.update(cx, |view, cx| {
-                    let url = view.bodies[card].texts[index].links[link].1.clone();
-                    view.follow(card, &url, cx);
+                    if let Some(url) = view.url((card, index, link)) {
+                        view.follow(card, &url, cx);
+                    }
                 })
                 .ok();
             }));

@@ -24,7 +24,7 @@ impl Selection {
     }
 
     /// The selected bytes of a text.
-    pub fn in_text(&self, card: usize, text: usize, length: usize) -> Option<Range<usize>> {
+    pub fn in_text(&self, card: usize, text: usize, plain: &str) -> Option<Range<usize>> {
         let Range { start, end } = self.range();
         let here = (card, text);
         if start == end || here < (start.card, start.text) || here > (end.card, end.text) {
@@ -38,9 +38,10 @@ impl Selection {
         let to = if here == (end.card, end.text) {
             end.byte
         } else {
-            length
+            plain.len()
         };
-        Some(from.min(length)..to.min(length))
+        // Never inside a character, so a slice cannot panic.
+        Some(plain.floor_char_boundary(from)..plain.floor_char_boundary(to))
     }
 
     /// The selected text in reading order. `shown` leaves out closed `details`.
@@ -62,7 +63,7 @@ impl Selection {
                 if !shown(card, &text.within) {
                     continue;
                 }
-                let Some(range) = self.in_text(card, index, text.text.len()) else {
+                let Some(range) = self.in_text(card, index, &text.text) else {
                     continue;
                 };
                 // A selection that only touches a text adds nothing from it.

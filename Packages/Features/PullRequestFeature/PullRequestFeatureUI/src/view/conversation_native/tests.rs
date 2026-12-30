@@ -8,6 +8,7 @@ use std::{cell::RefCell, rc::Rc};
 
 fn body(html: &str) -> Body {
     Body::new(&Source {
+        id: "a".into(),
         author: "a".into(),
         html: html.into(),
         markdown: "raw".into(),
@@ -64,7 +65,7 @@ fn a_selection_starts_and_ends_inside_texts_in_either_direction() {
             selection.copied(&bodies, |_, _| true).unwrap(),
             "ha\n\nbeta\n\nga"
         );
-        assert_eq!(selection.in_text(0, 1, 4), Some(0..4));
+        assert_eq!(selection.in_text(0, 1, "beta"), Some(0..4));
     }
 }
 
@@ -162,6 +163,7 @@ fn open<'a>(
     let opened: Opened = Default::default();
     let record = opened.clone();
     let sources = [Source {
+        id: "a".into(),
         author: "a".into(),
         html: html.into(),
         markdown: String::new(),
@@ -183,7 +185,7 @@ fn at(
 ) -> Point<gpui::Pixels> {
     view.read_with(cx, |view, _| {
         let registry = view.registry.borrow();
-        let placed = registry.iter().find(|placed| placed.text == text).unwrap();
+        let placed = &registry[&(0, text)];
         let start = placed.layout.position_for_index(byte).unwrap();
         point(
             start.x + gpui::px(1.),
@@ -347,4 +349,140 @@ fn a_caret_never_lands_inside_a_shaped_cluster() {
     assert_eq!(nearer(text, 0, 4., position), 0);
     assert_eq!(snap(text, 4, position), end);
     assert_eq!(snap(text, 0, position), 0);
+}
+
+fn source(id: &str, html: &str) -> Source {
+    Source {
+        id: id.into(),
+        author: "a".into(),
+        html: html.into(),
+        markdown: String::new(),
+    }
+}
+
+/// Selects in the second of two comments, with a drag that stays active.
+fn selecting(cx: &mut TestAppContext) -> (gpui::Entity<ConversationView>, &mut VisualTestContext) {
+    let (view, _, cx) = open("<p>old</p>", cx);
+    view.update(cx, |view, cx| {
+        view.set_sources(
+            &[
+                source("1", "<p>first</p>"),
+                source(
+                    "2",
+                    "<p>héllo wörld <a href=\"https://e.test\">link</a></p>",
+                ),
+            ],
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    let (from, to) = view.read_with(cx, |view, _| {
+        let registry = view.registry.borrow();
+        let layout = &registry[&(1, 0)].layout;
+        let middle = |byte| {
+            let start = layout.position_for_index(byte).unwrap();
+            point(start.x + gpui::px(1.), start.y + layout.line_height() / 2.)
+        };
+        (middle(0), middle(13))
+    });
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    view.update_in(cx, |view, window, cx| {
+        view.step(true, window, cx);
+    });
+    (view, cx)
+}
+
+#[gpui::test]
+fn a_refresh_and_an_inserted_comment_keep_the_selection(cx: &mut TestAppContext) {
+    let (view, cx) = selecting(cx);
+    let second = "<p>héllo wörld <a href=\"https://e.test\">link</a></p>";
+    let first = "<p>first</p>";
+    for sources in [
+        vec![source("1", first), source("2", second)],
+        vec![
+            source("0", "<p>new</p>"),
+            source("1", first),
+            source("2", second),
+        ],
+    ] {
+        view.update(cx, |view, cx| view.set_sources(&sources, cx));
+        cx.run_until_parked();
+        view.read_with(cx, |view, _| {
+            assert_eq!(view.selected_text().as_deref(), Some("héllo wörld"));
+            assert_eq!(view.keyboard.map(|at| at.0), Some(sources.len() - 1));
+        });
+    }
+}
+
+#[gpui::test]
+fn a_shorter_body_drops_the_selection_and_the_tab_position(cx: &mut TestAppContext) {
+    let (view, cx) = selecting(cx);
+    view.update(cx, |view, cx| {
+        view.set_sources(&[source("1", "<p>first</p>"), source("2", "<p>é</p>")], cx)
+    });
+    cx.run_until_parked();
+    // The button is still down, and the pointer still moves.
+    cx.simulate_mouse_move(
+        point(gpui::px(30.), gpui::px(60.)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    cx.dispatch_action(Press);
+    view.read_with(cx, |view, _| {
+        assert_eq!((view.selected_text(), view.keyboard), (None, None));
+    });
+}
+
+#[test]
+fn offsets_inside_a_character_are_rounded() {
+    let at = |byte| Pos {
+        card: 0,
+        text: 0,
+        byte,
+    };
+    let selection = Selection {
+        anchor: at(2)..at(2),
+        head: at(5),
+    };
+    assert_eq!(selection.in_text(0, 0, "héllo"), Some(1..5));
+    assert_eq!(selection.in_text(0, 0, "é"), Some(2..2));
+}
+
+#[gpui::test]
+fn only_web_mail_and_fragment_links_open(cx: &mut TestAppContext) {
+    let (view, opened, cx) = open("<p>x</p>", cx);
+    view.update(cx, |view, cx| {
+        for url in [
+            "file:///etc/hosts",
+            "javascript:alert(1)",
+            "vscode://x",
+            "MAILTO:a@e.test",
+        ] {
+            view.follow(0, url, cx);
+        }
+    });
+    cx.run_until_parked();
+    assert_eq!(*opened.borrow(), ["MAILTO:a@e.test"]);
+}
+
+#[gpui::test]
+fn a_fragment_link_scrolls_to_its_block(cx: &mut TestAppContext) {
+    let html = format!(
+        "<p>top</p>{}<a id=\"user-content-end\"></a><p>target</p>{}",
+        "<p>line</p>".repeat(100),
+        "<p>line</p>".repeat(100)
+    );
+    let (view, _, cx) = open(&html, cx);
+    view.update(cx, |view, cx| view.follow(0, "#end", cx));
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    view.read_with(cx, |view, _| {
+        let registry = view.registry.borrow();
+        let top = registry[&(0, 101)].layout.bounds().top();
+        let edge = view.list.viewport_bounds().top();
+        assert!((top - edge).abs() < gpui::px(20.), "{top:?} {edge:?}");
+    });
 }

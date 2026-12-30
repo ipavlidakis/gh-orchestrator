@@ -1,0 +1,177 @@
+//! New content for an open view, and where a link may lead. State is kept by
+//! the stable id of a comment and a revision of its content, never by position
+//! alone.
+
+use super::{ConversationView, Source, model::Body, select::Selection};
+use gpui::{ClipboardItem, Context, ListOffset, Pixels, px};
+use std::{
+    collections::HashMap,
+    hash::{DefaultHasher, Hash, Hasher},
+};
+
+/// The space above a block that a fragment link scrolls to.
+const REVEAL_MARGIN: f32 = 8.;
+
+/// A comment and the content that it had.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Key {
+    id: String,
+    revision: u64,
+}
+
+impl Key {
+    pub fn of(source: &Source) -> Self {
+        let mut hasher = DefaultHasher::new();
+        (&source.author, &source.html, &source.markdown).hash(&mut hasher);
+        Self {
+            id: source.id.clone(),
+            revision: hasher.finish(),
+        }
+    }
+}
+
+/// The schemes that the view opens. The parser allows no others, and the view
+/// checks again where it opens one.
+pub(super) fn opens(url: &str) -> bool {
+    ["#", "http://", "https://", "mailto:"]
+        .iter()
+        .any(|scheme| {
+            url.get(..scheme.len())
+                .is_some_and(|start| start.eq_ignore_ascii_case(scheme))
+        })
+}
+
+impl ConversationView {
+    /// Shows a refreshed conversation. A comment that did not change keeps its
+    /// open `details`, its Tab position and its selection.
+    pub fn set_sources(&mut self, sources: &[Source], cx: &mut Context<Self>) {
+        let keys: Vec<_> = sources.iter().map(Key::of).collect();
+        let same = |(a, b): &(&Key, &Key)| a == b;
+        let first = self.keys.iter().zip(&keys).take_while(same).count();
+        let last = self.keys[first..]
+            .iter()
+            .rev()
+            .zip(keys[first..].iter().rev())
+            .take_while(same)
+            .count();
+        let new_index: HashMap<&str, usize> = keys
+            .iter()
+            .enumerate()
+            .map(|(index, key)| (key.id.as_str(), index))
+            .collect();
+        // Where each old card is now, if its content is the same.
+        let moved: Vec<Option<usize>> = self
+            .keys
+            .iter()
+            .map(|old| {
+                let at = *new_index.get(old.id.as_str())?;
+                (keys[at] == *old).then_some(at)
+            })
+            .collect();
+        let moved_to = |card: usize| moved.get(card).copied().flatten();
+        self.selection = self.selection.take().and_then(|selection| {
+            let range = selection.range();
+            let start = moved_to(range.start.card)?;
+            // Every card between the ends stays, in the same order.
+            let whole = (range.start.card..=range.end.card)
+                .enumerate()
+                .all(|(step, card)| moved_to(card) == Some(start + step));
+            whole.then(|| {
+                let shift = |mut pos: super::select::Pos| {
+                    pos.card = pos.card - range.start.card + start;
+                    pos
+                };
+                Selection {
+                    anchor: shift(selection.anchor.start)..shift(selection.anchor.end),
+                    head: shift(selection.head),
+                }
+            })
+        });
+        self.keyboard = self
+            .keyboard
+            .and_then(|(card, text, link)| Some((moved_to(card)?, text, link)));
+        self.toggled = self
+            .toggled
+            .drain()
+            .filter_map(|(card, details)| Some((moved_to(card)?, details)))
+            .collect();
+
+        let mut kept: HashMap<&str, (u64, Body)> = self
+            .keys
+            .iter()
+            .zip(std::mem::take(&mut self.bodies))
+            .map(|(key, body)| (key.id.as_str(), (key.revision, body)))
+            .collect();
+        self.bodies = sources
+            .iter()
+            .zip(&keys)
+            .map(|(source, key)| match kept.remove(key.id.as_str()) {
+                Some((revision, body)) if revision == key.revision => body,
+                _ => Body::new(source),
+            })
+            .collect();
+        drop(kept);
+        self.list
+            .splice(first..self.keys.len() - last, keys.len() - first - last);
+        self.keys = keys;
+        self.authors = sources.iter().map(|source| source.author.clone()).collect();
+        self.registry.borrow_mut().clear();
+        self.pointer.reset();
+        self.reveal = None;
+        cx.notify();
+    }
+
+    /// Opens a link, or scrolls to its target in the same body.
+    pub(super) fn follow(&mut self, card: usize, url: &str, cx: &mut Context<Self>) {
+        if !opens(url) {
+            return;
+        }
+        if let Some(fragment) = url.strip_prefix('#') {
+            let Some(body) = self.bodies.get(card) else {
+                return;
+            };
+            // GitHub prefixes the ids that it writes.
+            let Some((_, text)) = body.anchors.iter().find(|(id, _)| {
+                id == fragment || id.strip_prefix("user-content-") == Some(fragment)
+            }) else {
+                return;
+            };
+            let text = (*text).min(body.texts.len().saturating_sub(1));
+            let within = body.texts.get(text).map(|text| text.within.clone());
+            for details in within.unwrap_or_default() {
+                if !self.shown(card, &[details]) {
+                    self.toggle(card, details, cx);
+                }
+            }
+            // The card is drawn first. The next frame knows where the block is.
+            self.list.scroll_to(ListOffset {
+                item_ix: card,
+                offset_in_item: px(0.),
+            });
+            self.reveal = Some((card, text));
+            cx.notify();
+            return;
+        }
+        let (open, url) = (self.open.clone(), url.to_owned());
+        cx.defer(move |cx| open(&url, cx));
+    }
+
+    /// Moves a fragment target to the top, when its card is drawn.
+    pub(super) fn show_target(&mut self, top: Pixels, cx: &mut Context<Self>) {
+        if self.reveal.take().is_some() {
+            let distance = top - self.list.viewport_bounds().top() - px(REVEAL_MARGIN);
+            self.list.scroll_by(distance);
+            cx.notify();
+        }
+    }
+
+    /// Linux and FreeBSD keep a finished selection for a middle click.
+    pub(super) fn write_primary(&self, cx: &mut gpui::App) {
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        if let Some(text) = self.selected_text() {
+            cx.write_to_primary(ClipboardItem::new_string(text));
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+        let _: (&gpui::App, Option<ClipboardItem>) = (cx, None);
+    }
+}

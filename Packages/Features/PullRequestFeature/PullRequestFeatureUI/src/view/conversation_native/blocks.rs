@@ -6,7 +6,7 @@ use super::{
     render::{Painter, SIZE, aligned},
 };
 use gh_design_system::{column, disclosure, radius};
-use gpui::{AnyElement, Div, FontWeight, Stateful, accesskit, div, prelude::*, px};
+use gpui::{AnyElement, Div, FontWeight, MouseButton, Stateful, accesskit, div, prelude::*, px};
 
 /// Text that is wider than this wraps inside its table cell.
 const CELL_WIDTH: f32 = 360.;
@@ -201,7 +201,13 @@ impl Painter<'_, '_> {
             .flex()
             .items_start()
             .gap_2()
-            .child(div().pt(px(4.)).child(toggle))
+            .child(
+                div()
+                    .pt(px(4.))
+                    // A press on the control starts no selection.
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(toggle),
+            )
             .child(
                 div()
                     .flex_1()

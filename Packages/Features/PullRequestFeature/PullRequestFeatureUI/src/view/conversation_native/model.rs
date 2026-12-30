@@ -8,6 +8,8 @@ use std::ops::Range;
 
 /// One comment or description.
 pub struct Source {
+    /// The id that GitHub gives the comment. It stays across refreshes.
+    pub id: String,
     pub author: String,
     pub html: String,
     /// Shown when the parser cannot keep all of `html`.

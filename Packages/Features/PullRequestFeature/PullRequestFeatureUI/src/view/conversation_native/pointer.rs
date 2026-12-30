@@ -25,22 +25,29 @@ pub(super) struct Pointer {
     summary: Option<(usize, usize)>,
 }
 
+impl Pointer {
+    /// Ends a press and a drag whose targets are gone.
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+}
+
 impl ConversationView {
     /// The nearest position to a point, and the first byte of the character
     /// under it. The text under the point wins.
     fn caret(&self, at: Point<Pixels>) -> Option<(Pos, usize)> {
         let registry = self.registry.borrow();
-        let distance = |placed: &&super::text::Placed| {
+        let distance = |placed: &super::text::Placed| {
             let b = placed.layout.bounds().intersect(&placed.mask);
             let dy = f32::from((b.top() - at.y).max(at.y - b.bottom())).max(0.);
             let dx = f32::from((b.left() - at.x).max(at.x - b.right())).max(0.);
             (dy, dx)
         };
-        let placed = registry.iter().min_by(|a, b| {
+        let (&(card, index), placed) = registry.iter().min_by(|(_, a), (_, b)| {
             let (a, b) = (distance(a), distance(b));
             a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1))
         })?;
-        let text = &self.bodies[placed.card].texts[placed.text].text;
+        let text = &self.bodies.get(card)?.texts.get(index)?.text;
         let bounds = placed.layout.bounds();
         let position = |index| {
             let point = placed.layout.position_for_index(index)?;
@@ -52,13 +59,13 @@ impl ConversationView {
             (text.len(), text.len())
         } else {
             let under = match placed.layout.index_for_position(at) {
-                Ok(index) | Err(index) => index.min(text.len()),
+                Ok(index) | Err(index) => text.floor_char_boundary(index),
             };
             (select::nearer(text, under, at.x.into(), position), under)
         };
         let pos = Pos {
-            card: placed.card,
-            text: placed.text,
+            card,
+            text: index,
             byte,
         };
         Some((pos, under))
@@ -69,9 +76,7 @@ impl ConversationView {
         let text = &self.bodies[pos.card].texts[pos.text].text;
         let bytes = word(text, under);
         let registry = self.registry.borrow();
-        let placed = registry
-            .iter()
-            .find(|placed| (placed.card, placed.text) == (pos.card, pos.text));
+        let placed = registry.get(&(pos.card, pos.text));
         let end = placed.map_or(bytes.end, |placed| {
             select::snap(text, bytes.end, |index| {
                 let point = placed.layout.position_for_index(index)?;
@@ -83,14 +88,15 @@ impl ConversationView {
 
     /// The link whose characters are under a point.
     fn link_at(&self, at: Point<Pixels>) -> Option<(usize, usize, usize)> {
-        self.registry.borrow().iter().find_map(|placed| {
+        let registry = self.registry.borrow();
+        registry.iter().find_map(|(&(card, text), placed)| {
             if !placed.layout.bounds().contains(&at) || !placed.mask.contains(&at) {
                 return None;
             }
             let index = placed.layout.index_for_position(at).ok()?;
-            let links = &self.bodies[placed.card].texts[placed.text].links;
+            let links = &self.bodies.get(card)?.texts.get(text)?.links;
             let link = links.iter().position(|(range, _)| range.contains(&index))?;
-            Some((placed.card, placed.text, link))
+            Some((card, text, link))
         })
     }
 
@@ -172,14 +178,22 @@ impl ConversationView {
             self.pointer.scrolling = None;
         } else if self.pointer.scrolling.is_none() {
             self.pointer.scrolling = Some(cx.spawn_in(window, async |view, cx| {
+                let mut last = None;
                 loop {
                     cx.background_executor().timer(STEP).await;
                     let next = view.update_in(cx, |view, window, cx| {
+                        let top = view.list.logical_scroll_top();
+                        let top = (top.item_ix, top.offset_in_item);
+                        // The list is at its end, so there is nothing to draw.
+                        if last.replace(top) == Some(top) {
+                            return false;
+                        }
                         view.list
                             .scroll_by(gpui::px(view.overshoot().clamp(-60., 60.)));
                         view.drag(window, cx);
+                        true
                     });
-                    if next.is_err() {
+                    if !matches!(next, Ok(true)) {
                         return;
                     }
                 }
@@ -211,8 +225,9 @@ impl ConversationView {
             && !dragged
             && self.link_at(event.position) == pressed
         {
-            let url = self.bodies[card].texts[text].links[link].1.clone();
-            self.follow(card, &url, cx);
+            if let Some(url) = self.url((card, text, link)) {
+                self.follow(card, &url, cx);
+            }
         } else if pressed.is_none()
             && !dragged
             && let Some((card, details)) = summary
@@ -220,19 +235,23 @@ impl ConversationView {
         {
             self.toggle(card, details, cx);
         }
+        if dragged {
+            self.write_primary(cx);
+        }
     }
 
     /// The `details` whose summary row holds a point. The chevron, left of
     /// the text, toggles by itself.
     fn summary_at(&self, at: Point<Pixels>) -> Option<(usize, usize)> {
-        self.registry.borrow().iter().find_map(|placed| {
-            let details = *self.bodies[placed.card].summaries.get(&placed.text)?;
+        let registry = self.registry.borrow();
+        registry.iter().find_map(|(&(card, text), placed)| {
+            let details = *self.bodies.get(card)?.summaries.get(&text)?;
             let bounds = placed.layout.bounds();
             (at.y >= bounds.top()
                 && at.y < bounds.bottom()
                 && at.x >= bounds.left()
                 && placed.mask.contains(&at))
-            .then_some((placed.card, details))
+            .then_some((card, details))
         })
     }
 }
