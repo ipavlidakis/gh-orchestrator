@@ -208,12 +208,11 @@ impl Painter<'_, '_> {
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(toggle),
             )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(self.text(summary, None, false)),
-            );
+            .child(div().flex_1().min_w_0().child({
+                let mut title = self.text(summary, None, false);
+                title.expanded = Some(open);
+                title
+            }));
         column()
             .w_full()
             .gap_2()

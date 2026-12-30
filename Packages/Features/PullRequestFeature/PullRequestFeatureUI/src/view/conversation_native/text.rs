@@ -29,6 +29,8 @@ pub(super) struct Selectable {
     /// The placeholders of images.
     pub images: Vec<Range<usize>>,
     pub heading: Option<u8>,
+    /// Set on the summary of a `details`.
+    pub expanded: Option<bool>,
     pub registry: Registry,
     /// Follows a link for assistive technology.
     pub press: Option<Press>,
@@ -61,6 +63,7 @@ impl Selectable {
             links: Vec::new(),
             images: Vec::new(),
             heading: None,
+            expanded: None,
             registry,
             press: None,
             reveal: None,
@@ -90,6 +93,11 @@ impl Element for Selectable {
     }
 
     fn write_a11y_info(&self, node: &mut accesskit::Node) {
+        if let Some(expanded) = self.expanded {
+            // AccessKit drops the expanded state on macOS, so say it too.
+            node.set_expanded(expanded);
+            node.set_description(if expanded { "expanded" } else { "collapsed" });
+        }
         match self.heading {
             Some(level) => {
                 node.set_level(usize::from(level));

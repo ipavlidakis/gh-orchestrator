@@ -28,33 +28,29 @@ func ghViewerFixtureDrag(_ root: UnsafeMutableRawPointer, _ x1: Double, _ y1: Do
     MainActor.assumeIsolated {
         let view = Unmanaged<NSView>.fromOpaque(root).takeUnretainedValue()
         guard let window = view.window, window.isKeyWindow else { return }
+        // No clicks means a secondary click. A posted right button has no button number, so hold Control.
+        let flags: NSEvent.ModifierFlags = clicks == 0 ? .control : []
         func post(_ type: NSEvent.EventType, _ x: Double, _ y: Double, _ count: Int) {
             let location = view.convert(NSPoint(x: x, y: view.isFlipped ? y : view.bounds.height - y), to: nil)
             if let event = NSEvent.mouseEvent(
-                with: type, location: location, modifierFlags: [],
+                with: type, location: location, modifierFlags: flags,
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                 context: nil, eventNumber: 0, clickCount: count, pressure: 1
             ) { NSApp.postEvent(event, atStart: false) }
         }
         post(.mouseMoved, x1, y1, 0)
-        // No clicks means a click of the right button.
-        if clicks == 0 {
-            post(.rightMouseDown, x1, y1, 1)
-            post(.rightMouseUp, x1, y1, 1)
-            return
-        }
         for count in 1..<max(1, Int(clicks)) {
             post(.leftMouseDown, x1, y1, count)
             post(.leftMouseUp, x1, y1, count)
         }
-        post(.leftMouseDown, x1, y1, Int(clicks))
+        post(.leftMouseDown, x1, y1, max(1, Int(clicks)))
         if x1 != x2 || y1 != y2 {
             for step in 1...8 {
                 let part = Double(step) / 8
                 post(.leftMouseDragged, x1 + (x2 - x1) * part, y1 + (y2 - y1) * part, Int(clicks))
             }
         }
-        post(.leftMouseUp, x2, y2, Int(clicks))
+        post(.leftMouseUp, x2, y2, max(1, Int(clicks)))
     }
 }
 
