@@ -6,6 +6,7 @@ use gpui::{App, Bounds, Global, Pixels, Window, WindowHandle};
 use pull_request_feature_core::{actions::Request, review::LifecycleChange};
 use std::{cmp::Ordering, rc::Rc};
 
+pub type RouteLink = Rc<dyn Fn(&str, &mut App)>;
 pub type Drive = Rc<dyn Fn(u64, &mut App)>;
 pub type ChangeLifecycle = Rc<dyn Fn(u64, LifecycleChange, &mut App)>;
 pub type ResolveThread = Rc<dyn Fn(u64, &str, &mut App)>;
@@ -30,6 +31,8 @@ pub struct Commands {
     pub handle: fn(u64, &App) -> Option<WindowHandle<Viewer>>,
     pub drive: Drive,
     pub open_browser: OpenBrowser,
+    /// Opens a link of a body: a pull request in the app, the rest in the browser.
+    pub open_link: RouteLink,
     pub open_review: fn(u64, &mut App),
     pub resume_review: ResumeReview,
     pub change_lifecycle: ChangeLifecycle,
@@ -80,6 +83,11 @@ pub fn change_lifecycle(id: u64, change: LifecycleChange, cx: &mut App) {
 pub fn resolve_thread(id: u64, thread: &str, cx: &mut App) {
     let resolve_thread = commands(cx).resolve_thread.clone();
     resolve_thread(id, thread, cx);
+}
+
+pub fn open_link(url: &str, cx: &mut App) {
+    let open_link = commands(cx).open_link.clone();
+    open_link(url, cx);
 }
 
 pub fn open_browser(url: &str, cx: &App) {

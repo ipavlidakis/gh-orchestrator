@@ -7,6 +7,7 @@
 
 mod credentials;
 mod dashboard;
+mod digest;
 mod engine;
 mod history;
 mod host;
@@ -18,6 +19,7 @@ mod transport;
 mod viewer;
 
 pub use credentials::{CliFailure, Credentials, GitHubCli, Token};
+pub use digest::path_digest;
 pub use host::{Delivery, HostBackend};
 pub use pictures::PublicPictures;
 pub use releases::PublicReleases;

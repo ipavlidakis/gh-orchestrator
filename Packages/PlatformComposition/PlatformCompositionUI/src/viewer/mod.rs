@@ -84,6 +84,7 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
     let picker_state = Rc::downgrade(composition);
     let sheet_state = Rc::downgrade(composition);
     let resolve_state = Rc::downgrade(composition);
+    let link_state = Rc::downgrade(composition);
     let resume_state = Rc::downgrade(composition);
     let close_state = Rc::downgrade(composition);
     cx.set_global(Commands {
@@ -96,6 +97,11 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
         open_browser: Rc::new(move |url, cx| {
             if let Some(composition) = browser_state.upgrade() {
                 open_browser(&composition, url, cx);
+            }
+        }),
+        open_link: Rc::new(move |url, cx| {
+            if let Some(composition) = link_state.upgrade() {
+                route(&composition, url, cx);
             }
         }),
         open_review: review_flow::open_review,

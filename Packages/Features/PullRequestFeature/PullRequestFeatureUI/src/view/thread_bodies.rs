@@ -1,6 +1,6 @@
 //! The comments of a review thread, drawn with the Markdown view of the Conversation.
 
-use super::conversation_native::{ConversationView, Source};
+use super::conversation_native::{BROWSER, ConversationView, Source};
 use super::pictures::{Pictures, Shots};
 use crate::commands::commands;
 use gpui::{App, AppContext, Entity};
@@ -26,7 +26,10 @@ impl ThreadBodies {
             return;
         }
         let menu = commands(cx).show_menu;
-        let open = Rc::new(|url: &str, cx: &mut App| super::open_browser(url, cx));
+        let open = Rc::new(|url: &str, cx: &mut App| match url.strip_prefix(BROWSER) {
+            Some(url) => super::open_browser(url, cx),
+            None => crate::commands::open_link(url, cx),
+        });
         let (pictures, shots) = (self.pictures.clone(), self.shots.clone());
         let view = cx.new(|cx| {
             ConversationView::new(&sources, open, menu, cx)

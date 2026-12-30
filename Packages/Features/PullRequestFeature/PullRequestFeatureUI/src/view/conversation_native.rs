@@ -44,6 +44,8 @@ pub type OpenLink = Rc<dyn Fn(&str, &mut App)>;
 const LINE_STEP: f32 = 40.;
 /// In place of a link number: the Tab position is the summary of a `details`.
 const SUMMARY: usize = usize::MAX;
+/// An address that opens in the browser, also when the app can show it.
+pub(super) const BROWSER: &str = "browser:";
 
 pub struct ConversationView {
     authors: Vec<update::Author>,
@@ -67,6 +69,8 @@ pub struct ConversationView {
     toggled: HashSet<(usize, usize)>,
     /// The card, text and byte that the list is scrolling to.
     reveal: Option<(usize, usize, usize)>,
+    /// The last request to show a comment that was answered.
+    revealed: u64,
     /// The view is as high as its comments, inside another view that scrolls.
     flow: bool,
     /// The status card is wide enough for a count beside its name.
@@ -89,6 +93,7 @@ impl ConversationView {
             keyboard: None,
             toggled: HashSet::new(),
             reveal: None,
+            revealed: 0,
             flow: false,
             wide_status: false,
             pictures: Default::default(),
