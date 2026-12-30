@@ -2,9 +2,9 @@
 //! the timeline, and the comments of each thread.
 
 use super::*;
-use crate::commands::{commands, open_link};
+use crate::commands::{commands, open_link, set_task};
 use crate::wire::Actor;
-use conversation_native::{BROWSER, ConversationView, Head, Source};
+use conversation_native::{BROWSER, ConversationView, Head, Source, TASK};
 use gpui::{AnyElement, Entity};
 use pull_request_feature_core::document::{status, subtitle};
 use status_header::status_card_event;
@@ -42,7 +42,10 @@ impl Viewer {
         let menu = commands(cx).show_menu;
         let id = self.id;
         let open = Rc::new(move |url: &str, cx: &mut App| {
-            if let Some(section) = url.strip_prefix("section:") {
+            if let Some(task) = url.strip_prefix(TASK) {
+                let task = task.to_owned();
+                cx.defer(move |cx| set_task(id, &task, cx));
+            } else if let Some(section) = url.strip_prefix("section:") {
                 status_card_event(id, "status-section", section, cx);
             } else if let Some(title) = url.strip_prefix("action:") {
                 status_card_event(id, "status-action", title, cx);
@@ -126,11 +129,21 @@ impl Viewer {
                 avatar: author.and_then(|author| author.avatar_url.clone()),
                 html: summary.body_html.clone().unwrap_or_default(),
                 markdown: summary.body.clone(),
+                tasks: self.edits_tasks("summary"),
                 ..Default::default()
             }
         });
-        let rows = page::timeline(&self.state, self.host.relative_time);
+        let mut rows = page::timeline(&self.state, self.host.relative_time);
+        for row in &mut rows {
+            row.tasks = self.edits_tasks(&row.id);
+        }
         head.into_iter().chain(summary).chain(rows).collect()
+    }
+
+    fn edits_tasks(&self, row: &str) -> bool {
+        self.host.writes.tasks
+            && self.state.writes.phase().is_none()
+            && self.state.can_edit_tasks(row)
     }
 }
 

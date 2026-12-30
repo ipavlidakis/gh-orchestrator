@@ -163,6 +163,25 @@ impl State {
         matches!(self.writes.pending_target(), Some(Target::Task(active)) if active == row)
     }
 
+    /// Changes the task that is `number` in the order of its body.
+    pub fn set_task_number(&mut self, row: &str, number: usize, checked: bool) -> Option<Attempt> {
+        let body = if row == "summary" {
+            &self.summary.as_ref()?.body
+        } else {
+            let activity = self.activity.rows.iter().find(|comment| comment.id == row);
+            match activity {
+                Some(comment) => &comment.body,
+                None => {
+                    let mut replies = self.replies.values().flat_map(|list| &list.rows);
+                    &replies.find(|comment| comment.id == row)?.body
+                }
+            }
+        };
+        let offset = tasks(body).get(number)?.offset;
+        let body = body.clone();
+        self.set_task(row, offset, checked, &body)
+    }
+
     /// Changes the task at `offset`, if the row still shows the text the viewer saw.
     pub fn set_task(
         &mut self,

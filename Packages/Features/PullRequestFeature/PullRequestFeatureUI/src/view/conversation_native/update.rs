@@ -25,6 +25,10 @@ pub(super) struct Key {
 }
 
 impl Key {
+    pub(super) fn name(&self) -> &str {
+        &self.id.0
+    }
+
     /// Whether this is the card of the comment `id`.
     fn names(&self, id: &str) -> bool {
         self.id.0 == id
@@ -45,7 +49,7 @@ impl Key {
     fn of(source: &Source, occurrence: usize) -> Self {
         let mut hasher = DefaultHasher::new();
         (&source.author, &source.note, source.bot, &source.avatar).hash(&mut hasher);
-        (&source.html, &source.markdown).hash(&mut hasher);
+        (&source.html, &source.markdown, source.tasks).hash(&mut hasher);
         // The status card holds JSON, which has no hash of its own.
         source
             .head

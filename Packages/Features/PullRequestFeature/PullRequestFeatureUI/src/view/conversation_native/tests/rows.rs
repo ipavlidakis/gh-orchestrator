@@ -100,3 +100,28 @@ fn the_permalink_of_a_row_opens_outside(cx: &mut TestAppContext) {
         ]
     );
 }
+
+#[gpui::test]
+fn a_task_box_asks_for_its_other_state(cx: &mut TestAppContext) {
+    let mut card = source("comment", RowKind::Card, None, true);
+    card.html = "<ul><li><input type=\"checkbox\"> one</li>\
+                 <li><input type=\"checkbox\" checked> two</li></ul>"
+        .into();
+    for (editable, expected) in [(false, vec![]), (true, vec!["task:1:false:comment"])] {
+        card.tasks = editable;
+        let opened = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let seen = opened.clone();
+        let sources = [card.clone()];
+        let view = cx.new(|cx| {
+            let open: OpenLink = Rc::new(move |url, _| seen.borrow_mut().push(url.to_owned()));
+            ConversationView::new(&sources, open, menu, cx)
+        });
+        view.update(cx, |view, cx| {
+            let second = view.bodies[0].tasks.iter().find(|(_, task)| task.0 == 1);
+            let text = *second.expect("a second task").0;
+            view.press_task(0, text, cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(*opened.borrow(), expected);
+    }
+}

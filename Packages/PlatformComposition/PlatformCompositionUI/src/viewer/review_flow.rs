@@ -4,7 +4,7 @@ use super::{
 use crate::backend;
 use gpui::App;
 use platform_composition_core::frontend;
-use pull_request_feature_ui::commands::RouteLink;
+use pull_request_feature_ui::commands::{ResolveThread, RouteLink};
 use serde_json::Value;
 use std::rc::Rc;
 
@@ -120,6 +120,33 @@ pub(super) fn link_command(composition: &crate::Composition) -> RouteLink {
             route(&composition, url, cx);
         }
     })
+}
+
+/// The command for a task box of the drawn viewer.
+pub(super) fn task_command(composition: &crate::Composition) -> ResolveThread {
+    let composition = Rc::downgrade(composition);
+    Rc::new(move |id, task, cx| {
+        if let Some(composition) = composition.upgrade() {
+            set_task(&composition, id, task, cx);
+        }
+    })
+}
+
+/// `number:checked:comment`.
+fn set_task(composition: &crate::Composition, id: u64, task: &str, cx: &mut App) {
+    let mut parts = task.splitn(3, ':');
+    let (Some(Ok(number)), Some(checked), Some(row)) = (
+        parts.next().map(str::parse::<usize>),
+        parts.next(),
+        parts.next(),
+    ) else {
+        return;
+    };
+    begin(composition, id, cx, |state| {
+        let attempt = state.set_task_number(row, number, checked == "true");
+        state.touch_comments();
+        attempt
+    });
 }
 
 pub(super) fn resolve_thread(

@@ -58,8 +58,9 @@ impl Painter<'_, '_> {
             .justify_end()
             .when(!ordered && item.task.is_none(), |view| view.pr(px(3.)));
         let marker = match item.task {
-            // Read only: task toggles are not a part of this proof.
             Some(checked) => {
+                let editable = self.body.editable;
+                let card = self.card;
                 let label = self.body.texts.get(index).map(|text| text.text.clone());
                 let p = self.p;
                 let box_ = div()
@@ -70,8 +71,8 @@ impl Painter<'_, '_> {
                     .flex()
                     .items_center()
                     .justify_center()
-                    // The viewer cannot change it, so it is dim, as on the page.
-                    .opacity(0.5)
+                    // A box that the viewer cannot change is dim, as on the page.
+                    .when(!editable, |view| view.opacity(0.5))
                     .when(checked, |view| {
                         view.bg(p.link)
                             .text_color(p.card)
@@ -93,6 +94,12 @@ impl Painter<'_, '_> {
                     .flex_none()
                     .justify_end()
                     .child(box_)
+                    .when(editable, |view| {
+                        let press = self.cx.listener(move |view, _: &gpui::ClickEvent, _, cx| {
+                            view.press_task(card, index, cx)
+                        });
+                        view.cursor_pointer().on_click(press)
+                    })
                     .into_any_element()
             }
             None if item.marker == "•" => {

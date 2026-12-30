@@ -77,6 +77,7 @@ fn commands(host: NativeHost) -> Commands {
         drive: Rc::new(|_, _| {}),
         open_browser: Rc::new(|_, _| {}),
         open_link: Rc::new(|_, _| {}),
+        set_task: Rc::new(|_, _, _| {}),
         open_review: |_, _| {},
         resume_review: Rc::new(|_, _| {}),
         change_lifecycle: Rc::new(|_, _, _| {}),
