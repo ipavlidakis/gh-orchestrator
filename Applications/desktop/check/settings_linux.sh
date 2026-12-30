@@ -59,13 +59,13 @@ if [[ $backend == wayland ]]; then
     export SWAYSOCK
 fi
 
-python3 "$here/server.py" "$out/port-settings" > "$out/server-$backend-settings.log" 2>&1 &
+python3 "$here/server.py" "$out/port-settings-$backend" > "$out/server-$backend-settings.log" 2>&1 &
 server_pid=$!
 for _ in {1..100}; do
-    [[ -s "$out/port-settings" ]] && break
+    [[ -s "$out/port-settings-$backend" ]] && break
     sleep 0.1
 done
-GHO_FIXTURE_PORT=$(cat "$out/port-settings")
+GHO_FIXTURE_PORT=$(cat "$out/port-settings-$backend")
 export GHO_FIXTURE_PORT GHO_FIXTURE_GH="$here/gh"
 
 # Press each key once, with time for the app to draw.
@@ -170,6 +170,13 @@ press Down Down
 capture notifications-restarted
 press Down
 capture diagnostics
+# A tiled or maximised window is larger than its content, and must be painted to its edges.
+if [[ $backend == x11 ]]; then
+    xdotool windowmove "$window" 0 0 windowsize "$window" 1024 768
+else
+    swaymsg '[title="^GHOrchestrator Settings$"] fullscreen enable' > /dev/null
+fi
+capture maximized
 python3 "$here/saved.py" "$settings"
 [[ -s $autostart ]]
 stop_app
