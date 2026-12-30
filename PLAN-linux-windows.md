@@ -77,6 +77,16 @@
 - follow-on for the app work (P4):
   - The first `-linux` or `-windows` crate must also be built and tested on its own OS in the portable workflow. The architecture check leaves platform crates out of the portable list, so nothing enforces this.
 
+### S9, S10 proof: A Tray Icon Opens the Window
+- status: `in_progress`
+- owner: `ipavlidakis` (worker: tray proof)
+- depends_on: `P0`
+- goal: prove how a tray icon opens the dashboard window on Linux and Windows before the real feature.
+- scope:
+  - [Tray proof](Proofs/Tray/README.md), outside the app, with runner checks in the portable workflow.
+- verification:
+  - Pending runner results.
+
 ### P2: Shared Rust Backend Host
 - status: `in_progress`
 - owner: `ipavlidakis` (worker, slice 1: session commands)
