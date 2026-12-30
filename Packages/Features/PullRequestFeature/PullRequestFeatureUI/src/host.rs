@@ -151,17 +151,18 @@ fn relative_time(seconds: f64) -> String {
     ago(now - REFERENCE_DATE - seconds)
 }
 
+/// The short units of the system formatter on macOS.
 fn ago(seconds: f64) -> String {
     let (count, unit) = match seconds.max(0.) as u64 {
         0..60 => return "just now".into(),
-        s @ 60..3_600 => (s / 60, "minute"),
-        s @ 3_600..86_400 => (s / 3_600, "hour"),
-        s @ 86_400..2_592_000 => (s / 86_400, "day"),
-        s @ 2_592_000..31_536_000 => (s / 2_592_000, "month"),
-        s => (s / 31_536_000, "year"),
+        s @ 60..3_600 => (s / 60, "min"),
+        s @ 3_600..86_400 => (s / 3_600, "hr"),
+        s @ 86_400..604_800 => (s / 86_400, if s < 172_800 { "day" } else { "days" }),
+        s @ 604_800..2_592_000 => (s / 604_800, "wk"),
+        s @ 2_592_000..31_536_000 => (s / 2_592_000, "mo"),
+        s => (s / 31_536_000, "yr"),
     };
-    let plural = if count == 1 { "" } else { "s" };
-    format!("{count} {unit}{plural} ago")
+    format!("{count} {unit} ago")
 }
 
 #[cfg(test)]
@@ -169,9 +170,12 @@ mod tests {
     #[test]
     fn a_time_reads_as_an_age() {
         assert_eq!(super::ago(-5.), "just now");
-        assert_eq!(super::ago(60.), "1 minute ago");
-        assert_eq!(super::ago(7_300.), "2 hours ago");
-        assert_eq!(super::ago(40. * 86_400.), "1 month ago");
-        assert_eq!(super::ago(800. * 86_400.), "2 years ago");
+        assert_eq!(super::ago(60.), "1 min ago");
+        assert_eq!(super::ago(7_300.), "2 hr ago");
+        assert_eq!(super::ago(86_400.), "1 day ago");
+        assert_eq!(super::ago(3. * 86_400.), "3 days ago");
+        assert_eq!(super::ago(13. * 86_400.), "1 wk ago");
+        assert_eq!(super::ago(40. * 86_400.), "1 mo ago");
+        assert_eq!(super::ago(800. * 86_400.), "2 yr ago");
     }
 }
