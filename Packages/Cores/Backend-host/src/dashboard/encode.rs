@@ -1,6 +1,8 @@
 //! `RustBackendSchedulerCodec`, the host-to-bridge direction.
 
+use crate::platform::canonical;
 use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 /// The parts of a `BackendXPCConfigurationChange` that the host reads.
@@ -14,8 +16,19 @@ pub(crate) struct Configuration {
     pub repositories: Vec<String>,
     pub page_size: i64,
     pub interval: i64,
+    pub subscriptions: Vec<Subscription>,
     /// Repository ID and trigger code.
     pub retired: Vec<(String, u8)>,
+}
+
+/// The enabled rule of one observed repository.
+#[derive(Clone, PartialEq)]
+pub(crate) struct Subscription {
+    repository: String,
+    /// One bit for each trigger code.
+    triggers: u8,
+    workflows: BTreeSet<String>,
+    jobs: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Configuration {
@@ -49,19 +62,7 @@ pub(crate) fn configuration(change: &Value) -> Result<Configuration, &'static st
         })
         .collect::<Result<Vec<_>, &str>>()?;
 
-    // ponytail: no notification subscriptions yet. Their workflow filters need NFC
-    // normalization, which is a new dependency. The notifications slice adds them.
-    let subscribed = list(&settings["notifications"])?.iter().any(|rule| {
-        let observed = rule["repositoryID"].as_str().is_some_and(|id| {
-            let mut observed = repositories.iter();
-            observed.any(|repository| repository.to_lowercase() == id)
-        });
-        let triggers = rule["enabledTriggers"].as_array();
-        rule["enabled"] == true && observed && triggers.is_some_and(|list| !list.is_empty())
-    });
-    if subscribed {
-        return Err("unavailable");
-    }
+    let subscriptions = subscriptions(&repositories, &list(&settings["notifications"])?)?;
 
     let mut retired = list(&change["retiredNotificationScopes"])?
         .iter()
@@ -73,7 +74,10 @@ pub(crate) fn configuration(change: &Value) -> Result<Configuration, &'static st
         })
         .collect::<Result<Vec<_>, &str>>()?;
     retired.sort();
-    if (category == "observed" && repositories.len() > 100) || retired.len() > 96 {
+    if (category == "observed" && repositories.len() > 100)
+        || subscriptions.len() > 16
+        || retired.len() > 96
+    {
         return Err("capacityExceeded");
     }
     let page_size = settings["pageSize"].as_i64().ok_or(INVALID)?;
@@ -91,9 +95,53 @@ pub(crate) fn configuration(change: &Value) -> Result<Configuration, &'static st
         },
         category: category.to_owned(),
         page_size,
+        subscriptions,
         interval: settings["interval"].as_i64().ok_or(INVALID)?.clamp(15, 900),
         retired,
     })
+}
+
+fn subscriptions(
+    repositories: &[String],
+    rules: &[Value],
+) -> Result<Vec<Subscription>, &'static str> {
+    const INVALID: &str = "invalidMessage";
+    let names = |value: &Value| {
+        let values = value.as_array().ok_or(INVALID)?.iter();
+        values
+            .map(|name| name.as_str().map(canonical).ok_or(INVALID))
+            .collect::<Result<BTreeSet<_>, _>>()
+    };
+    let mut subscriptions = Vec::new();
+    for repository in repositories {
+        let id = repository.to_lowercase();
+        let rule = rules
+            .iter()
+            .find(|rule| rule["repositoryID"] == id.as_str());
+        let Some(rule) = rule.filter(|rule| rule["enabled"] == true) else {
+            continue;
+        };
+        let mut triggers = 0;
+        for name in rule["enabledTriggers"].as_array().ok_or(INVALID)? {
+            triggers |= 1 << name.as_str().and_then(trigger_code).ok_or(INVALID)?;
+        }
+        if triggers == 0 {
+            continue;
+        }
+        let jobs = rule["workflowJobNameFiltersByWorkflowName"]
+            .as_object()
+            .ok_or(INVALID)?
+            .iter()
+            .map(|(workflow, jobs)| Ok((canonical(workflow), names(jobs)?)))
+            .collect::<Result<_, &str>>()?;
+        subscriptions.push(Subscription {
+            repository: repository.clone(),
+            triggers,
+            workflows: names(&rule["workflowNameFilters"])?,
+            jobs,
+        });
+    }
+    Ok(subscriptions)
 }
 
 fn category_code(category: &str) -> Option<u8> {
@@ -124,6 +172,16 @@ fn text(bytes: &mut Vec<u8>, value: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
+fn count(bytes: &mut Vec<u8>, value: usize) -> Result<(), &'static str> {
+    bytes.push(u8::try_from(value).map_err(|_| "capacityExceeded")?);
+    Ok(())
+}
+
+fn filters(bytes: &mut Vec<u8>, names: &BTreeSet<String>) -> Result<(), &'static str> {
+    count(bytes, names.len())?;
+    names.iter().try_for_each(|name| text(bytes, name))
+}
+
 fn generation(bytes: &mut Vec<u8>, (configuration, epoch): (Uuid, u64)) {
     bytes.extend(configuration.as_bytes());
     bytes.extend(epoch.to_be_bytes());
@@ -145,7 +203,21 @@ pub(crate) fn configure(
     for repository in &change.repositories {
         text(&mut bytes, repository)?;
     }
-    bytes.push(0); // No notification subscriptions.
+    bytes.push(change.subscriptions.len() as u8);
+    for subscription in &change.subscriptions {
+        text(&mut bytes, &subscription.repository)?;
+        if subscription.workflows.is_empty() && subscription.jobs.is_empty() {
+            bytes.push(subscription.triggers);
+        } else {
+            bytes.push(subscription.triggers | 0x40);
+            filters(&mut bytes, &subscription.workflows)?;
+            count(&mut bytes, subscription.jobs.len())?;
+            for (workflow, jobs) in &subscription.jobs {
+                text(&mut bytes, workflow)?;
+                filters(&mut bytes, jobs)?;
+            }
+        }
+    }
     bytes.push(change.retired.len() as u8);
     for (repository, trigger) in &change.retired {
         text(&mut bytes, repository)?;

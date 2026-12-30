@@ -59,7 +59,7 @@ pub(super) fn disconnected(
     failure: GitHubCliFailure,
     cx: &mut App,
 ) {
-    notifications::activate(None);
+    notifications::activate(composition, None);
     let mut shell = composition.borrow_mut();
     shell.cli_failure = Some(failure);
     shell.account = None;

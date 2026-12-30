@@ -33,6 +33,8 @@ pub struct System {
     pub launches: Arc<Signal>,
     /// `None` on a system without a tray adapter yet.
     pub tray: Option<TrayStart>,
+    /// Whether the system reads the body of a notification as markup.
+    pub reads_markup: fn() -> bool,
 }
 
 pub struct TrayStart {
@@ -50,6 +52,8 @@ pub struct TrayStart {
 /// `QuitMode::LastWindowClosed`.
 pub fn start(cx: &mut App, system: System) {
     end_on_panic();
+    // Notifications name the app by this.
+    cx.set_app_identity(shell::APP_ID, "GHOrchestrator");
     #[cfg(feature = "loopback-fixture")]
     if let Some(page) = std::env::var_os("GHO_EDITOR_PAGE") {
         editor_page::open(cx, page == "measure");
@@ -66,6 +70,7 @@ pub fn start(cx: &mut App, system: System) {
     let mut shell = shell::DesktopShell::default();
     // The first report of the adapter decides.
     shell.waits_for_tray = system.tray.is_some();
+    shell.reads_markup = Some(system.reads_markup);
     shell.releases = Some(Arc::new(releases));
     shell.pictures = Some(Arc::new(PublicPictures::new(config::releases())));
     let start = system.tray.map(|mut start| {

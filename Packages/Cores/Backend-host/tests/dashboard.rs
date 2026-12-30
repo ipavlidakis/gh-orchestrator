@@ -228,20 +228,6 @@ fn a_closed_scope_expires_its_wait() {
 }
 
 #[test]
-fn notification_subscriptions_are_refused_until_their_slice() {
-    let mut dashboard = Dashboard::new();
-    let rule = json!([{
-        "repositoryID": "fixture/project", "enabled": true, "enabledTriggers": ["approval"],
-        "workflowNameFilters": [], "workflowJobNameFiltersByWorkflowName": {},
-    }]);
-    let configure = json!({"configure": {"_0": change(rule)}});
-    assert_eq!(
-        dashboard.request(ScopeId::ROOT, configure).value,
-        backend("unavailable")
-    );
-}
-
-#[test]
 fn two_status_calls_at_launch_end_in_one_session() {
     let (server, gh) = (Server::new(), FakeGh::new());
     let mut caller = Caller::new(&server, &gh);

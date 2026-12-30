@@ -19,6 +19,14 @@ PAGE = json.loads(CORPUS.read_text(encoding="utf-8"))["global-authored"]
 FAILURE = sys.argv[2] if len(sys.argv) > 2 else None
 
 
+def notification_page(decision):
+    """One pull request of a watched repository, with a title that looks like markup."""
+    row = {"number": 1, "title": "<b>& fixture", "url": "https://github.com/fixture/project/pull/1",
+           "author": {"login": "fixture"}, "reviewDecision": decision}
+    return {"data": {"repository": {"isArchived": False, "pullRequests": {
+        "totalCount": 1, "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [row]}}}}
+
+
 class Handler(BaseHTTPRequestHandler):
     def reply(self, value, headers=()):
         body = json.dumps(value).encode()
@@ -96,7 +104,12 @@ class Handler(BaseHTTPRequestHandler):
             quota = {"resource": "graphql", "limit": 5000, "used": 2, "remaining": 4998,
                      "reset": int(time.time()) + 3600}
             value = PAGE
-            if query.startswith("mutation "):
+            if query.startswith("query NotificationPullRequests("):
+                # Approved from the second read of this server on.
+                print("notification read", flush=True)
+                value = notification_page("APPROVED" if self.server.reads else "REVIEW_REQUIRED")
+                self.server.reads += 1
+            elif query.startswith("mutation "):
                 name = query.split()[1].split("(")[0]
                 print(f"mutation: {name} {FAILURE}", flush=True)
                 if FAILURE == "uncertain":
@@ -121,5 +134,6 @@ class Handler(BaseHTTPRequestHandler):
 
 
 server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+server.reads = 0
 Path(sys.argv[1]).write_text(str(server.server_port), encoding="ascii")
 server.serve_forever()

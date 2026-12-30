@@ -6,6 +6,7 @@ if ($env:CI -ne 'true') { throw 'For a CI runner only.' }
 $Out = (New-Item -ItemType Directory -Force $Out).FullName
 $first, $second = $env:FIRST, $env:SECOND
 $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$notices = 'HKCU:\Software\Classes\AppUserModelId\com.ipavlidakis.GHOrchestrator'
 
 function Check($condition, $message) { if (-not $condition) { throw $message } }
 function RunValue { (Get-ItemProperty $run -ErrorAction SilentlyContinue).GHOrchestrator }
@@ -60,6 +61,8 @@ try {
         if ($way -eq $link) { Stop-App }
     }
     $entry = RunValue
+    # As the first notification of the app writes it.
+    New-Item $notices -Force | Out-Null
 
     # The new version comes by autoupdate, as the bucket of the owner would get it.
     $checkver = "$scoop\apps\scoop\current\bin\checkver.ps1"
@@ -76,11 +79,13 @@ try {
     scoop update gh-orchestrator
     Check ((Get-Item $program).VersionInfo.ProductVersion -eq $second) 'The update did not install the new version.'
     Check ((RunValue) -eq $entry) 'The update changed the login entry.'
+    Check (Test-Path $notices) 'The update removed the notification name.'
     scoop cleanup gh-orchestrator
     Check (Test-Path $program) 'The login entry names nothing.'
 
     scoop uninstall gh-orchestrator
     Check (-not (RunValue)) 'The login entry stayed.'
+    Check (-not (Test-Path $notices)) 'The notification name stayed.'
     foreach ($path in $app, $link, "$scoop\shims\GHOrchestrator.exe", "$scoop\shims\GHOrchestrator.shim") {
         Check (-not (Test-Path $path)) "Still there: $path"
     }

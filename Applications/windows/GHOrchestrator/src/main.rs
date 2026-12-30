@@ -73,6 +73,8 @@ fn main() {
                     storage: Arc::new(FileStorage),
                     config_home,
                     launches,
+                    // A toast shows its text as it is.
+                    reads_markup: || false,
                     tray: Some(TrayStart {
                         events,
                         background,

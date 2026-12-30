@@ -40,6 +40,7 @@ fn main() {
                     storage: Arc::new(FileStorage),
                     config_home,
                     launches,
+                    reads_markup: gh_platform_linux::notifications_read_markup,
                     tray: Some(TrayStart {
                         events,
                         background,

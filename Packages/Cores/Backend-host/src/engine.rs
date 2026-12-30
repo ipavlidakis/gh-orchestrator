@@ -19,6 +19,7 @@ mod attempts;
 mod dashboard;
 mod diagnostics;
 mod feed;
+mod notifications;
 mod session;
 mod settings;
 mod viewer;
@@ -79,6 +80,7 @@ pub(crate) enum Input {
         /// The pull request of a viewer scope.
         viewer: Option<Address>,
         diagnostics: bool,
+        notifications: bool,
     },
     Close(u64),
     Submit {
@@ -229,10 +231,12 @@ impl Engine {
                     repositories,
                     viewer,
                     diagnostics,
+                    notifications,
                 }) => {
                     if epoch == self.epoch {
                         let mut feed = Feed::new(category, repositories, diagnostics);
                         feed.viewer = viewer;
+                        feed.notifications = notifications;
                         self.feeds.insert(scope, feed);
                     }
                 }

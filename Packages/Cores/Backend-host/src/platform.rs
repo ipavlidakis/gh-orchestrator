@@ -1,6 +1,7 @@
 //! The text conversions that the Swift host does with Foundation, on the inputs that its tests list.
 
 mod order;
+pub(crate) use order::canonical;
 
 use crate::dashboard::parse_instant;
 use gh_rust_backend_bridge::host::HostPlatform;

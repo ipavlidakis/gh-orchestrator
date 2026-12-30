@@ -22,7 +22,7 @@ pub trait TrayWindow {
 
 /// The first height of the dashboard window.
 const HEIGHT: f32 = 620.;
-const APP_ID: &str = "com.ipavlidakis.GHOrchestrator";
+pub const APP_ID: &str = "com.ipavlidakis.GHOrchestrator";
 
 /// The release workflow sets `GHO_VERSION` to the tag that it builds. A build
 /// without it says 0.0.0, so that it is easy to see.
@@ -78,6 +78,8 @@ pub struct DesktopShell {
     /// `--background`: a tray is expected, so no window shows without one.
     pub background: bool,
     pub window: Option<Box<dyn TrayWindow>>,
+    /// Asked before each notification.
+    pub reads_markup: Option<fn() -> bool>,
     /// Show the first dashboard of `window` at once, as after a click.
     pub show_at_start: Cell<bool>,
     dashboard: Cell<Option<AnyWindowHandle>>,
@@ -87,6 +89,14 @@ pub struct DesktopShell {
 }
 
 impl ShellHost for DesktopShell {
+    fn notification_body(&self, body: String) -> String {
+        if self.reads_markup.is_some_and(|reads| reads()) {
+            notifications_feature_core::escape_markup(&body)
+        } else {
+            body
+        }
+    }
+
     fn icons(&self) -> &'static dyn IconSource {
         &Octicons
     }

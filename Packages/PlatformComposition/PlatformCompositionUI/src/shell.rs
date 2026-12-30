@@ -113,6 +113,11 @@ pub trait ShellHost {
         false
     }
 
+    /// The body of a system notification, as this system reads it.
+    fn notification_body(&self, body: String) -> String {
+        body
+    }
+
     /// Only a system with a glass material implements these.
     fn has_glass(&self) -> bool {
         false

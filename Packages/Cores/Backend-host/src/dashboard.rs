@@ -6,6 +6,6 @@ mod decode;
 mod details;
 mod encode;
 
-pub(crate) use decode::{Context, Listing, date, decode, parse as parse_instant};
+pub(crate) use decode::{Context, Listing, date, decode, notices, parse as parse_instant};
 pub(crate) use details::{checks, checks_failure, checks_reply, issued};
 pub(crate) use encode::{Configuration, configuration, configure, refresh};

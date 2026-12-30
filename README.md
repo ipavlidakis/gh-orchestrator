@@ -65,6 +65,11 @@ Then sign in with `gh auth login`. To upgrade, use
 `scoop update gh-orchestrator`; on Windows, quit the app first. Uninstalling
 also turns off "Start at login" of that install and keeps your settings.
 
+To remove the Windows `.zip` without Scoop, turn off "Start at login", quit the
+app and delete its folder. Notifications leave one registry key, which you can
+delete:
+`HKCU\Software\Classes\AppUserModelId\com.ipavlidakis.GHOrchestrator`.
+
 ## Features
 
 ### Menu-bar dashboard

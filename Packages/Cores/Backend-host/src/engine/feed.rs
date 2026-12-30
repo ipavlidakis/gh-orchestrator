@@ -13,6 +13,9 @@ pub(super) struct Feed {
     pub(super) viewer: Option<crate::viewer::Address>,
     pub(super) binding: Option<u64>,
     pub(super) diagnostics: bool,
+    /// Only a notification scope, and then the bridge cursor of its last delivery.
+    pub(super) notifications: bool,
+    pub(super) after: Vec<u8>,
     /// Only a dashboard scope has one.
     pub(super) category: Option<&'static str>,
     /// Epoch and revision of the last delivery.
@@ -39,8 +42,10 @@ impl Feed {
 
     pub(super) fn forget(&mut self) {
         let (viewer, binding) = (self.viewer.take(), self.binding);
+        let notifications = self.notifications;
         *self = Self::new(self.category, self.repositories, self.diagnostics);
         (self.viewer, self.binding) = (viewer, binding);
+        self.notifications = notifications;
     }
 
     /// The reference and checks rollup of the delivered row that has `handle`.

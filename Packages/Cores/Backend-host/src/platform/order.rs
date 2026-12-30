@@ -5,7 +5,7 @@ use icu_normalizer::ComposingNormalizerBorrowed;
 use std::cmp::Ordering;
 
 /// NFC.
-pub(super) fn canonical(name: &str) -> String {
+pub(crate) fn canonical(name: &str) -> String {
     ComposingNormalizerBorrowed::new_nfc()
         .normalize(name)
         .into_owned()

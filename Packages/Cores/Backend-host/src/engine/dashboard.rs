@@ -43,12 +43,16 @@ pub(super) struct Dashboard {
 }
 
 impl Dashboard {
-    pub(super) fn new() -> Self {
+    /// `change` counts the sessions of this run.
+    pub(super) fn new(change: u64) -> Self {
+        // The bridge keeps the last epochs across accounts and refuses a lower one, so the
+        // epochs of a later session start higher.
+        let first_epoch = (change.saturating_sub(1) << 32) | 1;
         Self {
             configured: None,
             // The Swift helper counts the new account as the first change.
-            generation: (Uuid::new_v4(), 1),
-            notifications: (Uuid::new_v4(), 1),
+            generation: (Uuid::new_v4(), first_epoch),
+            notifications: (Uuid::new_v4(), first_epoch),
             waiting: BTreeMap::new(),
             refreshing: BTreeMap::new(),
             checking: None,
@@ -261,7 +265,7 @@ impl Engine {
 
     fn synchronize(&mut self, ticket: u64, scope: u64, wait: bool) {
         let feed = self.feeds.get(&scope);
-        if feed.is_none_or(|f| f.category.is_none() && !f.diagnostics) {
+        if feed.is_none_or(|f| f.category.is_none() && !f.diagnostics && !f.notifications) {
             return self.fail(ticket, "unavailable");
         }
         let waiting = self.session.as_ref().map(|s| &s.dashboard.waiting);
@@ -315,6 +319,9 @@ impl Engine {
         let feed = self.feeds.get(&scope).ok_or("expiredReference")?;
         if feed.diagnostics {
             return self.deliver_diagnostics(scope);
+        }
+        if feed.notifications {
+            return self.deliver_notifications(scope);
         }
         let category = feed.category.ok_or("unavailable")?;
         let (authority, account) = (session.authority, session.scope.account);
@@ -376,7 +383,11 @@ impl Engine {
     }
 
     /// A scheduler command that the bridge answers before `apply` returns.
-    fn query(&mut self, code: u32, body: &[u8]) -> Result<std::sync::Arc<[u8]>, &'static str> {
+    pub(super) fn query(
+        &mut self,
+        code: u32,
+        body: &[u8],
+    ) -> Result<std::sync::Arc<[u8]>, &'static str> {
         let physical = self.session.as_ref().ok_or("signedOut")?.scope;
         self.next_request += 1;
         let token = self.next_request;
