@@ -8,7 +8,7 @@ mod storage;
 
 pub use storage::{FileStorage, config_home};
 
-use gh_platform::{Appearance, Platform};
+use gh_platform::{Appearance, Platform, WebUrl};
 use std::{cmp::Ordering, env, io};
 
 pub struct WindowsPlatform {
@@ -51,11 +51,8 @@ impl Default for WindowsPlatform {
 }
 
 impl Platform for WindowsPlatform {
-    fn open_url(&self, url: &str) {
-        // The shared URL rule goes in front of this call. Until then, keep the macOS rule.
-        if is_web_url(url) {
-            (self.launch)(url);
-        }
+    fn open_url(&self, url: &WebUrl) {
+        (self.launch)(url.argument());
     }
 
     fn appearance(&self) -> Appearance {
@@ -78,78 +75,21 @@ impl Platform for WindowsPlatform {
     }
 }
 
-/// `http` or `https`, with a host and without user information.
-fn is_web_url(url: &str) -> bool {
-    // RFC 3986 characters only, so that a quote or a space cannot split a command line.
-    let allowed = |b: u8| b.is_ascii_alphanumeric() || b"-._~:/?#[]@!$&'()*+,;=%".contains(&b);
-    if !url.bytes().all(allowed) {
-        return false;
-    }
-    let Some((scheme, rest)) = url.split_once("://") else {
-        return false;
-    };
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    let (host, port) = match authority.strip_prefix('[') {
-        Some(address) => match address.split_once(']') {
-            Some(parts) => parts,
-            None => return false,
-        },
-        None => authority.split_at(authority.find(':').unwrap_or(authority.len())),
-    };
-    (scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http"))
-        && !authority.contains('@')
-        && !host.is_empty()
-        && (port.is_empty()
-            || port
-                .strip_prefix(':')
-                .is_some_and(|digits| digits.bytes().all(|b| b.is_ascii_digit())))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::{cell::RefCell, rc::Rc};
 
     #[test]
-    fn opens_only_web_urls() {
+    fn opens_the_form_for_a_browser() {
         let calls = Rc::new(RefCell::new(Vec::new()));
         let seen = calls.clone();
         let platform = WindowsPlatform {
             autostart: None,
             launch: Box::new(move |url| seen.borrow_mut().push(url.to_owned())),
         };
-        let accepted = [
-            "https://github.com/a/b/pull/1?x=1&y=%20#c",
-            "HTTP://localhost:8080",
-            "https://[::1]:1/",
-        ];
-        for url in accepted {
-            platform.open_url(url);
-        }
-        for url in [
-            "",
-            "github.com",
-            r"C:\Windows\System32\calc.exe",
-            "file:///C:/Windows/System32/calc.exe",
-            "ms-settings:",
-            "https://",
-            "https:///path",
-            "https://:443/",
-            "https://user@github.com",
-            "https://user:secret@github.com",
-            "https://github.com:abc",
-            "https://[::1",
-            "https://git hub.com",
-            "https://github.com/a b",
-            "https://github.com/\" --new-window",
-            "https://github.com/?q=\"",
-            "https://github.com/é",
-            r"https://github.com\@evil.example",
-            "https://github.com/\0",
-        ] {
-            platform.open_url(url);
-        }
-        assert_eq!(*calls.borrow(), accepted);
+        platform.open_url(&WebUrl::parse("https://github.com/\" --new-window").unwrap());
+        assert_eq!(*calls.borrow(), ["https://github.com/%22%20--new-window"]);
     }
 
     #[test]

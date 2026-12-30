@@ -236,7 +236,7 @@
   - Portable workflow steps that build and test each crate on its own system.
   - The tray and single instance are not part of this entry.
 - follow-on notes:
-  - Until the shared URL rule (slice S4) merges, each adapter opens only `http` or `https` URLs with a host, no user information and only RFC 3986 characters. S4 changes `open_url` to take `gh_platform::WebUrl`; the adapters must then pass its RFC 3986 form, never the raw text.
+  - Both adapters open `gh_platform::WebUrl::argument()` (slice S4). The rule is only there.
   - `login_enabled` reads the real state. The `Platform` port has no read, so the app does not call it yet.
   - Linux name order is case-insensitive and numeric-aware, by code point, not by locale. ICU is not approved.
   - Linux `appearance().dark` is always false. No view reads it.
