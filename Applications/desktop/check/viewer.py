@@ -135,8 +135,9 @@ LONG_BRANCH = "feature/cache/drop-each-entry-when-its-branch-moves-is-renamed-or
 def summary(title="Cache the branch lookups"):
     body = "Cache the branch lookups.\n\n- One entry for each branch\n- No read after removal\n\n" + LONG
     html = f"<p>Cache the branch lookups.</p><ul><li>One entry for each branch</li><li>No read after removal</li></ul><p>{LONG}</p>"
-    return {"title": title, "body": body, "bodyHTML": html, "state": "OPEN",
-            "isDraft": False, "locked": False, "createdAt": AT, "author": actor("fixture-author"),
+    return {"title": title, "body": body, "bodyHTML": html, "state": "CLOSED" if "closed" in DONE else "OPEN",
+            "isDraft": False, "isArchived": False, "locked": False, "viewerCanClose": True, "viewerCanReopen": True,
+            "createdAt": AT, "author": actor("fixture-author"),
             "viewerCanUpdate": True,
             "headRefName": "branch-cache" if title != LONG_TITLE else LONG_BRANCH, "baseRefName": "main", "additions": sum(counts(change, lines)[0] for _, change, lines in FILES),
             "deletions": sum(counts(change, lines)[1] for _, change, lines in FILES),
@@ -246,6 +247,10 @@ def mutation(name, variables):
                          reviewedCommit={"oid": given["commitOID"]}, comments={"totalCount": 0})
         return {"data": {"addPullRequestReview": {"clientMutationId": given["clientMutationId"],
                                                   "pullRequestReview": review}}}
+    if name == "PRLifecycle":  # the capture only closes
+        DONE.add("closed")
+        status = {"state": "CLOSED", "isDraft": False, "isArchived": False, "locked": False}
+        return {"data": {"action": {"pullRequest": {**revision(), **status}}}}
     DONE.add(variables["input"]["path"])
     return {"data": {"action": {"pullRequest": revision()}}}
 

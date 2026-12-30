@@ -488,6 +488,16 @@ try {
                 Send-Keys $viewer '{TAB}{TAB}{TAB}{ENTER}'
                 Start-Sleep -Seconds 3
                 Save-Window $viewer "$Out/viewer-merge-windows-$scheme.png"
+                # Close is the last stop: back over the section bar and the link to GitHub.
+                Send-Keys $viewer '+{TAB}+{TAB}+{TAB}{ENTER}'
+                Start-Sleep -Seconds 2
+                Save-Window $viewer "$Out/viewer-close-question-windows-$scheme.png"
+                # Cancel, then Close.
+                Send-Keys $viewer '{TAB}{TAB}{ENTER}'
+                Start-Sleep -Seconds 4
+                Save-Window $viewer "$Out/viewer-closed-windows-$scheme.png"
+                $sent = @(Select-String -Path "$Out/servermerge.log" -Pattern '^mutation: PRLifecycle merge$')
+                if ($sent.Count -ne 1) { throw "$($sent.Count) of PRLifecycle." }
             } elseif ($failure -in 'writes', 'uncertain') {
                 # The Comments section, then Resolve.
                 Invoke-Click $viewer 480 25

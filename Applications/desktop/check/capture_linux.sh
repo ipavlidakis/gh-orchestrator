@@ -337,6 +337,18 @@ for failure in offline missing scope long merge pictures threads title picker; d
             sleep 2
         fi
         shot "$failure"
+        if [[ $failure == merge ]]; then
+            # Close is the last stop: back over the section bar and the link to GitHub.
+            press shift+Tab shift+Tab shift+Tab Return
+            sleep 2
+            shot close-question
+            # Cancel, then Close.
+            press Tab Tab Return
+            sleep 4
+            shot closed
+            [[ $(grep -c '^mutation: PRLifecycle merge$' "$out/server-$backend-$scheme.log") == 1 ]] ||
+                failures+=("not one close")
+        fi
         if [[ $failure == title ]]; then
             # The pencil at the end of the title row.
             front "$viewer" && xdotool mousemove --window "$viewer" 824 87 click 1 || failures+=("open the title dialog")
