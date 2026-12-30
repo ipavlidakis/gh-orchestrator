@@ -1,4 +1,6 @@
 //! The viewer on a system without a document renderer.
+mod refresh;
+
 use super::super::*;
 use crate::{
     commands::Commands,

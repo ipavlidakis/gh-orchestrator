@@ -38,7 +38,7 @@ use super::{
     sidebar::{Node, Sidebar},
     state::{CommentOptions, Resource, State},
 };
-use gh_design_system::{BackTab, Palette, Tab};
+use gh_design_system::{BackTab, Palette, Tab, live_status};
 use gh_presentation::{Link, Section};
 use gpui::{
     App, Context, Div, FocusHandle, MouseButton, Role, ScrollHandle, Stateful, Window, canvas, div,
@@ -62,6 +62,8 @@ pub struct Viewer {
     backwards: bool,
     returning: bool,
     announced_refresh: bool,
+    /// The last spoken message of a drawn viewer, which says it with a live region.
+    announcement: &'static str,
     conversation_sent: Option<((u64, u64, bool), serde_json::Value)>,
     /// The Conversation that the viewer draws itself, and the version that it shows.
     conversation_view: Option<ShownConversation>,
@@ -113,6 +115,7 @@ impl Viewer {
             backwards: false,
             returning: false,
             announced_refresh: false,
+            announcement: "",
             conversation_sent: None,
             conversation_view: None,
             sidebar: Sidebar::default(),
@@ -267,13 +270,14 @@ impl gpui::Render for Viewer {
         let refreshing = self.state.refreshing();
         if refreshing != self.announced_refresh {
             self.announced_refresh = refreshing;
-            (self.host.announce)(if refreshing {
+            self.announcement = if refreshing {
                 "Refreshing the pull request"
             } else if self.state.refresh_failed() {
                 "Some of the pull request could not be refreshed"
             } else {
                 "Pull request refreshed"
-            });
+            };
+            (self.host.announce)(self.announcement);
         }
         if !self.host.drawn {
             self.send_documents(window, dark, p);
@@ -343,6 +347,15 @@ impl gpui::Render for Viewer {
                 split = split.child(div().flex_1().min_w_0().min_h_0().child(diff));
                 body = body.child(split);
             }
+        }
+        // macOS speaks through its host. A drawn viewer has a line that draws
+        // nothing and that the screen reader reads when it changes.
+        if self.host.drawn && !self.announcement.is_empty() {
+            body = body.child(live_status(
+                "viewer-announcement",
+                self.announcement,
+                div().absolute().size_0(),
+            ));
         }
         let page = body
             .relative()
