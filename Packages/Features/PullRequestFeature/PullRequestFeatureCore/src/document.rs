@@ -1,8 +1,10 @@
 mod inline;
+mod page;
 mod status;
 
 use inline::inline_threads;
 pub(crate) use inline::pending_item;
+pub use page::{PageRow, page_rows};
 pub use status::{StatusAction, check_tint, status, status_action, status_section};
 
 use super::{

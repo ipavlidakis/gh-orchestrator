@@ -1,5 +1,6 @@
 //! The viewer on a system without a document renderer.
 mod refresh;
+mod timeline;
 
 use super::super::*;
 use crate::{
@@ -47,8 +48,9 @@ fn every_section_draws_without_the_native_services(cx: &mut TestAppContext) {
             .into_iter()
             .map(|source| source.id)
             .collect();
-        // The description, then the newest first.
-        assert_eq!(ids, ["head", "summary", "issue-99", "review-7", "issue-1"]);
+        // The description, then the newest first. A thread stays below its review.
+        let expected = "head summary issue-99 review-7 thread-root issue-1";
+        assert_eq!(ids.join(" "), expected);
         assert!(viewer.conversation_view.is_some());
         assert!(viewer.conversation_sent.is_none(), "no document was sent");
     });
@@ -330,69 +332,6 @@ fn a_merge_card_that_writes_offers_them(cx: &mut TestAppContext) {
     for write in MERGE_WRITES {
         assert!(trees.contains(write), "{write}");
     }
-}
-
-#[gpui::test]
-fn the_timeline_draws_its_events_and_follows_the_filter(cx: &mut TestAppContext) {
-    cx.update(|cx| {
-        cx.set_global(Commands {
-            native_host: drawn_host(),
-            ..test_commands()
-        })
-    });
-    let link = Link::parse("https://github.com/octo-labs/workbench/pull/42").unwrap();
-    let mut state = State::new(link);
-    answer(&mut state, "h1", None);
-    let events = [
-        serde_json::json!({"id":"0123456789abcdef","__typename":"PullRequestCommit",
-            "body":"Cache the lookups","createdAt":1.0,"url":"https://github.com/octo-labs/workbench/commit/0123456"}),
-        serde_json::json!({"id":"pushed","__typename":"HeadRefForcePushedEvent","body":"","createdAt":2.0,
-            "before":"aaaaaaaaaa","after":"bbbbbbbbbb",
-            "author":{"login":"pusher","url":"https://github.com/pusher"}}),
-    ];
-    for event in events {
-        let row = serde_json::from_value(event).unwrap();
-        state.activity.rows.push(row);
-    }
-    let (viewer, cx) = cx.add_window_view(|_, cx| {
-        let [focus, document, footer] = [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()];
-        Viewer::new(1, state, focus, document, footer, drawn_host())
-    });
-    viewer.update(cx, |viewer, _| {
-        let sources = viewer.sources();
-        let [pushed, commit] = [&sources[2], &sources[3]];
-        assert!(
-            pushed
-                .markdown
-                .starts_with("pusher force-pushed the head branch from aaaaaaa to bbbbbbb · "),
-            "{}",
-            pushed.markdown
-        );
-        assert!(commit.markdown.starts_with("Cache the lookups · "));
-        assert!(
-            commit.markdown.ends_with(" · 0123456"),
-            "{}",
-            commit.markdown
-        );
-        for source in [pushed, commit] {
-            let event = source.event.as_ref().unwrap();
-            let [(range, url)] = &event.links[..] else {
-                panic!("one link: {}", source.markdown);
-            };
-            assert!(url.starts_with("https://github.com/"));
-            assert!(["pusher", "Cache the lookups"].contains(&&source.markdown[range.clone()]));
-        }
-
-        viewer
-            .state
-            .set_activity_filter(Some(crate::activity::ActivityFilter::Commits));
-        let ids: Vec<_> = viewer
-            .sources()
-            .into_iter()
-            .map(|source| source.id)
-            .collect();
-        assert_eq!(ids, ["head", "summary", "0123456789abcdef"]);
-    });
 }
 
 thread_local! {

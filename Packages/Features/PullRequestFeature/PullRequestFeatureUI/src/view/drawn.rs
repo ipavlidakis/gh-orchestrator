@@ -3,11 +3,11 @@
 
 use super::*;
 use crate::commands::commands;
-use crate::wire::{Activity, Actor, Thread};
-use conversation_native::{ConversationView, Event, Head, Source};
+use crate::wire::{Actor, Thread};
+use conversation_native::{ConversationView, Head, Source};
 use gh_design_system::column;
 use gpui::{AnyElement, Entity};
-use pull_request_feature_core::document::{event_text, status, subtitle};
+use pull_request_feature_core::document::{status, subtitle};
 use status_header::status_card_event;
 use std::rc::Rc;
 
@@ -41,15 +41,21 @@ impl Viewer {
         let sources = self.sources();
         let menu = commands(cx).show_menu;
         let id = self.id;
-        let open = Rc::new(
-            move |url: &str, cx: &mut App| match url.strip_prefix("section:") {
-                Some(section) => status_card_event(id, "status-section", section, cx),
-                None => match url.strip_prefix("action:") {
-                    Some(title) => status_card_event(id, "status-action", title, cx),
-                    None => open_browser(url, cx),
-                },
-            },
-        );
+        let open = Rc::new(move |url: &str, cx: &mut App| {
+            if let Some(section) = url.strip_prefix("section:") {
+                status_card_event(id, "status-section", section, cx);
+            } else if let Some(title) = url.strip_prefix("action:") {
+                status_card_event(id, "status-action", title, cx);
+            } else if let Some(thread) = url.strip_prefix("thread:") {
+                let thread = thread.to_owned();
+                update(id, cx, move |view| view.open_thread(&thread));
+            } else if let Some(thread) = url.strip_prefix("replies:") {
+                let resource = Resource::Replies(thread.to_owned());
+                update(id, cx, |view| view.state.next(resource));
+            } else {
+                open_browser(url, cx);
+            }
+        });
         let (pictures, shots) = (self.avatars.clone(), self.shots.clone());
         let view = cx.new(|cx| {
             ConversationView::new(&sources, open, menu, cx).with_pictures(pictures, shots)
@@ -112,71 +118,8 @@ impl Viewer {
                 ..Default::default()
             }
         });
-        let hidden = self.state.hidden_activity();
-        let rows = self.state.activity.rows.iter().rev();
-        let rows = rows.filter(|row| !hidden.contains(&row.id.as_str()));
-        let rows = rows.filter_map(|row| {
-            if !matches!(row.kind.as_str(), "IssueComment" | "PullRequestReview") {
-                return Some(self.event_source(row));
-            }
-            let approval = matches!(row.state.as_deref(), Some("APPROVED" | "CHANGES_REQUESTED"));
-            // A review without text still says who approved.
-            if row.body.is_empty() && !approval {
-                return None;
-            }
-            let time = (self.host.relative_time)(row.created_at);
-            let note = if row.kind == "IssueComment" {
-                time
-            } else {
-                format!("{} {time}", event_text(row))
-            };
-            Some(Source {
-                id: row.id.clone(),
-                author: name(row.author.as_ref()),
-                note,
-                bot: bot(row.author.as_ref()),
-                avatar: row
-                    .author
-                    .as_ref()
-                    .and_then(|author| author.avatar_url.clone()),
-                html: row.body_html.clone().unwrap_or_default(),
-                markdown: row.body.clone(),
-                ..Default::default()
-            })
-        });
+        let rows = page::timeline(&self.state, self.host.relative_time);
         head.into_iter().chain(summary).chain(rows).collect()
-    }
-
-    /// A commit or a change of the pull request, on one line.
-    fn event_source(&self, row: &Activity) -> Source {
-        let time = (self.host.relative_time)(row.created_at);
-        let mut links = Vec::new();
-        let mut link = |text: &str, url: Option<&String>| {
-            if let Some(url) = url {
-                links.push((0..text.len(), url.clone()));
-            }
-        };
-        // A commit of a person without an account has no picture.
-        let author = row.author.as_ref();
-        let (symbol, line) = if row.kind == "PullRequestCommit" {
-            link(&row.body, row.url.as_ref());
-            let sha: String = row.id.chars().take(7).collect();
-            let line = format!("{} · {time} · {sha}", row.body);
-            ("smallcircle.filled.circle", line)
-        } else {
-            let name = author.map_or("Deleted user", |author| author.login.as_str());
-            link(name, author.and_then(|author| author.url.as_ref()));
-            let line = format!("{name} {} · {time}", event_text(row));
-            ("arrow.triangle.branch", line)
-        };
-        Source {
-            id: row.id.clone(),
-            author: author.map_or_else(String::new, |author| author.login.clone()),
-            avatar: author.and_then(|author| author.avatar_url.clone()),
-            markdown: line,
-            event: Some(Event { symbol, links }),
-            ..Default::default()
-        }
     }
 
     /// Gives each thread of Comments a view of its loaded comments.
@@ -255,5 +198,6 @@ fn percent_encode(name: &str) -> String {
         .collect()
 }
 
+mod page;
 #[cfg(test)]
 mod tests;

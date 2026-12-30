@@ -3,10 +3,10 @@
 //! alone.
 
 use super::head;
-use super::{ConversationView, Source, model::Body, rows, select::Selection};
+use super::{ConversationView, Source, model::Body, model::row::CARD, rows, select::Selection};
 use gpui::{ClipboardItem, Context, ListOffset, Pixels, px};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     hash::{DefaultHasher, Hash, Hasher},
 };
 
@@ -44,11 +44,7 @@ impl Key {
             .as_ref()
             .map(|head| format!("{head:?}"))
             .hash(&mut hasher);
-        source
-            .event
-            .as_ref()
-            .map(|event| (event.symbol, &event.links))
-            .hash(&mut hasher);
+        format!("{:?}", source.row).hash(&mut hasher);
         Self {
             id: (source.id.clone(), occurrence),
             revision: hasher.finish(),
@@ -153,11 +149,21 @@ impl ConversationView {
         self.keyboard = self
             .keyboard
             .and_then(|(card, text, link)| Some((moved_to(card)?, text, link)));
-        self.toggled = self
+        // A card stays open or closed when its content changes.
+        let same_card = |card: usize| new_index.get(&self.keys.get(card)?.id).copied();
+        let toggled: HashSet<_> = self
             .toggled
-            .drain()
-            .filter_map(|(card, details)| Some((moved_to(card)?, details)))
+            .iter()
+            .filter_map(|&(card, details)| {
+                let at = if details == CARD {
+                    same_card(card)
+                } else {
+                    moved_to(card)
+                };
+                Some((at?, details))
+            })
             .collect();
+        self.toggled = toggled;
 
         let top = self.list.logical_scroll_top();
         let at_top = top.item_ix == 0 && top.offset_in_item == px(0.);
@@ -189,6 +195,7 @@ impl ConversationView {
             self.list.scroll_to(ListOffset::default());
         }
         self.keys = keys;
+        self.arrange();
         self.authors = sources.iter().map(Author::of).collect();
         self.registry.borrow_mut().clear();
         self.pointer.reset();
@@ -213,6 +220,20 @@ impl ConversationView {
                 cx.defer(move |cx| open(&url, cx));
                 return;
             }
+        }
+        // Only a row that this view built has these.
+        if self
+            .bodies
+            .get(card)
+            .is_some_and(|body| body.actions.contains(url))
+        {
+            if let Some(value) = url.strip_prefix(head::COPY) {
+                cx.write_to_clipboard(ClipboardItem::new_string(value.to_owned()));
+                return;
+            }
+            let (open, url) = (self.open.clone(), url.to_owned());
+            cx.defer(move |cx| open(&url, cx));
+            return;
         }
         if !opens(url) {
             return;

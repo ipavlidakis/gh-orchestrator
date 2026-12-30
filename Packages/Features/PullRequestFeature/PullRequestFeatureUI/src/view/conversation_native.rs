@@ -1,6 +1,7 @@
 //! A proof that GPUI can draw the Conversation tree natively, with selection,
 //! copy and links. The shipping Conversation does not use it yet.
 
+mod arrange;
 mod blocks;
 mod flow;
 mod flow_images;
@@ -12,6 +13,7 @@ mod rows;
 #[cfg(feature = "render-fixture")]
 pub mod samples;
 mod select;
+mod slots;
 mod text;
 mod update;
 
@@ -19,7 +21,7 @@ mod update;
 mod tests;
 
 pub use head::Head;
-pub use model::{Event, Source};
+pub use model::{Row, RowKind, Source, Verdict};
 
 use super::pictures::{Pictures, Shots};
 use crate::commands::ShowMenu;
@@ -30,7 +32,7 @@ use gpui::{
     ListAlignment, ListOffset, ListState, MouseButton, MouseDownEvent, MouseMoveEvent, Window,
     canvas, div, prelude::*, px, size,
 };
-use model::Body;
+use model::{Body, Shows, row::CARD};
 use render::Marks;
 use select::{Pos, Selection};
 use std::{collections::HashSet, rc::Rc};
@@ -73,7 +75,7 @@ pub struct ConversationView {
 
 impl ConversationView {
     pub fn new(sources: &[Source], open: OpenLink, menu: ShowMenu, cx: &mut Context<Self>) -> Self {
-        let view = Self {
+        let mut view = Self {
             authors: sources.iter().map(update::Author::of).collect(),
             keys: update::Key::all(sources),
             bodies: sources.iter().map(Body::new).collect(),
@@ -95,6 +97,7 @@ impl ConversationView {
         };
         let rows = view.bodies.iter().map(rows::count).sum();
         view.list.splice(0..0, rows);
+        view.arrange();
         view
     }
 
@@ -160,6 +163,7 @@ impl ConversationView {
 
     /// Whether every `details` around a text is open.
     fn shown(&self, card: usize, within: &[usize]) -> bool {
+        let shows = self.bodies[card].shows;
         fn first_state(nodes: &[model::Node], wanted: usize) -> Option<bool> {
             use model::Node;
             nodes.iter().find_map(|node| match node {
@@ -179,7 +183,13 @@ impl ConversationView {
                 _ => None,
             })
         }
+        if shows == Shows::Hidden {
+            return false;
+        }
         within.iter().all(|id| {
+            if *id == CARD {
+                return shows == Shows::All;
+            }
             first_state(&self.bodies[card].nodes, *id)
                 .is_some_and(|open| self.is_open(card, *id, open))
         })
@@ -190,7 +200,11 @@ impl ConversationView {
             self.toggled.insert((card, details));
         }
         self.registry.borrow_mut().clear();
-        self.list.remeasure_items(self.rows(card));
+        if details == CARD {
+            self.arrange();
+        } else {
+            self.list.remeasure_items(self.rows(card));
+        }
         cx.notify();
     }
 

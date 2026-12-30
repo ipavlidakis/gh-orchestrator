@@ -57,7 +57,6 @@ pub(in super::super) fn draw(mut painter: Painter<'_, '_>, parts: &Parts) -> Any
         .w_full()
         .min_w_0()
         .gap_3()
-        .px_4()
         .pt_3()
         .pb_6()
         .child(title)
