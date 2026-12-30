@@ -5,6 +5,7 @@ use gh_backend::{
 };
 use gpui::App;
 use platform_composition_core::dashboard::{Authority, BackendFailure, PullRequestAddress};
+use pull_request_feature_ui::host::NativeHost;
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -107,6 +108,7 @@ fn read_viewer_payload(
         .is_some()
 }
 /// Submits one signed v2 mutation on the same viewer binding that issued its targets.
+#[allow(clippy::too_many_arguments)]
 pub fn write_viewer(
     composition: &crate::Composition,
     scope: &ViewerScope,
@@ -115,7 +117,12 @@ pub fn write_viewer(
     id: Uuid,
     expected: &'static str,
     completion: impl Fn(Result<Value, WriteFailure>, Option<ViewedEvent>, &mut App) + 'static,
+    host: NativeHost,
 ) -> bool {
+    // The views offer no write to a read-only host. This refuses one anyway.
+    if host.read_only {
+        return false;
+    }
     composition
         .borrow_mut()
         .backend
@@ -154,3 +161,6 @@ pub fn write_viewer(
         )
         .is_some()
 }
+
+#[cfg(test)]
+mod tests;

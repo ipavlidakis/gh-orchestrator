@@ -175,6 +175,9 @@ impl Cards {
 impl NativeDiff {
     pub(super) fn sync_cards(&mut self, state: &State, paths: &[String], cx: &mut Context<Self>) {
         let host = commands(cx).native_host;
+        if host.drawn {
+            return; // No host builds its cards, so none may keep a space.
+        }
         let (anchors, contents) = document::inline_cards(state, paths, host.relative_time);
         (host.cards)(self.viewer, state.file_document, &contents);
         let mut rows = BTreeMap::new();

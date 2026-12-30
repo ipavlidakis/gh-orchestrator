@@ -98,3 +98,19 @@ fn comments_with_the_same_id_keep_their_own_state(cx: &mut TestAppContext) {
         assert!(view.toggled.contains(&(0, 0)));
     });
 }
+
+#[gpui::test]
+fn a_view_that_opens_empty_starts_at_the_top(cx: &mut TestAppContext) {
+    let tall = "<p>line</p>".repeat(80);
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let open: OpenLink = Rc::new(|_, _| {});
+        ConversationView::new(&[], open, menu, cx)
+    });
+    cx.run_until_parked();
+    let sources = [source("0", &tall), source("1", &tall)];
+    view.update(cx, |view, cx| view.set_sources(&sources, cx));
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.list.logical_scroll_top().item_ix, 0)
+    });
+}

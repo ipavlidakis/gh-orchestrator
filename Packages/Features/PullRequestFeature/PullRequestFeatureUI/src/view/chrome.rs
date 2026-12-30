@@ -162,9 +162,20 @@ impl Viewer {
             }));
         let mut actions = toolbar_controls(gh_design_system::row().gap_1())
             .child(progress)
-            .when(!files, |actions| {
+            .when(!files && !self.host.read_only, |actions| {
                 actions.child(self.merge_button(p, compact))
             });
+        if self.host.read_only {
+            let url = self.state.link.github_url(self.state.section);
+            actions = actions.child(button(
+                "viewer-open-github",
+                "Open in GitHub",
+                ButtonStyle::Regular,
+                true,
+                p,
+                move |_, cx| open_browser(&url, cx),
+            ));
+        }
         if files {
             actions = actions.child(
                 gh_design_system::row()
@@ -178,6 +189,7 @@ impl Viewer {
             );
         }
         if files
+            && !self.host.read_only
             && (self.state.writes.formal.revision.is_some()
                 || (self.state.review_revision().is_some()
                     && self.state.review_allowed(crate::review::Event::Comment)))
@@ -344,7 +356,8 @@ impl Viewer {
         if self.state.section == Section::Files
             && let Some(error) = self.state.file_viewed_error()
         {
-            let message = gh_design_system::label(
+            let message = gh_design_system::status_line(
+                ("viewer-status", statuses.len()),
                 format!(
                     "Couldn’t update Viewed for {}. {}",
                     error.file, error.message
@@ -357,8 +370,12 @@ impl Viewer {
         }
         for resource in resources {
             if let Some(error) = self.state.errors.get(resource) {
-                let message =
-                    gh_design_system::label(error.clone(), typography::METADATA, p.danger);
+                let message = gh_design_system::status_line(
+                    ("viewer-status", statuses.len()),
+                    error.clone(),
+                    typography::METADATA,
+                    p.danger,
+                );
                 if *resource == Resource::Patch {
                     let id = self.id;
                     statuses.push(gh_design_system::row().gap_2().child(message).child(
@@ -386,7 +403,8 @@ impl Viewer {
                     Resource::Patch => "Loading diff…",
                     Resource::Replies(_) | Resource::FileReplies(_) => "Loading replies…",
                 };
-                statuses.push(gh_design_system::label(
+                statuses.push(gh_design_system::status_line(
+                    ("viewer-status", statuses.len()),
                     text,
                     typography::METADATA,
                     p.secondary,
@@ -394,7 +412,8 @@ impl Viewer {
             }
         }
         if let Some(error) = &self.state.renderer_error {
-            statuses.push(gh_design_system::label(
+            statuses.push(gh_design_system::status_line(
+                ("viewer-status", statuses.len()),
                 error.clone(),
                 typography::METADATA,
                 p.danger,
@@ -402,17 +421,19 @@ impl Viewer {
         }
         if self.state.writes.composer.is_none() {
             if let Some(message) = &self.state.writes.message {
-                let mut status = gh_design_system::row()
-                    .gap_2()
-                    .child(gh_design_system::label(
-                        message.clone(),
-                        typography::METADATA,
-                        if self.state.writes.failed {
-                            p.danger
-                        } else {
-                            p.secondary
-                        },
-                    ));
+                let mut status =
+                    gh_design_system::row()
+                        .gap_2()
+                        .child(gh_design_system::status_line(
+                            ("viewer-status", statuses.len()),
+                            message.clone(),
+                            typography::METADATA,
+                            if self.state.writes.failed {
+                                p.danger
+                            } else {
+                                p.secondary
+                            },
+                        ));
                 if self.state.writes.phase() == Some(crate::review::Phase::Uncertain) {
                     let id = self.id;
                     status = status.child(gh_design_system::control(
@@ -436,7 +457,8 @@ impl Viewer {
                 }
                 statuses.push(status);
             } else if self.state.writes.phase() == Some(crate::review::Phase::Sending) {
-                statuses.push(gh_design_system::label(
+                statuses.push(gh_design_system::status_line(
+                    ("viewer-status", statuses.len()),
                     "Sending to GitHub…",
                     typography::METADATA,
                     p.secondary,

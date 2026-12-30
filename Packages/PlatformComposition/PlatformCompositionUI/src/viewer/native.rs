@@ -1,6 +1,7 @@
 use super::{handle, open_browser, route, state::Resource, update};
 use crate::{platform, sync_settings_visibility};
-use gpui::Window;
+use gh_design_system::{TextFieldHandle, TextFieldModel};
+use gpui::{App, Window};
 use serde_json::Value;
 
 pub(super) use pull_request_feature_macos::{digest, focus_native, retire};
@@ -11,8 +12,27 @@ pub(super) use pull_request_feature_macos::{
     fixture_space,
 };
 
-pub(super) fn relative_time(seconds: f64) -> String {
+fn relative_time(seconds: f64) -> String {
     gh_platform_macos::viewer::relative_time(seconds)
+}
+
+pub(super) fn host() -> pull_request_feature_ui::host::NativeHost {
+    pull_request_feature_macos::host(relative_time)
+}
+
+pub(super) fn mount_text_field(
+    model: &TextFieldModel,
+    edited: super::Edited,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<Box<dyn TextFieldHandle>> {
+    use gh_design_system::TextFieldPort;
+    let edited = std::rc::Rc::new(edited);
+    let edited = Box::new(move |value: String| {
+        let edited = edited.clone();
+        platform::update(move |cx| edited(value, cx));
+    });
+    gh_design_system_macos::NativeControls.mount_text_field(model, edited, window, cx)
 }
 
 pub(super) fn install(composition: &crate::Composition, window: &Window, id: u64) {

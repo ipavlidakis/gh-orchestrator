@@ -157,7 +157,7 @@ impl Viewer {
                     .overflow_y_scroll()
                     .track_scroll(&self.sidebar_scroll),
             )
-            .child(
+            .children((!self.host.drawn).then(|| {
                 div()
                     .id("viewer-file-footer")
                     .track_focus(&self.footer_focus)
@@ -174,8 +174,8 @@ impl Viewer {
                             },
                         )
                         .size_full(),
-                    ),
-            )
+                    )
+            }))
     }
 
     fn tree_rows<'a>(

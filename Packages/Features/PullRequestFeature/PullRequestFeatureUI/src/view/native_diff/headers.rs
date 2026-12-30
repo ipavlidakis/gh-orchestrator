@@ -116,13 +116,9 @@ impl NativeDiff {
                         pick(0xff383c, 0xff4245),
                     )),
             )
-            .child(viewed_button(
-                self.viewer,
-                index,
-                file,
-                self.allows_viewed,
-                dark,
-                p,
-            ))
+            .children(
+                (!self.read_only)
+                    .then(|| viewed_button(self.viewer, index, file, self.allows_viewed, dark, p)),
+            )
     }
 }

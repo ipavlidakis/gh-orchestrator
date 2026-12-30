@@ -230,7 +230,9 @@ impl Viewer {
             .collect::<Vec<_>>()
             .join(" · ");
         let outdated = if thread.is_outdated { ", outdated" } else { "" };
-        let destination = if self.state.is_file_gone(&thread.path) {
+        let destination = if self.host.drawn {
+            "GitHub"
+        } else if self.state.is_file_gone(&thread.path) {
             "Conversation. The file is no longer in the diff"
         } else {
             "Files changed"
@@ -239,6 +241,13 @@ impl Viewer {
             format!("Open {place} in {destination}. {status}{outdated}. {byline}. {excerpt}");
         let key = |part: &str| SharedString::from(format!("viewer-comment-{part}:{}", thread.id));
         let target = thread.id.clone();
+        // Files changed cannot show a thread here, so GitHub does, as the name says.
+        let browser = self.host.drawn.then(|| {
+            row.first.map_or_else(
+                || self.state.link.canonical_url(Section::Conversation),
+                |comment| comment.url.clone(),
+            )
+        });
         let heading = gh_design_system::row()
             .min_w_0()
             .child(gh_design_system::tooltip(
@@ -266,45 +275,60 @@ impl Viewer {
                     .min_w_0()
                     .truncate(),
             );
-        let open = inset_row_control(key("open"), name, "viewer-comment-row", p, move |cx| {
-            update(id, cx, |view| view.open_thread(&target));
-        })
-        .role(Role::Link)
-        .flex_1()
-        .min_w_0()
-        .justify_start()
-        .items_start()
-        .gap_3()
-        .px_3()
-        .py_2()
-        .child(self.avatar(
-            author.map_or("", |author| author.login.as_str()),
-            author.and_then(|author| author.avatar_url.as_ref()),
-            AVATAR,
-            p,
-        ))
-        .child(
-            column()
-                .flex_1()
-                .min_w_0()
-                .gap_1()
-                .child(heading)
-                .child(
-                    label(excerpt, typography::TOOLBAR_TITLE, p.foreground)
-                        .font_weight(FontWeight::NORMAL)
-                        .truncate(),
-                )
-                .child(
-                    label(byline, typography::METADATA, p.secondary)
-                        .font_weight(FontWeight::NORMAL)
-                        .truncate(),
-                ),
-        );
-        div()
+        let open =
+            inset_row_control(
+                key("open"),
+                name,
+                "viewer-comment-row",
+                p,
+                move |cx| match &browser {
+                    Some(url) => open_browser(url, cx),
+                    None => update(id, cx, |view| view.open_thread(&target)),
+                },
+            )
+            .role(Role::Link)
+            .flex_1()
+            .min_w_0()
+            .justify_start()
+            .items_start()
+            .gap_3()
+            .px_3()
+            .py_2()
+            .child(self.avatar(
+                author.map_or("", |author| author.login.as_str()),
+                author.and_then(|author| author.avatar_url.as_ref()),
+                AVATAR,
+                p,
+            ))
+            .child(
+                column()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_1()
+                    .child(heading)
+                    .child(
+                        label(excerpt, typography::TOOLBAR_TITLE, p.foreground)
+                            .font_weight(FontWeight::NORMAL)
+                            .truncate(),
+                    )
+                    .child(
+                        label(byline, typography::METADATA, p.secondary)
+                            .font_weight(FontWeight::NORMAL)
+                            .truncate(),
+                    ),
+            );
+        let line = div()
             .flex()
             .items_center()
             .child(open)
-            .child(self.thread_actions(row, &place, p))
+            .children((!self.host.read_only).then(|| self.thread_actions(row, &place, p)));
+        if !self.host.drawn {
+            return line;
+        }
+        column()
+            .gap_0()
+            .child(line)
+            .child(self.thread_comments(thread, p))
     }
 
     fn thread_actions(&self, row: &ThreadRow, place: &str, p: Palette) -> Div {

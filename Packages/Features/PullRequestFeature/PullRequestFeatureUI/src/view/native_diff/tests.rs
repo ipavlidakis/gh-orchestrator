@@ -18,6 +18,8 @@ const NEXT: &str = "Tests/BranchCache/Fixtures/BranchCacheTests.swift";
 /// Commands and a host that do nothing.
 pub(crate) fn test_commands() -> Commands {
     let native_host = NativeHost {
+        drawn: false,
+        read_only: false,
         supports_toolbar_glass: |_| false,
         layout_toolbar_glass: |_, _, _, _| {},
         draw_toolbar_outline: |_, _, _, _| {},
@@ -73,7 +75,7 @@ fn added(lines: usize, text: &str) -> String {
 }
 
 /// Completes the reads of the state for a head commit. Without patches, their read stays open.
-fn answer(state: &mut State, head: &str, patches: Option<&[(&str, String)]>) {
+pub(crate) fn answer(state: &mut State, head: &str, patches: Option<&[(&str, String)]>) {
     for _ in 0..8 {
         for read in state.drain() {
             let mut value = fixture::response(&read);

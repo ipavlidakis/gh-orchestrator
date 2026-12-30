@@ -61,7 +61,8 @@ impl Viewer {
             status.to_owned()
         };
         let name = format!("{}, {status}", reviewer.name);
-        let row = match reviewer.review.clone() {
+        // Only the document of macOS can show a review.
+        let row = match reviewer.review.clone().filter(|_| !self.host.drawn) {
             Some(target) => row_control(
                 key,
                 format!("Go to {}’s review. {status}", reviewer.name),

@@ -6,31 +6,46 @@ pub(super) mod fixture;
 mod merge_fixture;
 #[cfg(feature = "render-fixture")]
 mod metadata_fixture;
+// A system without the macOS services draws the viewer itself.
+#[cfg_attr(not(target_os = "macos"), path = "drawn.rs")]
 mod native;
+mod reads;
+// Only the review sheet of macOS starts these writes. The drawn viewer is read-only.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod review_check;
 #[cfg(feature = "render-fixture")]
 mod review_data;
 #[cfg(feature = "render-fixture")]
 mod review_fixture;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod review_flow;
 mod viewed;
 use gh_backend::viewer as wire;
 
 use crate::{backend, platform, sync_settings_visibility, window_options};
 use gpui::{App, AppContext, Global, WindowHandle, WindowId, px, size};
+#[cfg(feature = "render-fixture")]
+use platform_composition_core::dashboard::BackendFailure;
 use platform_composition_core::{
-    dashboard::{Authority, BackendFailure},
-    frontend::BackendStatus,
-    settings::OpenDestination,
-    viewer::Link,
+    dashboard::Authority, frontend::BackendStatus, settings::OpenDestination, viewer::Link,
 };
-use pull_request_feature_core::{actions::Request, review, state};
+#[cfg(feature = "render-fixture")]
+use pull_request_feature_core::actions::Request;
+use pull_request_feature_core::{review, state};
+#[cfg(feature = "render-fixture")]
+use pull_request_feature_ui::actions;
 use pull_request_feature_ui::{
-    Viewer, actions,
+    Viewer,
     commands::{Commands, update},
 };
-use state::{Read, State};
+#[cfg(feature = "render-fixture")]
+use reads::complete;
+use reads::{drive, read_actions};
+use state::State;
 use std::{collections::BTreeMap, rc::Rc};
+
+/// What a text field calls for each edit.
+type Edited = Box<dyn Fn(String, &mut App)>;
 
 enum Transport {
     Scoped(backend::ViewerScope),
@@ -103,8 +118,7 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
                 fixture::show_menu(model, anchor, window, completion, cx);
                 return;
             }
-            use gh_design_system::MenuPort;
-            gh_design_system_macos::NativeControls.show_menu(
+            platform::shell().menu_port().show_menu(
                 model,
                 anchor,
                 window,
@@ -112,22 +126,14 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
                 Box::new(move |choice| platform::update(|cx| completion(choice, cx))),
             );
         },
-        mount_text_field: |model, edited, window, cx| {
-            use gh_design_system::TextFieldPort;
-            let edited = Rc::new(edited);
-            let edited = Box::new(move |value: String| {
-                let edited = edited.clone();
-                platform::update(move |cx| edited(value, cx));
-            });
-            gh_design_system_macos::NativeControls.mount_text_field(model, edited, window, cx)
-        },
+        mount_text_field: native::mount_text_field,
         submit_picker: Rc::new(move |id, cx| {
             if let Some(composition) = picker_state.upgrade() {
                 review_flow::begin(&composition, id, cx, State::submit_picker);
             }
         }),
         failure: crate::failure::viewer_failure,
-        native_host: pull_request_feature_macos::host(native::relative_time),
+        native_host: native::host(),
     });
     cx.on_window_closed(move |cx, window| {
         if let Some(composition) = close_state.upgrade() {
@@ -175,6 +181,11 @@ pub(super) fn route(composition: &crate::Composition, url: &str, cx: &mut App) {
     #[cfg(feature = "render-fixture")]
     if composition.borrow().synthetic {
         open(composition, link, cx);
+        return;
+    }
+    // ponytail: the backend host has no pull request reads yet. Remove this when it does.
+    if !cfg!(target_os = "macos") {
+        open_browser(composition, url, cx);
         return;
     }
     let status = composition.borrow().frontend.backend_status().clone();
@@ -415,85 +426,4 @@ fn open_browser(_composition: &crate::Composition, url: &str, _cx: &App) {
         return;
     }
     platform::open_url(url);
-}
-
-fn drive(composition: &crate::Composition, id: u64, cx: &mut App) {
-    let Some(handle) = handle(id, cx) else { return };
-    let Ok((fallback, reads, address)) = handle.update(cx, |viewer, _, cx| {
-        let fallback = viewer.resolve_link();
-        let reads = viewer.state.drain();
-        cx.notify();
-        (fallback, reads, viewer.state.link.address.clone())
-    }) else {
-        return;
-    };
-    if let Some(url) = fallback {
-        open_browser(composition, &url, cx);
-    }
-    for read in reads {
-        let (tag, fields) = read.operation();
-        let command = wire::request(&address, tag, fields);
-        let active = cx.global::<Windows>();
-        let Some(entry) = active.entries.values().find(|entry| entry.id == id) else {
-            return;
-        };
-        match &entry.transport {
-            Transport::Scoped(scope) => {
-                let Some(authority) = active.authority else {
-                    return;
-                };
-                let scope = *scope;
-                let pending = read.clone();
-                if !backend::read_viewer(
-                    composition,
-                    &scope,
-                    authority,
-                    command,
-                    tag,
-                    move |result, cx| {
-                        complete(id, pending.clone(), result, cx);
-                    },
-                    cx,
-                ) {
-                    cx.defer(move |cx| complete(id, read, Err(BackendFailure::Unavailable), cx));
-                }
-            }
-            #[cfg(feature = "render-fixture")]
-            Transport::Fixture => fixture::submit(id, read, cx),
-        }
-    }
-}
-
-fn complete(id: u64, read: Read, result: Result<serde_json::Value, BackendFailure>, cx: &mut App) {
-    update(id, cx, move |viewer| viewer.state.complete(read, result));
-}
-
-fn read_actions(composition: &crate::Composition, id: u64, request: Request, cx: &mut App) {
-    let active = cx.global::<Windows>();
-    let Some(entry) = active.entries.values().find(|entry| entry.id == id) else {
-        return;
-    };
-    match &entry.transport {
-        Transport::Scoped(scope) => {
-            let Some(authority) = active.authority else {
-                return;
-            };
-            let scope = *scope;
-            let pending = request.clone();
-            if !backend::read_viewer_actions(
-                composition,
-                &scope,
-                authority,
-                request.wire(),
-                move |result, cx| {
-                    actions::complete(id, &pending, result, cx);
-                },
-                cx,
-            ) {
-                actions::complete(id, &request, Err(BackendFailure::Unavailable), cx);
-            }
-        }
-        #[cfg(feature = "render-fixture")]
-        Transport::Fixture => fixture::actions(id, request, cx),
-    }
 }

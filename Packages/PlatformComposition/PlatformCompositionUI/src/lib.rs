@@ -20,7 +20,6 @@ mod notifications;
 mod shell_macos;
 #[cfg(target_os = "macos")]
 mod updater;
-#[cfg(target_os = "macos")]
 mod viewer;
 
 // Stand-ins for what only macOS has for now.
@@ -30,9 +29,6 @@ mod notifications;
 #[cfg(not(target_os = "macos"))]
 #[path = "absent/updater.rs"]
 mod updater;
-#[cfg(not(target_os = "macos"))]
-#[path = "absent/viewer.rs"]
-mod viewer;
 
 use gh_backend::dashboard as wire;
 pub use shell::{SettingsSidebar, ShellHost, WindowEvent};
@@ -71,6 +67,35 @@ struct CompositionState {
 }
 
 type Composition = Rc<RefCell<CompositionState>>;
+
+#[cfg(test)]
+impl CompositionState {
+    /// A composition with no window and no account.
+    fn test(
+        document: platform_composition_core::settings::SettingsDocument,
+        backend: backend::Backend,
+        settings_storage: Arc<dyn gh_platform::Storage>,
+    ) -> Self {
+        Self {
+            frontend: Frontend::new(document),
+            backend,
+            account: None,
+            cli_failure: None,
+            diagnostics: Vec::new(),
+            app_timeline: gh_backend::support::AppTimeline::default(),
+            settings_path: PathBuf::new(),
+            settings_storage,
+            settings_read_error: None,
+            dashboard: None,
+            settings: None,
+            opening_settings: false,
+            notification_permission: settings::notifications::Permission::default(),
+            dashboard_height: 152.,
+            #[cfg(feature = "render-fixture")]
+            synthetic: true,
+        }
+    }
+}
 
 pub struct Adapters {
     pub backend: Box<dyn gh_backend::Backend>,

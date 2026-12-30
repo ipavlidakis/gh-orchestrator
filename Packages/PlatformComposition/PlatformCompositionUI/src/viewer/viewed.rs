@@ -102,6 +102,7 @@ fn write(
                             );
                         }
                     },
+                    pull_request_feature_ui::commands::commands(cx).native_host,
                 )
             });
             if accepted {
