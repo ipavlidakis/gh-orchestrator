@@ -43,6 +43,15 @@ impl WindowsPlatform {
         self.autostart()?.set(enabled)
     }
 
+    /// Brings an entry of an older version up to date. Call it once at start.
+    pub fn upgrade_login_entry(&self) {
+        if let Some(autostart) = &self.autostart
+            && let Err(error) = autostart.upgrade()
+        {
+            eprintln!("the login entry stays as it was: {error}");
+        }
+    }
+
     fn autostart(&self) -> io::Result<&autostart::Autostart> {
         self.autostart
             .as_ref()

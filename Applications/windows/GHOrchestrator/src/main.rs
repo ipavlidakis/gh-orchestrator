@@ -56,16 +56,19 @@ fn main() {
     let present = show_icon(move |event| {
         pushed.push(match event {
             gh_platform_windows::TrayEvent::Present(present) => TrayEvent::Present(present),
+            gh_platform_windows::TrayEvent::Press => TrayEvent::Press,
             gh_platform_windows::TrayEvent::Click => TrayEvent::Click,
         });
     });
     gpui_platform::application()
         .with_quit_mode(QuitMode::Explicit)
         .run(move |cx| {
+            let platform = WindowsPlatform::new();
+            platform.upgrade_login_entry();
             start(
                 cx,
                 System {
-                    platform: Box::new(WindowsPlatform::new()),
+                    platform: Box::new(platform),
                     storage: Arc::new(FileStorage),
                     config_home,
                     launches,

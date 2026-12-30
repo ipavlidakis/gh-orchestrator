@@ -63,6 +63,10 @@ pub fn start(cx: &mut App, system: System) {
         shell.tray.set_present(start.present);
         shell.background = start.background;
         shell.window = start.window.take();
+        // A person who starts the app sees it: Windows hides a new icon at first.
+        shell
+            .show_at_start
+            .set(shell.window.is_some() && start.present && !start.background);
         start
     });
     let shell = Box::leak(Box::new(shell));

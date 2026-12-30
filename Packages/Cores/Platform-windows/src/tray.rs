@@ -11,7 +11,6 @@ use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
 };
-use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_SETVERSION,
@@ -19,10 +18,11 @@ use windows::Win32::UI::Shell::{
     Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CalculatePopupWindowPosition, CreateIcon, GetWindowThreadProcessId, HICON, IsIconic, KillTimer,
-    PostMessageW, RegisterWindowMessageW, SW_HIDE, SW_RESTORE, SW_SHOW, SWP_NOACTIVATE, SWP_NOSIZE,
-    SWP_NOZORDER, SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow, TPM_BOTTOMALIGN,
-    TPM_CENTERALIGN, TPM_VERTICAL, TPM_WORKAREA, WM_APP, WM_CONTEXTMENU, WM_TIMER, WM_USER,
+    CalculatePopupWindowPosition, CreateIcon, HICON, IsIconic, KillTimer, PostMessageW,
+    RegisterWindowMessageW, SW_HIDE, SW_RESTORE, SW_SHOW, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
+    SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow, TPM_BOTTOMALIGN, TPM_CENTERALIGN,
+    TPM_VERTICAL, TPM_WORKAREA, WM_APP, WM_CONTEXTMENU, WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_TIMER,
+    WM_USER,
 };
 use windows::core::w;
 
@@ -35,6 +35,9 @@ const HIDE_DASHBOARD: u32 = WM_APP + 4;
 const ICON_ID: u32 = 1;
 const RETRY_TIMER: usize = 1;
 const RETRY_MILLISECONDS: u32 = 2000;
+/// After these, something is wrong for longer than a login takes.
+const QUICK_RETRIES: u32 = 15;
+const SLOW_RETRY_MILLISECONDS: u32 = 30_000;
 /// `NIN_SELECT` and `NIN_KEYSELECT`, which the `windows` crate does not have.
 const SELECT: u32 = WM_USER;
 const KEY_SELECT: u32 = WM_USER + 1;
@@ -46,6 +49,8 @@ const PIXELS: i32 = 32;
 pub enum TrayEvent {
     /// Whether the notification area now shows the icon.
     Present(bool),
+    /// A mouse button went down on the icon. The click follows when it goes up.
+    Press,
     Click,
 }
 
@@ -54,6 +59,9 @@ struct Tray {
     report: Box<dyn Fn(TrayEvent)>,
     taskbar_created: u32,
     added: Cell<bool>,
+    failures: Cell<u32>,
+    /// Made once: Windows keeps what it gets until the handle is destroyed.
+    icon: HICON,
     /// Where the last click on the icon was.
     anchor: Cell<Option<POINT>>,
     key_selected: Cell<Option<Instant>>,
@@ -61,6 +69,8 @@ struct Tray {
 
 thread_local! {
     static TRAY: OnceCell<Tray> = const { OnceCell::new() };
+    /// The only window that the messages may show or hide.
+    static DASHBOARD: Cell<usize> = const { Cell::new(0) };
 }
 
 /// Adds the icon. Returns whether it is there now. Where Windows is not ready for
@@ -79,6 +89,8 @@ pub fn show_icon(report: impl Fn(TrayEvent) + 'static) -> bool {
             report: Box::new(report),
             taskbar_created,
             added: Cell::new(false),
+            failures: Cell::new(0),
+            icon: icon(),
             anchor: Cell::new(None),
             key_selected: Cell::new(None),
         });
@@ -118,6 +130,7 @@ fn post(window: &impl HasWindowHandle, message: u32, lparam: LPARAM) {
         return;
     };
     let dashboard = WPARAM(handle.hwnd.get() as usize);
+    DASHBOARD.set(dashboard.0);
     // SAFETY: the window is ours, and the message carries numbers only.
     if let Err(error) = unsafe { PostMessageW(Some(own), message, dashboard, lparam) } {
         eprintln!("the dashboard did not change: {error}");
@@ -155,6 +168,7 @@ pub(crate) fn handle(message: u32, wparam: WPARAM, lparam: LPARAM) -> bool {
                 // Explorer restarted and forgot every icon.
                 Some(tray) if message == tray.taskbar_created => {
                     tray.added.set(false);
+                    tray.failures.set(0);
                     add(tray);
                 }
                 _ => return false,
@@ -166,6 +180,10 @@ pub(crate) fn handle(message: u32, wparam: WPARAM, lparam: LPARAM) -> bool {
 
 fn clicked(tray: &Tray, wparam: WPARAM, lparam: LPARAM) {
     let event = lparam.0 as u32 & 0xFFFF;
+    if [WM_LBUTTONDOWN, WM_RBUTTONDOWN].contains(&event) {
+        (tray.report)(TrayEvent::Press);
+        return;
+    }
     // Each kind of click does the same. The first version has no menu.
     if ![SELECT, KEY_SELECT, WM_CONTEXTMENU].contains(&event) {
         return;
@@ -185,14 +203,9 @@ fn clicked(tray: &Tray, wparam: WPARAM, lparam: LPARAM) {
     (tray.report)(TrayEvent::Click);
 }
 
-/// Any process can post to our hidden window, so take only a window of this one.
+/// Any process can post to our hidden window, so take only the dashboard.
 fn own_window(wparam: WPARAM) -> Option<HWND> {
-    let window = HWND(wparam.0 as *mut _);
-    let mut process = 0;
-    // SAFETY: the out pointer is a local, and a stale handle leaves it zero.
-    unsafe { GetWindowThreadProcessId(window, Some(&mut process)) };
-    // SAFETY: it only reads the number of this process.
-    (process == unsafe { GetCurrentProcessId() }).then_some(window)
+    (wparam.0 != 0 && wparam.0 == DASHBOARD.get()).then_some(HWND(wparam.0 as *mut _))
 }
 
 fn data(window: HWND) -> NOTIFYICONDATAW {
@@ -223,7 +236,7 @@ fn add(tray: &Tray) {
     let mut data = data(tray.window);
     data.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP;
     data.uCallbackMessage = CALLBACK;
-    data.hIcon = icon();
+    data.hIcon = tray.icon;
     for (to, from) in data.szTip.iter_mut().zip("GHOrchestrator".encode_utf16()) {
         *to = from;
     }
@@ -231,12 +244,25 @@ fn add(tray: &Tray) {
     // SAFETY: the data is initialized, its size is set, and the calls do not keep
     // the pointer. The timer belongs to our window.
     let added = unsafe {
+        // `TaskbarCreated` also comes when the scale of the primary display changes,
+        // with the icon still there. Windows refuses to add it a second time.
+        let _ = Shell_NotifyIconW(NIM_DELETE, &data);
         let added = Shell_NotifyIconW(NIM_ADD, &data).as_bool()
             && Shell_NotifyIconW(NIM_SETVERSION, &data).as_bool();
         if added {
+            tray.failures.set(0);
             let _ = KillTimer(Some(tray.window), RETRY_TIMER);
         } else {
-            SetTimer(Some(tray.window), RETRY_TIMER, RETRY_MILLISECONDS, None);
+            // An icon without version 4 would send other messages.
+            let _ = Shell_NotifyIconW(NIM_DELETE, &data);
+            let failures = tray.failures.get().saturating_add(1);
+            tray.failures.set(failures);
+            let wait = if failures > QUICK_RETRIES {
+                SLOW_RETRY_MILLISECONDS
+            } else {
+                RETRY_MILLISECONDS
+            };
+            SetTimer(Some(tray.window), RETRY_TIMER, wait, None);
         }
         added
     };

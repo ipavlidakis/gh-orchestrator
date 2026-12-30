@@ -74,7 +74,7 @@ function Open-Settings {
     $script:app = Start-Process $Binary -PassThru -RedirectStandardError "$Out/app-settings-$((Get-Date).Ticks).log"
     Start-Sleep -Seconds 15
     if ($script:app.HasExited) { throw 'The app ended early.' }
-    # The app opens no window. A second launch shows its dashboard at the icon.
+    # The dashboard goes away when it loses the focus. A second launch shows it.
     Start-Process $Binary -Wait
     Start-Sleep -Seconds 2
     $dashboard = Find-Window 'GHOrchestrator'

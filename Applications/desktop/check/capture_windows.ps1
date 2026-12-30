@@ -111,6 +111,14 @@ function Wait-Visible($window, [bool] $visible, $what) {
     }
 }
 
+# A start without --background shows the dashboard by itself.
+function Get-Shown {
+    $window = Get-Dashboard
+    Wait-Visible $window $true 'A start'
+    Start-Sleep -Seconds 1
+    $window
+}
+
 # Clicks the icon, and returns the dashboard that shows then.
 function Open-Dashboard {
     $window = Get-Dashboard
@@ -175,7 +183,7 @@ try {
         $app = Start-Process $Binary -PassThru -RedirectStandardError "$Out/app-$name.log"
         Start-Sleep -Seconds 15
         if ($app.HasExited) { throw "The app ended early ($name)." }
-        $window = Open-Dashboard
+        $window = Get-Shown
         Save-Window $window "$Out/$name-windows.png"
         # The window without `gh` holds one short message.
         $limit = if ($name -eq 'missing-gh') { 30 } else { 50 }
@@ -263,12 +271,15 @@ try {
     Wait-Lines $log '^added the tray icon$' 1 'The start'
     Start-Sleep -Seconds 5
     $window = Get-Dashboard
-    if ([Check.User32]::IsWindowVisible($window)) { throw 'A window showed at the start.' }
+    $window = Get-Shown
+    Assert-Placed $window
     # -4 is DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2.
     $context = [Check.User32]::GetWindowDpiAwarenessContext($window)
     if (-not [Check.User32]::AreDpiAwarenessContextsEqual($context, [IntPtr](-4))) {
         throw 'The dashboard is not per-monitor-v2.'
     }
+    Send-Icon
+    Wait-Visible $window $false 'A click on the dashboard of the start'
     $window = Open-Dashboard
     Assert-Placed $window
     Save-Screen "$Out/tray-open-windows.png"
@@ -284,6 +295,17 @@ try {
     Wait-Visible $window $false 'Another app took the focus'
     Send-Icon
     Wait-Lines $log '^ignored a click right after a focus loss$' 1 'The click after the focus loss'
+    $other.Kill()
+    Start-Sleep -Seconds 1
+    $null = Open-Dashboard
+
+    # A long press: the focus goes at button down (0x201), long before the click.
+    Send-Icon 0x201
+    $other = Start-Process notepad -PassThru
+    Wait-Visible $window $false 'A press on the icon took the focus'
+    Start-Sleep -Seconds 1
+    Send-Icon
+    Wait-Lines $log '^ignored a click right after a focus loss$' 2 'The click after a long press'
     $other.Kill()
     Start-Sleep -Seconds 1
     $null = Open-Dashboard
@@ -312,17 +334,23 @@ try {
     Send-Icon
     Wait-Visible $window $false 'A click after a second launch'
 
-    # Explorer sends TaskbarCreated to every top-level window when it restarts.
+    # Windows also sends TaskbarCreated when the scale of the primary display
+    # changes, with the icon still there.
     $added = Count-Lines $log '^added the tray icon$'
     $created = [Check.User32]::RegisterWindowMessage('TaskbarCreated')
     [Check.User32]::PostMessage((Get-TrayWindow), $created, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
-    Start-Sleep -Seconds 2
+    Wait-Lines $log '^added the tray icon$' ($added + 1) 'TaskbarCreated with the icon there'
+    $null = Open-Dashboard
+    Assert-Placed $window
+    Send-Icon
+    Wait-Visible $window $false 'A click after TaskbarCreated'
+
+    # Explorer sends TaskbarCreated to every top-level window when it restarts.
+    $added = Count-Lines $log '^added the tray icon$'
     if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { throw 'The runner has no Explorer.' }
     Stop-Process -Name explorer -Force
     Start-Sleep -Seconds 3
     if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer }
-    # Windows refuses to add an icon that is already there, so only a new
-    # taskbar can give the second line.
     Wait-Lines $log '^added the tray icon$' ($added + 1) 'The restart of Explorer'
     Start-Sleep -Seconds 3
     $null = Open-Dashboard
@@ -355,7 +383,7 @@ try {
             $server = Start-Server $failure
             $app = Start-Process $Binary -PassThru -RedirectStandardError "$Out/app-viewer-$name.log"
             Start-Sleep -Seconds 10
-            $window = Open-Dashboard
+            $window = Get-Shown
             Invoke-Click $window 80 131
             Start-Sleep -Seconds 5
             $viewer = [Check.User32]::FindWindow([NullString]::Value, 'elsewhere/library #1')

@@ -80,6 +80,8 @@ pub struct DesktopShell {
     /// `--background`: a tray is expected, so no window shows without one.
     pub background: bool,
     pub window: Option<Box<dyn TrayWindow>>,
+    /// Show the first dashboard of `window` at once, as after a click.
+    pub show_at_start: Cell<bool>,
     dashboard: Cell<Option<AnyWindowHandle>>,
     /// Whether the dashboard of `window` shows. GPUI cannot say.
     shown: Cell<bool>,
@@ -138,6 +140,15 @@ impl ShellHost for DesktopShell {
     fn opens_dashboard_at_start(&self) -> bool {
         // A window that can hide opens hidden, and the first click shows it.
         self.window.is_some() || !self.waits_for_tray
+    }
+
+    fn dashboard_opened(&self, cx: &mut App) {
+        if self.show_at_start.take() {
+            // As `dismiss` does: the event enters the app again.
+            let tray = self.tray.clone();
+            cx.spawn(async move |_| tray.send(WindowEvent::ShowDashboard))
+                .detach();
+        }
     }
 
     fn window_options(&self, options: &mut WindowOptions, kind: &AppWindow) {

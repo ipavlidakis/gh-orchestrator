@@ -35,6 +35,17 @@ impl Autostart {
         native::delete_value(&self.approved, VALUE)
     }
 
+    /// Gives the entry of an older version, the path alone, the argument of today.
+    pub fn upgrade(&self) -> io::Result<()> {
+        let command = self.command()?;
+        let old = command.strip_suffix(BACKGROUND);
+        if native::string(&self.run, VALUE)?.as_deref() != old {
+            return Ok(());
+        }
+        // Not `set`: what the user chose in Task Manager stays.
+        native::set_string(&self.run, VALUE, &command)
+    }
+
     /// True only when the value starts this program and Task Manager has not turned it off.
     pub fn enabled(&self) -> io::Result<bool> {
         // An older version wrote the path alone.
@@ -99,6 +110,11 @@ mod tests {
         )
         .unwrap();
         assert!(this.enabled().unwrap());
+        this.upgrade().unwrap();
+        assert_eq!(
+            native::string(&this.run, VALUE).unwrap().as_deref(),
+            Some(r#""C:\Program Files\GH Orchestrator\gho.exe" --background"#)
+        );
         assert!(!autostart(r"C:\elsewhere\gho.exe").enabled().unwrap());
 
         native::set_binary(&this.approved, VALUE, &[3, 0, 0, 0]).unwrap();
