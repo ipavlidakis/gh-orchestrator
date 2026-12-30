@@ -193,7 +193,7 @@ impl NativeDiff {
         if host.drawn {
             self.cards.drawn.sync(state, &contents, cx);
             let answers = answers(state, self.writes, self.viewer);
-            self.cards.drawn.bodies.answer(&answers, cx);
+            self.cards.drawn.bodies.answer(answers, cx);
         } else {
             (host.cards)(self.viewer, state.file_document, &contents);
         }

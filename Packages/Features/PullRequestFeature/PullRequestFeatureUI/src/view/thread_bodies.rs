@@ -13,6 +13,7 @@ pub(super) struct ThreadBodies {
     /// Of the viewer that shows the threads.
     pub pictures: Pictures,
     pub shots: Rc<Shots>,
+    answers: Rc<Answers>,
 }
 
 impl ThreadBodies {
@@ -44,9 +45,12 @@ impl ThreadBodies {
     }
 
     /// Says what the person may do with the comments of every thread.
-    pub fn answer(&self, answers: &Answers, cx: &mut App) {
+    pub fn answer(&mut self, answers: Answers, cx: &mut App) {
+        if *self.answers != answers {
+            self.answers = Rc::new(answers);
+        }
         for (_, view) in self.views.values() {
-            view.update(cx, |view, cx| view.set_answers(answers.clone(), cx));
+            view.update(cx, |view, cx| view.set_answers(self.answers.clone(), cx));
         }
     }
 

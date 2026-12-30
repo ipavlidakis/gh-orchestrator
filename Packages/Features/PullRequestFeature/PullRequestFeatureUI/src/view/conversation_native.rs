@@ -78,7 +78,7 @@ pub struct ConversationView {
     /// The status card is wide enough for a count beside its name.
     wide_status: bool,
     /// What the person may do with the comments and threads.
-    answers: Answers,
+    answers: Rc<Answers>,
     /// The comment whose reactions are open to pick from.
     picker: Option<String>,
     /// The comment whose add button takes `picker_focus`.

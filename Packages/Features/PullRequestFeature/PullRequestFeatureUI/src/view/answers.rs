@@ -5,7 +5,7 @@ use super::*;
 use crate::review::{Content, Target};
 use crate::{host::Writes, state::State};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, rc::Rc};
 
 impl Viewer {
     /// Gives the drawn Conversation what the person may do now.
@@ -14,7 +14,7 @@ impl Viewer {
             return;
         };
         let answers = answers(&self.state, self.host.writes, self.id);
-        view.update(cx, |view, cx| view.set_answers(answers, cx));
+        view.update(cx, |view, cx| view.set_answers(Rc::new(answers), cx));
     }
 }
 

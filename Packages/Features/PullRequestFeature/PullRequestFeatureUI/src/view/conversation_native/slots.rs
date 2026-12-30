@@ -10,6 +10,7 @@ use gh_design_system::{
 };
 use gpui::{AnyElement, App, Context, SharedString, Window, div, prelude::*};
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 /// What the person may do with the comments and threads of a view.
 #[derive(Clone, Default, PartialEq)]
@@ -47,8 +48,9 @@ pub struct ThreadActions {
 
 impl ConversationView {
     /// Takes what the person may do now, and lays the rows out again if it changed.
-    pub(crate) fn set_answers(&mut self, answers: Answers, cx: &mut Context<Self>) {
-        if self.answers != answers {
+    pub(crate) fn set_answers(&mut self, answers: Rc<Answers>, cx: &mut Context<Self>) {
+        // The views of the threads share one, so the same pointer says nothing changed.
+        if !Rc::ptr_eq(&self.answers, &answers) && *self.answers != *answers {
             self.answers = answers;
             let count = self.list.item_count();
             self.list.remeasure_items(0..count);
