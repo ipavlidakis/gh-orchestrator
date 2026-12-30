@@ -90,6 +90,8 @@ pub(super) struct Body {
     pub needs_github: bool,
     /// The `details` that each summary text opens.
     pub summaries: HashMap<usize, usize>,
+    /// The first text of each top-level block.
+    pub starts: Vec<usize>,
 }
 
 impl Body {
@@ -108,10 +110,16 @@ impl Body {
             };
             let index = builder.push(text);
             builder.body.nodes = vec![Node::Text(index, Kind::Paragraph, None)];
+            builder.body.starts = vec![index];
             return builder.body;
         };
         builder.body.needs_github = document.needs_github;
-        builder.body.nodes = builder.blocks(&document.blocks);
+        for block in &document.blocks {
+            let start = builder.body.texts.len();
+            let nodes = builder.blocks(std::slice::from_ref(block));
+            builder.body.starts.extend(nodes.iter().map(|_| start));
+            builder.body.nodes.extend(nodes);
+        }
         builder.body
     }
 }

@@ -2,7 +2,7 @@
 //! the stable id of a comment and a revision of its content, never by position
 //! alone.
 
-use super::{ConversationView, Source, model::Body, select::Selection};
+use super::{ConversationView, Source, model::Body, rows, select::Selection};
 use gpui::{ClipboardItem, Context, ListOffset, Pixels, px};
 use std::{
     collections::HashMap,
@@ -96,6 +96,8 @@ impl ConversationView {
             .filter_map(|(card, details)| Some((moved_to(card)?, details)))
             .collect();
 
+        // The rows of the cards between the unchanged ends.
+        let replaced = self.rows(first).start..self.rows(self.keys.len() - last).start;
         let mut kept: HashMap<&str, (u64, Body)> = self
             .keys
             .iter()
@@ -111,8 +113,11 @@ impl ConversationView {
             })
             .collect();
         drop(kept);
-        self.list
-            .splice(first..self.keys.len() - last, keys.len() - first - last);
+        let added = self.bodies[first..keys.len() - last]
+            .iter()
+            .map(rows::count)
+            .sum();
+        self.list.splice(replaced, added);
         self.keys = keys;
         self.authors = sources.iter().map(|source| source.author.clone()).collect();
         self.registry.borrow_mut().clear();
@@ -145,7 +150,7 @@ impl ConversationView {
             }
             // The card is drawn first. The next frame knows where the block is.
             self.list.scroll_to(ListOffset {
-                item_ix: card,
+                item_ix: self.row_of(card, text),
                 offset_in_item: px(0.),
             });
             self.reveal = Some((card, text));

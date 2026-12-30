@@ -157,7 +157,12 @@ impl Element for Selectable {
                 .map(|range| enclosing(&layout, bounds, range))
                 .collect()
         };
-        let (links, images) = (around(&self.links), around(&self.images));
+        // Only assistive technology reads these, and each costs a scan.
+        let (links, images) = if window.is_a11y_active() {
+            (around(&self.links), around(&self.images))
+        } else {
+            Default::default()
+        };
         self.registry.borrow_mut().insert(
             (self.card, self.text),
             Placed {

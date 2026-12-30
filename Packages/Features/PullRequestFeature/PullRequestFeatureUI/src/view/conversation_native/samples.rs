@@ -75,3 +75,31 @@ pub fn long(count: usize) -> Vec<Source> {
         })
         .collect()
 }
+
+/// The longest comment that GitHub takes, in characters.
+const LONGEST: usize = 65_536;
+
+fn one(html: String) -> Vec<Source> {
+    let mut source = source("fixture-maintainer", &html);
+    source.id = "worst".into();
+    vec![source]
+}
+
+/// One comment of thousands of short blocks.
+pub fn blocks() -> Vec<Source> {
+    let html = (0..LONGEST / 16)
+        .map(|n| match n % 4 {
+            0 => format!("<p>Short <strong>{n}</strong> line</p>"),
+            1 => format!("<ul><li>Item number {n}</li></ul>"),
+            _ => format!("<p>Short line {n}</p>"),
+        })
+        .collect();
+    one(html)
+}
+
+/// One comment of one very long paragraph.
+pub fn paragraph() -> Vec<Source> {
+    let words =
+        "A sentence with <code>code</code> and <a href=\"https://e.test\">a link</a> in it. ";
+    one(format!("<p>{}</p>", words.repeat(LONGEST / 40)))
+}

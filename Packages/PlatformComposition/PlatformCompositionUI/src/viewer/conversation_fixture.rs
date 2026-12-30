@@ -35,10 +35,14 @@ fn record(kind: &str, value: &str) {
     super::fixture::record(kind, value);
 }
 
-fn open(composition: &crate::Composition, count: usize, width: f32, cx: &mut App) {
-    let sources = match count {
-        0 => samples::samples(),
-        count => samples::long(count),
+fn open(composition: &crate::Composition, content: &str, width: f32, cx: &mut App) {
+    let sources = match content {
+        "blocks" => samples::blocks(),
+        "paragraph" => samples::paragraph(),
+        count => match count.parse() {
+            Ok(0) | Err(_) => samples::samples(),
+            Ok(count) => samples::long(count),
+        },
     };
     let weak = Rc::downgrade(composition);
     let link: OpenLink = Rc::new(move |url, cx| {
@@ -77,9 +81,9 @@ pub(super) fn command(composition: &crate::Composition, line: &str, cx: &mut App
         return false;
     };
     let fields: Vec<_> = line.split_whitespace().collect();
-    if let ["open", count, width] = fields[..] {
-        if let (Ok(count), Ok(width)) = (count.parse(), width.parse()) {
-            open(composition, count, width, cx);
+    if let ["open", content, width] = fields[..] {
+        if let Ok(width) = width.parse() {
+            open(composition, content, width, cx);
         }
         return true;
     }

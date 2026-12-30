@@ -47,12 +47,18 @@ pub(super) fn runs(
         .map(|cut| {
             let (from, to) = (cut[0], cut[1]);
             let holds = |range: &Range<usize>| range.start <= from && from < range.end;
+            // Faces and links are in order, so a long text stays linear.
+            let face_at = text.faces.partition_point(|(range, _)| range.end <= from);
+            let link_at = text.links.partition_point(|(range, _)| range.end <= from);
             let face = text
                 .faces
-                .iter()
-                .find(|(range, _)| holds(range))
+                .get(face_at)
+                .filter(|(range, _)| holds(range))
                 .map_or_else(Face::default, |(_, face)| *face);
-            let link = text.links.iter().any(|(range, _)| holds(range));
+            let link = text
+                .links
+                .get(link_at)
+                .is_some_and(|(range, _)| holds(range));
             let color: Rgba = match face.token {
                 Some(Token::Comment) => p.secondary,
                 Some(Token::Keyword) => p.danger,
@@ -182,7 +188,7 @@ impl Painter<'_, '_> {
             .whitespace_nowrap()
     }
 
-    fn node(&mut self, node: &Node) -> AnyElement {
+    pub(super) fn node(&mut self, node: &Node) -> AnyElement {
         let p = self.p;
         match node {
             Node::Text(index, kind, align) => {
@@ -287,41 +293,4 @@ pub(super) fn aligned(align: Option<Align>) -> Div {
         Some(Align::Right) => view.text_right(),
         Some(Align::Left) | None => view,
     }
-}
-
-/// The header and the body of one comment.
-pub(super) fn card(mut painter: Painter<'_, '_>, author: &str) -> AnyElement {
-    let p = painter.p;
-    let notice = painter.body.needs_github.then(|| {
-        div()
-            .text_size(px(typography::METADATA))
-            .text_color(p.secondary)
-            .child("Math and diagrams can be viewed on GitHub.")
-    });
-    let body = &painter.body.nodes;
-    let content = painter.stack(body).p_4().children(notice);
-    div()
-        .px_4()
-        .pb_3()
-        .child(
-            column()
-                .w_full()
-                .gap_0()
-                .rounded(px(radius::CONTROL))
-                .border_1()
-                .border_color(p.border)
-                .bg(p.card)
-                .child(
-                    div()
-                        .px_3()
-                        .py_2()
-                        .border_b_1()
-                        .border_color(p.border)
-                        .text_size(px(typography::TOOLBAR_TITLE))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(author.to_owned()),
-                )
-                .child(content),
-        )
-        .into_any_element()
 }

@@ -5,6 +5,7 @@ mod blocks;
 mod model;
 mod pointer;
 mod render;
+mod rows;
 #[cfg(feature = "render-fixture")]
 pub mod samples;
 mod select;
@@ -55,11 +56,11 @@ pub struct ConversationView {
 
 impl ConversationView {
     pub fn new(sources: &[Source], open: OpenLink, menu: ShowMenu, cx: &mut Context<Self>) -> Self {
-        Self {
+        let view = Self {
             authors: sources.iter().map(|source| source.author.clone()).collect(),
             keys: sources.iter().map(update::Key::of).collect(),
             bodies: sources.iter().map(Body::new).collect(),
-            list: ListState::new(sources.len(), ListAlignment::Top, px(200.)),
+            list: ListState::new(0, ListAlignment::Top, px(200.)),
             focus: cx.focus_handle(),
             open,
             menu,
@@ -69,7 +70,10 @@ impl ConversationView {
             keyboard: None,
             toggled: HashSet::new(),
             reveal: None,
-        }
+        };
+        let rows = view.bodies.iter().map(rows::count).sum();
+        view.list.splice(0..0, rows);
+        view
     }
 
     pub fn focus_handle(&self) -> &FocusHandle {
@@ -152,7 +156,7 @@ impl ConversationView {
             self.toggled.insert((card, details));
         }
         self.registry.borrow_mut().clear();
-        self.list.remeasure_items(card..card + 1);
+        self.list.remeasure_items(self.rows(card));
         cx.notify();
     }
 
@@ -204,7 +208,9 @@ impl ConversationView {
         };
         self.keyboard = next.copied();
         match self.keyboard {
-            Some((card, ..)) => self.list.scroll_to_reveal_item(card),
+            Some((card, text, _)) => {
+                self.list.scroll_to_reveal_item(self.row_of(card, text));
+            }
             None if forward => window.focus_next(cx),
             None => window.focus_prev(cx),
         }
@@ -236,7 +242,7 @@ impl ConversationView {
             }
             "end" => {
                 self.list.scroll_to(ListOffset {
-                    item_ix: self.bodies.len(),
+                    item_ix: self.list.item_count(),
                     offset_in_item: px(0.),
                 });
                 cx.notify();
@@ -314,18 +320,20 @@ impl gpui::Render for ConversationView {
         let view = cx.entity();
         let cards = list(self.list.clone(), move |index, _, cx| {
             view.update(cx, |view, cx| {
-                let author = view.authors[index].clone();
+                let Some((card, block)) = view.at_row(index) else {
+                    return div().into_any_element();
+                };
                 let painter = Painter {
                     view,
-                    card: index,
-                    body: &view.bodies[index],
+                    card,
+                    body: &view.bodies[card],
                     p,
                     dark,
                     color: p.foreground,
                     depth: 0,
                     cx,
                 };
-                render::card(painter, &author)
+                rows::draw(painter, block)
             })
         })
         .size_full()

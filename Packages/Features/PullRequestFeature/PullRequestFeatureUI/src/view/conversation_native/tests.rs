@@ -300,7 +300,7 @@ fn keys_scroll_the_list(cx: &mut TestAppContext) {
     let (view, _, cx) = open(&html, cx);
     view.update_in(cx, |view, window, cx| window.focus(&view.focus, cx));
     let top = |cx: &mut VisualTestContext| {
-        view.read_with(cx, |view, _| view.list.logical_scroll_top().offset_in_item)
+        view.read_with(cx, |view, _| -view.list.scroll_px_offset_for_scrollbar().y)
     };
     cx.simulate_keystrokes("down down");
     assert_eq!(top(cx), gpui::px(80.));
