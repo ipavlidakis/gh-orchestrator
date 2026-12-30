@@ -1,7 +1,7 @@
 //! The Settings view as Linux and Windows show it, with the keys of the app.
 
 use super::*;
-use crate::{CompositionState, shell::ShellHost, updater};
+use crate::{AppWindow, CompositionState, shell::ShellHost, updater};
 use gh_backend::{Backend, Completion, Scope, ScopeId, Ticket};
 use gh_design_system::{GpuiMenus, IconSource, MenuPort, octicons::Octicons};
 use gh_platform::{Appearance, Platform, Storage, WebUrl};
@@ -28,7 +28,7 @@ impl ShellHost for Shell {
     }
     fn install_menus(&self, _: Vec<gpui::Menu>, _: &mut App) {}
     fn install(&self, _: Box<dyn Fn(crate::WindowEvent)>) {}
-    fn watch(&self, _: &Window, _: bool, _: &mut App) {}
+    fn watch(&self, _: &Window, _: &AppWindow, _: &mut App) {}
     fn visible(&self, _: &Window) -> bool {
         true
     }

@@ -81,6 +81,13 @@ impl MenuPort for GpuiMenus {
     }
 }
 
+/// Whether a drawn menu is open in this window.
+pub fn menu_is_open(window: &Window, cx: &App) -> bool {
+    let id = window.window_handle().window_id();
+    cx.try_global::<Menus>()
+        .is_some_and(|menus| menus.open.contains_key(&id))
+}
+
 /// Draws the open menu of a window above everything else in it.
 pub fn menu_layer() -> impl IntoElement {
     Layer

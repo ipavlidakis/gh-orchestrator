@@ -1,7 +1,7 @@
-use crate::shell::{ShellHost, WindowEvent};
+use crate::shell::{AppWindow, ShellHost, WindowEvent};
 use gh_design_system::Palette;
 use gh_platform::{Platform, WebUrl};
-use gpui::{App, AsyncApp, Window};
+use gpui::{AnyElement, App, AsyncApp, Window};
 use std::cell::{OnceCell, RefCell};
 use std::cmp::Ordering;
 
@@ -19,8 +19,8 @@ pub fn shell() -> &'static dyn ShellHost {
     SHELL.with(|slot| *slot.get().expect("shell installed"))
 }
 
-pub fn watch(window: &Window, dashboard: bool, cx: &mut App) {
-    shell().watch(window, dashboard, cx);
+pub fn watch(window: &Window, kind: &AppWindow, cx: &mut App) {
+    shell().watch(window, kind, cx);
 }
 
 pub fn visible(window: &Window) -> bool {
@@ -93,6 +93,11 @@ pub fn set_dock(visible: bool) {
 pub fn appearance() -> (bool, bool) {
     let appearance = with_services(|platform| platform.appearance());
     (appearance.dark, appearance.solid)
+}
+
+/// The root of every window. The shell adds what the system does not supply.
+pub fn frame(content: AnyElement, kind: &AppWindow, window: &mut Window) -> AnyElement {
+    shell().frame(content, kind, window)
 }
 
 pub fn open_url(url: &str) {

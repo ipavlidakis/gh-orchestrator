@@ -1,11 +1,17 @@
 //! The viewer of a system without the macOS services. GPUI draws all of it.
 
+use crate::AppWindow;
 use gh_design_system::{GpuiControls, TextFieldHandle, TextFieldModel, TextFieldPort};
 use gpui::{App, Window};
 use pull_request_feature_ui::host::{NativeHost, drawn_host};
 
 pub(super) fn host() -> NativeHost {
-    drawn_host()
+    NativeHost {
+        frame: |content, title, window| {
+            crate::platform::frame(content, &AppWindow::Viewer(title), window)
+        },
+        ..drawn_host()
+    }
 }
 
 pub(super) fn mount_text_field(

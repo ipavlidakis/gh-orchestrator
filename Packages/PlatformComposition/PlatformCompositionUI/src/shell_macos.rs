@@ -1,6 +1,6 @@
 //! The macOS shell: AppKit windows, menus, symbols and glass.
 
-use crate::shell::{SettingsSidebar, ShellHost, WindowEvent};
+use crate::shell::{AppWindow, SettingsSidebar, ShellHost, WindowEvent};
 use gh_design_system::{IconSource, MenuPort};
 use gh_design_system_macos::{MountedSettingsSidebar, NativeControls, Symbols};
 use gh_platform_macos as native;
@@ -34,8 +34,8 @@ impl ShellHost for MacShell {
         });
     }
 
-    fn watch(&self, window: &Window, dashboard: bool, _cx: &mut App) {
-        native::watch(window, dashboard);
+    fn watch(&self, window: &Window, kind: &AppWindow, _cx: &mut App) {
+        native::watch(window, *kind == AppWindow::Dashboard);
     }
 
     fn visible(&self, window: &Window) -> bool {

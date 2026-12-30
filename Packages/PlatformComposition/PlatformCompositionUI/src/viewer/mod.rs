@@ -22,7 +22,7 @@ mod review_flow;
 mod viewed;
 use gh_backend::viewer as wire;
 
-use crate::{backend, platform, sync_settings_visibility, window_options};
+use crate::{AppWindow, backend, platform, sync_settings_visibility, window_options};
 use gpui::{App, AppContext, Global, WindowHandle, WindowId, px, size};
 #[cfg(feature = "render-fixture")]
 use platform_composition_core::dashboard::BackendFailure;
@@ -234,12 +234,10 @@ fn open(composition: &crate::Composition, link: Link, cx: &mut App) {
             return;
         }
     };
-    let title = format!(
-        "{} #{}",
-        link.address.repository.full_name(),
-        link.address.number
-    );
+    let title = pull_request_feature_core::state::State::new(link.clone()).window_title();
+    let kind = AppWindow::Viewer(title.clone().into());
     let mut options = window_options(Some(&title), 1180., 820., cx);
+    platform::shell().window_options(&mut options, &kind);
     options.window_min_size = Some(size(px(860.), px(600.)));
     #[cfg(feature = "render-fixture")]
     diff_fixture::all_frames(&mut options);
@@ -260,6 +258,7 @@ fn open(composition: &crate::Composition, link: Link, cx: &mut App) {
     let window_composition = composition.clone();
     let pending = cx.open_window(options, move |window, cx| {
         crate::platform::observe_appearance(window);
+        platform::watch(window, &kind, cx);
         native::install(&window_composition, window, id);
         cx.new(|cx| {
             let mut state = State::new(link);

@@ -325,7 +325,8 @@ impl gpui::Render for Settings {
         };
         let window_buttons = platform::shell().native_features();
         let layout = settings_feature_ui::layout(pane, details, p, sidebar, window_buttons);
-        root(layout, &self.focus, cx)
+        let page = root(layout, &self.focus, cx).into_any_element();
+        platform::frame(page, &crate::AppWindow::Settings, window)
     }
 }
 

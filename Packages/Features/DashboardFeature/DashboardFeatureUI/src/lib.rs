@@ -67,6 +67,10 @@ pub trait Host: Clone + 'static {
     fn fills_window() -> bool {
         false
     }
+    /// What the app puts around the dashboard. Most systems add nothing.
+    fn frame(content: gpui::AnyElement, _window: &mut Window) -> gpui::AnyElement {
+        content
+    }
 }
 
 /// The width of the menu bar panel.

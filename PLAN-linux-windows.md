@@ -158,6 +158,16 @@
   - No check shows the Windows start-failure message, because it waits for a person.
   - No title bar on a Wayland desktop without server decorations, such as GNOME: no close button and no way to move the window. S7b draws one. It is a gate before any Linux release.
 
+### P4c: Title Bar Where the System Draws None
+- status: `in_progress`
+- owner: `ipavlidakis` (worker, slice S7b)
+- depends_on: `P4b`
+- goal: every window has a title, a close button and a way to move it on GNOME. It is a gate before any Linux release.
+- scope: [`title_bar.rs`](Applications/desktop/src/title_bar.rs), behind `platform::frame`, which each root view calls. Title, drag, Minimize and Close, Ctrl+W, a double-click to maximize and resize edges only for a window that can. [`capture_mutter.sh`](Applications/desktop/check/capture_mutter.sh) proves it on a headless Mutter, in light and dark.
+- gaps:
+  - The bar takes its height from the content of the window.
+  - The check drives the dashboard only. Settings cannot open there before S8.
+
 ### P2: Shared Rust Backend Host
 - status: `in_progress`
 - owner: `ipavlidakis` (worker, slice 1: session commands; slices 2a and 2b: dashboard read path)

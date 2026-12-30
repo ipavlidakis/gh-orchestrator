@@ -308,7 +308,8 @@ impl gpui::Render for Viewer {
                 body = body.child(split);
             }
         }
-        body.id("viewer-root")
+        let page = body
+            .id("viewer-root")
             .track_focus(&self.focus)
             .on_mouse_move(cx.listener(Self::drag_file_divider))
             .on_mouse_up(
@@ -335,6 +336,8 @@ impl gpui::Render for Viewer {
                 viewer.backwards = true;
                 window.focus_prev(cx);
             }))
+            .into_any_element();
+        (self.host.frame)(page, self.state.window_title().into(), window)
     }
 }
 

@@ -20,7 +20,7 @@ pub use focus::*;
 pub use gh_presentation::menu;
 pub use icon::*;
 pub use layout::*;
-pub use menu_view::{GpuiMenus, bind_menu_keys, menu_layer};
+pub use menu_view::{GpuiMenus, bind_menu_keys, menu_is_open, menu_layer};
 pub use native_controls::{
     MenuPort, TextFieldHandle, TextFieldKind, TextFieldModel, TextFieldPort,
 };
