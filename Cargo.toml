@@ -17,6 +17,8 @@ members = [
     "Packages/Cores/Backend-macOS",
     "Packages/Cores/Platform",
     "Packages/Cores/Platform-macOS",
+    "Packages/Cores/Platform-linux",
+    "Packages/Cores/Platform-windows",
     "Packages/SharedUI/DesignSystemUI",
     "Packages/Features/DashboardFeature/DashboardFeatureCore",
     "Packages/Features/DashboardFeature/DashboardFeatureUI",

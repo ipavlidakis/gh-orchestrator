@@ -72,6 +72,13 @@ jobs:
             -p notifications_feature_core -p notifications_feature_ui \
             -p updater_feature_core -p updater_feature_ui \
             -p platform_composition_core
+      # A platform crate compiles to nothing on the other systems.
+      - name: Test the Linux platform services
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: cargo +1.100.0 test --locked -p gh_platform_linux
+      - name: Test the Windows platform services
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        run: cargo +1.100.0 test --locked -p gh_platform_windows
       # aws-lc-sys silently falls back to prebuilt assembly objects when NASM is missing.
       - name: Report the assembler for the TLS crypto build
         if: runner.os == 'Windows'
