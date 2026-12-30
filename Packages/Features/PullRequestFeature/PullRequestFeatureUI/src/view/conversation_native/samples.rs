@@ -8,7 +8,7 @@ fn source(author: &str, html: &str) -> Source {
         author: author.into(),
         html: html.into(),
         markdown: "The **raw** Markdown of a body that cannot be drawn.".into(),
-        event: None,
+        ..Default::default()
     }
 }
 
@@ -72,7 +72,7 @@ pub fn long(count: usize) -> Vec<Source> {
                 author: format!("{} {index}", sample.author),
                 html: sample.html.clone(),
                 markdown: sample.markdown.clone(),
-                event: None,
+                ..Default::default()
             }
         })
         .collect()

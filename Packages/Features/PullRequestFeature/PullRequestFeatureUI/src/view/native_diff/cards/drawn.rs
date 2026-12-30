@@ -31,8 +31,7 @@ impl Drawn {
                 .map(|comment| {
                     let text = |key: &str| comment[key].as_str().unwrap_or_default();
                     let badges = comment["badges"].as_array().into_iter().flatten();
-                    let byline: Vec<_> = [text("author"), text("time")]
-                        .into_iter()
+                    let note: Vec<_> = std::iter::once(text("time"))
                         .chain(badges.filter_map(Value::as_str))
                         .filter(|part| !part.is_empty())
                         .collect();
@@ -41,10 +40,11 @@ impl Drawn {
                         .and_then(|row| row.body_html.clone());
                     Source {
                         id: text("id").to_owned(),
-                        author: byline.join(" · "),
+                        author: text("author").to_owned(),
+                        note: note.join(" · "),
                         html: html.unwrap_or_default(),
                         markdown: text("body").to_owned(),
-                        event: None,
+                        ..Default::default()
                     }
                 })
                 .collect();

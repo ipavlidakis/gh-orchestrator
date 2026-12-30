@@ -40,6 +40,9 @@ impl ConversationView {
 pub(super) fn draw(mut painter: Painter<'_, '_>, block: usize) -> AnyElement {
     let p = painter.p;
     let body = painter.body;
+    if let Some(parts) = &body.head {
+        return super::head::draw(painter, parts);
+    }
     if let Some(symbol) = body.event {
         painter.color = p.secondary;
         return row()
@@ -61,15 +64,38 @@ pub(super) fn draw(mut painter: Painter<'_, '_>, block: usize) -> AnyElement {
             .into_any_element();
     }
     let (first, last) = (block == 0, block + 1 >= count(body));
+    let round = px(radius::CONTROL);
     let header = first.then(|| {
-        div()
+        let author = &painter.view.authors[painter.card];
+        row()
+            .w_full()
+            .min_w_0()
+            .flex_wrap()
+            .gap_x_2()
             .px_3()
             .py_2()
             .border_b_1()
             .border_color(p.border)
+            .rounded_t(round)
+            .bg(p.foreground.opacity(0.04))
             .text_size(px(typography::TOOLBAR_TITLE))
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(painter.view.authors[painter.card].clone())
+            .text_color(p.secondary)
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.foreground)
+                    .child(author.name.clone()),
+            )
+            .children(author.bot.then(|| {
+                div()
+                    .px_1()
+                    .rounded_full()
+                    .border_1()
+                    .border_color(p.border)
+                    .text_size(px(typography::METADATA))
+                    .child("Bot")
+            }))
+            .child(author.note.clone())
     });
     let content = body.nodes.get(block).map(|node| painter.node(node));
     let notice = (last && body.needs_github).then(|| {
@@ -79,14 +105,19 @@ pub(super) fn draw(mut painter: Painter<'_, '_>, block: usize) -> AnyElement {
             .text_color(p.secondary)
             .child("Math and diagrams can be viewed on GitHub.")
     });
-    let round = px(radius::CONTROL);
     if painter.view.flow {
         // The card around the thread has the edges, so a comment has none.
         return div()
             .w_full()
             .px_3()
             .pt_2()
-            .children(header.map(|header| header.px_0().pt_0().border_b_0()))
+            .children(header.map(|header| {
+                header
+                    .px_0()
+                    .pt_0()
+                    .border_b_0()
+                    .bg(gpui::transparent_black())
+            }))
             .children(content)
             .children(notice)
             .into_any_element();

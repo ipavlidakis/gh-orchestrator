@@ -3,6 +3,7 @@
 
 mod blocks;
 mod flow;
+mod head;
 mod model;
 mod pointer;
 mod render;
@@ -16,6 +17,7 @@ mod update;
 #[cfg(test)]
 mod tests;
 
+pub use head::Head;
 pub use model::{Event, Source};
 
 use crate::commands::ShowMenu;
@@ -40,7 +42,7 @@ const LINE_STEP: f32 = 40.;
 const SUMMARY: usize = usize::MAX;
 
 pub struct ConversationView {
-    authors: Vec<String>,
+    authors: Vec<update::Author>,
     keys: Vec<update::Key>,
     bodies: Vec<Body>,
     list: ListState,
@@ -63,7 +65,7 @@ pub struct ConversationView {
 impl ConversationView {
     pub fn new(sources: &[Source], open: OpenLink, menu: ShowMenu, cx: &mut Context<Self>) -> Self {
         let view = Self {
-            authors: sources.iter().map(|source| source.author.clone()).collect(),
+            authors: sources.iter().map(update::Author::of).collect(),
             keys: update::Key::all(sources),
             bodies: sources.iter().map(Body::new).collect(),
             list: ListState::new(0, ListAlignment::Top, px(200.)),
@@ -243,6 +245,9 @@ impl ConversationView {
     /// Whether the last frame showed the row of a byte.
     fn in_view(&self, card: usize, text: usize, byte: usize) -> bool {
         let view = self.list.viewport_bounds();
+        // A copy button draws no text. The name before it stands for it.
+        let empty = self.bodies[card].texts[text].text.is_empty();
+        let text = text - usize::from(empty && text > 0);
         self.registry
             .borrow()
             .get(&(card, text))
