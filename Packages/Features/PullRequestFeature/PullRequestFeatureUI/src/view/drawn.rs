@@ -34,7 +34,10 @@ impl Viewer {
         cx: &mut Context<Self>,
     ) {
         let modifiers = event.keystroke.modifiers;
-        let dialog = self.sheet.is_some() || self.question.is_some();
+        let dialog = self.sheet.is_some()
+            || self.question.is_some()
+            || self.rename.is_some()
+            || self.delete_question.is_some();
         if dialog
             || self.state.section != Section::Conversation
             || modifiers.control

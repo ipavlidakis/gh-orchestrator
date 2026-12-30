@@ -50,6 +50,18 @@ fn end_and_home_scroll_before_the_conversation_has_the_focus(cx: &mut TestAppCon
 }
 
 #[gpui::test]
+fn the_keys_do_not_scroll_behind_a_question(cx: &mut TestAppContext) {
+    let (viewer, cx) = open(cx);
+    viewer.update(cx, |viewer, cx| {
+        viewer.ask_to_delete("comment".into());
+        cx.notify();
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("end");
+    assert!(tree(cx).contains("Copy branch name"));
+}
+
+#[gpui::test]
 fn a_change_that_github_has_not_confirmed_has_a_still_mark(cx: &mut TestAppContext) {
     let (viewer, cx) = open(cx);
     cx.simulate_resize(size(px(1180.), px(2000.)));
