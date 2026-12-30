@@ -4,8 +4,8 @@ use super::super::{ConversationView, render::Painter};
 use super::{COPY, Parts, Status, Tile};
 use gh_design_system::{Palette, column, icon, radius, row, typography};
 use gpui::{
-    AnyElement, Background, Div, Rgba, Role, Stateful, Window, div, pattern_slash, prelude::*, px,
-    rgb, white,
+    AnyElement, Background, Div, Rgba, Role, Stateful, Window, canvas, div, pattern_slash,
+    prelude::*, px, rgb, white,
 };
 use serde_json::Value;
 
@@ -46,7 +46,7 @@ pub(in super::super) fn draw(mut painter: Painter<'_, '_>, parts: &Parts) -> Any
     let p = painter.p;
     let title = div()
         .text_size(px(24.))
-        .line_height(px(30.))
+        .line_height(px(31.))
         .child(painter.text(parts.title, Some(1), false));
     let line = subtitle(&mut painter, parts);
     let card = parts
@@ -58,9 +58,10 @@ pub(in super::super) fn draw(mut painter: Painter<'_, '_>, parts: &Parts) -> Any
         .min_w_0()
         .gap_3()
         .px_4()
-        .pb_3()
+        .pt_3()
+        .pb_6()
         .child(title)
-        .child(line)
+        .child(div().when(card.is_some(), |view| view.pb_3()).child(line))
         .children(card)
         .into_any_element()
 }
@@ -85,13 +86,14 @@ fn subtitle(painter: &mut Painter<'_, '_>, parts: &Parts) -> Div {
     let line = words(painter, parts.line);
     let from = words(painter, parts.from);
     let time = parts.time.map(|time| words(painter, time));
-    painter.color = p.accent;
+    painter.color = p.link;
     let chip = |painter: &mut Painter<'_, '_>, index, copy| {
         let name = div()
             .min_w_0()
-            .px_2()
-            .rounded(px(radius::BUTTON))
-            .bg(p.accent.opacity(0.12))
+            .px_1p5()
+            .rounded(px(radius::CONTROL))
+            .bg(p.link.opacity(0.12))
+            .line_height(px(20.))
             .text_size(px(typography::METADATA))
             .child(painter.text(index, None, true));
         row()
@@ -108,9 +110,8 @@ fn subtitle(painter: &mut Painter<'_, '_>, parts: &Parts) -> Div {
         .w_full()
         .min_w_0()
         .flex_wrap()
-        .gap_x_2()
-        .gap_y_1()
-        .text_size(px(typography::TOOLBAR_TITLE))
+        .gap_2()
+        .text_size(px(typography::SECTION_TITLE))
         .child(pill)
         .child(line)
         .child(base)
@@ -165,17 +166,19 @@ fn card(painter: &mut Painter<'_, '_>, parts: &Parts, status: &Status, p: Palett
         .child(icon(symbol(value["symbol"].as_str().unwrap_or_default()), tint).points(20));
     let title = div()
         .text_size(px(15.))
+        .line_height(px(20.))
         .child(painter.text(status.title, Some(2), false));
     painter.color = p.secondary;
     let reason = div()
         .text_size(px(typography::TOOLBAR_TITLE))
+        .line_height(px(18.))
         .child(painter.text(status.reason, None, false));
     painter.color = p.foreground;
     let top = row().w_full().gap_3().px_4().py_3().child(badge).child(
         column()
             .flex_1()
             .min_w_0()
-            .gap_1()
+            .gap_0()
             .child(title)
             .child(reason),
     );
@@ -190,13 +193,21 @@ fn card(painter: &mut Painter<'_, '_>, parts: &Parts, status: &Status, p: Palett
         .min_w_0()
         .gap_0()
         .overflow_hidden()
-        .rounded(px(radius::CONTROL))
+        .relative()
+        .rounded(px(12.))
         .border_1()
         .border_color(p.border)
         .bg(p.card)
+        .child(measure(painter))
         .child(top)
-        // Each tile draws its own top and left edge. The card hides the outer ones.
-        .child(div().flex().flex_wrap().ml(px(-1.)).children(tiles))
+        // Each tile draws its own top and left edge. The card hides the outer
+        // ones. It does not clip to its corners, so the band rounds its own.
+        .child(
+            div()
+                .rounded_b(px(11.))
+                .bg(p.rail)
+                .child(div().flex().flex_wrap().ml(px(-1.)).children(tiles)),
+        )
 }
 
 fn tile(painter: &mut Painter<'_, '_>, parts: &Tile, value: &Value, p: Palette) -> Stateful<Div> {
@@ -206,6 +217,7 @@ fn tile(painter: &mut Painter<'_, '_>, parts: &Tile, value: &Value, p: Palette) 
     let title = painter.text(parts.title, None, false);
     painter.color = p.secondary;
     let text = painter.text(parts.text, None, false);
+    let text = (text, painter.view.wide_status);
     let note = parts.note.map(|note| painter.text(note, None, false));
     painter.color = p.foreground;
     let word = |key: &str| value[key].as_str().unwrap_or_default();
@@ -224,19 +236,33 @@ fn tile(painter: &mut Painter<'_, '_>, parts: &Tile, value: &Value, p: Palette) 
         .border_t_1()
         .border_l_1()
         .border_color(p.border)
-        .bg(p.foreground.opacity(0.03))
         .text_size(px(typography::METADATA))
         .child(
             row()
                 .gap_1()
                 .text_size(px(typography::TOOLBAR_TITLE))
-                .child(div().flex_1().min_w_0().child(title))
+                .child(match text {
+                    // A wide card has the count beside the name.
+                    (text, true) => row()
+                        .flex_1()
+                        .min_w_0()
+                        .flex_wrap()
+                        .items_baseline()
+                        .gap_x_1p5()
+                        .child(title)
+                        .child(div().text_size(px(typography::METADATA)).child(text)),
+                    (text, false) => column()
+                        .gap_0()
+                        .flex_1()
+                        .min_w_0()
+                        .child(title)
+                        .child(div().text_size(px(typography::METADATA)).child(text)),
+                })
                 .children(
                     link.is_some()
                         .then(|| icon("chevron.right", p.secondary).points(12)),
                 ),
         )
-        .child(text)
         .child(bar(value, p))
         .children(note.map(|note| div().pt_1().child(note)));
     let Some(url) = link else {
@@ -253,6 +279,29 @@ fn tile(painter: &mut Painter<'_, '_>, parts: &Tile, value: &Value, p: Palette) 
     view.cursor_pointer()
         .hover(move |style| style.bg(p.foreground.opacity(0.08)))
         .on_click(open)
+}
+
+/// Notes whether the card is at least 660 points wide, and draws again when
+/// that changes.
+fn measure(painter: &mut Painter<'_, '_>) -> impl IntoElement {
+    let view = painter.cx.entity();
+    canvas(
+        move |bounds, _, cx| {
+            let wide = bounds.size.width >= px(660.);
+            if view.read(cx).wide_status != wide {
+                let view = view.clone();
+                cx.defer(move |cx| {
+                    view.update(cx, |view, cx| {
+                        view.wide_status = wide;
+                        cx.notify();
+                    });
+                });
+            }
+        },
+        |_, _, _, _| (),
+    )
+    .absolute()
+    .size_full()
 }
 
 /// One part for each result, as wide as its count. A striped part stands for
@@ -276,12 +325,18 @@ fn bar(value: &Value, p: Palette) -> Div {
         let rest = tone(&value["rest"], p).opacity(0.5);
         parts.push(part(1., pattern_slash(rest, 2., 3.)));
     }
+    // The bar does not clip to its corners, so its outer parts round their own.
+    let mut parts = parts.into_iter();
+    let first = parts.next().map(|part| part.rounded_l(px(4.)));
+    let mut parts: Vec<_> = first.into_iter().chain(parts).collect();
+    if let Some(last) = parts.pop() {
+        parts.push(last.rounded_r(px(4.)));
+    }
     row()
         .mt_2()
         .w_full()
         .h_2()
         .gap(px(2.))
         .overflow_hidden()
-        .rounded_full()
         .children(parts)
 }

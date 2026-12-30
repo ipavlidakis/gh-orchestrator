@@ -31,6 +31,8 @@ octicons! {
     "arrow.up.arrow.down" => "sort-desc",
     "arrow.up.right" => "arrow-up-right",
     "archivebox" => "archive",
+    "arrowtriangle.down.fill" => "triangle-down",
+    "arrowtriangle.right.fill" => "triangle-right",
     "bubble.left" => "comment",
     "bubble.left.and.bubble.right" => "comment-discussion",
     "checklist" => "checklist",
