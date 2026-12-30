@@ -249,6 +249,7 @@ impl ConversationView {
             .map(rows::count)
             .sum();
         self.list.splice(replaced, added);
+        self.estimate_heights();
         // The list moves its position past rows that are added before it. A reader at
         // the start, also of an empty view, stays at the start.
         if at_top {
