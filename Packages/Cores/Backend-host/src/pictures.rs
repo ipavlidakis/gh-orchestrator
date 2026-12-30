@@ -118,7 +118,7 @@ fn encode(image: &image::DynamicImage) -> Option<Vec<u8>> {
 
 /// The first frame of a picture, made smaller if it is larger than a screen needs.
 fn body_png(bytes: &[u8]) -> Option<Picture> {
-    let image = decode(bytes, IMAGE_SIDE_LIMIT, 256 << 20)?;
+    let image = decode(bytes, IMAGE_SIDE_LIMIT, 128 << 20)?;
     let (width, height) = (image.width(), image.height());
     let (wide, tall) = IMAGE_KEPT;
     let image = if width > wide || height > tall {

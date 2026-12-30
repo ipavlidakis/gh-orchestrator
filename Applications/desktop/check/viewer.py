@@ -78,27 +78,43 @@ def picture(name):
 
 
 def body_picture(path):
-    """A synthetic picture of a body: a badge as SVG, else a screen of stripes."""
-    if path.endswith(".svg"):
+    """A synthetic picture of a body: a badge as SVG, else a screen of stripes
+    of the size that its name gives."""
+    name, _, kind = path.rpartition("/")[2].rpartition(".")
+    if kind == "svg":
         return "image/svg+xml", (
             '<svg xmlns="http://www.w3.org/2000/svg" width="92" height="20">'
             '<rect width="92" height="20" rx="3" fill="#555"/><rect x="44" width="48" height="20" rx="3" fill="#3a3"/>'
-            '<text x="8" y="14" font-family="sans-serif" font-size="11" fill="#fff">build</text>'
+            f'<text x="8" y="14" font-family="sans-serif" font-size="11" fill="#fff">{name}</text>'
             '<text x="52" y="14" font-family="sans-serif" font-size="11" fill="#fff">passing</text></svg>').encode()
+    width, height = (int(side) for side in name.split("x"))
 
     def pixel(x, y):
-        return bytes([40, 90, 160] if y < 40 else [225, 228, 232] if (y // 24) % 2 else [246, 248, 250])
+        return bytes([40, 90, 160] if y < height // 8 else [200, 205, 212] if (y // 24) % 2 else [246, 248, 250])
 
-    return "image/png", png(960, 360, pixel)
+    return "image/png", png(width, height, pixel)
 
 
-# Pictures of the hosts of GitHub, and one of another host, which the app does not ask for.
+def badge(name):
+    return (f'<a href="https://github.com/fixture/project/actions"><img alt="{name} passing" '
+            f'src="https://camo.githubusercontent.com/fixture/{name}.svg"></a> ')
+
+
+def shot(name, alt, sides=""):
+    return f'<img alt="{alt}" {sides} src="https://private-user-images.githubusercontent.com/fixture/{name}.png">'
+
+
+# A row of badges with one picture of another host, which the app does not ask for,
+# a picture with a stated size, a table of pictures and one wider than the column.
 PICTURES = (
-    '<p><a href="https://github.com/fixture/project/actions"><img alt="build passing" '
-    'src="https://camo.githubusercontent.com/fixture/build.svg"></a> '
+    f'<p>{badge("build")}{badge("tests")}{badge("lint")}'
     '<img alt="from another host" src="https://example.com/tracker.png"></p>'
-    '<p><img alt="Screenshot of the cache" width="960" height="360" '
-    'src="https://private-user-images.githubusercontent.com/fixture/screen.png"></p>')
+    '<p>' + shot("480x180", "Stated size", 'width="240" height="90"') + '</p>'
+    '<table><thead><tr><th>Before</th><th>After</th></tr></thead><tbody><tr>'
+    '<td>' + shot("300x200", "Before", 'width="180"') + '</td>'
+    '<td>' + shot("301x200", "After", 'width="180"') + '</td>'
+    '</tr></tbody></table>'
+    f'<p>{shot("1600x280", "Wider than the column")}</p>')
 
 
 def actor(login):
@@ -134,7 +150,7 @@ def activity():
         "author": {"name": "Fixture Author", "avatarUrl": None, "user": None}}}
     pushed = {"__typename": "HeadRefForcePushedEvent", "id": "pushed", "createdAt": AT,
               "actor": actor("fixture-author"), "beforeCommit": {"oid": "1" * 40}, "afterCommit": {"oid": HEAD}}
-    return {"nodes": [commit, pushed, comment(1, "reviewer", LONG, __typename="IssueComment", bodyHTML=f"{PICTURES}<p>{LONG}</p>"), review], "pageInfo": PAGE}
+    return {"nodes": [commit, pushed, comment(1, "reviewer", LONG, __typename="IssueComment"), review], "pageInfo": PAGE}
 
 
 def threads():
@@ -198,12 +214,14 @@ def mutation(name, variables):
     return {"data": {"action": {"pullRequest": revision()}}}
 
 
-def reply(query, long=False):
+def reply(query, mode=None):
     """The answer to one `PRViewer` query of the app."""
     pull = revision()
     # The summary counts timeline items too, so it comes first.
     if "viewerCanClose" in query:
-        pull.update(summary(LONG_TITLE) if long else summary())
+        pull.update(summary(LONG_TITLE) if mode == "long" else summary())
+        if mode == "pictures":
+            pull["bodyHTML"] = PICTURES
     elif "timelineItems" in query:
         pull["timelineItems"] = activity()
     elif "projectItems" in query:

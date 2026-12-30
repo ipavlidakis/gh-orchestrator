@@ -102,13 +102,10 @@ fn start_images(cx: &mut App) {
             let picture = read.await;
             cx.update(|cx| {
                 cx.default_global::<Bodies>().running -= 1;
-                let (mut dropped, mut reread) = (Vec::new(), false);
+                let mut reread = false;
                 update(id, cx, |viewer| {
-                    (dropped, reread) = viewer.set_image(&address, picture);
+                    reread = viewer.set_image(&address, picture);
                 });
-                for image in dropped {
-                    image.remove_asset(cx);
-                }
                 if reread {
                     update(id, cx, pull_request_feature_ui::Viewer::refresh);
                 }

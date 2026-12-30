@@ -461,7 +461,7 @@ try {
     $settings = New-Item -ItemType Directory -Force "$env:APPDATA/GHOrchestrator"
     $env:GHO_FIXTURE_GH = "$PSScriptRoot\gh.cmd"
     $theme = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
-    foreach ($case in @(@('light', ''), @('dark', ''), @('light', 'offline'), @('light', 'missing'), @('light', 'scope'), @('light', 'long'), @('light', 'merge'), @('dark', 'merge'), @('light', 'writes'), @('light', 'uncertain'))) {
+    foreach ($case in @(@('light', ''), @('dark', ''), @('light', 'offline'), @('light', 'missing'), @('light', 'scope'), @('light', 'long'), @('light', 'merge'), @('dark', 'merge'), @('light', 'pictures'), @('dark', 'pictures'), @('light', 'writes'), @('light', 'uncertain'))) {
         $scheme, $failure = $case
         $name = "$scheme$failure"
         Write-Host "viewer: $name"
@@ -503,6 +503,8 @@ try {
                     $sent = @(Select-String -Path "$Out/server$failure.log" -Pattern "^mutation: $mutation $failure$")
                     if ($sent.Count -ne 1) { throw "$($sent.Count) of $mutation." }
                 }
+            } elseif ($failure -eq 'pictures') {
+                Save-Window $viewer "$Out/viewer-pictures-windows-$scheme.png"
             } elseif ($failure) {
                 Save-Window $viewer "$Out/viewer-$failure-windows.png"
                 if ($failure -eq 'long') {

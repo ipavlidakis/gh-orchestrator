@@ -111,7 +111,7 @@ class Handler(BaseHTTPRequestHandler):
                 if FAILURE == "missing":
                     self.send_error(404)
                     return
-                value = viewer.reply(query, FAILURE == "long")
+                value = viewer.reply(query, FAILURE)
                 if FAILURE == "scope":
                     value = viewer.missing_scope(query) or value
             self.reply(value, [(f"x-ratelimit-{name}", str(value)) for name, value in quota.items()])

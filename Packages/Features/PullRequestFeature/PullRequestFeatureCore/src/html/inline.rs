@@ -156,7 +156,6 @@ fn clean(raw: &str) -> String {
         .collect()
 }
 
-/// Returns a link that is safe to open, or nothing.
 /// A plain number of points. Percentages and other units are not a size here.
 fn side(value: Option<&str>) -> Option<u32> {
     value?
@@ -166,6 +165,7 @@ fn side(value: Option<&str>) -> Option<u32> {
         .filter(|side| (1..=8192).contains(side))
 }
 
+/// Returns a link that is safe to open, or nothing.
 pub(super) fn url(raw: &str) -> Option<String> {
     let value = clean(raw);
     if value.chars().any(char::is_control) {

@@ -92,16 +92,13 @@ impl Viewer {
         matches!(self.avatars.borrow().get(address), Some(Some(_)))
     }
 
-    /// Takes a picture of a body. Returns the images to free, and whether to
-    /// read again: a signed address of a private picture expires.
-    pub fn set_image(
-        &mut self,
-        address: &str,
-        picture: Result<Picture, NoPicture>,
-    ) -> (Vec<Arc<Image>>, bool) {
+    /// Takes a picture of a body. Returns whether to read again: a signed
+    /// address of a private picture expires.
+    pub fn set_image(&mut self, address: &str, picture: Result<Picture, NoPicture>) -> bool {
         let reread = picture == Err(NoPicture::Refused) && !self.reread;
         self.reread |= reread;
-        (self.shots.set(address, picture.ok()), reread)
+        self.shots.set(address, picture.ok());
+        reread
     }
 
     /// A round profile image, or the initial until the image arrives.
