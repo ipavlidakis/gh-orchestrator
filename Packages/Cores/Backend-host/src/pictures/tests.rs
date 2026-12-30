@@ -166,3 +166,50 @@ fn a_drawing_reads_nothing_outside_itself() {
         "nothing was drawn"
     );
 }
+
+/// A badge is mostly text, and it names a generic family or fonts that end in one.
+#[test]
+fn a_drawing_has_its_text() {
+    for family in ["sans-serif", "serif", "monospace"] {
+        let svg = format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"60\" height=\"20\">\
+             <text x=\"2\" y=\"14\" font-family=\"{family}\" font-size=\"11\">passing</text></svg>"
+        );
+        let (pictures, server) = serve("200 OK", svg.into_bytes());
+        let drawn = pictures.image(BODY).unwrap();
+        server.join().unwrap();
+        let pixels = image::load_from_memory(&drawn.png).unwrap().to_rgba8();
+        assert!(
+            pixels.pixels().any(|pixel| pixel.0[3] > 0),
+            "{family}: no text"
+        );
+    }
+}
+
+#[test]
+fn each_generic_family_has_a_face_without_the_fonts_of_windows() {
+    use resvg::usvg::fontdb::{Database, Family, Query};
+    let mut fonts = Database::new();
+    fonts.load_system_fonts();
+    let windows = ["Arial", "Times New Roman", "Courier New"];
+    let gone: Vec<_> = fonts
+        .faces()
+        .filter(|face| {
+            face.families
+                .iter()
+                .any(|(name, _)| windows.contains(&name.as_str()))
+        })
+        .map(|face| face.id)
+        .collect();
+    for face in gone {
+        fonts.remove_face(face);
+    }
+    super::drawing::set_families(&mut fonts);
+    for family in [Family::SansSerif, Family::Serif, Family::Monospace] {
+        let query = Query {
+            families: &[family],
+            ..Query::default()
+        };
+        assert!(fonts.query(&query).is_some(), "{family:?}");
+    }
+}
