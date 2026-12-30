@@ -3,7 +3,7 @@
 
 use super::{ConversationView, render::Painter, rows::draw};
 use gh_design_system::{Palette, column};
-use gpui::{AnyElement, Context, div, prelude::*};
+use gpui::{AnyElement, Context, div, prelude::*, px};
 
 fn row(
     view: &ConversationView,
@@ -25,7 +25,17 @@ fn row(
         depth: 0,
         cx,
     };
-    draw(painter, block)
+    let row = draw(painter, block);
+    if view.flow {
+        return row;
+    }
+    // The page keeps its column this narrow in a wide window.
+    div()
+        .w_full()
+        .flex()
+        .justify_center()
+        .child(div().w_full().max_w(px(1000.)).min_w_0().child(row))
+        .into_any_element()
 }
 
 pub(super) fn list(
