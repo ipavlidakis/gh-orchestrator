@@ -45,6 +45,7 @@ pub(crate) fn test_commands() -> Commands {
     };
     Commands {
         handle: |_, _| None,
+        sheet_action: Rc::new(|_, _, _, _| {}),
         drive: Rc::new(|_, _| {}),
         open_browser: Rc::new(|_, _| {}),
         open_review: |_, _| {},

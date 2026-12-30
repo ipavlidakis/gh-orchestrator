@@ -354,6 +354,20 @@
 - verification:
   - [Runner results](https://github.com/ipavlidakis/gh-orchestrator/actions/runs/52724623587) at `00f91524`: the editor checks passed on X11, Mutter and Windows, light and dark. A paste of 256 KB with many lines took 96 ms on Linux and 42 ms on Windows.
 
+### P4e: Comment and Reply in the Drawn Viewer (slice A2)
+- status: `in_progress`
+- owner: `ipavlidakis` (worker)
+- depends_on: `P4`, `P4d`
+- goal: a person on Linux or Windows can add a comment to the pull request and reply to a review thread.
+- scope:
+  - "Add a comment…" in the row under the Conversation, and Reply on a thread in Comments. Both open one drawn sheet. The host switch `Writes::discuss` offers them.
+  - Ctrl+Enter submits (Command+Return on a local macOS build). Escape and Cancel close the sheet and keep the draft. Closing the window or quitting with a draft asks first.
+  - The macOS app does not change: it has its native sheet and no new entry.
+- follow-on:
+  - C1 adds Reply inside the Conversation: `state.writes.open(Target::Reply(id))` is enough.
+  - A sign-out or an account change still closes the viewers and their drafts without a question.
+  - Gate: a screen reader by hand.
+
 ### P3a S5: Octicons Icon Source
 - status: `done` (ready for review)
 - owner: `ipavlidakis`

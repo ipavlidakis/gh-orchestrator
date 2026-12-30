@@ -74,7 +74,7 @@ fn enter_starts_a_line_and_ctrl_enter_submits(cx: &mut TestAppContext) {
     cx.simulate_input("two");
     cx.simulate_keystrokes("shift-enter");
     assert!(seen.submitted.borrow().is_empty());
-    cx.simulate_keystrokes("ctrl-enter");
+    cx.simulate_keystrokes(crate::text_field::area::SUBMIT);
     assert_eq!(*seen.submitted.borrow(), ["one\ntwo\n"]);
     assert_eq!(seen.value(cx), "one\ntwo\n");
     assert_eq!(seen.edited.borrow().last().unwrap(), "one\ntwo\n");

@@ -73,6 +73,7 @@ fn commands(host: NativeHost) -> Commands {
                 .find(|entry| entry.0 == id)
                 .map(|entry| entry.1)
         },
+        sheet_action: Rc::new(|_, _, _, _| {}),
         drive: Rc::new(|_, _| {}),
         open_browser: Rc::new(|_, _| {}),
         open_review: |_, _| {},

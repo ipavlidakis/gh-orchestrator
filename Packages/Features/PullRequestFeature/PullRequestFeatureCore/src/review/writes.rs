@@ -10,6 +10,7 @@ pub enum Phase {
 
 #[derive(Default)]
 pub struct Writes {
+    comment: String,
     replies: HashMap<String, String>,
     lines: HashMap<Selection, String>,
     pub formal: FormalDraft,
@@ -23,6 +24,27 @@ pub struct Writes {
 }
 
 impl Writes {
+    /// Whether closing the window would lose text that the person wrote.
+    pub fn unsent(&self) -> bool {
+        !self.drafts().is_empty()
+    }
+
+    /// Every text that the person wrote and GitHub did not confirm.
+    pub fn drafts(&self) -> Vec<&str> {
+        let notes = self
+            .formal
+            .annotations
+            .iter()
+            .map(|note| note.body.as_str());
+        std::iter::once(self.comment.as_str())
+            .chain(sorted(self.replies.values()))
+            .chain(sorted(self.lines.values()))
+            .chain(std::iter::once(self.formal.body.as_str()))
+            .chain(notes)
+            .filter(|text| !text.trim().is_empty())
+            .collect()
+    }
+
     pub fn phase(&self) -> Option<Phase> {
         self.pending.as_ref().map(|(_, phase)| *phase)
     }
@@ -80,6 +102,7 @@ impl Writes {
 
     pub fn body(&self, target: &Target) -> &str {
         match target {
+            Target::Comment => &self.comment,
             Target::Reply(thread) => self.replies.get(thread).map_or("", String::as_str),
             Target::Line { selection, .. } => self.lines.get(selection).map_or("", String::as_str),
             Target::Review => &self.formal.body,
@@ -97,6 +120,7 @@ impl Writes {
             return;
         }
         match self.composer.as_ref() {
+            Some(Target::Comment) => self.comment = body,
             Some(Target::Reply(thread)) => {
                 self.replies.insert(thread.clone(), body);
             }
@@ -166,6 +190,8 @@ impl Writes {
         let target = self.composer.as_ref()?;
         let body = self.body(target);
         Some(match target {
+            // Needs the pull request, which the state has.
+            Target::Comment => return None,
             Target::Reply(thread) if !body.trim().is_empty() => Action::Reply {
                 thread: thread.clone(),
                 evidence: Evidence::new(body.to_owned(), known_ids),
@@ -287,6 +313,7 @@ impl Writes {
         };
         let target = attempt.target();
         match &target {
+            Target::Comment => self.comment.clear(),
             Target::Reply(thread) => {
                 self.replies.remove(thread);
             }
@@ -317,4 +344,11 @@ impl Writes {
             | Confirmed::Metadata(_) => (None, None),
         };
     }
+}
+
+/// The texts of a map, which has no order of its own, so they do not move between looks.
+fn sorted<'a>(texts: impl Iterator<Item = &'a String>) -> Vec<&'a str> {
+    let mut texts: Vec<_> = texts.map(String::as_str).collect();
+    texts.sort_unstable();
+    texts
 }

@@ -31,7 +31,9 @@ mod notifications;
 mod updater;
 
 use gh_backend::dashboard as wire;
+pub use pull_request_feature_ui::close_window;
 pub use shell::{AppWindow, SettingsSidebar, ShellHost, WindowEvent};
+pub use viewer::quit;
 
 use gh_design_system::{WindowChrome, family};
 use gpui::{

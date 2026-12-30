@@ -13,6 +13,7 @@ pub type ResumeReview = Rc<dyn Fn(u64, &mut App)>;
 pub type OpenBrowser = Rc<dyn Fn(&str, &App)>;
 pub type ReadActions = Rc<dyn Fn(u64, Request, &mut App)>;
 
+pub type SheetAction = Rc<dyn Fn(u64, u64, serde_json::Value, &mut App)>;
 pub type SubmitPicker = Rc<dyn Fn(u64, &mut App)>;
 /// Mounts an AppKit text field. The callback receives each edit.
 pub type MountTextField = fn(
@@ -42,6 +43,8 @@ pub struct Commands {
     /// Comments on lines of the patch text that the view shows.
     pub line_comment: fn(u64, pull_request_feature_core::review::Selection, &str, &mut App),
     pub submit_picker: SubmitPicker,
+    /// An action of the comment sheet: the generation of the draft, and what happens.
+    pub sheet_action: SheetAction,
     pub failure: fn(&BackendFailure) -> String,
     pub native_host: NativeHost,
 }

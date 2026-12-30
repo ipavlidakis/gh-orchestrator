@@ -24,8 +24,10 @@ pub struct Writes {
     pub viewed: bool,
     /// Resolve and Unresolve of a thread.
     pub resolve: bool,
-    /// Every change that writes text or answers: comments, reviews, the title, the
-    /// description and reactions.
+    /// A new comment on the pull request, and a reply to a review thread.
+    pub discuss: bool,
+    /// Every other change that writes text or answers: edits of comments, comments on
+    /// lines, reviews, the title, the description and reactions.
     pub comment: bool,
     /// Reviewers, assignees, labels, projects and the milestone.
     pub metadata: bool,
@@ -39,6 +41,7 @@ impl Writes {
     pub const ALL: Self = Self {
         viewed: true,
         resolve: true,
+        discuss: true,
         comment: true,
         metadata: true,
         lifecycle: true,
@@ -50,9 +53,9 @@ impl Writes {
         match operation {
             "setFileViewed" => self.viewed,
             "setResolved" => self.resolve,
-            "addComment" | "reply" | "updateComment" | "deleteComment" | "addLineComment"
-            | "addFileComment" | "submitReview" | "updateText" | "setDescriptionTask"
-            | "setReaction" => self.comment,
+            "addComment" | "reply" => self.discuss,
+            "updateComment" | "deleteComment" | "addLineComment" | "addFileComment"
+            | "submitReview" | "updateText" | "setDescriptionTask" | "setReaction" => self.comment,
             "requestReviewers" | "updateReviewers" | "setAssignees" | "setLabels"
             | "setMilestone" | "addProjectItem" | "removeProjectItem" | "setProjectStatus" => {
                 self.metadata
@@ -111,6 +114,7 @@ pub const fn drawn_host() -> NativeHost {
         writes: Writes {
             viewed: true,
             resolve: true,
+            discuss: true,
             comment: false,
             metadata: false,
             lifecycle: false,

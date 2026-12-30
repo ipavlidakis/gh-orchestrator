@@ -1,7 +1,9 @@
 mod activity;
 mod checks;
 mod chrome;
+mod close;
 mod comments;
+mod composer;
 mod conversation;
 pub mod conversation_native;
 mod documents;
@@ -23,6 +25,8 @@ pub use picker::{
     PICKER, PICKER_RESULTS, PickerApply, PickerCancel, PickerDown, PickerToggle, PickerUp,
 };
 
+pub use close::{close_window, guard_window, quit_unless_drafting};
+pub use composer::{SHEET, SheetCancel};
 pub use status_header::status_card_event;
 
 gpui::actions!(gh_viewer, [RefreshPullRequest]);
@@ -75,6 +79,8 @@ pub struct Viewer {
     pub comment_options: CommentOptions,
     /// The comments of the threads that the viewer draws itself.
     thread_bodies: thread_bodies::ThreadBodies,
+    sheet: Option<composer::Sheet>,
+    question: Option<close::Question>,
     comments_scroll: ScrollHandle,
     /// The requested pictures of accounts.
     avatars: pictures::Pictures,
@@ -121,6 +127,8 @@ impl Viewer {
             merge: Default::default(),
             comment_options: Default::default(),
             thread_bodies: Default::default(),
+            sheet: None,
+            question: None,
             comments_scroll: ScrollHandle::new(),
             avatars: Default::default(),
             shots: std::rc::Rc::new(pictures::Shots::new(id, host.load_image)),
@@ -269,6 +277,7 @@ impl gpui::Render for Viewer {
             self.send_documents(window, dark, p);
         }
         (self.host.review_sheet)(self.id, &crate::sheet::sheet(&self.state));
+        self.sync_sheet(window, cx);
         let mut body = gh_design_system::column()
             .size_full()
             .gap_0()
@@ -333,6 +342,9 @@ impl gpui::Render for Viewer {
             }
         }
         let page = body
+            .relative()
+            .children(self.sheet_overlay(p))
+            .children(self.question_overlay(p, cx))
             .id("viewer-root")
             .track_focus(&self.focus)
             .on_mouse_move(cx.listener(Self::drag_file_divider))

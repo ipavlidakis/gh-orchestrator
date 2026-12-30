@@ -27,6 +27,10 @@ pub fn one_of_each_write() -> Vec<Action> {
         })
     };
     let mut actions = vec![
+        Action::Comment {
+            pull_request: text(),
+            evidence: evidence(),
+        },
         Action::Reply {
             thread: text(),
             evidence: evidence(),
@@ -147,7 +151,8 @@ fn listed(action: &Action) {
             },
             Edit::Title { .. } | Edit::RequestReviewers(_) => {}
         },
-        Action::Reply { .. }
+        Action::Comment { .. }
+        | Action::Reply { .. }
         | Action::Line { .. }
         | Action::Review(_)
         | Action::Resolve { .. }

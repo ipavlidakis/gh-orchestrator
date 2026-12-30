@@ -59,24 +59,42 @@ pub fn install(composition: &crate::Composition, cx: &App) {
         let Some(composition) = composition.upgrade() else {
             return;
         };
-        let composition = &composition;
-        update(|cx| match event {
-            WindowEvent::ToggleDashboard => crate::toggle_dashboard(composition, cx),
-            WindowEvent::ShowDashboard => crate::show_dashboard(composition, cx),
-            WindowEvent::OpenSettings => crate::dispatch(
-                composition,
-                platform_composition_core::frontend::Event::OpenSettings,
-                cx,
-            ),
-            WindowEvent::DismissDashboard => crate::dismiss_dashboard(composition, true, cx),
-            WindowEvent::AppearanceChanged => {
-                crate::viewer::refresh_appearance(cx);
-                cx.refresh_windows();
+        update(|cx| {
+            if !quits(&event, cx) {
+                window_event(&composition, event, cx);
             }
-            WindowEvent::Quit => cx.quit(),
-            WindowEvent::VisibilityChanged => crate::sync_settings_visibility(composition, cx),
         });
     }));
+}
+
+/// Whether the event is Quit, which the tray menu sends. It quits as the dashboard does:
+/// it asks about a draft first.
+pub(crate) fn quits(event: &WindowEvent, cx: &mut App) -> bool {
+    let quits = matches!(event, WindowEvent::Quit);
+    if quits {
+        crate::viewer::quit(cx);
+    }
+    quits
+}
+
+fn window_event(composition: &crate::Composition, event: WindowEvent, cx: &mut App) {
+    match event {
+        WindowEvent::ToggleDashboard => crate::toggle_dashboard(composition, cx),
+        WindowEvent::ShowDashboard => crate::show_dashboard(composition, cx),
+        WindowEvent::OpenSettings => crate::dispatch(
+            composition,
+            platform_composition_core::frontend::Event::OpenSettings,
+            cx,
+        ),
+        WindowEvent::DismissDashboard => crate::dismiss_dashboard(composition, true, cx),
+        WindowEvent::AppearanceChanged => {
+            crate::viewer::refresh_appearance(cx);
+            cx.refresh_windows();
+        }
+        // `quits` took it.
+        WindowEvent::Quit => {}
+        WindowEvent::VisibilityChanged => crate::sync_settings_visibility(composition, cx),
+    }
 }
 
 pub fn update(callback: impl FnOnce(&mut App)) {

@@ -1,5 +1,6 @@
 mod changes;
 mod comments;
+mod discuss;
 mod failure_text;
 mod fields;
 mod links;

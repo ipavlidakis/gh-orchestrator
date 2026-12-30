@@ -80,6 +80,7 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
     let actions_state = Rc::downgrade(composition);
     let lifecycle_state = Rc::downgrade(composition);
     let picker_state = Rc::downgrade(composition);
+    let sheet_state = Rc::downgrade(composition);
     let resolve_state = Rc::downgrade(composition);
     let resume_state = Rc::downgrade(composition);
     let close_state = Rc::downgrade(composition);
@@ -136,6 +137,11 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
             );
         },
         mount_text_field: native::mount_text_field,
+        sheet_action: Rc::new(move |id, generation, value, cx| {
+            if let Some(composition) = sheet_state.upgrade() {
+                review_flow::sheet_action(&composition, id, generation, &value, cx);
+            }
+        }),
         submit_picker: Rc::new(move |id, cx| {
             if let Some(composition) = picker_state.upgrade() {
                 review_flow::begin(&composition, id, cx, State::submit_picker);
@@ -155,6 +161,13 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
 fn handles(cx: &App) -> Vec<WindowHandle<Viewer>> {
     let entries = cx.global::<Windows>().entries.values();
     entries.filter_map(|entry| entry.handle).collect()
+}
+
+/// Quits, after a yes if a viewer holds a draft. True means that the app quits now.
+pub fn quit(cx: &mut App) -> bool {
+    let drawn = cx.try_global::<Windows>().is_some() && cx.global::<Commands>().native_host.drawn;
+    let windows = if drawn { handles(cx) } else { Vec::new() };
+    pull_request_feature_ui::quit_unless_drafting(windows, cx)
 }
 
 pub(super) fn refresh_appearance(cx: &mut App) {
@@ -264,6 +277,9 @@ fn open(composition: &crate::Composition, link: Link, cx: &mut App) {
     let pending = cx.open_window(options, move |window, cx| {
         crate::platform::observe_appearance(window);
         platform::watch(window, &kind, cx);
+        if host.drawn {
+            pull_request_feature_ui::guard_window(window, cx);
+        }
         native::install(&window_composition, window, id);
         cx.new(|cx| {
             let mut state = State::new(link);
@@ -430,3 +446,6 @@ fn open_browser(_composition: &crate::Composition, url: &str, _cx: &App) {
     }
     platform::open_url(url);
 }
+
+#[cfg(test)]
+mod quit_tests;

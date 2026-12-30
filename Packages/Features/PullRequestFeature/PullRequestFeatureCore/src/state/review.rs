@@ -102,16 +102,23 @@ impl State {
             .as_deref()
     }
 
+    fn draft_action(&self, known_ids: BTreeSet<String>) -> Option<Action> {
+        match self.writes.composer {
+            Some(Target::Comment) => self.comment_action(known_ids),
+            _ => self.writes.draft_action(known_ids),
+        }
+    }
+
     pub fn can_submit_review_draft(&self) -> bool {
         self.writes.phase().is_none()
             && self
-                .writes
                 .draft_action(BTreeSet::new())
                 .is_some_and(|action| self.allows_review_action(&action))
     }
 
     fn allows_review_action(&self, action: &Action) -> bool {
         match action {
+            Action::Comment { .. } => self.comment_block().is_none(),
             Action::Reply { thread, .. } => self
                 .write_thread(thread)
                 .is_some_and(|thread| thread.viewer_can_reply == Some(true)),
@@ -154,6 +161,9 @@ impl State {
     pub fn submit_review_draft(&mut self) -> Option<Attempt> {
         let mut known = BTreeSet::new();
         match self.writes.composer.as_ref()? {
+            Target::Comment => {
+                known.extend(self.activity.rows.iter().map(|row| row.id.clone()));
+            }
             Target::Reply(id) => {
                 for list in [&self.replies, &self.file_replies] {
                     if let Some(replies) = list.get(id) {
@@ -183,7 +193,7 @@ impl State {
                 }
             }
         }
-        let action = self.writes.draft_action(known)?;
+        let action = self.draft_action(known)?;
         self.begin_action(action)
     }
 
@@ -298,6 +308,10 @@ impl State {
                 if !submission.annotations.is_empty() {
                     self.reload_review_threads();
                 }
+            }
+            (Confirmed::Comment(_), Action::Comment { .. }) => {
+                self.activity.begin_refresh();
+                self.restart(Resource::Activity);
             }
             (Confirmed::Comment(_), Action::Line { .. }) => {
                 self.activity.begin_refresh();
