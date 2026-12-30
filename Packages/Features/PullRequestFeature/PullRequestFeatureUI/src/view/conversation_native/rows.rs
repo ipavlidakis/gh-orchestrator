@@ -19,8 +19,6 @@ use std::ops::Range;
 
 /// The step of a row below another.
 const STEP: f32 = 24.;
-/// The tint of the headers and footers, the "rail" colour of the page.
-const RAIL: f32 = 0.05;
 /// The width of the symbol of a line, which the joining line runs through.
 const SYMBOL: f32 = 28.;
 
@@ -176,7 +174,7 @@ fn bar(painter: &Painter<'_, '_>) -> Div {
         .gap_x_2()
         .px_3()
         .py_1()
-        .bg(p.foreground.opacity(RAIL))
+        .bg(p.rail)
         .text_size(px(typography::TOOLBAR_TITLE))
         .text_color(p.secondary)
 }
@@ -285,7 +283,7 @@ fn card(painter: &mut Painter<'_, '_>, parts: &Parts, block: usize) -> AnyElemen
             .p_3()
             .border_t_1()
             .border_color(p.border)
-            .bg(p.foreground.opacity(RAIL))
+            .bg(p.rail)
             .text_size(px(typography::TOOLBAR_TITLE))
             .children(actions)
     });
