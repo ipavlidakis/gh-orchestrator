@@ -50,7 +50,8 @@ pub(super) fn show_menu(
 }
 
 pub(crate) fn command(composition: &crate::Composition, line: &str, cx: &mut App) -> bool {
-    if super::review_fixture::command(composition, line, cx)
+    if super::conversation_fixture::command(composition, line, cx)
+        || super::review_fixture::command(composition, line, cx)
         || super::merge_fixture::command(line, cx)
     {
         return true;
@@ -338,6 +339,7 @@ pub(super) fn submit(id: u64, read: Read, cx: &mut App) {
         read.resource, read.after, read.offset
     );
     let mut response = response(&read);
+    super::conversation_fixture::same_bodies(&read, &mut response);
     super::review_data::apply(&read, &mut response);
     let refused = super::metadata_fixture::apply(&read, &mut response).err();
     super::merge_fixture::apply(&read, &mut response);

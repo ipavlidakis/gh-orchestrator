@@ -7,8 +7,9 @@ use pull_request_feature_ui::host::NativeHost;
 pub use native::{digest, focus_native, install, retire};
 #[cfg(feature = "render-fixture")]
 pub use native::{
-    fixture_arm_footer_menu, fixture_click, fixture_close, fixture_footer, fixture_report,
-    fixture_review, fixture_space,
+    fixture_accessibility, fixture_arm_footer_menu, fixture_click, fixture_close, fixture_copy,
+    fixture_drag, fixture_footer, fixture_press_link, fixture_report, fixture_review,
+    fixture_space,
 };
 
 pub const fn host(relative_time: fn(f64) -> String) -> NativeHost {

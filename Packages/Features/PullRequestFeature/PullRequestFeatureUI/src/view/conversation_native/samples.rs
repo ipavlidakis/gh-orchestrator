@@ -1,0 +1,61 @@
+//! Synthetic bodies in the shapes that GitHub writes.
+
+use super::model::Source;
+
+fn source(author: &str, html: &str) -> Source {
+    Source {
+        author: author.into(),
+        html: html.into(),
+        markdown: "The **raw** Markdown of a body that cannot be drawn.".into(),
+    }
+}
+
+/// The paragraph that the hit tests and captures start with.
+const INLINE: &str = "<p dir=\"auto\">Mixed <strong>bold</strong>, <em>italic</em>, <del>struck</del> and \
+<code class=\"notranslate\">inline_code()</code> text with a <a href=\"https://github.com/octo-labs/workbench/pull/41\">\
+link to the earlier pull request</a> that is long enough to wrap onto a second row in a narrow window, \
+and a <a href=\"https://example.com/docs\">second link</a>.</p>";
+
+pub fn samples() -> Vec<Source> {
+    let blocks = "<h2 dir=\"auto\">What changed</h2>\
+<ul dir=\"auto\"><li>Cache branch names with the head.</li><li>Keep the last snapshot<ul><li>A nested item</li></ul></li></ul>\
+<ol dir=\"auto\"><li>First step</li><li>Second step</li></ol>\
+<ul class=\"contains-task-list\"><li class=\"task-list-item\"><input type=\"checkbox\" disabled checked> Unit tests</li>\
+<li class=\"task-list-item\"><input type=\"checkbox\" disabled> Manual check</li></ul>\
+<div class=\"highlight highlight-source-rust\"><pre><span class=\"pl-c\">// Keep the old value while offline.</span>\n\
+<span class=\"pl-k\">fn</span> <span class=\"pl-en\">name</span>(&amp;<span class=\"pl-c1\">self</span>) -&gt; &amp;str {\n    <span class=\"pl-s\">\"main\"</span>\n}\n</pre></div>\
+<blockquote><p>A quoted remark about the cache key.</p></blockquote>\
+<div class=\"markdown-alert markdown-alert-warning\"><p class=\"markdown-alert-title\">Warning</p><p>The key changes on rebase.</p></div>\
+<table><thead><tr><th>Case</th><th align=\"right\">Before</th><th align=\"right\">After</th></tr></thead>\
+<tbody><tr><td>Cold open</td><td align=\"right\">225 ms</td><td align=\"right\">65 ms</td></tr>\
+<tr><td>Reconnect after sleep</td><td align=\"right\">482 ms</td><td align=\"right\">139 ms</td></tr></tbody></table>\
+<details><summary>Logs from the failing run</summary><p>The hidden text of the log.</p></details>\
+<p><img src=\"https://example.com/shot.png\" alt=\"Settings window\"></p><hr><p>The end.</p>";
+    let suggestion = "<p>Suggested change</p><table><tbody>\
+<tr><td class=\"blob-num\"></td><td class=\"blob-code-inner blob-code-deletion\">let key = name;</td></tr>\
+<tr><td class=\"blob-num\"></td><td class=\"blob-code-inner blob-code-addition\">let key = (name, head);</td></tr></tbody></table>";
+    vec![
+        source("fixture-maintainer", &format!("{INLINE}{blocks}")),
+        source("fixture-reviewer", suggestion),
+        source(
+            "fixture-reviewer",
+            "<p><math-renderer>$x^2$</math-renderer> is shown as its source.</p>",
+        ),
+        source("fixture-contributor", "<p><ruby>unsupported</ruby></p>"),
+    ]
+}
+
+/// A long conversation for frame times.
+pub fn long(count: usize) -> Vec<Source> {
+    let all = samples();
+    (0..count)
+        .map(|index| {
+            let sample = &all[index % all.len()];
+            Source {
+                author: format!("{} {index}", sample.author),
+                html: sample.html.clone(),
+                markdown: sample.markdown.clone(),
+            }
+        })
+        .collect()
+}

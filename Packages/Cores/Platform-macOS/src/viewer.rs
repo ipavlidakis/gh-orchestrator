@@ -258,6 +258,38 @@ pub fn fixture_click(window: &impl HasWindowHandle, x: f64, y: f64) {
 }
 
 #[cfg(feature = "fixture")]
+pub fn fixture_drag(window: &impl HasWindowHandle, [x1, y1, x2, y2]: [f64; 4], clicks: u32) {
+    unsafe extern "C" {
+        fn gh_viewer_fixture_drag(view: *mut c_void, x1: f64, y1: f64, x2: f64, y2: f64, n: u32);
+    }
+    unsafe { gh_viewer_fixture_drag(view(window), x1, y1, x2, y2, clicks) };
+}
+
+#[cfg(feature = "fixture")]
+pub fn fixture_copy(window: &impl HasWindowHandle) {
+    unsafe extern "C" {
+        fn gh_viewer_fixture_copy(view: *mut c_void);
+    }
+    unsafe { gh_viewer_fixture_copy(view(window)) };
+}
+
+#[cfg(feature = "fixture")]
+pub fn fixture_accessibility(window: &impl HasWindowHandle) {
+    unsafe extern "C" {
+        fn gh_viewer_fixture_accessibility(view: *mut c_void);
+    }
+    unsafe { gh_viewer_fixture_accessibility(view(window)) };
+}
+
+#[cfg(feature = "fixture")]
+pub fn fixture_press_link(window: &impl HasWindowHandle) {
+    unsafe extern "C" {
+        fn gh_viewer_fixture_press_link(view: *mut c_void);
+    }
+    unsafe { gh_viewer_fixture_press_link(view(window)) };
+}
+
+#[cfg(feature = "fixture")]
 pub fn fixture_review(id: u64, command: &str) {
     unsafe extern "C" {
         fn gh_viewer_fixture_review(id: u64, command: *const c_char);

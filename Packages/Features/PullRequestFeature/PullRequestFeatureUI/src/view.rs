@@ -3,6 +3,7 @@ mod checks;
 mod chrome;
 mod comments;
 mod conversation;
+pub mod conversation_native;
 mod documents;
 mod files;
 mod menus;

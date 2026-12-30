@@ -16,7 +16,7 @@ mod scroll_bar;
 mod styles;
 #[cfg(test)]
 pub(super) mod tests;
-mod text;
+pub(super) mod text;
 mod theme;
 mod viewed;
 

@@ -55,6 +55,23 @@
   - A link with an empty `href` is plain text.
   - Open risk: GPUI must draw selectable rich text with inline links at acceptable quality. This decides whether the native view works.
 
+### P3b: Conversation View Proof
+- status: `done` (proof only)
+- owner: `ipavlidakis`
+- depends_on: `P3b: Conversation HTML Parser`
+- goal: show that GPUI can draw the parsed tree with selectable rich text and inline links, without a webview.
+- scope:
+  - [Native view](Packages/Features/PullRequestFeature/PullRequestFeatureUI/src/view/conversation_native.rs) in `pull_request_feature_ui`, without OS gates. The render fixture shows it (`proof-open`). The shipping Conversation does not use it.
+- verification:
+  - Result: yes, with limits. On macOS 27, posted mouse and key events in the render fixture selected across blocks, selected a word, copied, and opened a link. A drag from a link did not open it. An accessibility press on a link opened it.
+  - Release build, 100 comments, 300 frames: median 0.6 ms and 95th percentile 0.8 ms to draw a scrolled frame, without GPU presentation.
+  - The workspace tests, formatting, Clippy, the architecture check and `cargo check` of the crate for Linux and Windows passed.
+  - Unproven: Linux and Windows windows, a person at the mouse or with VoiceOver, drag autoscroll in a real window, input methods, right-to-left text and emoji clusters.
+- notes:
+  - Not done: images, sub and superscript, a smaller inline code font, table columns that fit their content, horizontal table scroll, a right-click copy menu, keyboard text selection and scrolling, and checked state of tasks for assistive technology.
+  - Assistive technology gets texts, headings and links. It does not get list or table structure. A link that wraps reports only its first row.
+  - `details` opens only from its chevron.
+
 ### P1a: Portable Feature UI and Design-System Ports
 - status: `done`
 - owner: `ipavlidakis`

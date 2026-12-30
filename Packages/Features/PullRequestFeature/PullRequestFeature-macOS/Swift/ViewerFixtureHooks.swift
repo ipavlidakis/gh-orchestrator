@@ -21,6 +21,75 @@ func ghViewerFixtureClick(_ root: UnsafeMutableRawPointer, _ x: Double, _ y: Dou
     }
 }
 
+// Presses, drags and releases with real events. `clicks` of 2 makes a double click.
+@_cdecl("gh_viewer_fixture_drag")
+func ghViewerFixtureDrag(_ root: UnsafeMutableRawPointer, _ x1: Double, _ y1: Double, _ x2: Double, _ y2: Double,
+                         _ clicks: UInt32) {
+    MainActor.assumeIsolated {
+        let view = Unmanaged<NSView>.fromOpaque(root).takeUnretainedValue()
+        guard let window = view.window, window.isKeyWindow else { return }
+        func post(_ type: NSEvent.EventType, _ x: Double, _ y: Double, _ count: Int) {
+            let location = view.convert(NSPoint(x: x, y: view.isFlipped ? y : view.bounds.height - y), to: nil)
+            if let event = NSEvent.mouseEvent(
+                with: type, location: location, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: count, pressure: 1
+            ) { NSApp.postEvent(event, atStart: false) }
+        }
+        post(.mouseMoved, x1, y1, 0)
+        for count in 1..<max(1, Int(clicks)) {
+            post(.leftMouseDown, x1, y1, count)
+            post(.leftMouseUp, x1, y1, count)
+        }
+        post(.leftMouseDown, x1, y1, Int(clicks))
+        if x1 != x2 || y1 != y2 {
+            for step in 1...8 {
+                let part = Double(step) / 8
+                post(.leftMouseDragged, x1 + (x2 - x1) * part, y1 + (y2 - y1) * part, Int(clicks))
+            }
+        }
+        post(.leftMouseUp, x2, y2, Int(clicks))
+    }
+}
+
+@_cdecl("gh_viewer_fixture_copy")
+func ghViewerFixtureCopy(_ root: UnsafeMutableRawPointer) {
+    MainActor.assumeIsolated {
+        let view = Unmanaged<NSView>.fromOpaque(root).takeUnretainedValue()
+        guard let window = view.window, window.isKeyWindow,
+              let event = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: .command,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: "c", charactersIgnoringModifiers: "c", isARepeat: false, keyCode: 8
+              ) else { return }
+        NSApp.postEvent(event, atStart: false)
+    }
+}
+
+@_cdecl("gh_viewer_fixture_accessibility")
+func ghViewerFixtureAccessibility(_ root: UnsafeMutableRawPointer) {
+    MainActor.assumeIsolated {
+        let view = Unmanaged<NSView>.fromOpaque(root).takeUnretainedValue()
+        if let window = view.window { fixtureDescribe(window, depth: 0) }
+    }
+}
+
+// Presses the first link the way assistive technology does.
+@_cdecl("gh_viewer_fixture_press_link")
+func ghViewerFixturePressLink(_ root: UnsafeMutableRawPointer) {
+    MainActor.assumeIsolated {
+        let view = Unmanaged<NSView>.fromOpaque(root).takeUnretainedValue()
+        func link(_ element: Any, depth: Int) -> NSAccessibilityProtocol? {
+            guard depth < 40, let node = element as? NSAccessibilityProtocol else { return nil }
+            if node.accessibilityRole() == .link { return node }
+            return (node.accessibilityChildren() ?? []).lazy.compactMap { link($0, depth: depth + 1) }.first
+        }
+        guard let window = view.window, let found = link(window, depth: 0) else { return }
+        let pressed = found.accessibilityPerformPress()
+        try? FileHandle.standardError.write(contentsOf: Data("viewer ax press=\(pressed)\n".utf8))
+    }
+}
+
 @MainActor
 private func fixtureRow(_ element: Any, depth: Int) -> String {
     guard let node = element as? NSAccessibilityProtocol else { return "unknown" }
