@@ -36,6 +36,9 @@ pub(super) struct Dashboard {
     joining: Option<u64>,
     /// Ticket and feature of each settings read that the bridge is loading, by bridge token.
     pub(super) reading: BTreeMap<u64, (u64, &'static str)>,
+    /// Viewer reads that the bridge is loading, by bridge token.
+    pub(super) viewing: BTreeMap<u64, super::viewer::Viewing>,
+    pub(super) patches: crate::viewer::Transfers,
 }
 
 impl Dashboard {
@@ -50,6 +53,8 @@ impl Dashboard {
             checking: None,
             joining: None,
             reading: BTreeMap::new(),
+            viewing: BTreeMap::new(),
+            patches: Default::default(),
         }
     }
 
@@ -61,9 +66,24 @@ impl Dashboard {
         waiting
             .into_keys()
             .chain(reading.into_values().map(|(ticket, _)| ticket))
+            .chain(
+                std::mem::take(&mut self.viewing)
+                    .into_values()
+                    .map(|read| read.ticket),
+            )
             .chain(refreshing.into_values())
             .chain(self.checking.take().map(|(_, ticket)| ticket))
             .collect()
+    }
+}
+
+impl Dashboard {
+    /// The generation input of the bridge's viewer commands.
+    pub(super) fn viewer_generation(&self) -> Vec<u8> {
+        let (configuration, epoch) = self.generation;
+        let mut bytes = configuration.as_bytes().to_vec();
+        bytes.extend(epoch.to_be_bytes());
+        bytes
     }
 }
 
@@ -72,6 +92,9 @@ impl Dashboard {
 pub(super) struct Feed {
     /// Settings reads are bound to this kind of scope.
     pub(super) repositories: bool,
+    /// Only a pull request scope has one, and then its bridge binding.
+    pub(super) viewer: Option<crate::viewer::Address>,
+    pub(super) binding: Option<u64>,
     /// Only a dashboard scope has one.
     category: Option<&'static str>,
     /// Epoch and revision of the last delivery.
@@ -92,7 +115,9 @@ impl Feed {
     }
 
     pub(super) fn forget(&mut self) {
+        let (viewer, binding) = (self.viewer.take(), self.binding);
         *self = Self::new(self.category, self.repositories);
+        (self.viewer, self.binding) = (viewer, binding);
     }
 
     /// The reference and checks rollup of the delivered row that has `handle`.
@@ -175,6 +200,9 @@ impl Engine {
             "dashboardChecks" => self.checks(ticket, scope, payload),
             "read" if payload["_0"].get("settings").is_some() => {
                 self.read_settings(ticket, scope, &payload["_0"]["settings"]["_0"]);
+            }
+            "read" if payload["_0"].get("viewer").is_some() => {
+                self.read_viewer(ticket, scope, &payload["_0"]["viewer"]["_0"]);
             }
             "synchronize" => match payload["wait"].as_bool() {
                 Some(wait) if scope != 0 => self.synchronize(ticket, scope, wait),

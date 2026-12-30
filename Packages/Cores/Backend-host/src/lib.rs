@@ -12,6 +12,7 @@ mod host;
 mod platform;
 mod settings;
 mod transport;
+mod viewer;
 
 pub use credentials::{CliFailure, Credentials, GitHubCli, Token};
 pub use host::{Delivery, HostBackend};

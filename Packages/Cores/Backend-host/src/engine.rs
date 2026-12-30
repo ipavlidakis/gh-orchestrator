@@ -3,6 +3,7 @@
 use crate::Config;
 use crate::credentials::{CliFailure, Token};
 use crate::transport::{Response, TransportError};
+use crate::viewer::Address;
 use gh_rust_backend_bridge::host::{HostBridge, HostCommand, HostEvent, HostScope};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -16,6 +17,7 @@ mod attempts;
 mod dashboard;
 mod session;
 mod settings;
+mod viewer;
 
 use dashboard::{Dashboard, Feed, Query};
 
@@ -65,6 +67,8 @@ pub(crate) enum Input {
         /// The category of a dashboard scope.
         category: Option<&'static str>,
         repositories: bool,
+        /// The pull request of a viewer scope.
+        viewer: Option<Address>,
     },
     Close(u64),
     Submit {
@@ -134,6 +138,8 @@ struct Engine {
     query: Query,
     session: Option<Session>,
     check: Option<Check>,
+    /// The viewer bind in progress: its token and the bridge's answer.
+    binding: Option<(u64, Option<u32>)>,
     /// Session changes that still wait for `gh`, with their cancel flags.
     reading: BTreeMap<u64, (Kind, Arc<AtomicBool>)>,
     /// HTTP attempts in flight, by bridge token.
@@ -175,6 +181,7 @@ pub(crate) fn start(
             query: None,
             session: None,
             check: None,
+            binding: None,
             reading: BTreeMap::new(),
             attempts: BTreeMap::new(),
             workers: Arc::default(),
@@ -206,13 +213,21 @@ impl Engine {
                     epoch,
                     category,
                     repositories,
+                    viewer,
                 }) => {
                     if epoch == self.epoch {
-                        self.feeds.insert(scope, Feed::new(category, repositories));
+                        let mut feed = Feed::new(category, repositories);
+                        feed.viewer = viewer;
+                        self.feeds.insert(scope, feed);
                     }
                 }
                 Ok(Input::Close(scope)) => {
-                    self.feeds.remove(&scope);
+                    if let Some(session) = &mut self.session {
+                        session.dashboard.patches.close(scope);
+                    }
+                    if let Some(binding) = self.feeds.remove(&scope).and_then(|feed| feed.binding) {
+                        self.unbind(binding);
+                    }
                 }
                 Ok(Input::Submit {
                     ticket,
@@ -312,6 +327,7 @@ impl Engine {
         } else {
             self.cancel_dashboard(ticket);
             self.cancel_settings(ticket);
+            self.cancel_viewer(ticket);
         }
     }
 
@@ -365,6 +381,7 @@ impl Engine {
         }
         self.dashboard_terminal(event);
         self.settings_terminal(event);
+        self.viewer_terminal(event);
         self.account_checked(event);
     }
 }

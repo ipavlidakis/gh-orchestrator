@@ -2,6 +2,7 @@
 
 use crate::Config;
 use crate::engine::{self, Input, Output, Reply};
+use crate::viewer::Address;
 use gh_backend::{
     Backend, Completion, Message, Scope, ScopeId, Success, Ticket, category_tag, dashboard,
 };
@@ -151,6 +152,14 @@ impl Backend for HostBackend {
             Scope::Dashboard(category) => Some(category_tag(category)),
             _ => None,
         };
+        let viewer = match &scope {
+            Scope::PullRequest(address) => Some(Address {
+                owner: address.repository.owner().to_owned(),
+                repository: address.repository.name().to_owned(),
+                number: address.number,
+            }),
+            _ => None,
+        };
         let mut state = self.state.borrow_mut();
         if state.closed || state.scopes.len() >= MAX_SCOPES {
             return None;
@@ -164,6 +173,7 @@ impl Backend for HostBackend {
             epoch: state.epoch,
             category,
             repositories,
+            viewer,
         });
         Some(ScopeId(id))
     }
