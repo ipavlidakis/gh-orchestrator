@@ -50,10 +50,13 @@ def comment(number, author, body, **more):
             "lastEditedAt": None, "url": f"{URL}#issuecomment-{number}", "author": actor(author), **more}
 
 
-def summary():
+LONG_TITLE = "Cache the branch lookups and drop each entry when its branch moves, is renamed or is removed with its repository"
+
+
+def summary(title="Cache the branch lookups"):
     body = "Cache the branch lookups.\n\n- One entry for each branch\n- No read after removal\n\n" + LONG
     html = f"<p>Cache the branch lookups.</p><ul><li>One entry for each branch</li><li>No read after removal</li></ul><p>{LONG}</p>"
-    return {"title": "Cache the branch lookups", "body": body, "bodyHTML": html, "state": "OPEN",
+    return {"title": title, "body": body, "bodyHTML": html, "state": "OPEN",
             "isDraft": False, "createdAt": AT, "author": actor("fixture-author"),
             "headRefName": "branch-cache", "baseRefName": "main", "additions": 17, "deletions": 1,
             "changedFiles": len(FILES), "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED",
@@ -107,12 +110,12 @@ def missing_scope(query):
     return None
 
 
-def reply(query):
+def reply(query, long=False):
     """The answer to one `PRViewer` query of the app."""
     pull = {"id": "pull", "baseRefOid": "b" * 40, "headRefOid": HEAD}
     # The summary counts timeline items too, so it comes first.
     if "viewerCanClose" in query:
-        pull.update(summary())
+        pull.update(summary(LONG_TITLE) if long else summary())
     elif "timelineItems" in query:
         pull["timelineItems"] = activity()
     elif "projectItems" in query:

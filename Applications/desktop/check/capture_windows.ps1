@@ -133,7 +133,7 @@ try {
     $settings = New-Item -ItemType Directory -Force "$env:APPDATA/GHOrchestrator"
     $env:GHO_FIXTURE_GH = "$PSScriptRoot\gh.cmd"
     $theme = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
-    foreach ($case in @(@('light', ''), @('dark', ''), @('light', 'offline'), @('light', 'missing'), @('light', 'scope'))) {
+    foreach ($case in @(@('light', ''), @('dark', ''), @('light', 'offline'), @('light', 'missing'), @('light', 'scope'), @('light', 'long'))) {
         $scheme, $failure = $case
         $name = "$scheme$failure"
         try {
@@ -154,6 +154,11 @@ try {
             Start-Sleep -Seconds 3
             if ($failure) {
                 Save-Window $viewer "$Out/viewer-$failure-windows.png"
+                if ($failure -eq 'long') {
+                    [Check.User32]::SetWindowPos($viewer, [IntPtr]::Zero, 0, 0, 860, 600, 0x40) | Out-Null
+                    Start-Sleep -Seconds 2
+                    Save-Window $viewer "$Out/viewer-long-narrow-windows.png"
+                }
             } else {
                 Save-Window $viewer "$Out/viewer-conversation-windows-$scheme.png"
                 # The window starts on the sidebar button. Two Tabs reach the section bar.
@@ -173,6 +178,10 @@ try {
                 Send-Keys $viewer '^r'
                 Start-Sleep -Seconds 6
                 Save-Window $viewer "$Out/viewer-refreshed-windows-$scheme.png"
+                # The smallest size that the viewer allows.
+                [Check.User32]::SetWindowPos($viewer, [IntPtr]::Zero, 0, 0, 860, 600, 0x40) | Out-Null
+                Start-Sleep -Seconds 2
+                Save-Window $viewer "$Out/viewer-narrow-windows-$scheme.png"
             }
         } catch {
             $failures += "$name`: $_"

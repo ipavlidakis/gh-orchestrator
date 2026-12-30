@@ -192,13 +192,23 @@ if open_viewer ''; then
     press ctrl+r
     sleep 6
     shot refreshed
+    # The smallest size that the viewer allows.
+    xdotool windowsize --sync "$viewer" 860 600 || failures+=("narrow")
+    sleep 2
+    shot narrow
 fi
 close_viewer
-for failure in offline missing scope; do
+# `long` is no failure: a pull request with a long title, also in the smallest window.
+for failure in offline missing scope long; do
     serve "$failure"
     if open_viewer "-$failure"; then
         sleep 3
         shot "$failure"
+        if [[ $failure == long ]]; then
+            xdotool windowsize --sync "$viewer" 860 600 || failures+=("narrow long")
+            sleep 2
+            shot long-narrow
+        fi
     fi
     close_viewer
 done
