@@ -70,7 +70,8 @@
   - `cargo check --all-targets` from macOS passes for `gh_design_system` and the Settings, Notifications, Updater and Pull Request UI crates on Linux and Windows. `check` does not link or run.
   - Render fixture, light, before (`a18479e`) and after: Settings (General, GitHub, Notifications, Diagnostics) and the reviewer picker differ by at most 96 bytes a capture.
   - With the picker search field focused, posted Up, Down, Return, Command-Return and Escape events work. Space does not toggle, before or after. The same keys also work with the reservation removed, so this check cannot detect a missed reservation.
-  - Not run: tests on Linux and Windows, the Windows capture script, VoiceOver.
+  - The runners of #368 passed the crate tests on Linux and Windows and ran the Windows capture script.
+  - Not run: VoiceOver.
 - follow-on for P1b:
   - On Linux and Windows `native_view` returns `None`. The field that GPUI draws must prove that the picker's Up, Down, Return, Command-Return and Escape arrive through GPUI key dispatch.
   - The architecture check fails when a crate outside the platform folders is gated to macOS and is not in `MACOS_ONLY`.
@@ -117,3 +118,29 @@
 | Actions | `Actions` (110), `ActionsLog` (102), `ActionsWrite` (217) | 429 | Log tickets and retries |
 
   Each slice also needs its part of `RustBackendRuntime.swift` (1350), `RustFrontendBackendScope.swift` (187) and the wire types in `XPC/Shared/BackendProtocol`.
+
+### P3a: Monospace Family and GPUI Text Field
+- status: `in_progress` (first part of P3a; menu, sidebar and icons are separate)
+- owner: `ipavlidakis`
+- depends_on: `P1a`
+- goal: code is monospace on Linux and Windows, and a text field that GPUI draws implements `TextFieldPort` there. macOS keeps its AppKit field and its fonts.
+- scope:
+  - `family::monospace` in the design system. A Linux shell calls `family::choose` at startup.
+  - `GpuiControls` and `bind_text_field_keys` in the design system.
+  - The window proof holds the field and takes real input on X11 and Windows.
+- gate: before an app uses the field, it needs correct grapheme and word boundaries. `text_field/boundaries.rs` steps by `char` and splits words at white space, so the caret can stand inside an emoji or a composed letter. A segmentation dependency needs the owner's approval. No app uses the field yet.
+- follow-on:
+  - Files changed uses the fixed SF Mono advance (`native_diff/columns.rs`). Measure the advance before that view ships on Linux or Windows.
+  - The app must call `family::choose` at start. Only the window proof calls it.
+  - A pending `set_value` shows only after the parent redraws.
+  - Production key bindings, a real input method and a screen reader run are open.
+  - The Octicons step adds the search icon of a search field on all systems.
+  - Primary-selection paste (middle click) on Linux.
+  - Caret blink. The caret is solid.
+- verification:
+  - On macOS: formatting, Clippy with all features, the architecture check and the workspace tests (246 passed, 1 ignored) pass.
+  - `cargo check --all-targets` from macOS passes for the design system and the Pull Request UI on Linux and Windows.
+  - In a test window the reviewer picker's Up, Down, Return, Ctrl-Return and Escape arrive through GPUI key dispatch while the field has the focus. The test focuses the field itself, because a test window draws no next frame.
+  - An off-screen render on macOS showed the field, its focus ring, caret and selection, and equal widths for `i` and `W`.
+  - [Runner results at `3ec4a94`](https://github.com/ipavlidakis/gh-orchestrator/actions/runs/52656119559): the window proof passed on X11, Wayland and Windows. X11 and Windows took the injected input and reported `1 threeone three`. The monospace faces were DejaVu Sans Mono and Consolas.
+  - Not run: a real input method, a screen reader, injected input on Wayland.

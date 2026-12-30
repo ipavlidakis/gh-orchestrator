@@ -3,11 +3,13 @@
 #![forbid(unsafe_code)]
 
 use gh_design_system::{
-    ButtonStyle, Palette, StatusTone, button, card, column, label, row, status_chip, typography,
+    ButtonStyle, GpuiControls, Palette, StatusTone, TextFieldHandle, TextFieldKind, TextFieldModel,
+    TextFieldPort, bind_text_field_keys, button, card, column, family, label, row, status_chip,
+    typography,
 };
 use gpui::{
-    App, Bounds, Context, QuitMode, Render, TitlebarOptions, Window, WindowBounds, WindowOptions,
-    div, prelude::*, px, size,
+    App, Bounds, Context, QuitMode, Render, TextRun, TitlebarOptions, Window, WindowBounds,
+    WindowOptions, black, div, font, prelude::*, px, size,
 };
 use std::time::Duration;
 
@@ -18,6 +20,24 @@ const LIFETIME: Duration = Duration::from_secs(120);
 
 struct Proof {
     presses: usize,
+    field: Option<Box<dyn TextFieldHandle>>,
+}
+
+/// The width of ten of one character in the monospace family of this system.
+fn width(character: char, window: &Window) -> f32 {
+    let text = character.to_string().repeat(10);
+    let run = TextRun {
+        len: text.len(),
+        font: font(family::monospace()),
+        color: black(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let line = window
+        .text_system()
+        .shape_line(text.into(), px(13.), &[run], None);
+    line.width.into()
 }
 
 impl Render for Proof {
@@ -30,7 +50,18 @@ impl Render for Proof {
             .p(px(16.))
             .bg(p.background)
             .text_color(p.foreground)
+            // The capture scripts click here, so the field stays first.
+            .child(
+                div()
+                    .h(px(28.))
+                    .flex_none()
+                    .children(self.field.as_ref().map(|field| field.view())),
+            )
             .child(label(TITLE, typography::DISPLAY_TITLE, p.foreground))
+            .child(
+                label("iiiiiiii WWWWWWWW 0O 1l", typography::BODY, p.foreground)
+                    .font_family(family::monospace()),
+            )
             .child(
                 row()
                     .child(button(
@@ -87,6 +118,8 @@ fn main() {
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(|cx: &mut App| {
+            bind_text_field_keys(cx);
+            family::choose(cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                     None,
@@ -104,7 +137,15 @@ fn main() {
             let opening = cx.open_window(options, |window, cx| {
                 window.on_next_frame(|window, _| {
                     // Callbacks run before presentation, so report on the frame after.
-                    window.on_next_frame(|_, cx| {
+                    window.on_next_frame(|window, cx| {
+                        let (narrow, wide) = (width('i', window), width('W', window));
+                        if (narrow - wide).abs() > 0.5 {
+                            fail(format!(
+                                "{} is not monospace: {narrow} {wide}",
+                                family::monospace()
+                            ));
+                        }
+                        println!("monospace: {}", family::monospace());
                         #[cfg(target_os = "linux")]
                         println!("compositor: {}", cx.compositor_name());
                         #[cfg(not(target_os = "linux"))]
@@ -112,7 +153,15 @@ fn main() {
                         println!("window drawn");
                     });
                 });
-                cx.new(|_| Proof { presses: 0 })
+                let model = TextFieldModel {
+                    kind: TextFieldKind::Search,
+                    label: "Search proof".into(),
+                    placeholder: "Type here".into(),
+                    value: String::new(),
+                };
+                let edited = Box::new(|value| println!("field: {value}"));
+                let field = GpuiControls.mount_text_field(&model, edited, window, cx);
+                cx.new(|_| Proof { presses: 0, field })
             });
             cx.spawn(async move |cx| {
                 if let Err(error) = opening.await {

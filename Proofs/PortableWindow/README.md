@@ -1,6 +1,6 @@
 # Portable window proof
 
-One window drawn by the pinned GPUI with `gh_design_system`, on Linux (Wayland and X11), Windows and macOS. It holds text, a button and a scrolling list of synthetic rows. It is outside the root workspace and ships nothing. [Task](../../PLAN-linux-windows.md#p0-portable-crates-and-a-gpui-window-on-real-machines)
+One window drawn by the pinned GPUI with `gh_design_system`, on Linux (Wayland and X11), Windows and macOS. It holds the GPUI-drawn text field, a monospace line, text, a button and a scrolling list of synthetic rows. It exits with an error when the monospace family of the system is not monospace. It is outside the root workspace and ships nothing. [Task](../../PLAN-linux-windows.md#p0-portable-crates-and-a-gpui-window-on-real-machines)
 
 The [Portable crates workflow](../../.github/workflows/portable.yml) builds it on hosted runners, captures the window and fails when the capture is blank.
 
@@ -10,4 +10,4 @@ The [Portable crates workflow](../../.github/workflows/portable.yml) builds it o
 
 On macOS run `cargo run --locked` in this folder. The window does not take focus and the process exits after two minutes. `screencapture` keeps the display's colour profile, so convert a macOS capture with `sips --matchTo '/System/Library/ColorSync/Profiles/sRGB Profile.icc'` before checking it.
 
-A capture shows that the window drew. It does not show that the button or scrolling respond to input.
+On X11 and Windows the capture scripts click the field and type into it with real input, and fail when its value differs from the expected one. Wayland gets no input. A capture does not show that the button or scrolling respond to input.
