@@ -50,6 +50,7 @@ impl Viewer {
                 reply: writes.discuss && allowed(thread.viewer_can_reply),
                 resolve: resolve.filter(|_| writes.resolve),
                 resolving: pending == Some(Target::Resolution(thread.id.clone())),
+                unconfirmed: self.state.writes.phase() == Some(crate::review::Phase::Uncertain),
             };
             (thread.id.clone(), actions)
         });

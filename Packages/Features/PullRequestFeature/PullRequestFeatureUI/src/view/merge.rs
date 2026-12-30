@@ -252,9 +252,10 @@ impl Viewer {
                     move |_, cx| cx.defer(move |cx| request_change(id, change, cx)),
                 ))
                 .when(sending, |row| {
-                    row.child(spinner(
+                    row.child(super::write_progress(
                         "viewer-merge-lifecycle-progress",
                         format!("{} in progress", change.title()),
+                        writes.phase() == Some(crate::review::Phase::Uncertain),
                         p,
                     ))
                 }),

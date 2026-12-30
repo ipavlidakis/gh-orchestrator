@@ -364,6 +364,7 @@ impl gpui::Render for Viewer {
             .children(self.question_overlay(p, cx))
             .id("viewer-root")
             .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::scroll_keys))
             .font_family(gh_design_system::family::sans())
             .on_mouse_move(cx.listener(Self::drag_file_divider))
             .on_mouse_up(
@@ -393,6 +394,26 @@ impl gpui::Render for Viewer {
             .into_any_element();
         (self.host.frame)(page, self.state.window_title().into(), window)
     }
+}
+
+/// The mark of a change that is on its way. It stands still while GitHub has yet
+/// to confirm the change, so that the window does not draw all the time.
+fn write_progress(
+    id: impl Into<gpui::ElementId>,
+    name: impl Into<gpui::SharedString>,
+    unconfirmed: bool,
+    p: Palette,
+) -> gpui::AnyElement {
+    if !unconfirmed {
+        return gh_design_system::spinner(id, name, p).into_any_element();
+    }
+    div()
+        .id(id)
+        .role(Role::Image)
+        .aria_label("GitHub has yet to confirm this change")
+        .flex_none()
+        .child(gh_design_system::icon("clock", p.secondary))
+        .into_any_element()
 }
 
 fn focus_conversation(id: u64, target: &str, cx: &mut App) {

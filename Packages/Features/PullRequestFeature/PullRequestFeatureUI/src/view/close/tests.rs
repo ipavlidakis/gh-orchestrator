@@ -131,3 +131,27 @@ fn one_quit_question_names_the_drafts_of_two_windows(cx: &mut TestAppContext) {
     let tree = visual.update(|window, _| window.debug_a11y_tree_json().unwrap());
     assert!(tree.contains("Quit and discard 2 comment drafts?"));
 }
+
+#[gpui::test]
+fn the_question_does_not_call_a_thread_change_a_comment(cx: &mut TestAppContext) {
+    let window = open("Keep me", cx);
+    window
+        .update(cx, |viewer, _, cx| {
+            crate::view::native_diff::tests::answer(&mut viewer.state, "h1", None);
+            let thread = viewer.state.threads.rows[0].id.clone();
+            let attempt = viewer.state.resolve_thread(thread).expect("a change");
+            viewer.state.writes.uncertain(attempt.id);
+            cx.notify();
+        })
+        .unwrap();
+    cx.update(|cx| close_window(window.into(), cx));
+    assert!(asks(window, cx));
+    let detail = window
+        .update(cx, |viewer, _, cx| {
+            let loses = viewer.drafting(cx);
+            (loses.uncertain, loses.other)
+        })
+        .unwrap();
+    let change = "GitHub has yet to confirm this thread change.";
+    assert_eq!(detail, (false, Some(change)));
+}

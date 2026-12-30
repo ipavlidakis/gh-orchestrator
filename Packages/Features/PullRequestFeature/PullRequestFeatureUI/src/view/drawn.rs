@@ -5,7 +5,7 @@ use super::*;
 use crate::commands::{commands, open_link};
 use crate::wire::Actor;
 use conversation_native::{BROWSER, ConversationView, Head, Source};
-use gpui::{AnyElement, Entity};
+use gpui::{AnyElement, Entity, KeyDownEvent};
 use pull_request_feature_core::document::{status, subtitle};
 use status_header::status_card_event;
 use std::rc::Rc;
@@ -23,6 +23,32 @@ impl Viewer {
             .bg(p.content)
             .child(self.drawn_conversation(cx))
             .into_any_element()
+    }
+
+    /// The keys that scroll the Conversation also work before it has the focus,
+    /// as on macOS. The Conversation takes them itself when it has it.
+    pub(super) fn scroll_keys(
+        &mut self,
+        event: &KeyDownEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let modifiers = event.keystroke.modifiers;
+        let dialog = self.sheet.is_some() || self.question.is_some();
+        if dialog
+            || self.state.section != Section::Conversation
+            || modifiers.control
+            || modifiers.alt
+            || modifiers.platform
+        {
+            return;
+        }
+        if let Some((_, view)) = &self.conversation_view {
+            let key = event.keystroke.key.as_str();
+            if view.update(cx, |view, cx| view.scroll_key(key, cx)) {
+                cx.stop_propagation();
+            }
+        }
     }
 
     fn drawn_conversation(&mut self, cx: &mut Context<Self>) -> Entity<ConversationView> {

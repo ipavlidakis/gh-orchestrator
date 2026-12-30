@@ -6,7 +6,7 @@ use crate::commands::{react, resolve_thread, update};
 use crate::review::{Content, Target};
 use crate::view::{PICKER, PickerCancel};
 use gh_design_system::{
-    BackTab, ButtonStyle, Pill, Tab, button_with_accessible_name, icon, pill_button, row, spinner,
+    BackTab, ButtonStyle, Pill, Tab, button_with_accessible_name, icon, pill_button, row,
 };
 use gpui::{AnyElement, App, Context, SharedString, Window, div, prelude::*};
 use std::collections::BTreeMap;
@@ -35,6 +35,8 @@ pub struct ThreadActions {
     /// The title of the button, when GitHub allows the change.
     pub resolve: Option<&'static str>,
     pub resolving: bool,
+    /// GitHub has yet to confirm the change of the thread.
+    pub unconfirmed: bool,
 }
 
 impl ConversationView {
@@ -197,7 +199,13 @@ pub(super) fn thread_end(painter: &mut Painter<'_, '_>, thread: &str) -> Vec<Any
         out.push(tabbed(button).into_any_element());
     }
     if actions.resolving {
-        out.push(spinner(key("progress"), "Updating the thread", p).into_any_element());
+        let name = "Updating the thread";
+        out.push(super::super::write_progress(
+            key("progress"),
+            name,
+            actions.unconfirmed,
+            p,
+        ));
     }
     out
 }

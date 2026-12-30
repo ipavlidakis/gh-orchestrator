@@ -6,7 +6,7 @@ use gh_backend::{public_pictures::PictureSource, public_releases::ReleaseSource}
 use gh_design_system::{GpuiMenus, IconSource, MenuPort, octicons::Octicons};
 use gpui::{
     AnyElement, AnyWindowHandle, App, Pixels, SharedString, Size, TitlebarOptions, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, px,
+    WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, px, size,
 };
 use platform_composition_ui::{AppWindow, ShellHost, WindowEvent};
 use std::{cell::Cell, rc::Rc, sync::Arc, time::Instant};
@@ -22,6 +22,7 @@ pub trait TrayWindow {
 
 /// The first height of the dashboard window.
 const HEIGHT: f32 = 620.;
+const MIN_HEIGHT: f32 = 360.;
 const APP_ID: &str = "com.ipavlidakis.GHOrchestrator";
 
 /// The release workflow sets `GHO_VERSION` to the tag that it builds. A build
@@ -165,6 +166,10 @@ impl ShellHost for DesktopShell {
         options.app_owns_titlebar_drag = false;
         options.window_background = WindowBackgroundAppearance::Opaque;
         if dashboard {
+            // Narrower than this, the header and the footer lose their buttons.
+            options.window_min_size = options
+                .window_bounds
+                .map(|bounds| size(bounds.get_bounds().size.width, px(MIN_HEIGHT)));
             options.kind = WindowKind::Normal;
             options.is_movable = true;
             options.is_minimizable = true;
@@ -272,6 +277,22 @@ impl ShellHost for DesktopShell {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_dashboard_cannot_be_narrower_than_it_is_made() {
+        let mut options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(gpui::Bounds::new(
+                Default::default(),
+                size(px(440.), px(200.)),
+            ))),
+            ..Default::default()
+        };
+        DesktopShell::default().window_options(&mut options, &AppWindow::Dashboard);
+        assert_eq!(
+            options.window_min_size,
+            Some(size(px(440.), px(MIN_HEIGHT)))
+        );
+    }
 
     #[test]
     fn a_build_without_a_release_says_so() {
