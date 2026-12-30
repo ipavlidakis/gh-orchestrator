@@ -155,7 +155,7 @@ def activity():
             "pageInfo": PAGE}
 
 
-def threads():
+def threads(mode=None):
     question = "Should a moved branch drop its entry here? " + LONG
     html = (f"<p>{question}</p>"
             '<div class="highlight highlight-source-swift"><pre><span class="pl-k">let</span> key = branch.name\n'
@@ -164,7 +164,7 @@ def threads():
             '<tr><td class="blob-num"></td><td class="blob-code-inner blob-code-deletion">entries[branch] = entry</td></tr>'
             '<tr><td class="blob-num"></td><td class="blob-code-inner blob-code-addition">entries[branch.head] = entry</td></tr>'
             "</tbody></table>")
-    # Both threads stand below the review.
+    # A thread stands below the review.
     under = {"pullRequestReview": {"id": "comment-2"}}
     first = comment(3, "reviewer", question, bodyHTML=html, **under)
     reply = comment(4, "fixture-author", "Yes, `store` replaces it.",
@@ -177,7 +177,9 @@ def threads():
         "id": "thread", "path": FILES[0][0], "line": 2, "diffSide": "RIGHT", "isResolved": "resolved" in DONE,
         "viewerCanResolve": "resolved" not in DONE, "viewerCanUnresolve": "resolved" in DONE,
         "isOutdated": False, "viewerCanReply": True,
-        "comments": {"nodes": [first, reply, *REPLIED], "pageInfo": PAGE}}, done]}
+        "comments": {"nodes": [first, reply, *REPLIED], "pageInfo": PAGE}},
+        # A second one only for its capture: it moves what the other cases click.
+        *([done] if mode == "threads" else [])]}
 
 
 def checks():
@@ -245,7 +247,7 @@ def reply(query, mode=None):
     elif "reviewRequests" in query:
         pull["reviewRequests"] = requests()
     elif "reviewThreads" in query:
-        pull["reviewThreads"] = threads()
+        pull["reviewThreads"] = threads(mode)
     elif "statusCheckRollup" in query:
         pull["commits"] = checks()
     elif "files(" in query:
