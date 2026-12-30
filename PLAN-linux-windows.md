@@ -486,7 +486,7 @@
   - macOS render fixture, `0d80d1e` against this change, light and dark: the captures of General, GitHub, Notifications and Diagnostics are byte-identical (820x620). The captures do not include the native sidebar.
 
 ### P4g: Notifications of the Saved Rules on Linux and Windows
-- status: `in_progress`
+- status: `done`
 - owner: `ipavlidakis` (worker)
 - depends_on: `P2`, `P4c`
 - goal: the saved rules show system notifications, as on macOS. The card that edits them is the next entry.
@@ -498,6 +498,7 @@
   - Windows without a package registers its name in `HKCU\Software\Classes\AppUserModelId\com.ipavlidakis.GHOrchestrator`. The Scoop uninstaller removes it.
   - A reconnect of `gh` made the portable host refuse `configure`, because the bridge keeps the last epochs. A later session now starts at higher epochs.
   - For a person, without a runner result: a toast on real Windows from the `.zip` shows with the name GHOrchestrator and a click opens the pull request; a notification on a real Linux desktop (GNOME, KDE) shows `<` as written and a click opens the page.
+- verification: merged in #451 with a green Portable run and the macOS arm64 job.
 
 ### P4h: Notifications Card on Linux and Windows
 - status: `in_progress`
