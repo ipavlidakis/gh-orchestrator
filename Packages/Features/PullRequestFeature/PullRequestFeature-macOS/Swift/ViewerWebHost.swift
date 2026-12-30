@@ -297,6 +297,13 @@ func ghViewerLoadAvatar(_ id: UInt64, _ address: UnsafePointer<CChar>) {
     }
 }
 
+/// The way back to the web page for one release, if the drawn page does not serve a person.
+/// Remove it, and the web page, in 0.9.15.
+@_cdecl("gh_viewer_web_conversation")
+func ghViewerWebConversation() -> Bool {
+    UserDefaults.standard.string(forKey: "ConversationPage") == "web"
+}
+
 @_cdecl("gh_viewer_focus_native")
 func ghViewerFocusNative(_ root: UnsafeMutableRawPointer) {
     MainActor.assumeIsolated {

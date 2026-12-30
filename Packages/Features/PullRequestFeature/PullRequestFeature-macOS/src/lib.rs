@@ -12,10 +12,11 @@ pub use native::{
     fixture_space,
 };
 
-pub const fn host(relative_time: fn(f64) -> String) -> NativeHost {
+pub fn host(relative_time: fn(f64) -> String) -> NativeHost {
     NativeHost {
         drawn: false,
-        pages: false,
+        // Read once, when the app starts.
+        pages: !native::web_conversation(),
         writes: pull_request_feature_ui::host::Writes::ALL,
         supports_toolbar_glass: native::supports_toolbar_glass,
         layout_toolbar_glass: |id, leading, bounds, variant| {
