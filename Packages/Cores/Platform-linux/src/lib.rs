@@ -10,10 +10,14 @@ mod instance;
 mod storage;
 #[cfg(test)]
 mod temporary;
+#[cfg(target_os = "linux")]
+mod tray;
 
 #[cfg(target_os = "linux")]
 pub use instance::{Instance, claim_instance};
 pub use storage::{FileStorage, config_home};
+#[cfg(target_os = "linux")]
+pub use tray::TrayEvent;
 
 use gh_platform::{Appearance, Platform, WebUrl};
 use std::{

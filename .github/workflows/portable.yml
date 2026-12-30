@@ -75,9 +75,10 @@ jobs:
             -p platform_composition_core -p platform_composition_ui \
             -p gh_desktop_app
       # A platform crate compiles to nothing on the other systems.
+      # The tray and single instance tests need a session bus of their own.
       - name: Test the Linux platform services
         if: ${{ !cancelled() && runner.os == 'Linux' }}
-        run: cargo +1.100.0 test --locked -p gh_platform_linux
+        run: dbus-run-session -- cargo +1.100.0 test --locked -p gh_platform_linux
       - name: Test the Windows platform services
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         run: cargo +1.100.0 test --locked -p gh_platform_windows
