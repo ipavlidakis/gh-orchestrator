@@ -3,9 +3,13 @@
 mod support;
 
 use gh_backend::{Backend, Scope};
-use gh_backend_host::{CliFailure, Credentials, GitHubCli};
+use gh_backend_host::{
+    CliFailure, Clock, Config, Credentials, Endpoint, GitHubCli, Request, Response, SystemClock,
+    Token, Transport, TransportError,
+};
 use serde_json::{Value, json};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 use support::*;
 
@@ -277,4 +281,97 @@ fn gh_gets_a_fixed_command_and_environment() {
     assert!(environment.contains("GH_DEBUG= ") && environment.contains("GH_PROMPT_DISABLED=1"));
     assert!(!environment.contains("GH_TOKEN") && !environment.contains("GITHUB_TOKEN"));
     assert!(!environment.contains("CARGO"), "{environment}");
+}
+
+/// Blocks each request until its cancel flag is set, then reports that.
+struct Blocked(mpsc::Sender<&'static str>);
+
+impl Transport for Blocked {
+    fn send(&self, _: &Request, cancel: &AtomicBool) -> Result<Response, TransportError> {
+        let _ = self.0.send("sent");
+        while !cancel.load(Ordering::Acquire) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let _ = self.0.send("cancelled");
+        Err(TransportError::Cancelled)
+    }
+}
+
+struct Panics;
+
+impl Transport for Panics {
+    fn send(&self, _: &Request, _: &AtomicBool) -> Result<Response, TransportError> {
+        panic!("test transport")
+    }
+}
+
+impl Credentials for Panics {
+    fn token(&self, _: &AtomicBool) -> Result<Token, CliFailure> {
+        panic!("test credentials")
+    }
+}
+
+impl Clock for Panics {
+    fn monotonic_ms(&self) -> u64 {
+        panic!("test clock")
+    }
+
+    fn unix_ms(&self) -> u64 {
+        0
+    }
+}
+
+struct FixedToken;
+
+impl Credentials for FixedToken {
+    fn token(&self, _: &AtomicBool) -> Result<Token, CliFailure> {
+        Token::new(TOKEN.into()).ok_or(CliFailure::Unusable)
+    }
+}
+
+fn config() -> Config {
+    Config {
+        endpoint: Endpoint::Loopback(1),
+        clock: Arc::new(SystemClock::default()),
+        credentials: Arc::new(FixedToken),
+        transport: Arc::new(Panics),
+    }
+}
+
+#[test]
+fn shutdown_cancels_a_request_in_flight() {
+    let (seen, requests) = mpsc::channel();
+    let mut caller = Caller::from_config(Config {
+        transport: Arc::new(Blocked(seen)),
+        ..config()
+    });
+    let _pending = caller.submit("status");
+    assert_eq!(requests.recv_timeout(WAIT), Ok("sent"));
+    caller.host.shutdown();
+    assert_eq!(requests.recv_timeout(WAIT), Ok("cancelled"));
+}
+
+#[test]
+fn a_panic_in_a_worker_still_ends_the_request() {
+    let mut caller = Caller::from_config(config());
+    assert_eq!(caller.failure("status"), cli("unverified"));
+    let mut caller = Caller::from_config(Config {
+        credentials: Arc::new(Panics),
+        ..config()
+    });
+    assert_eq!(caller.failure("status"), cli("unusable"));
+}
+
+#[test]
+fn a_dead_engine_ends_every_request() {
+    let mut caller = Caller::from_config(Config {
+        clock: Arc::new(Panics),
+        ..config()
+    });
+    assert_eq!(caller.failure("status"), backend("unavailable"));
+    assert_eq!(
+        caller.failure("status"),
+        backend("unavailable"),
+        "also a later request"
+    );
 }

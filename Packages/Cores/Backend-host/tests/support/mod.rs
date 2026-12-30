@@ -224,8 +224,7 @@ impl Caller {
     }
 
     pub fn with(port: u16, gh: PathBuf, gh_timeout: Duration, http_timeout: Duration) -> Self {
-        let (woken, wake) = mpsc::channel();
-        let config = Config {
+        Self::from_config(Config {
             endpoint: Endpoint::Loopback(port),
             clock: Arc::new(SystemClock::default()),
             credentials: Arc::new(GitHubCli {
@@ -233,7 +232,11 @@ impl Caller {
                 timeout: gh_timeout,
             }),
             transport: Arc::new(UreqTransport::new(http_timeout, http_timeout)),
-        };
+        })
+    }
+
+    pub fn from_config(config: Config) -> Self {
+        let (woken, wake) = mpsc::channel();
         let woken = Mutex::new(woken);
         let host = HostBackend::new(
             config,

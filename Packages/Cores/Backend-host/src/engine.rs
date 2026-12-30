@@ -123,6 +123,14 @@ struct Engine {
     wake: Arc<dyn Fn() + Send + Sync>,
 }
 
+struct WakeOnDrop(Arc<dyn Fn() + Send + Sync>);
+
+impl Drop for WakeOnDrop {
+    fn drop(&mut self) {
+        (self.0)();
+    }
+}
+
 pub(crate) fn start(
     config: Config,
     wake: Arc<dyn Fn() + Send + Sync>,
@@ -131,6 +139,9 @@ pub(crate) fn start(
     let (output, delivered) = mpsc::channel();
     let sender = input.clone();
     std::thread::spawn(move || {
+        // Dropped last, after `output` closes, so the caller learns that this thread has ended,
+        // also by a panic.
+        let _ended = WakeOnDrop(wake.clone());
         // The bridge is not `Send`, so this thread creates it.
         let runtime = Uuid::new_v4().as_u128();
         Engine {
@@ -186,7 +197,10 @@ impl Engine {
                 Ok(Input::Shutdown) | Err(RecvTimeoutError::Disconnected) => break,
             }
         }
-        for (_, cancel) in self.reading.values() {
+        // Every worker drops its token at its next check. A request that is blocked in `ureq`
+        // keeps it until the transport timeout.
+        let reading = self.reading.values().map(|(_, cancel)| cancel);
+        for cancel in reading.chain(self.attempts.values()) {
             cancel.store(true, Ordering::Release);
         }
         if let Some(scope) = self.scope() {
@@ -248,7 +262,10 @@ impl Engine {
     fn read_token(&mut self, ticket: u64, kind: Kind) {
         let cancel = Arc::new(AtomicBool::new(false));
         let (credentials, flag) = (self.config.credentials.clone(), cancel.clone());
-        if self.spawn(move || Input::Token(ticket, credentials.token(&flag))) {
+        let panicked = Input::Token(ticket, Err(CliFailure::Unusable));
+        if self.spawn(panicked, move || {
+            Input::Token(ticket, credentials.token(&flag))
+        }) {
             self.reading.insert(ticket, (kind, cancel));
         } else {
             self.reply(ticket, Err(backend_failure("capacityExceeded")));

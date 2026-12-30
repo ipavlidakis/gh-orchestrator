@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use uuid::Uuid;
 
 const MAX_SCOPES: usize = 64;
@@ -86,7 +86,19 @@ impl HostBackend {
     pub fn deliveries(&self) -> Vec<Delivery> {
         let mut state = self.state.borrow_mut();
         let mut ready: Vec<_> = state.retired.drain(..).collect();
-        while let Ok(output) = self.output.try_recv() {
+        loop {
+            let output = match self.output.try_recv() {
+                Ok(output) => output,
+                Err(TryRecvError::Empty) => break,
+                // The engine has ended, so no other reply can arrive.
+                Err(TryRecvError::Disconnected) => {
+                    for (ticket, pending) in std::mem::take(&mut state.pending) {
+                        let failure = Err(engine::backend_failure("unavailable"));
+                        ready.push(self.delivery(ticket, pending.completion, failure));
+                    }
+                    break;
+                }
+            };
             match output {
                 Output::SessionChanging => state.scopes.clear(),
                 Output::Reply(ticket, reply) => {

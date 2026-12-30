@@ -7,25 +7,43 @@ use crate::transport::{Request, Response, TransportError};
 use gh_rust_backend_bridge::host::{HostEvent, HostScope};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::Sender;
 
 impl Engine {
-    /// Starts one worker thread, unless `MAX_WORKERS` are still running.
-    pub(super) fn spawn(&self, work: impl FnOnce() -> Input + Send + 'static) -> bool {
-        struct Slot(Arc<AtomicUsize>);
-        impl Drop for Slot {
+    /// Starts one worker thread, unless `MAX_WORKERS` are still running. `panicked` is its result
+    /// if `work` does not return, so every request still ends.
+    pub(super) fn spawn(
+        &self,
+        panicked: Input,
+        work: impl FnOnce() -> Input + Send + 'static,
+    ) -> bool {
+        /// Frees the slot before the result arrives, also during a panic.
+        struct Report {
+            workers: Arc<AtomicUsize>,
+            input: Sender<Input>,
+            result: Option<Input>,
+        }
+        impl Drop for Report {
             fn drop(&mut self) {
-                self.0.fetch_sub(1, Ordering::AcqRel);
+                self.workers.fetch_sub(1, Ordering::AcqRel);
+                if let Some(result) = self.result.take() {
+                    let _ = self.input.send(result);
+                }
             }
         }
-        let slot = Slot(self.workers.clone());
-        if slot.0.fetch_add(1, Ordering::AcqRel) >= MAX_WORKERS {
+        if self.workers.fetch_add(1, Ordering::AcqRel) >= MAX_WORKERS {
+            self.workers.fetch_sub(1, Ordering::AcqRel);
             return false;
         }
-        let input = self.input.clone();
+        let report = Report {
+            workers: self.workers.clone(),
+            input: self.input.clone(),
+            result: Some(panicked),
+        };
         std::thread::spawn(move || {
-            let finished = work();
-            drop(slot);
-            let _ = input.send(finished);
+            // The closure has to own all of `report`, not only the field that it sets.
+            let mut report = report;
+            report.result = Some(work());
         });
         true
     }
@@ -46,7 +64,12 @@ impl Engine {
             self.input.clone(),
         );
         let started = request.is_some_and(|request| {
-            self.spawn(move || Input::Http {
+            let panicked = Input::Http {
+                account,
+                attempt,
+                result: Err(TransportError::Failed),
+            };
+            self.spawn(panicked, move || Input::Http {
                 account,
                 attempt,
                 result: transport.send(&request, &flag),

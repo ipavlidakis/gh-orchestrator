@@ -88,7 +88,7 @@
   - Ports: `Transport` (`ureq` with `rustls`) and `Credentials` (GitHub CLI).
 - slice 1 scope: install, account check, `status` and `connectGitHubCLI`. No app uses the host yet.
 - slice 1 verification:
-  - On macOS arm64: 14 host tests, the bridge's 49 tests on 1.91.1, Clippy, formatting and the architecture check passed. The staticlib exports the same `gh_` symbols.
+  - On macOS arm64: 17 host tests, the bridge's 49 tests on 1.91.1, Clippy, formatting and the architecture check passed. The staticlib exports the same `gh_` symbols.
   - [Golden replies](Packages/Cores/Backend-host/tests/fixtures/README.md) from the signed loopback app equal the host's replies.
   - Linux and Windows: the workflow runs the tests. No runner result yet.
 - follow-on notes:
@@ -97,6 +97,15 @@
   - `ureq` 3.6 uses `aws-lc-rs` for `rustls`. The Windows runner has to prove that it builds.
   - `gh` install locations on Linux and Windows are not yet checked on a real desktop.
   - A rejected token in a later read must make `status` read `gh` again. The first read command adds this.
+  - The C entry points and the facade each hold the body bound, the attempt counter and `wake_ms`. Share them later.
+  - A request that is blocked in `ureq` keeps its thread and token until the transport timeout (12 s), also after cancel and shutdown.
+- required later:
+  - Before the first scoped command: each submit carries the scope id and a session epoch, and the engine rejects a mismatch.
+  - Before release (P5a) and macOS adoption: the system trust store and proxy support. The trust store needs a new dependency, so it is an owner decision.
+  - Before release: a production build cannot use `Endpoint::Loopback` with `GitHubCli` credentials.
+- golden gaps:
+  - No golden reply for `cancelled`, `staleGeneration`, `capacityExceeded`, `unavailable`, `invalidMessage`, a `status` on a scope other than the root, a `status` with a stale authority, or two `status` calls that race at launch.
+  - Not verified against the Swift host: that it ends the session when a `gh` read fails during a reconnect.
 - Swift to rewrite for later slices (lines at `a18479e`, to split the assignments):
 
 | Slice | Swift codecs in `XPC/Service` | Lines | Also |

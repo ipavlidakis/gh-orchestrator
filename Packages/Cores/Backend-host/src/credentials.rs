@@ -1,6 +1,6 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -159,7 +159,19 @@ fn command(executable: &Path) -> Command {
 
 type Pipe = (bool, Option<Vec<u8>>);
 
+/// Kills and reaps `gh` on every way out. Both are no-ops after it has exited and been waited for.
+struct Reaped(Child);
+
+impl Drop for Reaped {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 /// Drains one pipe on its own thread, so neither pipe can fill up and block `gh`.
+/// A process that `gh` started can keep the pipe open after `gh` ends. The thread then lasts as
+/// long as that process. Nothing waits for it.
 fn drain(errors: bool, pipe: impl Read + Send + 'static, done: mpsc::Sender<Pipe>) {
     std::thread::spawn(move || {
         let mut bytes = Vec::new();
@@ -177,9 +189,9 @@ impl Credentials for GitHubCli {
             .find(|path| is_executable(path))
             .ok_or(CliFailure::Missing)?;
         let deadline = Instant::now() + self.timeout;
-        let mut child = command(executable)
-            .spawn()
-            .map_err(|_| CliFailure::Unusable)?;
+        let spawned = command(executable).spawn();
+        let mut gh = Reaped(spawned.map_err(|_| CliFailure::Unusable)?);
+        let child = &mut gh.0;
         let (done, pipes) = mpsc::channel();
         drain(
             false,
@@ -212,10 +224,7 @@ impl Credentials for GitHubCli {
                 break Ok(status.success());
             }
         };
-        let succeeded = result.inspect_err(|_| {
-            let _ = child.kill();
-            let _ = child.wait();
-        })?;
+        let succeeded = result?;
         if !succeeded {
             let message = String::from_utf8_lossy(&errors.unwrap_or_default()).into_owned();
             // `gh auth token` arrived in 2.17.0. Older versions reject its flag or name.

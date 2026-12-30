@@ -72,6 +72,10 @@ jobs:
             -p notifications_feature_core -p notifications_feature_ui \
             -p updater_feature_core -p updater_feature_ui \
             -p platform_composition_core
+      # aws-lc-sys silently falls back to prebuilt assembly objects when NASM is missing.
+      - name: Report the assembler for the TLS crypto build
+        if: runner.os == 'Windows'
+        run: command -v nasm && nasm -v || echo "NASM not found"
       - name: Test the backend host
         if: ${{ !cancelled() }}
         run: cargo +1.100.0 test --locked -p gh_backend_host
