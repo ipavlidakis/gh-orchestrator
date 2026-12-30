@@ -35,6 +35,8 @@ pub struct Writes {
     pub comment: bool,
     /// The task boxes of the description and the comments.
     pub tasks: bool,
+    /// A comment on a line or a range of Files changed, also into the review.
+    pub lines: bool,
     /// The review that finishes with "Review…".
     pub review: bool,
     /// Reviewers, assignees, labels, projects and the milestone.
@@ -56,6 +58,7 @@ impl Writes {
         discuss: true,
         comment: true,
         tasks: true,
+        lines: true,
         review: true,
         metadata: true,
         lifecycle: true,
@@ -71,7 +74,8 @@ impl Writes {
             "setReaction" => self.react,
             "deleteComment" => self.delete,
             "addComment" | "reply" => self.discuss,
-            "updateComment" | "addLineComment" | "addFileComment" => self.comment,
+            "updateComment" | "addFileComment" => self.comment,
+            "addLineComment" => self.lines,
             "submitReview" => self.review,
             "updateText" => self.comment || self.title,
             "setDescriptionTask" => self.tasks,
@@ -138,6 +142,7 @@ pub const fn drawn_host() -> NativeHost {
             discuss: true,
             comment: false,
             tasks: true,
+            lines: true,
             review: true,
             metadata: true,
             lifecycle: true,

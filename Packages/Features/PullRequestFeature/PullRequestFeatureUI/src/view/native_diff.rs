@@ -189,7 +189,7 @@ impl NativeDiff {
 
     /// Takes the files and the new patches. A background task reads the patch text.
     fn sync(&mut self, state: &State, paths: &[String], order: u64, cx: &mut Context<Self>) {
-        let can_comment = document::can_comment(state) && self.writes.comment;
+        let can_comment = document::can_comment(state) && self.writes.lines;
         let allowed = [
             state.file_viewed_available(),
             can_comment,

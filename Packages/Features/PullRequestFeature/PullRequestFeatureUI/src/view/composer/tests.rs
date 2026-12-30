@@ -17,6 +17,7 @@ const SUBMIT: &str = if cfg!(target_os = "macos") {
     "ctrl-enter"
 };
 
+mod lines;
 mod review;
 
 struct Shown(WindowHandle<Viewer>);
@@ -58,6 +59,11 @@ impl<'a> Test<'a> {
                                 .edit_body(value["body"].as_str().unwrap().into()),
                             "submit" => log.borrow_mut().extend(state.submit_review_draft()),
                             "dismiss" => state.writes.dismiss(),
+                            "add-annotation" => state.add_review_annotation(),
+                            "remove-annotation" => {
+                                let id = value["id"].as_str().unwrap().parse().unwrap();
+                                state.remove_review_annotation(id);
+                            }
                             "check" => log.borrow_mut().extend(state.writes.check()),
                             "event" => {
                                 state.writes.formal.event =

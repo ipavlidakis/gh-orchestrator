@@ -36,7 +36,7 @@ impl Viewer {
         let shown = self.host.drawn
             && matches!(
                 target,
-                Some(Target::Comment | Target::Reply(_) | Target::Review)
+                Some(Target::Comment | Target::Reply(_) | Target::Line { .. } | Target::Review)
             );
         let Some(target) = target.filter(|_| shown) else {
             if let Some(focus) = self.sheet.take().and_then(|sheet| sheet.previous) {
@@ -162,6 +162,15 @@ impl Viewer {
                 act(cx);
             }
         };
+        let remove = |annotation: String| {
+            let focus = sheet.focus.clone();
+            move |window: &mut Window, cx: &mut App| {
+                // Its row goes away.
+                window.focus(&focus, cx);
+                let action = json!({"kind": "remove-annotation", "id": annotation});
+                sheet_action(id, generation, action, cx);
+            }
+        };
         let on = |key: &str| model[key].as_bool() == Some(true);
         let title = text("title").unwrap_or_default();
         let message = text("message").filter(|message| !message.is_empty());
@@ -221,6 +230,16 @@ impl Viewer {
                     send("check"),
                 )
             }))
+            .children(on("add").then(|| {
+                button(
+                    "viewer-sheet-add",
+                    "Add to review",
+                    ButtonStyle::Regular,
+                    on("canSubmit"),
+                    p,
+                    send("add-annotation"),
+                )
+            }))
             .child(button(
                 "viewer-sheet-submit",
                 text("submit").unwrap_or_default(),
@@ -259,6 +278,11 @@ impl Viewer {
                 div()
                     .h(px(if formal { 140. } else { 220. }))
                     .child(sheet.field.clone()),
+            )
+            .children(
+                formal
+                    .then(|| review::pending(&model, p, &remove))
+                    .flatten(),
             )
             .children(formal.then(|| review::outcome(&model, id, generation, p)))
             .children(message)
