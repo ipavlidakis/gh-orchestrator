@@ -628,11 +628,34 @@ fn mutation_response(
     response: Result<Response, TransportFailure>,
     allow_extension_codes: bool,
 ) -> Result<(Value, Errors), MutationFailure> {
+    if let Ok(response) = &response
+        && may_have_applied(response, allow_extension_codes)
+    {
+        return Err(MutationFailure::Uncertain);
+    }
     let response = write_response(response)?;
     let envelope =
         json::parse(&response.body, RESPONSE_LIMIT).map_err(|_| MutationFailure::Uncertain)?;
     let errors = graph_ql_errors(&envelope, allow_extension_codes).ok_or(MutationFailure::Uncertain)?;
     Ok((envelope, errors))
+}
+
+/// A successful answer with both data and an error, also a rate limit, does not say that nothing
+/// happened. A rejection would invite the user to send the change again.
+fn may_have_applied(response: &Response, allow_extension_codes: bool) -> bool {
+    if !(200..=299).contains(&response.status) {
+        return false;
+    }
+    let Ok(envelope) = json::parse(&response.body, RESPONSE_LIMIT) else {
+        return false;
+    };
+    let data = envelope.get("data").and_then(Value::as_object);
+    data.is_some_and(|data| data.iter().any(|(_, member)| !member.is_null()))
+        && (response.rate_limit.is_some()
+            || !matches!(
+                graph_ql_errors(&envelope, allow_extension_codes),
+                Some(Errors::None)
+            ))
 }
 
 fn write_response(
