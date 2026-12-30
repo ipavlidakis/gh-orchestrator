@@ -199,9 +199,44 @@ fi
 kill "$app_pid"
 wait "$app_pid" 2>/dev/null || true
 
-# The pull request viewer. Only the setting opens it, and only in the fixture build.
-# ponytail: X11 only. Injected keys do not reach the app on Wayland yet.
+# The text editor, on a page of its own. The submitted file holds exactly what
+# typing, a selection over lines, a paste, an undo and two Tabs leave.
+# ponytail: X11 only here. Mutter covers Wayland in mutter.py.
 [[ $backend == x11 ]] || exit 0
+edit() { xdotool key --delay 100 "$@"; sleep 0.5; }
+say() { xdotool type --delay 100 "$1"; sleep 0.5; }
+editor_shot() {
+    import -window "$window" "png24:$out/editor-$1-$backend-$scheme.png"
+}
+rm -f "$out/submitted-$backend-$scheme"
+GHO_EDITOR_PAGE=1 GHO_EDITOR_OUT="$out/submitted-$backend-$scheme" \
+    "$binary" > "$out/app-$backend-editor-$scheme.log" 2>&1 &
+app_pid=$!
+sleep 8
+window=$(timeout 30 xdotool search --sync --name '^GHOrchestrator Editor$' | head -n 1)
+xdotool windowfocus --sync "$window"
+say one
+edit Return
+say two
+edit Return
+say three
+edit ctrl+Home shift+Down shift+Down shift+End
+editor_shot selected
+edit ctrl+c ctrl+End Return ctrl+v
+editor_shot pasted
+edit ctrl+z
+say end
+edit Tab
+say other
+editor_shot next-field
+edit shift+Tab ctrl+Return
+sleep 2
+kill "$app_pid"
+wait "$app_pid" 2>/dev/null || true
+printf 'one\ntwo\nthree\nend' | cmp - "$out/submitted-$backend-$scheme" \
+    || { echo 'The editor submitted something else.' >&2; cat "$out/submitted-$backend-$scheme" >&2; exit 1; }
+
+# The pull request viewer. Only the setting opens it, and only in the fixture build.
 mkdir -p "$XDG_CONFIG_HOME/GHOrchestrator"
 echo '{"pullRequestOpenDestination":"inApp"}' > "$XDG_CONFIG_HOME/GHOrchestrator/settings.json"
 # A failed step does not end the run, so that one run shows every step.

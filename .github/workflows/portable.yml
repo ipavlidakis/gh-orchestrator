@@ -279,7 +279,7 @@ jobs:
       - name: Build the app with the fixture
         run: cargo +1.100.0 build --locked -p gh_linux_app --features gh_linux_app/loopback-fixture
       - name: Drive the title bar
-        timeout-minutes: 10
+        timeout-minutes: 14
         run: Applications/desktop/check/capture_mutter.sh target/debug/GHOrchestrator "$RUNNER_TEMP/title-bar"
       - name: Upload the captures and logs
         if: ${{ !cancelled() }}

@@ -35,9 +35,26 @@ pub struct Editor {
     redo: Vec<Snapshot>,
     /// Where the last typed character ended, so that a run of them is one step.
     typed: Option<usize>,
+    /// The text keeps its line breaks and tabs.
+    multiline: bool,
 }
 
 impl Editor {
+    pub fn multiline() -> Self {
+        Self {
+            multiline: true,
+            ..Self::default()
+        }
+    }
+
+    fn clean(&self, text: &str) -> String {
+        if self.multiline {
+            lines(text)
+        } else {
+            one_line(text)
+        }
+    }
+
     pub fn text(&self) -> &str {
         &self.text
     }
@@ -65,12 +82,13 @@ impl Editor {
     /// A value from the owner replaces the text and its history. The same value
     /// keeps the caret.
     pub fn set_value(&mut self, value: &str) {
-        let value = one_line(value);
+        let value = self.clean(value);
         if value != self.text {
             *self = Self {
                 text: value.clone(),
                 anchor: value.len(),
                 head: value.len(),
+                multiline: self.multiline,
                 ..Self::default()
             };
         }
@@ -119,6 +137,8 @@ impl Editor {
         self.select(word_at(&self.text, snap(&self.text, offset)));
     }
 
+    // ponytail: each step holds the whole text, so 100 steps of 256 KB take
+    // 26 MB. Store the changed ranges if a longer text is ever edited.
     fn snapshot(&self) -> Snapshot {
         Snapshot {
             text: self.text.clone(),
@@ -142,9 +162,9 @@ impl Editor {
     }
 
     /// Puts typed or pasted text in `range`, or in place of the composed text or
-    /// the selection. A field has one line.
+    /// the selection.
     pub fn replace(&mut self, range: Option<Range<usize>>, new: &str) {
-        let new = one_line(new);
+        let new = self.clean(new);
         let range = range
             .or_else(|| self.marked.clone())
             .unwrap_or_else(|| self.selection());
@@ -152,7 +172,7 @@ impl Editor {
             self.marked = None;
             return;
         }
-        let typing = range.is_empty() && new.chars().count() == 1 && new != " ";
+        let typing = range.is_empty() && new.chars().count() == 1 && new != " " && new != "\n";
         // A composition is one step, and so is a run of typed characters.
         if self.marked.take().is_none() && !(typing && self.typed == Some(range.start)) {
             self.remember();
@@ -175,7 +195,7 @@ impl Editor {
         if self.marked.is_none() {
             self.remember();
         }
-        let new = &one_line(new);
+        let new = &self.clean(new);
         let start = range.start;
         self.splice(range, new);
         self.marked = (!new.is_empty()).then(|| start..start + new.len());
@@ -241,6 +261,19 @@ fn one_line(text: &str) -> String {
         .collect()
 }
 
+/// Every kind of line break becomes `\n`. Tabs stay, and other control
+/// characters go.
+fn lines(text: &str) -> String {
+    text.replace("\r\n", "\n")
+        .chars()
+        .map(|c| match c {
+            '\r' | '\u{2028}' | '\u{2029}' => '\n',
+            c => c,
+        })
+        .filter(|&c| !c.is_control() || c == '\n' || c == '\t')
+        .collect()
+}
+
 /// The byte offset of a UTF-16 offset, which the platform input methods use.
 pub fn from_utf16(text: &str, units: usize) -> usize {
     let mut seen = 0;
@@ -254,7 +287,10 @@ pub fn from_utf16(text: &str, units: usize) -> usize {
 }
 
 pub fn to_utf16(text: &str, offset: usize) -> usize {
-    text[..snap(text, offset)].encode_utf16().count()
+    // An input method can point inside a cluster that it composes.
+    text[..text.floor_char_boundary(offset)]
+        .encode_utf16()
+        .count()
 }
 
 #[cfg(test)]
@@ -310,6 +346,33 @@ mod tests {
         assert_eq!(editor.text(), "a b c d e f");
         editor.set_value("from\nthe owner");
         assert_eq!(editor.text(), "from the owner");
+    }
+
+    #[test]
+    fn a_multiline_text_keeps_its_breaks() {
+        let mut editor = Editor::multiline();
+        editor.replace(None, "a\r\nb\rc\u{2028}\td\u{7}");
+        assert_eq!(editor.text(), "a\nb\nc\n\td");
+        editor.set_value("one\ntwo");
+        editor.replace(None, "\r\n");
+        assert_eq!(editor.text(), "one\ntwo\n");
+        editor.compose(None, "x\ny", None);
+        editor.replace(None, "z");
+        assert_eq!(editor.text(), "one\ntwo\nz");
+    }
+
+    #[test]
+    fn a_new_line_is_its_own_step() {
+        let mut editor = Editor::multiline();
+        for text in ["a", "b", "\n", "c"] {
+            editor.replace(None, text);
+        }
+        editor.undo();
+        assert_eq!(editor.text(), "ab\n");
+        editor.undo();
+        assert_eq!(editor.text(), "ab");
+        editor.undo();
+        assert_eq!(editor.text(), "");
     }
 
     #[test]

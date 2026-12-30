@@ -10,6 +10,7 @@
 - 2026-12-30: The first Linux and Windows version includes a tray and a properly rendered Conversation.
 - 2026-12-30: The owner approved `ureq` with `rustls`, `windows`, `zbus`, `notify-rust` and Octicons as dependencies.
 - 2026-12-30: Analytics is parked.
+- 2026-12-30: The owner approved `unicode-segmentation`, for the caret and word boundaries of the drawn text field.
 - 2026-12-30: Windows signing goes through SignPath Foundation, and "SignPath Foundation" as the publisher is accepted. If approval takes too long, the first Windows release ships unsigned. SignPath's [terms](https://signpath.org/terms) require the project to be already released in the form to be signed, so the first Windows release is unsigned and the application follows it.
 - 2026-12-30: A black window on Ubuntu 22.04 and Debian 12 without a GPU is a named limit, with no correction in the app. Cause: Mesa's software Vulkan driver (lavapipe 22.3.6 and 23.2.1) sends 24-bit pixels to the 32-bit X11 window, and the X server rejects each frame with `BadMatch`. Mesa 25.2.8 draws; the limit lies between them. `VK_ICD_FILENAMES=/nonexistent` makes the app draw with OpenGL. If a person reports it, the possible correction is to prefer OpenGL when the only Vulkan adapter is software. Neither system is named as supported until a person has seen the app draw on a real GPU there.
 - 2026-12-30: The owner approved `embed-resource` as a build dependency of the Windows app, `icu_normalizer` as a direct dependency, and `accesskit` as a direct dependency. The Linux release also has a Debian package, `gh-orchestrator_<tag>_amd64.deb`, which installs no autostart entry.
@@ -318,7 +319,7 @@
   - `family::monospace` in the design system. A Linux shell calls `family::choose` at startup.
   - `GpuiControls` and `bind_text_field_keys` in the design system.
   - The window proof holds the field and takes real input on X11 and Windows.
-- gate: before an app uses the field, it needs correct grapheme and word boundaries. `text_field/boundaries.rs` steps by `char` and splits words at white space, so the caret can stand inside an emoji or a composed letter. A segmentation dependency needs the owner's approval. No app uses the field yet.
+- gate: closed. `text_field/boundaries.rs` follows UAX #29 through `unicode-segmentation` (slice A1). No app uses the field for more than Settings yet.
 - follow-on:
   - Files changed uses the fixed SF Mono advance (`native_diff/columns.rs`). Measure the advance before that view ships on Linux or Windows.
   - The app must call `family::choose` at start. Only the window proof calls it.
@@ -334,6 +335,22 @@
   - An off-screen render on macOS showed the field, its focus ring, caret and selection, and equal widths for `i` and `W`.
   - [Runner results at `3ec4a94`](https://github.com/ipavlidakis/gh-orchestrator/actions/runs/52656119559): the window proof passed on X11, Wayland and Windows. X11 and Windows took the injected input and reported `1 threeone three`. The monospace faces were DejaVu Sans Mono and Consolas.
   - Not run: a real input method, a screen reader, injected input on Wayland.
+
+### P4d: Text Editor of More Than One Line (slice A1)
+- status: `in_progress`
+- owner: `ipavlidakis` (worker)
+- depends_on: `P3a`
+- goal: the write controls have an editor for comments on Linux and Windows. It is the editor of `TextField`, with line breaks. A field of one line does not change.
+- scope:
+  - `TextField::area`: wrapped lines, vertical movement, Home and End per drawn row, selection and drag over lines, scroll to the caret, input method positions per row, Enter for a new line, Ctrl+Enter to submit, Tab and Shift+Tab to move the focus.
+  - `GHO_EDITOR_PAGE` in the fixture build opens a page that the X11, Mutter and Windows checks drive. No screen uses the editor yet.
+- follow-on:
+  - Gate: a real input method by hand, and a screen reader.
+  - The caret and words follow UAX #29 through `unicode-segmentation`. This closes the boundary gate of P3a.
+  - Features have no port for this field yet. The write controls add one.
+  - A line without a break is shaped whole. See the `ponytail:` comment in `area_element.rs`.
+- verification:
+  - [Runner results](https://github.com/ipavlidakis/gh-orchestrator/actions/runs/52724623587) at `00f91524`: the editor checks passed on X11, Mutter and Windows, light and dark. A paste of 256 KB with many lines took 96 ms on Linux and 42 ms on Windows.
 
 ### P3a S5: Octicons Icon Source
 - status: `done` (ready for review)
@@ -427,7 +444,7 @@
   - Notifications shows the repository list with a drawn search field, then says that notifications are not available. The updater says the same.
 - follow-on notes:
   - There is no editor for workflow filters, job filters or rules. Saved rules are kept, and the host gets none, because it refuses a subscription.
-  - The drawn field steps by `char`. Grapheme boundaries need a dependency that the owner has not approved.
+  - The drawn field steps by grapheme cluster since slice A1.
   - Request history is the newest 100 requests of the session, in memory. As the Swift host, it holds host and path (with repository and login names), no query, header, body or variable, and the saved report keeps only categories. The account check and cancelled requests are not listed, and a reconnect or account change clears it.
   - The Settings flow is not checked on Sway. Keys from `wtype` did not reach the app there, also with a keyboard that stays and a focused window, and the headless compositor has no pointer. The cause is not known. Sway only checks that the app starts (`capture_linux.sh`). The Wayland Settings flow is left to the Mutter check of #382, where keys and pointer arrive.
   - A screen reader has not read the window.

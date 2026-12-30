@@ -407,6 +407,61 @@ finally:
     app.wait()
 print(f"title bar passed ({scheme})")
 
+# The text editor, on a page of its own. The submitted file holds exactly what
+# typing, a selection over lines, a paste, an undo and two Tabs leave.
+CODES = {"o": 24, "n": 49, "e": 18, "t": 20, "w": 17, "h": 35, "r": 19, "d": 32}
+ENTER, CTRL, SHIFT, TAB, HOME, END, DOWN, C, V, Z = 28, 29, 42, 15, 102, 107, 108, 46, 47, 44
+
+
+def press(code, *held):
+    for modifier in held:
+        key(modifier, True)
+    key(code, True)
+    key(code, False)
+    for modifier in held:
+        key(modifier, False)
+    wait(0.3)
+
+
+def say(text):
+    for letter in text:
+        press(CODES[letter])
+
+
+submitted = f"{out}/submitted-mutter-{scheme}"
+app = start("editor", GHO_EDITOR_PAGE="1", GHO_EDITOR_OUT=submitted)
+try:
+    say("one")
+    press(ENTER)
+    say("two")
+    press(ENTER)
+    say("three")
+    press(HOME, CTRL)
+    press(DOWN, SHIFT)
+    press(DOWN, SHIFT)
+    press(END, SHIFT)
+    shot("editor-selected")
+    press(C, CTRL)
+    press(END, CTRL)
+    press(ENTER)
+    press(V, CTRL)
+    shot("editor-pasted")
+    press(Z, CTRL)
+    say("end")
+    press(TAB)
+    say("other")
+    shot("editor-next-field")
+    press(TAB, SHIFT)
+    press(ENTER, CTRL)
+    wait(2)
+    with open(submitted, "rb") as file:
+        text = file.read()
+    assert text == b"one\ntwo\nthree\nend", f"the editor submitted {text}"
+finally:
+    app.kill()
+    app.wait()
+print(f"editor passed ({scheme})")
+
 # With a tray. Mutter gets no activation token from a click on the icon, so record
 # whether the new window has the keys rather than require it.
 watcher_log = f"{out}/watcher-mutter-{scheme}.log"

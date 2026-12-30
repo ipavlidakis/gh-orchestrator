@@ -1962,6 +1962,7 @@ dependencies = [
  "gh_presentation",
  "gpui",
  "serde_json",
+ "unicode-segmentation",
 ]
 
 [[package]]

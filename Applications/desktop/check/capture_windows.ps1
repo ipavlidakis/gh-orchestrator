@@ -367,6 +367,39 @@ try {
     $app.Kill($true)
     $app.WaitForExit()
 
+    # The text editor, on a page of its own. The submitted file holds exactly what
+    # typing, a selection over lines, a paste, an undo and two Tabs leave.
+    # The app takes light or dark from this setting of the system.
+    $personalize = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+    $before = (Get-ItemProperty $personalize -ErrorAction SilentlyContinue).AppsUseLightTheme
+    foreach ($scheme in 'light', 'dark') {
+        Set-ItemProperty $personalize AppsUseLightTheme ([int]($scheme -eq 'light')) -Type DWord
+        $submitted = "$Out/submitted-windows-$scheme"
+        Remove-Item $submitted -ErrorAction SilentlyContinue
+        $env:GHO_EDITOR_PAGE = '1'
+        $env:GHO_EDITOR_OUT = $submitted
+        $app = Start-Process $Binary -PassThru -RedirectStandardError "$Out/app-editor-$scheme.log"
+        Remove-Item Env:GHO_EDITOR_PAGE
+        Start-Sleep -Seconds 8
+        $window = [Check.User32]::FindWindow([NullString]::Value, 'GHOrchestrator Editor')
+        if ($window -eq [IntPtr]::Zero) { throw 'The editor page has no window.' }
+        Send-Keys $window 'one{ENTER}two{ENTER}three'
+        Send-Keys $window '^{HOME}+{DOWN}+{DOWN}+{END}'
+        Save-Window $window "$Out/editor-selected-windows-$scheme.png"
+        foreach ($keys in '^c', '^{END}', '{ENTER}', '^v') { Send-Keys $window $keys }
+        Save-Window $window "$Out/editor-pasted-windows-$scheme.png"
+        foreach ($keys in '^z', 'end', '{TAB}', 'other') { Send-Keys $window $keys }
+        Save-Window $window "$Out/editor-next-field-windows-$scheme.png"
+        foreach ($keys in '+{TAB}', '^{ENTER}') { Send-Keys $window $keys }
+        Start-Sleep -Seconds 2
+        Stop-Process $app
+        $app.WaitForExit()
+        if ([IO.File]::ReadAllText($submitted) -cne "one`ntwo`nthree`nend") {
+            throw "The editor submitted something else: $([IO.File]::ReadAllText($submitted))"
+        }
+    }
+    Set-ItemProperty $personalize AppsUseLightTheme $(if ($null -eq $before) { 1 } else { $before }) -Type DWord
+
     # The pull request viewer. Only the setting opens it, and only in the fixture build.
     # A failed step does not end the run, so that one run shows every step.
     $failures = @()
