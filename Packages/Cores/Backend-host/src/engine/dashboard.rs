@@ -34,6 +34,8 @@ pub(super) struct Dashboard {
     checking: Option<(u64, u64)>,
     /// The token of the refresh that the bridge is being given.
     joining: Option<u64>,
+    /// Ticket and feature of each settings read that the bridge is loading, by bridge token.
+    pub(super) reading: BTreeMap<u64, (u64, &'static str)>,
 }
 
 impl Dashboard {
@@ -47,6 +49,7 @@ impl Dashboard {
             refreshing: BTreeMap::new(),
             checking: None,
             joining: None,
+            reading: BTreeMap::new(),
         }
     }
 
@@ -54,8 +57,10 @@ impl Dashboard {
     pub(super) fn drain(&mut self) -> Vec<u64> {
         let waiting = std::mem::take(&mut self.waiting);
         let refreshing = std::mem::take(&mut self.refreshing);
+        let reading = std::mem::take(&mut self.reading);
         waiting
             .into_keys()
+            .chain(reading.into_values().map(|(ticket, _)| ticket))
             .chain(refreshing.into_values())
             .chain(self.checking.take().map(|(_, ticket)| ticket))
             .collect()
@@ -65,6 +70,8 @@ impl Dashboard {
 /// One open scope and what its caller has received on it.
 #[derive(Default)]
 pub(super) struct Feed {
+    /// Settings reads are bound to this kind of scope.
+    pub(super) repositories: bool,
     /// Only a dashboard scope has one.
     category: Option<&'static str>,
     /// Epoch and revision of the last delivery.
@@ -76,15 +83,16 @@ pub(super) struct Feed {
 }
 
 impl Feed {
-    pub(super) fn new(category: Option<&'static str>) -> Self {
+    pub(super) fn new(category: Option<&'static str>, repositories: bool) -> Self {
         Self {
             category,
+            repositories,
             ..Self::default()
         }
     }
 
     pub(super) fn forget(&mut self) {
-        *self = Self::new(self.category);
+        *self = Self::new(self.category, self.repositories);
     }
 
     /// The reference and checks rollup of the delivered row that has `handle`.
@@ -144,7 +152,9 @@ impl Engine {
         if authority.is_some_and(|expected| session.is_none_or(|s| s.authority != expected)) {
             return self.fail(ticket, "staleGeneration");
         }
-        if matches!(name, "configure" | "refresh" | "dashboardChecks") && authority.is_none() {
+        if matches!(name, "configure" | "refresh" | "dashboardChecks" | "read")
+            && authority.is_none()
+        {
             return self.fail(ticket, "invalidMessage");
         }
         let Some(session_authority) = session.map(|session| session.authority) else {
@@ -163,6 +173,9 @@ impl Engine {
                 _ => self.fail(ticket, "invalidMessage"),
             },
             "dashboardChecks" => self.checks(ticket, scope, payload),
+            "read" if payload["_0"].get("settings").is_some() => {
+                self.read_settings(ticket, scope, &payload["_0"]["settings"]["_0"]);
+            }
             "synchronize" => match payload["wait"].as_bool() {
                 Some(wait) if scope != 0 => self.synchronize(ticket, scope, wait),
                 _ => self.fail(ticket, "invalidMessage"),

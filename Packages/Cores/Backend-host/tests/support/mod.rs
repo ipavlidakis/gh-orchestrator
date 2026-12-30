@@ -2,6 +2,8 @@
 
 #![allow(dead_code)] // Each test target uses a part of this.
 
+pub mod golden;
+
 use gh_backend::{Backend, Message, ScopeId};
 use gh_backend_host::{Config, Endpoint, GitHubCli, HostBackend, SystemClock, UreqTransport};
 use gh_models::dashboard::Authority;

@@ -118,6 +118,17 @@
     - Job-name equality uses lowercase plus NFC with `icu_normalizer`, after the owner approves it.
     - Display names use the same key and then code-point order.
     - No `icu_collator`.
+- slice 3 scope: the settings reads of the Rust UI (repositories, repository check, workflows, job names) on a repositories scope, and the name comparisons of the bridge facade.
+- slice 3 verification:
+  - The replies equal those of the signed Swift host. Repository order equals a list of 520 names that Foundation sorted.
+  - On macOS arm64: the workspace tests and Clippy on 1.100.0, formatting and the architecture check passed. No runner has built it.
+- slice 3 gaps:
+  - Without NFC, composed and decomposed names stay apart: the host lists both workflows where Swift lists one.
+  - The missing NFC also affects job-name equality, not only workflow names.
+  - A number of 20 or more digits in a repository name sorts by value here, but not in Foundation.
+  - Display names sort by lowercase and code point, so an accented letter sorts after `z`, unlike Foundation.
+  - Insights are not ported, because the Rust UI does not ask for them. So there is no day start or time zone, and no new dependency.
+  - `synchronize` on a repositories scope returns `unavailable`. Swift returns an invalidation feed. The Rust UI does not send it.
 - for the wiring slice:
   - Gate before any link opens on Linux or Windows: `url()` accepts `javascript:`, `data:`, `file:` and scheme-less URLs, as Foundation does. One shared Rust rule (`http` or `https`, a host, no user info) must stand in front of every `open_url`.
   - The UI must not apply a reply of the old account to a new scope. Such a reply can arrive just after the host counts the session change.

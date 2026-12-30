@@ -15,6 +15,7 @@ use uuid::Uuid;
 mod attempts;
 mod dashboard;
 mod session;
+mod settings;
 
 use dashboard::{Dashboard, Feed, Query};
 
@@ -63,6 +64,7 @@ pub(crate) enum Input {
         epoch: u64,
         /// The category of a dashboard scope.
         category: Option<&'static str>,
+        repositories: bool,
     },
     Close(u64),
     Submit {
@@ -203,9 +205,10 @@ impl Engine {
                     scope,
                     epoch,
                     category,
+                    repositories,
                 }) => {
                     if epoch == self.epoch {
-                        self.feeds.insert(scope, Feed::new(category));
+                        self.feeds.insert(scope, Feed::new(category, repositories));
                     }
                 }
                 Ok(Input::Close(scope)) => {
@@ -308,6 +311,7 @@ impl Engine {
             self.fail_check(backend_failure("cancelled"));
         } else {
             self.cancel_dashboard(ticket);
+            self.cancel_settings(ticket);
         }
     }
 
@@ -348,7 +352,7 @@ impl Engine {
         }
     }
 
-    /// The end of the account check, a scheduler query or a dashboard read.
+    /// The end of the account check, a scheduler query or a read.
     fn terminal(&mut self, event: &HostEvent) {
         if let Some((token, answer)) = &mut self.query
             && *token == event.token
@@ -360,6 +364,7 @@ impl Engine {
             return;
         }
         self.dashboard_terminal(event);
+        self.settings_terminal(event);
         self.account_checked(event);
     }
 }
