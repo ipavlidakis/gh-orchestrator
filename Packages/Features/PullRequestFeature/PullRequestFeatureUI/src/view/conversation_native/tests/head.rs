@@ -61,8 +61,8 @@ fn the_header_selects_copies_and_takes_tab_in_reading_order(cx: &mut TestAppCont
     assert_eq!(
         *opened.borrow(),
         [
-            "https://e.test/tree/main",
-            "https://e.test/tree/fix/cache",
+            "browser:https://e.test/tree/main",
+            "browser:https://e.test/tree/fix/cache",
             "section:checks"
         ]
     );

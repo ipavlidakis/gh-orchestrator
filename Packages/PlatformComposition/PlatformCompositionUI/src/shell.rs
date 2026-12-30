@@ -79,6 +79,11 @@ pub trait ShellHost {
     fn pictures(&self) -> Option<std::sync::Arc<dyn PictureSource>> {
         None
     }
+    /// The hex SHA-256 of a path, by which a link names a file of a diff. A
+    /// system without the macOS services needs it.
+    fn path_digest(&self, _path: &str) -> Option<String> {
+        None
+    }
     /// The name parts of the release files for this system.
     fn release_files(&self) -> &'static [&'static str] {
         &[]

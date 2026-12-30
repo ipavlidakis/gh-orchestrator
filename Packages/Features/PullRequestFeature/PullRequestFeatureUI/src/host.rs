@@ -136,7 +136,7 @@ pub const fn drawn_host() -> NativeHost {
         focus_footer: |_, _| {},
         focus_native: |_| {},
         hide_file_footer: |_| {},
-        // ponytail: without the file digest, a link to a line of a diff opens in the browser.
+        // The composition supplies it: this crate has no hash of its own.
         digest: |_| None,
         relative_time,
         thread_title: str::to_owned,

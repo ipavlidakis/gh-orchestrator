@@ -12,6 +12,7 @@ pub(super) fn host() -> NativeHost {
         },
         load_avatar: super::pictures::load,
         load_image: super::pictures::load_image,
+        digest: |path| crate::platform::shell().path_digest(path),
         ..drawn_host()
     }
 }

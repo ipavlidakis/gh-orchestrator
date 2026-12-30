@@ -1941,6 +1941,7 @@ dependencies = [
  "icu_normalizer",
  "image",
  "resvg",
+ "rustls",
  "serde_json",
  "ureq",
  "uuid",

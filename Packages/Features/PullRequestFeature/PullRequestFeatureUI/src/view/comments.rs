@@ -240,7 +240,6 @@ impl Viewer {
             format!("Open {place} in {destination}. {status}{outdated}. {byline}. {excerpt}");
         let key = |part: &str| SharedString::from(format!("viewer-comment-{part}:{}", thread.id));
         let target = thread.id.clone();
-        let drawn = self.host.drawn;
         let heading = gh_design_system::row()
             .min_w_0()
             .child(gh_design_system::tooltip(
@@ -269,10 +268,7 @@ impl Viewer {
                     .truncate(),
             );
         let open = inset_row_control(key("open"), name, "viewer-comment-row", p, move |cx| {
-            update(id, cx, |view| match drawn {
-                true => view.state.show_thread(&target),
-                false => view.open_thread(&target),
-            })
+            update(id, cx, |view| view.open_thread(&target))
         })
         .role(Role::Link)
         .flex_1()

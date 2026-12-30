@@ -197,6 +197,8 @@ impl Builder {
             RowKind::Card => row.url.clone(),
             _ => Some(format!("{THREAD}{}", row.thread)),
         };
+        // The time of a card and the icon are permalinks: they open GitHub.
+        self.body.actions.extend(row.url.clone());
         let face = if time_url.is_some() { TIME } else { MUTED };
         parts.time = Some(self.word(&source.note, face, time_url));
         if row.kind == RowKind::Card && row.count > 0 {

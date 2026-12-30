@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 impl ConversationView {
     /// Whether a card or thread is open now.
-    fn card_open(&self, card: usize) -> bool {
+    pub(super) fn card_open(&self, card: usize) -> bool {
         let row = self.bodies[card].row.as_ref();
         row.is_none_or(|parts| self.is_open(card, CARD, parts.chevron.is_none() || parts.row.open))
     }

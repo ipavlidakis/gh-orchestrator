@@ -154,8 +154,9 @@ impl State {
     /// A thread whose file left the diff opens in Conversation.
     pub fn thread_url(&self, id: &str, digest: impl Fn(&str) -> Option<String>) -> Option<String> {
         let thread = self.threads.rows.iter().find(|row| row.id == id)?;
+        let comments = self.replies.get(id).map(|list| &list.rows);
         if self.is_file_gone(&thread.path)
-            && let Some(comment) = self.replies.get(id).and_then(|list| list.rows.first())
+            && let Some(comment) = comments.unwrap_or(&thread.comments.nodes).first()
         {
             return Some(comment.url.clone());
         }
@@ -174,35 +175,5 @@ impl State {
             .unwrap_or_default();
         let files = self.link.canonical_url(Section::Files);
         Some(format!("{files}#diff-{digest}{line}"))
-    }
-
-    /// For a host without a file digest, which `thread_url` needs: Files changed at the
-    /// file and line of the thread, or its comment when the file left the diff.
-    pub fn show_thread(&mut self, id: &str) {
-        let Some(thread) = self.threads.rows.iter().find(|row| row.id == id) else {
-            return;
-        };
-        let path = thread.path.clone();
-        if self.is_file_gone(&path) {
-            let comments = self.replies.get(id).map(|list| &list.rows);
-            let first = comments.unwrap_or(&thread.comments.nodes).first();
-            if let Some(link) = first.and_then(|comment| Link::parse(&comment.url)) {
-                self.present(link);
-            }
-            return;
-        }
-        let line = thread.line.filter(|_| !thread.is_outdated);
-        let lines = line.map(|line| Lines {
-            left: thread.diff_side.as_deref() == Some("LEFT"),
-            first: line,
-            last: line,
-        });
-        self.select_section(Section::Files);
-        self.pending = None;
-        self.collapsed.remove(&path);
-        self.expanded.insert(path.clone());
-        self.selected = Some(FileFocus { path, lines });
-        self.navigation += 1;
-        self.load_selected_patch();
     }
 }

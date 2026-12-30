@@ -3,7 +3,10 @@
 //! alone.
 
 use super::head;
-use super::{ConversationView, Source, model::Body, model::row::CARD, rows, select::Selection};
+use super::{
+    BROWSER, ConversationView, Source, model::Body, model::row, model::row::CARD, rows,
+    select::Selection,
+};
 use gpui::{ClipboardItem, Context, ListOffset, Pixels, px};
 use std::{
     collections::{HashMap, HashSet},
@@ -22,6 +25,11 @@ pub(super) struct Key {
 }
 
 impl Key {
+    /// Whether this is the card of the comment `id`.
+    fn names(&self, id: &str) -> bool {
+        self.id.0 == id
+    }
+
     pub fn all(sources: &[Source]) -> Vec<Self> {
         let mut seen = HashMap::new();
         sources
@@ -220,6 +228,11 @@ impl ConversationView {
                 cx.defer(move |cx| open(&url, cx));
                 return;
             }
+            // The links of the header lead to GitHub.
+            if opens(url) && !url.starts_with('#') {
+                self.open_outside(url, cx);
+                return;
+            }
         }
         // Only a row that this view built has these.
         if self
@@ -229,10 +242,13 @@ impl ConversationView {
         {
             if let Some(value) = url.strip_prefix(head::COPY) {
                 cx.write_to_clipboard(ClipboardItem::new_string(value.to_owned()));
-                return;
+            } else if url.starts_with(row::THREAD) || url.starts_with(row::REPLIES) {
+                let (open, url) = (self.open.clone(), url.to_owned());
+                cx.defer(move |cx| open(&url, cx));
+            } else if opens(url) {
+                // The permalink of a comment: it is already here.
+                self.open_outside(url, cx);
             }
-            let (open, url) = (self.open.clone(), url.to_owned());
-            cx.defer(move |cx| open(&url, cx));
             return;
         }
         if !opens(url) {
@@ -263,6 +279,41 @@ impl ConversationView {
         }
         let (open, url) = (self.open.clone(), url.to_owned());
         cx.defer(move |cx| open(&url, cx));
+    }
+
+    fn open_outside(&self, url: &str, cx: &mut Context<Self>) {
+        let (open, url) = (self.open.clone(), format!("{BROWSER}{url}"));
+        cx.defer(move |cx| open(&url, cx));
+    }
+
+    /// Opens the card of a comment and the cards above it, then scrolls to it.
+    /// `navigation` counts the requests, so that each one scrolls once.
+    pub(in super::super) fn reveal_comment(
+        &mut self,
+        navigation: u64,
+        id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        if navigation == self.revealed {
+            return;
+        }
+        // A reply that is not loaded yet is asked for again at the next frame.
+        let Some(card) = self.keys.iter().position(|key| key.names(id)) else {
+            return;
+        };
+        self.revealed = navigation;
+        let mut next = Some(card);
+        while let Some(at) = next {
+            if !self.card_open(at) {
+                self.toggle(at, CARD, cx);
+            }
+            let parent = self.bodies[at].row.as_ref();
+            next = parent
+                .and_then(|parts| parts.row.parent.as_deref())
+                .and_then(|parent| self.keys.iter().position(|key| key.names(parent)));
+        }
+        self.scroll_to_text(card, 0, 0);
+        cx.notify();
     }
 
     /// Scrolls the row of a text into view, then the byte to the top of it.

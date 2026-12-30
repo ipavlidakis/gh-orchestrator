@@ -76,6 +76,7 @@ fn commands(host: NativeHost) -> Commands {
         sheet_action: Rc::new(|_, _, _, _| {}),
         drive: Rc::new(|_, _| {}),
         open_browser: Rc::new(|_, _| {}),
+        open_link: Rc::new(|_, _| {}),
         open_review: |_, _| {},
         resume_review: Rc::new(|_, _| {}),
         change_lifecycle: Rc::new(|_, _, _| {}),
