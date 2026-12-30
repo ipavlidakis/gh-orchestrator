@@ -1,5 +1,5 @@
-//! The sheet of a comment that the viewer draws: a new comment, or a reply. A system
-//! with a native sheet does not use it.
+//! The sheets that the viewer draws: a comment, a reply, a review, and the question
+//! before a merge change. A system with a native sheet does not use it.
 
 use super::*;
 use crate::commands::commands;
@@ -11,6 +11,7 @@ use gh_design_system::{
 use gpui::{Entity, Focusable, SharedString, rgba};
 use serde_json::{Value, json};
 
+mod merge;
 mod review;
 
 gpui::actions!(gh_viewer_sheet, [SheetCancel, SheetSubmit]);
@@ -36,7 +37,13 @@ impl Viewer {
         let shown = self.host.drawn
             && matches!(
                 target,
-                Some(Target::Comment | Target::Reply(_) | Target::Line { .. } | Target::Review)
+                Some(
+                    Target::Comment
+                    | Target::Reply(_)
+                    | Target::Line { .. }
+                    | Target::Review
+                    | Target::Merge(_)
+                )
             );
         let Some(target) = target.filter(|_| shown) else {
             if let Some(focus) = self.sheet.take().and_then(|sheet| sheet.previous) {
@@ -57,8 +64,12 @@ impl Viewer {
             let value = self.state.writes.body(&target).to_owned();
             let review = target == Target::Review;
             let sheet = self.new_sheet(generation, value, review, previous, cx);
-            let field = sheet.field.focus_handle(cx);
-            window.defer(cx, move |window, cx| window.focus(&field, cx));
+            // A merge sheet has no text: the card takes the keys, and Return says no.
+            let focus = match target {
+                Target::Merge(_) => sheet.focus.clone(),
+                _ => sheet.field.focus_handle(cx),
+            };
+            window.defer(cx, move |window, cx| window.focus(&focus, cx));
             self.sheet = Some(sheet);
         }
         let editable = self.state.writes.phase().is_none();
@@ -172,6 +183,9 @@ impl Viewer {
             }
         };
         let on = |key: &str| model[key].as_bool() == Some(true);
+        if matches!(self.state.writes.composer, Some(Target::Merge(_))) {
+            return Some(merge::question(&model, &sheet.focus, &send, p));
+        }
         let title = text("title").unwrap_or_default();
         let message = text("message").filter(|message| !message.is_empty());
         let message = message.map(|message| {

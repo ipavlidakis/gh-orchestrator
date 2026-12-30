@@ -58,7 +58,12 @@ pub fn radio_group(
         let on = index == selected;
         let available = enabled && choice.enabled;
         let choose = change.clone();
-        let dot = surface(p).size(px(14.)).rounded_full().when(on, |dot| {
+        // The border of a card is too faint for a small empty circle.
+        let dot = surface(p)
+            .size(px(14.))
+            .rounded_full()
+            .border_color(p.secondary);
+        let dot = dot.when(on, |dot| {
             dot.bg(primary_fill())
                 .border_color(primary_fill())
                 .child(div().size(px(6.)).rounded_full().bg(rgb(0xffffff)))

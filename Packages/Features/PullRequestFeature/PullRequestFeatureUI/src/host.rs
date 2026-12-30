@@ -146,7 +146,7 @@ pub const fn drawn_host() -> NativeHost {
             review: true,
             metadata: true,
             lifecycle: true,
-            merge: false,
+            merge: true,
             title: true,
         },
         supports_toolbar_glass: |_| false,
