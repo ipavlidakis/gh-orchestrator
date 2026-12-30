@@ -1,6 +1,4 @@
 #[cfg(feature = "render-fixture")]
-mod conversation_fixture;
-#[cfg(feature = "render-fixture")]
 mod diff_fixture;
 #[cfg(feature = "render-fixture")]
 pub(super) mod fixture;

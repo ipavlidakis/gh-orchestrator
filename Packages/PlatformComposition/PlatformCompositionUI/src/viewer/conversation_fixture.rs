@@ -1,6 +1,6 @@
 //! Drives the native Conversation proof. The shipping app has no such window.
 
-use super::{native, route};
+use super::super::{native, route};
 use gpui::{AnyWindowHandle, App, AppContext, Entity, Window, WindowHandle, px, size};
 use pull_request_feature_core::state::{Read, Resource};
 use pull_request_feature_ui::commands::Commands;
@@ -32,7 +32,7 @@ pub(super) fn same_bodies(read: &Read, response: &mut Value) {
 }
 
 fn record(kind: &str, value: &str) {
-    super::fixture::record(kind, value);
+    super::record(kind, value);
 }
 
 fn open(composition: &crate::Composition, content: &str, width: f32, cx: &mut App) {

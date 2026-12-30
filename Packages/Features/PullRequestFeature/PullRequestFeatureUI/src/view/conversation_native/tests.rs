@@ -144,9 +144,9 @@ type Choose = Box<dyn FnOnce(Option<String>, &mut gpui::App)>;
 fn menu(
     model: &gh_presentation::menu::Menu,
     _: gpui::Bounds<gpui::Pixels>,
-    _: &gpui::Window,
+    _: &mut gpui::Window,
     choose: Choose,
-    _: &gpui::App,
+    _: &mut gpui::App,
 ) {
     let gh_presentation::menu::MenuEntry::Item(item) = &model.entries[0] else {
         panic!("one item");
