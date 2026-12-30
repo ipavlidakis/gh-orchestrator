@@ -443,6 +443,35 @@ for failure in writes uncertain; do
     fi
     close_viewer
 done
+# A review from Files changed: an outcome by keyboard, the question before a discard, and
+# one submit of the head that the person saw. An author cannot approve.
+for failure in writes uncertain own; do
+    serve "$failure"
+    if open_viewer "-review-$failure"; then
+        sleep 3
+        click 770 25 8
+        click 1124 25
+        front "$viewer" && say 'Ship it.'
+        press Tab Down
+        shot "review-$failure-sheet"
+        if [[ $failure == writes ]]; then
+            press Tab Return
+            shot review-discard
+            press Escape
+        fi
+        if [[ $failure != own ]]; then
+            press ctrl+Return
+            sleep 4
+            press ctrl+Return
+            sleep 2
+            shot "review-$failure-sent"
+        fi
+    fi
+    close_viewer
+done
+[[ $(grep -c "^review: APPROVE $(printf 'a%.0s' {1..40})\$" "$out/server-$backend-$scheme.log") == 2 ]] ||
+    failures+=("reviews: not one approval of the head for each run")
+[[ $(grep -c '^review: ' "$out/server-$backend-$scheme.log") == 2 ]] || failures+=("reviews: more than the approvals")
 [[ $(grep -c '^mutation: PRComment ' "$out/server-$backend-$scheme.log") == 2 ]] || failures+=("comments: not one for each run")
 [[ $(grep -c '^mutation: PRReply ' "$out/server-$backend-$scheme.log") == 1 ]] || failures+=("not one reply")
 if (( ${#failures[@]} )); then
