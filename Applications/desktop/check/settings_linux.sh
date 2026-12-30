@@ -148,16 +148,16 @@ autostart="$XDG_CONFIG_HOME/autostart/GHOrchestrator.desktop"
 open_settings
 capture general
 [[ ! -e $autostart ]] || { echo 'Start at login is not off by default.' >&2; exit 1; }
-# The focus is on General. Start at login is the fourth stop after it.
-press Tab Tab Tab Tab space
+# The focus is on General. The sidebar is one Tab stop; the next one is Start at login.
+press Tab space
 capture general-on
 [[ -s $autostart ]] || { echo 'There is no autostart entry.' >&2; exit 1; }
-press shift+Tab shift+Tab shift+Tab shift+Tab Down
+press shift+Tab Down
 capture github
 press Down
 capture notifications
-# Past the Diagnostics row is the search field.
-press Tab Tab
+# The first control of the pane is the search field.
+press Tab
 type_text fixture/tools
 capture search
 # The list, its Add button, then Configure.

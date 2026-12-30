@@ -1,5 +1,7 @@
 use super::{Pane, Settings, notifications};
-use crate::{Composition, backend, dispatch, failure, notifications as native_notifications};
+use crate::{
+    Composition, backend, dispatch, failure, notifications as native_notifications, platform,
+};
 use gpui::{App, Context, Window};
 use platform_composition_core::frontend::{BackendStatus, Event};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -58,6 +60,9 @@ impl Settings {
     }
 
     pub(crate) fn update_notification_toolbar(&self, window: &Window) {
+        if !platform::shell().native_features() {
+            return;
+        }
         native_notifications::toolbar(
             window,
             (self.navigation.selected() == Pane::Notifications)
@@ -86,12 +91,14 @@ impl Settings {
         } else {
             Vec::new()
         };
-        // Only the macOS pane has the workflow and job filters.
+        // Only the pane with native features has the workflow and job filters.
         let queries = [
-            cfg!(target_os = "macos")
+            platform::shell()
+                .native_features()
                 .then(|| self.notifications.selected_workflows(settings))
                 .flatten(),
-            cfg!(target_os = "macos")
+            platform::shell()
+                .native_features()
                 .then(|| self.notifications.selected_jobs(settings))
                 .flatten(),
         ];

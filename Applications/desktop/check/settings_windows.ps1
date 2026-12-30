@@ -113,15 +113,15 @@ try {
 
     Open-Settings
     Capture 'general'
-    # The focus is on General. Start at login is the fourth stop after it.
-    Press '{TAB}', '{TAB}', '{TAB}', '{TAB}', ' '
+    # The focus is on General. The sidebar is one Tab stop; the next one is Start at login.
+    Press '{TAB}', ' '
     Capture 'general-on'
-    Press '+{TAB}', '+{TAB}', '+{TAB}', '+{TAB}', '{DOWN}'
+    Press '+{TAB}', '{DOWN}'
     Capture 'github'
     Press '{DOWN}'
     Capture 'notifications'
-    # Past the Diagnostics row is the search field.
-    Press '{TAB}', '{TAB}'
+    # The first control of the pane is the search field.
+    Press '{TAB}'
     Press 'fixture/tools'
     Capture 'search'
     # The list, its Add button, then Configure.
