@@ -68,20 +68,33 @@ pub(super) fn chevron(painter: &mut Painter<'_, '_>, parts: &Parts) -> Option<St
     Some(button(painter, text, label, symbol).aria_expanded(open))
 }
 
+/// What a header, a line or a comment is, by whom and when. A screen reader
+/// hears where each begins.
+pub(in super::super) fn article(kind: &str, author: &str, time: &str) -> String {
+    let mut name = kind.to_owned();
+    if !author.is_empty() {
+        name = format!("{name} by {author}");
+    }
+    if !time.is_empty() {
+        name = format!("{name}, {time}");
+    }
+    name
+}
+
 /// The header of a card or thread, with a name that says what it is.
 pub(super) fn named(painter: &Painter<'_, '_>, header: Div, parts: &Parts) -> Stateful<Div> {
     let author = &painter.view.authors[painter.card];
     let row = &parts.row;
-    let mut name = if row.kind == RowKind::Thread {
-        format!("Review thread, {}, {}", row.path, row.state)
-    } else {
-        [&author.name, &row.verb, &author.note]
-            .into_iter()
-            .filter(|word| !word.is_empty())
-            .cloned()
-            .collect::<Vec<_>>()
-            .join(" ")
+    let kind = match row.kind {
+        RowKind::Thread => "Review thread",
+        // Only a review says what its author did.
+        _ if row.verb.is_empty() => "Comment",
+        _ => "Review",
     };
+    let mut name = article(kind, &author.name, &author.note);
+    if row.kind == RowKind::Thread {
+        name = format!("{name}, {}, {}", row.path, row.state);
+    }
     name.push_str(match row.verdict {
         Some(Verdict::Approved) => ", approved",
         Some(Verdict::Changes) => ", changes requested",

@@ -8,7 +8,7 @@ use crate::view::{PICKER, PickerCancel};
 use gh_design_system::{
     BackTab, ButtonStyle, Pill, Tab, button_with_accessible_name, icon, pill_button, row,
 };
-use gpui::{AnyElement, App, Context, SharedString, Window, div, prelude::*};
+use gpui::{AnyElement, App, Context, Role, SharedString, Window, div, prelude::*};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -152,6 +152,11 @@ pub(super) fn under_comment(painter: &mut Painter<'_, '_>, comment: &str) -> Opt
             line = line.children(picks.filter_map(|(c, ..)| reaction(c, None, mine(c))));
         }
     }
+    // The group of the page, with the same name.
+    let line = line
+        .id(SharedString::from(format!("viewer-reactions:{comment}")))
+        .role(Role::Group)
+        .aria_label("Comment reactions");
     if !open {
         return Some(line.into_any_element());
     }

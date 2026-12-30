@@ -1,8 +1,8 @@
 mod head;
+mod names;
 mod picker;
 mod review;
 mod rows;
-
 use super::{
     model::{Body, Node, Source},
     select::{Pos, Selection, nearer, snap},
