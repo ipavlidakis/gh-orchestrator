@@ -38,7 +38,7 @@ Start with the shared tokens in logical points. Use an 8 pt control gap, 14 pt t
 
 ### Icons
 
-Use SF Symbols through the [shared icon renderer](Packages/SharedUI/DesignSystemUI/src/icon.rs). Use a symbol for a familiar action and provide its accessible name. The branch mark remains the app identity.
+Use SF Symbol names through the [shared icon renderer](Packages/SharedUI/DesignSystemUI/src/icon.rs). macOS draws SF Symbols. Linux and Windows draw the [Octicons](Packages/SharedUI/DesignSystemUI/src/octicons.rs) that the same names map to. Use a symbol for a familiar action and provide its accessible name. The branch mark remains the app identity.
 
 ## Rust frontend cutover
 

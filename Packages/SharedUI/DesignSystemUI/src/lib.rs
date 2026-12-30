@@ -8,6 +8,7 @@ mod layout;
 #[path = "menu/mod.rs"]
 mod menu_view;
 mod native_controls;
+pub mod octicons;
 mod palette;
 mod standard;
 mod text_field;
