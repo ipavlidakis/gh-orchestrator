@@ -17,7 +17,10 @@ fn relative_time(seconds: f64) -> String {
 }
 
 pub(super) fn host() -> pull_request_feature_ui::host::NativeHost {
-    pull_request_feature_macos::host(relative_time)
+    pull_request_feature_ui::host::NativeHost {
+        load_image: super::pictures::load_image,
+        ..pull_request_feature_macos::host(relative_time)
+    }
 }
 
 pub(super) fn mount_text_field(

@@ -1935,12 +1935,12 @@ version = "0.1.0"
 dependencies = [
  "gh_backend",
  "gh_models",
+ "gh_pictures",
  "gh_platform",
  "gh_rust_backend_bridge",
  "gh_settings",
  "icu_normalizer",
  "image",
- "resvg",
  "rustls",
  "serde_json",
  "ureq",
@@ -2019,6 +2019,15 @@ name = "gh_models"
 version = "0.1.0"
 dependencies = [
  "gh_settings",
+]
+
+[[package]]
+name = "gh_pictures"
+version = "0.1.0"
+dependencies = [
+ "gh_backend",
+ "image",
+ "resvg",
 ]
 
 [[package]]
@@ -4281,6 +4290,7 @@ dependencies = [
  "gh_backend",
  "gh_design_system",
  "gh_design_system_macos",
+ "gh_pictures",
  "gh_platform",
  "gh_platform_macos",
  "gpui",

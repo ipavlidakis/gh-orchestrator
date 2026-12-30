@@ -1,16 +1,22 @@
 //! The macOS shell: AppKit windows, menus, symbols and glass.
 
 use crate::shell::{AppWindow, SettingsSidebar, ShellHost, WindowEvent};
+use gh_backend::public_pictures::{NoPicture, Picture, PictureSource};
 use gh_design_system::{IconSource, MenuPort};
 use gh_design_system_macos::{MountedSettingsSidebar, NativeControls, Symbols};
 use gh_platform_macos as native;
 use gpui::{App, Bounds, NativeView, Pixels, Rgba, Window};
+use std::sync::Arc;
 
 pub struct MacShell;
 
 impl ShellHost for MacShell {
     fn icons(&self) -> &'static dyn IconSource {
         &Symbols
+    }
+
+    fn pictures(&self) -> Option<Arc<dyn PictureSource>> {
+        Some(Arc::new(Pictures))
     }
 
     fn menu_port(&self) -> &'static dyn MenuPort {
@@ -95,6 +101,23 @@ impl ShellHost for MacShell {
 
     fn category_glass_outline(&self, color: Rgba) {
         native::dashboard_category_glass_outline(color.into());
+    }
+}
+
+/// The pictures of bodies. The system reads them, so its proxy and certificates
+/// apply. The Swift viewer loads the profile pictures.
+struct Pictures;
+
+impl PictureSource for Pictures {
+    fn avatar(&self, _: &str) -> Option<Vec<u8>> {
+        None
+    }
+
+    fn image(&self, address: &str) -> Result<Picture, NoPicture> {
+        gh_pictures::read(address, |address| {
+            native::viewer::fetch_picture(address, gh_pictures::IMAGE_BYTE_LIMIT as usize)
+                .ok_or(NoPicture::Failed)
+        })
     }
 }
 
