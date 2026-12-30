@@ -52,7 +52,8 @@ pub(in super::super) fn draw(mut painter: Painter<'_, '_>, parts: &Parts) -> Any
         Some(text) => row()
             .items_start()
             .gap_2()
-            .child(title.flex_1().min_w_0())
+            // As on the page of macOS, the pencil follows the title.
+            .child(title.min_w_0())
             .child(rename_button(&mut painter, text))
             .into_any_element(),
         None => title.into_any_element(),
@@ -131,18 +132,15 @@ fn subtitle(painter: &mut Painter<'_, '_>, parts: &Parts) -> Div {
 fn copy_button(painter: &mut Painter<'_, '_>, text: usize) -> Stateful<Div> {
     let name = painter.body.texts[text].links[0].1.strip_prefix(COPY);
     let label = format!("Copy branch name {}", name.unwrap_or_default());
-    icon_link(
-        painter,
-        "conversation-copy",
-        text,
-        "octicon:square.on.square",
-        label,
-    )
+    // The smaller square gives the glyph the size of the one on the page of macOS.
+    let symbol = "octicon:square.on.square";
+    icon_link(painter, "conversation-copy", text, symbol, label, 10)
 }
 
 fn rename_button(painter: &mut Painter<'_, '_>, text: usize) -> Stateful<Div> {
     let label = "Edit pull request title".to_owned();
-    icon_link(painter, "conversation-rename", text, "pencil", label)
+    let symbol = "octicon:pencil";
+    icon_link(painter, "conversation-rename", text, symbol, label, 16)
 }
 
 /// A symbol that stands for the empty link of `text`.
@@ -152,6 +150,7 @@ fn icon_link(
     text: usize,
     symbol: &'static str,
     label: String,
+    points: u16,
 ) -> Stateful<Div> {
     let (card, p) = (painter.card, painter.p);
     let url = painter.body.texts[text].links[0].1.clone();
@@ -180,7 +179,7 @@ fn icon_link(
         .cursor_pointer()
         .hover(move |style| style.bg(p.foreground.opacity(0.08)))
         .on_click(click)
-        .child(icon(symbol, p.secondary))
+        .child(icon(symbol, p.secondary).points(points))
 }
 
 fn card(painter: &mut Painter<'_, '_>, parts: &Parts, status: &Status, p: Palette) -> Div {
