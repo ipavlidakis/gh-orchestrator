@@ -144,6 +144,28 @@ try {
         throw 'Diagnostics has no request history.'
     }
     Assert-Saved
+    $app.Kill($true)
+    $app.WaitForExit()
+
+    # The rule of a repository with its filters. From the search field, Tab goes over the
+    # list, its Add button, Watch and six events to the two filter buttons.
+    $settings = "$env:APPDATA/GHOrchestrator/settings.json"
+    python "$PSScriptRoot/seed.py" $settings 1
+    Open-Settings
+    Press '{DOWN}', '{DOWN}', '{TAB}'
+    Press (@('{TAB}') * 11 + ' ')
+    # The first workflow of the job filters, then back to the workflow filters.
+    Press '{TAB}', ' ', '+{TAB}', '+{TAB}', ' '
+    Capture 'filters'
+    Press (@('{TAB}') * 8)
+    Capture 'filters-jobs'
+    $app.Kill($true)
+    $app.WaitForExit()
+
+    python "$PSScriptRoot/seed.py" $settings 17
+    Open-Settings
+    Press '{DOWN}', '{DOWN}'
+    Capture 'too-many'
 } finally {
     Remove-ItemProperty $run -Name GHOrchestrator -ErrorAction SilentlyContinue
     if ($app -and -not $app.HasExited) { $app.Kill($true) }

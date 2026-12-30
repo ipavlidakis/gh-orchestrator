@@ -12,7 +12,7 @@ mkdir -p "$out"
 
 if [[ -z "${GHO_CHECK_DISPLAY:-}" ]]; then
     unset WAYLAND_DISPLAY WAYLAND_SOCKET
-    GHO_CHECK_DISPLAY=1 exec xvfb-run -a -s '-screen 0 1024x768x24' "$0" "$@"
+    GHO_CHECK_DISPLAY=1 exec xvfb-run -a -s '-screen 0 1280x1600x24' "$0" "$@"
 fi
 
 export LIBGL_ALWAYS_SOFTWARE=1
@@ -113,4 +113,24 @@ xdotool windowmove "$window" 0 0 windowsize "$window" 1024 768
 capture maximized
 python3 "$here/saved.py" "$settings"
 [[ -s $autostart ]]
+stop_app
+
+# The rule of a repository with its filters, in a window that shows all of it. A click
+# target would move with the text, so Tab goes there: from the search field over the
+# list, its Add button, Watch and six events to the two filter buttons.
+python3 "$here/seed.py" "$settings" 1
+open_settings
+xdotool windowsize "$window" 820 1500
+press Down Down Tab
+press Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab space
+# The first workflow of the job filters, then back to the workflow filters.
+press Tab space shift+Tab shift+Tab space
+capture filters
+stop_app
+
+python3 "$here/seed.py" "$settings" 17
+open_settings
+xdotool windowsize "$window" 820 1500
+press Down Down
+capture too-many
 stop_app
