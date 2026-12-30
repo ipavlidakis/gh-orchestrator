@@ -50,3 +50,69 @@ fn every_section_draws_without_the_native_services(cx: &mut TestAppContext) {
         assert!(viewer.conversation_sent.is_none(), "no document was sent");
     });
 }
+
+/// The names of all that the four sections draw.
+fn drawn_names(host: crate::host::NativeHost, cx: &mut TestAppContext) -> String {
+    cx.update(|cx| {
+        cx.set_global(Commands {
+            native_host: host,
+            ..test_commands()
+        })
+    });
+    let link = Link::parse("https://github.com/octo-labs/workbench/pull/42").unwrap();
+    let mut state = State::new(link);
+    answer(&mut state, "h1", None);
+    let (viewer, cx) = cx.add_window_view(|_, cx| {
+        let [focus, document, footer] = [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()];
+        Viewer::new(1, state, focus, document, footer, host)
+    });
+    cx.simulate_resize(size(px(1180.), px(2000.)));
+    cx.simulate_accessibility_activation();
+    let mut names = String::new();
+    for section in [
+        Section::Conversation,
+        Section::Comments,
+        Section::Checks,
+        Section::Files,
+    ] {
+        viewer.update(cx, |viewer, cx| {
+            viewer.state.select_section(section);
+            answer(&mut viewer.state, "h1", None);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        names += &cx.update(|window, _| window.debug_a11y_tree_json().unwrap_or_default());
+    }
+    names
+}
+
+const WRITES: [&str; 6] = [
+    "Edit ",
+    "Review…",
+    "Reply",
+    "Resolve",
+    "New comment",
+    "Mark as ",
+];
+
+#[gpui::test]
+fn the_drawn_viewer_offers_no_write(cx: &mut TestAppContext) {
+    let names = drawn_names(drawn_host(), cx);
+    for write in WRITES {
+        assert!(!names.contains(write), "{write}: {names}");
+    }
+    assert!(names.contains("Open in GitHub"), "{names}");
+}
+
+/// The test above can find a write control, when there is one.
+#[gpui::test]
+fn a_host_that_writes_offers_writes(cx: &mut TestAppContext) {
+    let host = crate::host::NativeHost {
+        read_only: false,
+        ..drawn_host()
+    };
+    let names = drawn_names(host, cx);
+    for write in WRITES {
+        assert!(names.contains(write), "{write}: {names}");
+    }
+}

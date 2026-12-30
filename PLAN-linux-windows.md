@@ -297,6 +297,8 @@
   - No avatars. A link to a line of a diff opens the browser.
   - No screen reader or real Linux or Windows window test.
 - follow-on notes: call the S7b title bar wrapper at the end of `Viewer::render`, through a `Commands` hook, when that branch is in the base. The measured code advance is only used on Linux and Windows; macOS keeps the SF Mono value.
+- required in PR B: a runner must be able to open the drawn viewer window on Linux and Windows. Smallest way: a fixture switch in the desktop app, as #378 has, that opens one viewer with synthetic data.
+- check in PR B, with that window: the portable host sends times in seconds from 2001, as `relative_time` expects; and long comment text wraps in the thread comments.
 
 ### P3a: GPUI Menu
 - status: `in_progress` (second part of P3a; local branch on top of the text field)

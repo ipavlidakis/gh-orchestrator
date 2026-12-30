@@ -241,10 +241,13 @@ impl Viewer {
             format!("Open {place} in {destination}. {status}{outdated}. {byline}. {excerpt}");
         let key = |part: &str| SharedString::from(format!("viewer-comment-{part}:{}", thread.id));
         let target = thread.id.clone();
-        let browser = row
-            .first
-            .filter(|_| self.host.drawn)
-            .map(|comment| comment.url.clone());
+        // Files changed cannot show a thread here, so GitHub does, as the name says.
+        let browser = self.host.drawn.then(|| {
+            row.first.map_or_else(
+                || self.state.link.canonical_url(Section::Conversation),
+                |comment| comment.url.clone(),
+            )
+        });
         let heading = gh_design_system::row()
             .min_w_0()
             .child(gh_design_system::tooltip(
@@ -272,44 +275,48 @@ impl Viewer {
                     .min_w_0()
                     .truncate(),
             );
-        let open = inset_row_control(key("open"), name, "viewer-comment-row", p, move |cx| {
-            match &browser {
-                // Files changed cannot show this thread, so GitHub does.
-                Some(url) => open_browser(url, cx),
-                None => update(id, cx, |view| view.open_thread(&target)),
-            }
-        })
-        .role(Role::Link)
-        .flex_1()
-        .min_w_0()
-        .justify_start()
-        .items_start()
-        .gap_3()
-        .px_3()
-        .py_2()
-        .child(self.avatar(
-            author.map_or("", |author| author.login.as_str()),
-            author.and_then(|author| author.avatar_url.as_ref()),
-            AVATAR,
-            p,
-        ))
-        .child(
-            column()
-                .flex_1()
-                .min_w_0()
-                .gap_1()
-                .child(heading)
-                .child(
-                    label(excerpt, typography::TOOLBAR_TITLE, p.foreground)
-                        .font_weight(FontWeight::NORMAL)
-                        .truncate(),
-                )
-                .child(
-                    label(byline, typography::METADATA, p.secondary)
-                        .font_weight(FontWeight::NORMAL)
-                        .truncate(),
-                ),
-        );
+        let open =
+            inset_row_control(
+                key("open"),
+                name,
+                "viewer-comment-row",
+                p,
+                move |cx| match &browser {
+                    Some(url) => open_browser(url, cx),
+                    None => update(id, cx, |view| view.open_thread(&target)),
+                },
+            )
+            .role(Role::Link)
+            .flex_1()
+            .min_w_0()
+            .justify_start()
+            .items_start()
+            .gap_3()
+            .px_3()
+            .py_2()
+            .child(self.avatar(
+                author.map_or("", |author| author.login.as_str()),
+                author.and_then(|author| author.avatar_url.as_ref()),
+                AVATAR,
+                p,
+            ))
+            .child(
+                column()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_1()
+                    .child(heading)
+                    .child(
+                        label(excerpt, typography::TOOLBAR_TITLE, p.foreground)
+                            .font_weight(FontWeight::NORMAL)
+                            .truncate(),
+                    )
+                    .child(
+                        label(byline, typography::METADATA, p.secondary)
+                            .font_weight(FontWeight::NORMAL)
+                            .truncate(),
+                    ),
+            );
         let line = div()
             .flex()
             .items_center()

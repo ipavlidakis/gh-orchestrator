@@ -1,7 +1,7 @@
 //! The columns of a file: one, or the old file beside the new one.
 use super::{INSET, NativeDiff};
 use gh_design_system::family;
-use gpui::{App, font};
+use gpui::{App, Result, font};
 use pull_request_feature_core::native_diff::{FileDiff, Layout};
 use std::sync::OnceLock;
 
@@ -20,12 +20,21 @@ pub(super) fn measure(cx: &App) {
     if cfg!(target_os = "macos") {
         return;
     }
-    let text = cx.text_system();
-    let face = text.resolve_font(&font(family::monospace()));
-    if let Ok(size) = text.advance(face, super::paint::FONT_SIZE, 'm') {
-        let _ = MEASURED.set(size.width.into());
+    match measured(cx) {
+        Ok(advance) => {
+            let _ = MEASURED.set(advance);
+        }
+        // The columns then use the SF Mono value and may not line up.
+        Err(error) => eprintln!("the code face could not be measured: {error:#}"),
     }
 }
+fn measured(cx: &App) -> Result<f32> {
+    let text = cx.text_system();
+    let face = text.resolve_font(&font(family::monospace()));
+    let size = text.advance(face, super::paint::FONT_SIZE, 'm')?;
+    Ok(size.width.into())
+}
+
 /// The space between the old and the new file.
 const SPACE: f32 = 16.;
 
@@ -73,5 +82,16 @@ impl Columns {
 impl NativeDiff {
     pub(super) fn columns(&self, diff: &FileDiff, layout: &Layout) -> Columns {
         Columns::new(diff, layout, f32::from(self.bounds.size.width))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// The path that Linux and Windows take. The test text system gives each
+    /// character the same advance.
+    #[gpui::test]
+    fn the_advance_of_the_code_face_is_measured(cx: &mut gpui::TestAppContext) {
+        let advance = cx.update(|cx| super::measured(cx)).unwrap();
+        assert_eq!(advance, 7.8);
     }
 }

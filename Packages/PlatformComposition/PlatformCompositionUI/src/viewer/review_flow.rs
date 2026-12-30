@@ -253,6 +253,7 @@ fn send(composition: &crate::Composition, id: u64, attempt: Attempt, cx: &mut Ap
                             finish_write(&composition, id, pending.clone(), result, cx);
                         }
                     },
+                    pull_request_feature_ui::commands::commands(cx).native_host,
                 )
             });
             if !accepted {
