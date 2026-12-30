@@ -15,6 +15,12 @@ pub(super) struct Question {
 }
 
 impl Viewer {
+    /// Whether the window holds text that was not sent.
+    fn drafting(&mut self, cx: &App) -> bool {
+        self.flush_sheet(cx);
+        self.state.writes.unsent()
+    }
+
     fn ask_to_discard(&mut self, quit: bool, window: &mut Window, cx: &mut Context<Self>) {
         let previous = match self.question.take() {
             Some(question) => question.previous,
@@ -129,8 +135,8 @@ pub fn close_window(handle: AnyWindowHandle, cx: &mut App) {
 pub fn quit_unless_drafting(windows: Vec<WindowHandle<Viewer>>, cx: &mut App) -> bool {
     let holder = windows.into_iter().find(|handle| {
         handle
-            .read(cx)
-            .is_ok_and(|viewer| viewer.state.writes.unsent())
+            .update(cx, |viewer, _, cx| viewer.drafting(cx))
+            .unwrap_or(false)
     });
     let Some(holder) = holder else {
         cx.quit();
@@ -149,12 +155,16 @@ pub fn quit_unless_drafting(windows: Vec<WindowHandle<Viewer>>, cx: &mut App) ->
 
 /// Asks, if the window holds a draft. True means that it must stay open.
 fn holds_back(window: &mut Window, cx: &mut App) -> bool {
-    let viewer = window.root::<Viewer>().flatten();
-    let Some(viewer) = viewer.filter(|viewer| viewer.read(cx).state.writes.unsent()) else {
+    let Some(viewer) = window.root::<Viewer>().flatten() else {
         return false;
     };
-    viewer.update(cx, |viewer, cx| viewer.ask_to_discard(false, window, cx));
-    true
+    viewer.update(cx, |viewer, cx| {
+        let drafting = viewer.drafting(cx);
+        if drafting {
+            viewer.ask_to_discard(false, window, cx);
+        }
+        drafting
+    })
 }
 
 #[cfg(test)]

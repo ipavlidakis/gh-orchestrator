@@ -208,3 +208,25 @@ fn a_locked_conversation_says_why_in_place_of_the_entry(cx: &mut TestAppContext)
     assert!(!tree.contains("Add a comment…"));
     assert!(tree.contains("This conversation is locked."));
 }
+
+/// Presses the keys before anything that the editor spawned can run.
+fn press_at_once(test: &mut Test, keys: &[&'static str]) {
+    test.cx.update(|window, cx| {
+        for key in keys {
+            let stroke = gpui::Keystroke::parse(key).unwrap();
+            window.dispatch_keystroke(stroke.with_simulated_ime(), cx);
+        }
+    });
+    test.cx.run_until_parked();
+}
+
+#[gpui::test]
+fn submit_and_escape_take_the_last_letter(cx: &mut TestAppContext) {
+    let mut test = Test::new(cx);
+    test.open();
+    press_at_once(&mut test, &["a", "b", "c", "escape"]);
+    assert_eq!(test.draft(), "abc");
+    test.open();
+    press_at_once(&mut test, &["d", "e", SUBMIT]);
+    assert_eq!(test.sent.borrow()[0].operation().1["body"], "abcde");
+}

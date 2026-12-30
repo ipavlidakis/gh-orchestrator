@@ -101,6 +101,16 @@ impl Viewer {
         }
     }
 
+    /// Takes the text of the open sheet into the draft now.
+    pub(super) fn flush_sheet(&mut self, cx: &App) {
+        if let Some(sheet) = &self.sheet
+            && sheet.generation == self.state.writes.composer_epoch
+        {
+            let body = sheet.field.read(cx).value().to_owned();
+            self.state.writes.edit_body(body);
+        }
+    }
+
     pub(super) fn sheet_overlay(&self, p: Palette) -> Option<Stateful<Div>> {
         let sheet = self.sheet.as_ref()?;
         let model = crate::sheet::sheet(&self.state);
@@ -110,12 +120,22 @@ impl Viewer {
                 .map(|text| SharedString::from(text.to_owned()))
         };
         let (id, generation) = (self.id, sheet.generation);
+        // The `edited` call of the editor comes a step late, so an action takes the text
+        // from the editor first.
+        let act = |kind: &'static str| {
+            let field = sheet.field.clone();
+            move |cx: &mut App| {
+                let body = field.read(cx).value().to_owned();
+                sheet_action(id, generation, json!({"kind":"edit","body":body}), cx);
+                sheet_action(id, generation, json!({"kind":kind}), cx);
+            }
+        };
         let send = |kind: &'static str| {
-            let focus = sheet.focus.clone();
+            let (focus, act) = (sheet.focus.clone(), act(kind));
             move |window: &mut Window, cx: &mut App| {
                 // The button can go away with this action. The keys stay in the sheet.
                 window.focus(&focus, cx);
-                sheet_action(id, generation, json!({"kind":kind}), cx);
+                act(cx);
             }
         };
         let on = |key: &str| model[key].as_bool() == Some(true);
@@ -182,8 +202,9 @@ impl Viewer {
             .aria_label(title.clone())
             .key_context(SHEET)
             .track_focus(&sheet.focus)
-            .on_action(move |_: &SheetCancel, _, cx| {
-                sheet_action(id, generation, json!({"kind":"dismiss"}), cx);
+            .on_action({
+                let dismiss = act("dismiss");
+                move |_: &SheetCancel, _, cx| dismiss(cx)
             })
             // Before the text, which moves the focus through the whole window itself.
             .capture_action({

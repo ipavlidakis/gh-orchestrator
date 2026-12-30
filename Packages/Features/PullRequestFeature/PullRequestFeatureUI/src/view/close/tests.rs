@@ -5,7 +5,7 @@ use crate::view::composer::{SHEET, SheetCancel};
 use crate::{
     commands::Commands, host::drawn_host, state::State, view::native_diff::tests::test_commands,
 };
-use gh_design_system::{Press, Tab};
+use gh_design_system::{Press, Tab, bind_text_field_keys};
 use gh_presentation::Link;
 use gpui::{KeyBinding, TestAppContext, VisualTestContext};
 
@@ -87,4 +87,25 @@ fn a_window_without_a_draft_closes_at_once(cx: &mut TestAppContext) {
     let window = open("  ", cx);
     cx.update(|cx| close_window(window.into(), cx));
     assert!(!still_open(window, cx));
+}
+
+#[gpui::test]
+fn closing_right_after_the_first_letter_asks(cx: &mut TestAppContext) {
+    cx.update(bind_text_field_keys);
+    let window = open("", cx);
+    window
+        .update(cx, |viewer, _, cx| {
+            viewer.state.open_comment();
+            cx.notify();
+        })
+        .unwrap();
+    cx.run_until_parked();
+    // The letter and the close come in one step.
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    visual.update(|window, cx| {
+        let key = gpui::Keystroke::parse("a").unwrap();
+        window.dispatch_keystroke(key.with_simulated_ime(), cx);
+        close_window(window.window_handle(), cx);
+    });
+    assert!(asks(window, cx));
 }
