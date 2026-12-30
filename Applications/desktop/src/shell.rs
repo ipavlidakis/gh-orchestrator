@@ -23,6 +23,10 @@ pub trait TrayWindow {
 /// The first height of the dashboard window.
 const HEIGHT: f32 = 620.;
 const MIN_HEIGHT: f32 = 360.;
+/// GPUI adds the Windows frame to a minimum size, but the size that the dashboard
+/// is made and shown with includes it. A larger minimum makes Windows widen the
+/// window, and the new strip stays black.
+const FRAME: f32 = if cfg!(windows) { 16. } else { 0. };
 pub const APP_ID: &str = "com.ipavlidakis.GHOrchestrator";
 
 /// The release workflow sets `GHO_VERSION` to the tag that it builds. A build
@@ -175,7 +179,7 @@ impl ShellHost for DesktopShell {
             // Narrower than this, the header and the footer lose their buttons.
             options.window_min_size = options
                 .window_bounds
-                .map(|bounds| size(bounds.get_bounds().size.width, px(MIN_HEIGHT)));
+                .map(|bounds| size(bounds.get_bounds().size.width - px(FRAME), px(MIN_HEIGHT)));
             options.kind = WindowKind::Normal;
             options.is_movable = true;
             options.is_minimizable = true;
@@ -296,7 +300,7 @@ mod tests {
         DesktopShell::default().window_options(&mut options, &AppWindow::Dashboard);
         assert_eq!(
             options.window_min_size,
-            Some(size(px(440.), px(MIN_HEIGHT)))
+            Some(size(px(440. - FRAME), px(MIN_HEIGHT)))
         );
     }
 
