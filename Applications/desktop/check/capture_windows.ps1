@@ -574,7 +574,7 @@ try {
                 # to the question, and only its own button merges.
                 Send-Keys $viewer '{TAB}{TAB}{TAB}{ENTER}'
                 Start-Sleep -Seconds 3
-                Send-Keys $viewer '+{TAB}+{TAB}+{TAB}+{TAB}{ENTER}'
+                Send-Keys $viewer '+{TAB}+{TAB}+{TAB}+{TAB}+{TAB}{ENTER}'
                 Start-Sleep -Seconds 2
                 Save-Window $viewer "$Out/viewer-$failure-question-windows-$scheme.png"
                 Send-Keys $viewer '{ENTER}'
