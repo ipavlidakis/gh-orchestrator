@@ -15,6 +15,8 @@ pub enum WindowEvent {
     DismissDashboard,
     AppearanceChanged,
     VisibilityChanged,
+    /// As the Quit entry of the dashboard.
+    Quit,
 }
 
 /// Which window of the app a call is about. Closing the dashboard ends an app

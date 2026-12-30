@@ -1,6 +1,7 @@
 //! The StatusNotifierItem of the app: the icon in the panel of a Linux desktop.
 
 use crate::instance::{block_on, block_on_for};
+use gh_platform::TrayCommand;
 use std::{
     future::poll_fn,
     pin::{Pin, pin},
@@ -8,14 +9,17 @@ use std::{
     task::Poll,
     time::Duration,
 };
+mod menu;
+use menu::Menu;
 use zbus::{
-    Connection, MatchRule, MessageStream, OwnedVariant, export::futures_core::Stream, interface,
-    message::Type,
+    Connection, MatchRule, MessageStream, ObjectPath, OwnedVariant, export::futures_core::Stream,
+    interface, message::Type,
 };
 
 const WATCHER: &str = "org.kde.StatusNotifierWatcher";
 const WATCHER_PATH: &str = "/StatusNotifierWatcher";
 const ITEM_PATH: &str = "/StatusNotifierItem";
+const MENU_PATH: &str = "/Menu";
 const TITLE: &str = "GHOrchestrator";
 /// How long after a watcher did not answer to ask it once more.
 const RETRY: Duration = Duration::from_secs(2);
@@ -25,6 +29,8 @@ pub enum TrayEvent {
     /// Whether a panel now shows the icon.
     Present(bool),
     Click,
+    /// A choice in the menu of the icon.
+    Menu(TrayCommand),
 }
 
 type Report = Arc<dyn Fn(TrayEvent) + Send + Sync>;
@@ -45,7 +51,8 @@ fn pixmaps() -> Vec<Pixmap> {
 
 struct Item(Report);
 
-/// Every kind of click does the same. The first version has no menu.
+/// A panel that reads `Menu` shows that menu itself. Each click that it passes to
+/// the app, also `ContextMenu` of a panel that does not, toggles the dashboard.
 #[interface(name = "org.kde.StatusNotifierItem")]
 impl Item {
     fn activate(&self, _x: i32, _y: i32) {
@@ -72,6 +79,10 @@ impl Item {
     #[zbus(property)]
     fn status(&self) -> &str {
         "Active"
+    }
+    #[zbus(property)]
+    fn menu(&self) -> ObjectPath<'static> {
+        ObjectPath::from_static_str_unchecked(MENU_PATH)
     }
     #[zbus(property)]
     fn item_is_menu(&self) -> bool {
@@ -133,6 +144,11 @@ async fn listen(
     connection: &Connection,
     report: &Report,
 ) -> zbus::Result<(MessageStream, MessageStream)> {
+    // The menu first: a panel reads it as soon as it has the item.
+    connection
+        .object_server()
+        .at(MENU_PATH, Menu(report.clone()))
+        .await?;
     connection
         .object_server()
         .at(ITEM_PATH, Item(report.clone()))

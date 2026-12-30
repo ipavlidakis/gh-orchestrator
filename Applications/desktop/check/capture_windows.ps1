@@ -130,6 +130,32 @@ function Open-Dashboard {
     $window
 }
 
+# The popup menu that is open, or zero. "#32768" is the class of every menu.
+function Get-Menu {
+    $menu = [Check.User32]::FindWindow('#32768', [NullString]::Value)
+    if ([Check.User32]::IsWindowVisible($menu)) { $menu } else { [IntPtr]::Zero }
+}
+
+function Wait-Menu([bool] $open, $what) {
+    $deadline = (Get-Date).AddSeconds(20)
+    while (((Get-Menu) -ne [IntPtr]::Zero) -ne $open) {
+        if ((Get-Date) -gt $deadline) { throw "$what`: the menu is open: $(-not $open)." }
+        Start-Sleep -Milliseconds 20
+    }
+}
+
+# A right click, Shift+F10 and the menu key all send WM_CONTEXTMENU (0x7B).
+# Then the keys go to the menu, which has the foreground.
+function Use-Menu($keys) {
+    Send-Icon 0x7B
+    Wait-Menu $true 'WM_CONTEXTMENU'
+    Start-Sleep -Milliseconds 500
+    if ($keys) {
+        [System.Windows.Forms.SendKeys]::SendWait($keys)
+        Wait-Menu $false "The keys $keys"
+    }
+}
+
 # The window lies in the work area, with the size of the dashboard.
 function Assert-Placed($window) {
     Start-Sleep -Milliseconds 500
@@ -364,9 +390,37 @@ try {
     $app = Start-Process $Binary -ArgumentList '--background' -PassThru -RedirectStandardError $log
     Wait-Lines $log '^added the tray icon$' 1 'A start in the background'
     Start-Sleep -Seconds 5
-    $null = Open-Dashboard
-    $app.Kill($true)
-    $app.WaitForExit()
+    $window = Open-Dashboard
+    Send-Icon
+    Wait-Visible $window $false 'A click before the menu'
+
+    # The menu of the icon.
+    Use-Menu
+    Save-Screen "$Out/tray-menu-windows.png"
+    [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+    Wait-Menu $false 'Escape'
+    if ([Check.User32]::IsWindowVisible($window)) { throw 'The menu showed the dashboard.' }
+    Use-Menu
+    # A real click on the empty desktop. No other program can take the focus
+    # from an open menu by itself.
+    [Check.User32]::SetCursorPos(600, 20) | Out-Null
+    [Check.User32]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+    [Check.User32]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+    Wait-Menu $false 'A click outside'
+    Start-Sleep -Seconds 1
+    Use-Menu '{DOWN}{ENTER}'
+    Wait-Visible $window $true 'Open in the menu'
+    Assert-Placed $window
+    Use-Menu '{DOWN}{DOWN}{ENTER}'
+    $deadline = (Get-Date).AddSeconds(20)
+    while ([Check.User32]::FindWindow([NullString]::Value, 'GHOrchestrator Settings') -eq [IntPtr]::Zero) {
+        if ((Get-Date) -gt $deadline) { throw 'Settings in the menu opened no window.' }
+        Start-Sleep -Milliseconds 100
+    }
+    Start-Sleep -Seconds 1
+    # Up from nothing selects the last entry.
+    Use-Menu '{UP}{ENTER}'
+    if (-not $app.WaitForExit(20000)) { throw 'Quit in the menu did not end the app.' }
 
     # The text editor, on a page of its own. The submitted file holds exactly what
     # typing, a selection over lines, a paste, an undo and two Tabs leave.

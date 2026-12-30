@@ -363,4 +363,36 @@ sleep 2
 close_by_system
 for _ in {1..100}; do kill -0 "$app" 2>/dev/null || break; sleep 0.1; done
 ! kill -0 "$app" 2>/dev/null || fail 'the app did not quit with a watcher and no panel'
+
+# 11. The menu of the icon, as a panel calls it.
+stop "$watcher"
+watch watcher-menu
+start menu "$binary"
+app=$last
+item_of "$watcher_log"
+sleep 3
+menu() { busctl --user call -- "$item" /Menu com.canonical.dbusmenu "$@"; }
+choose() { menu Event isvu "$1" clicked i 0 0 > /dev/null; }
+[[ $(busctl --user get-property "$item" /StatusNotifierItem org.kde.StatusNotifierItem Menu) == 'o "/Menu"' ]] ||
+    fail 'the item names no menu'
+layout=$(menu GetLayout iias 0 -1 0)
+for label in 'Open GHOrchestrator' 'Settings…' 'Quit GHOrchestrator'; do
+    grep -qF "\"$label\"" <<< "$(printf '%b' "$layout")" || fail "the menu has no '$label': $layout"
+done
+choose 1
+expect '1 yes' 'Open in the menu'
+choose 2
+if [[ $backend == x11 ]]; then
+    timeout 20 xdotool search --sync --onlyvisible --name '^GHOrchestrator Settings$' > /dev/null ||
+        fail 'Settings in the menu opened no window'
+else
+    end=$((SECONDS + 20))
+    until swaymsg -t get_tree | grep -q '"name": "GHOrchestrator Settings"'; do
+        (( SECONDS < end )) || fail 'Settings in the menu opened no window'
+        sleep 0.1
+    done
+fi
+choose 3
+for _ in {1..100}; do kill -0 "$app" 2>/dev/null || break; sleep 0.1; done
+! kill -0 "$app" 2>/dev/null || fail 'Quit in the menu did not end the app'
 echo "PASS $backend"

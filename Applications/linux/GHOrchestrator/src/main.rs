@@ -25,6 +25,7 @@ fn main() {
         reported.push(match event {
             Item::Present(present) => TrayEvent::Present(present),
             Item::Click => TrayEvent::Click,
+            Item::Menu(command) => TrayEvent::Menu(command),
         });
     });
 

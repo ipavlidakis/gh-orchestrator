@@ -68,6 +68,7 @@ pub fn install(composition: &crate::Composition, cx: &App) {
                 crate::viewer::refresh_appearance(cx);
                 cx.refresh_windows();
             }
+            WindowEvent::Quit => cx.quit(),
             WindowEvent::VisibilityChanged => crate::sync_settings_visibility(composition, cx),
         });
     }));
