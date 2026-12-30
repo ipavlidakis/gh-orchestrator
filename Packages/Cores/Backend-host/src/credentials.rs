@@ -48,10 +48,17 @@ pub struct GitHubCli {
 }
 
 impl GitHubCli {
-    /// GUI apps do not always inherit the shell `PATH`, so this looks in the install locations.
+    /// GUI apps do not always inherit the shell `PATH`, so this looks in the install locations
+    /// first. Linux and Windows then look in `PATH`, for Nix, Scoop, Chocolatey or `~/.local/bin`.
     pub fn installed() -> Self {
+        #[allow(unused_mut)]
+        let mut executables = install_locations();
+        #[cfg(not(target_os = "macos"))]
+        if let Some(path) = std::env::var_os("PATH") {
+            executables.extend(path_locations(&path));
+        }
         Self {
-            executables: install_locations(),
+            executables,
             timeout: Duration::from_secs(10),
         }
     }
@@ -85,6 +92,18 @@ fn install_locations() -> Vec<PathBuf> {
     .into_iter()
     .filter_map(|(root, rest)| Some(PathBuf::from(std::env::var_os(root)?).join(rest)))
     .collect()
+}
+
+/// `gh` in each absolute entry of `PATH`. A relative or empty entry would depend on the
+/// folder that the app started in.
+#[cfg(any(not(target_os = "macos"), test))]
+fn path_locations(path: &std::ffi::OsStr) -> Vec<PathBuf> {
+    // The full name keeps a `gh.cmd` or `gh.bat` out on Windows.
+    let name = if cfg!(windows) { "gh.exe" } else { "gh" };
+    std::env::split_paths(path)
+        .filter(|entry| entry.is_absolute())
+        .map(|entry| entry.join(name))
+        .collect()
 }
 
 fn is_executable(path: &Path) -> bool {
@@ -246,5 +265,26 @@ impl Credentials for GitHubCli {
             token.pop();
         }
         Token::new(token).ok_or(CliFailure::Unusable)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn path_gives_only_absolute_entries() {
+        let first = std::env::temp_dir().join("one");
+        let second = std::env::temp_dir().join("two");
+        let path = std::env::join_paths([
+            first.as_path(),
+            Path::new(""),
+            Path::new("relative/bin"),
+            Path::new("."),
+            second.as_path(),
+        ])
+        .unwrap();
+        let name = if cfg!(windows) { "gh.exe" } else { "gh" };
+        assert_eq!(path_locations(&path), [first.join(name), second.join(name)]);
     }
 }

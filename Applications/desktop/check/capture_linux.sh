@@ -76,7 +76,7 @@ capture() {
     else
         grim "$1"
     fi
-    python3 "$here/../../../Proofs/PortableWindow/check_window.py" "$1"
+    python3 "$here/../../../Proofs/PortableWindow/check_window.py" "$@"
 }
 
 run() {
@@ -84,7 +84,10 @@ run() {
     app_pid=$!
     sleep 15
     kill -0 "$app_pid" 2>/dev/null || { echo "The app ended early ($2)." >&2; exit 1; }
-    capture "$out/$2-$backend.png"
+    local limit=()
+    # The window without `gh` holds one short message.
+    [[ $2 != missing-gh ]] || limit=(30)
+    capture "$out/$2-$backend.png" ${limit[@]+"${limit[@]}"}
 }
 
 run "$here/gh" list
