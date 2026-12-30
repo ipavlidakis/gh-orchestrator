@@ -4,7 +4,7 @@ mod support;
 
 use gh_backend::dashboard::Diagnostic;
 use gh_backend::support::{AppTimeline, support_report};
-use gh_backend::{Backend, Scope, ScopeId};
+use gh_backend::{Backend, Scope, ScopeId, viewer as wire};
 use gh_backend_host::{
     Config, Endpoint, GitHubCli, Request, Response, SystemClock, Transport, TransportError,
     UreqTransport,
@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+use support::scripted::*;
 use support::*;
 use uuid::Uuid;
 
@@ -192,4 +193,68 @@ fn a_waiting_subscriber_receives_the_next_request() {
     let outcome = caller.wait(&waiting);
     let records = &outcome.value["feed"]["_0"]["snapshot"]["diagnostics"]["_0"];
     assert_eq!(records.as_array().unwrap().len(), 1, "{outcome:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn viewer_and_actions_reads_are_recorded_without_their_query() {
+    let gh = FakeGh::new();
+    let (mut caller, github, scope, authority) = signed_in(&gh);
+    let history = caller.host.open(Scope::Diagnostics).unwrap();
+    let mut send = |command: Value| {
+        let (_, slot) = caller.send(scope, Some(authority), command);
+        caller.wait(&slot)
+    };
+    let head = "0123456789012345678901234567890123456789";
+    let url = "https://github.com/fixture/project/actions/runs/918/job/49";
+    let check = json!({"__typename": "CheckRun", "name": "build", "status": "COMPLETED",
+        "conclusion": "FAILURE", "detailsUrl": url});
+    github.answer(pull_request(
+        json!({"headRefOid": head, "commits": {"nodes": [{"commit": {
+        "oid": head, "statusCheckRollup": {"state": "FAILURE", "contexts": {"nodes": [check],
+        "pageInfo": {"hasNextPage": false, "endCursor": null}}}}}]}}),
+    ));
+    let checks = send(wire::request(&address(), "checks", json!({})));
+    let reference =
+        checks.value["read"]["_0"]["viewer"]["_0"]["checks"]["_0"]["actionsReference"].clone();
+    github.respond(404, "", json!({"message": "Not Found"}));
+    send(
+        json!({"read": {"_0": {"actionsFeature": {"_0": {"details": {
+        "_0": {"viewer": {"_0": reference}}, "target": {"job": {"id": 49, "runID": 918}}}}}}}}),
+    );
+    github.answer(pull_request(
+        json!({"changedFiles": 1, "files": {"nodes": [],
+        "pageInfo": {"hasNextPage": false, "endCursor": null}}}),
+    ));
+    send(wire::request(&address(), "files", json!({})));
+    github.answer(json!([]));
+    github.answer(pull_request(json!({})));
+    let page = json!({"id": Uuid::new_v4(), "number": 1,
+        "revision": {"id": "pr", "baseRefOid": "base", "headRefOid": "head"}});
+    send(wire::request(
+        &address(),
+        "patchPage",
+        json!({"_0": page, "offset": 0}),
+    ));
+
+    let sent = github.urls.lock().unwrap().clone();
+    assert!(sent.iter().any(|url| url.contains('?')), "{sent:?}");
+    // The account check is not recorded, as in the Swift host.
+    let records = listed(&mut caller, history, Some(authority), sent.len() - 1);
+    let endpoints: Vec<_> = records
+        .iter()
+        .rev()
+        .map(|record| record["endpoint"].as_str().unwrap().to_owned())
+        .collect();
+    let expected: Vec<_> = sent[1..]
+        .iter()
+        .map(|url| {
+            url["https://".len()..]
+                .split('?')
+                .next()
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
+    assert_eq!(endpoints, expected);
 }

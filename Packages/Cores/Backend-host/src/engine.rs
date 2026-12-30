@@ -17,11 +17,13 @@ use uuid::Uuid;
 mod attempts;
 mod dashboard;
 mod diagnostics;
+mod feed;
 mod session;
 mod settings;
 mod viewer;
 
-use dashboard::{Dashboard, Feed, Query};
+use dashboard::{Dashboard, Query};
+use feed::Feed;
 
 /// `GH_BRIDGE_MAX_PENDING`. It also bounds the worker threads, abandoned ones included.
 const MAX_WORKERS: usize = 16;
