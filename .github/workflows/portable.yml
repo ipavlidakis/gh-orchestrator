@@ -2,7 +2,7 @@ name: Portable crates
 
 on:
   pull_request:
-    paths:
+    paths: &paths
       - 'Packages/Cores/**'
       - 'Packages/Features/**'
       - 'Packages/SharedUI/**'
@@ -17,12 +17,19 @@ on:
       - '.github/workflows/portable.yml'
       - 'script/architecture_check.py'
       - 'Applications/**'
+  # Two pull requests can pass alone and fail together, so main is checked after each merge.
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# A run of a pull request replaces the one before it. Each other run has a group of its own, so a
+# later merge cancels no run of main.
 concurrency:
-  group: portable-${{ github.event.pull_request.number }}
+  group: portable-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
