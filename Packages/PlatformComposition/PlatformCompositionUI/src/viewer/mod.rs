@@ -116,6 +116,7 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
         }),
         react: review_flow::react_command(composition),
         delete_comment: review_flow::delete_command(composition),
+        rename: review_flow::rename_command(composition),
         set_viewed: viewed::command(composition),
         set_task: review_flow::task_command(composition),
         line_comment: review_flow::line_comment,

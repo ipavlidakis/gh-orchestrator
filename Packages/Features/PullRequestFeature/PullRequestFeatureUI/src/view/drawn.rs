@@ -71,6 +71,8 @@ impl Viewer {
             if let Some(task) = url.strip_prefix(TASK) {
                 let task = task.to_owned();
                 cx.defer(move |cx| set_task(id, &task, cx));
+            } else if url == "rename:" {
+                cx.defer(move |cx| rename::open(id, cx));
             } else if let Some(section) = url.strip_prefix("section:") {
                 status_card_event(id, "status-section", section, cx);
             } else if let Some(title) = url.strip_prefix("action:") {
@@ -116,6 +118,9 @@ impl Viewer {
         Some(Head {
             title: summary.title.clone(),
             number: self.state.link.address.number,
+            rename: self.host.writes.title
+                && !self.state.ended
+                && self.state.can_edit(crate::review::Field::Title),
             line: subtitle(&self.state, summary, self.host.relative_time),
             base: branch(&summary.base_ref_name),
             head: branch(&summary.head_ref_name),

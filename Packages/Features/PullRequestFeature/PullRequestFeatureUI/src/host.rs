@@ -41,6 +41,8 @@ pub struct Writes {
     pub lifecycle: bool,
     /// Merge and auto-merge.
     pub merge: bool,
+    /// The title, for a viewer that offers it without the other comment changes.
+    pub title: bool,
 }
 
 impl Writes {
@@ -55,6 +57,7 @@ impl Writes {
         metadata: true,
         lifecycle: true,
         merge: true,
+        title: true,
     };
 
     /// Whether the viewer may send the operation of this name.
@@ -65,8 +68,8 @@ impl Writes {
             "setReaction" => self.react,
             "deleteComment" => self.delete,
             "addComment" | "reply" => self.discuss,
-            "updateComment" | "addLineComment" | "addFileComment" | "submitReview"
-            | "updateText" => self.comment,
+            "updateComment" | "addLineComment" | "addFileComment" | "submitReview" => self.comment,
+            "updateText" => self.comment || self.title,
             "setDescriptionTask" => self.tasks,
             "requestReviewers" | "updateReviewers" | "setAssignees" | "setLabels"
             | "setMilestone" | "addProjectItem" | "removeProjectItem" | "setProjectStatus" => {
@@ -134,6 +137,7 @@ pub const fn drawn_host() -> NativeHost {
             metadata: false,
             lifecycle: false,
             merge: false,
+            title: true,
         },
         supports_toolbar_glass: |_| false,
         layout_toolbar_glass: |_, _, _, _| {},

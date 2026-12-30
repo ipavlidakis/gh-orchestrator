@@ -89,6 +89,7 @@ fn only(group: &str, on: bool) -> Writes {
         metadata: flag("metadata"),
         lifecycle: flag("lifecycle"),
         merge: flag("merge"),
+        title: flag("title"),
     }
 }
 
@@ -150,7 +151,13 @@ fn a_viewer_sends_only_the_writes_of_its_host() {
         let (group, _) = group.expect(tag);
         assert!(write(tag, fields.clone(), Writes::ALL), "{tag}");
         assert!(write(tag, fields.clone(), only(group, true)), "{tag}");
-        assert!(!write(tag, fields, only(group, false)), "{tag}");
+        let mut off = only(group, false);
+        // The title has a switch of its own too.
+        off.title &= tag != "updateText";
+        if tag == "updateText" {
+            assert!(write(tag, fields.clone(), only("title", true)), "{tag}");
+        }
+        assert!(!write(tag, fields, off), "{tag}");
     }
     assert!(!write("unknownChange", Value::Null, Writes::ALL));
 }

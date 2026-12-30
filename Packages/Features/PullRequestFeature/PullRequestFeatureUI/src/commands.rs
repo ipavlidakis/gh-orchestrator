@@ -42,6 +42,8 @@ pub struct Commands {
     pub react: React,
     /// Deletes a comment, after the person said yes.
     pub delete_comment: ResolveThread,
+    /// Changes the title: the window, the new title and the title that was shown.
+    pub rename: React,
     pub read_actions: ReadActions,
     pub appearance: fn() -> (bool, bool),
     pub compare_names: fn(&str, &str) -> Ordering,

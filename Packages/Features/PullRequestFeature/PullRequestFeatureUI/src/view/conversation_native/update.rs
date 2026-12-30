@@ -244,7 +244,10 @@ impl ConversationView {
                 cx.write_to_clipboard(ClipboardItem::new_string(name.to_owned()));
                 return;
             }
-            if url.starts_with(head::SECTION) || url.starts_with(head::ACTION) {
+            if url.starts_with(head::SECTION)
+                || url.starts_with(head::ACTION)
+                || url == head::RENAME
+            {
                 let (open, url) = (self.open.clone(), url.to_owned());
                 cx.defer(move |cx| open(&url, cx));
                 return;

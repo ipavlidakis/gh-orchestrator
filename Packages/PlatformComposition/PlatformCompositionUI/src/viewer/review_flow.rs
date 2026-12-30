@@ -4,7 +4,7 @@ use super::{
 use crate::backend;
 use gpui::App;
 use platform_composition_core::frontend;
-use pull_request_feature_ui::commands::{ResolveThread, RouteLink};
+use pull_request_feature_ui::commands::{React, ResolveThread, RouteLink};
 use serde_json::Value;
 use std::rc::Rc;
 
@@ -78,12 +78,7 @@ pub(super) fn document_action(
             else {
                 return;
             };
-            begin(composition, id, cx, |state| {
-                let attempt = state.edit_title(title, previous);
-                // The page locks its title field until the next rows arrive.
-                state.touch_comments();
-                attempt
-            });
+            rename(composition, id, title, previous, cx);
         }
         "remove-inline-annotation" => {
             if let Some(annotation) = value["id"]
@@ -97,6 +92,25 @@ pub(super) fn document_action(
         }
         _ => {}
     }
+}
+
+/// The command of the title dialog.
+pub(super) fn rename_command(composition: &crate::Composition) -> React {
+    let composition = Rc::downgrade(composition);
+    Rc::new(move |id, title, previous, cx| {
+        if let Some(composition) = composition.upgrade() {
+            rename(&composition, id, title, previous, cx);
+        }
+    })
+}
+
+fn rename(composition: &crate::Composition, id: u64, title: &str, previous: &str, cx: &mut App) {
+    begin(composition, id, cx, |state| {
+        let attempt = state.edit_title(title, previous);
+        // The page locks its title field until the next rows arrive.
+        state.touch_comments();
+        attempt
+    });
 }
 
 pub(super) fn line_comment(id: u64, selection: Selection, seen: &str, cx: &mut App) {

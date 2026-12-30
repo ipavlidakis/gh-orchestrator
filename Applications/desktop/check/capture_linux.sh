@@ -320,9 +320,9 @@ if open_viewer ''; then
 fi
 close_viewer
 # `long`, `merge`, `pictures` and `threads` are no failures: a long title, also in
-# the smallest window, the Merge status section, a description with pictures, and
-# the review threads further down.
-for failure in offline missing scope long merge pictures threads; do
+# the smallest window, the Merge status section, a description with pictures,
+# the review threads further down, and the title dialog.
+for failure in offline missing scope long merge pictures threads title; do
     serve "$failure"
     if open_viewer "-$failure"; then
         sleep 3
@@ -337,6 +337,13 @@ for failure in offline missing scope long merge pictures threads; do
             sleep 2
         fi
         shot "$failure"
+        if [[ $failure == title ]]; then
+            # The pencil at the end of the title row.
+            front "$viewer" && xdotool mousemove --window "$viewer" 824 87 click 1 || failures+=("open the title dialog")
+            sleep 2
+            shot title-dialog
+            press Escape
+        fi
         if [[ $failure == threads ]]; then
             # The end of the Conversation: the reactions, Reply and Resolve of a thread.
             front "$viewer" && xdotool mousemove --window "$viewer" 400 500 click --repeat 40 5 ||
