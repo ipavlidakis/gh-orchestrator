@@ -286,6 +286,15 @@ impl Caller {
         (ticket.expect("an accepted request"), slot)
     }
 
+    /// Waits until the host has a finished request, and does not deliver it.
+    pub fn woken(&self) {
+        self.wake.recv_timeout(WAIT).expect("a finished request");
+    }
+
+    pub fn try_woken(&self) -> bool {
+        self.wake.try_recv().is_ok()
+    }
+
     /// Runs deliveries until `slot` is filled.
     pub fn wait(&self, slot: &Slot) -> Outcome {
         let deadline = Instant::now() + WAIT;

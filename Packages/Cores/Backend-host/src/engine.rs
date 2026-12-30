@@ -5,7 +5,7 @@ use crate::transport::{Response, TransportError};
 use crate::{Config, Endpoint};
 use gh_rust_backend_bridge::host::{HostBridge, HostCommand, HostEvent, HostScope};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -51,9 +51,18 @@ const ENGINE_CAPABILITIES: [&str; 8] = [
 pub(crate) type Reply = Result<(Option<Uuid>, Value), Value>;
 
 pub(crate) enum Input {
+    /// A scope, and how many session changes its caller had seen.
+    Open {
+        scope: u64,
+        epoch: u64,
+    },
+    Close(u64),
     Submit {
         ticket: u64,
-        root: bool,
+        /// Zero is the root.
+        scope: u64,
+        /// How many session changes the caller had seen.
+        epoch: u64,
         authority: Option<Uuid>,
         command: Value,
     },
@@ -110,6 +119,10 @@ struct Engine {
     config: Config,
     bridge: HostBridge,
     runtime: u128,
+    /// How many session changes the caller has been told about.
+    epoch: u64,
+    /// Scopes opened in the current session.
+    scopes: BTreeSet<u64>,
     session: Option<Session>,
     check: Option<Check>,
     /// Session changes that still wait for `gh`, with their cancel flags.
@@ -148,6 +161,8 @@ pub(crate) fn start(
             config,
             bridge: HostBridge::new(runtime),
             runtime,
+            epoch: 0,
+            scopes: BTreeSet::new(),
             session: None,
             check: None,
             reading: BTreeMap::new(),
@@ -176,12 +191,28 @@ impl Engine {
                 input.recv_timeout(Duration::from_millis(wait))
             };
             match received {
+                Ok(Input::Open { scope, epoch }) => {
+                    if epoch == self.epoch {
+                        self.scopes.insert(scope);
+                    }
+                }
+                Ok(Input::Close(scope)) => {
+                    self.scopes.remove(&scope);
+                }
                 Ok(Input::Submit {
                     ticket,
-                    root,
+                    scope,
+                    epoch,
                     authority,
                     command,
-                }) => self.submit(ticket, root, authority, &command),
+                }) => {
+                    // The scope is from a session that this engine has already left.
+                    if scope != 0 && epoch != self.epoch {
+                        self.reply(ticket, Err(backend_failure("staleGeneration")));
+                    } else {
+                        self.submit(ticket, scope == 0, authority, &command);
+                    }
+                }
                 Ok(Input::Cancel(ticket)) => self.cancel(ticket),
                 Ok(Input::Token(ticket, token)) => self.token(ticket, token),
                 Ok(Input::Http {
@@ -285,6 +316,8 @@ impl Engine {
             self.retire(check.scope);
             self.reply(check.ticket, Err(backend_failure("staleGeneration")));
         }
+        self.epoch += 1;
+        self.scopes.clear();
         if self.output.send(Output::SessionChanging).is_err() {
             return;
         }

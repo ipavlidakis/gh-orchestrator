@@ -13,6 +13,7 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use uuid::Uuid;
 
 const MAX_SCOPES: usize = 64;
+const MAX_PENDING: usize = 64;
 
 struct Pending {
     scope: ScopeId,
@@ -27,6 +28,8 @@ struct State {
     next_ticket: u64,
     next_scope: u64,
     scopes: BTreeSet<u64>,
+    /// How many session changes this thread has seen.
+    epoch: u64,
     pending: BTreeMap<u64, Pending>,
     /// Outcomes that this thread decided. They wait for [`HostBackend::deliveries`].
     retired: VecDeque<Delivery>,
@@ -100,7 +103,10 @@ impl HostBackend {
                 }
             };
             match output {
-                Output::SessionChanging => state.scopes.clear(),
+                Output::SessionChanging => {
+                    state.epoch += 1;
+                    state.scopes.clear();
+                }
                 Output::Reply(ticket, reply) => {
                     if let Some(pending) = state.pending.remove(&ticket) {
                         ready.push(self.delivery(ticket, pending.completion, reply));
@@ -145,6 +151,11 @@ impl Backend for HostBackend {
         state.next_scope = state.next_scope.checked_add(1)?;
         let id = state.next_scope;
         state.scopes.insert(id);
+        // A stopped engine answers each request on this scope as unavailable.
+        let _ = self.input.send(Input::Open {
+            scope: id,
+            epoch: state.epoch,
+        });
         Some(ScopeId(id))
     }
 
@@ -162,6 +173,11 @@ impl Backend for HostBackend {
         state.next_ticket = state.next_ticket.checked_add(1)?;
         let ticket = state.next_ticket;
         let connects = command == json!({"connectGitHubCLI": {}});
+        let epoch = state.epoch;
+        // Session changes keep two places of their own.
+        if state.pending.len() >= MAX_PENDING + if connects { 2 } else { 0 } {
+            return None;
+        }
         state.pending.insert(
             ticket,
             Pending {
@@ -172,13 +188,13 @@ impl Backend for HostBackend {
         );
         drop(state);
         let authority = authority.map(|authority| Uuid::from_bytes(authority.0));
-        let root = scope == ScopeId::ROOT;
         // A stopped engine would leave the request unanswered.
         if self
             .input
             .send(Input::Submit {
                 ticket,
-                root,
+                scope: scope.0,
+                epoch,
                 authority,
                 command,
             })
@@ -204,6 +220,7 @@ impl Backend for HostBackend {
         if !self.state.borrow_mut().scopes.remove(&scope.0) {
             return;
         }
+        let _ = self.input.send(Input::Close(scope.0));
         let retired: Vec<u64> = self
             .state
             .borrow()
