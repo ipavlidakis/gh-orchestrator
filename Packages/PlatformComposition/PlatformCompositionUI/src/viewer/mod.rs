@@ -169,11 +169,11 @@ fn handles(cx: &App) -> Vec<WindowHandle<Viewer>> {
     entries.filter_map(|entry| entry.handle).collect()
 }
 
-/// Quits, after a yes if a viewer holds a draft. True means that the app quits now.
-pub fn quit(cx: &mut App) -> bool {
+/// Quits, after a yes if a viewer holds a draft.
+pub fn quit(cx: &mut App) {
     let drawn = cx.try_global::<Windows>().is_some() && cx.global::<Commands>().native_host.drawn;
     let windows = if drawn { handles(cx) } else { Vec::new() };
-    pull_request_feature_ui::quit_unless_drafting(windows, cx)
+    pull_request_feature_ui::quit_unless_drafting(windows, App::quit, cx);
 }
 
 pub(super) fn refresh_appearance(cx: &mut App) {

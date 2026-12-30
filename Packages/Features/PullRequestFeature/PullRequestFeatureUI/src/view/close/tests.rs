@@ -80,10 +80,41 @@ fn closing_a_window_with_a_draft_asks_first(cx: &mut TestAppContext) {
 #[gpui::test]
 fn quitting_with_a_draft_asks_first(cx: &mut TestAppContext) {
     let window = open("Keep me", cx);
-    assert!(!cx.update(|cx| quit_unless_drafting(vec![window], cx)));
+    cx.update(|cx| quit_unless_drafting(vec![window], quit, cx));
     assert!(asks(window, cx));
+    assert_eq!(QUITS.get(), 0);
     keys(window, "escape", cx);
     assert!(still_open(window, cx));
+}
+
+gpui::actions!(quit_test, [Quit]);
+
+thread_local! {
+    static QUITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn quit(_: &App) {
+    QUITS.set(QUITS.get() + 1);
+}
+
+/// The action runs while the window that has the keys updates.
+#[gpui::test]
+fn the_quit_key_in_a_window_asks_about_its_draft(cx: &mut TestAppContext) {
+    for draft in ["Keep me", " "] {
+        let window = open(draft, cx);
+        cx.update(|cx| {
+            cx.bind_keys([KeyBinding::new("ctrl-q", Quit, None)]);
+            cx.on_action(move |_: &Quit, cx| quit_unless_drafting(vec![window], quit, cx));
+        });
+        QUITS.set(0);
+        keys(window, "ctrl-q", cx);
+        let written = !draft.trim().is_empty();
+        assert_eq!(asks(window, cx), written, "{draft:?}");
+        assert_eq!(QUITS.get(), usize::from(!written), "{draft:?}");
+        window
+            .update(cx, |_, window, _| window.remove_window())
+            .unwrap();
+    }
 }
 
 #[gpui::test]
@@ -117,7 +148,7 @@ fn closing_right_after_the_first_letter_asks(cx: &mut TestAppContext) {
 #[gpui::test]
 fn one_quit_question_names_the_drafts_of_two_windows(cx: &mut TestAppContext) {
     let [first, second] = ["First draft", "Second draft"].map(|draft| open(draft, cx));
-    assert!(!cx.update(|cx| quit_unless_drafting(vec![first, second], cx)));
+    cx.update(|cx| quit_unless_drafting(vec![first, second], quit, cx));
     assert!(asks(first, cx) && !asks(second, cx));
     let tree = first
         .update(cx, |viewer, _, _| {
