@@ -119,6 +119,16 @@ pub(super) fn resolve_thread(
     });
 }
 
+pub(super) fn react(
+    composition: &crate::Composition,
+    id: u64,
+    comment: &str,
+    content: &str,
+    cx: &mut App,
+) {
+    begin(composition, id, cx, |state| state.react(comment, content));
+}
+
 /// Starts one write. `start` returns nothing while another write is pending.
 pub(super) fn begin(
     composition: &crate::Composition,

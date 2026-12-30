@@ -369,6 +369,19 @@
   - Gate: a screen reader by hand.
 - verification: #429 passed all CI checks on 61b0704e, with fixture captures on X11 and Windows in light and dark. No screen reader or input method run by hand.
 
+### P4f: Answers in the Drawn Conversation (slice A2b)
+- status: `in_progress`
+- owner: `ipavlidakis` (worker)
+- depends_on: `P4e`, C1 slots
+- goal: a person on Linux or Windows answers a thread and reacts to a comment where they read it.
+- scope:
+  - Reply and Resolve or Unresolve at the end of a thread; reactions below a comment, with a picker of eight. GitHub's `viewerCan…` fields decide what is offered.
+  - The host switch `Writes::react` offers reactions.
+- remaining: the Comments tab as on macOS, the comment menu (copy link, delete with a question), reactions in Files changed.
+- verification:
+  - On macOS: workspace tests, Clippy, architecture check. A test names the controls with and without the rights.
+  - Unproven: a Linux or Windows window.
+
 ### P3a S5: Octicons Icon Source
 - status: `done` (ready for review)
 - owner: `ipavlidakis`

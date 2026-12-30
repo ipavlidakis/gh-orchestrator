@@ -9,8 +9,8 @@ impl State {
     pub(super) fn deletable_comment(&self, id: &str) -> Option<Deletion> {
         let replies = match self.section {
             Section::Files => &self.file_replies,
-            Section::Conversation => &self.replies,
-            Section::Checks | Section::Comments | Section::Merge => return None,
+            Section::Conversation | Section::Comments => &self.replies,
+            Section::Checks | Section::Merge => return None,
         };
         let thread = replies.iter().find_map(|(thread, list)| {
             list.rows

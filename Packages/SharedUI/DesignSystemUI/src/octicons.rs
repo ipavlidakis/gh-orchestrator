@@ -54,6 +54,7 @@ octicons! {
     "exclamationmark.triangle" => "alert",
     "exclamationmark.triangle.fill" => "alert-fill",
     "eye.fill" => "eye",
+    "face.smiling" => "smiley",
     "folder" => "file-directory",
     "forward.end" => "skip",
     "gearshape" => "gear",

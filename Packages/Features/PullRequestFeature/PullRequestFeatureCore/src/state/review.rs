@@ -122,6 +122,7 @@ impl State {
         }
         match action {
             Action::Comment { .. } => self.comment_block().is_none(),
+            Action::React(reaction) => self.can_react(&reaction.subject),
             Action::Reply { thread, .. } => self
                 .write_thread(thread)
                 .is_some_and(|thread| thread.viewer_can_reply == Some(true)),
@@ -205,7 +206,9 @@ impl State {
             resolved: !self.write_thread(&id)?.is_resolved,
             thread: id,
         };
-        self.begin_action(action)
+        let attempt = self.begin_action(action)?;
+        self.touch_comments();
+        Some(attempt)
     }
 
     pub fn add_review_annotation(&mut self) {
@@ -321,6 +324,7 @@ impl State {
                 self.restart(Resource::Activity);
                 self.reload_review_threads();
             }
+            (Confirmed::Reaction(reactions), Action::React(_)) => self.apply_reactions(reactions),
             (Confirmed::Deleted, Action::Delete(deletion)) => self.remove_comment(deletion),
             (Confirmed::Lifecycle(status), Action::Lifecycle { .. }) => {
                 self.apply_lifecycle(status)

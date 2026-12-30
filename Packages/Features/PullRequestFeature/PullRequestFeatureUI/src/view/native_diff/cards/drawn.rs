@@ -2,22 +2,53 @@
 //! Its height is what GPUI gives it, and the diff makes that much space.
 
 use super::super::NativeDiff;
-use crate::commands::commands;
+use crate::commands::{commands, resolve_thread};
+use crate::review::Target;
 use crate::state::{Resource, State};
 use crate::view::{conversation_native::Source, thread_bodies::ThreadBodies, update};
 use gh_design_system::{
-    Palette, StatusTone, column, icon, label, radius, row, status_chip, typography,
+    ButtonStyle, Palette, StatusTone, button_with_accessible_name, column, icon, label, radius,
+    row, spinner, status_chip, typography,
 };
 use gpui::{
-    AnyElement, App, Context, Entity, FontWeight, SharedString, Window, canvas, div, prelude::*, px,
+    AnyElement, App, Context, Div, Entity, FontWeight, SharedString, Window, canvas, div,
+    prelude::*, px,
 };
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 #[derive(Default)]
 pub(super) struct Drawn {
     pub bodies: ThreadBodies,
     collapsed: BTreeSet<SharedString>,
+    actions: BTreeMap<String, Actions>,
+}
+
+/// What the person may do with a thread, as the state had it at the last change.
+struct Actions {
+    reply: bool,
+    /// `Resolve` or `Unresolve`, when GitHub allows the change.
+    resolve: Option<&'static str>,
+    idle: bool,
+    resolving: bool,
+}
+
+impl Actions {
+    fn of(state: &State, id: &str) -> Option<Self> {
+        let thread = state.file_threads.rows.iter().find(|row| row.id == id)?;
+        let allowed = |change: Option<bool>| change == Some(true);
+        let resolve = match thread.is_resolved {
+            true => allowed(thread.viewer_can_unresolve).then_some("Unresolve conversation"),
+            false => allowed(thread.viewer_can_resolve).then_some("Resolve conversation"),
+        };
+        Some(Self {
+            reply: allowed(thread.viewer_can_reply),
+            resolve,
+            idle: state.writes.phase().is_none(),
+            resolving: state.writes.pending_target() == Some(Target::Resolution(id.to_owned())),
+        })
+    }
 }
 
 impl Drawn {
@@ -27,6 +58,10 @@ impl Drawn {
         let thread = |card: &Value| card["threadId"].as_str().map(str::to_owned);
         let shown: BTreeSet<_> = cards.iter().filter_map(thread).collect();
         self.bodies.retain(|id| shown.contains(id));
+        self.actions = shown
+            .iter()
+            .filter_map(|id| Some((id.clone(), Actions::of(state, id)?)))
+            .collect();
         for card in cards {
             let Some(id) = thread(card) else { continue };
             let loaded = state.file_replies.get(&id);
@@ -165,6 +200,7 @@ impl NativeDiff {
         }
         let thread = text("threadId").to_owned();
         body = body.children(self.cards.drawn.bodies.get(&thread));
+        let footer = self.thread_footer(&thread, text("location"), &key, p);
         let (loading, error) = (card["loading"] == true, card["error"].as_str());
         if loading || error.is_some() || card["hasMore"] == true {
             let title = match (loading, error) {
@@ -180,8 +216,64 @@ impl NativeDiff {
             body = body.child(row().px_3().pt_2().child(more));
         }
         body.children(error.map(note))
+            .children(footer)
             .child(div().h(px(8.)))
             .into_any_element()
+    }
+
+    /// Reply and Resolve, below the last comment.
+    fn thread_footer(
+        &self,
+        thread: &str,
+        place: &str,
+        key: &impl Fn(&str) -> SharedString,
+        p: Palette,
+    ) -> Option<Div> {
+        let actions = self.cards.drawn.actions.get(thread)?;
+        let writes = self.writes;
+        let reply = actions.reply && writes.discuss;
+        let resolve = actions.resolve.filter(|_| writes.resolve);
+        if !reply && resolve.is_none() {
+            return None;
+        }
+        let (viewer, idle) = (self.viewer, actions.idle);
+        let button = |part: &str, title: &'static str, run: Rc<dyn Fn(&mut App)>| {
+            button_with_accessible_name(
+                key(part),
+                title,
+                format!("{} {place}", title.trim_end_matches('…')),
+                ButtonStyle::Regular,
+                idle,
+                p,
+                move |_, cx| run(cx),
+            )
+        };
+        let (answered, resolved) = (thread.to_owned(), thread.to_owned());
+        Some(
+            row()
+                .px_3()
+                .pt_2()
+                .gap_2()
+                .when(reply, |row| {
+                    let run = move |cx: &mut App| {
+                        let reply = Target::Reply(answered.clone());
+                        cx.defer(move |cx| {
+                            update(viewer, cx, |view| view.state.writes.open(reply))
+                        });
+                    };
+                    row.child(button("reply", "Reply…", Rc::new(run)))
+                })
+                .children(resolve.map(|title| {
+                    let run = move |cx: &mut App| {
+                        let thread = resolved.clone();
+                        cx.defer(move |cx| resolve_thread(viewer, &thread, cx));
+                    };
+                    button("resolve", title, Rc::new(run))
+                }))
+                .when(actions.resolving, |row| {
+                    row.child(spinner(key("progress"), "Updating the thread", p))
+                }),
+        )
     }
 
     fn toggle_card(&mut self, id: &SharedString, cx: &mut Context<Self>) {
@@ -266,5 +358,55 @@ mod tests {
         frames(cx);
         let folded = diff.read_with(cx, |diff, _| diff.height());
         assert!(folded < open - 50., "{folded} {open}");
+    }
+
+    fn tree(cx: &mut gpui::VisualTestContext) -> String {
+        for _ in 0..3 {
+            cx.run_until_parked();
+            cx.update(|window, cx| window.simulate_next_frame(cx));
+        }
+        cx.update(|window, _| window.debug_a11y_tree_json().unwrap())
+    }
+
+    #[gpui::test]
+    fn a_card_offers_reply_and_resolve_as_github_allows_them(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            cx.set_global(Commands {
+                native_host: drawn_host(),
+                ..test_commands()
+            })
+        });
+        let link = "https://github.com/octo-labs/workbench/pull/42/files";
+        let mut state = State::new(gh_presentation::Link::parse(link).unwrap());
+        let patch = (
+            "Sources/Branches.swift",
+            "@@ -1,3 +1,3 @@\n a\n b\n c".into(),
+        );
+        answer(&mut state, "h1", Some(&[patch]));
+        let thread = &mut state.file_threads.rows[0];
+        thread.is_resolved = false;
+        thread.viewer_can_reply = Some(true);
+        thread.viewer_can_resolve = Some(true);
+        let (viewer, cx) = cx.add_window_view(|_, cx| {
+            let [focus, document, footer] =
+                [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()];
+            Viewer::new(1, state, focus, document, footer, drawn_host())
+        });
+        cx.simulate_resize(size(px(1180.), px(1000.)));
+        cx.simulate_accessibility_activation();
+        let shown = tree(cx);
+        assert!(shown.contains("\"Reply "), "no Reply");
+        assert!(shown.contains("\"Resolve conversation "), "no Resolve");
+        viewer.update(cx, |viewer, cx| {
+            let thread = &mut viewer.state.file_threads.rows[0];
+            thread.is_resolved = true;
+            thread.viewer_can_reply = Some(false);
+            thread.viewer_can_unresolve = Some(true);
+            viewer.state.touch_comments();
+            cx.notify();
+        });
+        let shown = tree(cx);
+        assert!(!shown.contains("\"Reply "), "a Reply without the right");
+        assert!(shown.contains("\"Unresolve conversation "), "no Unresolve");
     }
 }

@@ -8,6 +8,7 @@ mod links;
 mod merge;
 mod patch;
 mod picker;
+mod reactions;
 mod reads;
 mod refresh;
 mod review;

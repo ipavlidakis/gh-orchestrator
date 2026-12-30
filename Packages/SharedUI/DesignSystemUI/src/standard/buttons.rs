@@ -4,7 +4,8 @@ use crate::{
     icon::{icon_image, sized_icon_image},
 };
 use gpui::{
-    App, ElementId, FontWeight, Rgba, Role, SharedString, Window, div, prelude::*, px, rgb,
+    App, ElementId, FocusHandle, FontWeight, Rgba, Role, SharedString, Window, div, prelude::*, px,
+    rgb,
 };
 
 /// The bezel and size of a text button.
@@ -58,6 +59,47 @@ pub fn button_with_accessible_name(
         .child(title.clone());
     Availability::new(
         tooltip(activate(view, enabled, true, fill, p, action), title, p),
+        enabled,
+    )
+}
+
+/// The state of a `pill_button`.
+#[derive(Clone, Copy)]
+pub struct Pill<'a> {
+    pub on: bool,
+    pub enabled: bool,
+    pub focus: Option<&'a FocusHandle>,
+}
+
+/// A small round button for a choice of the person, such as a reaction. When `on`, it
+/// has an accent tint and border. `content` is a text or an icon; `name` also is the
+/// tooltip. Give `focus` to move the focus back to this button later.
+pub fn pill_button(
+    id: impl Into<ElementId>,
+    name: impl Into<SharedString>,
+    content: impl IntoElement,
+    pill: Pill<'_>,
+    p: Palette,
+    action: impl Fn(&mut Window, &mut App) + Clone + 'static,
+) -> impl IntoElement {
+    let Pill { on, enabled, focus } = pill;
+    let name: SharedString = name.into();
+    let fill = if on { p.accent.opacity(0.14) } else { p.card };
+    let view = surface(p)
+        .id(id)
+        .role(Role::Button)
+        .aria_label(name.clone())
+        .h(px(24.))
+        .px(px(8.))
+        .rounded_full()
+        .bg(fill)
+        .text_size(px(12.))
+        .font_weight(FontWeight::MEDIUM)
+        .when(on, |view| view.border_color(p.accent))
+        .when_some(focus, |view, focus| view.track_focus(focus))
+        .child(content);
+    Availability::new(
+        tooltip(activate(view, enabled, true, fill, p, action), name, p),
         enabled,
     )
 }

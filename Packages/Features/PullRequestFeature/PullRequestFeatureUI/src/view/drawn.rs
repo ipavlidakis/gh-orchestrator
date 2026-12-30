@@ -3,9 +3,8 @@
 
 use super::*;
 use crate::commands::commands;
-use crate::wire::{Actor, Thread};
+use crate::wire::Actor;
 use conversation_native::{ConversationView, Head, Source};
-use gh_design_system::column;
 use gpui::{AnyElement, Entity};
 use pull_request_feature_core::document::{status, subtitle};
 use status_header::status_card_event;
@@ -121,69 +120,6 @@ impl Viewer {
         let rows = page::timeline(&self.state, self.host.relative_time);
         head.into_iter().chain(summary).chain(rows).collect()
     }
-
-    /// Gives each thread of Comments a view of its loaded comments.
-    pub(super) fn sync_thread_bodies(&mut self, cx: &mut App) {
-        let time = self.host.relative_time;
-        let rows = &self.state.threads.rows;
-        self.thread_bodies.pictures = self.avatars.clone();
-        self.thread_bodies.shots = self.shots.clone();
-        self.thread_bodies
-            .retain(|id| rows.iter().any(|thread| thread.id == id));
-        for thread in rows {
-            let list = self.state.replies.get(&thread.id);
-            let comments = list.map_or(&thread.comments.nodes, |list| &list.rows);
-            let sources = comments
-                .iter()
-                .map(|comment| {
-                    let name = comment
-                        .author
-                        .as_ref()
-                        .map_or("Deleted user", |author| author.login.as_str());
-                    Source {
-                        id: comment.id.clone(),
-                        author: name.into(),
-                        note: time(comment.created_at),
-                        avatar: comment
-                            .author
-                            .as_ref()
-                            .and_then(|author| author.avatar_url.clone()),
-                        html: comment.body_html.clone().unwrap_or_default(),
-                        markdown: comment.body.clone(),
-                        ..Default::default()
-                    }
-                })
-                .collect();
-            self.thread_bodies.set(&thread.id, sources, cx);
-        }
-    }
-
-    /// Every loaded comment of a thread.
-    pub(super) fn thread_comments(&self, thread: &Thread, p: Palette) -> Div {
-        let id = self.id;
-        let list = self.state.replies.get(&thread.id);
-        let more = list.map_or(thread.comments.page_info.has_next_page, |list| {
-            list.paging.next.is_some()
-        });
-        let mut content = column()
-            .gap_2()
-            .pb_3()
-            .w_full()
-            .children(self.thread_bodies.get(&thread.id));
-        if more {
-            let thread = thread.id.clone();
-            content = content.child(div().px_3().child(gh_design_system::control(
-                gpui::SharedString::from(format!("viewer-comment-replies:{thread}")),
-                "Load replies",
-                p,
-                move |cx| {
-                    let resource = Resource::Replies(thread.clone());
-                    update(id, cx, |view| view.state.next(resource));
-                },
-            )));
-        }
-        content
-    }
 }
 
 /// A branch name as the path of an address. The slashes stay.
@@ -198,6 +134,9 @@ fn percent_encode(name: &str) -> String {
         .collect()
 }
 
+#[cfg(test)]
+#[path = "drawn/answer_tests.rs"]
+mod answer_tests;
 mod page;
 #[cfg(test)]
 mod tests;

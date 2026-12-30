@@ -149,3 +149,20 @@ fn an_empty_list_does_not_hide_that_more_threads_exist() {
     state.threads.paging.next = None;
     assert_eq!(state.no_threads_text().0, "No review comments yet");
 }
+
+#[test]
+fn a_thread_opens_in_files_changed_without_a_file_digest() {
+    let mut state = loaded();
+    let id = state.threads.rows[0].id.clone();
+    let thread = &state.threads.rows[0];
+    let (path, line) = (thread.path.clone(), thread.line);
+    state.collapsed.insert(path.clone());
+
+    state.show_thread(&id);
+
+    assert_eq!(state.section, Section::Files);
+    let focus = state.selected.as_ref().unwrap();
+    assert_eq!(focus.path, path);
+    assert_eq!(focus.lines.map(|lines| lines.first), line);
+    assert!(!state.collapsed.contains(&path));
+}

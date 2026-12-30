@@ -22,6 +22,7 @@ mod tests;
 
 pub use head::Head;
 pub use model::{Row, RowKind, Source, Verdict};
+pub use slots::{Answers, Reactions, ThreadActions};
 
 use super::pictures::{Pictures, Shots};
 use crate::commands::ShowMenu;
@@ -71,6 +72,13 @@ pub struct ConversationView {
     flow: bool,
     /// The status card is wide enough for a count beside its name.
     wide_status: bool,
+    /// What the person may do with the comments and threads.
+    answers: Answers,
+    /// The comment whose reactions are open to pick from.
+    picker: Option<String>,
+    /// The comment whose add button takes `picker_focus`.
+    picked_from: Option<String>,
+    picker_focus: FocusHandle,
 }
 
 impl ConversationView {
@@ -94,6 +102,10 @@ impl ConversationView {
             pictures: Default::default(),
             shots: Default::default(),
             measured: 0,
+            answers: Default::default(),
+            picker: None,
+            picked_from: None,
+            picker_focus: cx.focus_handle().tab_stop(true),
         };
         let rows = view.bodies.iter().map(rows::count).sum();
         view.list.splice(0..0, rows);
