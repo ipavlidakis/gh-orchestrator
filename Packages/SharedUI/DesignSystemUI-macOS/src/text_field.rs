@@ -23,6 +23,7 @@ unsafe extern "C" {
         view: *mut *mut c_void,
     ) -> *mut c_void;
     fn gh_design_field_set(owner: *mut c_void, value: *const u8, len: usize);
+    fn gh_design_field_set_enabled(owner: *mut c_void, enabled: bool);
     fn gh_design_field_set_background(owner: *mut c_void, red: f32, green: f32, blue: f32);
     fn gh_design_field_release(owner: *mut c_void);
 }
@@ -73,6 +74,10 @@ impl TextFieldHandle for Field {
 
     fn set_value(&self, value: &str) {
         unsafe { gh_design_field_set(self.owner.as_ptr(), value.as_ptr(), value.len()) };
+    }
+
+    fn set_enabled(&self, enabled: bool, _: &mut App) {
+        unsafe { gh_design_field_set_enabled(self.owner.as_ptr(), enabled) };
     }
 
     fn set_background(&self, color: Rgba) {

@@ -30,6 +30,11 @@ impl TextFieldHandle for Handle {
         *self.pending.borrow_mut() = Some(value.to_owned());
     }
 
+    fn set_enabled(&self, enabled: bool, cx: &mut App) {
+        self.field
+            .update(cx, |field, cx| field.set_enabled(enabled, cx));
+    }
+
     fn set_background(&self, color: Rgba) {
         self.background.set(Some(color));
     }

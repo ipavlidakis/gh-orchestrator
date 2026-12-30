@@ -1,12 +1,40 @@
 //! Asks before a comment is deleted, and before a change that ends work on the pull
 //! request where the app draws the question, because the prompt of GPUI on Linux takes no
-//! keys.
+//! keys. A system with an alert asks about a comment with it.
 
 use super::question::Card;
 use super::*;
-use crate::commands::{change_lifecycle, delete_comment};
+use crate::commands::{change_lifecycle, commands, delete_comment};
 use crate::review::LifecycleChange;
 use gh_design_system::{ButtonStyle, button};
+use gpui::{PromptButton, PromptLevel};
+
+const TITLE: &str = "Delete this comment?";
+const DETAIL: &str = "This deletes the comment from GitHub permanently. You can’t undo it.";
+
+/// Asks first, and deletes the comment after a yes.
+pub(super) fn request(id: u64, comment: String, cx: &mut App) {
+    if commands(cx).native_host.drawn {
+        update(id, cx, move |view| view.ask(Asked::Delete(comment)));
+        return;
+    }
+    let Some(answer) = crate::commands::handle(id, cx).and_then(|handle| {
+        let buttons = [PromptButton::ok("Delete"), PromptButton::cancel("Cancel")];
+        handle
+            .update(cx, |_, window, cx| {
+                window.prompt(PromptLevel::Warning, TITLE, Some(DETAIL), &buttons, cx)
+            })
+            .ok()
+    }) else {
+        return;
+    };
+    cx.spawn(async move |cx| {
+        if answer.await == Ok(0) {
+            cx.update(|cx| delete_comment(id, &comment, cx));
+        }
+    })
+    .detach();
+}
 
 #[derive(Clone)]
 pub(super) enum Asked {
@@ -75,11 +103,7 @@ impl Viewer {
         let question = self.delete_question.as_ref()?;
         let focus = question.focus.clone()?;
         let (title, detail, confirm) = match &question.asked {
-            Asked::Delete(_) => (
-                "Delete this comment?",
-                "This deletes the comment from GitHub permanently. You can’t undo it.",
-                "Delete",
-            ),
+            Asked::Delete(_) => (TITLE, DETAIL, "Delete"),
             Asked::Lifecycle(change) => {
                 let (title, detail) = change.confirmation()?;
                 (title, detail, change.title())
