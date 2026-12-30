@@ -5,7 +5,6 @@
 #![forbid(unsafe_code)]
 
 mod autostart;
-mod order;
 mod storage;
 #[cfg(test)]
 mod temporary;
@@ -90,7 +89,7 @@ impl Platform for LinuxPlatform {
     }
 
     fn compare_names(&self, left: &str, right: &str) -> Ordering {
-        order::compare_names(left, right)
+        gh_platform::compare_repository_names(left, right)
     }
 }
 

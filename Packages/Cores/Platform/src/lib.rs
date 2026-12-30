@@ -5,7 +5,9 @@
 mod program;
 mod web_url;
 
+mod order;
 pub use program::path_locations;
+pub use order::compare_repository_names;
 
 use std::{cmp::Ordering, io, path::Path};
 
