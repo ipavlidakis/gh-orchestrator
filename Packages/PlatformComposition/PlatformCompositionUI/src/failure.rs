@@ -2,7 +2,6 @@ use crate::clock::now_ms;
 use platform_composition_core::dashboard::{BackendFailure, QuotaBucket};
 
 /// The same text for the pull request window, which refreshes with Command-R.
-#[cfg(target_os = "macos")]
 pub fn viewer_failure(error: &BackendFailure) -> String {
     match error {
         BackendFailure::Unavailable => {

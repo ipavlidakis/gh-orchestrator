@@ -20,7 +20,6 @@ mod notifications;
 mod shell_macos;
 #[cfg(target_os = "macos")]
 mod updater;
-#[cfg(target_os = "macos")]
 mod viewer;
 
 // Stand-ins for what only macOS has for now.
@@ -30,9 +29,6 @@ mod notifications;
 #[cfg(not(target_os = "macos"))]
 #[path = "absent/updater.rs"]
 mod updater;
-#[cfg(not(target_os = "macos"))]
-#[path = "absent/viewer.rs"]
-mod viewer;
 
 use gh_backend::dashboard as wire;
 pub use shell::{SettingsSidebar, ShellHost, WindowEvent};

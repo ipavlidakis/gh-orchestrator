@@ -1,0 +1,31 @@
+//! The viewer of a system without the macOS services. GPUI draws all of it.
+
+use gh_design_system::{GpuiControls, TextFieldHandle, TextFieldModel, TextFieldPort};
+use gpui::{App, Window};
+use pull_request_feature_ui::host::{NativeHost, drawn_host};
+
+pub(super) fn host() -> NativeHost {
+    drawn_host()
+}
+
+pub(super) fn mount_text_field(
+    model: &TextFieldModel,
+    edited: super::Edited,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<Box<dyn TextFieldHandle>> {
+    let edited = std::rc::Rc::new(edited);
+    let edited = Box::new(move |value: String| {
+        let edited = edited.clone();
+        crate::platform::update(move |cx| edited(value, cx));
+    });
+    GpuiControls.mount_text_field(model, edited, window, cx)
+}
+
+pub(super) fn install(_: &crate::Composition, _: &Window, _: u64) {}
+
+pub(super) fn retire(_: &Window, _: u64) {}
+
+pub(super) fn show(window: &Window) {
+    window.activate_window();
+}

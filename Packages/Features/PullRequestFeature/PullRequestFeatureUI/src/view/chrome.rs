@@ -162,9 +162,20 @@ impl Viewer {
             }));
         let mut actions = toolbar_controls(gh_design_system::row().gap_1())
             .child(progress)
-            .when(!files, |actions| {
+            .when(!files && !self.host.read_only, |actions| {
                 actions.child(self.merge_button(p, compact))
             });
+        if self.host.read_only {
+            let url = self.state.link.github_url(self.state.section);
+            actions = actions.child(button(
+                "viewer-open-github",
+                "Open in GitHub",
+                ButtonStyle::Regular,
+                true,
+                p,
+                move |_, cx| open_browser(&url, cx),
+            ));
+        }
         if files {
             actions = actions.child(
                 gh_design_system::row()
@@ -178,6 +189,7 @@ impl Viewer {
             );
         }
         if files
+            && !self.host.read_only
             && (self.state.writes.formal.revision.is_some()
                 || (self.state.review_revision().is_some()
                     && self.state.review_allowed(crate::review::Event::Comment)))

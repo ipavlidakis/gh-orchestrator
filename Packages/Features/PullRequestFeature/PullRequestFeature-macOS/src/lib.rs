@@ -14,6 +14,8 @@ pub use native::{
 
 pub const fn host(relative_time: fn(f64) -> String) -> NativeHost {
     NativeHost {
+        drawn: false,
+        read_only: false,
         supports_toolbar_glass: native::supports_toolbar_glass,
         layout_toolbar_glass: |id, leading, bounds, variant| {
             native::layout_toolbar_glass(id, leading, bounds.map(rectangle), variant)

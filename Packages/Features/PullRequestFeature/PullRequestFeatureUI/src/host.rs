@@ -1,5 +1,9 @@
 use gpui::{Bounds, Pixels, Window};
 use serde_json::Value;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// 2001-01-01 in seconds from 1970.
+const REFERENCE_DATE: f64 = 978_307_200.;
 
 pub type MountCard = fn(
     (u64, &str, bool),
@@ -15,6 +19,11 @@ pub type DrawCard = fn(u64, &str, [f32; 2], f32) -> Option<std::sync::Arc<gpui::
 /// and layout coordinates, and the app routes its validated callbacks.
 #[derive(Clone, Copy)]
 pub struct NativeHost {
+    /// The system has no document renderer. The viewer draws the Conversation and the
+    /// thread comments itself, and shows no inline cards and no file footer.
+    pub drawn: bool,
+    /// The viewer offers no change to the pull request, only a link to GitHub.
+    pub read_only: bool,
     pub supports_toolbar_glass: fn(u64) -> bool,
     pub layout_toolbar_glass: fn(u64, bool, Option<Bounds<Pixels>>, u8),
     pub draw_toolbar_outline: fn(u64, bool, u8, u32),
@@ -41,4 +50,67 @@ pub struct NativeHost {
     pub drop_card: fn(u64, &str),
     /// Loads one public profile image and reports it as an `avatar` event.
     pub load_avatar: fn(u64, &str),
+}
+
+/// The host of a system without native presentation services. It only reads.
+pub const fn drawn_host() -> NativeHost {
+    NativeHost {
+        drawn: true,
+        read_only: true,
+        supports_toolbar_glass: |_| false,
+        layout_toolbar_glass: |_, _, _, _| {},
+        draw_toolbar_outline: |_, _, _, _| {},
+        layout: |_, _, _, _| {},
+        document: |_, _, _, _, _| {},
+        review_sheet: |_, _| {},
+        layout_file_footer: |_, _, _| {},
+        focus: |_, _, _, _| false,
+        focus_footer: |_, _| {},
+        focus_native: |_| {},
+        hide_file_footer: |_| {},
+        // ponytail: without the file digest, a link to a line of a diff opens in the browser.
+        digest: |_| None,
+        relative_time,
+        thread_title: str::to_owned,
+        announce: |_| {},
+        cards: |_, _, _| {},
+        card: |_, _, _, _, _| None,
+        draw_card: |_, _, _, _| None,
+        drop_card: |_, _| {},
+        // ponytail: faces stay as initials. A portable image read is a later step.
+        load_avatar: |_, _| {},
+    }
+}
+
+/// How long ago a time was, in seconds from 2001, as the backend sends it.
+fn relative_time(seconds: f64) -> String {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0., |since| since.as_secs_f64());
+    ago(now - REFERENCE_DATE - seconds)
+}
+
+fn ago(seconds: f64) -> String {
+    let (count, unit) = match seconds.max(0.) as u64 {
+        0..60 => return "just now".into(),
+        s @ 60..3_600 => (s / 60, "minute"),
+        s @ 3_600..86_400 => (s / 3_600, "hour"),
+        s @ 86_400..2_592_000 => (s / 86_400, "day"),
+        s @ 2_592_000..31_536_000 => (s / 2_592_000, "month"),
+        s => (s / 31_536_000, "year"),
+    };
+    let plural = if count == 1 { "" } else { "s" };
+    format!("{count} {unit}{plural} ago")
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_time_reads_as_an_age() {
+        assert_eq!(super::ago(-5.), "just now");
+        assert_eq!(super::ago(60.), "1 minute ago");
+        assert_eq!(super::ago(7_300.), "2 hours ago");
+        assert_eq!(super::ago(40. * 86_400.), "1 month ago");
+        assert_eq!(super::ago(800. * 86_400.), "2 years ago");
+    }
 }

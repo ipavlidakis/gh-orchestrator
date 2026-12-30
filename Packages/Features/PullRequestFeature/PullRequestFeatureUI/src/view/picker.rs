@@ -44,7 +44,7 @@ impl Viewer {
         item: Option<&str>,
         p: Palette,
     ) -> Option<AnyElement> {
-        if !self.state.can_edit(field) {
+        if self.host.read_only || !self.state.can_edit(field) {
             return None;
         }
         let id = self.id;

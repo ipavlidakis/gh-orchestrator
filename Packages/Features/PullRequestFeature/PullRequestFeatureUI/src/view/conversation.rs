@@ -6,10 +6,12 @@ impl Viewer {
         let mut content = gh_design_system::column()
             .p_3()
             .gap_3()
-            // A count of zero before the first page would be wrong.
-            .when(self.state.activity.paging.loaded, |content| {
-                content.child(self.activity_section(p))
-            });
+            // A count of zero before the first page would be wrong. The drawn Conversation
+            // has no events to filter.
+            .when(
+                self.state.activity.paging.loaded && !self.host.drawn,
+                |content| content.child(self.activity_section(p)),
+            );
         if self.state.summary.is_some() {
             content = content
                 .child(self.reviewers_section(p))
@@ -39,12 +41,15 @@ impl Viewer {
             .border_t_1()
             .border_color(p.border)
             .bg(p.content)
-            .child(gh_design_system::control(
-                "viewer-comment-browser",
-                "New comment on GitHub",
-                p,
-                move |cx| open_browser(&url, cx),
-            ));
+            // A read-only viewer has one link to GitHub, in the toolbar.
+            .when(!self.host.read_only, |controls| {
+                controls.child(gh_design_system::control(
+                    "viewer-comment-browser",
+                    "New comment on GitHub",
+                    p,
+                    move |cx| open_browser(&url, cx),
+                ))
+            });
         if self.state.activity_filter.is_some() && !self.show_sidebar {
             controls = controls.child(activity::clear_filter("viewer-controls-all", id, p));
         }

@@ -5,6 +5,7 @@ mod comments;
 mod conversation;
 pub mod conversation_native;
 mod documents;
+mod drawn;
 mod files;
 mod menus;
 mod merge;
@@ -50,6 +51,8 @@ pub struct Viewer {
     returning: bool,
     announced_refresh: bool,
     conversation_sent: Option<((u64, u64, bool), serde_json::Value)>,
+    /// The Conversation that the viewer draws itself, and the version that it shows.
+    conversation_view: Option<(u64, gpui::Entity<conversation_native::ConversationView>)>,
     pub sidebar: Sidebar,
     sidebar_scroll: ScrollHandle,
     file_sidebar_width: f32,
@@ -90,6 +93,7 @@ impl Viewer {
             returning: false,
             announced_refresh: false,
             conversation_sent: None,
+            conversation_view: None,
             sidebar: Sidebar::default(),
             sidebar_scroll: ScrollHandle::new(),
             file_sidebar_width: files::DEFAULT_SIDEBAR_WIDTH,
@@ -240,7 +244,9 @@ impl gpui::Render for Viewer {
                 "Pull request refreshed"
             });
         }
-        self.send_documents(window, dark, p);
+        if !self.host.drawn {
+            self.send_documents(window, dark, p);
+        }
         (self.host.review_sheet)(self.id, &crate::sheet::sheet(&self.state));
         let mut body = gh_design_system::column()
             .size_full()
@@ -258,7 +264,7 @@ impl gpui::Render for Viewer {
                     .min_w_0()
                     .min_h_0()
                     .gap_0()
-                    .child(self.doc_panel(p))
+                    .child(self.conversation_body(p, cx))
                     .child(self.conversation_controls(p));
                 let mut split = div().flex().flex_1().min_h_0().child(document);
                 if self.show_sidebar {

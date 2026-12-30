@@ -230,7 +230,9 @@ impl Viewer {
             .collect::<Vec<_>>()
             .join(" · ");
         let outdated = if thread.is_outdated { ", outdated" } else { "" };
-        let destination = if self.state.is_file_gone(&thread.path) {
+        let destination = if self.host.drawn {
+            "GitHub"
+        } else if self.state.is_file_gone(&thread.path) {
             "Conversation. The file is no longer in the diff"
         } else {
             "Files changed"
@@ -239,6 +241,10 @@ impl Viewer {
             format!("Open {place} in {destination}. {status}{outdated}. {byline}. {excerpt}");
         let key = |part: &str| SharedString::from(format!("viewer-comment-{part}:{}", thread.id));
         let target = thread.id.clone();
+        let browser = row
+            .first
+            .filter(|_| self.host.drawn)
+            .map(|comment| comment.url.clone());
         let heading = gh_design_system::row()
             .min_w_0()
             .child(gh_design_system::tooltip(
@@ -267,7 +273,11 @@ impl Viewer {
                     .truncate(),
             );
         let open = inset_row_control(key("open"), name, "viewer-comment-row", p, move |cx| {
-            update(id, cx, |view| view.open_thread(&target));
+            match &browser {
+                // Files changed cannot show this thread, so GitHub does.
+                Some(url) => open_browser(url, cx),
+                None => update(id, cx, |view| view.open_thread(&target)),
+            }
         })
         .role(Role::Link)
         .flex_1()
@@ -300,11 +310,18 @@ impl Viewer {
                         .truncate(),
                 ),
         );
-        div()
+        let line = div()
             .flex()
             .items_center()
             .child(open)
-            .child(self.thread_actions(row, &place, p))
+            .children((!self.host.read_only).then(|| self.thread_actions(row, &place, p)));
+        if !self.host.drawn {
+            return line;
+        }
+        column()
+            .gap_0()
+            .child(line)
+            .child(self.thread_comments(thread, p))
     }
 
     fn thread_actions(&self, row: &ThreadRow, place: &str, p: Palette) -> Div {
