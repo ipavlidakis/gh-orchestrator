@@ -51,15 +51,8 @@ fn every_section_draws_without_the_native_services(cx: &mut TestAppContext) {
             .map(|source| source.id)
             .collect();
         // The description, then the newest first. A thread stays below its review.
-        let expected = [
-            "head",
-            "summary",
-            "issue-99",
-            "review-7",
-            "thread-root",
-            "issue-1",
-        ];
-        assert_eq!(ids, expected);
+        let expected = "head summary issue-99 review-7 thread-root issue-1";
+        assert_eq!(ids.join(" "), expected);
         assert!(viewer.conversation_view.is_some());
         assert!(viewer.conversation_sent.is_none(), "no document was sent");
     });

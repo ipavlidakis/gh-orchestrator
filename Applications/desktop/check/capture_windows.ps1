@@ -462,7 +462,7 @@ try {
     $settings = New-Item -ItemType Directory -Force "$env:APPDATA/GHOrchestrator"
     $env:GHO_FIXTURE_GH = "$PSScriptRoot\gh.cmd"
     $theme = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
-    foreach ($case in @(@('light', ''), @('dark', ''), @('light', 'offline'), @('light', 'missing'), @('light', 'scope'), @('light', 'long'), @('light', 'merge'), @('dark', 'merge'), @('light', 'pictures'), @('dark', 'pictures'), @('light', 'writes'), @('light', 'uncertain'), @('light', 'comment'), @('dark', 'comment'), @('light', 'silent'))) {
+    foreach ($case in @(@('light', ''), @('dark', ''), @('light', 'offline'), @('light', 'missing'), @('light', 'scope'), @('light', 'long'), @('light', 'merge'), @('dark', 'merge'), @('light', 'pictures'), @('dark', 'pictures'), @('light', 'threads'), @('dark', 'threads'), @('light', 'writes'), @('light', 'uncertain'), @('light', 'comment'), @('dark', 'comment'), @('light', 'silent'))) {
         $scheme, $failure = $case
         $name = "$scheme$failure"
         Write-Host "viewer: $name"
@@ -508,6 +508,16 @@ try {
                 }
             } elseif ($failure -eq 'pictures') {
                 Save-Window $viewer "$Out/viewer-pictures-windows-$scheme.png"
+            } elseif ($failure -eq 'threads') {
+                # The wheel scrolls what is under the pointer, so click a blank part first.
+                Invoke-Click $viewer 8 500
+                foreach ($notch in 1..3) {
+                    # MOUSEEVENTF_WHEEL, one notch down.
+                    [Check.User32]::mouse_event(0x800, 0, 0, 4294967176, [UIntPtr]::Zero)
+                    Start-Sleep -Milliseconds 200
+                }
+                Start-Sleep -Seconds 2
+                Save-Window $viewer "$Out/viewer-threads-windows-$scheme.png"
             } elseif ($failure -in 'comment', 'silent') {
                 # The row under the Conversation opens the sheet.
                 Invoke-Click $viewer 70 668

@@ -315,9 +315,10 @@ if open_viewer ''; then
     shot narrow
 fi
 close_viewer
-# `long`, `merge` and `pictures` are no failures: a long title, also in the
-# smallest window, the Merge status section, and a description with pictures.
-for failure in offline missing scope long merge pictures; do
+# `long`, `merge`, `pictures` and `threads` are no failures: a long title, also in
+# the smallest window, the Merge status section, a description with pictures, and
+# the review threads further down.
+for failure in offline missing scope long merge pictures threads; do
     serve "$failure"
     if open_viewer "-$failure"; then
         sleep 3
@@ -325,6 +326,11 @@ for failure in offline missing scope long merge pictures; do
             # The button follows the section bar in the focus order.
             press Tab Tab Tab Return
             sleep 3
+        fi
+        if [[ $failure == threads ]]; then
+            front "$viewer" && xdotool mousemove --window "$viewer" 400 500 click --repeat 6 5 ||
+                failures+=("scroll to the threads")
+            sleep 2
         fi
         shot "$failure"
         if [[ $failure == long ]]; then
